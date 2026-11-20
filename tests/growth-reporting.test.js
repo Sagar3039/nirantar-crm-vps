@@ -100,6 +100,16 @@ describe('appointments, calls, messages, sales', () => {
     assert.deepEqual([r.won.value, r.lost.count, r.open.value, r.winRate, r.collectedCents, r.refundedCents], [100, 1, 25, 50, 1000, 200]);
     assert.equal(r.byStage[0].pipeline, 'Sales');
   });
+  it('sales leave test-mode payments out (mock test cards, Stripe test keys)', () => {
+    const r = salesReport([], [
+      { status: 'succeeded', amount_cents: 1000, mode: 'stripe', livemode: true },
+      { status: 'succeeded', amount_cents: 700, mode: 'manual' },
+      { status: 'succeeded', amount_cents: 5000, mode: 'test' },
+      { status: 'succeeded', amount_cents: 3000, mode: 'stripe', livemode: false },
+      { status: 'refunded', amount_cents: 400, mode: 'test' },
+    ]);
+    assert.deepEqual([r.paymentsCount, r.collectedCents, r.refundedCents], [2, 1700, 0]);
+  });
 });
 
 describe('csv', () => {

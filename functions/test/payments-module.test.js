@@ -7,43 +7,15 @@ const { createBillingService } = require("../src/billing/service");
 const { createPaymentsService, addInterval, nthPeriod, computeTotals, reminderDue, couponProblem, monthlyValue } = require("../src/billing/payments");
 const { createStripeGateway } = require("../src/billing/stripe");
 const { buildDocumentPdf } = require("../src/wave/payments/pdf");
+// In-memory Firestore with real transaction semantics (reads before writes, retried on conflict) and ordered,
+// cursor-paged queries: the daily job pages with orderBy("__name__") + startAfter.
+const { makeDb, pauseAfterRead } = require("./helpers/memoryDb");
 
-function makeDb() {
-  const store = new Map();
-  let n = 0;
-  const ref = (coll, id) => {
-    const key = `${coll}/${id}`;
-    return {
-      id,
-      get: async () => ({ id, exists: store.has(key), data: () => JSON.parse(JSON.stringify(store.get(key))) }),
-      set: async (d, opts) => { const next = JSON.parse(JSON.stringify(d)); store.set(key, opts?.merge && store.has(key) ? { ...store.get(key), ...next } : next); },
-      update: async (d) => { if (!store.has(key)) throw new Error("not found"); store.set(key, { ...store.get(key), ...JSON.parse(JSON.stringify(d)) }); },
-      create: async (d) => { if (store.has(key)) throw new Error("exists"); store.set(key, JSON.parse(JSON.stringify(d))); },
-      delete: async () => { store.delete(key); },
-    };
-  };
-  const query = (coll, filters = [], lim = Infinity) => ({
-    where: (f, op, v) => query(coll, [...filters, [f, v]], lim),
-    limit: (x) => query(coll, filters, x),
-    get: async () => {
-      const docs = [];
-      for (const [k, v] of store) {
-        if (!k.startsWith(`${coll}/`)) continue;
-        if (filters.every(([f, val]) => v[f] === val)) docs.push({ id: k.slice(coll.length + 1), data: () => JSON.parse(JSON.stringify(v)) });
-      }
-      const sliced = docs.slice(0, lim);
-      return { docs: sliced, empty: sliced.length === 0 };
-    },
-  });
-  return {
-    store,
-    collection: (coll) => ({
-      doc: (id) => ref(coll, id === undefined ? `auto${++n}` : id),
-      add: async (d) => { const id = `auto${++n}`; store.set(`${coll}/${id}`, JSON.parse(JSON.stringify(d))); return { id }; },
-      where: (...a) => query(coll).where(...a),
-    }),
-    runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, d, o) => r.set(d, o), update: (r, d) => r.update(d), create: (r, d) => r.create(d) }),
-  };
+/** The mock provider with its process-wide idempotency cache namespaced per test (document ids repeat between tests). */
+let providerRun = 0;
+function testProvider() {
+  const ns = `t${++providerRun}`;
+  return { ...mock, charge: (a) => mock.charge({ ...a, idempotencyKey: a.idempotencyKey ? `${ns}:${a.idempotencyKey}` : a.idempotencyKey }) };
 }
 
 const GOOD = { number: "4242 4242 4242 4242", exp_month: 12, exp_year: 2099, cvc: "123", name: "Test" };
@@ -67,13 +39,13 @@ function fakeGateway() {
   };
 }
 
-function setup({ stripe = null } = {}) {
+function setup({ stripe = null, wallClock = undefined } = {}) {
   const db = makeDb();
   const clock = { t: Date.UTC(2026, 10, 1, 9) };
   const billing = createBillingService({ db, provider: mock, clock: () => clock.t });
   const sent = { email: [], sms: [] };
   const notify = { email: async (m) => { sent.email.push(m); }, sms: async (m) => { sent.sms.push(m); } };
-  const pay = createPaymentsService({ db, provider: mock, billing, clock: () => clock.t, stripe, notify, appUrl: () => "https://app.test" });
+  const pay = createPaymentsService({ db, provider: testProvider(), billing, clock: () => clock.t, stripe, notify, appUrl: () => "https://app.test", ...(wallClock ? { wallClock } : {}) });
   db.store.set("Agency/A", { name: "Agency A" });
   db.store.set("SubAccount/s1", { name: "Client One", agency_id: "A", email: "c@one.com" });
   db.store.set("Contact/c1", { sub_account_id: "s1", first_name: "Pat", last_name: "Lee", email: "pat@x.com", phone: "+15551234567" });
@@ -456,16 +428,14 @@ test("reminders and estimate expiry never overwrite a document that changed mean
   await pay.saveSettings("s1", { reminders: { enabled: true, offsets: [1], channels: { email: true, sms: true } } });
   // Paid between the reminder query and the reminder write: the reminder must not resurrect "sent".
   const key = `PayInvoice/${inv.id}`;
-  const origGet = db.collection;
-  let flipped = false;
-  db.collection = (c) => {
-    const col = origGet(c);
-    if (c !== "PayInvoice") return col;
-    return { ...col, where: (...a) => { const q = col.where(...a); return { ...q, limit: (n) => ({ get: async () => { const r = await q.limit(n).get(); if (!flipped) { flipped = true; db.store.set(key, { ...db.store.get(key), status: "paid" }); } return r; } }) }; } };
-  };
   clock.t = Date.UTC(2026, 10, 4);
-  const out = await pay.sendReminders(clock.t);
-  db.collection = origGet;
+  const gate = pauseAfterRead(db, "PayInvoice"); // the reminder job's page query
+  const running = pay.sendReminders(clock.t);
+  await gate.reached;
+  db.store.set(key, { ...db.store.get(key), status: "paid" });
+  gate.release();
+  const out = await running;
+  gate.restore();
   assert.equal(out.length, 0, "no reminder for an invoice that was just paid");
   assert.equal(db.store.get(key).status, "paid");
   // DND: email off for the contact -> the invoice email is skipped with a reason.
@@ -544,7 +514,7 @@ test("public pay: a paid invoice cannot be paid again; a double submit charges o
 
 test("Stripe mode: a second Pay click reuses the open Checkout Session for the invoice", async () => {
   const { pay, gw } = await stripeConnected();
-  gw.retrieveCheckoutSession = async (acct, id) => ({ id, status: "open", url: `https://checkout.stripe.com/c/pay/${id}` });
+  gw.retrieveCheckoutSession = async (acct, id) => ({ id, status: "open", url: `https://checkout.stripe.com/c/pay/${id}`, amount_total: 12000, currency: "usd" });
   const inv = await pay.save("invoice", "s1", { customer_name: "Pat", customer_email: "pat@x.com", items: [{ name: "Work", qty: 1, unit_cents: 12000 }] });
   await pay.invoiceAction("s1", inv.id, "send", { channels: {} });
   const first = await pay.createCheckout("invoice", inv.public_token, {});

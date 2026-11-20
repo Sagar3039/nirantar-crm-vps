@@ -710,6 +710,15 @@ function detectCampaignRecipientEvents(recipientId, before, after) {
 const ORDER_SOURCES = new Set(["link", "checkout", "order", "store"]);
 
 /**
+ * Test-mode payments (mock test cards, Stripe test keys; invoices they paid) start no workflow in production, like
+ * memberships (billing/testMode.js). Required lazily: this module keeps no top-level requires.
+ */
+function mutedTestPayment(doc) {
+  const { isTestPayment, testAutomationsMuted } = require("../billing/testMode");
+  return isTestPayment(doc) && testAutomationsMuted();
+}
+
+/**
  *   status becomes "succeeded"            -> payment_received (+ order_submitted for payment-link / checkout orders)
  *   refunded_cents grows (full / partial) -> payment_refunded (payload.amount_cents = this refund)
  */
@@ -717,6 +726,7 @@ function detectPaymentEvents(txId, before, after) {
   if (!after) return [];
   const subAccountId = after.sub_account_id || after.account_id || "";
   if (!subAccountId) return [];
+  if (mutedTestPayment(after)) return [];
   const base = { subAccountId, contactId: after.contact_id || null, contactEmail: lc(after.customer_email), collection: "PayTransaction", recordId: txId };
   const payload = { amount_cents: Number(after.amount_cents) || 0, source: after.source || "", source_id: after.source_id || "", description: after.description || "" };
   const events = [];
@@ -754,7 +764,9 @@ function detectInvoiceEvents(invoiceId, before, after) {
   if (after.status === "sent" && !(before && UNPAID_SENT.has(before.status)) && before?.status !== "paid") {
     events.push({ ...base, type: TRIGGER_TYPES.INVOICE_SENT, payload: { ...payload, source: after.source || "" } });
   }
-  if (after.status === "paid" && !(before && before.status === "paid")) events.push({ ...base, type: TRIGGER_TYPES.INVOICE_PAID, payload });
+  if (after.status === "paid" && !(before && before.status === "paid") && !mutedTestPayment({ paid_test_mode: after.paid_test_mode })) {
+    events.push({ ...base, type: TRIGGER_TYPES.INVOICE_PAID, payload });
+  }
   return events;
 }
 
@@ -786,6 +798,7 @@ function detectSubscriptionEvents(subscriptionId, before, after) {
   if (!after) return [];
   const subAccountId = after.sub_account_id || after.account_id || "";
   if (!subAccountId) return [];
+  if (mutedTestPayment(after)) return [];
   const base = { subAccountId, contactId: after.contact_id || null, contactEmail: lc(after.customer_email), collection: "PaySubscription", recordId: subscriptionId };
   const payload = {
     subscription_id: subscriptionId, product_id: after.product_id || "", product_name: after.product_name || "",

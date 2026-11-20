@@ -7,16 +7,27 @@
  *   "stripe" - the sub-account connected its own Stripe account through Stripe Connect (Standard, OAuth).
  *              Customers pay on Stripe-hosted Checkout; Stripe renews subscriptions; the Connect webhook
  *              (handleStripeEvent) marks things paid. Raw card data never reaches our servers.
- *   "test"   - no Stripe on the server (or not connected yet): the mock provider, which only accepts
- *              Stripe's published test card numbers and is labelled "Test mode" everywhere.
+ *   "test"   - no Stripe Connect on the server: the mock provider, which only accepts Stripe's published test card
+ *              numbers and is labelled "Test mode" everywhere. Test mode is off whenever the server can connect a
+ *              live Stripe account, and a live connection that was disconnected never falls back to it (B14).
+ *              Test-mode payments (mode "test", or Stripe with livemode false) are left out of stats and reports,
+ *              and in production they do not start workflows (billing/testMode.js).
+ *
+ * Invoices are settled against their total (B15): a payment for less marks the invoice "partially_paid" and flags it
+ * for review (the customer can pay the balance), a payment in another currency is flagged, an overpayment is paid +
+ * flagged. Editing or voiding an invoice expires its open Stripe Checkout Session. Issued invoices are voided, never
+ * deleted, and numbers come from a transactional per-account counter with a uniqueness check (P5-1).
  *
  * Collections (client-locked, written only here):
  *   PayProduct, PayInvoice, PayLink, PayTransaction, PaySubscription, PayEstimate, PayCoupon,
- *   PaySettings/{accountId} (tax rates, reminders, numbering, Stripe connection), PayWebhookEvent/{eventId}
+ *   PaySettings/{accountId} (tax rates, reminders, numbering, Stripe connection; written field by field),
+ *   PayWebhookEvent/{eventId} (dedupe receipts; also Stripe events parked until their subscription exists),
+ *   BillingConfig/payments_tick_state (the daily job's resume cursor)
  */
 const crypto = require("node:crypto");
 const core = require("./core");
 const { BillingError } = require("./service");
+const { isTestPayment } = require("./testMode");
 const appUrls = require("../lib/appUrls");
 // Workflow triggers "Subscription created / cancelled": PaySubscription has no Firestore trigger, so its writes are
 // reported here (queued runs; a no-op outside Cloud Functions, never throws).
@@ -45,6 +56,13 @@ const defaultAppUrl = () => appUrls.appOrigin();
 const DEFAULT_TERMS_DAYS = 7;
 const SEND_LOCK_MS = 2 * 60 * 1000; // an invoice send in progress blocks a second Send / Resend
 const PAY_LOCK_MS = 2 * 60 * 1000; // a test-mode payment in progress blocks a second submit
+const RENEW_LOCK_MS = 5 * 60 * 1000; // a test-mode renewal in progress (claimed by one tick) is skipped by another
+const TICK_PAGE = 200; // documents per page in the daily job
+const PARKED_EVENT_TTL_MS = 7 * DAY; // a Stripe event waiting for its subscription is dropped after a week
+/** Invoice statuses that mean "money was taken": no edit, no delete, no void (refund instead). */
+const SETTLED = ["paid", "partially_paid", "refunded", "partially_refunded"];
+/** What is still owed on an invoice (total minus what was paid in the invoice's currency). */
+const invoiceDue = (inv) => Math.max((Number(inv?.total_cents) || 0) - (Number(inv?.amount_paid_cents) || 0), 0);
 
 // ------------------------------------------------------------------ pure helpers (exported for tests) ----
 /**
@@ -157,9 +175,10 @@ ${doc.notes ? `<tr><td style="padding-top:18px;font-size:12px;color:#666;white-s
  * @param {object} deps
  *   db, provider (mock contract), billing (billing service: getAccount/subKey/ensureAccount/connectStripe),
  *   clock, stripe (gateway from stripe.js or null), notify ({ email, sms } async senders or null),
- *   appUrl () => base URL of the web app used in links we send.
+ *   appUrl () => base URL of the web app used in links we send,
+ *   wallClock () => real time in ms, for the daily job's time budget (tests move it; `clock` is the business date).
  */
-function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = defaultAppUrl, automation = automationEvents, memberships = membershipsHook }) {
+function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = defaultAppUrl, automation = automationEvents, memberships = membershipsHook, wallClock = () => Date.now() }) {
   const col = (t) => db.collection(COLL[t] || t);
   /** Report a PaySubscription write to the workflow engine (created / cancelled triggers) and to memberships. */
   const subscriptionWritten = async (id, before, after) => {
@@ -213,13 +232,23 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     };
   }
 
+  const settingsRef = (accountId) => db.collection("PaySettings").doc(accountId);
+
+  /**
+   * Field-level, transactional settings write (P5-1): only the top-level fields in `patch` change (each replaced
+   * whole), so a stale copy can never roll back the invoice / estimate counter (reserveNumber) or a Stripe update that
+   * landed meanwhile. Returns the document as written.
+   */
   async function writeSettings(accountId, patch) {
-    const ref = db.collection("PaySettings").doc(accountId);
-    const snap = await ref.get();
-    const cur = snap.exists ? snap.data() : { account_id: accountId, created_at: iso(clock()) };
-    const next = { ...cur, ...patch, account_id: accountId, updated_at: iso(clock()) };
-    await ref.set(next);
-    return next;
+    const ref = settingsRef(accountId);
+    const now = iso(clock());
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const fields = { ...patch, account_id: accountId, updated_at: now };
+      if (snap.exists) tx.update(ref, fields);
+      else tx.set(ref, { created_at: now, ...fields });
+      return { ...(snap.exists ? snap.data() : { created_at: now }), ...fields };
+    });
   }
 
   /** Public settings view (never returns OAuth internals). */
@@ -278,17 +307,36 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     return { ok: true, settings: settingsView(await getSettings(accountId).then((s) => ({ ...s, ...next }))) };
   }
 
-  /** Transactional per-account counter -> "INV-1001". */
-  async function nextNumber(accountId, kind) {
-    const ref = db.collection("PaySettings").doc(accountId);
+  /**
+   * Per-account counter -> "INV-1001", for use INSIDE a transaction (its reads; call `commit()` with the other writes).
+   * A number already used by a document of the account (a counter rolled back before P5-1, a prefix switched back)
+   * is skipped, so numbers stay unique per account. Only the counter field is written.
+   */
+  async function reserveNumber(tx, accountId, kind) {
+    const ref = settingsRef(accountId);
     const field = kind === "estimate" ? "next_estimate_number" : "next_invoice_number";
+    const snap = await tx.get(ref);
+    const d = snap.exists ? snap.data() : {};
+    const prefix = (kind === "estimate" ? d.estimate_prefix : d.invoice_prefix) || (kind === "estimate" ? "EST" : "INV");
+    let n = Math.max(Math.round(Number(d[field])) || 1001, 1);
+    for (let tries = 0; tries < 25; tries++, n++) {
+      const used = await tx.get(col(kind).where("account_id", "==", accountId).where("number", "==", `${prefix}-${n}`).limit(1));
+      if (used.empty) break;
+    }
+    return {
+      number: `${prefix}-${n}`,
+      commit: () => (snap.exists ? tx.update(ref, { [field]: n + 1 }) : tx.set(ref, { account_id: accountId, created_at: iso(clock()), [field]: n + 1 })),
+    };
+  }
+
+  /** Creates a numbered invoice / estimate and takes its number in ONE transaction: no gap, no duplicate. */
+  async function createNumbered(kind, accountId, row, ref = col(kind).doc()) {
     return db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      const d = snap.exists ? snap.data() : { account_id: accountId, created_at: iso(clock()) };
-      const n = Number(d[field]) || 1001;
-      tx.set(ref, { ...d, [field]: n + 1 });
-      const prefix = (kind === "estimate" ? d.estimate_prefix : d.invoice_prefix) || (kind === "estimate" ? "EST" : "INV");
-      return `${prefix}-${n}`;
+      const r = await reserveNumber(tx, accountId, kind);
+      const doc = { ...row, number: r.number };
+      tx.set(ref, doc);
+      r.commit();
+      return { id: ref.id, ...doc };
     });
   }
 
@@ -305,14 +353,27 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
   // ----------------------------------------------------------- connection ----
   const stripeReady = () => Boolean(stripe && stripe.configured);
 
-  /** { mode: "stripe"|"test", connected, account_id, ... } for one sub-account. */
+  /** The simulated test-mode connection (mock), kept on the sub-account's BillingAccount. */
+  async function mockConnection(accountId) {
+    const owner = billing?.getAccount ? await billing.getAccount(billing.subKey(accountId)) : null;
+    return owner?.stripe_connect?.connected ? owner.stripe_connect : null;
+  }
+
+  /**
+   * { mode: "stripe"|"test", connected, account_id, ... } for one sub-account.
+   * Test mode (B14) is only reachable when the server cannot connect a live Stripe account, and never as a silent
+   * fallback: after a live connection is disconnected, test mode counts only if it was switched on again afterwards.
+   */
   async function connection(accountId, settings = null) {
     const s = settings || await getSettings(accountId);
     if (s.stripe?.connected && s.stripe.account_id) {
       return { mode: "stripe", connected: true, account_id: s.stripe.account_id, livemode: Boolean(s.stripe.livemode), charges_enabled: s.stripe.charges_enabled !== false, payouts_enabled: Boolean(s.stripe.payouts_enabled), business_name: s.stripe.business_name || "", connected_at: s.stripe.connected_at || null, server_ready: stripeReady() };
     }
-    const owner = billing?.getAccount ? await billing.getAccount(billing.subKey(accountId)) : null;
-    if (owner?.stripe_connect?.connected) return { mode: "test", ...owner.stripe_connect, connected: true, server_ready: stripeReady() };
+    if (!stripe?.connectReady) {
+      const mock = await mockConnection(accountId);
+      const liveEnded = s.stripe?.disconnected_at || null;
+      if (mock && (!liveEnded || String(mock.connected_at || "") >= String(liveEnded))) return { mode: "test", ...mock, connected: true, server_ready: stripeReady() };
+    }
     return { mode: stripeReady() ? "stripe" : "test", connected: false, server_ready: stripeReady(), connect_ready: Boolean(stripe?.connectReady) };
   }
 
@@ -470,24 +531,48 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     } else throw bad("This resource cannot be edited.");
 
     if (id) {
-      const cur = await getOwned(type, accountId, id);
-      if (type === "invoice" && ["paid", "void", "refunded", "partially_refunded"].includes(cur.status)) throw pre("A paid or void invoice cannot be edited.");
-      if (type === "estimate" && ["accepted", "invoiced", "void"].includes(cur.status)) throw pre("An accepted, invoiced or void estimate cannot be edited.");
-      if (type === "invoice" && cur.recurring && doc.recurring) {
-        // keep the schedule's progress when only the content changes
-        doc.recurring_cycles = cur.recurring_cycles || 0;
-        doc.recurring_next_at = cur.recurring_cycles ? cur.recurring_next_at : doc.recurring_next_at;
-      }
-      await col(type).doc(id).set({ ...strip(cur), ...doc, updated_at: now });
-      return { id, ...cur, ...doc };
+      const notEditable = (cur) => {
+        if (type === "invoice" && ["void", ...SETTLED].includes(cur.status)) return pre("A paid, partially paid or void invoice cannot be edited.");
+        if (type === "estimate" && ["accepted", "invoiced", "void"].includes(cur.status)) return pre("An accepted, invoiced or void estimate cannot be edited.");
+        return null;
+      };
+      const before = await getOwned(type, accountId, id);
+      const why = notEditable(before);
+      if (why) throw why;
+      // B15: the customer may have a Stripe Checkout Session open for the old amount. Expire it first (if it was paid
+      // meanwhile, that payment is applied and the edit refused), and forget it in the same write as the edit.
+      if (type === "invoice" && before.checkout_session_id) await closeCheckoutSession(accountId, before.checkout_session_id);
+      // Only the edited fields are written, after re-reading the document: a payment, a send or a coupon use that
+      // lands meanwhile is never overwritten by a stale copy.
+      const ref = col(type).doc(id);
+      const saved = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists || snap.data().account_id !== accountId) throw bad("Not found.");
+        const cur = snap.data();
+        const stop = notEditable(cur);
+        if (stop) throw stop;
+        const patch = { ...doc, updated_at: now };
+        if (type === "invoice" && cur.recurring && doc.recurring) {
+          // keep the schedule's progress when only the content changes
+          patch.recurring_cycles = cur.recurring_cycles || 0;
+          patch.recurring_next_at = cur.recurring_cycles ? cur.recurring_next_at : doc.recurring_next_at;
+        }
+        if (type === "invoice") Object.assign(patch, { checkout_session_id: null, checkout_session_expires_at: null });
+        tx.update(ref, patch);
+        return { lateSession: type === "invoice" && cur.checkout_session_id && cur.checkout_session_id !== before.checkout_session_id ? cur.checkout_session_id : null, row: { id, ...cur, ...patch } };
+      });
+      // A session opened between the first read and the write was for the old amount too.
+      if (saved.lateSession) await closeCheckoutSession(accountId, saved.lateSession).catch((err) => console.warn("[payments] stale checkout session not expired:", err.message));
+      return saved.row;
     }
     const row = { ...doc, account_id: accountId, created_at: now };
-    if (type === "invoice") {
-      Object.assign(row, { status: doc.recurring ? "recurring" : "draft", number: doc.recurring ? "RECURRING" : await nextNumber(accountId, "invoice"), public_token: token(), reminders_sent: [] });
-    }
-    if (type === "estimate") Object.assign(row, { status: "draft", number: await nextNumber(accountId, "estimate"), public_token: token() });
+    if (type === "invoice") Object.assign(row, { status: doc.recurring ? "recurring" : "draft", public_token: token(), reminders_sent: [] });
+    if (type === "estimate") Object.assign(row, { status: "draft", public_token: token() });
     if (type === "link") row.public_token = token();
     if (type === "coupon") row.uses = 0;
+    // Invoices and estimates take their number in the same transaction that creates them (no gap, no duplicate).
+    if (type === "estimate" || (type === "invoice" && !doc.recurring)) return createNumbered(type, accountId, row);
+    if (type === "invoice") row.number = "RECURRING";
     const ref = await col(type).add(row);
     return { id: ref.id, ...row };
   }
@@ -495,7 +580,16 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
   async function remove(type, accountId, id) {
     if (!["product", "invoice", "link", "estimate", "coupon"].includes(type)) throw bad("This resource cannot be deleted.");
     const cur = await getOwned(type, accountId, id);
-    if (type === "invoice" && ["paid", "partially_refunded", "refunded"].includes(cur.status)) throw pre("Paid invoices cannot be deleted. Refund the payment instead.");
+    if (type === "invoice") {
+      if (SETTLED.includes(cur.status)) throw pre("Paid invoices cannot be deleted. Refund the payment instead.");
+      // P5-1: an invoice that was issued (sent at least once, or past draft) keeps its number: it is voided, not
+      // deleted. Only a draft that never left the building, or a recurring schedule, is deleted.
+      const issued = cur.status !== "recurring" && (cur.status !== "draft" || Boolean(cur.sent_at));
+      if (issued) {
+        if (cur.status !== "void") await invoiceAction(accountId, id, "void");
+        return { ok: true, voided: true };
+      }
+    }
     await col(type).doc(id).delete();
     return { ok: true };
   }
@@ -553,9 +647,9 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
   async function invoiceAction(accountId, id, action, payload = {}) {
     const inv = await getOwned("invoice", accountId, id);
     const now = iso(clock());
+    const ref = col("invoice").doc(id);
     if (action === "send" || action === "resend") {
       const channels = payload.channels || { email: true, sms: false };
-      const ref = col("invoice").doc(id);
       // Claim the send atomically: a double click, or Send and Resend racing, must not deliver twice or
       // overwrite a newer state (e.g. a payment that lands while the email goes out).
       const claim = await db.runTransaction(async (tx) => {
@@ -566,8 +660,9 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         if (["paid", "void", "refunded", "partially_refunded"].includes(cur.status)) throw pre(`Invoice is already ${cur.status.replace("_", " ")}.`);
         if (cur.send_lock_until && Date.parse(cur.send_lock_until) > clock()) throw pre("This invoice is being sent right now. Wait a moment, then refresh.");
         // "Send" on an invoice that is already sent (stale screen, second click) is a no-op; "Resend" sends again.
-        if (action === "send" && cur.status === "sent") return { already: true, cur };
-        const patch = { status: "sent", sent_at: cur.sent_at || now, last_sent_at: now, send_lock_until: iso(clock() + SEND_LOCK_MS) };
+        if (action === "send" && ["sent", "partially_paid"].includes(cur.status)) return { already: true, cur };
+        // A partly paid invoice stays partly paid when it is sent again (for the balance).
+        const patch = { status: cur.status === "partially_paid" ? "partially_paid" : "sent", sent_at: cur.sent_at || now, last_sent_at: now, send_lock_until: iso(clock() + SEND_LOCK_MS) };
         tx.update(ref, patch);
         return { cur: { ...cur, ...patch } };
       });
@@ -582,99 +677,261 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       }
       return { ok: true, url: delivery.url, delivery };
     }
+    /** Re-reads the invoice in a transaction, checks it, writes only `patch(cur)`'s fields. */
+    const updateInvoice = (check, patch) => db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const cur = snap.exists ? snap.data() : null;
+      if (!cur || cur.account_id !== accountId) throw bad("Invoice not found.");
+      check(cur);
+      const p = patch(cur);
+      tx.update(ref, p);
+      return { ...cur, ...p };
+    });
     if (action === "void") {
-      if (["paid", "partially_refunded"].includes(inv.status)) throw pre("Refund a paid invoice instead of voiding it.");
-      await col("invoice").doc(id).set({ ...strip(inv), status: "void", voided_at: now, recurring_active: false });
+      const refuse = (cur) => { if (["paid", "partially_paid", "partially_refunded"].includes(cur.status)) throw pre("Refund the payment instead of voiding this invoice."); };
+      refuse(inv);
+      if (inv.status === "void") return { ok: true };
+      // Its Stripe Checkout Session must not stay payable (B15); a payment that completed meanwhile is applied instead.
+      if (inv.checkout_session_id) await closeCheckoutSession(accountId, inv.checkout_session_id);
+      await updateInvoice(refuse, () => ({ status: "void", voided_at: now, recurring_active: false, checkout_session_id: null, checkout_session_expires_at: null }));
       return { ok: true };
     }
     if (action === "stop_recurring" || action === "resume_recurring") {
       if (!inv.recurring) throw pre("This invoice does not repeat.");
-      await col("invoice").doc(id).set({ ...strip(inv), recurring_active: action === "resume_recurring" });
+      await updateInvoice(() => {}, () => ({ recurring_active: action === "resume_recurring" }));
       return { ok: true };
     }
     if (action === "record_payment") {
-      if (["paid", "void", "recurring"].includes(inv.status)) throw pre(inv.status === "paid" ? "Invoice is already paid." : "This invoice cannot take a payment.");
+      // Paid offline: what is still owed is recorded, in the same transaction that marks the invoice paid, so a double
+      // click (or a card payment landing at the same moment) can never book it twice.
       const method = ["cash", "cheque", "bank_transfer", "other"].includes(payload.method) ? payload.method : "other";
-      await col("invoice").doc(id).set({ ...strip(inv), status: "paid", paid_at: now, paid_via: method });
-      await recordTx({
-        account_id: accountId, source: "invoice", source_id: id, description: `${inv.number} - ${inv.customer_name}`, customer_name: inv.customer_name, customer_email: inv.customer_email || "",
-        contact_id: inv.contact_id || null, amount_cents: inv.total_cents, status: "succeeded", method, mode: "manual", created_at: now,
+      const txRef = col("transaction").doc();
+      const r = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const cur = snap.exists ? snap.data() : null;
+        if (!cur || cur.account_id !== accountId) throw bad("Invoice not found.");
+        if (cur.status === "paid") throw pre("Invoice is already paid.");
+        if (["void", "recurring", "refunded", "partially_refunded"].includes(cur.status)) throw pre("This invoice cannot take a payment.");
+        const due = invoiceDue(cur);
+        const paidIds = paymentIds(cur);
+        tx.set(txRef, {
+          account_id: accountId, source: "invoice", source_id: id, description: `${cur.number} - ${cur.customer_name}`, customer_name: cur.customer_name, customer_email: cur.customer_email || "",
+          contact_id: cur.contact_id || null, amount_cents: due, currency: cur.currency || "usd", status: "succeeded", method, mode: "manual", created_at: now,
+        });
+        tx.update(ref, {
+          status: "paid", paid_at: now, paid_via: method, amount_paid_cents: (Number(cur.amount_paid_cents) || 0) + due, amount_due_cents: 0,
+          payment_transaction_ids: [...paidIds, txRef.id], transaction_id: cur.transaction_id || txRef.id, needs_review: false, review_reason: null, paid_test_mode: false,
+        });
+        return { first: paidIds.length === 0, couponId: cur.coupon_id || null };
       });
-      if (inv.coupon_id) await redeemCoupon(inv.coupon_id);
-      return { ok: true };
+      if (r.first && r.couponId) await redeemCoupon(r.couponId);
+      return { ok: true, transaction_id: txRef.id };
     }
     throw bad("Unknown action.");
   }
 
-  /** Recurring templates -> real invoices (called by the daily scheduler). */
-  async function generateRecurring(nowMs = clock()) {
-    const snap = await col("invoice").where("recurring_active", "==", true).limit(2000).get();
-    const results = [];
-    for (const d of snap.docs) {
-      const tpl = { id: d.id, ...d.data() };
-      if (!tpl.recurring || tpl.status !== "recurring" || !tpl.recurring_next_at || Date.parse(tpl.recurring_next_at) > nowMs) continue;
+  const paymentIds = (inv) => (Array.isArray(inv.payment_transaction_ids) ? inv.payment_transaction_ids : inv.transaction_id ? [inv.transaction_id] : []);
+
+  /**
+   * B15: books one payment against an invoice, in one transaction, comparing it with what is still owed.
+   *   same currency, covers the balance  -> "paid" (more than owed: paid, flagged "overpaid" for review)
+   *   same currency, less than owed      -> "partially_paid", flagged "underpaid"; the customer can pay the balance
+   *   another currency                   -> nothing counted, flagged "currency_mismatch"; no more online payments
+   * An invoice already paid, refunded or void keeps its state and the payment is flagged for a refund.
+   * Idempotent per transaction id. Returns { status, first } | { duplicate_payment } | { already } | { missing }.
+   */
+  async function settleInvoice(invoiceId, { txId, amount, currency = null, method, contactId = null, testMode = false }) {
+    const ref = col("invoice").doc(invoiceId);
+    const txRef = col("transaction").doc(txId);
+    const now = iso(clock());
+    return db.runTransaction(async (t) => {
+      const snap = await t.get(ref);
+      if (!snap.exists) return { missing: true };
+      const cur = snap.data();
+      const paidIds = paymentIds(cur);
+      if (paidIds.includes(txId)) return { already: true, status: cur.status };
+      if (["paid", "refunded", "partially_refunded", "void"].includes(cur.status)) {
+        // Paid twice (two Checkout tabs) or after a void: the invoice keeps its first payment; this one is refunded.
+        t.update(txRef, { duplicate_payment: true, needs_refund: true, duplicate_of: cur.transaction_id || null, review_reason: cur.status === "void" ? "paid_after_void" : "duplicate_payment" });
+        return { duplicate_payment: true, status: cur.status };
+      }
+      const invCurrency = String(cur.currency || "usd").toLowerCase();
+      const payCurrency = String(currency || invCurrency).toLowerCase();
+      const total = Number(cur.total_cents) || 0;
+      const before = Number(cur.amount_paid_cents) || 0;
+      const patch = { payment_transaction_ids: [...paidIds, txId], last_payment_at: now };
+      if (!cur.transaction_id) patch.transaction_id = txId;
+      if (contactId && !cur.contact_id) patch.contact_id = contactId;
+      if (payCurrency !== invCurrency) {
+        // On hold until someone looks: no reminders asking the customer to pay again meanwhile.
+        Object.assign(patch, { needs_review: true, review_reason: "currency_mismatch", reminders_paused: true, unmatched_payment: { transaction_id: txId, amount_cents: amount, currency: payCurrency } });
+        t.update(txRef, { needs_review: true, review_reason: "currency_mismatch" });
+      } else {
+        const paid = before + (Number(amount) || 0);
+        Object.assign(patch, { amount_paid_cents: paid, amount_due_cents: Math.max(total - paid, 0) });
+        if (paid >= total) {
+          Object.assign(patch, { status: "paid", paid_at: now, paid_via: method, paid_test_mode: Boolean(testMode), needs_review: paid > total, review_reason: paid > total ? "overpaid" : null, overpaid_cents: Math.max(paid - total, 0) });
+        } else {
+          Object.assign(patch, { status: "partially_paid", needs_review: true, review_reason: "underpaid" });
+        }
+      }
+      t.update(ref, patch);
+      return { status: patch.status || cur.status, first: paidIds.length === 0 };
+    });
+  }
+
+  /**
+   * Expires an invoice's Stripe Checkout Session so it cannot be paid any more (B15: the invoice was edited or
+   * voided). If the customer completed it meanwhile, that payment is applied and the change refused. Without Stripe on
+   * the server or a connection there is nothing to expire: the caller forgets the session and recordPaid's amount
+   * check still catches a late payment.
+   */
+  async function closeCheckoutSession(accountId, sessionId) {
+    if (!sessionId || !stripeReady()) return { closed: false };
+    const conn = await connection(accountId);
+    if (conn.mode !== "stripe" || !conn.account_id) return { closed: false };
+    let session = null;
+    try {
+      session = stripe.expireCheckoutSession ? await stripe.expireCheckoutSession(conn.account_id, sessionId) : null;
+    } catch (err) {
+      // Already expired / completed (Stripe refuses to expire those), or a network error: look at it.
+      session = stripe.retrieveCheckoutSession ? await stripe.retrieveCheckoutSession(conn.account_id, sessionId).catch(() => null) : null;
+      if (!session) console.warn(`[payments] checkout session ${sessionId} could not be expired:`, err.message);
+    }
+    if (session && (session.status === "complete" || session.payment_status === "paid")) {
+      await applyCheckoutSession(session, conn.account_id).catch((e) => console.warn("[payments] completed checkout not applied:", e.message));
+      throw pre("The customer has just paid this invoice through Stripe Checkout, so it can no longer be changed. Refresh to see the payment.");
+    }
+    return { closed: Boolean(session && session.status === "expired") };
+  }
+
+  // ------------------------------------------------------ daily job paging ----
+  /**
+   * B7: walks every document of `query` in document-id order, `pageSize` at a time, from just after `after`, until it
+   * runs out or the wall clock passes `deadline`. Returns { complete, cursor } (cursor: the last id handled, to resume
+   * from). At least one document is handled per call, so a run always makes progress. A document that throws is
+   * logged in `errors` and skipped, so one bad document never blocks the rest.
+   */
+  async function pageThrough(query, { after = null, deadline = Infinity, pageSize = TICK_PAGE, errors = [] } = {}, onDoc) {
+    let cursor = after || null;
+    let handled = 0;
+    const late = () => handled > 0 && wallClock() > deadline;
+    for (;;) {
+      if (late()) return { complete: false, cursor };
+      let q = query.orderBy("__name__").limit(pageSize);
+      if (cursor) q = q.startAfter(cursor);
+      const snap = await q.get();
+      for (const d of snap.docs) {
+        if (late()) return { complete: false, cursor };
+        try { await onDoc(d); } catch (err) { errors.push(`${d.id}: ${err.message}`); }
+        cursor = d.id;
+        handled++;
+      }
+      if (snap.docs.length < pageSize) return { complete: true, cursor: null };
+    }
+  }
+
+  /**
+   * One cycle of a recurring template, claimed in a transaction: the child invoice has a deterministic id
+   * (<template>_c<cycle>), takes its number, and the template moves to the next date, all in one commit. A retried or
+   * overlapping run finds the template no longer due and generates nothing. Sent after the commit ("send" is a no-op
+   * for an invoice that is already sent).
+   */
+  async function generateOne(templateId, nowMs) {
+    const tplRef = col("invoice").doc(templateId);
+    const made = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(tplRef);
+      if (!snap.exists) return null;
+      const tpl = { id: templateId, ...snap.data() };
+      if (!tpl.recurring_active || !tpl.recurring || tpl.status !== "recurring" || !tpl.recurring_next_at || Date.parse(tpl.recurring_next_at) > nowMs) return null;
       const r = tpl.recurring;
-      const runAt = Date.parse(tpl.recurring_next_at);
-      const issue = iso(runAt).slice(0, 10);
-      const due = iso(runAt + r.due_in_days * DAY).slice(0, 10);
-      const number = await nextNumber(tpl.account_id, "invoice");
-      const child = {
-        ...strip(tpl), status: "draft", number, public_token: token(), parent_id: tpl.id, due_date: due, issue_date: issue,
-        created_at: iso(nowMs), reminders_sent: [], recurring: null, recurring_active: false, recurring_next_at: null, recurring_cycles: null,
-        // a coupon with duration "once" only applies to the first generated invoice
-        ...(tpl.recurring_cycles > 0 && tpl.coupon_id ? { coupon_id: null, coupon_code: null, ...computeTotals(tpl.items, { discountPercent: tpl.discount_percent, taxPercent: tpl.tax_percent }) } : {}),
-      };
-      const ref = await col("invoice").add(child);
       const cycles = (tpl.recurring_cycles || 0) + 1;
+      const childRef = col("invoice").doc(`${templateId}_c${cycles}`);
+      const existing = await tx.get(childRef);
+      const num = existing.exists ? null : await reserveNumber(tx, tpl.account_id, "invoice");
+      const runAt = Date.parse(tpl.recurring_next_at);
       const anchor = Date.parse(`${r.start_date}T00:00:00Z`);
       const nextAt = nthPeriod(anchor, r.interval, r.interval_count, cycles);
       const ended = r.end_date && iso(nextAt).slice(0, 10) > r.end_date;
-      await col("invoice").doc(tpl.id).set({ ...strip(tpl), recurring_cycles: cycles, recurring_next_at: iso(nextAt), recurring_active: !ended, last_generated_id: ref.id, last_generated_at: iso(nowMs) });
-      let delivery = null;
-      try { delivery = await invoiceAction(tpl.account_id, ref.id, "send", { channels: r.channels }); } catch (err) { delivery = { error: err.message }; }
-      results.push({ template: tpl.id, invoice: ref.id, number, delivery });
-    }
-    return results;
+      if (!existing.exists) {
+        tx.set(childRef, {
+          ...strip(tpl), status: "draft", number: num.number, public_token: token(), parent_id: tpl.id,
+          due_date: iso(runAt + r.due_in_days * DAY).slice(0, 10), issue_date: iso(runAt).slice(0, 10),
+          created_at: iso(nowMs), reminders_sent: [], recurring: null, recurring_active: false, recurring_next_at: null, recurring_cycles: null,
+          last_generated_id: null, last_generated_at: null, checkout_session_id: null, checkout_session_expires_at: null,
+          // a coupon with duration "once" only applies to the first generated invoice
+          ...(tpl.recurring_cycles > 0 && tpl.coupon_id ? { coupon_id: null, coupon_code: null, ...computeTotals(tpl.items, { discountPercent: tpl.discount_percent, taxPercent: tpl.tax_percent }) } : {}),
+        });
+        num.commit();
+      }
+      tx.update(tplRef, { recurring_cycles: cycles, recurring_next_at: iso(nextAt), recurring_active: !ended, last_generated_id: childRef.id, last_generated_at: iso(nowMs) });
+      return { accountId: tpl.account_id, channels: r.channels, invoiceId: childRef.id, number: existing.exists ? existing.data().number : num.number };
+    });
+    if (!made) return null;
+    let delivery = null;
+    try { delivery = await invoiceAction(made.accountId, made.invoiceId, "send", { channels: made.channels }); } catch (err) { delivery = { error: err.message }; }
+    return { template: templateId, invoice: made.invoiceId, number: made.number, delivery };
   }
 
-  /** Overdue / upcoming reminders (daily). */
-  async function sendReminders(nowMs = clock()) {
-    const snap = await col("invoice").where("status", "==", "sent").limit(3000).get();
+  /** Recurring templates -> real invoices, one page at a time (the daily job). */
+  async function runRecurring(nowMs, opts = {}) {
+    const results = [];
+    const page = await pageThrough(col("invoice").where("recurring_active", "==", true), opts, async (d) => {
+      const t = d.data();
+      if (!t.recurring || t.status !== "recurring" || !t.recurring_next_at || Date.parse(t.recurring_next_at) > nowMs) return;
+      const r = await generateOne(d.id, nowMs);
+      if (r) results.push(r);
+    });
+    return { results, ...page };
+  }
+
+  /** Recurring templates -> real invoices (every due template, however many). */
+  async function generateRecurring(nowMs = clock()) {
+    return (await runRecurring(nowMs)).results;
+  }
+
+  /** Overdue / upcoming reminders, one page at a time (the daily job). */
+  async function runReminders(nowMs, opts = {}) {
     const cache = new Map();
-    const out = [];
-    for (const d of snap.docs) {
+    const results = [];
+    const page = await pageThrough(col("invoice").where("status", "==", "sent"), opts, async (d) => {
       const inv = { id: d.id, ...d.data() };
-      if (!inv.due_date || inv.reminders_paused) continue;
+      if (!inv.due_date || inv.reminders_paused) return;
       if (!cache.has(inv.account_id)) cache.set(inv.account_id, await getSettings(inv.account_id));
       const s = cache.get(inv.account_id);
-      if (!s.reminders.enabled || !s.reminders.offsets.length) continue;
+      if (!s.reminders.enabled || !s.reminders.offsets.length) return;
       const due = reminderDue(inv, s.reminders.offsets, nowMs);
-      if (!due) continue;
+      if (!due) return;
       // Claim the reminder first, on the invoice as it is NOW: it may have been paid or voided since the query,
       // and two overlapping runs must not both send. Only reminder fields are written, never a stale copy.
       const ref = col("invoice").doc(inv.id);
       const claimed = await db.runTransaction(async (tx) => {
         const cur = await tx.get(ref);
         if (!cur.exists || cur.data().status !== "sent" || (cur.data().reminders_sent || []).includes(due.offset)) return false;
-        tx.set(ref, { reminders_sent: [...new Set([...(cur.data().reminders_sent || []), due.offset, ...due.skipped])], last_reminder_at: iso(nowMs) }, { merge: true });
+        tx.update(ref, { reminders_sent: [...new Set([...(cur.data().reminders_sent || []), due.offset, ...due.skipped])], last_reminder_at: iso(nowMs) });
         return true;
       });
-      if (!claimed) continue;
+      if (!claimed) return;
       const delivery = await deliver(inv.account_id, { kind: "invoice", doc: inv, channels: s.reminders.channels, reminder: due.offset });
-      await ref.set({ last_delivery: { email: delivery.email || null, sms: delivery.sms || null, at: iso(nowMs), reminder: due.offset } }, { merge: true });
-      out.push({ invoice: inv.id, offset: due.offset, email: delivery.email?.ok || false, sms: delivery.sms?.ok || false });
-    }
-    return out;
+      await ref.update({ last_delivery: { email: delivery.email || null, sms: delivery.sms || null, at: iso(nowMs), reminder: due.offset } });
+      results.push({ invoice: inv.id, offset: due.offset, email: delivery.email?.ok || false, sms: delivery.sms?.ok || false });
+    });
+    return { results, ...page };
+  }
+
+  /** Overdue / upcoming reminders (every sent invoice, however many). */
+  async function sendReminders(nowMs = clock()) {
+    return (await runReminders(nowMs)).results;
   }
 
   // ----------------------------------------------------------- estimates ----
   async function estimateAction(accountId, id, action, payload = {}) {
     const est = await getOwned("estimate", accountId, id);
     const now = iso(clock());
+    const ref = col("estimate").doc(id);
     if (action === "send") {
       // Same claim as invoices: a double click (or two tabs) delivers once, and only the send fields are written,
       // so an acceptance that lands meanwhile is never overwritten by a stale copy.
-      const ref = col("estimate").doc(id);
       const claim = await db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         const cur = snap.exists ? { id, ...snap.data() } : null;
@@ -695,55 +952,82 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       }
       return { ok: true, url: delivery.url, delivery };
     }
+    /** Re-reads the estimate in a transaction, checks it, writes only the changed fields. */
+    const updateEstimate = (check, patch) => db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const cur = snap.exists ? snap.data() : null;
+      if (!cur || cur.account_id !== accountId) throw bad("Estimate not found.");
+      check(cur);
+      tx.update(ref, patch);
+    });
     if (action === "void") {
-      if (est.status === "invoiced") throw pre("This estimate was already turned into an invoice.");
-      await col("estimate").doc(id).set({ ...strip(est), status: "void" });
+      const check = (cur) => { if (cur.status === "invoiced") throw pre("This estimate was already turned into an invoice."); };
+      check(est);
+      await updateEstimate(check, { status: "void", voided_at: now });
       return { ok: true };
     }
     if (action === "mark_accepted") {
-      if (!["draft", "sent", "declined", "expired"].includes(est.status)) throw pre(`Estimate is ${est.status}.`);
-      await col("estimate").doc(id).set({ ...strip(est), status: "accepted", accepted_at: now, accepted_by: "staff" });
+      const check = (cur) => { if (!["draft", "sent", "declined", "expired"].includes(cur.status)) throw pre(`Estimate is ${cur.status}.`); };
+      check(est);
+      await updateEstimate(check, { status: "accepted", accepted_at: now, accepted_by: "staff" });
       return { ok: true };
     }
     if (action === "convert") {
-      if (est.status === "invoiced") throw pre("This estimate was already turned into an invoice.");
-      if (est.status === "void") throw pre("A void estimate cannot be invoiced.");
-      const settings = await getSettings(accountId);
-      const number = await nextNumber(accountId, "invoice");
-      const inv = {
-        account_id: accountId, customer_name: est.customer_name, customer_email: est.customer_email || "", customer_phone: est.customer_phone || "", contact_id: est.contact_id || null,
-        title: est.title === "Estimate" ? "Invoice" : est.title, items: est.items, discount_percent: est.discount_percent || 0,
-        tax_rate_id: est.tax_rate_id || null, tax_name: est.tax_name || "", tax_percent: est.tax_percent || 0, coupon_code: est.coupon_code || null, coupon_id: est.coupon_id || null,
-        subtotal_cents: est.subtotal_cents, discount_cents: est.discount_cents, coupon_discount_cents: est.coupon_discount_cents || 0, tax_cents: est.tax_cents, total_cents: est.total_cents,
-        notes: est.notes || "", currency: est.currency || "usd", issue_date: today(), due_date: addDays(today(), termsDays(settings)),
-        status: "draft", number, public_token: token(), reminders_sent: [], estimate_id: id, created_at: now,
+      const check = (cur) => {
+        if (cur.status === "invoiced") throw pre("This estimate was already turned into an invoice.");
+        if (cur.status === "void") throw pre("A void estimate cannot be invoiced.");
       };
-      const ref = await col("invoice").add(inv);
-      await col("estimate").doc(id).set({ ...strip(est), status: "invoiced", invoice_id: ref.id, invoiced_at: now });
+      check(est);
+      const settings = await getSettings(accountId);
+      // One transaction: the estimate is re-checked, the invoice takes its number and is created, the estimate is
+      // marked invoiced. A double click converts once.
+      const invRef = col("invoice").doc();
+      const number = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const cur = snap.exists ? snap.data() : null;
+        if (!cur || cur.account_id !== accountId) throw bad("Estimate not found.");
+        check(cur);
+        const num = await reserveNumber(tx, accountId, "invoice");
+        tx.set(invRef, {
+          account_id: accountId, customer_name: cur.customer_name, customer_email: cur.customer_email || "", customer_phone: cur.customer_phone || "", contact_id: cur.contact_id || null,
+          title: cur.title === "Estimate" ? "Invoice" : cur.title, items: cur.items, discount_percent: cur.discount_percent || 0,
+          tax_rate_id: cur.tax_rate_id || null, tax_name: cur.tax_name || "", tax_percent: cur.tax_percent || 0, coupon_code: cur.coupon_code || null, coupon_id: cur.coupon_id || null,
+          subtotal_cents: cur.subtotal_cents, discount_cents: cur.discount_cents, coupon_discount_cents: cur.coupon_discount_cents || 0, tax_cents: cur.tax_cents, total_cents: cur.total_cents,
+          notes: cur.notes || "", currency: cur.currency || "usd", issue_date: today(), due_date: addDays(today(), termsDays(settings)),
+          status: "draft", number: num.number, public_token: token(), reminders_sent: [], estimate_id: id, created_at: now,
+        });
+        num.commit();
+        tx.update(ref, { status: "invoiced", invoice_id: invRef.id, invoiced_at: now });
+        return num.number;
+      });
       let delivery = null;
-      if (payload.send) delivery = (await invoiceAction(accountId, ref.id, "send", { channels: payload.channels || { email: true } })).delivery;
-      return { ok: true, invoice_id: ref.id, number, delivery };
+      if (payload.send) delivery = (await invoiceAction(accountId, invRef.id, "send", { channels: payload.channels || { email: true } })).delivery;
+      return { ok: true, invoice_id: invRef.id, number, delivery };
     }
     throw bad("Unknown action.");
   }
 
-  async function expireEstimates(nowMs = clock()) {
-    const snap = await col("estimate").where("status", "==", "sent").limit(3000).get();
+  /** Sent estimates past their expiry date -> "expired", one page at a time (the daily job). */
+  async function runEstimateExpiry(nowMs, opts = {}) {
     const day = iso(nowMs).slice(0, 10);
     let n = 0;
-    for (const d of snap.docs) {
-      if (!(d.data().expires_on && d.data().expires_on < day)) continue;
+    const page = await pageThrough(col("estimate").where("status", "==", "sent"), opts, async (d) => {
+      if (!(d.data().expires_on && d.data().expires_on < day)) return;
       // Re-check inside a transaction: the customer may have just accepted or declined it.
       const ref = col("estimate").doc(d.id);
       const expired = await db.runTransaction(async (tx) => {
         const cur = await tx.get(ref);
         if (!cur.exists || cur.data().status !== "sent") return false;
-        tx.set(ref, { status: "expired", expired_at: iso(nowMs) }, { merge: true });
+        tx.update(ref, { status: "expired", expired_at: iso(nowMs) });
         return true;
       });
       if (expired) n++;
-    }
-    return n;
+    });
+    return { results: n, ...page };
+  }
+
+  async function expireEstimates(nowMs = clock()) {
+    return (await runEstimateExpiry(nowMs)).results;
   }
 
   // ---------------------------------------------------------- transactions ----
@@ -780,12 +1064,23 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     }
     const refunded = already + amount;
     const status = refunded >= tx.amount_cents ? "refunded" : "partially_refunded";
-    await col("transaction").doc(txId).set({ ...strip(tx), status, refunded_cents: refunded, refunded_at: iso(clock()), refund_reason: str(reason, 200), refund_ids: [...(tx.refund_ids || []), refundId].filter(Boolean) });
-    if (tx.source === "invoice" && tx.source_id) {
-      const inv = await col("invoice").doc(tx.source_id).get();
-      if (inv.exists && inv.data().account_id === accountId) await col("invoice").doc(tx.source_id).set({ ...inv.data(), status });
-    }
+    await col("transaction").doc(txId).update({ status, refunded_cents: refunded, refunded_at: iso(clock()), refund_reason: str(reason, 200), refund_ids: [...(tx.refund_ids || []), refundId].filter(Boolean) });
+    await invoiceRefunded(tx, status, accountId);
     return { ok: true, status, refunded_cents: refunded };
+  }
+
+  /**
+   * A refund of an invoice payment moves the invoice to refunded / partially refunded (only that field is written).
+   * Refunding a duplicate payment leaves the invoice alone (it is still paid by its first payment), and an invoice
+   * paid in several parts is only partially refunded by one of them.
+   */
+  async function invoiceRefunded(tx, txStatus, accountId) {
+    if (tx.source !== "invoice" || !tx.source_id || tx.duplicate_payment) return;
+    const ref = col("invoice").doc(tx.source_id);
+    const inv = await ref.get();
+    if (!inv.exists || inv.data().account_id !== accountId) return;
+    const status = txStatus === "refunded" && paymentIds(inv.data()).length > 1 ? "partially_refunded" : txStatus;
+    await ref.update({ status });
   }
 
   // ---------------------------------------------------------- subscriptions ----
@@ -799,10 +1094,11 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       else await stripe.cancelSubscriptionNow(conn.account_id, sub.stripe_subscription_id);
     }
     const now = iso(clock());
-    const next = atPeriodEnd && ["active", "trialing"].includes(sub.status)
-      ? { ...strip(sub), cancel_at_period_end: true, cancel_requested_at: now }
-      : { ...strip(sub), status: "canceled", canceled_at: now, ended_at: now, cancel_at_period_end: false };
-    await col("subscription").doc(id).set(next);
+    const patch = atPeriodEnd && ["active", "trialing"].includes(sub.status)
+      ? { cancel_at_period_end: true, cancel_requested_at: now }
+      : { status: "canceled", canceled_at: now, ended_at: now, cancel_at_period_end: false };
+    await col("subscription").doc(id).update(patch);
+    const next = { ...strip(sub), ...patch };
     await subscriptionWritten(id, sub, next);
     return { ok: true, status: next.status, cancel_at_period_end: Boolean(next.cancel_at_period_end) };
   }
@@ -815,7 +1111,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       const conn = await connection(accountId);
       await stripe.setCancelAtPeriodEnd(conn.account_id, sub.stripe_subscription_id, false);
     }
-    await col("subscription").doc(id).set({ ...strip(sub), cancel_at_period_end: false, cancel_requested_at: null });
+    await col("subscription").doc(id).update({ cancel_at_period_end: false, cancel_requested_at: null });
     return { ok: true };
   }
 
@@ -835,64 +1131,104 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     };
   }
 
+  const RENEWABLE = ["active", "trialing", "past_due"];
+
   /**
-   * Test-mode renewals + dunning (Stripe-mode subscriptions are renewed by Stripe and synced by the webhook).
-   * Due = active/trialing with next_billing_at <= now, or past_due with next_retry_at <= now.
+   * One test-mode renewal (or dunning retry), resume-safe (B7): the subscription is claimed in a transaction (still
+   * due, not claimed by another run in the last few minutes), the charge has an idempotency key per cycle and retry,
+   * the transaction id is deterministic (a re-run overwrites the same record), and only the subscription's own fields
+   * are written afterwards. Returns { id, result } or null when there was nothing to do.
    */
-  async function renewSubscriptions(nowMs = clock()) {
-    const out = [];
-    const cache = new Map();
-    for (const status of ["active", "trialing", "past_due"]) {
-      const snap = await col("subscription").where("status", "==", status).limit(3000).get();
-      for (const d of snap.docs) {
-        const sub = { id: d.id, ...d.data() };
-        if (sub.mode === "stripe") continue;
-        const dueAt = status === "past_due" ? sub.next_retry_at : sub.next_billing_at;
-        if (!dueAt || Date.parse(dueAt) > nowMs) continue;
-        if (!cache.has(sub.account_id)) cache.set(sub.account_id, await getSettings(sub.account_id));
-        const settings = cache.get(sub.account_id);
-        if (sub.cancel_at_period_end) {
-          const ended = { ...strip(sub), status: "canceled", canceled_at: iso(nowMs), ended_at: sub.next_billing_at, cancel_at_period_end: false };
-          await col("subscription").doc(sub.id).set(ended);
-          await subscriptionWritten(sub.id, sub, ended);
-          out.push({ id: sub.id, result: "canceled_at_period_end" });
-          continue;
-        }
-        const cycle = sub.cycles || 0;
-        const charge = await provider.charge({
-          customerId: null, paymentMethodId: null, behavior: sub.mock_behavior || "ok", amount: sub.price_cents, currency: sub.currency || "usd",
-          description: `${sub.product_name} subscription`, idempotencyKey: `paysub:${sub.id}:${cycle}:${sub.retry_count || 0}`,
-        });
-        const txBase = {
-          account_id: sub.account_id, source: "subscription", source_id: sub.id, description: `${sub.product_name} - renewal`, customer_name: sub.customer_name, customer_email: sub.customer_email || "",
-          contact_id: sub.contact_id || null, amount_cents: sub.price_cents, method: sub.card_label || "card", mode: "test", created_at: iso(nowMs),
-        };
-        if (charge.ok) {
-          await recordTx({ ...txBase, status: "succeeded", provider_charge_id: charge.id });
-          const anchor = Date.parse(sub.anchor_at || sub.created_at);
-          const cycles = cycle + 1;
-          const periodStart = sub.next_billing_at;
-          const next = nthPeriod(anchor, sub.interval, sub.interval_count || 1, cycles);
-          await col("subscription").doc(sub.id).set({ ...strip(sub), status: "active", cycles, current_period_start: periodStart, current_period_end: iso(next), next_billing_at: iso(next), retry_count: 0, next_retry_at: null, last_payment_at: iso(nowMs), last_failure: null });
-          out.push({ id: sub.id, result: "paid" });
-        } else {
-          await recordTx({ ...txBase, status: "failed", failure_message: charge.failure_message || "Payment failed." });
-          const retries = (sub.retry_count || 0) + 1;
-          const plan = settings.subscriptions.retry_days;
-          if (retries > plan.length) {
-            const final = settings.subscriptions.final_action === "unpaid" ? "unpaid" : "canceled";
-            const ended = { ...strip(sub), status: final, retry_count: retries, next_retry_at: null, last_failure: charge.failure_message || "Payment failed.", ...(final === "canceled" ? { canceled_at: iso(nowMs), ended_at: iso(nowMs) } : {}) };
-            await col("subscription").doc(sub.id).set(ended);
-            await subscriptionWritten(sub.id, sub, ended);
-            out.push({ id: sub.id, result: final });
-          } else {
-            await col("subscription").doc(sub.id).set({ ...strip(sub), status: "past_due", retry_count: retries, next_retry_at: iso(nowMs + plan[retries - 1] * DAY), past_due_since: sub.past_due_since || iso(nowMs), last_failure: charge.failure_message || "Payment failed." });
-            out.push({ id: sub.id, result: "past_due" });
-          }
-        }
-      }
+  async function renewOne(subId, nowMs, settings) {
+    const ref = col("subscription").doc(subId);
+    const sub = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const cur = { id: subId, ...snap.data() };
+      if (cur.mode === "stripe" || !RENEWABLE.includes(cur.status)) return null;
+      const dueAt = cur.status === "past_due" ? cur.next_retry_at : cur.next_billing_at;
+      if (!dueAt || Date.parse(dueAt) > nowMs) return null;
+      if (cur.renew_lock_until && Date.parse(cur.renew_lock_until) > clock()) return null;
+      tx.update(ref, { renew_lock_until: iso(clock() + RENEW_LOCK_MS) });
+      return cur;
+    });
+    if (!sub) return null;
+    const write = async (patch) => {
+      await ref.update({ ...patch, renew_lock_until: null });
+      return { ...strip(sub), ...patch, renew_lock_until: null };
+    };
+    if (sub.cancel_at_period_end) {
+      const ended = await write({ status: "canceled", canceled_at: iso(nowMs), ended_at: sub.next_billing_at, cancel_at_period_end: false });
+      await subscriptionWritten(sub.id, sub, ended);
+      return { id: sub.id, result: "canceled_at_period_end" };
     }
-    return out;
+    const cycle = sub.cycles || 0;
+    const attempt = sub.retry_count || 0;
+    const charge = await provider.charge({
+      customerId: null, paymentMethodId: null, behavior: sub.mock_behavior || "ok", amount: sub.price_cents, currency: sub.currency || "usd",
+      description: `${sub.product_name} subscription`, idempotencyKey: `paysub:${sub.account_id}:${sub.id}:${cycle}:${attempt}`,
+    });
+    const txBase = {
+      id: `paysub_${sub.id}_${cycle}_${attempt}`,
+      account_id: sub.account_id, source: "subscription", source_id: sub.id, description: `${sub.product_name} - renewal`, customer_name: sub.customer_name, customer_email: sub.customer_email || "",
+      contact_id: sub.contact_id || null, amount_cents: sub.price_cents, currency: sub.currency || "usd", method: sub.card_label || "card", mode: "test", created_at: iso(nowMs),
+    };
+    if (charge.ok) {
+      await recordTx({ ...txBase, status: "succeeded", provider_charge_id: charge.id });
+      const anchor = Date.parse(sub.anchor_at || sub.created_at);
+      const cycles = cycle + 1;
+      const next = nthPeriod(anchor, sub.interval, sub.interval_count || 1, cycles);
+      await write({ status: "active", cycles, current_period_start: sub.next_billing_at, current_period_end: iso(next), next_billing_at: iso(next), retry_count: 0, next_retry_at: null, last_payment_at: iso(nowMs), last_failure: null });
+      return { id: sub.id, result: "paid" };
+    }
+    await recordTx({ ...txBase, status: "failed", failure_message: charge.failure_message || "Payment failed." });
+    const retries = attempt + 1;
+    const plan = settings.subscriptions.retry_days;
+    if (retries > plan.length) {
+      const final = settings.subscriptions.final_action === "unpaid" ? "unpaid" : "canceled";
+      const ended = await write({ status: final, retry_count: retries, next_retry_at: null, last_failure: charge.failure_message || "Payment failed.", ...(final === "canceled" ? { canceled_at: iso(nowMs), ended_at: iso(nowMs) } : {}) });
+      await subscriptionWritten(sub.id, sub, ended);
+      return { id: sub.id, result: final };
+    }
+    await write({ status: "past_due", retry_count: retries, next_retry_at: iso(nowMs + plan[retries - 1] * DAY), past_due_since: sub.past_due_since || iso(nowMs), last_failure: charge.failure_message || "Payment failed." });
+    return { id: sub.id, result: "past_due" };
+  }
+
+  /**
+   * Test-mode renewals + dunning, one page at a time (the daily job). Stripe-mode subscriptions are renewed by Stripe
+   * and synced by the webhook. Due = active/trialing with next_billing_at <= now, or past_due with next_retry_at <= now.
+   * A sub-account whose test mode is off (it went live, or turned test mode off) is not charged in test mode (B14).
+   * Cursor: { status, after }.
+   */
+  async function runRenewals(nowMs, { after = null, deadline = Infinity, pageSize = TICK_PAGE, errors = [] } = {}) {
+    const results = [];
+    const settingsCache = new Map();
+    const testOn = new Map();
+    const start = after && RENEWABLE.includes(after.status) ? RENEWABLE.indexOf(after.status) : 0;
+    for (const status of RENEWABLE.slice(start)) {
+      const from = after && after.status === status ? after.after || null : null;
+      const page = await pageThrough(col("subscription").where("status", "==", status), { after: from, deadline, pageSize, errors }, async (d) => {
+        const sub = d.data();
+        if (sub.mode === "stripe") return;
+        const dueAt = status === "past_due" ? sub.next_retry_at : sub.next_billing_at;
+        if (!dueAt || Date.parse(dueAt) > nowMs) return;
+        if (!settingsCache.has(sub.account_id)) settingsCache.set(sub.account_id, await getSettings(sub.account_id));
+        const settings = settingsCache.get(sub.account_id);
+        if (!testOn.has(sub.account_id)) {
+          const conn = await connection(sub.account_id, settings);
+          testOn.set(sub.account_id, conn.mode === "test" && conn.connected);
+        }
+        if (!testOn.get(sub.account_id)) return;
+        const r = await renewOne(d.id, nowMs, settings);
+        if (r) results.push(r);
+      });
+      if (!page.complete) return { results, complete: false, cursor: { status, after: page.cursor } };
+    }
+    return { results, complete: true, cursor: null };
+  }
+
+  async function renewSubscriptions(nowMs = clock()) {
+    return (await runRenewals(nowMs)).results;
   }
 
   // -------------------------------------------------------------- coupons ----
@@ -908,20 +1244,33 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
   }
 
   // ---------------------------------------------------------------- stats ----
+  /**
+   * Payments page totals. Test-mode money (mock test cards, Stripe test keys) is not revenue (B14): it is left out of
+   * every figure and reported separately as test_*.
+   */
   async function stats(accountId) {
     const [tx, invoices, subs] = await Promise.all([list("transaction", accountId), list("invoice", accountId), list("subscription", accountId)]);
-    const ok = tx.filter((t) => ["succeeded", "partially_refunded"].includes(t.status));
+    const collected = tx.filter((t) => ["succeeded", "partially_refunded"].includes(t.status));
+    const ok = collected.filter((t) => !isTestPayment(t));
+    const test = collected.filter((t) => isTestPayment(t));
+    const net = (t) => t.amount_cents - Number(t.refunded_cents || 0);
     const monthStart = `${today().slice(0, 7)}-01`;
-    const live = subs.filter((s) => ["active", "trialing", "past_due"].includes(s.status));
+    const running = subs.filter((s) => ["active", "trialing", "past_due"].includes(s.status));
+    const live = running.filter((s) => !isTestPayment(s));
+    const open = invoices.filter((i) => ["sent", "partially_paid"].includes(i.status));
     return {
-      gross_cents: ok.reduce((s, t) => s + t.amount_cents - Number(t.refunded_cents || 0), 0),
-      month_cents: ok.filter((t) => (t.created_at || "") >= monthStart).reduce((s, t) => s + t.amount_cents - Number(t.refunded_cents || 0), 0),
+      gross_cents: ok.reduce((s, t) => s + net(t), 0),
+      month_cents: ok.filter((t) => (t.created_at || "") >= monthStart).reduce((s, t) => s + net(t), 0),
       transactions: ok.length,
-      outstanding_cents: invoices.filter((i) => i.status === "sent").reduce((s, i) => s + i.total_cents, 0),
+      outstanding_cents: open.reduce((s, i) => s + invoiceDue(i), 0),
       draft_cents: invoices.filter((i) => i.status === "draft").reduce((s, i) => s + i.total_cents, 0),
-      overdue: invoices.filter((i) => i.status === "sent" && i.due_date && i.due_date < today()).length,
+      overdue: open.filter((i) => i.due_date && i.due_date < today()).length,
+      needs_review: invoices.filter((i) => i.needs_review).length,
       active_subscriptions: live.length,
       mrr_cents: live.filter((s) => s.status !== "past_due").reduce((s, x) => s + monthlyValue(x.price_cents, x.interval, x.interval_count), 0),
+      test_gross_cents: test.reduce((s, t) => s + net(t), 0),
+      test_transactions: test.length,
+      test_subscriptions: running.length - live.length,
     };
   }
 
@@ -974,6 +1323,8 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       allow_coupons: type === "link" ? Boolean(doc.allow_coupons) : false, collect_phone: Boolean(doc.collect_phone),
       recurring: recurring.length > 0, recurring_items: recurring,
       accepted_at: doc.accepted_at || null, accepted_name: doc.accepted_name || null, invoice_paid_at: doc.paid_at || null,
+      // Invoices: what was paid so far and what is still owed (a partly paid invoice is paid off with its balance).
+      ...(type === "invoice" ? { amount_paid_cents: Number(doc.amount_paid_cents) || 0, amount_due_cents: invoiceDue(doc), on_hold: doc.review_reason === "currency_mismatch" } : {}),
       test_cards: conn.mode === "test" ? [{ number: "4242 4242 4242 4242", note: "Succeeds" }, { number: "4000 0000 0000 0002", note: "Declined" }, { number: "4000 0000 0000 9995", note: "Insufficient funds" }] : [],
     };
   }
@@ -981,6 +1332,8 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
   function payable(type, doc) {
     if (type === "invoice" && ["paid", "void", "refunded", "partially_refunded"].includes(doc.status)) throw pre(`This invoice is ${doc.status.replace("_", " ")}.`);
     if (type === "invoice" && doc.status === "draft") throw pre("This invoice has not been sent yet.");
+    if (type === "invoice" && doc.review_reason === "currency_mismatch") throw pre("This invoice is being reviewed by the business. Please contact them before paying again.");
+    if (type === "invoice" && !(invoiceDue(doc) > 0) && Number(doc.total_cents) > 0) throw pre("Nothing is left to pay on this invoice.");
     if (type === "link" && !doc.is_active) throw pre("This payment link is no longer active.");
     if (type === "estimate") throw bad("Estimates are accepted, not paid. Accept it to get an invoice.");
   }
@@ -1020,7 +1373,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     }
   }
 
-  async function markPaid({ type, doc, amount, payer, method, mode, couponId = null, chargeId = null, paymentIntent = null, txId = null, stripeSub = null, mockBehavior = null }) {
+  async function markPaid({ type, doc, amount, currency = null, livemode = null, payer, method, mode, couponId = null, chargeId = null, paymentIntent = null, txId = null, stripeSub = null, mockBehavior = null }) {
     // Claim the payment atomically: the success page (confirmCheckout) and Stripe's webhook can both arrive at
     // once, and only one of them may record it (and create the subscription).
     if (txId) {
@@ -1031,14 +1384,14 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       }
     }
     try {
-      return await recordPaid({ type, doc, amount, payer, method, mode, couponId, chargeId, paymentIntent, txId, stripeSub, mockBehavior });
+      return await recordPaid({ type, doc, amount, currency, livemode, payer, method, mode, couponId, chargeId, paymentIntent, txId, stripeSub, mockBehavior });
     } catch (err) {
       if (txId) await col("transaction").doc(txId).delete().catch(() => {}); // let the retry record it
       throw err;
     }
   }
 
-  async function recordPaid({ type, doc, amount, payer, method, mode, couponId, chargeId, paymentIntent, txId, stripeSub, mockBehavior }) {
+  async function recordPaid({ type, doc, amount, currency, livemode, payer, method, mode, couponId, chargeId, paymentIntent, txId, stripeSub, mockBehavior }) {
     const now = iso(clock());
     const contactId = doc.contact_id || (await payerContactId(doc.account_id, payer));
     if (contactId && !doc.contact_id) doc = { ...doc, contact_id: contactId };
@@ -1046,25 +1399,25 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       id: txId || undefined,
       account_id: doc.account_id, source: type, source_id: doc.id, description: type === "invoice" ? `${doc.number} - ${doc.title || "Invoice"}` : doc.title || doc.name,
       customer_name: payer.name, customer_email: payer.email || "", customer_phone: payer.phone || "", contact_id: doc.contact_id || null,
-      amount_cents: amount, method, status: "succeeded", mode, provider_charge_id: chargeId, provider_payment_intent: paymentIntent, coupon_id: couponId, created_at: now,
+      amount_cents: amount, currency: String(currency || doc.currency || "usd").toLowerCase(), method, status: "succeeded", mode,
+      ...(typeof livemode === "boolean" ? { livemode } : {}),
+      provider_charge_id: chargeId, provider_payment_intent: paymentIntent, coupon_id: couponId, created_at: now,
     });
     if (type === "invoice") {
-      const cur = await col("invoice").doc(doc.id).get();
-      const curData = cur.exists ? cur.data() : null;
-      if (curData?.status === "paid" && curData.transaction_id && curData.transaction_id !== tx.id) {
-        // Paid twice (e.g. two Stripe Checkout tabs): keep the first payment on the invoice, flag this one for a refund.
-        await col("transaction").doc(tx.id).update({ duplicate_payment: true, needs_refund: true, duplicate_of: curData.transaction_id });
-        return { ok: true, id: tx.id, duplicate_payment: true };
-      }
-      await col("invoice").doc(doc.id).set({ ...(cur.exists ? cur.data() : strip(doc)), status: "paid", paid_at: now, paid_via: method, transaction_id: tx.id, ...(contactId ? { contact_id: (cur.exists && cur.data().contact_id) || contactId } : {}) });
-    } else if (type === "link") {
+      // B15: the payment is compared with what the invoice still owes (and its currency) before it counts as paid.
+      const settled = await settleInvoice(doc.id, { txId: tx.id, amount, currency, method, contactId, testMode: isTestPayment({ mode, livemode }) });
+      if (settled.duplicate_payment) return { ok: true, id: tx.id, duplicate_payment: true };
+      if (couponId && settled.first) await redeemCoupon(couponId);
+      return { ok: true, id: tx.id, invoice_status: settled.status || null };
+    }
+    if (type === "link") {
       for (const item of doc.items.filter((i) => i.product_id)) {
         const prod = await col("product").doc(item.product_id).get();
         if (!prod.exists || prod.data().account_id !== doc.account_id || prod.data().interval === "one_time") continue;
         const product = { id: item.product_id, ...prod.data() };
         const unit = Math.round(item.unit_cents * item.qty * (1 + (doc.tax_percent || 0) / 100));
         const extra = { source_link_id: doc.id, first_transaction_id: tx.id };
-        if (mode === "stripe") Object.assign(extra, { stripe_subscription_id: stripeSub?.id || null, stripe_customer_id: stripeSub?.customer || null });
+        if (mode === "stripe") Object.assign(extra, { stripe_subscription_id: stripeSub?.id || null, stripe_customer_id: stripeSub?.customer || null, ...(typeof livemode === "boolean" ? { livemode } : {}) });
         else Object.assign(extra, { mock_behavior: mockBehavior || "ok", card_label: method });
         const row = newSubscription({ accountId: doc.account_id, product, item: { price_cents: unit }, customer: { ...payer, contact_id: doc.contact_id || null }, mode, extra });
         const subRef = await col("subscription").add(row);
@@ -1090,7 +1443,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const who = cleanPayer(type, doc, payer);
 
     let coupon = null;
-    let amount = doc.total_cents;
+    let amount = type === "invoice" ? invoiceDue(doc) : doc.total_cents;
     if (type === "link" && payer.coupon_code) {
       if (!doc.allow_coupons) throw pre("Coupons cannot be used on this payment.");
       coupon = await usableCoupon(doc.account_id, payer.coupon_code);
@@ -1098,16 +1451,18 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     }
 
     // Invoices: re-check the status and claim a short payment lock in one transaction, so a double submit (or a
-    // second tab) cannot charge an invoice twice or pay one that was paid a moment ago.
+    // second tab) cannot charge an invoice twice or pay one that was paid a moment ago. The amount is what the
+    // invoice owes NOW (its balance, when it was partly paid).
     const lockRef = type === "invoice" ? col("invoice").doc(doc.id) : null;
     if (lockRef) {
-      await db.runTransaction(async (tx) => {
+      amount = await db.runTransaction(async (tx) => {
         const snap = await tx.get(lockRef);
         if (!snap.exists) throw bad("This payment page does not exist.");
         const cur = snap.data();
         payable("invoice", cur);
         if (cur.pay_lock_until && Date.parse(cur.pay_lock_until) > clock()) throw pre("A payment for this invoice is already being processed. Refresh the page in a moment.");
         tx.update(lockRef, { pay_lock_until: iso(clock() + PAY_LOCK_MS) });
+        return invoiceDue(cur);
       });
     }
     try {
@@ -1129,7 +1484,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       }
       // With the page's idempotency key, a retried / double submit gets the same charge back and records it once.
       const txId = payer.idempotency_key && out.id ? `test_${String(out.id).replace(/[^A-Za-z0-9_-]/g, "")}` : null;
-      await markPaid({ type, doc, amount, payer: who, method, mode: "test", couponId: coupon?.id || (type === "invoice" ? doc.coupon_id : null), chargeId: out.id, txId, mockBehavior: v.card.behavior });
+      await markPaid({ type, doc, amount, currency: doc.currency || "usd", payer: who, method, mode: "test", couponId: coupon?.id || (type === "invoice" ? doc.coupon_id : null), chargeId: out.id, txId, mockBehavior: v.card.behavior });
       return { ok: true, amount_cents: amount, receipt: out.id };
     } finally {
       if (lockRef) await lockRef.update({ pay_lock_until: null }).catch(() => {});
@@ -1144,15 +1499,19 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     if (conn.mode !== "stripe" || !conn.connected) throw pre("This business has not connected Stripe yet.");
     if (!stripeReady()) throw pre("Online payments are temporarily unavailable. Please contact the business.");
     payable(type, doc);
+    const invoiceAmount = type === "invoice" ? invoiceDue(doc) : null;
     // Invoices: a second click / second tab reuses the open Checkout Session instead of opening another one that
-    // could be paid as well. A session that was already completed means the invoice is paid.
+    // could be paid as well. A session that was already completed means the invoice is paid. A session for another
+    // amount (the invoice changed, or was partly paid since) is expired, never reused (B15).
     if (type === "invoice" && doc.checkout_session_id && Date.parse(doc.checkout_session_expires_at || "") > clock() && stripe.retrieveCheckoutSession) {
       const prev = await stripe.retrieveCheckoutSession(conn.account_id, doc.checkout_session_id).catch(() => null);
       if (prev && (prev.status === "complete" || prev.payment_status === "paid")) {
         await applyCheckoutSession(prev, conn.account_id).catch(() => null);
         throw pre("This invoice has already been paid.");
       }
-      if (prev && prev.status === "open" && prev.url) return { ok: true, url: prev.url, session_id: prev.id, reused: true };
+      const sameAmount = prev && Number(prev.amount_total) === invoiceAmount && String(prev.currency || doc.currency || "usd").toLowerCase() === String(doc.currency || "usd").toLowerCase();
+      if (prev && prev.status === "open" && prev.url && sameAmount) return { ok: true, url: prev.url, session_id: prev.id, reused: true };
+      if (prev && prev.status === "open") await closeCheckoutSession(doc.account_id, prev.id);
     }
     const who = cleanPayer(type, doc, payer);
     const back = publicUrl(type, tokenValue, origin);
@@ -1193,7 +1552,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         params.discounts = [{ coupon: c.id }];
       }
     } else {
-      const totals = type === "link" ? linkTotals(doc, coupon) : { total_cents: doc.total_cents };
+      const totals = type === "link" ? linkTotals(doc, coupon) : { total_cents: invoiceAmount };
       if (!(totals.total_cents >= 50)) throw pre("The amount is too small to pay by card.");
       params.mode = "payment";
       params.line_items = [{ quantity: 1, price_data: { currency: doc.currency || "usd", unit_amount: totals.total_cents, product_data: { name: type === "invoice" ? `${doc.title || "Invoice"} ${doc.number}` : doc.name, description: doc.items.map((i) => `${i.name} x ${i.qty}`).join(", ").slice(0, 400) || undefined } } }];
@@ -1201,8 +1560,8 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     }
     const s = await stripe.createCheckoutSession(conn.account_id, params);
     if (type === "invoice") {
-      // Stripe Checkout Sessions stay open for 24 hours; reuse this one for 23.
-      await col("invoice").doc(doc.id).update({ checkout_session_id: s.id, checkout_session_expires_at: iso(clock() + 23 * 3600000) }).catch(() => {});
+      // Stripe Checkout Sessions stay open for 24 hours; reuse this one for 23 (while the amount is the same).
+      await col("invoice").doc(doc.id).update({ checkout_session_id: s.id, checkout_session_expires_at: iso(clock() + 23 * 3600000), checkout_amount_cents: invoiceAmount }).catch(() => {});
     }
     return { ok: true, url: s.url, session_id: s.id };
   }
@@ -1221,10 +1580,14 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const payer = { name: meta.payer_name || session.customer_details?.name || session.customer_details?.email || "", email: (session.customer_details?.email || session.customer_email || "").toLowerCase(), phone: meta.payer_phone || session.customer_details?.phone || "" };
     const sub = session.subscription ? { id: typeof session.subscription === "string" ? session.subscription : session.subscription.id, customer: typeof session.customer === "string" ? session.customer : session.customer?.id } : null;
     const pi = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id || null;
-    return markPaid({
-      type: meta.source_type, doc, amount: Number(session.amount_total || 0), payer, method: "Stripe Checkout", mode: "stripe",
+    const out = await markPaid({
+      type: meta.source_type, doc, amount: Number(session.amount_total || 0), currency: session.currency || null,
+      livemode: typeof session.livemode === "boolean" ? session.livemode : null, payer, method: "Stripe Checkout", mode: "stripe",
       couponId: meta.coupon_id || null, paymentIntent: pi, txId: `stripe_${session.id}`, stripeSub: sub,
     });
+    // Subscription events that arrived before this session (invoice.paid often does) were parked: apply them now.
+    if (sub?.id) await replayParked(sub.id).catch((err) => console.warn(`[payments] parked events for ${sub.id} not replayed yet:`, err.message));
+    return out;
   }
 
   async function confirmCheckout(type, tokenValue, sessionId) {
@@ -1251,9 +1614,16 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const signer = str(name, 120);
     if (accept && !signer) throw bad("Type your full name to accept.");
     const now = iso(clock());
-    await col("estimate").doc(est.id).set(accept
-      ? { ...strip(est), status: "accepted", accepted_at: now, accepted_name: signer, accepted_by: "customer" }
-      : { ...strip(est), status: "declined", declined_at: now, declined_reason: str(reason, 500) });
+    // Only the response fields are written, on the estimate as it is now (staff may have voided or converted it).
+    const ref = col("estimate").doc(est.id);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const cur = snap.exists ? snap.data() : {};
+      if (!["sent", "declined"].includes(cur.status) || (!accept && cur.status === "declined")) throw pre(`This estimate is ${cur.status || "no longer available"}.`);
+      tx.update(ref, accept
+        ? { status: "accepted", accepted_at: now, accepted_name: signer, accepted_by: "customer" }
+        : { status: "declined", declined_at: now, declined_reason: str(reason, 500) });
+    });
     return { ok: true, status: accept ? "accepted" : "declined" };
   }
 
@@ -1275,17 +1645,135 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     }
   }
 
+  const idOf = (v) => (typeof v === "string" ? v : v?.id || null);
+  /** The Stripe subscription a Stripe invoice belongs to (any API version: Basil moved it under `parent`). */
+  const invoiceSubscriptionId = (obj) => idOf(obj.subscription) || idOf(obj.parent?.subscription_details?.subscription) || idOf(obj.subscription_details?.subscription) || null;
+  /** Our metadata on a Stripe subscription, or copied by Stripe onto its invoices; null when it is not ours. */
+  const nirantarMeta = (obj) => {
+    const m = obj.parent?.subscription_details?.metadata || obj.subscription_details?.metadata || obj.metadata || null;
+    return m && m.app === "nirantar" ? m : null;
+  };
+
+  /** Our PaySubscription for a Stripe subscription id, when the event comes from the connected account that owns it. */
+  async function findSubscription(sid, acct) {
+    if (!sid) return null;
+    const snap = await col("subscription").where("stripe_subscription_id", "==", sid).limit(1).get();
+    if (snap.empty) return null;
+    const s = { id: snap.docs[0].id, ...snap.docs[0].data() };
+    const settings = await getSettings(s.account_id);
+    return settings.stripe?.account_id === acct ? s : null;
+  }
+
+  /**
+   * C12: the payment behind a Stripe invoice. Since API 2025-03-31.basil (the SDK pins 2025-08-27.basil) an Invoice
+   * has no `payment_intent` / `charge`: its payments are InvoicePayment objects ({ status, is_default, payment: { type,
+   * payment_intent | charge } }), in `invoice.payments` only when expanded, else listed by GET /v1/invoice_payments
+   * ?invoice=<id>. Older payloads still carry the fields. A failure to ask Stripe throws (the webhook fails and Stripe
+   * retries), so a renewal is never recorded without the ids its refunds and disputes are matched by.
+   */
+  async function invoicePaymentRefs(obj, acct) {
+    const none = { paymentIntent: null, chargeId: null };
+    const legacy = { paymentIntent: idOf(obj.payment_intent), chargeId: idOf(obj.charge) };
+    if (legacy.paymentIntent || legacy.chargeId) return legacy;
+    const pick = (list) => {
+      const paid = (Array.isArray(list) ? list : []).filter((p) => p && (!p.status || p.status === "paid"));
+      const p = paid.find((x) => x.is_default) || paid[0];
+      const r = { paymentIntent: idOf(p?.payment?.payment_intent), chargeId: idOf(p?.payment?.charge) };
+      return r.paymentIntent || r.chargeId ? r : null;
+    };
+    const inline = pick(obj.payments?.data);
+    if (inline) return inline;
+    if (!(Number(obj.amount_paid) > 0) || !obj.id || !acct || !stripeReady() || !stripe.listInvoicePayments) return none;
+    return pick(await stripe.listInvoicePayments(acct, obj.id)) || none;
+  }
+
+  /** What a parked event keeps of the Stripe object: ids, amounts, periods, our metadata. No customer details. */
+  function slimEvent(event) {
+    const o = event.data?.object || {};
+    const meta = (m) => (m ? { app: m.app || null, account_id: m.account_id || null, source_type: m.source_type || null, source_id: m.source_id || null } : null);
+    const sid = o.object === "subscription" ? null : invoiceSubscriptionId(o);
+    const object = {
+      id: o.id, object: o.object, status: o.status, billing_reason: o.billing_reason, currency: o.currency, livemode: o.livemode,
+      amount_paid: o.amount_paid, amount_due: o.amount_due, attempt_count: o.attempt_count, next_payment_attempt: o.next_payment_attempt,
+      payment_intent: idOf(o.payment_intent), charge: idOf(o.charge),
+      payments: Array.isArray(o.payments?.data) ? { data: o.payments.data.map((p) => ({ status: p.status, is_default: p.is_default, payment: { type: p.payment?.type, payment_intent: idOf(p.payment?.payment_intent), charge: idOf(p.payment?.charge) } })) } : undefined,
+      lines: o.lines?.data?.[0]?.period ? { data: [{ period: o.lines.data[0].period }] } : undefined,
+      parent: sid ? { subscription_details: { subscription: sid, metadata: meta(o.parent?.subscription_details?.metadata || o.subscription_details?.metadata) } } : undefined,
+      cancel_at_period_end: o.cancel_at_period_end, current_period_end: o.current_period_end, ended_at: o.ended_at,
+      items: o.items?.data?.[0]?.current_period_end ? { data: [{ current_period_end: o.items.data[0].current_period_end }] } : undefined,
+      metadata: o.object === "subscription" ? meta(o.metadata) : undefined,
+    };
+    return JSON.parse(JSON.stringify({ id: event.id, type: event.type, account: event.account || null, created: event.created || null, livemode: event.livemode, data: { object } }));
+  }
+
+  /**
+   * C11: a subscription event for a subscription we do not know yet. Stripe often sends invoice.paid (and
+   * customer.subscription.*) before checkout.session.completed creates our PaySubscription. When the event is ours
+   * (our metadata, from the connected account that owns that sub-account) it is parked on its PayWebhookEvent receipt
+   * and applied as soon as the subscription exists (applyCheckoutSession, or the daily sweep). Anything else is ignored
+   * as before (a connected Stripe account also has subscriptions that are not ours).
+   */
+  async function parkEvent(event, sid) {
+    const meta = nirantarMeta(event.data?.object || {});
+    if (!sid || !meta?.account_id || !event.account) return { ignored: "unknown subscription" };
+    const settings = await getSettings(meta.account_id);
+    if (settings.stripe?.account_id !== event.account) return { ignored: "unknown subscription" };
+    await db.collection("PayWebhookEvent").doc(event.id).set({ pending: true, pending_subscription: sid, parked_at: iso(clock()), event: slimEvent(event) }, { merge: true });
+    // The checkout may have created the subscription in the meantime: then this is applied right away.
+    if (await findSubscription(sid, event.account)) await replayParked(sid);
+    return { pending: true, waiting_for: sid };
+  }
+
+  /** Applies the events parked for a Stripe subscription, oldest first, each once. */
+  async function replayParked(sid) {
+    const snap = await db.collection("PayWebhookEvent").where("pending_subscription", "==", sid).limit(50).get();
+    const parked = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => e.pending && e.event)
+      .sort((a, b) => (Number(a.event.created) || 0) - (Number(b.event.created) || 0));
+    const out = [];
+    for (const e of parked) {
+      const ref = db.collection("PayWebhookEvent").doc(e.id);
+      const claimed = await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref);
+        if (!s.exists || !s.data().pending) return false;
+        tx.update(ref, { pending: false, replay_started_at: iso(clock()) });
+        return true;
+      });
+      if (!claimed) continue;
+      let r;
+      try {
+        r = await processStripeEvent(e.event);
+      } catch (err) {
+        await ref.update({ pending: true, last_error: String(err.message || err).slice(0, 300) }).catch(() => {});
+        throw err;
+      }
+      if (r?.pending) continue; // parked itself again
+      await ref.update({ event: null, replayed_at: iso(clock()) });
+      out.push({ event: e.id, type: e.event.type, result: r });
+    }
+    return out;
+  }
+
+  /** Daily sweep of parked events: apply those whose subscription exists now, drop those older than a week. */
+  async function runParkedSweep(nowMs, opts = {}) {
+    let replayed = 0;
+    let expired = 0;
+    const page = await pageThrough(db.collection("PayWebhookEvent").where("pending", "==", true), opts, async (d) => {
+      const e = d.data();
+      if (e.pending_subscription && e.event?.account && (await findSubscription(e.pending_subscription, e.event.account))) {
+        replayed += (await replayParked(e.pending_subscription)).length;
+        return;
+      }
+      if (!(Date.parse(e.parked_at || "") + PARKED_EVENT_TTL_MS < nowMs)) return;
+      await db.collection("PayWebhookEvent").doc(d.id).update({ pending: false, event: null, expired_at: iso(nowMs) });
+      console.warn(`[payments] parked Stripe event ${d.id} (${e.event?.type || "?"}) expired: subscription ${e.pending_subscription} never appeared`);
+      expired++;
+    });
+    return { results: { replayed, expired }, ...page };
+  }
+
   async function processStripeEvent(event) {
     const obj = event.data?.object || {};
     const acct = event.account || null;
-    const subByStripeId = async (sid) => {
-      if (!sid) return null;
-      const snap = await col("subscription").where("stripe_subscription_id", "==", sid).limit(1).get();
-      if (snap.empty) return null;
-      const s = { id: snap.docs[0].id, ...snap.docs[0].data() };
-      const settings = await getSettings(s.account_id);
-      return settings.stripe?.account_id === acct ? s : null;
-    };
     switch (event.type) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
@@ -1293,52 +1781,81 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       case "invoice.paid":
       case "invoice.payment_succeeded":
       case "invoice.payment_failed": {
-        const sid = obj.subscription || obj.parent?.subscription_details?.subscription || null;
-        const sub = await subByStripeId(typeof sid === "string" ? sid : sid?.id);
-        if (!sub) return { ignored: "unknown subscription" };
+        const sid = invoiceSubscriptionId(obj);
+        const sub = await findSubscription(sid, acct);
+        if (!sub) return parkEvent(event, sid);
         const failed = event.type === "invoice.payment_failed";
         if (!failed && obj.billing_reason === "subscription_create") {
           // Checkout recorded the first payment without a payment intent (Stripe doesn't give one for subscription
           // sessions). Fill in the ids from this invoice so that payment can be refunded and its refunds synced.
           const firstId = sub.first_transaction_id;
-          const piId = typeof obj.payment_intent === "string" ? obj.payment_intent : obj.payment_intent?.id || obj.payments?.data?.[0]?.payment?.payment_intent || null;
-          const chId = typeof obj.charge === "string" ? obj.charge : obj.charge?.id || null;
-          if (firstId && (piId || chId)) {
-            await col("transaction").doc(firstId).set({ ...(piId ? { provider_payment_intent: piId } : {}), ...(chId ? { provider_charge_id: chId } : {}) }, { merge: true });
+          const refs = await invoicePaymentRefs(obj, acct);
+          if (firstId && (refs.paymentIntent || refs.chargeId)) {
+            await col("transaction").doc(firstId).set({ ...(refs.paymentIntent ? { provider_payment_intent: refs.paymentIntent } : {}), ...(refs.chargeId ? { provider_charge_id: refs.chargeId } : {}) }, { merge: true });
           }
           return { ok: true, skipped: "first payment recorded by checkout" };
         }
+        const refs = failed ? { paymentIntent: null, chargeId: null } : await invoicePaymentRefs(obj, acct);
         const txId = `stripe_${obj.id}${failed ? `_f${obj.attempt_count || 1}` : ""}`;
-        const exists = await col("transaction").doc(txId).get();
-        if (!exists.exists) {
-          await recordTx({
-            id: txId, account_id: sub.account_id, source: "subscription", source_id: sub.id, description: `${sub.product_name} - renewal`, customer_name: sub.customer_name, customer_email: sub.customer_email || "",
-            contact_id: sub.contact_id || null, amount_cents: Number(failed ? obj.amount_due : obj.amount_paid) || 0, method: "Stripe", mode: "stripe",
-            status: failed ? "failed" : "succeeded", provider_payment_intent: typeof obj.payment_intent === "string" ? obj.payment_intent : null,
-            failure_message: failed ? "Stripe could not charge the saved card." : null, created_at: iso(clock()),
-          });
-        }
         const line = obj.lines?.data?.[0]?.period;
         const end = line?.end ? iso(line.end * 1000) : sub.current_period_end;
-        await col("subscription").doc(sub.id).set(failed
-          ? { ...strip(sub), status: "past_due", past_due_since: sub.past_due_since || iso(clock()), retry_count: obj.attempt_count || (sub.retry_count || 0) + 1, last_failure: "Payment failed", next_retry_at: obj.next_payment_attempt ? iso(obj.next_payment_attempt * 1000) : null }
-          : { ...strip(sub), status: "active", cycles: (sub.cycles || 0) + 1, current_period_start: line?.start ? iso(line.start * 1000) : sub.current_period_start, current_period_end: end, next_billing_at: end, retry_count: 0, next_retry_at: null, last_failure: null, last_payment_at: iso(clock()) });
+        const livemode = typeof event.livemode === "boolean" ? event.livemode : typeof obj.livemode === "boolean" ? obj.livemode : null;
+        // The renewal record and the subscription change commit together: invoice.paid and invoice.payment_succeeded
+        // (both sent for one invoice), or a retry, record it and advance the subscription once.
+        const txRef = col("transaction").doc(txId);
+        const subRef = col("subscription").doc(sub.id);
+        const applied = await db.runTransaction(async (tx) => {
+          const [have, cur] = [await tx.get(txRef), await tx.get(subRef)];
+          if (have.exists || !cur.exists) return false;
+          const s = cur.data();
+          tx.set(txRef, {
+            account_id: sub.account_id, source: "subscription", source_id: sub.id, description: `${sub.product_name} - renewal`, customer_name: sub.customer_name, customer_email: sub.customer_email || "",
+            contact_id: sub.contact_id || null, amount_cents: Number(failed ? obj.amount_due : obj.amount_paid) || 0, currency: String(obj.currency || sub.currency || "usd").toLowerCase(),
+            method: "Stripe", mode: "stripe", ...(livemode === null ? {} : { livemode }), status: failed ? "failed" : "succeeded",
+            provider_payment_intent: refs.paymentIntent, provider_charge_id: refs.chargeId, stripe_invoice_id: obj.id || null,
+            failure_message: failed ? "Stripe could not charge the saved card." : null, created_at: iso(clock()),
+          });
+          tx.update(subRef, failed
+            ? { status: "past_due", past_due_since: s.past_due_since || iso(clock()), retry_count: obj.attempt_count || (s.retry_count || 0) + 1, last_failure: "Payment failed", next_retry_at: obj.next_payment_attempt ? iso(obj.next_payment_attempt * 1000) : null }
+            : { status: "active", cycles: (s.cycles || 0) + 1, current_period_start: line?.start ? iso(line.start * 1000) : s.current_period_start || null, current_period_end: end || null, next_billing_at: end || null, retry_count: 0, next_retry_at: null, last_failure: null, last_payment_at: iso(clock()) });
+          return true;
+        });
+        return applied ? { ok: true } : { ok: true, duplicate: true };
+      }
+      case "invoice_payment.paid": {
+        // Basil: the payment of an invoice is its own object. Fills in a renewal recorded before Stripe could tell us.
+        const invId = idOf(obj.invoice);
+        const refs = { paymentIntent: idOf(obj.payment?.payment_intent), chargeId: idOf(obj.payment?.charge) };
+        if (!invId || !(refs.paymentIntent || refs.chargeId)) return { ignored: "no payment" };
+        const ref = col("transaction").doc(`stripe_${invId}`);
+        const snap = await ref.get();
+        if (!snap.exists) return { ignored: "unknown invoice" };
+        const tx = snap.data();
+        const settings = await getSettings(tx.account_id);
+        if (settings.stripe?.account_id !== acct) return { ignored: "account mismatch" };
+        if (tx.provider_payment_intent || tx.provider_charge_id) return { ok: true, unchanged: true };
+        await ref.update({ provider_payment_intent: refs.paymentIntent, provider_charge_id: refs.chargeId });
         return { ok: true };
       }
       case "customer.subscription.updated":
       case "customer.subscription.deleted": {
-        const sub = await subByStripeId(obj.id);
-        if (!sub) return { ignored: "unknown subscription" };
+        const sub = await findSubscription(obj.id, acct);
+        if (!sub) return parkEvent(event, obj.id);
+        // Stripe does not deliver in order: an "updated" older than the last change applied must not undo it
+        // (e.g. bring back a subscription that was canceled since).
+        const created = Number(event.created) || 0;
+        const lastAt = Number(sub.stripe_event_at) || 0;
+        if (event.type === "customer.subscription.updated" && created && lastAt > created) return { ignored: "stale event" };
         const map = { active: "active", trialing: "trialing", past_due: "past_due", unpaid: "unpaid", canceled: "canceled", incomplete_expired: "canceled", incomplete: "incomplete", paused: "paused" };
         const end = obj.items?.data?.[0]?.current_period_end || obj.current_period_end;
         const status = event.type === "customer.subscription.deleted" ? "canceled" : map[obj.status] || sub.status;
-        const next = {
-          ...strip(sub), status, cancel_at_period_end: Boolean(obj.cancel_at_period_end),
+        const patch = {
+          status, cancel_at_period_end: Boolean(obj.cancel_at_period_end), stripe_event_at: Math.max(created, lastAt),
           ...(end ? { current_period_end: iso(end * 1000), next_billing_at: iso(end * 1000) } : {}),
           ...(status === "canceled" ? { canceled_at: sub.canceled_at || iso(clock()), ended_at: obj.ended_at ? iso(obj.ended_at * 1000) : iso(clock()) } : {}),
         };
-        await col("subscription").doc(sub.id).set(next);
-        await subscriptionWritten(sub.id, sub, next);
+        await col("subscription").doc(sub.id).update(patch);
+        await subscriptionWritten(sub.id, sub, { ...strip(sub), ...patch });
         return { ok: true };
       }
       case "charge.refunded": {
@@ -1352,11 +1869,8 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         const refunded = Math.min(Number(obj.amount_refunded || 0), tx.amount_cents);
         if (refunded <= Number(tx.refunded_cents || 0)) return { ok: true, unchanged: true };
         const status = refunded >= tx.amount_cents ? "refunded" : "partially_refunded";
-        await col("transaction").doc(tx.id).set({ ...strip(tx), status, refunded_cents: refunded, refunded_at: iso(clock()) });
-        if (tx.source === "invoice" && tx.source_id) {
-          const inv = await col("invoice").doc(tx.source_id).get();
-          if (inv.exists) await col("invoice").doc(tx.source_id).set({ ...inv.data(), status });
-        }
+        await col("transaction").doc(tx.id).update({ status, refunded_cents: refunded, refunded_at: iso(clock()) });
+        await invoiceRefunded(tx, status, tx.account_id);
         return { ok: true };
       }
       case "charge.dispute.created": {
@@ -1377,15 +1891,26 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         const id = event.type === "account.updated" ? obj.id : acct;
         if (!id) return { ignored: "no account" };
         const snap = await db.collection("PaySettings").where("stripe_account_id", "==", id).limit(5).get();
+        let updated = 0;
         for (const d of snap.docs) {
-          const s = d.data();
-          const stripeState = event.type === "account.updated"
-            ? { ...s.stripe, charges_enabled: Boolean(obj.charges_enabled), payouts_enabled: Boolean(obj.payouts_enabled), business_name: obj.business_profile?.name || s.stripe?.business_name || "" }
-            : { connected: false, disconnected_at: iso(clock()), previous_account_id: id };
-          await db.collection("PaySettings").doc(d.id).set({ ...s, stripe: stripeState, stripe_account_id: event.type === "account.updated" ? id : null, updated_at: iso(clock()) });
+          // Re-read in a transaction and write only the Stripe fields (P5-1: never a stale copy of the whole settings
+          // document, which also holds the invoice counter). Skipped if the sub-account reconnected another account.
+          const ref = settingsRef(d.id);
+          const stripeState = await db.runTransaction(async (tx) => {
+            const cur = await tx.get(ref);
+            const s = cur.exists ? cur.data() : null;
+            if (!s || s.stripe_account_id !== id) return null;
+            const next = event.type === "account.updated"
+              ? { ...s.stripe, charges_enabled: Boolean(obj.charges_enabled), payouts_enabled: Boolean(obj.payouts_enabled), business_name: obj.business_profile?.name || s.stripe?.business_name || "" }
+              : { connected: false, disconnected_at: iso(clock()), previous_account_id: id };
+            tx.update(ref, { stripe: next, stripe_account_id: event.type === "account.updated" ? id : null, updated_at: iso(clock()) });
+            return next;
+          });
+          if (!stripeState) continue;
           await mirrorConnection(d.id, stripeState);
+          updated++;
         }
-        return { ok: true, updated: snap.docs.length };
+        return { ok: true, updated };
       }
       default:
         return { ignored: event.type };
@@ -1398,12 +1923,18 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const ref = db.collection("SubAccount").doc(accountId);
     const snap = await ref.get();
     if (!snap.exists) return;
-    await ref.set({
-      ...snap.data(),
+    // Only this field: a copy of the whole SubAccount would undo whatever else changed on it meanwhile.
+    await ref.update({
       stripe_connect: st?.connected
         ? { connected: true, account_id: st.account_id, livemode: Boolean(st.livemode), charges_enabled: Boolean(st.charges_enabled), payouts_enabled: Boolean(st.payouts_enabled), connected_at: st.connected_at || iso(clock()) }
         : { connected: false },
     });
+  }
+
+  /** B14: going live (or leaving live) switches the simulated test-mode connection off, so nothing falls back to it. */
+  async function endMockConnection(accountId) {
+    if (!billing?.disconnectStripe) return;
+    if (await mockConnection(accountId)) await billing.disconnectStripe(billing.subKey(accountId));
   }
 
   /** Step 1: signed-in admin asks for the Stripe OAuth URL. State is a one-time, 15-minute token. */
@@ -1446,6 +1977,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const connected = { connected: true, account_id: res.account_id, livemode: res.livemode, scope: res.scope, ...info, connected_at: iso(clock()), connected_by: st.uid || null };
     await writeSettings(st.account_id, { stripe: connected, stripe_account_id: res.account_id });
     await mirrorConnection(st.account_id, connected);
+    await endMockConnection(st.account_id);
     return { ok: true, accountId: st.account_id, returnTo: st.return_to };
   }
 
@@ -1457,14 +1989,19 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       }
       await writeSettings(accountId, { stripe: { connected: false, disconnected_at: iso(clock()), previous_account_id: s.stripe.account_id }, stripe_account_id: null });
       await mirrorConnection(accountId, null);
+      // No silent fall back to test mode after a live disconnect (B14): it stays off until turned on again.
+      await endMockConnection(accountId);
       return { ok: true };
     }
     if (billing?.disconnectStripe) await billing.disconnectStripe(billing.subKey(accountId));
     return { ok: true };
   }
 
+  /** Test mode (simulated connection). Never while live Stripe can be connected, or while the account is live. */
   async function mockConnect(accountId) {
     if (stripe?.connectReady) throw pre("Stripe is configured on this server. Use Connect with Stripe instead of test mode.");
+    const s = await getSettings(accountId);
+    if (s.stripe?.connected && s.stripe.account_id) throw pre("This account takes live payments through Stripe. Disconnect Stripe before using test mode.");
     return billing.connectStripe(billing.subKey(accountId), {});
   }
 
@@ -1495,7 +2032,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const settings = await getSettings(accountId);
     if (product && product.interval !== "one_time") {
       const link = await save("link", accountId, { name: `${title} - ${name}`, items: [item], tax_rate_id: settings.default_tax_rate_id || null, allow_coupons: false });
-      await col("link").doc(link.id).set({ ...strip(link), contact_id: c.id, source: "text_to_pay" });
+      await col("link").doc(link.id).update({ contact_id: c.id, source: "text_to_pay" });
       return { ok: true, type: "link", id: link.id, url: publicUrl("link", link.public_token), amount_cents: link.total_cents, token: link.public_token };
     }
     const inv = await save("invoice", accountId, {
@@ -1503,7 +2040,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       title, items: [item], tax_rate_id: settings.default_tax_rate_id || null,
       issue_date: today(), due_date: addDays(today(), termsDays(settings)),
     });
-    await col("invoice").doc(inv.id).set({ ...strip(inv), source: "text_to_pay", status: "sent", sent_at: iso(clock()) });
+    await col("invoice").doc(inv.id).update({ source: "text_to_pay", status: "sent", sent_at: iso(clock()) });
     let delivery = null;
     // already marked sent above, so this is a (first) delivery: "resend", not "send" (which never sends a sent invoice twice)
     if (send && (send.email || send.sms)) delivery = (await invoiceAction(accountId, inv.id, "resend", { channels: send })).delivery;
@@ -1524,13 +2061,51 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     return documentForPdf(type, await findByToken(type, tokenValue));
   }
 
-  async function tick(nowMs = clock()) {
-    const out = { recurring: [], reminders: [], renewals: [], expired_estimates: 0, errors: [] };
-    const step = async (name, fn) => { try { out[name] = await fn(); } catch (err) { out.errors.push(`${name}: ${err.message}`); } };
-    await step("recurring", () => generateRecurring(nowMs));
-    await step("reminders", () => sendReminders(nowMs));
-    await step("renewals", () => renewSubscriptions(nowMs));
-    await step("expired_estimates", () => expireEstimates(nowMs));
+  const TICK_STEPS = ["recurring", "reminders", "renewals", "expired_estimates", "parked_webhooks"];
+
+  /**
+   * The daily job (B7): recurring invoices, reminders, test-mode renewals, estimate expiry, parked Stripe events. Each
+   * step pages through ALL its documents in id order (no cap) and stops at its share of the time left before
+   * `deadline` (wall clock ms); `cursor` ({ <step>: where it stopped }) resumes each step where the last run stopped.
+   * Every step runs on every call, so one long step never starves the others. Returns per-step results, `errors`,
+   * `complete` and the `cursor` to store (null when everything was covered).
+   */
+  async function tick(nowMs = clock(), { deadline = Infinity, cursor = null, pageSize = TICK_PAGE } = {}) {
+    const out = { recurring: [], reminders: [], renewals: [], expired_estimates: 0, parked_webhooks: { replayed: 0, expired: 0 }, errors: [], complete: true, cursor: {} };
+    const runners = { recurring: runRecurring, reminders: runReminders, renewals: runRenewals, expired_estimates: runEstimateExpiry, parked_webhooks: runParkedSweep };
+    for (let i = 0; i < TICK_STEPS.length; i++) {
+      const name = TICK_STEPS[i];
+      const stepDeadline = deadline === Infinity ? Infinity : wallClock() + Math.max(deadline - wallClock(), 0) / (TICK_STEPS.length - i);
+      const errors = [];
+      try {
+        const r = await runners[name](nowMs, { after: cursor?.[name] ?? null, deadline: stepDeadline, pageSize, errors });
+        out[name] = r.results;
+        if (!r.complete) { out.complete = false; out.cursor[name] = r.cursor; }
+      } catch (err) {
+        errors.push(err.message);
+        out.complete = false;
+        out.cursor[name] = cursor?.[name] ?? null;
+      }
+      out.errors.push(...errors.map((e) => `${name}: ${e}`));
+    }
+    if (out.complete) out.cursor = null;
+    return out;
+  }
+
+  /**
+   * The scheduled entry point: runs `tick` from the cursor stored in BillingConfig/payments_tick_state and stores where
+   * it stopped, so the next run (the next day) picks up the rest. Nothing beyond a page or a time limit is skipped.
+   */
+  async function scheduledTick({ budgetMs = 8 * 60 * 1000, nowMs = clock() } = {}) {
+    const stateRef = db.collection("BillingConfig").doc("payments_tick_state");
+    const started = wallClock();
+    const state = (await stateRef.get()).data() || {};
+    const out = await tick(nowMs, { deadline: started + budgetMs, cursor: state.cursor || null });
+    await stateRef.set({
+      cursor: out.cursor, complete: out.complete, last_run_at: iso(nowMs), ms: wallClock() - started,
+      counts: { recurring: out.recurring.length, reminders: out.reminders.length, renewals: out.renewals.length, expired_estimates: out.expired_estimates, parked_replayed: out.parked_webhooks.replayed, parked_expired: out.parked_webhooks.expired },
+      errors: out.errors.slice(0, 20),
+    });
     return out;
   }
 
@@ -1538,7 +2113,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     list, save, remove, invoiceAction, estimateAction, recordManual, refund, cancelSubscription, resumeSubscription, stats,
     getPublic, publicPay, createCheckout, confirmCheckout, estimateRespond, handleStripeEvent, applyCheckoutSession,
     getSettings, saveSettings, settingsView, connection, stripeConnectUrl, agencyConnectUrl, stripeConnectCallback, stripeDisconnect, mockConnect,
-    createPaymentLinkForContact, pdfDataOwned, pdfDataPublic, generateRecurring, sendReminders, renewSubscriptions, expireEstimates, tick,
+    createPaymentLinkForContact, pdfDataOwned, pdfDataPublic, generateRecurring, sendReminders, renewSubscriptions, expireEstimates, tick, scheduledTick,
   };
 }
 

@@ -30,11 +30,15 @@ const TABS = [
 const TONE = {
   succeeded: "green", paid: "green", active: "green", accepted: "green", invoiced: "green",
   sent: "blue", trialing: "blue", recurring: "blue", open: "blue",
-  past_due: "amber", pending: "amber", partially_refunded: "amber", overdue: "amber", expired: "amber",
+  past_due: "amber", pending: "amber", partially_refunded: "amber", partially_paid: "amber", overdue: "amber", expired: "amber",
   failed: "red", canceled: "red", unpaid: "red", declined: "red",
   draft: "neutral", void: "neutral", refunded: "neutral", inactive: "neutral",
 };
-const LABEL = { past_due: "Past due", partially_refunded: "Part refunded", trialing: "Trial" };
+const LABEL = { past_due: "Past due", partially_refunded: "Part refunded", partially_paid: "Part paid", trialing: "Trial" };
+/** Why a payment needs a look (server: billing/payments.js settleInvoice). */
+const REVIEW = { underpaid: "Paid less than the total", overpaid: "Paid more than the total", currency_mismatch: "Paid in another currency", duplicate_payment: "Paid twice: refund this one", paid_after_void: "Paid after it was voided: refund it" };
+/** Test-mode money (mock test cards, Stripe test keys) is not counted as revenue. */
+const isTestPayment = (t) => t.mode === "test" || t.livemode === false;
 const Status = ({ s }) => {
   const l = LABEL[s] || String(s || "-").replace(/_/g, " ");
   return <StatusPill tone={TONE[s] || "neutral"}>{l.charAt(0).toUpperCase() + l.slice(1)}</StatusPill>;
@@ -325,7 +329,7 @@ function TransactionsTab({ accountId, isAdmin, reloadStatus }) {
           <tbody>{slice.map((t) => (
             <tr key={t.id} className={TR}>
               <td className={cn(TD, "whitespace-nowrap tabular-nums")}>{fmtDate(t.created_at, true)}</td>
-              <td className={cn(TD, "text-ink")}>{t.description}{t.failure_message && <p className="text-[12px] text-red-300">{t.failure_message}</p>}{t.mode === "test" && <p className="text-[11.5px] text-amber-300">Test mode</p>}</td>
+              <td className={cn(TD, "text-ink")}>{t.description}{t.failure_message && <p className="text-[12px] text-red-300">{t.failure_message}</p>}{isTestPayment(t) && <p className="text-[11.5px] text-amber-300">Test mode · not counted</p>}{t.review_reason && REVIEW[t.review_reason] && <p className="text-[11.5px] text-amber-300">{REVIEW[t.review_reason]}</p>}</td>
               <td className={TD}>{t.customer_name || "—"}</td>
               <td className={cn(TD, "capitalize")}>{String(t.method || "—").replace(/_/g, " ")}</td>
               <td className={cn(TD, "text-right font-medium tabular-nums text-ink")}>{fmtUsd(t.amount_cents)}{t.refunded_cents > 0 && <p className="text-[11.5px] font-normal text-ink-3">-{fmtUsd(t.refunded_cents)} refunded</p>}</td>
@@ -376,7 +380,7 @@ function InvoicesTab({ accountId, connected, settings, reloadStatus }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("all");
   const t0 = today();
-  const isOverdue = (i) => i.status === "sent" && i.due_date && i.due_date < t0;
+  const isOverdue = (i) => ["sent", "partially_paid"].includes(i.status) && i.due_date && i.due_date < t0;
   const rows = useMemo(() => (data?.invoices || []).filter((i) => (filter === "all" ? i.status !== "recurring" : filter === "overdue" ? isOverdue(i) : i.status === filter)
     && (!q || [i.number, i.customer_name, i.customer_email, i.title].some((v) => String(v || "").toLowerCase().includes(q.toLowerCase())))), [data, q, filter]); // eslint-disable-line react-hooks/exhaustive-deps
   const { slice, footer } = usePaged(rows);
@@ -387,8 +391,11 @@ function InvoicesTab({ accountId, connected, settings, reloadStatus }) {
     const r = await run(() => payHub(accountId, "invoice_action", { id: sending.id, op: sending.status === "draft" ? "send" : "resend", payload: { channels } }));
     if (r) { reportDelivery(r.delivery); if (!channels.email && !channels.sms) copy(r.url, "Marked as sent. Payment link copied"); setSending(null); reload(); reloadStatus(); }
   };
+  // Only a draft that was never sent (or a recurring schedule) can be deleted; an issued invoice is voided instead and
+  // keeps its number (the server voids it if asked to delete it).
+  const deletable = (inv) => inv.status === "recurring" || (inv.status === "draft" && !inv.sent_at);
   const del = async (inv) => {
-    if (!(await confirmAction({ title: `Delete ${inv.status === "recurring" ? "this recurring invoice" : `invoice ${inv.number}`}?`, description: "It is deleted permanently and its payment link stops working.", confirmText: "Delete Invoice", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: `Delete ${inv.status === "recurring" ? "this recurring invoice" : `draft ${inv.number}`}?`, description: "It is deleted permanently and its payment link stops working.", confirmText: "Delete Invoice", tone: "danger" }))) return;
     if (await run(() => payHub(accountId, "delete", { type: "invoice", id: inv.id }), "Invoice deleted")) { reload(); reloadStatus(); }
   };
   const voidInv = async (inv) => {
@@ -405,7 +412,7 @@ function InvoicesTab({ accountId, connected, settings, reloadStatus }) {
       <Toolbar className="border-b border-line px-5 py-3">
         <SearchInput value={q} onChange={setQ} placeholder="Search invoices…" size="sm" className="max-w-xs" />
         <NativeSelect aria-label="Filter invoices" size="sm" className="w-44" value={filter} onChange={(e) => setFilter(e.target.value)}>
-          <option value="all">All invoices</option><option value="draft">Draft</option><option value="sent">Sent</option><option value="overdue">Overdue</option><option value="paid">Paid</option>
+          <option value="all">All invoices</option><option value="draft">Draft</option><option value="sent">Sent</option><option value="overdue">Overdue</option><option value="partially_paid">Partly paid</option><option value="paid">Paid</option>
           <option value="recurring">Recurring schedules ({recurringCount})</option><option value="void">Void</option><option value="refunded">Refunded</option>
         </NativeSelect>
       </Toolbar>
@@ -423,18 +430,24 @@ function InvoicesTab({ accountId, connected, settings, reloadStatus }) {
                   {recurring ? (<>{intervalLabel(inv.recurring.interval, inv.recurring.interval_count)}<p className="text-[12px] text-ink-3">{inv.recurring_active ? `Next ${fmtDate(inv.recurring_next_at)}` : "Stopped"}</p></>)
                     : <>{inv.due_date ? fmtDate(inv.due_date) : "—"}{overdue && " · overdue"}</>}
                 </td>
-                <td className={cn(TD, "text-right font-medium tabular-nums text-ink")}>{fmtUsd(inv.total_cents)}</td>
-                <td className={TD}><Status s={overdue ? "overdue" : recurring && !inv.recurring_active ? "inactive" : inv.status} /></td>
+                <td className={cn(TD, "text-right font-medium tabular-nums text-ink")}>
+                  {fmtUsd(inv.total_cents)}
+                  {inv.status === "partially_paid" && <p className="text-[11.5px] font-normal text-amber-300">{fmtUsd(Math.max((inv.total_cents || 0) - (inv.amount_paid_cents || 0), 0))} due</p>}
+                </td>
+                <td className={TD}>
+                  <Status s={overdue ? "overdue" : recurring && !inv.recurring_active ? "inactive" : inv.status} />
+                  {inv.needs_review && REVIEW[inv.review_reason] && <p className="mt-0.5 text-[11.5px] text-amber-300">{REVIEW[inv.review_reason]}</p>}
+                </td>
                 <td className={cn(TD, "whitespace-nowrap px-3 text-right")}>
-                  {["draft", "sent"].includes(inv.status) && <Button size="sm" variant="outline" className="mr-1" onClick={() => setSending({ ...inv, kind: "invoice" })}><Send aria-hidden="true" /> {inv.status === "draft" ? "Send" : "Resend"}</Button>}
+                  {["draft", "sent", "partially_paid"].includes(inv.status) && <Button size="sm" variant="outline" className="mr-1" onClick={() => setSending({ ...inv, kind: "invoice" })}><Send aria-hidden="true" /> {inv.status === "draft" ? "Send" : "Resend"}</Button>}
                   {["draft", "sent", "recurring"].includes(inv.status) && <IconBtn label="Edit invoice" onClick={() => setEdit(docForEdit(inv))}><Pencil aria-hidden="true" /></IconBtn>}
                   {recurring && <IconBtn label={inv.recurring_active ? "Stop schedule" : "Resume schedule"} onClick={() => act(inv, inv.recurring_active ? "stop_recurring" : "resume_recurring", inv.recurring_active ? "Schedule stopped" : "Schedule resumed")}>{inv.recurring_active ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}</IconBtn>}
                   {!recurring && inv.status !== "draft" && <IconBtn label="Copy payment link" onClick={() => copy(pageUrl("invoice", inv.public_token))}><Copy aria-hidden="true" /></IconBtn>}
                   {!recurring && inv.status !== "draft" && <IconBtn label="Open payment page" onClick={() => window.open(pageUrl("invoice", inv.public_token), "_blank", "noopener")}><ExternalLink aria-hidden="true" /></IconBtn>}
-                  {["draft", "sent"].includes(inv.status) && <IconBtn label="Mark as paid offline" onClick={() => act(inv, "record_payment", "Marked as paid", { method: "cash" })}><Banknote aria-hidden="true" /></IconBtn>}
+                  {["draft", "sent", "partially_paid"].includes(inv.status) && <IconBtn label={inv.status === "partially_paid" ? "Mark the balance as paid offline" : "Mark as paid offline"} onClick={() => act(inv, "record_payment", "Marked as paid", { method: "cash" })}><Banknote aria-hidden="true" /></IconBtn>}
                   {!recurring && <IconBtn label="Download PDF" onClick={() => downloadPdf(accountId, "invoice", inv.id)}><Download aria-hidden="true" /></IconBtn>}
                   {["draft", "sent"].includes(inv.status) && <IconBtn label="Void invoice" onClick={() => voidInv(inv)}><Ban aria-hidden="true" /></IconBtn>}
-                  {!["paid", "partially_refunded", "refunded"].includes(inv.status) && <IconBtn label="Delete invoice" className="hover:text-red-300" onClick={() => del(inv)}><Trash2 aria-hidden="true" /></IconBtn>}
+                  {deletable(inv) && <IconBtn label="Delete invoice" className="hover:text-red-300" onClick={() => del(inv)}><Trash2 aria-hidden="true" /></IconBtn>}
                 </td>
               </tr>);
           })}</tbody></table></div>
@@ -877,7 +890,7 @@ export default function AccountPayments() {
         <PageTabs items={TABS} value={tab} onChange={setTab} />
       </PageHeader>
       <StatGrid>
-        <StatCard label="Collected" value={fmtUsd(stats.gross_cents)} hint={`${fmtUsd(stats.month_cents)} this month`} />
+        <StatCard label="Collected" value={fmtUsd(stats.gross_cents)} hint={`${fmtUsd(stats.month_cents)} this month${stats.test_transactions ? ` · ${fmtUsd(stats.test_gross_cents)} in test payments not counted` : ""}`} />
         <StatCard label="Outstanding" value={fmtUsd(stats.outstanding_cents)} hint={stats.overdue ? `${stats.overdue} overdue invoice${stats.overdue === 1 ? "" : "s"}` : "Nothing overdue"} />
         <StatCard label="Monthly Recurring" value={fmtUsd(stats.mrr_cents)} hint={`${stats.active_subscriptions} active subscription${stats.active_subscriptions === 1 ? "" : "s"}`} />
         <StatCard label="Stripe" value={<span className="flex items-center gap-2 text-[18px]"><span aria-hidden="true" className={cn("h-2 w-2 rounded-full", live ? "bg-emerald-400" : c.connected ? "bg-amber-400" : "bg-ink-4")} />{live ? "Connected" : c.connected ? "Test mode" : "Not connected"}</span>}

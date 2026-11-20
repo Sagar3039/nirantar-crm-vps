@@ -242,9 +242,18 @@ const paymentsStripeWebhook = onRequest(async (req, res) => {
 });
 
 // -------------------------------------------------------------- daily tick ----
+/**
+ * B7: pages through every recurring template, sent invoice, test-mode subscription, sent estimate and parked Stripe
+ * event (no 2000 / 3000 cap), stops at ~8 minutes of the 9-minute timeout and stores where each step stopped in
+ * BillingConfig/payments_tick_state; the next run resumes from there.
+ */
+const PAYMENTS_TICK_BUDGET_MS = 8 * 60 * 1000;
 const paymentsDailyTick = onSchedule({ schedule: "every day 08:00", timeZone: "Asia/Kolkata", maxInstances: 1, timeoutSeconds: 540 }, async () => {
-  const out = await svc().tick();
-  console.log("[paymentsDailyTick]", JSON.stringify({ recurring: out.recurring.length, reminders: out.reminders.length, renewals: out.renewals.length, expired_estimates: out.expired_estimates, errors: out.errors }));
+  const out = await svc().scheduledTick({ budgetMs: PAYMENTS_TICK_BUDGET_MS });
+  console.log("[paymentsDailyTick]", JSON.stringify({
+    recurring: out.recurring.length, reminders: out.reminders.length, renewals: out.renewals.length, expired_estimates: out.expired_estimates,
+    parked_webhooks: out.parked_webhooks, complete: out.complete, errors: out.errors.slice(0, 20),
+  }));
 });
 
 /** Agency SaaS mode: the live Stripe Connect OAuth URL (billing api "stripe_connect" in Stripe mode). */
