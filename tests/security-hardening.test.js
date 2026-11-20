@@ -62,7 +62,8 @@ test('headers: every hosting response gets nosniff, a referrer policy and a perm
   assert.equal(value('Referrer-Policy'), 'strict-origin-when-cross-origin', 'YouTube embeds need at least the origin');
   const policy = value('Permissions-Policy');
   assert.match(policy, /(^|, )microphone=\(self\)(,|$)/, 'the browser dialer needs the microphone');
-  assert.match(policy, /(^|, )payment=\(self "https:\/\/js\.stripe\.com"\)(,|$)/);
+  // Stripe Elements and Razorpay Checkout (its iframe uses the Payment Request API for UPI intent / Google Pay).
+  assert.match(policy, /(^|, )payment=\(self "https:\/\/js\.stripe\.com" "https:\/\/api\.razorpay\.com" "https:\/\/checkout\.razorpay\.com"\)(,|$)/);
   for (const off of ['camera', 'geolocation', 'usb', 'display-capture']) assert.match(policy, new RegExp(`(^|, )${off}=\\(\\)(,|$)`), off);
   // Used by the app or by the video / chat embeds: left at the browser default.
   for (const used of ['fullscreen', 'autoplay', 'clipboard-write', 'picture-in-picture', 'encrypted-media', 'speaker-selection']) assert.ok(!policy.includes(`${used}=`), used);

@@ -120,7 +120,7 @@
           },
           {
             "key": "Permissions-Policy",
-            "value": "camera=(), geolocation=(), microphone=(self), payment=(self \"https://js.stripe.com\"), usb=(), serial=(), hid=(), midi=(), display-capture=()"
+            "value": "camera=(), geolocation=(), microphone=(self), payment=(self \"https://js.stripe.com\" \"https://api.razorpay.com\" \"https://checkout.razorpay.com\"), usb=(), serial=(), hid=(), midi=(), display-capture=()"
           }
         ]
       },

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { cardSetup } from "@/lib/billingApi";
+import { formatMicros, formatMoney } from "@/lib/money";
 import { Loader2, CreditCard, ShieldCheck, Info, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,16 +10,12 @@ import { cn } from "@/lib/utils";
 import { PageHeader as KitPageHeader, PageTabs, StatCard, EmptyState, StatusPill } from "@/components/app/kit";
 
 /* ------------------------------------------------------------- formatting */
-export const fmtUsd = (cents, { sign = false } = {}) => {
-  const n = (Number(cents) || 0) / 100;
-  const s = Math.abs(n).toLocaleString("en-US", { style: "currency", currency: "USD" });
-  return n < 0 ? `-${s}` : sign && n > 0 ? `+${s}` : s;
-};
-/** Wallet / usage amounts are micro-dollars: show 4 decimals so 0.79c SMS is visible. */
-export const fmtMicros = (micros, digits = 4) => {
-  const n = (Number(micros) || 0) / 1e6;
-  return `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
-};
+/** Minor units (cents, paise) in a currency: "₹1,23,456.00", "$97.00". See src/lib/money.js. */
+export const fmtMoney = (minor, currency = "USD", opts = {}) => formatMoney(minor, currency, undefined, opts);
+/** USD cents (the Payments module and older screens). */
+export const fmtUsd = (cents, { sign = false } = {}) => formatMoney(cents, "USD", "en-US", { sign });
+/** Wallet / usage amounts are micro-units of the currency: show 4 decimals so a 0.79c SMS is visible. */
+export const fmtMicros = (micros, digits = 4, currency = "USD") => formatMicros(micros, currency, undefined, { digits });
 export const fmtDate = (iso, withTime = false) => {
   if (!iso) return "-";
   const d = new Date(iso);
@@ -119,11 +116,11 @@ export function Notice({ tone = "neutral", icon: Icon = Info, title, children, a
 const STATUS_TONE = {
   active: "green", paid: "green", succeeded: "green",
   trialing: "blue", sent: "blue", refunded: "blue",
-  past_due: "amber", open: "amber",
+  past_due: "amber", open: "amber", requires_action: "amber", pending: "amber", processing: "amber",
   unpaid: "red", failed: "red", canceled: "red", trial_expired: "red", suspended: "red",
   draft: "neutral", none: "neutral", void: "neutral", inactive: "neutral", incomplete: "neutral", paused: "neutral",
 };
-const STATUS_LABEL = { past_due: "Past due", trial_expired: "Trial ended", trialing: "Trial", none: "No plan", incomplete: "Card needed" };
+const STATUS_LABEL = { past_due: "Past due", trial_expired: "Trial ended", trialing: "Trial", none: "No plan", incomplete: "Card needed", requires_action: "Approval needed", pending: "Processing", processing: "Processing" };
 export function StatusBadge({ status, className }) {
   const label = STATUS_LABEL[status] || String(status || "-").replace(/_/g, " ");
   return (
@@ -281,12 +278,13 @@ export const CardBrand = ({ brand }) => (
 );
 
 /** Opens a print-ready invoice (user can Save as PDF). */
-export function printInvoice(inv, { business = "Nirantar CRM", billTo = {} } = {}) {
+export function printInvoice(inv, { business = "Nirantar CRM", billTo = {}, currency = "USD" } = {}) {
+  const money = (minor) => formatMoney(minor, inv.currency || currency);
   const w = window.open("", "_blank", "width=820,height=900");
   if (!w) return false;
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const rows = (inv.lines || inv.items?.map((i) => ({ description: `${i.name} × ${i.qty}`, amount_cents: i.qty * i.unit_cents })) || [])
-    .map((l) => `<tr><td>${esc(l.description)}</td><td style="text-align:right">${esc(fmtUsd(l.amount_cents))}</td></tr>`).join("");
+    .map((l) => `<tr><td>${esc(l.description)}</td><td style="text-align:right">${esc(money(l.amount_cents))}</td></tr>`).join("");
   w.document.write(`<!doctype html><html><head><title>${esc(inv.number)}</title><style>
     body{font:14px/1.5 system-ui,sans-serif;color:#f7f8f8;padding:40px;max-width:720px;margin:auto}
     h1{margin:0;font-size:26px}table{width:100%;border-collapse:collapse;margin-top:24px}
@@ -296,9 +294,9 @@ export function printInvoice(inv, { business = "Nirantar CRM", billTo = {} } = {
     <div style="display:flex;justify-content:space-between"><div><h1>Invoice</h1><div class="muted">${esc(inv.number)}</div></div>
     <div style="text-align:right"><strong>${esc(business)}</strong><br/><span class="badge">${esc(String(inv.status).toUpperCase())}</span></div></div>
     <p class="muted" style="margin-top:20px">Issued ${esc(fmtDate(inv.created_at))}${inv.paid_at ? ` · Paid ${esc(fmtDate(inv.paid_at))}` : ""}<br/>
-    ${billTo.name ? `Bill to: ${esc(billTo.name)} ${billTo.email ? `(${esc(billTo.email)})` : ""}` : ""}${inv.payment_method ? `<br/>Paid with ${esc(inv.payment_method.brand)} •••• ${esc(inv.payment_method.last4)}` : ""}</p>
+    ${billTo.name ? `Bill to: ${esc(billTo.name)} ${billTo.email ? `(${esc(billTo.email)})` : ""}` : ""}${inv.payment_method ? `<br/>Paid with ${esc(inv.payment_method.label || `${inv.payment_method.brand} •••• ${inv.payment_method.last4}`)}` : ""}</p>
     <table><thead><tr><th>Description</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rows}
-    <tr class="tot"><td>Total due</td><td style="text-align:right">${esc(fmtUsd(inv.total_cents))}</td></tr></tbody></table>
+    <tr class="tot"><td>Total due</td><td style="text-align:right">${esc(money(inv.total_cents))}</td></tr></tbody></table>
     <p class="muted" style="margin-top:32px">Prototype invoice generated in test mode - not a tax invoice.</p>
     <script>window.onload=()=>setTimeout(()=>window.print(),200)</script></body></html>`);
   w.document.close();

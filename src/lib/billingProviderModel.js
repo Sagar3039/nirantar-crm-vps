@@ -1,0 +1,354 @@
+/**
+ * What the billing screens show for each payment provider and payment state, as plain functions (no React, no DOM)
+ * so every rule is unit-tested (tests/razorpay-billing.test.js).
+ *
+ * Provider comes from the billing callable's `summary` action:
+ *   provider: { name: "razorpay" | "stripe" | "mock", keyId, currency, live }
+ * Razorpay accounts pay through Razorpay Checkout (AutoPay mandates, top-ups, invoice payments); Stripe and the mock
+ * provider keep the card form exactly as before.
+ *
+ * Indian e-mandate rules the copy explains (docs/billing/research/india-payments-tax-memo.md):
+ *  - an automatic debit above ₹15,000 needs the customer to approve it (so it comes back as "requires_action")
+ *  - the bank sends a notice at least 24 hours before each automatic debit, and the customer can skip it
+ *  - some payments settle later (bank confirmation, webhook), so a charge can be "pending"
+ */
+import { formatMoney, normalizeCurrency, toMinor } from "./money.js";
+import { isCheckoutError } from "./razorpayCheckout.js";
+
+export const AFA_LIMIT_MINOR_INR = 1500000; // ₹15,000: largest automatic debit without the customer approving it
+export const PRE_DEBIT_NOTICE_HOURS = 24;
+export const PENDING_MESSAGE = "Payment processing — we'll update this when your bank confirms.";
+export const NETWORK_MESSAGE = "We couldn't reach our server. Check your internet connection and try again.";
+const PREPARE_FAILED = "The payment couldn't be prepared. Try again in a moment.";
+
+/* ---------------------------------------------------------------- provider */
+
+/**
+ * The provider a screen works with. `raw` is summary.provider; without it (older server) the catalog's payment_mode
+ * decides between Stripe and the mock, which is what the screens did before, and `known` is false.
+ */
+export function normalizeProvider(raw, catalog) {
+  if (raw && typeof raw === "object" && raw.name) {
+    const name = String(raw.name).toLowerCase();
+    return {
+      name,
+      keyId: raw.keyId || raw.key_id || null,
+      currency: normalizeCurrency(raw.currency, name === "razorpay" ? "INR" : "USD"),
+      live: raw.live === true,
+      known: true,
+    };
+  }
+  const stripe = catalog?.payment_mode === "stripe";
+  return { name: stripe ? "stripe" : "mock", keyId: null, currency: normalizeCurrency(catalog?.currency), live: stripe, known: false };
+}
+
+export const isRazorpay = (provider) => provider?.name === "razorpay";
+
+/** summary.provider (the contract), tolerating it on overview or nested in summary.account. */
+export const providerFrom = (summary, overview) => overview?.provider || summary?.provider || summary?.account?.provider || null;
+
+/** Currency of an amount: the record's own > the account's > the provider's > USD. */
+export function billingCurrency({ provider, account, record } = {}) {
+  return normalizeCurrency(record?.currency || account?.currency || provider?.currency, "USD");
+}
+
+/** Plan and add-on prices come from the catalog: its currency if it says, otherwise the account's. */
+export function catalogCurrency(catalog, provider) {
+  return normalizeCurrency(catalog?.currency || provider?.currency, "USD");
+}
+
+/** "Payments are in test mode" note: only when the server says so (no guessing for older servers). */
+export function testModeNotice(provider) {
+  if (!provider?.known || provider.live) return null;
+  return isRazorpay(provider)
+    ? {
+      title: "Payments are in test mode",
+      body: "Razorpay is in test mode, so no real money moves. Use Razorpay's test cards or test UPI IDs; nothing you pay here charges a real account.",
+    }
+    : {
+      title: "Payments are in test mode",
+      body: "No real money moves. Payments here are simulated and never charge a real card.",
+    };
+}
+
+const NOT_SWITCHED_ON = {
+  reason: "Online payments aren't switched on for this account yet.",
+  help: "Your platform admin needs to finish the Razorpay setup; there is nothing to change on your side.",
+};
+const adminOnly = (what, requestKey) => ({
+  reason: `Only billing admins can ${what}.`,
+  help: "Whoever manages billing for this account can do it, or you can ask them.",
+  requestKey,
+});
+
+/* ----------------------------------------------------------- payment methods */
+
+/**
+ * The "add a payment method" control.
+ *   flow    "razorpay" (AutoPay mandate in Razorpay Checkout) | "card" (card form: Stripe Elements or mock)
+ *   locked  null, or { reason, help, requestKey? } -> render a LockedButton (visible, explains why)
+ */
+export function paymentSetupUi(provider, { canManage = true } = {}) {
+  const razorpay = isRazorpay(provider);
+  const base = razorpay
+    ? {
+      flow: "razorpay",
+      addLabel: "Set Up AutoPay",
+      panelDesc: "Your default method pays your subscription, add-ons and wallet recharges. Set up a card, UPI AutoPay or a netbanking eMandate in Razorpay's secure window.",
+      emptyTitle: "No AutoPay set up yet",
+      emptyDesc: "Set up AutoPay to subscribe, recharge your wallet automatically and pay renewals without re-entering details.",
+      showAutopayExplainer: true,
+    }
+    : {
+      flow: "card",
+      addLabel: "Add Card",
+      panelDesc: "Your default card pays for your subscription, add-ons and wallet top-ups.",
+      emptyTitle: "No payment method on file",
+      emptyDesc: "Add a card to subscribe, top up your wallet or turn on auto-recharge.",
+      showAutopayExplainer: false,
+    };
+  let locked = null;
+  if (!canManage) locked = adminOnly("change payment methods", "billing:payment_methods");
+  else if (razorpay && provider.known && !provider.keyId) locked = NOT_SWITCHED_ON;
+  return { ...base, locked };
+}
+
+/** Same lock rules for anything that opens Razorpay Checkout (top-up, Pay Now). */
+export function checkoutLock(provider, { canManage = true } = {}) {
+  if (!canManage) return adminOnly("make payments for this account", "billing:pay");
+  if (isRazorpay(provider) && provider.known && !provider.keyId) return NOT_SWITCHED_ON;
+  return null;
+}
+
+/** The AutoPay explainer shown next to every mandate control. */
+export function autopayExplainer() {
+  const limit = formatMoney(AFA_LIMIT_MINOR_INR, "INR", "en-IN", { trimZeros: true });
+  return {
+    title: "How AutoPay works",
+    points: [
+      "Renewals and wallet recharges are charged automatically to the method you approve here.",
+      `Your bank or UPI app sends you a notice at least ${PRE_DEBIT_NOTICE_HOURS} hours before each automatic debit, and you can skip a debit from that notice.`,
+      `Debits above ${limit} need your approval each time. When that happens, the invoice shows a Pay Now button.`,
+    ],
+  };
+}
+
+const CARD_TYPES = new Set(["card", "credit", "debit", "credit_card", "debit_card", "prepaid"]);
+const MANDATE_TYPES = new Set(["emandate", "e_mandate", "nach", "enach", "netbanking", "bank_account", "bank"]);
+const PENDING_METHOD = new Set(["pending", "initiated", "created", "confirming", "authorized"]);
+const DEAD_METHOD = new Set(["rejected", "failed", "cancelled", "canceled", "paused", "halted", "expired"]);
+
+const cap = (s) => String(s || "").replace(/(^|[\s_-])([a-z])/g, (m, a, b) => `${a}${b.toUpperCase()}`).replace(/_/g, " ");
+
+function expiryText(m) {
+  if (m.exp_month && m.exp_year) return `Expires ${String(m.exp_month).padStart(2, "0")}/${m.exp_year}`;
+  const raw = m.expires_at ?? m.expire_at ?? m.expiry ?? null;
+  if (raw == null || raw === "") return null;
+  const ms = typeof raw === "number" ? (raw < 1e12 ? raw * 1000 : raw) : Date.parse(raw);
+  if (!Number.isFinite(ms)) return null;
+  return `Valid until ${new Date(ms).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" })}`;
+}
+
+/**
+ * One saved payment method for display. Tolerates Stripe/mock cards ({ brand, last4, exp_month, exp_year }) and
+ * Razorpay methods ({ type: card|upi|emandate, label, max_amount(_minor), expires_at, status, vpa, bank }).
+ *   -> { kind, badge, title, detail, label, status: "active" | "pending" | "inactive", maxAmountMinor }
+ */
+export function describePaymentMethod(m, currency = "INR") {
+  if (!m) return null;
+  const rawType = String(m.type || m.method || "").toLowerCase();
+  const kind = CARD_TYPES.has(rawType) || (!rawType && m.last4) ? "card"
+    : rawType === "upi" || (!rawType && m.vpa) ? "upi"
+      : MANDATE_TYPES.has(rawType) ? "emandate" : "other";
+  const label = String(m.label || m.display_label || m.display || "").trim();
+  const brand = cap(m.brand || m.network || "");
+  let title;
+  if (kind === "card") title = m.last4 ? `${brand || "Card"} •••• ${m.last4}` : label || "Card";
+  else if (kind === "upi") title = label && /upi/i.test(label) ? label : `UPI AutoPay · ${m.vpa || label || "UPI"}`;
+  else if (kind === "emandate") {
+    const bank = [m.bank_name || m.bank || "", m.last4 ? `••${m.last4}` : ""].filter(Boolean).join(" ");
+    title = label && /mandate|nach/i.test(label) ? label : `Netbanking eMandate · ${label || bank || "Bank account"}`;
+  } else title = label || "Payment method";
+
+  const max = Number(m.max_amount_minor ?? m.max_amount ?? m.max_amount_cents);
+  const maxAmountMinor = Number.isFinite(max) && max > 0 ? max : null;
+  const maxText = maxAmountMinor ? `up to ${formatMoney(maxAmountMinor, m.currency || currency, undefined, { trimZeros: true })} per debit` : null;
+  const status = PENDING_METHOD.has(String(m.status || "").toLowerCase()) ? "pending"
+    : DEAD_METHOD.has(String(m.status || "").toLowerCase()) ? "inactive" : "active";
+  const detail = [
+    maxText ? maxText.charAt(0).toUpperCase() + maxText.slice(1) : null,
+    expiryText(m),
+    m.name && kind === "card" ? m.name : null,
+  ].filter(Boolean).join(" · ");
+  const badge = kind === "card" ? (m.brand || m.network || "card") : kind === "upi" ? "UPI" : kind === "emandate" ? "Bank" : "Pay";
+  return { kind, badge, title, detail, label: [title, maxText].filter(Boolean).join(" · "), status, maxAmountMinor };
+}
+
+/* ------------------------------------------------------------------ invoices */
+
+const PAYABLE = new Set(["open", "failed", "requires_action", "past_due", "uncollectible"]);
+const PROCESSING = new Set(["pending", "processing"]);
+
+export const isInvoiceProcessing = (inv) => PROCESSING.has(String(inv?.status || ""));
+
+/**
+ * The action on an invoice row.
+ *   -> { action: "pay_now" | "retry" | null, label, processing, note, locked }
+ * Razorpay: open / failed / requires_action invoices are paid in Checkout ("Pay Now"); pending ones show
+ * "processing". Stripe/mock: unchanged (open subscription or SaaS invoices get "Retry Payment").
+ */
+export function invoiceActions(inv, provider, { canPay = true } = {}) {
+  const status = String(inv?.status || "");
+  const none = { action: null, label: null, processing: false, note: null, locked: null };
+  if (!inv) return none;
+  if (isRazorpay(provider)) {
+    if (PROCESSING.has(status)) return { ...none, processing: true, note: PENDING_MESSAGE };
+    const amount = Number(inv.total_cents ?? inv.amount_minor ?? inv.amount_due ?? 0);
+    if (!PAYABLE.has(status) || !(amount > 0)) return none;
+    return {
+      action: "pay_now",
+      label: "Pay Now",
+      processing: false,
+      note: status === "requires_action"
+        ? "Your bank needs you to approve this payment because it is above the automatic limit."
+        : inv.failure_message || null,
+      locked: checkoutLock(provider, { canManage: canPay }),
+    };
+  }
+  if (status === "open" && ["subscription", "saas"].includes(inv.type)) {
+    return { ...none, action: "retry", label: "Retry Payment", note: inv.failure_message || null, locked: canPay ? null : adminOnly("retry payments", "billing:pay") };
+  }
+  return none;
+}
+
+/** The invoices filter: "Open" covers everything still owed or in flight. */
+export function invoiceMatchesFilter(inv, filter) {
+  if (filter === "all") return true;
+  const s = String(inv?.status || "");
+  if (filter === "open") return s === "open" || PAYABLE.has(s) || PROCESSING.has(s);
+  return s === filter;
+}
+
+/** Newest invoice the account can pay now in Checkout (for "Pay Now" on the plan's past-due notice). */
+export function payableInvoice(invoices, provider) {
+  if (!isRazorpay(provider)) return null;
+  const list = [...(invoices || [])].sort((a, b) => (String(a.created_at) < String(b.created_at) ? 1 : -1));
+  return list.find((inv) => invoiceActions(inv, provider).action === "pay_now") || null;
+}
+
+/* ----------------------------------------------------------- charge outcomes */
+
+/**
+ * What a charge result means for the person.
+ *   -> { kind: "succeeded" | "pending" | "requires_action" | "failed", message, invoiceId }
+ * Results without a status (Stripe/mock) are successes: those calls throw when the charge fails.
+ * An unknown status is shown as pending - never as a success or a failure we cannot vouch for.
+ */
+export function chargeOutcome(result) {
+  const status = String(result?.status || result?.payment?.status || result?.invoice?.status || "").toLowerCase();
+  const invoiceId = result?.invoice?.id || result?.invoice_id || null;
+  if (!status) return { kind: "succeeded", message: null, invoiceId };
+  if (["succeeded", "paid", "captured", "active", "ok"].includes(status)) return { kind: "succeeded", message: null, invoiceId };
+  if (status === "requires_action") {
+    return { kind: "requires_action", message: "Your bank needs you to approve this payment. Complete it in Razorpay to finish.", invoiceId };
+  }
+  if (["failed", "declined", "void", "canceled", "cancelled"].includes(status)) {
+    const why = result?.failure_message || result?.invoice?.failure_message || result?.error?.description || result?.message;
+    return { kind: "failed", message: why ? String(why) : "The payment didn't go through. Try again or use another payment method.", invoiceId };
+  }
+  return { kind: "pending", message: PENDING_MESSAGE, invoiceId };
+}
+
+/** Errors from the callable that mean "could not reach the server" (worth a retry, not a business refusal). */
+export function isNetworkError(err) {
+  const code = String(err?.code || "").replace(/^functions\//, "");
+  if (["unavailable", "deadline-exceeded", "internal", "unknown", "cancelled"].includes(code)) return true;
+  return /network|failed to fetch|load failed|offline|timed? ?out/i.test(String(err?.message || ""));
+}
+
+/** Plain-language message for any error in a payment flow; null when nothing should be said (closed the window). */
+export function paymentErrorMessage(err) {
+  if (!err) return null;
+  if (isCheckoutError(err, "dismissed")) return null;
+  if (isCheckoutError(err)) return err.message;
+  if (isNetworkError(err)) return NETWORK_MESSAGE;
+  return err.message || "Something went wrong. Please try again.";
+}
+
+/**
+ * The whole Checkout round trip, without React:
+ *   start()          -> server: { checkout }                (e.g. top_up_start)
+ *   open(checkout)   -> Razorpay: { razorpay_payment_id, razorpay_order_id, razorpay_signature }
+ *   complete(resp)   -> server verifies and records         (e.g. top_up_complete)
+ * Resolves (never rejects) with one of:
+ *   { kind: "dismissed" }                                   closed the window: say nothing
+ *   { kind: "error", stage, message, error }                 nothing was paid (start / checkout failed)
+ *   { kind: "pending", message }                             paid in Razorpay but not confirmed yet
+ *   { kind: "completed", result }                            the server's answer (see chargeOutcome)
+ * If Razorpay took the payment but the server could not be reached, the result is "pending", not an error:
+ * the payment webhook finishes it.
+ */
+export async function runCheckoutFlow({ start, open, complete, onStage = () => {} }) {
+  onStage("starting");
+  let started;
+  try {
+    started = await start();
+  } catch (error) {
+    return { kind: "error", stage: "start", message: paymentErrorMessage(error) || PREPARE_FAILED, error };
+  }
+  if (!started?.checkout) return { kind: "error", stage: "start", message: PREPARE_FAILED, error: null };
+
+  onStage("paying");
+  let response;
+  try {
+    response = await open(started.checkout);
+  } catch (error) {
+    if (isCheckoutError(error, "dismissed")) return { kind: "dismissed" };
+    return { kind: "error", stage: "checkout", message: paymentErrorMessage(error), error };
+  }
+
+  onStage("confirming");
+  try {
+    return { kind: "completed", result: await complete(response) };
+  } catch (error) {
+    if (isNetworkError(error)) {
+      return { kind: "pending", message: `${PENDING_MESSAGE} If it doesn't show within a few minutes, refresh this page.`, error };
+    }
+    return { kind: "error", stage: "complete", message: paymentErrorMessage(error), error };
+  }
+}
+
+/* ------------------------------------------------------------------- wallet */
+
+/** Top-up presets and limits in minor units of the account currency. */
+export function topUpOptions(currency) {
+  if (normalizeCurrency(currency) === "INR") {
+    return { presets: [50000, 100000, 250000, 500000], min: 10000, max: 10000000, defaultMinor: 100000 };
+  }
+  return { presets: [1000, 2500, 5000, 10000], min: 500, max: 500000, defaultMinor: 2500 };
+}
+
+/** The amount picked in the top-up dialog: a preset, or the typed custom amount. -> { minor, error } */
+export function topUpAmount({ preset, custom }, currency) {
+  const { min, max } = topUpOptions(currency);
+  const typed = String(custom ?? "").trim();
+  const minor = typed ? toMinor(typed, currency) : Number(preset);
+  const range = `${formatMoney(min, currency, undefined, { trimZeros: true })} and ${formatMoney(max, currency, undefined, { trimZeros: true })}`;
+  if (!Number.isFinite(minor) || minor <= 0) return { minor: null, error: typed ? `Enter an amount between ${range}.` : null };
+  if (minor < min) return { minor, error: `The minimum top-up is ${formatMoney(min, currency, undefined, { trimZeros: true })}.` };
+  if (minor > max) return { minor, error: `The maximum top-up is ${formatMoney(max, currency, undefined, { trimZeros: true })}.` };
+  return { minor, error: null };
+}
+
+/** Plain-language hints under the auto-recharge settings (Razorpay: e-mandate rules). */
+export function autoRechargeHints(provider, { amountMinor } = {}) {
+  if (!isRazorpay(provider)) return [];
+  const limit = formatMoney(AFA_LIMIT_MINOR_INR, "INR", "en-IN", { trimZeros: true });
+  const hints = [
+    `Recharges use your AutoPay. Your bank notifies you ${PRE_DEBIT_NOTICE_HOURS} hours before each one, so set the threshold to cover at least 2 days of usage.`,
+  ];
+  if (normalizeCurrency(provider.currency) === "INR" && Number(amountMinor) > AFA_LIMIT_MINOR_INR) {
+    hints.push(`Recharges above ${limit} can't run automatically: you'd have to approve each one. Choose ${limit} or less.`);
+  }
+  return hints;
+}

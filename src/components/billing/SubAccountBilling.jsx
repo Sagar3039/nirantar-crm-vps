@@ -4,8 +4,10 @@ import { AlertTriangle, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { subTarget, bill, catalog as fetchCatalog } from "@/lib/billingApi";
+import { billingCurrency, catalogCurrency, isRazorpay, normalizeProvider, providerFrom } from "@/lib/billingProviderModel";
 import { PaymentMethodsPanel, InvoicesPanel, WalletPanel, UsagePanel, BillingDetailsPanel } from "./panels";
-import { Panel, Loading, ErrorBox, Notice, StatusBadge, useAsync, fmtUsd, fmtDate } from "./shared";
+import { Panel, Loading, ErrorBox, Notice, StatusBadge, useAsync, fmtMoney, fmtDate } from "./shared";
+import { TestModeNotice } from "./razorpay";
 import { PageHeader as KitPageHeader, PageTabs } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 
@@ -13,6 +15,7 @@ import { confirmAction } from "@/components/app/confirm";
  * Settings -> Billing inside a sub-account (GoHighLevel "Company Billing"):
  * wallet + auto-recharge, usage, payment methods, invoices, and the SaaS plan
  * this sub-account is subscribed to (if the agency sold it one).
+ * Razorpay accounts pay in Razorpay Checkout (AutoPay, top-ups, Pay Now); Stripe / mock keep the card form.
  */
 const TABS = [
   { id: "wallet", label: "Wallet" },
@@ -23,7 +26,7 @@ const TABS = [
   { id: "details", label: "Billing Details" },
 ];
 
-function SubscriptionTab({ account, canManage, target, selfCancel, reload }) {
+function SubscriptionTab({ account, canManage, target, selfCancel, reload, currency = "USD", provider = null }) {
   const hasPlan = account.plan_kind === "saas" && account.status !== "none";
   const [busy, setBusy] = useState(false);
   const act = async (action, ok, confirmOpts) => {
@@ -41,7 +44,7 @@ function SubscriptionTab({ account, canManage, target, selfCancel, reload }) {
             <div>
               <div className="flex items-center gap-2"><h3 className="text-[18px] font-semibold tracking-[-0.01em] text-ink">{account.plan_name}</h3><StatusBadge status={account.status} /></div>
               <p className="mt-1 text-[13px] text-ink-2 tabular-nums">
-                {fmtUsd(account.price_cents)} / {account.interval === "yearly" ? "year" : "month"}
+                {fmtMoney(account.price_cents, currency)} / {account.interval === "yearly" ? "year" : "month"}
                 {account.status === "trialing" && <span className="text-ink-3"> · Trial ends {fmtDate(account.trial_end)}</span>}
                 {account.status === "active" && <span className={account.cancel_at_period_end ? "text-red-300" : "text-ink-3"}> · {account.cancel_at_period_end ? `Ends ${fmtDate(account.current_period_end)}` : `Renews ${fmtDate(account.current_period_end)}`}</span>}
               </p>
@@ -60,7 +63,13 @@ function SubscriptionTab({ account, canManage, target, selfCancel, reload }) {
               </div>
             )}
           </div>
-          {account.status === "past_due" && <Notice tone="amber" icon={AlertTriangle} className="mt-4">Your last payment failed. Update your card in Payment Methods, then retry from Invoices.</Notice>}
+          {account.status === "past_due" && (
+            <Notice tone="amber" icon={AlertTriangle} className="mt-4">
+              {isRazorpay(provider)
+                ? "Your last payment didn't go through. Pay the open invoice with Pay Now in Invoices, or set up AutoPay again in Payment Methods."
+                : "Your last payment failed. Update your card in Payment Methods, then retry from Invoices."}
+            </Notice>
+          )}
           {(!canManage || !selfCancel) && <p className="mt-4 text-[12.5px] text-ink-3">Contact your agency to change or cancel this plan.</p>}
         </div>
       )}
@@ -75,15 +84,20 @@ export default function SubAccountBilling({ accountId, canManage = true }) {
   const tabs = ent.agencyRebilling ? TABS : TABS.filter((t) => !["wallet", "usage"].includes(t.id));
   const [tab, setTab] = useState(ent.agencyRebilling ? "wallet" : "plan");
   const { data, loading, error, reload } = useAsync(async () => {
-    const [overview, cat] = await Promise.all([bill(target, "overview"), fetchCatalog()]);
-    return { overview, cat };
+    const [overview, cat, summary] = await Promise.all([bill(target, "overview"), fetchCatalog(), bill(target, "summary").catch(() => null)]);
+    return { overview, cat, summary };
   }, [accountId]);
 
   if (loading && !data) return <Loading label="Loading billing…" />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
-  const { overview, cat } = data;
+  const { overview, cat, summary } = data;
   const account = overview.account;
-  const common = { target, account, methods: overview.payment_methods, testCards: cat.test_cards, rateCard: cat.rate_card, reload };
+  const provider = normalizeProvider(providerFrom(summary, overview), cat);
+  const currency = billingCurrency({ provider, account });
+  const common = {
+    target, account, methods: overview.payment_methods, testCards: cat.test_cards, rateCard: cat.rate_card, reload,
+    provider, currency, canManage, accountId,
+  };
 
   const activeTab = tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
   return (
@@ -91,12 +105,13 @@ export default function SubAccountBilling({ accountId, canManage = true }) {
       <KitPageHeader title="Billing" description="Your wallet, usage and payment methods for this account.">
         <PageTabs items={tabs.map((t) => ({ key: t.id, label: t.label }))} value={activeTab} onChange={setTab} />
       </KitPageHeader>
+      <TestModeNotice provider={provider} />
       {!ent.agencyRebilling && <Notice tone="neutral" icon={Info}>Your agency pays for usage such as SMS, calls and email, so this account has no wallet to manage.</Notice>}
       {tab === "wallet" && <WalletPanel {...common} isAgency={false} />}
-      {tab === "usage" && <UsagePanel target={target} rateCard={cat.rate_card} isAgency={false} />}
-      {tab === "plan" && <SubscriptionTab account={account} canManage={canManage} target={target} selfCancel={ent.saasSelfCancel} reload={reload} />}
+      {tab === "usage" && <UsagePanel target={target} rateCard={cat.rate_card} isAgency={false} currency={currency} rateCurrency={catalogCurrency(cat, provider)} />}
+      {tab === "plan" && <SubscriptionTab account={account} canManage={canManage} target={target} selfCancel={ent.saasSelfCancel} reload={reload} currency={currency} provider={provider} />}
       {tab === "payment-methods" && <PaymentMethodsPanel {...common} />}
-      {tab === "history" && <InvoicesPanel target={target} account={account} onChanged={reload} />}
+      {tab === "history" && <InvoicesPanel target={target} account={account} onChanged={reload} provider={provider} currency={currency} canManage={canManage} accountId={accountId} />}
       {tab === "details" && <BillingDetailsPanel target={target} account={account} reload={reload} />}
     </div>
   );
