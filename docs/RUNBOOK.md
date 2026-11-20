@@ -12,8 +12,8 @@ Statements marked **not verified** were not tested on this project.
 ## 1. Is it down? Where to look first
 
 1. **Status**: https://nirantarcrm.web.app/status (public; re-checks every minute). It asks
-   `https://us-central1-nirantarcrm.cloudfunctions.net/healthz`, which answers 200 when a function runs and a
-   Firestore read succeeds, 503 otherwise. `curl -s https://us-central1-nirantarcrm.cloudfunctions.net/healthz`.
+   `https://us-central1-nirantarcrm.cloudfunctions.net/systemHealth`, which answers 200 when a function runs and a
+   Firestore read succeeds, 503 otherwise. `curl -s https://us-central1-nirantarcrm.cloudfunctions.net/systemHealth`.
    It does not check Twilio, Stripe or SendGrid.
 2. **Alerts** (email to the owner): Cloud Monitoring -> Alerting
    (https://console.cloud.google.com/monitoring/alerting?project=nirantarcrm): "Website is down" (uptime check

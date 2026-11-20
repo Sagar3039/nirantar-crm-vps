@@ -38,7 +38,7 @@ export default function StatusPage() {
     if (running.current) return;
     running.current = true;
     setChecking(true);
-    const answer = await fetchHealth(endpointUrl("healthz"));
+    const answer = await fetchHealth(endpointUrl("systemHealth"));
     lastRun.current = Date.now();
     setView(interpretHealth({ ...answer, online: typeof navigator === "undefined" ? true : navigator.onLine !== false }));
     setCheckedAt(new Date());

@@ -487,11 +487,11 @@ test("report: the deployed function is public HTTP, single instance, in the defa
   const regions = JSON.parse(fs.readFileSync(path.join(__dirname, "../src/functionRegions.json"), "utf8"));
   for (const [region, names] of Object.entries(regions)) {
     if (!Array.isArray(names)) continue;
-    assert.ok(!names.includes("reportClientError") && !names.includes("healthz"), `onRequest endpoints stay in us-central1 (found in ${region})`);
+    assert.ok(!names.includes("reportClientError") && !names.includes("systemHealth"), `onRequest endpoints stay in us-central1 (found in ${region})`);
   }
   const index = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
   assert.match(index, /reportClientError: require\("\.\/src\/observability"\)\.reportClientError/);
-  assert.match(index, /healthz: require\("\.\/src\/observability"\)\.healthz/);
+  assert.match(index, /systemHealth: require\("\.\/src\/observability"\)\.healthz/);
   const hot = /const HOT_FUNCTIONS = \[([\s\S]*?)\];/.exec(index)[1];
   assert.ok(!hot.includes("reportClientError"), "never raised to the hot-path instance count");
 });

@@ -343,7 +343,7 @@ Two new public HTTP functions in us-central1 (`functions/src/observability.js`).
 the new web app starts calling them as soon as it is live:
 
 ```bash
-firebase deploy --only functions:reportClientError,functions:healthz
+firebase deploy --only functions:reportClientError,functions:systemHealth
 ```
 
 - **`reportClientError`**: the web app posts uncaught browser errors here. Each one becomes a single log line that
@@ -353,7 +353,7 @@ firebase deploy --only functions:reportClientError,functions:healthz
   `APP_BASE_URL` (functions env, comma-separated). If the app is also served from a custom domain, that origin has to
   be in `APP_BASE_URL` (and the host in `VITE_APP_HOSTS`), or its reports are refused with 403. It runs on one
   instance on purpose (its rate limits live in memory): do not add it to `HOT_FUNCTIONS`.
-- **`healthz`**: `GET https://us-central1-nirantarcrm.cloudfunctions.net/healthz` answers 200 `{"ok":true,...}` or
+- **`systemHealth`** (code: `healthz` in observability.js; the path `/healthz` is reserved by Google's front end): `GET https://us-central1-nirantarcrm.cloudfunctions.net/systemHealth` answers 200 `{"ok":true,...}` or
   503 after one Firestore read. Point an uptime check at it (Cloud Monitoring → Uptime checks: HTTPS, GET, every
   minute, timeout 10 s, alert after 2 failures in a row). The public page `/status` shows the same answer.
 - The web build stamps a build id (build time + commit, for example `20261119-1432-695366c`). Set `VITE_BUILD_ID`

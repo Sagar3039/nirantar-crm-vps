@@ -209,7 +209,8 @@ module.exports = {
 
   // Observability (public HTTP, us-central1): browser error reports for Cloud Error Reporting, and the uptime check
   reportClientError: require("./src/observability").reportClientError,
-  healthz: require("./src/observability").healthz,
+  // Deployed as systemHealth, not healthz: Google's front end answers 404 for the reserved path /healthz.
+  systemHealth: require("./src/observability").healthz,
 };
 
 // ---- Build-wave modules: each file owns its own exports (no edits to this file needed). ----

@@ -489,7 +489,7 @@ describe('status page', () => {
     assert.match(app, /isInviteRoute \|\|\s*isStatusRoute;/);
     const page = read('src/pages/StatusPage.jsx');
     assert.match(page, /robots: NOINDEX/);
-    assert.match(page, /endpointUrl\("healthz"\)/);
+    assert.match(page, /endpointUrl\("systemHealth"\)/);
     assert.ok(!/useAuth|@\/lib\/firebase|httpsCallable/.test(page), 'the status page must not depend on sign-in or the Firebase SDK');
     const headers = JSON.parse(read('firebase.json')).hosting.headers;
     const noindex = headers.filter((h) => h.headers.some((x) => x.key === 'X-Robots-Tag' && /noindex/.test(x.value))).map((h) => h.source);
