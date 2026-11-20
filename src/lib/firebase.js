@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
+import { startAppCheck } from './appCheck.js';
 
 const useEmulator = typeof import.meta !== 'undefined' && import.meta.env?.VITE_USE_FIREBASE_EMULATOR === 'true';
 
@@ -18,6 +19,7 @@ export const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
+startAppCheck(app); // does nothing unless the build has VITE_APPCHECK_SITE_KEY
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);

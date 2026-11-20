@@ -516,8 +516,7 @@ const LOGIN_BODY = ["{{membership.greeting}}", "", "Here is how to open your cou
 const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function portalBaseUrl() {
-  const configured = String(process.env.APP_BASE_URL || "").split(",").map((s) => s.trim().replace(/\/+$/, "")).find(Boolean);
-  return configured || `https://${process.env.GCLOUD_PROJECT || "nirantarcrm"}.web.app`;
+  return require("../lib/appUrls").appOrigin();
 }
 
 /** Overridable in tests. */

@@ -17,6 +17,7 @@
 const crypto = require("node:crypto");
 const core = require("./core");
 const { BillingError } = require("./service");
+const appUrls = require("../lib/appUrls");
 // Workflow triggers "Subscription created / cancelled": PaySubscription has no Firestore trigger, so its writes are
 // reported here (queued runs; a no-op outside Cloud Functions, never throws).
 const automationEvents = require("../automation/emit");
@@ -39,7 +40,8 @@ const strip = ({ id, ...r }) => r;
 const DAY = core.DAY;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const INTERVALS = ["day", "week", "month", "year"];
-const DEFAULT_APP_URL = "https://nirantarcrm.web.app";
+/** The web app's public origin (APP_ORIGIN / APP_BASE_URL, else https://<project>.web.app; see lib/appUrls.js). */
+const defaultAppUrl = () => appUrls.appOrigin();
 const DEFAULT_TERMS_DAYS = 7;
 const SEND_LOCK_MS = 2 * 60 * 1000; // an invoice send in progress blocks a second Send / Resend
 const PAY_LOCK_MS = 2 * 60 * 1000; // a test-mode payment in progress blocks a second submit
@@ -157,7 +159,7 @@ ${doc.notes ? `<tr><td style="padding-top:18px;font-size:12px;color:#666;white-s
  *   clock, stripe (gateway from stripe.js or null), notify ({ email, sms } async senders or null),
  *   appUrl () => base URL of the web app used in links we send.
  */
-function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = () => process.env.APP_BASE_URL || DEFAULT_APP_URL, automation = automationEvents, memberships = membershipsHook }) {
+function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = defaultAppUrl, automation = automationEvents, memberships = membershipsHook }) {
   const col = (t) => db.collection(COLL[t] || t);
   /** Report a PaySubscription write to the workflow engine (created / cancelled triggers) and to memberships. */
   const subscriptionWritten = async (id, before, after) => {
@@ -185,7 +187,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     return Number.isFinite(d) && d >= 0 && d <= 365 ? d : DEFAULT_TERMS_DAYS;
   };
   const addDays = (ymd, days) => iso(Date.parse(`${ymd}T00:00:00Z`) + days * DAY).slice(0, 10);
-  const base = () => String(appUrl() || DEFAULT_APP_URL).replace(/\/+$/, "");
+  const base = () => String(appUrl() || defaultAppUrl()).replace(/\/+$/, "");
   const publicUrl = (type, tok, origin = null) => `${(origin || base()).replace(/\/+$/, "")}/pay/${type}/${tok}`;
 
   // ------------------------------------------------------------- settings ----

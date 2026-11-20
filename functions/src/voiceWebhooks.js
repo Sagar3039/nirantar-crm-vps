@@ -2,8 +2,12 @@ const { onRequest } = require("firebase-functions/v2/https");
 const twilio = require("twilio");
 const { db } = require("./lib/admin");
 const { isValidTwilioRequest } = require("./lib/twilioSignature");
+const { functionsOrigin } = require("./lib/appUrls");
 const { getTwilioCredDoc, getTwilioCredDocByAccountSid, getTwilioCredDocForInbound } = require("./lib/credentialsStore");
-const { getPhoneSearchCandidates, staffCan, requireAccountAccess } = require("./lib/guard");
+const {
+  getPhoneSearchCandidates, staffCan, requireAccountAccess, hasAcceptedRole, isPlatformAdmin, isAgencyOwner, isSuspendedInSubAccount,
+  loadSubAccount,
+} = require("./lib/guard");
 const {
   loadRecordingSettings, shouldAutoRecord, shouldAnnounce, recordingStatusCallbackUrl, callActivityBelongsTo, RECORDING_SID_RE,
 } = require("./lib/callRecording");
@@ -33,7 +37,7 @@ function getCallbackUrl(req, webhookPath, queryParams) {
   const project = process.env.GCLOUD_PROJECT;
   const funcName = WEBHOOK_FUNCTION_MAP[webhookPath];
   if (project && funcName) {
-    const base = `https://${region}-${project}.cloudfunctions.net/${funcName}`;
+    const base = `${functionsOrigin(region)}/${funcName}`;
     return queryParams ? `${base}?${queryParams}` : base;
   }
   // Fallback: use the request host (works if hosting rewrites are fixed in future)
@@ -74,35 +78,69 @@ function dialerIdentity(body) {
  * Account-SID lookup (which can't tell sub-accounts apart when they share one Twilio account or an agency
  * default) - but only when that sub-account really uses the same Twilio account that placed this call AND the
  * person placing it (client:<uid>) has access to it: the parameter itself comes from the browser.
- * Returns { accountId, agent: { uid, email } | null }.
+ * Returns { accountId, agent: { uid, email } | null, blocked: why the dialer may not call | null }.
  */
 async function resolveOutboundAccountId(cred, body) {
   const fallback = cred.sub_account_id;
   const uid = dialerIdentity(body);
   let agent = null;
+  let profileData = null;
+  let profileRead = false;
   if (uid) {
     try {
       const profile = await db.collection("Users").doc(uid).get();
-      agent = { uid, email: profile.exists ? profile.data().email || null : null };
+      profileData = profile.exists ? profile.data() : null;
+      profileRead = true;
+      agent = { uid, email: profileData?.email || null };
     } catch (err) {
+      // A Firestore hiccup must not drop a valid call: only a profile we could read can refuse it.
+      console.warn(`[voiceOutbound] Could not read the profile of ${uid}, not checking whether they may call:`, err.message);
       agent = { uid, email: null };
     }
   }
-  const requested = typeof body.accountId === "string" ? body.accountId.trim() : "";
-  if (!requested || requested === fallback) return { accountId: fallback, agent };
-  if (!uid) {
-    console.warn(`[voiceOutbound] Ignoring accountId=${requested}: the call has no dialer identity to verify it against.`);
-    return { accountId: fallback, agent };
-  }
+  const resolve = async () => {
+    const requested = typeof body.accountId === "string" ? body.accountId.trim() : "";
+    if (!requested || requested === fallback) return fallback;
+    if (!uid) {
+      console.warn(`[voiceOutbound] Ignoring accountId=${requested}: the call has no dialer identity to verify it against.`);
+      return fallback;
+    }
+    try {
+      const requestedCred = await getTwilioCredDoc(requested);
+      if (!requestedCred?.account_sid || requestedCred.account_sid !== body.AccountSid) return fallback;
+      const allowed = await requireAccountAccess({ auth: { uid } }, requested);
+      if (allowed === requested) return requested;
+    } catch (err) {
+      console.warn(`[voiceOutbound] ${uid} may not place calls for ${requested}:`, err.message);
+    }
+    return fallback;
+  };
+  const accountId = await resolve();
+  return { accountId, agent, blocked: uid && profileRead ? await dialerBlocked(profileData, accountId) : null };
+}
+
+/**
+ * A voice token stays valid for up to an hour, so suspending or removing someone must also stop calls they place
+ * with a token issued before that. Same rules as the guard: requireActiveUser (an active profile with a known role),
+ * then requireAccountAccess's per-sub-account suspension, which holds neither platform admins nor the agency owners of
+ * the sub-account's agency. Returns why the dialer may not call, or null; a read that fails lets the call through.
+ */
+async function dialerBlocked(profile, accountId) {
+  if (!profile) return "no profile";
+  if (profile.status !== "active") return `status ${profile.status || "unknown"}`;
+  if (!hasAcceptedRole(profile)) return "no role";
+  if (isPlatformAdmin(profile)) return null;
+  if (!isSuspendedInSubAccount(profile, accountId, null)) return null; // not disabled in this sub-account
+  if (!isAgencyOwner(profile)) return "suspended in this sub-account";
+  // An agency owner is exempt in their own agency's sub-accounts: that needs the sub-account's agency.
+  let subAgencyId;
   try {
-    const requestedCred = await getTwilioCredDoc(requested);
-    if (!requestedCred?.account_sid || requestedCred.account_sid !== body.AccountSid) return { accountId: fallback, agent };
-    const allowed = await requireAccountAccess({ auth: { uid } }, requested);
-    if (allowed === requested) return { accountId: requested, agent };
+    subAgencyId = (await loadSubAccount(accountId))?.agency_id || null;
   } catch (err) {
-    console.warn(`[voiceOutbound] ${uid} may not place calls for ${requested}:`, err.message);
+    console.warn(`[voiceOutbound] Could not read sub-account ${accountId}, not checking whether the dialer may call:`, err.message);
+    return null;
   }
-  return { accountId: fallback, agent };
+  return isSuspendedInSubAccount(profile, accountId, subAgencyId) ? "suspended in this sub-account" : null;
 }
 
 /** Deterministic Activity ID per CallSid so retried/duplicate webhook posts can't double-log a call. */
@@ -144,9 +182,13 @@ const voiceOutbound = onRequest(async (req, res) => {
     return;
   }
 
-  const { accountId, agent } = await resolveOutboundAccountId(cred, req.body);
+  const { accountId, agent, blocked } = await resolveOutboundAccountId(cred, req.body);
   const twiml = new VoiceResponse();
-  if (!to) {
+  if (blocked) {
+    console.warn(`[voiceOutbound] Refused call from ${agent?.uid} for ${accountId}: ${blocked}.`);
+    twiml.say("This user can't place calls right now.");
+    twiml.hangup();
+  } else if (!to) {
     twiml.say("No destination number was provided.");
   } else {
     // Sub-account policy: automatically record outbound calls. The announcement is whispered only when the notice

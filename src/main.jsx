@@ -5,7 +5,11 @@ import { preloadLandingAssets } from '@/pages/landing/assets'
 import PageErrorBoundary from '@/components/PageErrorBoundary'
 import { isAppHost, isVisitorPath, isMarketingPath, MARKETING_PATHS } from '@/lib/publicPaths'
 import { clearManagedHead } from '@/lib/seo'
+import { installErrorReporting } from '@/lib/errorReporting'
 import '@/index.css'
+
+// First thing, so a crash while the app is starting is reported too.
+installErrorReporting();
 
 // Force neutral Nirantar branding (overrides platform-injected "Base44" title/favicon)
 const FAVICON_HREF = "/favicon.svg";

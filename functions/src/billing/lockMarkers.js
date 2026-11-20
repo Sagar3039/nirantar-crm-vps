@@ -8,13 +8,15 @@
  *   TenantLock/agency_{agencyId}    the same, for agency-level documents that have no sub-account
  *
  * The source of truth stays on the documents themselves: Agency.billing_locked / Agency.status "suspended"
- * and SubAccount.billing_locked / SubAccount.lifecycle_status "paused" (written by billing / lifecycle code).
+ * and SubAccount.billing_locked / SubAccount.lifecycle_status "paused" or "pending_deletion" (written by billing /
+ * lifecycle code). A sub-account waiting to be deleted locks its own users out at the data layer too, not only on the
+ * screen (the access callable already shows them the lock screen); the agency owner can still open it.
  * The two triggers below keep the markers in step with them.
  */
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 
 const agencyIsLocked = (a) => Boolean(a && (a.billing_locked === true || a.status === "suspended"));
-const subIsLocked = (s) => Boolean(s && (s.billing_locked === true || s.lifecycle_status === "paused"));
+const subIsLocked = (s) => Boolean(s && (s.billing_locked === true || s.lifecycle_status === "paused" || s.lifecycle_status === "pending_deletion"));
 
 /** Pure: which markers should exist for one sub-account. */
 function markersFor(subAccountId, sub, agency) {

@@ -19,7 +19,7 @@ import {
   HardDrive, Store, CreditCard, ChevronDown,
   Phone, Mail, MessageCircle, Hash, Lock, Tag,
   ClipboardList, Palette, Activity, Link2, History, Target, Headphones,
-  LogOut, CornerUpLeft, Shield, X, Mic, ExternalLink, Scale, Link as LinkIcon, FileSignature
+  LogOut, CornerUpLeft, Shield, X, Mic, ExternalLink, Scale, Link as LinkIcon, FileSignature, Database
 } from "lucide-react";
 import {
   useAgencyShell, subAccountMenuLinks, activeAnnouncements, useDismissedAnnouncements,
@@ -176,6 +176,7 @@ const settingsNavSections = [
       { id: "custom-fields", label: "Custom Fields", icon: Hash },
       { id: "custom-values", label: "Custom Values", icon: Hash },
       { id: "import-data", label: "Import Data", icon: Users },
+      { id: "data", label: "Export & Delete Data", icon: Database },
       { id: "manage-scoring", label: "Manage Scoring", icon: Target },
       { id: "domains", label: "Domains & URL Redirects", icon: Globe },
       { id: "external-tracking", label: "External Tracking", icon: Activity },

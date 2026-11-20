@@ -29,6 +29,11 @@ const YEARLY_DISCOUNT_MONTHS = 2; // pay 10 months, get 12
 const PAUSE_PRICE_CENTS = 2700;
 // Sub-account deletion can be undone for 24 hours (GHL "Click here to undo").
 const SUB_ACCOUNT_UNDO_HOURS = 24;
+// Deletion asked for by the customer (dataRights/deletion.js): a sub-account admin deleting their own sub-account,
+// or an agency owner deleting the whole agency. Longer than the 24 hours above so the agency owner(s) have time to
+// see the notification and undo it.
+const SELF_DELETION_GRACE_DAYS = 7;
+const AGENCY_DELETION_GRACE_DAYS = 14;
 
 /** Every sub-account module that can be switched on/off by plan. */
 const MODULES = [
@@ -455,7 +460,7 @@ const entitlementsFor = accessFor;
 module.exports = {
   MICROS_PER_CENT, MICROS_PER_USD, centsToMicros, microsToCents,
   TRIAL_DAYS, FOUNDING_DAYS, FOUNDING_SEATS, DEFAULT_TRIAL_PLAN, DUNNING_MAX_ATTEMPTS, DUNNING_RETRY_DAYS, YEARLY_DISCOUNT_MONTHS,
-  GRACE_DAYS, DUNNING_WINDOW_DAYS, PAUSE_PRICE_CENTS, SUB_ACCOUNT_UNDO_HOURS, DELETION_REMINDER_DAYS, DEFAULT_SAAS_SETTINGS,
+  GRACE_DAYS, DUNNING_WINDOW_DAYS, PAUSE_PRICE_CENTS, SUB_ACCOUNT_UNDO_HOURS, SELF_DELETION_GRACE_DAYS, AGENCY_DELETION_GRACE_DAYS, DELETION_REMINDER_DAYS, DEFAULT_SAAS_SETTINGS,
   PLANS, ADDONS, RATE_CARD, SAAS_FEATURES, MODULES, ADDON_UNLOCKS, SAAS_FEATURE_MODULES, BLOCKED_STATUSES, PURGEABLE_STATUSES, TEST_CARDS, DAY,
   VALID_STATUSES, RETENTION_DAYS, isWithinRetentionPeriod, isCardExpiringSoon, terminatedAt, deletionAt, lockReason,
   getPlan, getAddon, planPrice, addPeriod, periodKey,

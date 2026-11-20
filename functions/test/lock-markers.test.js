@@ -13,6 +13,8 @@ function makeDb() {
 test("markers: agency lock closes everything, a paused sub-account only its own users", () => {
   assert.deepStrictEqual(markersFor("S1", {}, {}), { S1: false, S1__all: false });
   assert.deepStrictEqual(markersFor("S1", { lifecycle_status: "paused" }, {}), { S1: true, S1__all: false });
+  // waiting to be deleted: its own users are locked out, the agency owner is not
+  assert.deepStrictEqual(markersFor("S1", { lifecycle_status: "pending_deletion" }, {}), { S1: true, S1__all: false });
   assert.deepStrictEqual(markersFor("S1", { billing_locked: true }, {}), { S1: true, S1__all: false });
   assert.deepStrictEqual(markersFor("S1", {}, { billing_locked: true }), { S1: true, S1__all: true });
   assert.deepStrictEqual(markersFor("S1", {}, { status: "suspended" }), { S1: true, S1__all: true });

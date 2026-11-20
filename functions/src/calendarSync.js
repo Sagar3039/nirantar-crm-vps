@@ -36,7 +36,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const crypto = require("crypto");
 const { db } = require("./lib/admin");
 const { requirePermission } = require("./lib/guard");
-const { directFunctionUrl } = require("./lib/functionUrl");
+const { oauthRedirectUri } = require("./lib/functionUrl");
 const { encryptToken, decryptToken, randomUrlSafe, pkceChallenge } = require("./lib/tokenCrypto");
 const mailbox = require("./mailbox");
 const { PROVIDERS, ProviderError } = require("./calendar/providers");
@@ -575,7 +575,7 @@ const startCalendarOAuth = onCall({ secrets: MAILBOX_SECRETS }, async (request) 
 
   const state = randomUrlSafe(32);
   const codeVerifier = randomUrlSafe(48);
-  const redirectUri = (process.env.CALENDAR_OAUTH_REDIRECT_URI || "").trim() || directFunctionUrl("calendarOAuthCallback");
+  const redirectUri = oauthRedirectUri("calendar");
   await db.collection(STATES).doc(state).set({
     kind: "calendar",
     uid: caller.uid,

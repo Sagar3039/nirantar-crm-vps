@@ -14,12 +14,15 @@ import { sitePath } from "@/components/sites/blockLibrary";
 import { applySeo, paintPageGround, sitePageJsonLd, sitePageUrl, takeEmbeddedPage } from "./publicDocument";
 import { injectChatWidget } from "@/components/settings/subaccount/chatWidgetModel";
 import { isAppHost } from "@/lib/publicPaths";
+import { APP_ORIGIN } from "@/lib/appUrls";
 
-/** Origin that serves the chat window: this one on the app's own hosts, the app's main host on custom domains. */
+/**
+ * Origin that serves the chat window: this one on the app's own hosts (the page the visitor is already on, which also
+ * keeps preview channels and localhost working), the app's public origin on a customer's own domain.
+ */
 function chatAppOrigin() {
-  const env = import.meta.env || {};
-  if (isAppHost(window.location.hostname, env.VITE_APP_HOSTS)) return window.location.origin;
-  return String(env.VITE_APP_ORIGIN || "https://nirantarcrm.web.app").replace(/\/+$/, "");
+  if (isAppHost(window.location.hostname, (import.meta.env || {}).VITE_APP_HOSTS)) return window.location.origin;
+  return APP_ORIGIN;
 }
 
 let trackingInjected = false;

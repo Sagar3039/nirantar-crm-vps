@@ -315,6 +315,50 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertSucceeds(ref(as('staffRecScoped'), 'CallRecording', 'rec1').get());
       await assertFails(ref(as('staffRecScopedOff'), 'CallRecording', 'rec1').get());
     });
+    // Data rights (functions/src/dataRights, functions/src/accountExport.js).
+    it('legal hold on a call recording is set only by the setRecordingLegalHold function, for everyone', async () => {
+      for (const who of ['pa', 'ownerA', 'adminS1', 'scopedAdmin', 'staffRec']) {
+        await assertFails(ref(as(who), 'CallRecording', 'rec1').update({ legal_hold: true }));
+        await assertFails(ref(as(who), 'CallRecording', 'rec1').update({ legal_hold: false, legal_hold_reason: null }));
+        await assertFails(ref(as(who), 'CallRecording', 'recNew').set({ sub_account_id: 'S1', agency_id: 'A', legal_hold: true }));
+      }
+    });
+    it('the purge progress of a sub-account waiting to be deleted is server-owned', async () => {
+      await assertFails(ref(as('adminS1'), 'SubAccount', 'S1').update({ purge_started_at: '2000-01-01T00:00:00.000Z' }));
+      await assertFails(ref(as('scopedAdmin'), 'SubAccount', 'S1').update({ purge_pending: null }));
+      await assertFails(ref(as('ownerA'), 'SubAccount', 'S1').update({ purge_last_run_at: 'x' }));
+      await assertSucceeds(ref(as('adminS1'), 'SubAccount', 'S1').update({ name: 'Renamed' }));
+    });
+    it('who asked for a sub-account deletion (deletion_scope) and the legal-hold marker are server-owned', async () => {
+      // A workspace admin who could write deletion_scope "workspace" could undo the agency's deletion.
+      for (const who of ['adminS1', 'scopedAdmin', 'ownerA', 'staffS1']) {
+        await assertFails(ref(as(who), 'SubAccount', 'S1').update({ deletion_scope: 'workspace' }));
+        await assertFails(ref(as(who), 'SubAccount', 'S1').update({ deletion_scope: null }));
+        await assertFails(ref(as(who), 'SubAccount', 'S1').update({ legal_hold_changed_at: '2000-01-01T00:00:00.000Z' }));
+      }
+      await assertSucceeds(ref(as('adminS1'), 'SubAccount', 'S1').update({ name: 'Renamed again' }));
+    });
+    it('the marks of a login being deleted are server-owned, even on your own profile', async () => {
+      for (const [field, value] of [['status_before_login_deletion', 'active'], ['login_deletion_started_at', 'x'], ['login_deletion_started_by', 'staffS1']]) {
+        await assertFails(ref(as('staffS1'), 'Users', 'staffS1').update({ [field]: value }));
+        await assertFails(ref(as('ownerA'), 'Users', 'staffS1').update({ [field]: value }));
+      }
+      await assertSucceeds(ref(as('staffS1'), 'Users', 'staffS1').update({ display_name: 'Still editable' }));
+    });
+    it('export jobs and agency deletion requests are never readable or writable from the browser', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await ctx.firestore().collection('AccountExport').doc('e1').set({ sub_account_id: 'S1', agency_id: 'A', status: 'ready' });
+        await ctx.firestore().collection('AccountDeletionRequest').doc('agency_A').set({ scope: 'agency', agency_id: 'A', status: 'pending' });
+      });
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'AccountExport', 'e1').get());
+        await assertFails(as(who).collection('AccountExport').where('sub_account_id', '==', 'S1').get());
+        await assertFails(ref(as(who), 'AccountExport', 'e2').set({ sub_account_id: 'S1', agency_id: 'A' }));
+        await assertFails(ref(as(who), 'AccountDeletionRequest', 'agency_A').get());
+        await assertFails(ref(as(who), 'AccountDeletionRequest', 'agency_A').update({ status: 'cancelled' }));
+        await assertFails(ref(as(who), 'AccountDeletionRequest', 'agency_B').set({ scope: 'agency', agency_id: 'B', status: 'pending', purge_at: '2000-01-01T00:00:00.000Z' }));
+      }
+    });
   });
 
   // The recording policy changes only through the saveRecordingSettings callable (validated + audit-logged).

@@ -73,10 +73,14 @@ async function requireActiveUser(request) {
       "Your account has not been approved yet. Ask an admin to approve you from the Team page."
     );
   }
-  if (!ACCEPTED_ROLES.has(profile.role)) {
+  if (!hasAcceptedRole(profile)) {
     throw new HttpsError("permission-denied", "Your account has no role yet. Ask an admin to set your role from the Team page.");
   }
   return { ...auth, profile };
+}
+
+function hasAcceptedRole(profile) {
+  return ACCEPTED_ROLES.has(profile?.role);
 }
 
 function isPlatformAdmin(profile) {
@@ -190,6 +194,16 @@ function assignedSubaccountsOf(profile) {
 }
 
 /**
+ * Disabled in THIS sub-account (My Staff > Disable): no access there, whatever role or ownership they hold.
+ * Agency owners of the sub-account's agency (subAgencyId) are managed from the agency Team page, not by this flag;
+ * platform admins are let through before this is checked (requireAccountAccess).
+ */
+function isSuspendedInSubAccount(profile, accId, subAgencyId) {
+  if (profile?.subaccount_access?.[accId]?.status !== "suspended") return false;
+  return !(isAgencyOwner(profile) && subAgencyId && subAgencyId === (profile?.agency_id || null));
+}
+
+/**
  * All sub-account-scoped functions call this.
  * - platform_admin: access to every sub-account, any agency.
  * - agency_owner: access to every sub-account whose agency_id is THEIR agency.
@@ -234,10 +248,7 @@ async function requireAccountAccess(request, accountId) {
 
   const subAgencyId = subAccount.agency_id || null;
 
-  // Disabled in THIS sub-account (My Staff > Disable): no access here, whatever role or ownership they hold.
-  // Agency owners of the sub-account's agency are managed from the agency Team page, not by this flag.
-  if (caller.profile?.subaccount_access?.[accId]?.status === "suspended"
-    && !(isAgencyOwner(caller.profile) && subAgencyId && subAgencyId === callerAgencyId)) {
+  if (isSuspendedInSubAccount(caller.profile, accId, subAgencyId)) {
     throw new HttpsError("permission-denied", "Your access to this sub-account has been disabled.");
   }
 
@@ -530,6 +541,8 @@ module.exports = {
   isPlatformAdmin,
   isAgencyOwner,
   isSubAccountAdmin,
+  hasAcceptedRole,
+  isSuspendedInSubAccount,
   staffCan,
   assertStaffCan,
   assertPaymentsAction,

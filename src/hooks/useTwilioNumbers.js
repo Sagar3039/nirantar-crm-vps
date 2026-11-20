@@ -1,5 +1,5 @@
 import { functions } from "@/lib/firebase";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { httpsCallable } from "@/lib/callable";
 
 /**
@@ -19,6 +19,8 @@ export default function useTwilioNumbers(accountId) {
   const [defaultNumber, setDefaultNumber] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
 
   const fetchNumbers = useCallback(async () => {
     if (!accountId) {
@@ -46,6 +48,8 @@ export default function useTwilioNumbers(accountId) {
       setAllNumbers(allNums);
       setDefaultNumber(def);
     } catch (err) {
+      // Leaving the page cancels the call; that is not an error worth reporting.
+      if (!alive.current) return;
       console.error("Failed to load Twilio numbers:", err);
       setError(err);
     } finally {

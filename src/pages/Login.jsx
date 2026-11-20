@@ -22,6 +22,7 @@ import { COUNTRIES } from '@/utils/countries';
 import { getCountryFlag } from '@/components/ui/phone-input';
 import { applyHead } from '@/lib/seo';
 import { authHead } from '@/pages/landing/meta';
+import { safeNextPath } from '@/lib/safeNextPath';
 
 const COUNTRY_CODES = COUNTRIES.map((c) => ({
   code: c.dialCode,
@@ -195,7 +196,7 @@ export default function Login({ defaultMode = 'login' }) {
   // sub-account users straight into their sub-account).
   if (isAuthenticated && !user?.needsPhoneVerification) {
     const next = new URLSearchParams(location.search).get('next') || location.state?.from || '';
-    const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '';
+    const safeNext = safeNextPath(next);
     return <Navigate to={safeNext || (user?.isPlatformAdmin ? '/platform' : '/dashboard')} replace />;
   }
 

@@ -12,7 +12,8 @@
  */
 const crypto = require("node:crypto");
 const { db } = require("../../lib/admin");
-const { directFunctionUrl } = require("../../lib/functionUrl");
+const { directFunctionUrl, oauthRedirectUri: redirectUriFor } = require("../../lib/functionUrl");
+const appUrls = require("../../lib/appUrls");
 
 const CONFIG_DOC = ["PlatformSecret", "meta"];
 const DEFAULT_GRAPH_VERSION = "v21.0";
@@ -72,7 +73,7 @@ function webhookUrl() {
 }
 
 function oauthRedirectUri() {
-  return (process.env.META_OAUTH_REDIRECT_URI || "").trim() || directFunctionUrl("metaOAuthCallback");
+  return redirectUriFor("meta");
 }
 
 // ---- signed state -------------------------------------------------------------------------------
@@ -109,29 +110,15 @@ function verifyState(state, secret, now = Date.now()) {
 
 // ---- app origin (where the OAuth callback sends the browser back) ------------------------------
 
-function projectId() {
-  return process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "nirantarcrm";
-}
-
-function configuredOrigins() {
-  return String(process.env.APP_BASE_URL || "").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
-}
-
 function isAllowedOrigin(origin) {
   const o = String(origin || "").replace(/\/+$/, "");
   if (!o) return false;
-  const project = projectId();
-  return (
-    configuredOrigins().includes(o) ||
-    o === `https://${project}.web.app` ||
-    o === `https://${project}.firebaseapp.com` ||
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)
-  );
+  return appUrls.ownWebOrigins().includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
 }
 
-/** The caller's own web origin when it is ours (custom domains via APP_BASE_URL, localhost), else the default site. */
+/** The caller's own web origin when it is ours (APP_ORIGIN / APP_BASE_URL, hosting domains, localhost), else the app's origin. */
 function appOrigin(request) {
-  const fallback = configuredOrigins()[0] || `https://${projectId()}.web.app`;
+  const fallback = appUrls.appOrigin();
   const origin = String(request?.rawRequest?.headers?.origin || "").replace(/\/+$/, "");
   return isAllowedOrigin(origin) ? origin : fallback;
 }

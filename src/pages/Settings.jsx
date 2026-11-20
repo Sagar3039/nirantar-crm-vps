@@ -30,6 +30,7 @@ import CustomMenuLinksSettings from "@/components/settings/agency/CustomMenuLink
 import LabsSettings from "@/components/settings/agency/LabsSettings";
 import MediaStorageUsage from "@/components/settings/agency/MediaStorageUsage";
 import AuditLogTable from "@/components/settings/agency/AuditLogTable";
+import AgencyDataDeletion from "@/components/settings/agency/AgencyDataDeletion";
 import ApiDocsPanel from "@/components/settings/agency/ApiDocsPanel";
 import TwoFactorSettings from "@/components/settings/agency/TwoFactorSettings";
 import { uploadFile, resizeImageToBlob } from "@/lib/storageUpload";
@@ -49,6 +50,7 @@ const navItems = [
   { id: "labs", label: "Labs" },
   { id: "audit-logs", label: "Audit Logs" },
   { id: "media-storage", label: "Media Storage Usage" },
+  { id: "data-deletion", label: "Data & Deletion" },
 ];
 
 /** Quiet grouped navigation, like Linear's settings. Every id in navItems appears in exactly one group. */
@@ -57,7 +59,7 @@ const NAV_GROUPS = [
   { label: "Agency", ids: ["company", "team", "billing", "stripe"] },
   { label: "Communication", ids: ["phone", "email-services", "system-emails", "announcements"] },
   { label: "Developers", ids: ["api-keys", "custom-menu"] },
-  { label: "Security & Data", ids: ["audit-logs", "media-storage", "labs"] },
+  { label: "Security & Data", ids: ["audit-logs", "media-storage", "data-deletion", "labs"] },
 ];
 
 export default function Settings() {
@@ -188,6 +190,7 @@ export default function Settings() {
           {tabKey === "labs" && <LabsSettings agencyId={agencyId} />}
           {tabKey === "audit-logs" && <AuditLogs agencyId={agencyId} />}
           {tabKey === "media-storage" && <MediaStorageUsage agencyId={agencyId} />}
+          {tabKey === "data-deletion" && <Page width="narrow"><AgencyDataDeletion agencyId={agencyId} /></Page>}
         </div>
       </div>
     </div>

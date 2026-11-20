@@ -1,6 +1,6 @@
 import {
   Bell, Building2, CalendarCheck, CalendarX, CircleDollarSign, ClipboardList, CreditCard, FileText, GitBranch, KeyRound,
-  MessageSquare, PhoneMissed, ShieldCheck, SquareCheck, Star, UserCheck, UserPlus, Workflow,
+  MessageSquare, PhoneMissed, ShieldCheck, SquareCheck, Star, Trash2, UserCheck, UserPlus, Workflow,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { categoryOf } from "./notificationUtils";
@@ -23,6 +23,7 @@ const TYPE_ICON = {
   subaccount_created: Building2,
   access_request: KeyRound,
   access_request_resolved: ShieldCheck,
+  account_deletion: Trash2,
   workflow: Workflow,
   internal: Workflow,
 };
@@ -44,6 +45,7 @@ const TONE = {
   payment_failed: "text-red-400",
   missed_call: "text-amber-400",
   appointment_cancelled: "text-amber-400",
+  account_deletion: "text-red-400",
 };
 
 export function iconForType(type) {

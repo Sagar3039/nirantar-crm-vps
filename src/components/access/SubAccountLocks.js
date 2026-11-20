@@ -101,6 +101,11 @@ export const SETTINGS_TAB_ACCESS = {
     label: "Import Data",
     reason: "Only admins of this account can import contacts and other data in bulk.",
   },
+  data: {
+    who: "admin",
+    label: "Export & Delete Data",
+    reason: "Only admins of this account can export all of its data or ask for it to be deleted.",
+  },
   compliance: {
     who: "admin",
     label: "Compliance",

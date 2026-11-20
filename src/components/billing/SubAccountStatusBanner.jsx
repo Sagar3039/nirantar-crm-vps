@@ -33,7 +33,7 @@ export default function SubAccountStatusBanner({ accountId }) {
       {deleting ? <Trash2 aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-red-300" /> : <PauseCircle aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-ink-3" />}
       <span className="flex-1 text-ink-2">
         {deleting
-          ? "This sub-account is scheduled for deletion. Its users are locked out and its data will be permanently deleted when the 24-hour undo window ends."
+          ? "This sub-account is scheduled for deletion. Its users are locked out and its data will be permanently deleted when the undo window ends (see Sub-Accounts for the date)."
           : "This sub-account is paused. Its users cannot log in and its published workflows were moved to draft. You can still open it as an agency admin."}
       </span>
       <button type="button" disabled={busy} onClick={() => (deleting ? act("undo_delete", "Deletion undone") : act("resume", "Sub-account resumed"))}

@@ -1147,6 +1147,100 @@ test("outbound: the dialer's accountId is used only when the caller (client:<uid
   assert.notStrictEqual(store.Activity[`call_${spoof}`].sub_account_id, "b1");
 });
 
+test("outbound: a suspended or removed dialer is refused even with a voice token issued before (no Dial, no Activity)", async () => {
+  const cases = [
+    ["suspended user", () => { store.Users.staffYes.status = "suspended"; }],
+    ["deleted profile", () => { delete store.Users.staffYes; }],
+    ["suspended in this sub-account", () => { store.Users.staffYes.subaccount_access = { a1: { role: "staff", status: "suspended" } }; }],
+  ];
+  for (const [label, apply] of cases) {
+    store.Users.staffYes = { role: "staff", status: "active", agency_id: "A", assigned_subaccounts: ["a1"], email: "s@x.com" };
+    apply();
+    const sid = "CA" + String(cases.findIndex((c) => c[0] === label)).repeat(32);
+    const out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: sid }));
+    assert.strictEqual(out.statusCode, 200, label);
+    assert.doesNotMatch(out.body, /<Dial/, label);
+    assert.match(out.body, /<Hangup\/>/, label);
+    assert.strictEqual(store.Activity?.[`call_${sid}`], undefined, label);
+  }
+  // an active dialer still gets through
+  store.Users.staffYes = { role: "staff", status: "active", agency_id: "A", assigned_subaccounts: ["a1"], email: "s@x.com" };
+  const ok = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody());
+  assert.match(ok.body, /<Dial/);
+});
+
+test("outbound: the dialer check follows the access guard (platform admins and the agency's owners pass the sub-account flag)", async () => {
+  const suspendedInA1 = { a1: { role: "staff", status: "suspended" } };
+  const place = async (uid, n) => {
+    const sid = "CA" + String(n).repeat(32);
+    const out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: sid, Caller: `client:${uid}` }));
+    assert.strictEqual(out.statusCode, 200, uid);
+    return { dialed: /<Dial/.test(out.body), activity: store.Activity?.[`call_${sid}`] };
+  };
+
+  // requireAccountAccess lets a platform admin through before the sub-account flag
+  store.Users.pa = { role: "platform_admin", status: "active", email: "pa@x.com", subaccount_access: suspendedInA1 };
+  let r = await place("pa", 1);
+  assert.ok(r.dialed, "platform admin");
+  assert.strictEqual(r.activity.agent_uid, "pa");
+  // ... but not before requireActiveUser
+  store.Users.pa.status = "suspended";
+  assert.ok(!(await place("pa", 2)).dialed, "suspended platform admin");
+
+  // the agency owner of a1's agency is managed from the agency Team page, not by the sub-account flag
+  store.Users.owner.subaccount_access = suspendedInA1;
+  r = await place("owner", 3);
+  assert.ok(r.dialed, "agency owner of the sub-account's agency");
+  assert.strictEqual(r.activity.sub_account_id, "a1");
+  // another agency's owner with (now disabled) access to a1 is held by it, as in requireAccountAccess
+  store.Users.otherOwner.subaccount_access = suspendedInA1;
+  assert.ok(!(await place("otherOwner", 4)).dialed, "another agency's owner");
+
+  // a profile without a known role is refused, as by requireActiveUser
+  store.Users.noRole = { status: "active", agency_id: "A", assigned_subaccounts: ["a1"] };
+  assert.ok(!(await place("noRole", 5)).dialed, "no role");
+});
+
+test("outbound: a Firestore error while checking the dialer lets the call through (only a successful read can refuse)", async () => {
+  const realCollection = fakeDb.collection;
+  const failing = new Set(["Users"]);
+  fakeDb.collection = (name) => {
+    const c = realCollection(name);
+    if (!failing.has(name)) return c;
+    return { ...c, doc: (id) => ({ ...c.doc(id), get: async () => { throw new Error("14 UNAVAILABLE: deadline exceeded"); } }) };
+  };
+  const warn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args.join(" "));
+  try {
+    // the stored profile would be refused: the call goes through because it could not be read
+    store.Users.staffYes.status = "suspended";
+    const sid = "CA" + "7".repeat(32);
+    let out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: sid }));
+    assert.match(out.body, /<Dial/);
+    assert.deepStrictEqual([store.Activity[`call_${sid}`].agent_uid, store.Activity[`call_${sid}`].agent_email], ["staffYes", null]);
+    assert.ok(warnings.some((w) => /Could not read the profile of staffYes/.test(w)), "the skipped check is logged");
+
+    // an agency owner disabled in a1: the sub-account read that decides the exemption fails -> through as well
+    failing.clear();
+    failing.add("SubAccount");
+    store.Users.owner.subaccount_access = { a1: { role: "staff", status: "suspended" } };
+    const sid2 = "CA" + "8".repeat(32);
+    out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: sid2, Caller: "client:owner" }));
+    assert.match(out.body, /<Dial/);
+    assert.ok(warnings.some((w) => /Could not read sub-account a1/.test(w)));
+
+    // a successful read still refuses
+    failing.clear();
+    const sid3 = "CA" + "9".repeat(32);
+    out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: sid3 }));
+    assert.doesNotMatch(out.body, /<Dial/);
+  } finally {
+    fakeDb.collection = realCollection;
+    console.warn = warn;
+  }
+});
+
 test("inbound call: the announcement plays when it is on and the account records calls; record only for inbound/all", async () => {
   store.TwilioCredentials.c1.assigned_numbers = ["+15550001111"];
   const IN = "CA" + "f".repeat(32);

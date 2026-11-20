@@ -120,6 +120,9 @@
   "us-west1": [
     "access",
     "exportAccountData",
+    "accountExportCleanup",
+    "accountDeletion",
+    "setRecordingLegalHold",
     "authConfig",
     "bootstrapFirstAdmin",
     "cancelAppointment",

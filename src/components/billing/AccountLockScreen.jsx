@@ -8,6 +8,8 @@ import { useEntitlements } from "@/lib/EntitlementsContext";
 import { agencyTarget, bill, subTarget, catalog as fetchCatalog } from "@/lib/billingApi";
 import { CardDialog, fmtDate } from "./shared";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
+import WorkspaceDeletionSection from "@/components/settings/WorkspaceDeletionSection";
+import ExportDataSection from "@/components/settings/ExportDataSection";
 
 /**
  * What a locked-out user sees (GoHighLevel behaviour):
@@ -27,7 +29,7 @@ const COPY = {
   platform_suspended: { icon: ShieldAlert, title: "Account suspended", body: "This agency has been suspended by the platform. Contact support to restore access." },
   agency_inactive: { icon: AlertTriangle, title: "This account is unavailable", body: "This account's subscription is inactive, so it is paused for now. Please contact your agency." },
   subaccount_paused: { icon: PauseCircle, title: "This account is paused", body: "Your agency has paused this account. Please contact your agency to restore access." },
-  subaccount_deleted: { icon: AlertTriangle, title: "This account is being deleted", body: "Your agency has scheduled this account for deletion. Please contact your agency if this is a mistake." },
+  subaccount_deleted: { icon: AlertTriangle, title: "This account is being deleted", body: "This account is scheduled for permanent deletion, so it is locked. If this is a mistake, contact your agency or an admin of this account: they can undo it until the deletion date." },
   saas_payment_failed: { icon: CreditCard, title: "Payment failed", body: "Your subscription payment failed, so this account is paused. Update your card to restore access instantly." },
   saas_canceled: { icon: AlertTriangle, title: "Subscription cancelled", body: "Your subscription has ended, so this account is paused." },
 };
@@ -67,6 +69,8 @@ export default function AccountLockScreen({ accountId = null }) {
   const showContact = !ownerCanFix && !saasCanFix && !["suspended", "platform_suspended"].includes(reason);
   const ask = showContact && !(user?.isAgencyOwner || user?.isPlatformAdmin) ? ASK[reason] || null : null;
   const subBilling = accountId ? `/account/${accountId}/settings-account?tab=billing` : null;
+  // can_manage_billing is true for the admins of this account (the server checks again before any undo or export).
+  const deletionAdmin = reason === "subaccount_deleted" && Boolean(accountId) && ent.canManageBilling;
 
   const run = async (fn, ok) => {
     setBusy(true);
@@ -107,6 +111,16 @@ export default function AccountLockScreen({ accountId = null }) {
         </div>
         <h1 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-ink">{copy.title}</h1>
         <p className="mx-auto mt-2 max-w-[46ch] text-[13.5px] leading-6 text-ink-3">{copy.body}</p>
+
+        {deletionAdmin && (
+          <div className="mt-5 space-y-4 text-left">
+            <WorkspaceDeletionSection compact accountId={accountId} onChanged={() => ent.refresh?.()} />
+            <div className="panel p-4">
+              <p className="mb-2 text-[13px] font-semibold text-ink">Export all data</p>
+              <ExportDataSection compact accountId={accountId} />
+            </div>
+          </div>
+        )}
 
         {ent.deletionAt && (ownerCanFix || ent.agencyWide) && (
           <p className="mt-5 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-left text-[12.5px] leading-5 text-red-200">

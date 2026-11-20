@@ -5,7 +5,7 @@ import {
   Users, UserCheck, Eye, Search, Check, Shield, Building2,
   RefreshCw, MoreVertical, UserPlus, AlertCircle,
   ShieldCheck, Clock, UserX, Copy, CheckCircle2, Lock,
-  Mail, PhoneCall, MessageSquare, Calendar, TrendingUp, Zap, ChevronDown, ChevronUp
+  Mail, PhoneCall, MessageSquare, Calendar, TrendingUp, Zap, ChevronDown, ChevronUp, Trash2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,8 @@ import { httpsCallable } from "@/lib/callable";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
 import AccessRequestsPanel from "@/components/access/AccessRequestsPanel";
+import { confirmAction } from "@/components/app/confirm";
+import { deleteStaffLogin } from "@/lib/dataRightsApi";
 
 // Keyboard activation for non-button clickable containers (Enter / Space).
 const onKeyActivate = (handler) => (e) => {
@@ -340,6 +342,37 @@ export default function Team({ inSettings = false }) {
   useEffect(() => {
     load();
   }, [isAdmin, user?.isPlatformAdmin]);
+
+  // Deletes the person's sign-in and profile (server: accountDeletion "delete_login"); their records stay.
+  const handleDeleteLogin = async (m, memberName) => {
+    const ok = await confirmAction({
+      title: `Delete the login of ${memberName}?`,
+      description: [
+        "They can no longer sign in, and their profile and connected mailbox and calendar are removed.",
+        "Everything they created or were assigned (contacts, opportunities, tasks, notes, messages, workflows) stays in the sub-accounts exactly as it is.",
+        "This cannot be undone. To block access but keep the login, use Suspend Member instead.",
+        "",
+        "Type their email address to confirm.",
+      ].join("\n"),
+      confirmText: "Delete Login",
+      typeToConfirm: m.email || memberName,
+    });
+    if (!ok) return;
+    setWorking(m.id);
+    try {
+      const res = await deleteStaffLogin(m.id);
+      toast.success(`Deleted the login of ${memberName}`, {
+        description: res?.login === "kept_member_login"
+          ? "They are also a member of a course portal, so that sign-in was kept; their team access is gone."
+          : "Their records were kept.",
+      });
+      load();
+    } catch (err) {
+      toast.error(err?.message || "Could not delete the login");
+    } finally {
+      setWorking(null);
+    }
+  };
 
   const updateStatus = async (uid, patch) => {
     setWorking(uid);
@@ -1029,6 +1062,12 @@ export default function Team({ inSettings = false }) {
                                   <DropdownMenuItem onClick={() => updateStatus(m.id, { status: "active" })} className="cursor-pointer">
                                     <CheckCircle2 className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
                                     Reinstate Member
+                                  </DropdownMenuItem>
+                                )}
+                                {!isSelf && m.role !== "platform_admin" && (
+                                  <DropdownMenuItem onClick={() => handleDeleteLogin(m, memberName)} className="cursor-pointer text-red-400 focus:bg-red-500/10 focus:text-red-300">
+                                    <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                                    Delete Login…
                                   </DropdownMenuItem>
                                 )}
                               </DropdownMenuContent>

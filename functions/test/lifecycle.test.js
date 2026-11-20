@@ -173,13 +173,16 @@ test("sub-account delete: undo within 24h restores; after 24h the daily job purg
   db.store.set("Users/u1", { agency_id: "A", role: "staff", assigned_subaccounts: ["s1", "s9"], subaccount_access: { s1: { role: "staff" } } });
 
   await lifecycle.scheduleSubAccountDeletion("s1", { by: "owner" });
+  assert.equal(db.store.get("SubAccount/s1").deletion_scope, "agency", "scheduled by the agency unless the workspace says otherwise");
   clock.t += 23 * 3600000;
-  await lifecycle.undoSubAccountDeletion("s1");
+  await assert.rejects(lifecycle.undoSubAccountDeletion("s1"), /only the agency owner can undo it/, "the workspace cannot undo the agency's deletion");
+  await lifecycle.undoSubAccountDeletion("s1", { agencyWide: true });
   assert.equal(db.store.get("SubAccount/s1").lifecycle_status, "active");
+  assert.equal(db.store.get("SubAccount/s1").deletion_scope, null);
 
   await lifecycle.scheduleSubAccountDeletion("s1", { by: "owner" });
   clock.t += 25 * 3600000;
-  await assert.rejects(lifecycle.undoSubAccountDeletion("s1"), /24-hour/);
+  await assert.rejects(lifecycle.undoSubAccountDeletion("s1", { agencyWide: true }), /24-hour/);
   const out = await lifecycle.tick(clock.t);
   assert.equal(out.sub_accounts_purged, 1);
   assert.equal(db.store.has("SubAccount/s1"), false);

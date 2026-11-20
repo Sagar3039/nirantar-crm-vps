@@ -1,5 +1,5 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
-const sgMail = require("@sendgrid/mail");
+const sgMail = require("./lib/sendgrid"); // lazy @sendgrid/mail
 const https = require("https");
 const { requireActiveUser, requireAccountAccess, requireString } = require("./lib/guard");
 const { getEmailSettingsDoc, upsertEmailSettingsDoc, agencyIdForKey } = require("./lib/credentialsStore");

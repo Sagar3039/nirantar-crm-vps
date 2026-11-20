@@ -9,13 +9,17 @@
  * reach them through the callable functions exported below.
  */
 
-const { setGlobalOptions } = require("firebase-functions/v2");
+// "/v2/options", not "/v2": the barrel also loads every trigger provider nobody here uses, on each cold start.
+const { setGlobalOptions } = require("firebase-functions/v2/options");
 setGlobalOptions({
   maxInstances: 2, // regional Cloud Run CPU quota is shared by ~177 functions; hot paths get more below (HOT_FUNCTIONS)
   memory: "256MiB",
   cpu: "gcf_gen1",
   concurrency: 1,
   cors: true,
+  // App Check for every callable, off unless APPCHECK_ENFORCE=true (src/lib/appCheck.js, DEPLOY.md). Must stay
+  // before the first require below: each onCall reads it when its module loads.
+  ...require("./src/lib/appCheck").appCheckGlobalOptions(),
 });
 
 const email = require("./src/email");
@@ -148,7 +152,10 @@ module.exports = {
   // Call recordings
   recordingAudio: recordings.recordingAudio, // authenticated audio stream (Bearer ID token)
   deleteCallRecording: recordings.deleteCallRecording,
+  setRecordingLegalHold: recordings.setRecordingLegalHold, // put one recording on legal hold / release it (admins, audited)
   exportAccountData: require("./src/accountExport").exportAccountData, // full sub-account data export (admins, audited)
+  accountExportCleanup: require("./src/accountExport").accountExportCleanup, // hourly: export zips are deleted after 24 hours
+  accountDeletion: require("./src/dataRights/api").accountDeletion, // customer-requested deletion: workspace / agency (undo window), staff login
   saveRecordingSettings: recordings.saveRecordingSettings, // recording policy / announcement / retention (admins, audited)
   purgeExpiredRecordings: recordings.purgeExpiredRecordings, // daily retention sweep (opt-in per sub-account)
 
@@ -199,6 +206,10 @@ module.exports = {
 
   // Snapshots & Templates
   snapshots: snapshots.snapshots,
+
+  // Observability (public HTTP, us-central1): browser error reports for Cloud Error Reporting, and the uptime check
+  reportClientError: require("./src/observability").reportClientError,
+  healthz: require("./src/observability").healthz,
 };
 
 // ---- Build-wave modules: each file owns its own exports (no edits to this file needed). ----
@@ -210,6 +221,8 @@ for (const name of ["crm", "conversations", "calendars", "payments", "growth", "
     module.exports[k] = v;
   }
 }
+
+require("./src/lib/appCheck").applyAppCheckExemptions(module.exports); // APPCHECK_EXEMPT, only while enforcing
 
 // ---- Instance caps: every function reserves CPU for its max instances against the regional quota, so most stay
 // at 2 and only the traffic-facing entry points get 5. (Explicit per-function settings below 5 are kept.)
@@ -234,6 +247,23 @@ for (const fn of Object.values(module.exports)) {
 for (const name of HOT_FUNCTIONS) {
   const ep = module.exports[name] && module.exports[name].__endpoint;
   if (ep && (ep.maxInstances == null || ep.maxInstances < 5)) ep.maxInstances = 5;
+}
+
+// ---- Warm instances: only the TwiML endpoints a live call waits on. A cold start there is silence on the line, and
+// Twilio drops the call after 15 s. Each entry keeps one idle instance (256 MiB, 1/6 vCPU: about $2.70 a month), so
+// keep the list short. Off with WARM_INSTANCES=0 in functions/.env.<project id> (see lib/deployEnv.js), then redeploy
+// these functions.
+const WARM_FUNCTIONS = [
+  "voiceInbound", // every inbound call: the caller hears nothing until this answers with TwiML
+  "voiceOutbound", // every dialer call: the agent hears nothing until this answers with TwiML
+  "voicemailGreeting", // <Dial action> of an inbound call: an unanswered caller waits on it for the voicemail prompt
+  "recordingNotice", // whisper to the person we called, after they pick up (only accounts that record calls)
+];
+if (require("./src/lib/deployEnv").deployEnv("WARM_INSTANCES") !== "0") {
+  for (const name of WARM_FUNCTIONS) {
+    const ep = module.exports[name] && module.exports[name].__endpoint;
+    if (ep && !(ep.minInstances >= 1)) ep.minInstances = 1; // unset is a ResetValue object, not null
+  }
 }
 
 // ---- Regions: the Cloud Run CPU quota is per region, so callables and scheduled jobs are spread over us-east1 and

@@ -11,6 +11,9 @@
  *   saveRecordingSettings  callable (sub-account admins): recording policy,
  *                          announcement and retention, with an audit entry.
  *   deleteCallRecording    callable (sub-account admins): removes audio + record.
+ *   setRecordingLegalHold  callable (sub-account admins): puts one recording on legal hold
+ *                          or releases it, with an audit entry. The only way to change
+ *                          legal_hold (firestore.rules refuse every browser write).
  *   purgeExpiredRecordings daily: settles recordings stuck "in progress", then the
  *                          retention sweep (only for sub-accounts that set a
  *                          retention period).
@@ -161,17 +164,11 @@ function httpStatusFor(err) {
 
 /** Browser origins allowed to call recordingAudio: our hosting domains, APP_BASE_URL origins, local dev servers. */
 function audioOrigins() {
-  const project = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || process.env.PROJECT_ID || "nirantarcrm";
-  const configured = String(process.env.APP_BASE_URL || "")
-    .split(",")
-    .map((s) => s.trim().replace(/\/+$/, ""))
-    .filter((s) => /^https?:\/\//i.test(s));
-  const escaped = project.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const { projectId, ownWebOrigins } = require("./lib/appUrls");
+  const escaped = projectId().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return [
-    `https://${project}.web.app`,
-    `https://${project}.firebaseapp.com`,
+    ...ownWebOrigins().filter((s) => /^https?:\/\//i.test(s)), // APP_ORIGIN, APP_BASE_URL, the hosting domains
     new RegExp(`^https://${escaped}--[a-z0-9-]+\\.web\\.app$`), // hosting preview channels
-    ...configured,
     "http://localhost:5173",
     "http://localhost:5174",
     "http://127.0.0.1:5173",
@@ -423,6 +420,93 @@ const deleteCallRecording = onCall(async (request) => {
 });
 
 // ---------------------------------------------------------------------------
+// Legal hold (sub-account admins)
+// ---------------------------------------------------------------------------
+
+const LEGAL_HOLD_REASON_MAX = 500;
+
+/**
+ * setRecordingLegalHold({ accountId, recordingSid, hold: true | false, reason? })
+ * A recording on legal hold is never deleted: not by an admin, not by the retention sweep, not when the sub-account
+ * is purged. While one is on hold the sub-account (and its agency) cannot be scheduled for deletion, and a hold
+ * cannot be placed in a sub-account that is already waiting to be deleted: the deletion has to be undone first, so
+ * the recording stays reachable.
+ */
+const setRecordingLegalHold = onCall(async (request) => {
+  if (guard.isAgencyDefaultKey(request.data?.accountId)) {
+    throw new HttpsError("invalid-argument", "A recording belongs to a sub-account.");
+  }
+  const caller = await guard.requireSubAccountAdmin(request, request.data?.accountId);
+  const accountId = caller.accountId;
+  const sid = request.data?.recordingSid;
+  if (typeof sid !== "string" || !RECORDING_SID_RE.test(sid)) throw new HttpsError("invalid-argument", "recordingSid is invalid.");
+  const hold = request.data?.hold;
+  if (typeof hold !== "boolean") throw new HttpsError("invalid-argument", "hold must be true or false.");
+  const rawReason = request.data?.reason;
+  if (rawReason !== undefined && rawReason !== null && typeof rawReason !== "string") {
+    throw new HttpsError("invalid-argument", "reason must be text.");
+  }
+  const reason = String(rawReason || "").trim().slice(0, LEGAL_HOLD_REASON_MAX);
+
+  await enforceRateLimit("recording_legal_hold", accountId, 30);
+
+  const ref = db.collection(rec.COLLECTION).doc(sid);
+  const subRef = db.collection("SubAccount").doc(accountId);
+  const now = new Date().toISOString();
+  const email = caller.token?.email || caller.profile?.email || null;
+  // One transaction with the deletion side (billing/lifecycle.js scheduleSubAccountDeletion, dataRights/deletion.js
+  // requestAgencyDeletion): it re-reads the workspace and the agency's deletion request, and placing a hold also writes
+  // the SubAccount doc (legal_hold_changed_at), which those transactions read. Whichever commits second sees the
+  // other, so a hold and a scheduled deletion can never both go through.
+  const outcome = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    // The same answer for a recording that does not exist and one that belongs to another sub-account.
+    if (!snap.exists || snap.data().sub_account_id !== accountId) throw new HttpsError("not-found", "Recording not found.");
+    const before = snap.data();
+    const wasHeld = before.legal_hold === true;
+    const placing = hold && !wasHeld;
+    if (placing) {
+      const subSnap = await tx.get(subRef);
+      const sub = subSnap.exists ? subSnap.data() : {};
+      let pendingDeletion = !subSnap.exists || sub.lifecycle_status === "pending_deletion";
+      if (!pendingDeletion && sub.agency_id) {
+        const reqSnap = await tx.get(db.collection("AccountDeletionRequest").doc(`agency_${sub.agency_id}`));
+        pendingDeletion = reqSnap.exists && reqSnap.data().status === "pending";
+      }
+      if (pendingDeletion) {
+        throw new HttpsError(
+          "failed-precondition",
+          "This account is scheduled for deletion. Undo the deletion first, then place the hold: a recording on legal hold has to stay reachable."
+        );
+      }
+    }
+    if (wasHeld === hold) return { changed: false, before };
+    const patch = hold
+      ? { legal_hold: true, legal_hold_reason: reason || null, legal_hold_set_at: now, legal_hold_set_by: caller.uid, legal_hold_set_by_email: email }
+      : { legal_hold: false, legal_hold_reason: null, legal_hold_released_at: now, legal_hold_released_by: caller.uid, legal_hold_released_by_email: email };
+    tx.update(ref, patch);
+    if (placing) tx.update(subRef, { legal_hold_changed_at: now });
+    return { changed: true, before, patch };
+  });
+  const { before, patch } = outcome;
+  if (!outcome.changed) return { success: true, changed: false, legal_hold: hold, legal_hold_reason: before.legal_hold_reason || null };
+
+  await writeAudit({
+    agencyId: caller.subAccount?.agency_id || null,
+    subAccountId: accountId,
+    actor: caller,
+    action: hold ? "subaccount.recording_legal_hold_set" : "subaccount.recording_legal_hold_released",
+    targetType: "call_recording",
+    targetId: sid,
+    summary: hold
+      ? `Put a call recording on legal hold${reason ? `: ${reason}` : ""}`
+      : `Released the legal hold on a call recording${reason ? `: ${reason}` : ""}`,
+    metadata: { reason: reason || null, previous_reason: before.legal_hold_reason || null, call_sid: before.call_sid || null },
+  });
+  return { success: true, changed: true, ...patch };
+});
+
+// ---------------------------------------------------------------------------
 // Stuck recordings + retention
 // ---------------------------------------------------------------------------
 
@@ -631,6 +715,7 @@ module.exports = {
   recordingAudio,
   saveRecordingSettings,
   deleteCallRecording,
+  setRecordingLegalHold,
   purgeExpiredRecordings,
   runRetentionSweep,
   reconcileStuckRecordings,

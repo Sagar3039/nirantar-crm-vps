@@ -40,7 +40,7 @@ const deps = {
           return res;
         },
       };
-      const appUrl = () => (process.env.APP_BASE_URL || (process.env.GCLOUD_PROJECT ? `https://${process.env.GCLOUD_PROJECT}.web.app` : "https://nirantarcrm.web.app")).replace(/\/+$/, "");
+      const appUrl = () => require("../../lib/appUrls").appOrigin();
       deps._payments = createPaymentsService({ db, provider: getProvider(), billing: billingService(), stripe: getStripeGateway(), notify, appUrl });
     }
     return deps._payments;

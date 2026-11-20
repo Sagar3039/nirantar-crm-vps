@@ -1,0 +1,103 @@
+/**
+ * Where every Firestore collection stands for data rights: what a workspace export contains, what it leaves out
+ * (and why), and what is not workspace data at all.
+ *
+ * Every collection named in firestore.rules or in billing/lifecycle.js TENANT_COLLECTIONS must appear in exactly one
+ * list below: functions/test/data-rights-collections.test.js fails otherwise, so a new collection cannot be added
+ * without deciding whether customers get it in their export and whether a purge deletes it.
+ */
+
+/**
+ * Exported: one "<Collection>.ndjson" per entry, every document whose sub_account_id is the workspace.
+ *   key:    the field naming the workspace when it is not sub_account_id (must match lifecycle.js tenantKeys)
+ *   byId:   also the document whose id IS the workspace id (one-per-workspace settings docs)
+ *   only:   (data) => boolean, keep just these documents
+ *   sub:    subcollections exported alongside, as "<Collection>.<sub>.ndjson"
+ */
+const EXPORT_COLLECTIONS = [
+  // Contacts and CRM
+  { name: "Contact" }, { name: "Company" }, { name: "Deal" }, { name: "Opportunity" }, { name: "Pipeline" },
+  { name: "OpportunityView", only: (d) => d.shared === true }, // personal saved filters stay with their owner
+  { name: "Task" }, { name: "Tag" }, { name: "TagCategory" }, { name: "CustomField" }, { name: "CustomValue" },
+  { name: "SmartList" }, { name: "Activity" }, { name: "Document" }, { name: "DocumentTemplate" }, { name: "DocumentEvent" },
+  // Conversations and calls
+  { name: "Conversation" }, { name: "Message" }, { name: "ConversationState" }, { name: "ScheduledMessage" },
+  { name: "Snippet" }, { name: "SnippetFolder" }, { name: "ChatWidget" }, { name: "ChatSession", sub: ["messages"] },
+  { name: "AIAgent" }, { name: "AISuggestion" }, { name: "AIUsage" }, { name: "CallRecording" },
+  // Calendars
+  { name: "BookingCalendar" }, { name: "CalendarGroup" }, { name: "CalendarPreferences" }, { name: "CalendarSchedule" },
+  { name: "CalendarServiceMenu" }, { name: "CalendarRoom" }, { name: "CalendarEquipment" }, { name: "Appointment" },
+  // Marketing
+  { name: "Campaign" }, { name: "CampaignRecipient" }, { name: "BulkAction" }, { name: "EmailTemplate" },
+  { name: "SmsTemplate" }, { name: "TriggerLink" }, { name: "TriggerLinkClick" }, { name: "CountdownTimer" },
+  { name: "Affiliate" }, { name: "AdCampaign" }, { name: "BrandSettings", byId: true },
+  // Automation
+  { name: "Automation" }, { name: "AutomationVersion" }, { name: "AutomationRun" },
+  // Sites, forms, media library
+  { name: "Site" }, { name: "SitePage" }, { name: "SiteSlug" }, { name: "SiteDomain" }, { name: "UrlRedirect" },
+  { name: "Form" }, { name: "FormSubmission" }, { name: "MediaFile" }, { name: "MediaFolder" }, { name: "Folder" },
+  // Reputation
+  { name: "Review" }, { name: "ReviewRequest" }, { name: "ReputationSettings", byId: true },
+  // Memberships
+  { name: "Course" }, { name: "CourseModule" }, { name: "Lesson" }, { name: "Offer" }, { name: "Member" },
+  { name: "MemberAccess" }, { name: "LessonProgress" }, { name: "Membership" },
+  // Payments taken by the workspace. The Payments module keys its documents by account_id (billing/payments.js).
+  { name: "PayProduct", key: "account_id" }, { name: "PayInvoice", key: "account_id" }, { name: "PayLink", key: "account_id" },
+  { name: "PayTransaction", key: "account_id" }, { name: "PaySubscription", key: "account_id" },
+  { name: "PayEstimate", key: "account_id" }, { name: "PayCoupon", key: "account_id" },
+  { name: "PaySettings", key: "account_id", byId: true },
+  { name: "Payment" }, { name: "SaasSubscription" },
+  // History
+  { name: "VersionSnapshot" }, { name: "AuditLog" },
+];
+
+/** Workspace-scoped collections that are deliberately NOT exported. The reason is printed in the export's manifest. */
+const EXCLUDED_COLLECTIONS = {
+  // Credentials: never leave the server, whoever asks.
+  TwilioCredentials: "Phone provider credentials (secret).",
+  EmailSettings: "Email provider API key (secret).",
+  OAuthConnections: "Each person's connected Gmail / Outlook mailbox tokens (secret, personal).",
+  CalendarConnections: "Each person's connected calendar tokens and API keys (secret, personal).",
+  AutomationSecret: "Inbound-webhook secrets of workflows (secret).",
+  SubAccountInvitations: "Open invitation links (each link is a way in).",
+  EmailReplyRoute: "Reply-to routing tokens for inbound email (secret).",
+  PayConnectState: "One-time Stripe connection tokens (secret).",
+  // Private to one person.
+  QuickNote: "Personal scratchpad notes, private to each team member.",
+  Notification: "Each person's own bell notifications.",
+  AccessRequest: "Requests for access between team members.",
+  // Internal bookkeeping with no customer content.
+  AutomationLock: "Internal workflow enrollment locks.",
+  AutomationState: "Internal workflow step counters.",
+  AutomationSchedule: "Internal workflow wake-up timers.",
+  CallRecordingMarker: "Internal call-recording webhook receipts.",
+  SendgridEvent: "Internal email-event receipts.",
+  SiteVisit: "Internal page-view dedupe markers.",
+  PayWebhookEvent: "Internal payment-webhook receipts.",
+  BookingSlotLock: "Internal booking slot locks.",
+  AccountExport: "Records of data exports like this one.",
+};
+
+/** Not workspace data: platform or agency level, or keyed by person. Never part of a workspace export. */
+const NOT_WORKSPACE_DATA = [
+  "Agency", "Users", "User", "SubAccount", // the workspace's own profile and team are exported as _workspace / _team
+  "SystemSettings", "System", "Idea", "AccountSnapshot", "ApiKey", "SaasPlan",
+  "BillingAccount", "BillingPaymentMethod", "BillingInvoice", "WalletTransaction", "BillingUsage", "BillingEvent",
+  "BillingWebhookEvent", "BillingDispute", "BillingConfig",
+  "OAuthStates", "CalendarSecrets", "RateLimits", "TenantLock", "MemberClaim", "SubAccountCreateLock",
+  "AccountDeletionRequest",
+  "messages", // ChatSession/{id}/messages, exported with ChatSession
+];
+
+/**
+ * Exported collections a purge keeps on purpose (everything else exported is deleted by billing/lifecycle.js).
+ * AuditLog is the record of who did what, including the deletion itself.
+ */
+const KEPT_AFTER_PURGE = { AuditLog: "Security audit trail, kept as the record of the deletion." };
+
+/** One-per-workspace documents whose id is the workspace id (deleted by id on purge as well as by sub_account_id). */
+const DOC_PER_WORKSPACE = EXPORT_COLLECTIONS.filter((c) => c.byId).map((c) => c.name);
+
+const exportNames = () => EXPORT_COLLECTIONS.map((c) => c.name);
+
+module.exports = { EXPORT_COLLECTIONS, EXCLUDED_COLLECTIONS, NOT_WORKSPACE_DATA, KEPT_AFTER_PURGE, DOC_PER_WORKSPACE, exportNames };

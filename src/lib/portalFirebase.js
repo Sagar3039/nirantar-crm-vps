@@ -8,6 +8,7 @@ import { initializeApp, getApps } from "firebase/app";
 import { getAuth, connectAuthEmulator } from "firebase/auth";
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from "firebase/functions";
 import { firebaseConfig } from "@/lib/firebase";
+import { startAppCheck } from "@/lib/appCheck";
 import { regionFor } from "@/lib/callable";
 import { portalErrorFrom, errorCode, shouldRefreshToken, isTransientError } from "@/pages/portal/portalModel";
 
@@ -16,6 +17,7 @@ const useEmulator = import.meta.env?.VITE_USE_FIREBASE_EMULATOR === "true";
 
 // getApps(): a hot reload re-runs this module, and initializeApp throws for a name that already exists.
 const app = getApps().find((a) => a.name === APP_NAME) || initializeApp(firebaseConfig, APP_NAME);
+startAppCheck(app); // this app's callables need their own App Check tokens (no site key: does nothing)
 
 export const portalAuth = getAuth(app);
 if (useEmulator && !portalAuth.emulatorConfig) {

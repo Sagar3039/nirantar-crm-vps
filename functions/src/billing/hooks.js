@@ -16,7 +16,11 @@ function billingService() {
     const { getProvider } = require("./provider");
     const { createBillingService } = require("./service");
     const { createLifecycle } = require("./lifecycle");
-    const lifecycle = createLifecycle({ db, deleteAuthUser: (uid) => admin.auth().deleteUser(uid) });
+    const lifecycle = createLifecycle({
+      db,
+      deleteAuthUser: (uid) => admin.auth().deleteUser(uid),
+      purgeFiles: (prefix) => admin.storage().bucket().deleteFiles({ prefix, force: true }),
+    });
     _svc = createBillingService({ db, provider: getProvider(), lifecycle });
   }
   return _svc;

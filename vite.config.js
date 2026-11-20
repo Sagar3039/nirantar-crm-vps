@@ -1,12 +1,33 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import path from 'path'
+import { execSync } from 'child_process'
 import seoPlugin from './vite-plugin-seo.js'
 
+// Sent with browser error reports (src/lib/errorReporting.js) so an error can be tied to a deploy:
+// build time plus commit, e.g. "20261119-1432-695366c". VITE_BUILD_ID overrides it (letters, digits, . _ - only).
+function buildId() {
+  if (process.env.VITE_BUILD_ID) return process.env.VITE_BUILD_ID;
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
+  try {
+    return `${stamp}-${execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()}`;
+  } catch {
+    return stamp;
+  }
+}
+
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  // Vite copies every VITE_ value into the bundle wherever code reads import.meta.env as a whole, and anyone holding
+  // an App Check debug token can mint valid App Check tokens. It belongs in .env.development.local only.
+  if (command === 'build' && env.VITE_APPCHECK_DEBUG_TOKEN) {
+    throw new Error('VITE_APPCHECK_DEBUG_TOKEN is set for a build: it would be published in the bundle. Keep it in .env.development.local (npm run dev only).');
+  }
   return {
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId()),
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),

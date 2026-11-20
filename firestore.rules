@@ -243,7 +243,9 @@ service cloud.firestore {
       // only verified sign-ins (via Cloud Functions) may set them.
       // restrict_assigned_data ("only assigned data") limits what the person sees, so they must not clear it themselves.
       // uid / id: server code must never mistake a stored copy for the caller's identity (e.g. owner checks).
-      return ['role', 'status', 'agency_id', 'assigned_subaccounts', 'permissions', 'subaccount_access', 'email', 'phone_number', 'phone', 'restrict_assigned_data', 'uid', 'id'];
+      // login_deletion_* / status_before_login_deletion: marks the accountDeletion function sets while it deletes a login.
+      return ['role', 'status', 'agency_id', 'assigned_subaccounts', 'permissions', 'subaccount_access', 'email', 'phone_number', 'phone', 'restrict_assigned_data', 'uid', 'id',
+        'login_deletion_started_at', 'login_deletion_started_by', 'status_before_login_deletion'];
     }
 
     // ---- Platform-level: Agencies -----------------------------------
@@ -308,7 +310,7 @@ service cloud.firestore {
       allow update: if keepsRecordingSettings() && (isPlatformAdmin()
         // stripe_connect is a display mirror of PaySettings/{id}.stripe, written by the Stripe OAuth callback.
         || (writesAllowed()
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'saas_plan_id', 'created_via', 'plan_kind', 'lifecycle_status', 'paused_at', 'paused_by', 'pause_reason', 'purge_at', 'deletion_requested_at', 'deletion_requested_by', 'previous_lifecycle_status', 'stripe_connect', 'billing_locked', 'billing_locked_at'])
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'saas_plan_id', 'created_via', 'plan_kind', 'lifecycle_status', 'paused_at', 'paused_by', 'pause_reason', 'purge_at', 'deletion_requested_at', 'deletion_requested_by', 'deletion_scope', 'previous_lifecycle_status', 'purge_started_at', 'purge_pending', 'purge_last_run_at', 'legal_hold_changed_at', 'stripe_connect', 'billing_locked', 'billing_locked_at'])
           && ((isAgencyOwner() && sameAgency(resource.data.get('agency_id', null))
             && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))
           // Viewers are read-only everywhere, including the sub-account's own settings document.
@@ -1183,6 +1185,10 @@ service cloud.firestore {
     match /TenantLock/{lockId} {
       allow read, write: if false; // Cloud Functions only
     }
+    // Workspace exports (functions/src/accountExport.js) and customer-requested agency deletions
+    // (functions/src/dataRights/deletion.js): read and written only through the exportAccountData / accountDeletion callables.
+    match /AccountExport/{docId} { allow read, write: if false; }
+    match /AccountDeletionRequest/{docId} { allow read, write: if false; }
 
     match /{document=**} {
       allow read, write: if false;

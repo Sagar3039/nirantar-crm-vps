@@ -1147,8 +1147,7 @@ async function saveStaffSchedule(accId, uid, availability, agencyId) {
 const STAFF_ROLE_LABELS = { sub_account_admin: "Sub-Account Admin", sub_account_owner: "Sub-Account Owner", staff: "Staff Member", viewer: "Viewer (Read Only)" };
 
 function staffLoginUrl() {
-  const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
-  return `https://${project}.web.app/login`;
+  return require("./lib/appUrls").appUrl("/login");
 }
 
 /** What a person told to expect Firebase's own email should look for (Firebase Console > Authentication > Templates). */
@@ -1196,7 +1195,7 @@ async function sendStaffAccessEmail({ agencyId, accId, subAccount, email, fullNa
           ${actionHtml}
         </div>`,
       text: `Hello ${fullName},\n\n${intro.replace(/<[^>]+>/g, "")}\n\n${actionText}`,
-    }).then(({ subject, html, text }) => ({ subject, html, text }));
+    }, { credential: Boolean(setupLink && setupLink !== "firebase") }).then(({ subject, html, text }) => ({ subject, html, text }));
   };
   if (kind === "new") {
     const res = await deliverCredentialEmail({
@@ -1465,7 +1464,7 @@ const requestPasswordReset = onCall(async (request) => {
         subject: `Reset your ${agencyName} password`,
         html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;"><p>Hi ${escapeHtml(name)},</p><p>Use the link below to choose a new password. It expires soon.</p><p><a href="${escapeHtml(link)}">Reset password</a></p><p>If you did not ask for this, ignore this email.</p></div>`,
         text: `Hi ${name},\n\nReset your password: ${link}\n\nIf you did not ask for this, ignore this email.`,
-      });
+      }, { credential: true });
       return { subject: mail.subject, html: mail.html, text: mail.text };
     },
   });
@@ -1756,8 +1755,7 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
   await stampOwner(targetUid);
 
   const subAccountName = subAccount.name || "your workspace";
-  const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
-  const loginUrl = `https://${project}.web.app/login`;
+  const loginUrl = staffLoginUrl();
   // setupLink: our one-time link (platform sender) | "firebase": Firebase emails its own "Reset your password" link.
   // A temporary password is never emailed.
   const ownerMail = async (setupLink) => {
@@ -1786,7 +1784,7 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
         <p style="margin-top:25px;"><a href="${loginUrl}" style="background:#2563eb; color:#ffffff; padding:10px 20px; text-decoration:none; border-radius:6px; font-weight:bold; display:inline-block;">Sign In Now</a></p>
       </div>`,
       text: `Hello ${fullName},\n\nYour ${subAccountName} workspace is ready! Sign in as the sub-account owner:\n\nWorkspace: ${subAccountName}\nLogin: ${loginUrl}\nEmail: ${rawEmail}\n${passwordText}\n\nYou can change your password upon first login or later from Settings.`,
-    });
+    }, { credential: !viaFirebase });
     return { subject: mail.subject, html: mail.html, text: mail.text };
   };
   // The set-password link is a credential (lib/credentialMail): platform SendGrid, else Firebase Auth's own email
@@ -2221,8 +2219,7 @@ const addTeamMember = onCall(async (request) => {
   };
   const roleDisplay = roleLabels[role] || role;
 
-  const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
-  const loginUrl = `https://${project}.web.app/login`;
+  const loginUrl = staffLoginUrl();
 
   // New people get a one-time set-password link - never a password (a generated one, or one the admin typed);
   // existing people keep signing in with their own password.
@@ -2335,7 +2332,7 @@ const addTeamMember = onCall(async (request) => {
     subject: `Welcome to ${agencyName} - Your Login Credentials`,
     html: emailHtml,
     text: `Hello ${fullName},\n\nYou have been added to ${agencyName} as a ${roleDisplay}.\n\nYour Login Credentials:\nEmail: ${cleanEmail}\n${passwordText}\nLogin URL: ${loginUrl}\n\nYou can log in using either your password or via OTP.\n\nBest regards,\n${agencyName}`,
-  });
+  }, { credential: Boolean(setupLink && setupLink !== "firebase") });
   return { subject: mail.subject, html: mail.html, text: mail.text };
   };
 

@@ -1,4 +1,5 @@
 const twilio = require("twilio");
+const appUrls = require("./appUrls");
 
 /**
  * Voice/SMS/WhatsApp webhooks are public HTTP endpoints - anyone on the
@@ -11,6 +12,7 @@ const twilio = require("twilio");
  * params). We rebuild that URL and check the signature against it. Only URLs that really lead to THIS function are
  * tried:
  *   - the function's own Cloud Functions URL  https://<region>-<project>.cloudfunctions.net/<functionName>
+ *     (and <FUNCTIONS_ORIGIN>/<functionName> when that is set, see appUrls.js)
  *   - the hosting rewrite(s) firebase.json maps to it, on our own hosting domains
  *   - the function's Cloud Run host, when that is the Host the request arrived on
  * Host / X-Forwarded-Host are attacker-controlled, so they are only used when they name one of our hosts, and a
@@ -33,9 +35,7 @@ const WEBHOOK_FUNCTIONS = Object.keys(HOSTING_PATHS);
 
 const IDEMPOTENCY_HEADER = "I-Twilio-Idempotency-Token";
 
-function projectId() {
-  return process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || process.env.PROJECT_ID || "nirantarcrm";
-}
+const projectId = () => appUrls.projectId();
 
 function functionRegions() {
   const regions = new Set(["us-central1"]);
@@ -46,11 +46,11 @@ function functionRegions() {
   return [...regions];
 }
 
-/** Hostnames of our own web app: project hosting domains plus APP_BASE_URL / TWILIO_WEBHOOK_HOSTS (comma lists). */
+/** Hostnames of our own web app: project hosting domains plus APP_ORIGIN / APP_BASE_URL / TWILIO_WEBHOOK_HOSTS. */
 function appHosts() {
   const project = projectId();
   const hosts = new Set([`${project}.web.app`, `${project}.firebaseapp.com`]);
-  const extra = [process.env.APP_BASE_URL, process.env.TWILIO_WEBHOOK_HOSTS].filter(Boolean).join(",");
+  const extra = [...appUrls.configuredAppOrigins(), process.env.TWILIO_WEBHOOK_HOSTS].filter(Boolean).join(",");
   for (const raw of extra.split(",")) {
     const s = raw.trim();
     if (!s) continue;
@@ -61,9 +61,24 @@ function appHosts() {
   return hosts;
 }
 
-function functionHosts() {
+/** Where each region's functions are reached: the cloudfunctions.net host, and FUNCTIONS_ORIGIN (with any path prefix). */
+function functionBases() {
   const project = projectId();
-  return new Set(functionRegions().map((r) => `${r}-${project}.cloudfunctions.net`));
+  const bases = new Map();
+  for (const r of functionRegions()) {
+    for (const base of [`https://${r}-${project}.cloudfunctions.net`, appUrls.functionsOrigin(r)]) {
+      try {
+        const u = new URL(base);
+        const b = { host: u.host.toLowerCase(), prefix: u.pathname.replace(/\/+$/, "") };
+        bases.set(b.host + b.prefix, b);
+      } catch { /* malformed FUNCTIONS_ORIGIN */ }
+    }
+  }
+  return [...bases.values()];
+}
+
+function functionHosts() {
+  return new Set(functionBases().map((b) => b.host));
 }
 
 /** Cloud Run host of this function (gen2): <service>-<hash>-<region>.a.run.app or <service>-<number>.<region>.run.app. */
@@ -106,7 +121,8 @@ function candidateUrls(req, functionName) {
   const fn = resolveFunctionName(functionName);
   const query = requestQueryString(req);
   const appHostSet = appHosts();
-  const fnHostSet = functionHosts();
+  const fnBases = functionBases();
+  const fnHostSet = new Set(fnBases.map((b) => b.host));
   const urls = new Set();
   // With a query string, only the exact query Twilio signed; never "the same URL without the query" (that would
   // let someone append ?accountId=... to a genuine request signed for a URL that had none).
@@ -123,7 +139,7 @@ function candidateUrls(req, functionName) {
 
   if (fn) {
     // 1. The function's own URL (what Twilio is configured with - see functionUrl.js / twilioNumbers.js).
-    for (const h of fnHostSet) add(h, `/${fn}`);
+    for (const b of fnBases) add(b.host, `${b.prefix}/${fn}`);
     // 2. Hosting rewrites on our hosting domains.
     for (const hp of HOSTING_PATHS[fn] || []) for (const h of appHostSet) add(h, hp);
     // 3. Direct Cloud Run URL of this function.

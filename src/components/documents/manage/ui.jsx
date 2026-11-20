@@ -10,6 +10,7 @@ import {
   pricingSummary, formatMoney,
 } from "./manageModel";
 import { DocumentView } from "./external";
+import { reportBoundaryError } from "@/lib/errorReporting";
 
 export const KIND_LABEL = Object.fromEntries(DOCUMENT_KINDS.map((k) => [k.value, k.label]));
 
@@ -109,7 +110,7 @@ export function SaveIndicator({ state, onRetry }) {
 class RenderBoundary extends Component {
   constructor(props) { super(props); this.state = { failed: false }; }
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch(err) { console.warn("Document preview failed:", err); }
+  componentDidCatch(err, info) { console.warn("Document preview failed:", err); reportBoundaryError(err, info?.componentStack); }
   render() {
     if (this.state.failed) return <p className="py-10 text-center text-[13px] text-ink-3">The preview isn't available right now.</p>;
     return this.props.children;

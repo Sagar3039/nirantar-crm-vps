@@ -9,13 +9,16 @@
  *    MarketingPage takes the page over without re-rendering anything visible.
  *  - dist/login.html, dist/signup.html: their own head tags (the screens themselves are rendered by the app).
  *  - dist/404.html: the real 404 page for URLs that look like files and do not exist (see firebase.json rewrites).
+ *  - dist/robots.txt, dist/sitemap.xml, dist/llms.txt: copied from public/ by Vite, then rewritten to the build's
+ *    VITE_APP_ORIGIN (src/lib/appUrls.js). With the default origin they are left exactly as copied.
  *  - Every HTML file preloads Manrope (latin) and runs a tiny guard that hides prerendered content when the page is
  *    opened on a customer's own domain (that domain shows the customer's published site instead, see main.jsx).
  */
 import fs from "node:fs";
 import path from "node:path";
 import { isAppHost } from "./src/lib/publicPaths.js";
-import { headHtml } from "./src/lib/seo.js";
+import { headHtml, SITE_ORIGIN } from "./src/lib/seo.js";
+import { appOrigin, ORIGIN_FILES, withOrigin } from "./src/lib/appUrls.js";
 import { MARKETING_META, AUTH_META, marketingHead, authHead } from "./src/pages/landing/meta.js";
 import { pageBody } from "./src/pages/landing/chrome.js";
 import { TOKENS, HTML_ATTRS, KIT_META } from "./src/pages/landing/kit.js";
@@ -54,8 +57,8 @@ function replaceTitle(shell, head) {
 }
 
 /** The prerendered HTML of one marketing page, built from the bundled shell. */
-export function renderMarketingPage(shell, route, pageHtml) {
-  let html = replaceTitle(setHtmlAttrs(shell, HTML_ATTRS), marketingHead(route, pageHtml));
+export function renderMarketingPage(shell, route, pageHtml, origin = SITE_ORIGIN) {
+  let html = replaceTitle(setHtmlAttrs(shell, HTML_ATTRS), marketingHead(route, pageHtml, origin));
   const kit = [
     ...KIT_META.filter(([name]) => !new RegExp(`<meta name="${name}"`).test(shell)).map(([name, content]) => `<meta name="${name}" content="${content}" data-taste="1" />`),
     ...STYLES.map((s) => `<link rel="stylesheet" href="${BASE + s}" data-taste="1" />`),
@@ -69,8 +72,19 @@ export function renderMarketingPage(shell, route, pageHtml) {
 }
 
 /** The HTML of /login or /signup: the shell with that screen's head tags. */
-export function renderAuthPage(shell, route) {
-  return replaceTitle(shell, authHead(route));
+export function renderAuthPage(shell, route, origin = SITE_ORIGIN) {
+  return replaceTitle(shell, authHead(route, origin));
+}
+
+/** Rewrites the public files that carry the origin (robots.txt, sitemap.xml, llms.txt) in outDir to `origin`. */
+export function rewriteOriginFiles(outDir, origin) {
+  for (const rel of ORIGIN_FILES) {
+    const file = path.join(outDir, rel);
+    if (!fs.existsSync(file)) continue;
+    const text = fs.readFileSync(file, "utf8");
+    const next = withOrigin(text, origin);
+    if (next !== text) fs.writeFileSync(file, next);
+  }
 }
 
 /**
@@ -125,10 +139,13 @@ function fontPreloads(bundle) {
 
 export default function seoPlugin({ appHosts = "" } = {}) {
   let outDir = "dist";
+  let origin = SITE_ORIGIN;
   return {
     name: "nirantar-seo",
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir);
+      // VITE_APP_ORIGIN from the shell or the .env files (config.env has both); an invalid value fails the build.
+      origin = appOrigin(config.env);
     },
     transformIndexHtml: {
       order: "post",
@@ -148,10 +165,11 @@ export default function seoPlugin({ appHosts = "" } = {}) {
       write("app.html", shell);
       for (const [route, meta] of Object.entries(MARKETING_META)) {
         const pageHtml = fs.readFileSync(path.join(LANDING_DIR, meta.file), "utf8");
-        write(htmlFileFor(route), renderMarketingPage(shell, route, pageHtml));
+        write(htmlFileFor(route), renderMarketingPage(shell, route, pageHtml, origin));
       }
-      for (const route of Object.keys(AUTH_META)) write(htmlFileFor(route), renderAuthPage(shell, route));
+      for (const route of Object.keys(AUTH_META)) write(htmlFileFor(route), renderAuthPage(shell, route, origin));
       write("404.html", render404Page());
+      rewriteOriginFiles(outDir, origin);
     },
   };
 }

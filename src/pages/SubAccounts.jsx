@@ -23,6 +23,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/app/confirm";
+import { deletionConfirmWord, formatDeletionDate, timeLeftLabel } from "@/lib/dataRightsModel";
 
 const _listDocs = async (coll, sortField, limitNum, user) => {
   try {
@@ -65,12 +66,6 @@ const _listDocs = async (coll, sortField, limitNum, user) => {
             emailSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
           } catch (err) {
             console.warn("Failed to fetch subaccounts by owner_email:", err);
-          }
-          try {
-            const emailSnap2 = await getDocs(query(collection(db, coll), where("email", "==", cleanEmail)));
-            emailSnap2.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-          } catch (err) {
-            console.warn("Failed to fetch subaccounts by email:", err);
           }
         }
       }
@@ -128,8 +123,6 @@ const statusKey = (a) => (a.lifecycle_status === "paused" ? "paused" : a.status)
 /** GHL Manage Client actions: pause / resume / delete (24h undo) / undo. */
 const lifecycleAction = (accountId, action, extra = {}) =>
   httpsCallable(functions, "subAccountLifecycle")({ accountId, action, ...extra }).then((r) => r.data);
-
-const hoursLeft = (iso) => Math.max(Math.ceil((Date.parse(iso) - Date.now()) / 3600000), 0);
 
 const PLAN_CONFIG = {
   starter: { label: "Starter" },
@@ -307,7 +300,12 @@ export default function SubAccounts() {
   };
 
   const handleDelete = async (id, name) => {
-    if (!(await confirmAction({ title: `Delete "${name || 'this account'}"?`, description: "Its users are locked out right away. You can undo this for 24 hours; after that the sub-account and all its data (contacts, conversations, workflows, sites…) are permanently deleted.", confirmText: "Delete Sub-Account", typeToConfirm: name || undefined }))) return;
+    // The name, or the id of a sub-account without one (the same word the server checks): never nothing to type.
+    const word = deletionConfirmWord(name, id);
+    const named = Boolean(String(name || "").trim());
+    const description = "Its users are locked out right away and its published workflows stop. You can undo this for 24 hours; after that the sub-account and all its data (contacts, conversations, workflows, sites, uploaded files, call recordings…) are permanently deleted.\n\nTo keep a copy, cancel and export it first: open the account, then Settings > Export & Delete Data."
+      + (named ? "" : "\n\nThis sub-account has no name: type its ID to confirm.");
+    if (!(await confirmAction({ title: `Delete "${named ? String(name).trim() : word}"?`, description, confirmText: "Delete Sub-Account", typeToConfirm: word }))) return;
     try {
       await lifecycleAction(id, "delete");
       toast.success("Sub-account scheduled for deletion", {
@@ -553,7 +551,7 @@ export default function SubAccounts() {
               <li key={a.id} className="flex items-center gap-3 px-5 py-2.5 text-[13px] text-red-300">
                 <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="flex-1">
-                  <span className="font-medium">{a.name || "Sub-account"}</span> will be permanently deleted in {hoursLeft(a.purge_at)} hour{hoursLeft(a.purge_at) === 1 ? "" : "s"}.
+                  <span className="font-medium">{a.name || "Sub-account"}</span> will be permanently deleted on {formatDeletionDate(a.purge_at)} ({timeLeftLabel(a.purge_at)}).
                 </span>
                 <Button size="sm" variant="outline" className="h-7" onClick={() => handleUndoDelete(a.id)}>
                   <Undo2 aria-hidden="true" /> Undo Delete

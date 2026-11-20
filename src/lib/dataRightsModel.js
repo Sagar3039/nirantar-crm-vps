@@ -1,0 +1,159 @@
+/**
+ * Pure helpers for the export and deletion screens (progress, sizes, dates, the type-the-name check).
+ * No Firebase or "@/" imports, so node tests load this file directly (tests/data-rights.test.js).
+ */
+
+const STEP_LABELS = {
+  _workspace: "workspace settings",
+  _team: "team list",
+  _files: "list of uploaded files",
+  "ChatSession.messages": "website chat messages",
+  Deal: "opportunities",
+  Opportunity: "older opportunities",
+  Activity: "activity history",
+  PayInvoice: "invoices",
+  PayTransaction: "payments",
+  CallRecording: "call recording details",
+  Automation: "workflows",
+  AutomationRun: "workflow history",
+};
+
+/** "FormSubmission" -> "form submissions": what the progress line calls the step it is on. */
+export function exportStepLabel(step) {
+  if (!step) return "";
+  if (STEP_LABELS[step]) return STEP_LABELS[step];
+  const words = String(step).replace(/^Pay(?=[A-Z])/, "Payment ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().trim();
+  if (/(s|data|history|progress|access)$/.test(words)) return words;
+  return /[^aeiou]y$/.test(words) ? `${words.slice(0, -1)}ies` : `${words}s`;
+}
+
+/** 0-100 for the progress bar. Never 100 before the file is ready. */
+export function exportPercent(job) {
+  if (!job) return 0;
+  if (job.status === "ready") return 100;
+  const total = Number(job.steps_total) || 0;
+  const done = Number(job.steps_done) || 0;
+  if (total <= 0) return 0;
+  return Math.max(0, Math.min(99, Math.round((done / total) * 100)));
+}
+
+export function formatBytes(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v) || v <= 0) return "0 KB";
+  if (v < 1024 * 1024) return `${Math.max(1, Math.round(v / 1024)).toLocaleString("en-US")} KB`;
+  if (v < 1024 * 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(v / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+const count = (n) => (Number(n) || 0).toLocaleString("en-US");
+
+/** One line under the export button for the state the job is in. */
+export function exportStatusText(job, now = Date.now()) {
+  if (!job) return "";
+  const records = `${count(job.records)} record${Number(job.records) === 1 ? "" : "s"}`;
+  switch (job.status) {
+    case "running":
+      return job.current ? `Exporting ${exportStepLabel(job.current)}. ${records} so far.` : `Exporting. ${records} so far.`;
+    case "finalizing":
+      return `Putting ${records} into one file.`;
+    case "ready":
+      return `Ready: ${records}, ${formatBytes(job.size_bytes)}. The file is deleted ${timeLeftLabel(job.expires_at, now)}.`;
+    case "failed":
+      return job.error || "The export stopped. Start it again.";
+    case "expired":
+      return "The last export was deleted after 24 hours. Start a new one to download your data.";
+    default:
+      return "";
+  }
+}
+
+/**
+ * Errors of a "carry on" call that are worth waiting out: the function is busy (resource-exhausted: every instance is
+ * taken), unreachable or slow (unavailable, deadline-exceeded), or hit a passing storage / database error (internal,
+ * aborted, unknown: the server marks the export failed itself if that keeps happening). Anything else (no access,
+ * expired, not found) stops at once.
+ */
+const RETRYABLE_EXPORT_ERRORS = new Set(["resource-exhausted", "unavailable", "deadline-exceeded", "internal", "aborted", "unknown"]);
+export const EXPORT_RETRY_LIMIT = 6;
+
+/**
+ * How long to wait before asking again after `err`, for the `attempt`-th retry in a row (1, 2, ...): 2 s, 4 s, 8 s ...
+ * up to 30 s, with jitter so several tabs do not knock at the same moment. null: stop and tell the person.
+ */
+export function exportRetryDelay(err, attempt, random = Math.random) {
+  const code = String(err?.code || "").replace(/^functions\//, "");
+  if (!RETRYABLE_EXPORT_ERRORS.has(code) || !(attempt >= 1) || attempt > EXPORT_RETRY_LIMIT) return null;
+  const base = Math.min(30000, 2000 * 2 ** (attempt - 1));
+  return Math.round(base / 2 + (random() * base) / 2);
+}
+
+/** What has to be typed to delete a workspace: its name, or its id when it has none (the server checks the same). */
+export function deletionConfirmWord(name, id) {
+  return String(name ?? "").trim() || String(id ?? "").trim();
+}
+
+/** Should the screen keep asking the server to carry on? */
+export const exportInProgress = (job) => Boolean(job) && (job.status === "running" || job.status === "finalizing");
+export const exportDownloadable = (job, now = Date.now()) => Boolean(job) && job.status === "ready" && Date.parse(job.expires_at) > now;
+
+/** "in 6 days" / "in 5 hours" / "in less than an hour" / "now". */
+export function timeLeftLabel(iso, now = Date.now()) {
+  const ms = Date.parse(iso) - (now instanceof Date ? now.getTime() : Number(now));
+  if (!Number.isFinite(ms) || ms <= 0) return "now";
+  const hours = ms / 3600000;
+  if (hours < 1) return "in less than an hour";
+  if (hours < 48) {
+    const h = Math.round(hours);
+    return `in ${h} hour${h === 1 ? "" : "s"}`;
+  }
+  const d = Math.floor(hours / 24);
+  return `in ${d} days`;
+}
+
+/** "26 Nov 2026, 3:30 PM" in the reader's own time zone (or the one given). */
+export function formatDeletionDate(iso, timeZone, locale = "en-GB") {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "";
+  const opts = { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true };
+  try {
+    return new Intl.DateTimeFormat(locale, timeZone ? { ...opts, timeZone } : opts).format(new Date(t));
+  } catch {
+    return new Intl.DateTimeFormat(locale, opts).format(new Date(t));
+  }
+}
+
+/** The type-the-name check, the same comparison the server makes (exact, ignoring spaces at the ends). */
+export function nameMatches(typed, name) {
+  const real = String(name ?? "").trim();
+  return real !== "" && String(typed ?? "").trim() === real;
+}
+
+/** "7 days" / "24 hours" for a window given in hours. */
+export function windowLabel(hours) {
+  const h = Number(hours);
+  if (!Number.isFinite(h) || h <= 0) return "";
+  return h % 24 === 0 && h > 24 ? `${h / 24} days` : `${h} hours`;
+}
+
+/**
+ * What releasing a legal hold means for this recording, given the retention period of the workspace (0 = keep
+ * forever): the sentence shown before the admin confirms.
+ */
+export function releaseHoldConsequence(rec, retentionDays, now = Date.now()) {
+  const days = Number(retentionDays);
+  if (!Number.isFinite(days) || days <= 0) return "After that it can be deleted again by an admin. Nothing deletes it automatically.";
+  const created = Date.parse(rec?.created_date);
+  if (!Number.isFinite(created)) return `After that it can be deleted again by an admin, and by the ${days}-day retention period.`;
+  const left = Math.ceil((created + days * 86400000 - (now instanceof Date ? now.getTime() : Number(now))) / 86400000);
+  if (left <= 0) return `It is older than the ${days}-day retention period of this account, so it will be deleted automatically within a day of releasing the hold.`;
+  return `After that it can be deleted again by an admin, and the ${days}-day retention period deletes it in ${left} day${left === 1 ? "" : "s"}.`;
+}
+
+/** "Placed 3 Nov 2026 by ada@x.com" for a recording on hold; "" when the record does not say. */
+export function holdPlacedText(rec, timeZone) {
+  if (!rec || rec.legal_hold !== true) return "";
+  const when = rec.legal_hold_set_at ? formatDeletionDate(rec.legal_hold_set_at, timeZone) : "";
+  const who = rec.legal_hold_set_by_email || "";
+  if (!when && !who) return "";
+  return `Placed${when ? ` ${when}` : ""}${who ? ` by ${who}` : ""}`;
+}

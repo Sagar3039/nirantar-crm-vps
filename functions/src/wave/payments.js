@@ -23,25 +23,25 @@ const { billingService } = require("../billing/hooks");
 const { createPaymentsService } = require("../billing/payments");
 const { getStripeGateway, stripeStatus } = require("../billing/stripe");
 const { buildDocumentPdf } = require("./payments/pdf");
+const { appOrigin, ownWebOrigins } = require("../lib/appUrls");
+const { oauthRedirectUri: redirectUriFor } = require("../lib/functionUrl");
 
 // ------------------------------------------------------------------ wiring ----
-const DEFAULT_ORIGINS = ["https://nirantarcrm.web.app", "https://nirantarcrm.firebaseapp.com", "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5000"];
+const LOCAL_DEV_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5000"];
+/** Our own web origins (APP_ORIGIN / APP_BASE_URL and the hosting domains, see lib/appUrls.js), local dev, PAYMENTS_ALLOWED_ORIGINS. */
 function allowedOrigins() {
-  const list = new Set(DEFAULT_ORIGINS);
-  const project = process.env.GCLOUD_PROJECT;
-  if (project) { list.add(`https://${project}.web.app`); list.add(`https://${project}.firebaseapp.com`); }
-  if (process.env.APP_BASE_URL) list.add(process.env.APP_BASE_URL.replace(/\/+$/, ""));
+  const list = new Set([...ownWebOrigins(), ...LOCAL_DEV_ORIGINS]);
   for (const o of String(process.env.PAYMENTS_ALLOWED_ORIGINS || "").split(",")) if (o.trim()) list.add(o.trim().replace(/\/+$/, ""));
   return list;
 }
-const appBaseUrl = () => (process.env.APP_BASE_URL || (process.env.GCLOUD_PROJECT ? `https://${process.env.GCLOUD_PROJECT}.web.app` : "https://nirantarcrm.web.app")).replace(/\/+$/, "");
+const appBaseUrl = () => appOrigin();
 /** The caller's own web origin when it is one of ours (so links work on custom domains / localhost), else null. */
 function callerOrigin(request) {
   const o = String(request?.rawRequest?.headers?.origin || "").replace(/\/+$/, "");
   return o && allowedOrigins().has(o) ? o : null;
 }
-const oauthRedirectUri = () => process.env.STRIPE_CONNECT_REDIRECT_URI
-  || `https://${process.env.FUNCTION_REGION || "us-central1"}-${process.env.GCLOUD_PROJECT || "nirantarcrm"}.cloudfunctions.net/paymentsStripeOAuthCallback`;
+/** Registered in Stripe Connect settings: STRIPE_CONNECT_REDIRECT_URI, else the paymentsStripeOAuthCallback URL. */
+const oauthRedirectUri = () => redirectUriFor("stripeConnect");
 
 const notify = {
   async email({ accountId, to, subject, html, text, replyTo }) {

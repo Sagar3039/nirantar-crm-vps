@@ -21,6 +21,7 @@ import NoSubAccountAssigned from './components/NoSubAccountAssigned';
 import FirstLoginPasswordModal from './components/auth/FirstLoginPasswordModal';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { isVisitorPath, isMarketingPath, MARKETING_PATHS } from '@/lib/publicPaths';
+import '@/lib/errorReportingIdentity';
 
 // Every page is its own chunk, downloaded the first time it is opened (see lazyWithRetry).
 const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
@@ -74,6 +75,7 @@ const Ideas = lazyWithRetry(() => import('./pages/Ideas'));
 const Notifications = lazyWithRetry(() => import('./pages/Notifications'));
 const MarketingPage = lazyWithRetry(() => import('./pages/LandingPage').then((m) => ({ default: m.MarketingPage })));
 const Login = lazyWithRetry(() => import('./pages/Login'));
+const StatusPage = lazyWithRetry(() => import('./pages/StatusPage'));
 const AcceptInvitation = lazyWithRetry(() => import('./pages/AcceptInvitation'));
 const OnboardingWizard = lazyWithRetry(() => import('./components/onboarding/OnboardingWizard'));
 const PlatformDashboard = lazyWithRetry(() => import('./pages/platform/PlatformDashboard'));
@@ -114,7 +116,9 @@ const AuthenticatedApp = () => {
   const isPortalRoute = location.pathname.startsWith('/portal/');
   // The landing page and the visitor pages never read the login state, so they render straight away instead of
   // waiting behind a spinner for Firebase Auth to start.
-  const isStaticPublicRoute = isMarketingPath(location.pathname) || isVisitorRoute;
+  // The status page has to show even when signing in is the part that is broken.
+  const isStatusRoute = location.pathname === '/status' || location.pathname === '/status/';
+  const isStaticPublicRoute = isMarketingPath(location.pathname) || isVisitorRoute || isStatusRoute;
 
   // Show loading spinner while checking app public settings or auth
   if ((isLoadingPublicSettings || isLoadingAuth) && !isInviteRoute && !isStaticPublicRoute) {
@@ -147,7 +151,8 @@ const AuthenticatedApp = () => {
     location.pathname === '/login' ||
     location.pathname === '/signup' ||
     isVisitorRoute ||
-    isInviteRoute;
+    isInviteRoute ||
+    isStatusRoute;
 
   if (!isAuthenticated && !isPublicRoute) {
     // Remember where they were going so login can bring them back.
@@ -156,7 +161,7 @@ const AuthenticatedApp = () => {
 
   // People who signed themselves up (agency owners) must verify a phone. Invited team members are
   // never forced through SMS: their agency vouched for them, and many are added without a phone.
-  if (isAuthenticated && user?.needsPhoneVerification && location.pathname !== '/login' && !isInviteRoute && !isVisitorRoute) {
+  if (isAuthenticated && user?.needsPhoneVerification && location.pathname !== '/login' && !isInviteRoute && !isVisitorRoute && !isStatusRoute) {
     return <Navigate to="/login" replace />;
   }
 
@@ -198,6 +203,7 @@ const AuthenticatedApp = () => {
       <Route path="/s/:accountId/:siteSlug/:pageSlug" element={<PublicSitePage />} />
       <Route path="/portal/:accountId" element={<MemberPortal />} />
       <Route path="/no-access" element={<NoSubAccountAssigned />} />
+      <Route path="/status" element={<StatusPage />} />
 
       {/* =========================================================================
           TIER 1: PLATFORM VIEW (Platform Owner / Platform Admin ONLY)

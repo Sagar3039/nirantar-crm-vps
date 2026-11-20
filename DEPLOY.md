@@ -336,3 +336,249 @@ It does **not** stamp `twilio_account_sid` on old recordings unless you add `--s
 stamp the Twilio account a sub-account uses now, which is wrong for one that switched accounts (playback and deletion
 would then ask the wrong account and treat its 404 as "gone"). Only use it if no sub-account ever changed its Twilio
 account.
+
+### Error reports and uptime check
+
+Two new public HTTP functions in us-central1 (`functions/src/observability.js`). Deploy them before hosting, because
+the new web app starts calling them as soon as it is live:
+
+```bash
+firebase deploy --only functions:reportClientError,functions:healthz
+```
+
+- **`reportClientError`**: the web app posts uncaught browser errors here. Each one becomes a single log line that
+  Google Cloud **Error Reporting** groups under the service `web-client` (version = the web build id). Open
+  Console → Error Reporting and turn on notifications there to be told about new errors. Nothing is stored in
+  Firestore. It only accepts requests from our own web origins: the Firebase Hosting domains plus every origin in
+  `APP_BASE_URL` (functions env, comma-separated). If the app is also served from a custom domain, that origin has to
+  be in `APP_BASE_URL` (and the host in `VITE_APP_HOSTS`), or its reports are refused with 403. It runs on one
+  instance on purpose (its rate limits live in memory): do not add it to `HOT_FUNCTIONS`.
+- **`healthz`**: `GET https://us-central1-nirantarcrm.cloudfunctions.net/healthz` answers 200 `{"ok":true,...}` or
+  503 after one Firestore read. Point an uptime check at it (Cloud Monitoring → Uptime checks: HTTPS, GET, every
+  minute, timeout 10 s, alert after 2 failures in a row). The public page `/status` shows the same answer.
+- The web build stamps a build id (build time + commit, for example `20261119-1432-695366c`). Set `VITE_BUILD_ID`
+  at build time to use your own (letters, digits, `.`, `_`, `-`; at most 40 characters).
+
+### Data rights: export, deletion, legal hold
+
+New functions, all us-west1: `exportAccountData` (changed: now a background job), `accountExportCleanup` (hourly),
+`accountDeletion`, `setRecordingLegalHold`. Deploy them together with `lifecycleTick`, `subAccountLifecycle`,
+`tenantLockOnSubAccount` and the rules (`firestore:rules`, `storage`), then the hosting build: the previous web build's
+"Export Everything" button stops working once the new `exportAccountData` is live (it says "reload this page").
+
+- **Signed download links.** Export zips live in `exports/{subAccountId}/` in the default bucket (closed to browsers
+  in `storage.rules`) and are deleted after 24 hours. The download link is a 15-minute V4 signed URL, which needs the
+  functions' service account to sign: grant it **Service Account Token Creator** on itself
+  (`gcloud iam service-accounts add-iam-policy-binding <sa> --member=serviceAccount:<sa> --role=roles/iam.serviceAccountTokenCreator`).
+  Without it the function falls back to a Firebase download-token link (a new token on each download, valid until
+  the file is deleted) and logs `signed URL unavailable`.
+- **Purges now also delete uploaded files** (`accounts/{subAccountId}/**` and `exports/{subAccountId}/**`) and the
+  collections the old purge left behind. A storage failure does not stop a purge: it is logged as the BillingEvent
+  `sub_account.files_not_deleted` with the prefixes to clean up by hand.
+- **A sub-account waiting to be deleted** now gets a TenantLock marker (its own users are locked out by the rules,
+  not only by the app). Existing `pending_deletion` sub-accounts get it on their next write; the daily purge removes
+  them anyway.
+
+## Deploying with `scripts/deploy.sh`
+
+One command for a release, in the order above (indexes -> functions -> hosting -> rules), from a clean git tree:
+
+```bash
+npm run deploy -- nirantarcrm --dry-run      # the plan and every command, nothing is built or deployed
+npm run deploy -- nirantarcrm                # the release
+```
+
+- Run it from **Git Bash** on Windows: from PowerShell/cmd, `bash` can resolve to WSL (another Node and Firebase login).
+- The first release that includes the warm voice functions (minInstances 1) needs `--force`: firebase-tools refuses a
+  higher minimum bill in non-interactive mode and the script would stop at that batch.
+
+- The project is a required argument (an id or a `.firebaserc` alias); there is no default. Steps can be named:
+  `npm run deploy -- nirantarcrm functions hosting`. They always run in release order.
+- It refuses to start with uncommitted changes (`--allow-dirty` deploys what is on disk) and builds the web app before
+  deploying anything, so a broken build stops the release early. It refuses to deploy a web build whose Firebase
+  config (`src/lib/firebase.js`) is for another project.
+- Functions: the list comes from `functions/index.js` (every exported function, in the region `index.js` gives it).
+  Batches of 10 functions of one region, 90 s apart. A failed batch is retried once after 15 minutes; if it fails
+  again the script stops and prints what deployed, what failed, what was not attempted, and the command that finishes
+  the job (`--functions @<file>`). Ctrl-C is safe while it says "pausing", not during a batch.
+- Logs: `.deploy-logs/<project id>/<time>/` (git-ignored), one file per batch. A lock in `.deploy-logs/<project id>/lock`
+  stops a second deploy to the same project from starting.
+- `--functions a,b` deploys only those; `--together a,b` sends them first, in one batch (the voice/recording set in
+  "Release deploy order"); `--from-batch N` resumes a stopped run; `--with-secret NAME` deploys the functions that
+  bind a Secret Manager secret (after rotating it).
+- `--only-changed` deploys only the functions whose code (the files they `require`, directly or not) differs from the
+  last full functions deploy this script recorded on this machine, or from `--since <commit>`. A change to `index.js`,
+  `functionRegions.json`, `package.json` / `package-lock.json` or the `functions` block of `firebase.json` deploys
+  everything. It cannot see changes to `functions/.env.*` or to secrets: after those, deploy every function that reads
+  the value (or all of them).
+- `--force` is passed to firebase-tools only when you give it. It is needed once for the warm voice functions below
+  (they raise the minimum bill), to delete a function from a region it has left, and on a new project (artifact
+  cleanup policy). Without it the CLI refuses, and the script stops with that message instead of retrying.
+- Storage rules are deployed with `--non-interactive`, which skips the CLI's check that the Storage service agent may
+  read Firestore. On a new project run `npx --yes firebase-tools@14.27.0 deploy --only storage --project <id>` once by
+  hand and accept the prompt.
+
+### Warm instances for live calls
+
+`functions/index.js` (`WARM_FUNCTIONS`) keeps one instance running for `voiceInbound`, `voiceOutbound`,
+`voicemailGreeting` and `recordingNotice`: Twilio waits on them while a call is being set up, and a cold start there
+is silence on the line (Twilio gives up after 15 s). Each costs about $2.70 a month (one idle 256 MiB, 1/6 vCPU
+instance at Google's idle rate), about $11 a month for the four, less while the monthly free tier is not used up
+elsewhere. Together they hold about 0.7 vCPU of the us-central1 Cloud Run CPU quota.
+
+To switch them off, add `WARM_INSTANCES=0` to `functions/.env.<project id>` (a shell variable does not reach the
+CLI's code analysis; the dotenv file does) and redeploy the four functions:
+`npm run deploy -- nirantarcrm functions --functions voiceInbound,voiceOutbound,voicemailGreeting,recordingNotice`.
+Remove the line and redeploy them with `--force` to switch them back on. The first deploy after this change also
+needs `--force`.
+
+## Staging project: what the owner does to create one
+
+Every deploy goes to `nirantarcrm`, the live project. A second Firebase project needs a billing account, so only the
+owner can create it. The rest is ready: `scripts/deploy.sh` takes the project as an argument, and the functions take
+their project from the runtime (`GCLOUD_PROJECT`). The steps use `nirantarcrm-staging`; any free id works.
+
+1. **Create the project.** Firebase console -> Add project -> `nirantarcrm-staging`. Upgrade it to Blaze (Cloud
+   Functions v2 needs it) and add a budget alert (Billing -> Budgets & alerts).
+2. **Firestore**: Build -> Firestore Database -> Create database, Native mode, in the same location as production
+   (shown by `npx --yes firebase-tools@14.27.0 firestore:databases:get "(default)" --project nirantarcrm`).
+   **Storage**: Build -> Storage -> Get started (default bucket).
+3. **Auth**: Build -> Authentication -> Sign-in method: Email/Password (with "Email link"), Google and Phone, as in
+   production (section 3 above).
+4. **Web app config**: Project settings -> Your apps -> Add app (Web). Keep the config values for step 8.
+5. **Alias**: add it to `.firebaserc` by hand and commit it (`firebase use --add` would also switch the directory's
+   active project):
+   ```json
+   { "projects": { "default": "nirantarcrm", "staging": "nirantarcrm-staging" } }
+   ```
+6. **Secrets.** A deploy fails while a secret that functions bind does not exist. New values, never production's:
+   ```bash
+   for s in MAILBOX_TOKEN_ENCRYPTION_KEY GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_SECRET MICROSOFT_OAUTH_CLIENT_SECRET; do
+     npx --yes firebase-tools@14.27.0 functions:secrets:set "$s" --project nirantarcrm-staging
+   done
+   ```
+   `MAILBOX_TOKEN_ENCRYPTION_KEY` is any random string of 16 or more characters. The OAuth values may be a staging
+   OAuth client or placeholders (then only mailbox and calendar connections fail on staging).
+7. **`functions/.env.nirantarcrm-staging`** (git-ignored, read at deploy time). Values that must differ from production:
+
+   | Name | Staging value | Why |
+   |---|---|---|
+   | `APP_BASE_URL` | `https://nirantarcrm-staging.web.app` | links in emails/SMS; `billing/payments.js` falls back to the production URL |
+   | `APP_ORIGIN` | `https://nirantarcrm-staging.web.app` | canonical links of published sites; `sites/api.js` defaults to production |
+   | `APP_ALLOWED_ORIGINS` | `https://nirantarcrm-staging.web.app,https://nirantarcrm-staging.firebaseapp.com` | mailbox OAuth return; `mailbox.js` allows only the production origins by default |
+   | `FIREBASE_WEB_API_KEY` | the staging web API key (step 4) | credential emails through Firebase Auth (section 3b) |
+   | `STRIPE_SECRET_KEY`, `STRIPE_CONNECT_CLIENT_ID`, `STRIPE_WEBHOOK_SECRET`, `BILLING_WEBHOOK_SECRET` | test-mode values from staging endpoints (step 9) | no live money on staging |
+   | `BILLING_PROVIDER` | `mock` (or `stripe` with test keys) | |
+   | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` | a separate Twilio account or subaccount | OTP sign-in |
+   | `SENDGRID_API_KEY`, `PLATFORM_FROM_EMAIL` | a separate restricted key, or unset | |
+   | `INBOUND_EMAIL_DOMAIN`, `INBOUND_EMAIL_WEBHOOK_KEY` | another subdomain, or unset | one Inbound Parse URL per domain |
+   | `SENDGRID_WEBHOOK_PUBLIC_KEY` | unset unless you add a staging event webhook | unsigned events are refused (403) |
+   | `ANTHROPIC_API_KEY`, `APPOINTMENT_LINK_SECRET`, `SITES_IP_SALT`, `CHAT_IP_SALT` | own values, or unset | |
+   | `WARM_INSTANCES` | `0` | no warm voice functions to pay for on staging |
+8. **Web build.** The web config is still hard-coded in `src/lib/firebase.js` (and `public/widget/frame.js`). Until it
+   is read from the build environment, build staging with a local, uncommitted edit of `firebaseConfig` in
+   `src/lib/firebase.js` (the values from step 4) and these build variables (shell or `.env.local`):
+   `VITE_SITES_API_BASE=https://nirantarcrm-staging.web.app/api`,
+   `VITE_DOCUMENTS_API_BASE=https://us-west1-nirantarcrm-staging.cloudfunctions.net/documentsPublic`,
+   `VITE_APP_ORIGIN=https://nirantarcrm-staging.web.app`. A staging build still points at production for: the chat
+   widget API (`chatWidgetModel.js`, `public/widget/*`), error reports and the health check
+   (`src/lib/errorReporting.js`, so `/status` shows production), SEO canonical URLs (`src/lib/seo.js`) and the CNAME
+   target shown in the site editor (`SiteEditor.jsx`). Revert the edit after deploying.
+9. **Third parties, staging only.**
+   - Twilio: a separate account (or subaccount) with its own numbers. Saving Twilio credentials in Settings -> Phone
+     Integration and assigning numbers rewrite each number's voice/SMS URLs to the project they are saved in:
+     **connecting a production number to staging moves its calls and texts to staging.**
+   - Stripe, test mode: Connect OAuth redirect
+     `https://us-central1-nirantarcrm-staging.cloudfunctions.net/paymentsStripeOAuthCallback`; webhooks to
+     `.../paymentsStripeWebhook` (Connected accounts) and `.../stripeWebhook`, events as in the launch checklist below.
+   - Google / Microsoft OAuth (optional): redirect URIs
+     `https://us-central1-nirantarcrm-staging.cloudfunctions.net/mailboxOAuthCallback` and `.../calendarOAuthCallback`.
+10. **Deploy.**
+    ```bash
+    npm run deploy -- staging --dry-run
+    npx --yes firebase-tools@14.27.0 deploy --only storage --project nirantarcrm-staging   # once: accept the IAM prompt
+    npm run deploy -- staging --force --allow-dirty    # first deploy: --force for the cleanup policy, dirty for step 8
+    ```
+11. **First sign-in.** Sign up on `https://nirantarcrm-staging.web.app`; the first account can make itself platform
+    admin (`bootstrapFirstAdmin` only works while there is none).
+
+## Launch checklist: what only the owner can do
+
+- [ ] **Stripe live.** Live-mode `STRIPE_SECRET_KEY=sk_live_...` and `STRIPE_CONNECT_CLIENT_ID=ca_...` (Connect ->
+      Settings -> OAuth, Standard accounts, redirect URI
+      `https://us-central1-nirantarcrm.cloudfunctions.net/paymentsStripeOAuthCallback`). A **Connected accounts** webhook
+      to `https://us-central1-nirantarcrm.cloudfunctions.net/paymentsStripeWebhook` with the events in Round 3, section 2
+      (secret: `STRIPE_WEBHOOK_SECRET`). An account webhook to `https://us-central1-nirantarcrm.cloudfunctions.net/stripeWebhook`
+      for agency billing with `invoice.payment_succeeded`, `invoice.payment_failed`, `customer.subscription.deleted`,
+      `charge.dispute.created` (secret: `BILLING_WEBHOOK_SECRET`; without it the endpoint answers 503). Then
+      `BILLING_PROVIDER=stripe`. If Stripe is misconfigured, billing falls back to the mock provider and logs
+      `BILLING_PROVIDER=stripe but Stripe is not configured`: check the logs after deploying. Env changes reach a function
+      only when it is redeployed, so deploy all functions afterwards.
+- [ ] **Platform email sender.** SendGrid with an **authenticated domain** (Settings -> Sender Authentication: the
+      CNAME records it gives cover SPF and DKIM; add a DMARC TXT record at `_dmarc.<domain>`, start with `p=none`).
+      Then `SENDGRID_API_KEY` and `PLATFORM_FROM_EMAIL` in the functions env, or the platform Email Settings as a platform
+      admin (section 3b). Signed Event Webhook and `SENDGRID_WEBHOOK_PUBLIC_KEY`: the code refuses unsigned events (403)
+      unless `SENDGRID_EVENTS_ALLOW_UNSIGNED=true` (the env table in Round 3 is out of date on this).
+- [ ] **Custom domain.** Buy it; Hosting -> Add custom domain (DNS records, certificate). Then: Authentication ->
+      Settings -> Authorized domains; functions env `APP_BASE_URL=https://<domain>` (links in messages; also accepted as
+      our origin by payments, chat widget and error reports), `APP_ORIGIN`, `APP_ALLOWED_ORIGINS` (mailbox OAuth return)
+      and `PAYMENTS_ALLOWED_ORIGINS` (Checkout and Connect return); web build `VITE_APP_HOSTS=<domain>`;
+      `TWILIO_WEBHOOK_HOSTS` only if a Twilio URL is changed to the domain (the app configures Twilio with the direct
+      `cloudfunctions.net` URLs). OAuth redirect URIs (Google, Microsoft, Stripe Connect, Meta) are the direct function
+      URLs by default and do not change; if you route them through the domain (`MAILBOX_OAUTH_REDIRECT_URI`,
+      `CALENDAR_OAUTH_REDIRECT_URI`, `STRIPE_CONNECT_REDIRECT_URI`, `META_OAUTH_REDIRECT_URI`), register the new URIs
+      with each provider. Google's OAuth consent screen (authorized domain, home page, privacy link) should use the
+      domain. Canonical URLs and the sitemap still say `nirantarcrm.web.app`: `src/lib/seo.js` (`SITE_ORIGIN`),
+      `public/robots.txt`, `public/sitemap.xml`, `public/llms.txt`. Firebase Auth email templates: action URL and sender.
+- [ ] **A2P 10DLC.** US long-code SMS needs a registered brand and campaign (Twilio Console -> Messaging -> Regulatory
+      Compliance) in each Twilio account that sends it. The app sends through each sub-account's own Twilio
+      credentials, so customers register their accounts; register the platform's own account if it sends from a long
+      code. Toll-free numbers need toll-free verification instead.
+- [ ] **Legal.** A lawyer reviews `/terms`, `/privacy` and a data processing agreement (DPA).
+- [ ] **Budget alert.** Billing -> Budgets & alerts -> project `nirantarcrm`, alerts at 50 / 90 / 100 %.
+- [ ] **Cloud Run CPU quota.** The bottleneck is `CpuAllocPerProjectRegion` of `run.googleapis.com` ("Total CPU
+      allocation, per project per region"): 20 vCPU in each of us-central1, us-east1 and us-west1. Deploy logs fail with
+      "Quota exceeded for total allowable CPU per project per region", and us-east1 holds about half of all functions.
+      Request it in IAM & Admin -> Quotas & System Limits: filter "Total CPU allocation, per project per region", pick
+      us-east1 (then us-central1), Edit quota, for example 40, with a one-line justification. Or:
+      `gcloud beta quotas preferences create --project=nirantarcrm --service=run.googleapis.com --quota-id=CpuAllocPerProjectRegion --dimensions=region=us-east1 --preferred-value=40 --justification="Cloud Functions deploys"`.
+      The Cloud Quotas API reports the increase as ineligible (`NOT_ENOUGH_USAGE_HISTORY`) and a request for 25 vCPU in
+      us-central1 was not granted: retry after a few weeks of billed usage, or through Google Cloud support. Until then,
+      deploy in batches with `scripts/deploy.sh`.
+- [ ] **Identity Platform upgrade** (Authentication -> Settings) for TOTP MFA and an enforced password policy.
+- [ ] **Google OAuth verification** of the restricted `gmail.readonly` scope, if mailbox sync is offered.
+- [ ] **Staging project** (section above).
+
+## App Check (shipped off)
+
+Nothing is required today: no site key in the build means the web app never starts App Check, and callables accept
+requests without a token. Code: `src/lib/appCheck.js` + `src/lib/appCheckConfig.js` (both Firebase apps: the main one
+and the member portal's `member-portal` app) and `functions/src/lib/appCheck.js` (one switch in `functions/index.js`).
+onRequest functions (Twilio / Stripe / SendGrid webhooks, OAuth callbacks, `api`, `sitesPublic`, `submitForm`,
+`chatWidgetApi`, `documentsPublic`, tracking) never check App Check. Firestore, Storage and Auth enforcement (Firebase
+console -> App Check -> APIs) is a separate switch: leave it off, `public/widget/frame.js` (chat widget on customers'
+sites) signs in to Auth and Firestore without App Check.
+
+1. **Key.** Google Cloud console -> Security -> reCAPTCHA -> Create key (Website, score-based), domains:
+   `nirantarcrm.web.app`, `nirantarcrm.firebaseapp.com` and every host in `VITE_APP_HOSTS`. Firebase console -> App
+   Check -> Apps -> the web app -> reCAPTCHA Enterprise -> paste the site key (enables the API). A reCAPTCHA v3 key
+   also works: register it there with its secret and build with `VITE_APPCHECK_PROVIDER=recaptcha-v3`.
+2. **Build and deploy hosting** with `VITE_APPCHECK_SITE_KEY=<site key>` (in `.env.production` or the deploy shell).
+   Browsers now send tokens; nothing is enforced yet. Customer custom domains are skipped by default (reCAPTCHA would
+   show an error badge on a domain the key does not list); see step 4 for what that means.
+3. **Monitor for at least a week** (tabs opened before the deploy keep running the old build until reloaded). Every
+   callable request already logs its token check. Logs Explorer, severity DEBUG and above:
+   `labels."firebase-log-type"="callable-request-verification"`, and compare
+   `jsonPayload.verifications.app="VALID"` with `"MISSING"` / `"INVALID"`. Find who is still missing
+   (`resource.labels.function_name` / `service_name`) before going on.
+4. **Enforce.** In `functions/.env.nirantarcrm` (not `functions/.env`, so emulator `demo-*` projects stay open) set
+   `APPCHECK_ENFORCE=true`, then redeploy the functions (in batches, as usual). Callables without a valid token then
+   answer `unauthenticated`. To keep chosen callables open, add `APPCHECK_EXEMPT=<name>,<name>`. If published sites on
+   customers' own domains use a calendar block (it opens `/book/...` on that domain), either exempt
+   `getPublicBookingCalendar,getPublicBookingAvailability,createPublicBooking` or use a key with domain verification
+   off and build with `VITE_APPCHECK_CUSTOM_DOMAINS=true`. Roll back: `APPCHECK_ENFORCE=false`, redeploy.
+5. **Local development** against the live project: `VITE_APPCHECK_SITE_KEY=<key>` and
+   `VITE_APPCHECK_DEBUG_TOKEN=true` in `.env.development.local` (never `.env` / `.env.local`: builds read those), run
+   `npm run dev`, copy the debug token the browser console prints into App Check -> Apps -> Manage debug tokens, then
+   set `VITE_APPCHECK_DEBUG_TOKEN=<that token>`. A debug token mints valid tokens for anyone who has it, so
+   `vite build` refuses to run while it is set. Emulator runs (`VITE_USE_FIREBASE_EMULATOR=true`) never start App Check.

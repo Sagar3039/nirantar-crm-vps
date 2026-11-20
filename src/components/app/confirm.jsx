@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { typeToConfirmLocked, typeToConfirmWord } from "@/lib/typeToConfirm";
 
 let current = null; // { opts, resolve, kind: "confirm" | "prompt" }
 const listeners = new Set();
@@ -77,8 +78,9 @@ export function ConfirmHost() {
 
   const o = req?.opts || {};
   const danger = (o.tone || "danger") === "danger";
-  const needWord = !isPrompt && o.typeToConfirm ? String(o.typeToConfirm) : "";
-  const locked = isPrompt ? (o.required !== false && !typed.trim()) : Boolean(needWord && typed.trim() !== needWord);
+  // Compared trimmed on both sides, as the server compares names (" Acme " is typed as "Acme").
+  const needWord = isPrompt ? "" : typeToConfirmWord(o.typeToConfirm);
+  const locked = isPrompt ? (o.required !== false && !typed.trim()) : typeToConfirmLocked(needWord, typed);
   const Icon = isPrompt ? PencilLine : danger ? AlertTriangle : Info;
 
   return (

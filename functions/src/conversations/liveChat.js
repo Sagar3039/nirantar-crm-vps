@@ -27,6 +27,7 @@
 const crypto = require("node:crypto");
 const { onRequest, HttpsError } = require("firebase-functions/v2/https");
 const H = require("./liveChatHelpers");
+const appUrls = require("../lib/appUrls");
 const { isChannelDnd, cleanAttachments, replyRouteToken, buildReplyToAddress } = require("./helpers");
 
 const LIMITS = {
@@ -80,12 +81,12 @@ function createLiveChat(overrides = {}) {
   const iso = () => new Date(nowMs()).toISOString();
   const env = () => dep("env") || {};
 
-  const projectId = () => env().GCLOUD_PROJECT || env().GCP_PROJECT || env().PROJECT_ID || "nirantarcrm";
+  const projectId = () => appUrls.projectId(env());
   const listEnv = (k) => String(env()[k] || "").split(",").map((s) => s.trim()).filter(Boolean);
   const isFrameOrigin = (origin) =>
     H.isFrameOrigin(origin, {
       projectId: projectId(),
-      extraOrigins: [...listEnv("APP_BASE_URL"), ...listEnv("CHAT_WIDGET_FRAME_ORIGINS")],
+      extraOrigins: [...appUrls.configuredAppOrigins(env()), ...listEnv("CHAT_WIDGET_FRAME_ORIGINS")],
       emulator: env().FUNCTIONS_EMULATOR === "true",
     });
   const ipHash = (ip) => H.sha256(`${env().CHAT_IP_SALT || "nirantar-chat"}|${ip || "unknown"}`).slice(0, 32);

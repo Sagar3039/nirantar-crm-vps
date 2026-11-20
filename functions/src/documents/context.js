@@ -59,7 +59,7 @@ function defaultDeps() {
     emit: (events, eventId) => require("../automation/emit").emitEvents(events, eventId),
     mergeContext: (args) => require("../lib/templateRender").loadMergeContext(args),
     rateLimit: (...a) => require("../lib/rateLimit").enforceRateLimit(...a),
-    appUrl: () => (process.env.APP_BASE_URL || `https://${process.env.GCLOUD_PROJECT || "nirantarcrm"}.web.app`).replace(/\/+$/, ""),
+    appUrl: () => require("../lib/appUrls").appOrigin(),
   };
 }
 

@@ -5,11 +5,13 @@
  * prerendered HTML of the public pages; applyHead() puts the same list into document.head when the SPA
  * changes route, and gives back a function that restores what was there before.
  *
- * Kept dependency-free and DOM-free at module level: the Vite config imports it in Node.
+ * Kept DOM-free at module level and free of app imports: the Vite config imports it in Node.
  */
+import { APP_ORIGIN } from "./appUrls.js";
 
 export const SITE_NAME = "Nirantar";
-export const SITE_ORIGIN = "https://nirantarcrm.web.app";
+/** The canonical origin (VITE_APP_ORIGIN, default https://nirantarcrm.web.app; see appUrls.js). */
+export const SITE_ORIGIN = APP_ORIGIN;
 export const DEFAULT_OG_IMAGE = "/og/nirantar-og.png";
 export const DEFAULT_OG_IMAGE_ALT = "Nirantar: CRM for marketing agencies and their clients";
 export const OG_IMAGE_SIZE = { width: 1200, height: 630 };
@@ -19,7 +21,7 @@ export const INDEX = "index, follow, max-image-preview:large, max-snippet:-1, ma
 /** Marks every head element this module manages (the custom-domain guard in main.jsx strips them). */
 const MARK = "data-seo";
 
-/** "/pricing" -> "https://nirantarcrm.web.app/pricing". Absolute URLs pass through. */
+/** "/pricing" -> "https://nirantarcrm.web.app/pricing" (with the default origin). Absolute URLs pass through. */
 export function absoluteUrl(pathOrUrl = "/", origin = SITE_ORIGIN) {
   const value = String(pathOrUrl || "/");
   if (/^https?:\/\//i.test(value)) return value;

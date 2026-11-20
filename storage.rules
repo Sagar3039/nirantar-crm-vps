@@ -119,6 +119,12 @@ service firebase.storage {
       allow delete: if canEditAccount(accountId);
     }
 
+    // Workspace export zips (functions/src/accountExport.js): written and read only by Cloud Functions. The browser gets
+    // a short-lived signed link from the exportAccountData callable; the files are deleted after 24 hours.
+    match /exports/{allPaths=**} {
+      allow read, write: if false;
+    }
+
     // Everything else (including the old composer path attachments/**) is closed.
     match /{allPaths=**} {
       allow read, write: if false;

@@ -11,6 +11,7 @@ import ReactQuill from "react-quill";
 import "react-quill/dist/quill.snow.css";
 import "../documentEditor.css";
 import { cn } from "@/lib/utils";
+import { sanitizeHtml } from "../../render/renderModel";
 import MergeTagPicker from "../MergeTagPicker";
 
 // Alignment as inline styles instead of Quill's .ql-align-* classes (registered once, app-wide; only this editor uses Quill).
@@ -28,8 +29,13 @@ export default function TextBlock({ block, selected, readOnly, onChange }) {
   // Quill re-writes some stored html when it loads it ("<p></p>" -> "<p><br></p>"). Show its version for that stored
   // value without saving a change, so the editor is not reset on every render.
   const normalized = useRef({ from: null, to: null });
+  // Html this editor produced itself while the user typed. Anything else (stored drafts, templates, another tab's
+  // save) is written by a browser and goes through the allowlist sanitizer before Quill parses it: Quill 1 loads html
+  // with innerHTML, so an <img onerror> in a stored block would run in the colleague's session.
+  const ownHtml = useRef(null);
   const toolbarId = `doc-tb-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const html = block.html || "";
+  const rawHtml = block.html || "";
+  const html = useMemo(() => (rawHtml === ownHtml.current ? rawHtml : sanitizeHtml(rawHtml)), [rawHtml]);
   const shown = normalized.current.from === html ? normalized.current.to : html;
 
   const modules = useMemo(() => (readOnly
@@ -78,7 +84,7 @@ export default function TextBlock({ block, selected, readOnly, onChange }) {
           formats={FORMATS}
           placeholder={readOnly ? "" : "Write something, or insert a merge tag like {{contact.first_name}}"}
           onChange={(next, _delta, source) => {
-            if (source === "user") onChange({ html: next }, { typing: true });
+            if (source === "user") { ownHtml.current = next; onChange({ html: next }, { typing: true }); }
             else normalized.current = { from: html, to: next };
           }}
           onChangeSelection={(range) => { if (range) rangeRef.current = range; }}

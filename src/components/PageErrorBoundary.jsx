@@ -1,6 +1,7 @@
 import React from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { isChunkLoadError } from "@/lib/lazyWithRetry";
+import { reportBoundaryError } from "@/lib/errorReporting";
 
 /**
  * Keeps one page's crash from taking the whole app (and the sidebar) down with it. The layouts wrap their page area in
@@ -21,6 +22,7 @@ export default class PageErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     console.error("Page crashed:", error, info?.componentStack);
+    reportBoundaryError(error, info?.componentStack);
   }
 
   componentDidUpdate(prevProps) {

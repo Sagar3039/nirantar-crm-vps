@@ -346,6 +346,17 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
     keywords: ["settings", "import data", "csv", "migrate", "bulk upload"]
   },
   {
+    id: "setting-data",
+    title: "Settings: Export & Delete Data",
+    subtitle: "Download everything as one file, or delete this workspace",
+    path: `/account/${accountId}/settings-account?tab=data`,
+    category: "Pages & Settings",
+    categoryKey: "navigation",
+    type: "setting",
+    icon: Users,
+    keywords: ["settings", "export", "download", "backup", "gdpr", "delete workspace", "delete account", "data"]
+  },
+  {
     id: "setting-scoring",
     title: "Settings: Lead Scoring",
     subtitle: "Define scoring rules for contact engagement",

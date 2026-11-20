@@ -2,7 +2,8 @@
  * Small helpers for public site/form pages: page title + search and share tags, and a light page ground
  * (the app's index.css paints html/body dark for the signed-in UI).
  */
-import { applyHead, headTags, NOINDEX, SITE_ORIGIN } from "@/lib/seo";
+import { applyHead, headTags, NOINDEX } from "@/lib/seo";
+import { APP_ORIGIN } from "@/lib/appUrls";
 
 /**
  * Applies title, description, canonical, robots, Open Graph / Twitter tags and JSON-LD (src/lib/seo.js). These pages
@@ -26,12 +27,10 @@ export function applySeo({ title, description = "", image = "", url = "", siteNa
   return () => { clearTimeout(t); restore(); };
 }
 
-/** The app's public origin: canonical links of /s/ pages point there (never at a preview or localhost URL). */
-const APP_ORIGIN = String((import.meta.env || {}).VITE_APP_ORIGIN || SITE_ORIGIN).replace(/\/+$/, "");
-
 /**
  * A published page's one address (same rule as functions/src/sites/seo.js pageUrl): the site's verified custom
- * domain when it has one, else its /s/ link; the first page is the site root.
+ * domain when it has one, else its /s/ link on the app's public origin (APP_ORIGIN, never a preview or localhost
+ * URL, so not window.location.origin); the first page is the site root.
  */
 export function sitePageUrl(data, slug = data?.page?.slug, isHome = data?.page?.is_home) {
   const domain = data?.site?.domain || "";

@@ -12,6 +12,7 @@ const {
   assignedSubaccountsOf,
 } = require("./lib/guard");
 const { maskSecret } = require("./lib/mask");
+const { functionsOrigin } = require("./lib/appUrls");
 const {
   agencyIdForKey,
   getTwilioCredDocExact,
@@ -35,8 +36,7 @@ async function autoProvisionVoice(accountSid, authToken) {
   const client = twilio(accountSid, authToken, { timeout: 15000 });
 
   const region = process.env.FUNCTION_REGION || "us-central1";
-  const project = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || process.env.PROJECT_ID || "nirantarcrm";
-  const voiceUrl = `https://${region}-${project}.cloudfunctions.net/voiceOutbound`;
+  const voiceUrl = `${functionsOrigin(region)}/voiceOutbound`;
   console.log(`[autoProvisionVoice] Configuring TwiML App Voice URL: ${voiceUrl}`);
 
   const key = await client.newKeys.create({ friendlyName: "Nirantar CRM - Browser Dialer" });

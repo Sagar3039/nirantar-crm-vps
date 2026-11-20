@@ -81,7 +81,7 @@ function durationText(r) {
   return "…";
 }
 
-function RecordingRow({ r, open, isAdmin, checked, onCheck, onToggle, onDelete, accountId, timeZone, agentName, retentionDays }) {
+function RecordingRow({ r, open, isAdmin, checked, onCheck, onToggle, onDelete, onHoldChange, accountId, timeZone, agentName, retentionDays }) {
   const isVm = r.kind === "voicemail";
   const DirIcon = isVm ? Voicemail : r.direction === "inbound" ? PhoneIncoming : PhoneOutgoing;
   const number = r.direction === "inbound" ? r.from_number : r.to_number;
@@ -163,6 +163,8 @@ function RecordingRow({ r, open, isAdmin, checked, onCheck, onToggle, onDelete, 
             timeZone={timeZone}
             agentName={agentName}
             retentionDays={retentionDays}
+            canManage={isAdmin}
+            onHoldChange={onHoldChange}
           />
         </div>
       )}
@@ -267,6 +269,9 @@ export default function AccountRecordings() {
   const [reloadNonce, setReloadNonce] = useState(0);
   const [statsNonce, setStatsNonce] = useState(0);
   const [removedIds, setRemovedIds] = useState(() => new Set());
+  // Legal hold changes made on this page: rows loaded with "Load more" are not live, so they are patched here.
+  const [holdPatches, setHoldPatches] = useState(() => new Map());
+  const onHoldChange = useCallback((recId, patch) => setHoldPatches((prev) => new Map(prev).set(recId, patch)), []);
   const page1Ref = useRef(null);
   const moreLoadedRef = useRef(false);
   const queryToken = useRef(0);
@@ -305,8 +310,9 @@ export default function AccountRecordings() {
   const rows = useMemo(() => {
     if (!page1) return null;
     const merged = more.loaded ? mergeRecordings(page1.items, more.items) : page1.items;
-    return removedIds.size ? merged.filter((r) => !removedIds.has(r.id)) : merged;
-  }, [page1, more, removedIds]);
+    const kept = removedIds.size ? merged.filter((r) => !removedIds.has(r.id)) : merged;
+    return holdPatches.size ? kept.map((r) => (holdPatches.has(r.id) ? { ...r, ...holdPatches.get(r.id) } : r)) : kept;
+  }, [page1, more, removedIds, holdPatches]);
   const visibleRows = useMemo(() => (rows ? rows.filter((r) => matchesText(r, textQuery)) : null), [rows, textQuery]);
   const hasMore = page1 ? (more.loaded ? more.hasMore : page1.hasMore) : false;
   const degraded = Boolean(page1?.degraded);
@@ -615,11 +621,13 @@ export default function AccountRecordings() {
             >
               {pinnedRec ? (
                 <RecordingDetails
-                  recording={pinnedRec}
+                  recording={holdPatches.has(pinnedRec.id) ? { ...pinnedRec, ...holdPatches.get(pinnedRec.id) } : pinnedRec}
                   accountId={accountId}
                   timeZone={timeZone}
                   agentName={agentName}
                   retentionDays={retentionDays}
+                  canManage={isAdmin}
+                  onHoldChange={onHoldChange}
                 />
               ) : linked.id !== openId || linked.status === "loading" ? (
                 <div role="status" className="space-y-2">
@@ -794,6 +802,7 @@ export default function AccountRecordings() {
                       onCheck={() => toggleSelect(r.id)}
                       onToggle={() => openRecording(openId === r.id ? "" : r.id)}
                       onDelete={() => setConfirmIds([r.id])}
+                      onHoldChange={onHoldChange}
                       accountId={accountId}
                       timeZone={timeZone}
                       agentName={agentName}

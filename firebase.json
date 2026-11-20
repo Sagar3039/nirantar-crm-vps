@@ -117,6 +117,10 @@
           {
             "key": "Referrer-Policy",
             "value": "strict-origin-when-cross-origin"
+          },
+          {
+            "key": "Permissions-Policy",
+            "value": "camera=(), geolocation=(), microphone=(self), payment=(self \"https://js.stripe.com\"), usb=(), serial=(), hid=(), midi=(), display-capture=()"
           }
         ]
       },
@@ -215,7 +219,7 @@
         ]
       },
       {
-        "source": "/@(dashboard|contacts|pipelines|campaigns|automations|reports|sub-accounts|team|snapshots|reselling|add-ons|affiliate|templates|ideas|notifications|settings|no-access|platform|app|app.html)",
+        "source": "/@(dashboard|contacts|pipelines|campaigns|automations|reports|sub-accounts|team|snapshots|reselling|add-ons|affiliate|templates|ideas|notifications|settings|no-access|status|platform|app|app.html)",
         "headers": [
           {
             "key": "X-Robots-Tag",

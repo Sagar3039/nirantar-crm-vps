@@ -34,6 +34,7 @@ import { DocStatusPill, SaveIndicator, PreviewDialog, fmtDate } from "./ui";
 import SendDocumentDialog from "./SendDocumentDialog";
 import DocumentDetailDrawer from "./DocumentDetailDrawer";
 import NewDocumentDialog from "./NewDocumentDialog";
+import { reportBoundaryError } from "@/lib/errorReporting";
 
 // Anyone who can see documents can edit them unless they are a viewer.
 const LOCK_REASON = "Viewers can look but not change anything.";
@@ -414,7 +415,7 @@ function Shell({ children }) {
 class EditorBoundary extends Component {
   constructor(props) { super(props); this.state = { failed: false }; }
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch(err) { console.error("Document editor crashed:", err); }
+  componentDidCatch(err, info) { console.error("Document editor crashed:", err); reportBoundaryError(err, info?.componentStack); }
   render() {
     if (this.state.failed) {
       return (

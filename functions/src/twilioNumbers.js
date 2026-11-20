@@ -2,6 +2,7 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const twilio = require("twilio");
 const { requireAccountAccess, requireSubAccountAdmin, isAgencyDefaultKey } = require("./lib/guard");
 const { getTwilioCredDocExact, patchTwilioCredDoc, listTwilioCredDocs } = require("./lib/credentialsStore");
+const { functionsOrigin } = require("./lib/appUrls");
 
 function twilioClientFor(cred) {
   if (!cred?.account_sid) return null;
@@ -105,11 +106,10 @@ const getTwilioNumbers = onCall(async (request) => {
 
 async function configureTwilioNumber(client, phoneNumber) {
   if (!client || !phoneNumber) return;
-  const region = process.env.FUNCTION_REGION || "us-central1";
-  const project = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || process.env.PROJECT_ID || "nirantarcrm";
-  const smsUrl = `https://${region}-${project}.cloudfunctions.net/smsInbound`;
-  const statusCallback = `https://${region}-${project}.cloudfunctions.net/smsStatusCallback`;
-  const voiceUrl = `https://${region}-${project}.cloudfunctions.net/voiceInbound`;
+  const base = functionsOrigin(process.env.FUNCTION_REGION || "us-central1");
+  const smsUrl = `${base}/smsInbound`;
+  const statusCallback = `${base}/smsStatusCallback`;
+  const voiceUrl = `${base}/voiceInbound`;
 
   try {
     const list = await client.incomingPhoneNumbers.list({ phoneNumber, limit: 1 });

@@ -46,6 +46,8 @@ import { uploadFile, resizeImageToBlob } from "@/lib/storageUpload";
 import { COUNTRIES } from "@/utils/countries";
 import AccessRequestsPanel from "@/components/access/AccessRequestsPanel";
 import { staffFocusTarget } from "@/components/access/accessRequestUtils";
+import { deleteStaffLogin } from "@/lib/dataRightsApi";
+import { typeToConfirmLocked, typeToConfirmWord } from "@/lib/typeToConfirm";
 
 const AVATAR_COLORS = [
   "bg-surface-4", "bg-surface-4", "bg-surface-4", "bg-surface-4"
@@ -148,8 +150,16 @@ const EDITOR_STEPS = [
   { id: "notifications", label: "Notifications", hint: "Which alerts they receive." },
 ];
 
+/**
+ * Can an admin of this sub-account delete this person's login (not just remove them)? Only someone who works in no
+ * other sub-account and is not an agency owner or this account's owner (the server checks the same).
+ */
+const loginDeletableIn = (accountId) => (m) => Boolean(m) && !m.isAgencyOwner && !m.isSubAccountOwner
+  && Array.isArray(m.assigned_subaccounts) && m.assigned_subaccounts.every((id) => id === accountId);
+
 export default function SubAccountStaffManager({ accountId }) {
   const { user: currentAuthUser } = useAuth();
+  const loginDeletable = loginDeletableIn(accountId);
   const fileInputRef = useRef(null);
 
   // View mode: "table" (Screenshot 1) vs "editor" (Screenshots 2, 3, 4)
@@ -203,6 +213,9 @@ export default function SubAccountStaffManager({ accountId }) {
   // Delete / Remove user dialog
   const [deleteConfirmUser, setDeleteConfirmUser] = useState(null);
   const [deletingUser, setDeletingUser] = useState(false);
+  const [deleteLoginToo, setDeleteLoginToo] = useState(false);
+  // "Remove and Delete Login" cannot be undone: like the agency Team page, the person's email has to be typed first.
+  const [deleteLoginTyped, setDeleteLoginTyped] = useState("");
   const [subAccountDoc, setSubAccountDoc] = useState(null);
   const country = useMemo(() => accountCountry(subAccountDoc), [subAccountDoc]);
   const [resendingInvite, setResendingInvite] = useState(false);
@@ -777,17 +790,32 @@ export default function SubAccountStaffManager({ accountId }) {
   };
 
   // Delete user from sub-account
+  const deletingLogin = Boolean(deleteConfirmUser) && deleteLoginToo && loginDeletable(deleteConfirmUser);
+  // Their email (as on the Team page); their name or id when there is no email, so there is always something to type.
+  const deleteLoginWord = deleteConfirmUser
+    ? typeToConfirmWord(deleteConfirmUser.email || deleteConfirmUser.full_name || deleteConfirmUser.display_name || deleteConfirmUser.id)
+    : "";
+  const deleteLoginLocked = deletingLogin && typeToConfirmLocked(deleteLoginWord, deleteLoginTyped);
+  const closeDeleteDialog = () => {
+    setDeleteConfirmUser(null);
+    setDeleteLoginToo(false);
+    setDeleteLoginTyped("");
+  };
   const handleConfirmDelete = async () => {
-    if (!deleteConfirmUser) return;
+    if (!deleteConfirmUser || deleteLoginLocked) return;
     setDeletingUser(true);
     try {
-      await httpsCallable(functions, "removeSubAccountStaff")({
-        accountId,
-        uid: deleteConfirmUser.id
-      });
-
-      toast.success("User removed from sub-account");
-      setDeleteConfirmUser(null);
+      if (deletingLogin) {
+        await deleteStaffLogin(deleteConfirmUser.id, accountId);
+        toast.success("Login deleted. Their records were kept.");
+      } else {
+        await httpsCallable(functions, "removeSubAccountStaff")({
+          accountId,
+          uid: deleteConfirmUser.id
+        });
+        toast.success("User removed from sub-account");
+      }
+      closeDeleteDialog();
       await loadData();
     } catch (err) {
       console.error("Failed to delete user:", err);
@@ -2131,7 +2159,7 @@ export default function SubAccountStaffManager({ accountId }) {
         {/* =========================================================================
             DELETE USER CONFIRMATION MODAL
            ========================================================================= */}
-        <Dialog open={Boolean(deleteConfirmUser)} onOpenChange={(open) => !open && setDeleteConfirmUser(null)}>
+        <Dialog open={Boolean(deleteConfirmUser)} onOpenChange={(open) => { if (!open) closeDeleteDialog(); }}>
           <DialogContent className="max-w-sm rounded-xl p-6 bg-surface-1 border-line">
             <DialogHeader>
               <DialogTitle className="text-[13.5px] font-semibold text-ink flex items-center gap-2 text-rose-400">
@@ -2144,13 +2172,46 @@ export default function SubAccountStaffManager({ accountId }) {
                   {deleteConfirmUser?.full_name || deleteConfirmUser?.display_name || deleteConfirmUser?.email}
                 </strong>{" "}
                 from this sub-account? They will no longer have access to this location.
+                Contacts, opportunities, tasks and messages they created stay here.
               </DialogDescription>
             </DialogHeader>
+            {deleteConfirmUser && loginDeletable(deleteConfirmUser) && (
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-xs leading-relaxed text-ink-2">
+                <input
+                  type="checkbox"
+                  checked={deleteLoginToo}
+                  onChange={(e) => { setDeleteLoginToo(e.target.checked); setDeleteLoginTyped(""); }}
+                  className="mt-0.5 h-3.5 w-3.5 accent-[#2563eb]"
+                />
+                <span>
+                  Also delete their login. They work only in this sub-account, so they could never sign in again: their profile,
+                  connected mailbox and calendar are removed for good. Their records here are kept. This cannot be undone.
+                </span>
+              </label>
+            )}
+            {deletingLogin && (
+              <div>
+                <label htmlFor="delete-login-confirm" className="mb-1.5 block text-xs font-medium text-ink-3">
+                  Type <span className="font-mono text-ink">{deleteLoginWord}</span> to confirm
+                </label>
+                <input
+                  id="delete-login-confirm"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={deleteLoginTyped}
+                  onChange={(e) => setDeleteLoginTyped(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !deleteLoginLocked && !deletingUser) handleConfirmDelete(); }}
+                  className="w-full rounded-lg border border-line bg-surface-2 px-3 py-1.5 text-xs text-ink outline-none focus:border-primary"
+                  autoFocus
+                />
+              </div>
+            )}
 
             <DialogFooter className="gap-2 pt-3">
               <button
                 type="button"
-                onClick={() => setDeleteConfirmUser(null)}
+                onClick={closeDeleteDialog}
                 className="px-3.5 py-1.5 border border-line text-ink-2 rounded-lg text-xs font-semibold hover:bg-surface-2 cursor-pointer"
               >
                 Cancel
@@ -2158,11 +2219,11 @@ export default function SubAccountStaffManager({ accountId }) {
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                disabled={deletingUser}
+                disabled={deletingUser || deleteLoginLocked}
                 className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
               >
                 {deletingUser && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-                <span>Remove User</span>
+                <span>{deleteLoginToo ? "Remove and Delete Login" : "Remove User"}</span>
               </button>
             </DialogFooter>
           </DialogContent>

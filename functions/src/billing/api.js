@@ -31,7 +31,8 @@ const wrap = (fn) => async (request) => {
   try {
     return await fn(request);
   } catch (err) {
-    if (err instanceof BillingError) throw new HttpsError(err.code, err.message);
+    // LifecycleError (lifecycle.js) and DeletionError (dataRights) are separate classes that carry the same kind of code.
+    if (err instanceof BillingError || err?.name === "BillingError" || err?.name === "DeletionError") throw new HttpsError(err.code, err.message);
     throw err;
   }
 };
@@ -295,8 +296,11 @@ const subAccountLifecycle = onCall(
     switch (data.action) {
       case "pause": return lc.pauseSubAccount(accountId, { by: caller.uid, reason: data.reason });
       case "resume": return lc.resumeSubAccount(accountId);
-      case "delete": return lc.scheduleSubAccountDeletion(accountId, { by: caller.uid });
-      case "undo_delete": return lc.undoSubAccountDeletion(accountId);
+      // Same path as a deletion asked for inside the sub-account (dataRights/deletion.js): refused while a call
+      // recording is on legal hold, written to the audit log, and the other agency owners are told.
+      // Recorded as the agency's deletion (deletion_scope "agency"): the workspace's own admins cannot undo it.
+      case "delete": return require("../dataRights/api").deletionService().requestWorkspaceDeletion({ sub, caller, agencyWide: true, requireName: false });
+      case "undo_delete": return require("../dataRights/api").deletionService().undoWorkspaceDeletion({ sub, caller, agencyWide: true });
       default: throw new HttpsError("invalid-argument", "Unknown action.");
     }
   })

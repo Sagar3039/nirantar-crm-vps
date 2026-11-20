@@ -10,11 +10,13 @@
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc -p ./jsconfig.json",
     "preview": "vite preview",
+    "deploy": "bash scripts/deploy.sh",
     "test": "node tests/run-tests.js",
     "test:pages": "node tests/integration/sidebar-everywhere.integration.mjs && node tests/integration/conversations-read.integration.mjs && node tests/integration/error-boundaries.integration.mjs",
     "test:functions": "npm --prefix functions test",
     "test:all": "npm run lint && npm test && npm run test:pages && npm run test:functions && npm run test:rules && npm run build",
-    "test:rules": "npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-nirantar-rules \"node --test tests/rules/firestore.rules.test.mjs\""
+    "test:rules": "npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-nirantar-rules \"node --test tests/rules/firestore.rules.test.mjs\"",
+    "test:e2e": "node tests/e2e/run.mjs"
   },
   "dependencies": {
     "@hello-pangea/dnd": "^17.0.0",
@@ -86,6 +88,7 @@
   "devDependencies": {
     "@eslint/js": "^9.19.0",
     "@firebase/rules-unit-testing": "^5.0.2",
+    "@playwright/test": "1.61.1",
     "@types/node": "^22.13.5",
     "@types/react": "^18.2.66",
     "@types/react-dom": "^18.2.22",

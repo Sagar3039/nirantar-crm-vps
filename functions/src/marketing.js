@@ -1,5 +1,5 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
-const sgMail = require("@sendgrid/mail");
+const sgMail = require("./lib/sendgrid"); // lazy @sendgrid/mail
 const twilio = require("twilio");
 const { requireActiveUser, requireAccountAccess, requirePermission, requireString } = require("./lib/guard");
 const { getEmailSettingsDoc, getTwilioCredDoc } = require("./lib/credentialsStore");

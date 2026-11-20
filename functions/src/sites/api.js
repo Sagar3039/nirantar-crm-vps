@@ -33,8 +33,8 @@ const F = require("./forms");
 const B = require("./blocks");
 const S = require("./seo");
 
-/** The app's public origin (canonical links of /s/ pages) and the SPA shell the page HTML is built on. */
-const APP_ORIGIN = String(process.env.APP_ORIGIN || "https://nirantarcrm.web.app").replace(/\/+$/, "");
+/** The app's public origin (canonical links of /s/ pages; lib/appUrls.js) and the SPA shell the page HTML is built on. */
+const APP_ORIGIN = require("../lib/appUrls").appOrigin();
 const SHELL_URL = process.env.SITES_SHELL_URL || `${APP_ORIGIN}/app`;
 
 const LIMITS = {

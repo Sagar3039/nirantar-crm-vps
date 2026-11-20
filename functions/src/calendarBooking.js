@@ -24,6 +24,7 @@ const crypto = require("crypto");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { db } = require("./lib/admin");
 const { requirePermission } = require("./lib/guard");
+const appUrls = require("./lib/appUrls");
 const cal = require("./calendarSync");
 const { PROVIDERS } = require("./calendar/providers");
 const { computeSlots, pickMember, busyFromAppointments, dayKeyIn, isValidTimeZone } = require("./calendar/availability");
@@ -112,18 +113,12 @@ async function signingKey() {
   return signingKeyCache;
 }
 
-/** Public base URL for links in messages: the caller's own origin when it is ours, else APP_BASE_URL / web.app. */
+/** Public base URL for links in messages: the caller's own origin when it is ours, else the app's origin (lib/appUrls.js). */
 function appBaseUrl(request) {
-  const project = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "nirantarcrm";
-  const configured = String(process.env.APP_BASE_URL || "").split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean);
-  const fallback = configured[0] || `https://${project}.web.app`;
+  const fallback = appUrls.appOrigin();
   const origin = String(request?.rawRequest?.headers?.origin || "").replace(/\/$/, "");
   if (!origin) return fallback;
-  const allowed =
-    configured.includes(origin) ||
-    origin === `https://${project}.web.app` ||
-    origin === `https://${project}.firebaseapp.com` ||
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  const allowed = appUrls.ownWebOrigins().includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
   return allowed ? origin : fallback;
 }
 

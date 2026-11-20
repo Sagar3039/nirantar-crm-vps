@@ -30,7 +30,8 @@ const { defineSecret } = require("firebase-functions/params");
 const crypto = require("crypto");
 const { db } = require("./lib/admin");
 const { requireActiveUser } = require("./lib/guard");
-const { directFunctionUrl } = require("./lib/functionUrl");
+const { oauthRedirectUri } = require("./lib/functionUrl");
+const { hostingOrigins, configuredAppOrigins } = require("./lib/appUrls");
 const { encryptToken, decryptToken, randomUrlSafe, pkceChallenge } = require("./lib/tokenCrypto");
 
 // ---- Secrets (set with `firebase functions:secrets:set <NAME>`) ----------
@@ -55,9 +56,8 @@ const STATES = "OAuthStates";
 const STATE_TTL_MS = 10 * 60 * 1000;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const DEFAULT_ALLOWED_ORIGINS = [
-  "https://nirantarcrm.web.app",
-  "https://nirantarcrm.firebaseapp.com",
+/** Local dev servers. allowedOrigins() adds the project's hosting origins and APP_ORIGIN / APP_BASE_URL (lib/appUrls.js). */
+const LOCAL_DEV_ORIGINS = [
   "http://localhost:5173",
   "http://127.0.0.1:5173",
   "http://localhost:5000",
@@ -160,16 +160,18 @@ function connectionDocId(uid, provider) {
   return `${uid}_${provider}`;
 }
 
+/** Registered with Google and Microsoft: MAILBOX_OAUTH_REDIRECT_URI, else the mailboxOAuthCallback URL. */
 function getRedirectUri() {
-  return (process.env.MAILBOX_OAUTH_REDIRECT_URI || "").trim() || directFunctionUrl("mailboxOAuthCallback");
+  return oauthRedirectUri("mailbox");
 }
 
+/** Where the OAuth callback may send the browser back: our own web origins, local dev, APP_ALLOWED_ORIGINS. */
 function allowedOrigins() {
   const extra = (process.env.APP_ALLOWED_ORIGINS || "")
     .split(",")
     .map((s) => s.trim().replace(/\/+$/, ""))
     .filter(Boolean);
-  return new Set([...DEFAULT_ALLOWED_ORIGINS, ...extra]);
+  return new Set([...hostingOrigins(), ...configuredAppOrigins(), ...LOCAL_DEV_ORIGINS, ...extra]);
 }
 
 /**
@@ -851,6 +853,8 @@ module.exports = {
   // exported for unit tests
   buildMimeMessage,
   validateReturnUrl,
+  allowedOrigins,
+  getRedirectUri,
   encKey,
   postForm,
   providerErrorMessage,

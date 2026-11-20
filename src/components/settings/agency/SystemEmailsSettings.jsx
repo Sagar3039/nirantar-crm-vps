@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useState } from "react";
 import useAgencyField from "./useAgencyField";
+import { TEMPLATE_PLACEHOLDERS, templateWarnings } from "./systemEmailsModel";
 
 const TEMPLATES = [
   {
@@ -32,12 +33,10 @@ const TEMPLATES = [
     desc: "Wrapper for account notifications (for example a new staff account created for someone).",
     defaults: {
       subject: "An update from {{agency_name}}",
-      html: "<p>Hi {{invitee_name}},</p><p>Your {{agency_name}} account is ready.</p>{{login_details}}<p>— {{agency_name}}</p>",
+      html: "<p>Hi {{invitee_name}},</p><p>Your {{agency_name}} account is ready.</p><p>— {{agency_name}}</p>",
     },
   },
 ];
-
-const PLACEHOLDERS = ["{{agency_name}}", "{{invitee_name}}", "{{sub_account_name}}", "{{role}}", "{{link}}", "{{support_email}}", "{{login_details}}"];
 
 /** Agency.system_emails = { invite|password_reset|notification: { enabled, subject, html } } - used by the invite/auth email senders. */
 export default function SystemEmailsSettings({ agencyId }) {
@@ -45,6 +44,8 @@ export default function SystemEmailsSettings({ agencyId }) {
   const [tab, setTab] = useState("invite");
   const tpl = TEMPLATES.find((t) => t.key === tab);
   const current = { enabled: false, subject: "", html: "", ...(f.draft?.[tab] || {}) };
+  const placeholders = TEMPLATE_PLACEHOLDERS[tab].map((k) => `{{${k}}}`).join(" ");
+  const warnings = current.enabled ? templateWarnings(tab, current) : [];
 
   const update = (patch) => f.setDraft({ ...(f.draft || {}), [tab]: { ...current, ...patch } });
 
@@ -88,7 +89,7 @@ export default function SystemEmailsSettings({ agencyId }) {
             <Field label="Subject">
               <Input value={current.subject} onChange={(e) => update({ subject: e.target.value })} placeholder={tpl.defaults.subject} disabled={!current.enabled} />
             </Field>
-            <Field label="Body (HTML)" hint={`Placeholders: ${PLACEHOLDERS.join(" ")}`}>
+            <Field label="Body (HTML)" hint={`Placeholders: ${placeholders}`}>
               <textarea
                 rows={10}
                 value={current.html}
@@ -99,6 +100,11 @@ export default function SystemEmailsSettings({ agencyId }) {
                 className={`${fieldClass} min-h-[200px] py-2 font-mono text-[12.5px]`}
               />
             </Field>
+            {warnings.length > 0 && (
+              <ul role="status" className="space-y-1 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-200">
+                {warnings.map((w) => <li key={w}>{w}</li>)}
+              </ul>
+            )}
             {current.enabled && current.html && (
               <div>
                 <p className="mb-1.5 text-[12.5px] font-medium text-ink-2">Preview</p>

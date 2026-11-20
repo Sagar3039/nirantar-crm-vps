@@ -19,10 +19,11 @@ import { roleLockHelp } from "@/lib/accessRequests";
  *   kind        - "role" (default) | "plan"
  *   reason      - optional explanation replacing the default
  *   help        - optional "who can unlock it" line replacing the default (e.g. for admin-only actions)
+ *   requestText - optional text of the request button (default "Request access" / "Ask to upgrade")
  *   variant / size / className - passed to the button
  */
 const LockedButton = forwardRef(function LockedButton(
-  { children, icon: Icon, label, requestKey, accountId = null, kind = "role", reason, help: helpText, variant = "outline", size = "default", className, iconOnly = false },
+  { children, icon: Icon, label, requestKey, accountId = null, kind = "role", reason, help: helpText, requestText, variant = "outline", size = "default", className, iconOnly = false },
   ref
 ) {
   const text = reason || (kind === "plan"
@@ -59,7 +60,9 @@ const LockedButton = forwardRef(function LockedButton(
             label={label}
             size="sm"
             className="mt-3 w-full"
-          />
+          >
+            {requestText}
+          </RequestAccessButton>
         )}
       </PopoverContent>
     </Popover>

@@ -13,7 +13,7 @@
 
 const crypto = require("node:crypto");
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
-const sgMail = require("@sendgrid/mail");
+const sgMail = require("../lib/sendgrid"); // lazy @sendgrid/mail
 const { db } = require("../lib/admin");
 const { requireAccountAccess, requirePermission, requireString } = require("../lib/guard");
 const { renderTemplate, loadMergeContext } = require("../lib/templateRender");

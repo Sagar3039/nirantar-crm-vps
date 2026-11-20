@@ -49,7 +49,7 @@ const KIND = {
 /** Kinds that go to the sub-account's admins when nobody is assigned (or the assignee is gone). */
 const UNASSIGNED_FANOUT = new Set(["new_lead", "new_deal", "appointment_booked", "client_reply", "missed_call"]);
 
-const appUrl = () => process.env.APP_BASE_URL || `https://${process.env.GCLOUD_PROJECT || "nirantarcrm"}.web.app`;
+const appUrl = () => require("../lib/appUrls").appOrigin();
 
 /** The assigned team member (stored as a uid or an email), if they still have access to the sub-account. */
 async function assignee(value, subAccountId, subAccount) {
