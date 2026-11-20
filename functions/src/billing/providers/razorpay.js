@@ -67,6 +67,24 @@ const paymentFailure = (p) => (p && p.status === "failed"
   ? { code: p.error_reason || p.error_code || "payment_failed", message: str(p.error_description || "The payment failed.", 300), reason: p.error_reason || null }
   : null);
 
+// ---- Reconciliation listings (billing/reconcile.js) - read-only; ids, amounts and statuses only, no contact data. ----
+const secs = (ms) => (Number.isFinite(Number(ms)) ? Math.floor(Number(ms) / 1000) : undefined);
+const pageCount = (n) => Math.min(Math.max(Number(n) || 100, 1), 100); // Razorpay: count <= 100
+function paymentSummary(p) {
+  return {
+    paymentId: p.id, orderId: p.order_id || null, status: paymentStatus(p), rawStatus: p.status || null, captured: Boolean(p.captured),
+    amountMinor: p.amount ?? null, amountRefundedMinor: p.amount_refunded || 0, currency: lower(p.currency), method: p.method || null,
+    reference: p.notes?.reference || null, createdAt: p.created_at ? p.created_at * 1000 : null, failure: paymentFailure(p),
+  };
+}
+function refundSummary(r) {
+  return {
+    refundId: r.id, paymentId: r.payment_id || null, amountMinor: r.amount ?? null, currency: lower(r.currency),
+    status: r.status === "processed" ? "succeeded" : r.status === "failed" ? "failed" : "pending", createdAt: r.created_at ? r.created_at * 1000 : null,
+  };
+}
+// ---- end of reconciliation listings ----
+
 function maskVpa(vpa) {
   if (!vpa) return null;
   const user = vpa.username || String(vpa).split("@")[0] || "";
@@ -177,6 +195,21 @@ function createRazorpayProvider({
     },
     verifyPaymentSignature,
     fetchPayment,
+
+    // ---- Reconciliation (billing/reconcile.js): one page per call (`from` / `to` epoch ms); the caller paces pages.
+    async listPayments({ from, to, count = 100, skip = 0, account } = {}) {
+      const r = await api.get("/payments", { query: { from: secs(from), to: secs(to), count: pageCount(count), skip: Math.max(Number(skip) || 0, 0) }, account });
+      return { items: (r?.items || []).map(paymentSummary) };
+    },
+    async listRefunds({ from, to, count = 100, skip = 0, account } = {}) {
+      const r = await api.get("/refunds", { query: { from: secs(from), to: secs(to), count: pageCount(count), skip: Math.max(Number(skip) || 0, 0) }, account });
+      return { items: (r?.items || []).map(refundSummary) };
+    },
+    async fetchOrderPayments({ orderId, account } = {}) {
+      const r = await api.get(`/orders/${encodeURIComponent(orderId)}/payments`, { account });
+      return (r?.items || []).map(paymentSummary);
+    },
+    // ---- end of reconciliation methods ----
 
     async createCustomer({ name, email, contact, reference, account } = {}) {
       const body = { fail_existing: "0", notes: cleanNotes({ reference }) };

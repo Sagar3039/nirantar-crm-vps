@@ -204,6 +204,12 @@ module.exports = {
   tenantLockOnSubAccount: require("./src/billing/lockMarkers").tenantLockOnSubAccount,
   stripeWebhook: billingApi.stripeWebhook,
   razorpayWebhook: billingApi.razorpayWebhook, // Razorpay payments / refunds / disputes / tokens (us-central1, see DEPLOY.md "Razorpay")
+  // Billing e-mails (B12) + nightly reconciliation (B18): react to what the engine writes (src/billing/billingJobs.js)
+  billingNoticeOnInvoice: require("./src/billing/billingJobs").billingNoticeOnInvoice, // receipts, failed / approval-needed payments
+  billingNoticeOnAccount: require("./src/billing/billingJobs").billingNoticeOnAccount, // canceled / suspended, low wallet balance
+  billingNoticeOnEvent: require("./src/billing/billingJobs").billingNoticeOnEvent, // deletion reminders, auto-recharge switched off
+  billingNoticeTick: require("./src/billing/billingJobs").billingNoticeTick, // daily: trial ends in 7 / 3 / 1 days
+  billingReconcile: require("./src/billing/billingJobs").billingReconcile, // nightly: provider payments vs invoices / wallets
 
   // Snapshots & Templates
   snapshots: snapshots.snapshots,

@@ -132,6 +132,8 @@ const ACCOUNT_ITEMS = [
   { key: "appointment_booked", label: "Appointment booked with me", parent: "email" },
   // Texts are paid from the sub-account's phone (Twilio) balance, so only admins switch them on for themselves.
   { key: "sms", label: "Text me when one of my contacts replies", hint: "Sent to the phone number on your profile.", adminManaged: true },
+  // functions/src/billing/notices.js: the only optional billing alert (receipts and payment problems always go out).
+  { key: "low_balance", label: "Low wallet balance", hint: "Bell and email alerts when a wallet you manage runs low. Receipts and payment problems are always sent.", adminOnly: true },
 ];
 
 /**
