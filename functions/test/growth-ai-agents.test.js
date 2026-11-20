@@ -34,6 +34,14 @@ ai.deps.checkModule = async () => {};
 ai.deps.checkCanSend = async () => {};
 const aiCharges = [];
 ai.deps.recordAiMessage = async (acc, ref) => { aiCharges.push([acc, ref]); };
+// Prepay before every model call (billing/hooks.authorizeAi), give it back when no reply comes out.
+const aiPrepaid = [];
+const aiReleased = [];
+let prepayError = null;
+ai.deps.authorizeAi = async (acc, ref, meta) => { if (prepayError) throw prepayError; aiPrepaid.push([acc, ref, meta?.kind]); };
+ai.deps.releaseAi = async (acc, ref, why) => { aiReleased.push([acc, ref, why]); };
+const rateHits = [];
+ai.deps.rateLimit = async (bucket, key, perMinute) => { rateHits.push([bucket, key, perMinute]); };
 
 const docs = (coll) => [...store.entries()].filter(([k]) => k.startsWith(`${coll}/`)).map(([k, v]) => ({ id: k.split("/")[1], ...v }));
 
@@ -205,4 +213,42 @@ test("plan gate: without AI agents in the plan the agent stays silent; each repl
   ai.deps.checkCanSend = async () => { throw new Error("Wallet balance is too low"); };
   assert.strictEqual(await ai.handleInboundActivity("in1", inbound("hi")), "suggested");
   ai.deps.checkCanSend = async () => {};
+});
+
+test("every model call is prepaid first (suggest mode too); an empty wallet means no model call; no reply gives it back", async () => {
+  seed({ mode: "suggest" });
+  aiPrepaid.length = 0; aiReleased.length = 0; aiCharges.length = 0;
+  assert.strictEqual(await ai.handleInboundActivity("in1", inbound("hi")), "suggested");
+  assert.deepStrictEqual(aiPrepaid, [["s1", "in1", "suggest"]], "suggest mode is billed: the platform paid for the model call");
+  assert.deepStrictEqual(aiCharges, [["s1", "in1"]], "captured once a reply exists");
+  // Empty wallet: refused before the model is called, nothing drafted.
+  seed();
+  calls.length = 0;
+  prepayError = Object.assign(new Error("Your agency wallet balance is too low"), { code: "resource-exhausted" });
+  assert.strictEqual(await ai.handleInboundActivity("in2", inbound("hi")), "wallet_empty");
+  assert.strictEqual(calls.length, 0, "no model call without a prepaid charge");
+  assert.strictEqual(docs("AISuggestion").length, 0);
+  prepayError = null;
+  // A refusal (no reply) is not charged.
+  seed();
+  nextReply = { stop_reason: "refusal", content: [] };
+  assert.strictEqual(await ai.handleInboundActivity("in3", inbound("hi")), "refused");
+  assert.deepStrictEqual(aiReleased.at(-1), ["s1", "in3", "refused"]);
+});
+
+test("aiAgentTest is rate-limited, prepaid and captured like any other model call", async () => {
+  seed();
+  store.set("Users/owner1", { role: "agency_owner", status: "active", agency_id: "ag1", email: "o@x.com" });
+  aiPrepaid.length = 0; aiCharges.length = 0; rateHits.length = 0;
+  const out = await ai.cloudFunctions.aiAgentTest.run({ auth: { uid: "owner1", token: {} }, data: { accountId: "s1", agentId: "a1", message: "Are you open?" } });
+  assert.strictEqual(out.reply, "We open at 9am.");
+  assert.deepStrictEqual(rateHits, [["ai_agent_test", "s1", 10]]);
+  assert.strictEqual(aiPrepaid.length, 1);
+  assert.match(aiPrepaid[0][1], /^test:a1:/);
+  assert.deepStrictEqual(aiCharges, [["s1", aiPrepaid[0][1]]]);
+  prepayError = Object.assign(new Error("Wallet balance is too low"), { code: "resource-exhausted" });
+  const before = calls.length;
+  await assert.rejects(ai.cloudFunctions.aiAgentTest.run({ auth: { uid: "owner1", token: {} }, data: { accountId: "s1", agentId: "a1", message: "Hi" } }), /too low/);
+  assert.strictEqual(calls.length, before, "refused before the model is called");
+  prepayError = null;
 });

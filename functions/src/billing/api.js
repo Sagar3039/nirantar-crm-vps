@@ -26,6 +26,7 @@ const { getPaymentProvider, providerInfo, billingSecretOptions } = require("./pr
 const { BillingError } = require("./service");
 const { billingService } = require("./hooks");
 const { createPaymentsService } = require("./payments");
+const { describePolicy } = require("./whoPays");
 
 /** The three fields Razorpay Checkout hands the browser after a payment; nothing else from the client is used. */
 const checkoutPayload = (data) => ({
@@ -134,6 +135,9 @@ const billing = onCall(
       }
       return {
         currency: currency.toUpperCase(),
+        // Who pays the provider per usage type (whoPays.js, decision D3): "wallet", "wallet_when_platform_email",
+        // "wallet_when_platform_numbers" or "own_provider" (billed by the customer's own Twilio / SendGrid, not the wallet).
+        usage_billing: describePolicy(Object.keys(core.RATE_CARD), await svc.usagePolicy()),
         plans, addons, rate_card: rateCard, test_cards: mode === "test" ? core.TEST_CARDS : [],
         saas_features: core.SAAS_FEATURES, trial_days: core.TRIAL_DAYS, yearly_discount_months: core.YEARLY_DISCOUNT_MONTHS,
         payment_mode: mode, stripe_publishable_key: mode === "stripe" ? String(process.env.STRIPE_PUBLISHABLE_KEY || "").trim() || null : null,
@@ -222,10 +226,30 @@ const billing = onCall(
       case "retry_payment": return svc.retryOpenInvoice(key);
       case "update_details": return svc.updateBillingDetails(key, data.details || {});
       case "invoices": return { invoices: await svc.listInvoices(key) };
-      case "top_up": return svc.topUp(key, { amountCents: data.amountCents, paymentMethodId: data.paymentMethodId });
+      case "top_up": {
+        // Same rule as top_up_start: a sub-account whose usage the agency pays has no wallet of its own to fund.
+        if (t.scope === "subaccount") await requireSubWallet(svc, t);
+        return svc.topUp(key, { amountCents: data.amountCents, paymentMethodId: data.paymentMethodId });
+      }
       case "auto_recharge": return svc.setAutoRecharge(key, data.settings || {});
-      case "wallet_options": return svc.setWalletOptions(key, data.options || {});
-      case "transactions": return { transactions: await svc.listWalletTransactions(key, 300) };
+      case "wallet_options": {
+        // The spend block ("pause sending at zero") is a credit decision of whoever issues the wallet: the agency for
+        // its sub-accounts, the platform for agencies. Never the wallet's own users (audit 02-D6, decision D7).
+        if (data.options && typeof data.options.block_on_empty === "boolean" && !mayExtendCredit(t)) {
+          throw new HttpsError("permission-denied", t.scope === "agency"
+            ? "Only the platform can let the agency wallet go below zero."
+            : "Only your agency can let this wallet go below zero.");
+        }
+        return svc.setWalletOptions(key, data.options || {});
+      }
+      case "transactions": {
+        const page = await svc.listLedger(key, { limit: Math.min(Number(data.limit) || 100, 500), cursor: data.cursor ? String(data.cursor) : null, hideAgencyCost: !agencyWide(t) });
+        return page; // { transactions, next_cursor }
+      }
+      case "transactions_csv": {
+        await enforceRateLimit("billing_export", t.key, 6);
+        return svc.exportLedgerCsv(key, { hideAgencyCost: !agencyWide(t) });
+      }
       case "usage": {
         if (!t.agencyId) throw new HttpsError("failed-precondition", "No agency for this account.");
         const periods = await svc.getUsage(t.agencyId, { periods: Math.min(Number(data.periods) || 6, 12), accountId: t.scope === "subaccount" ? t.accountId : null });
@@ -262,6 +286,18 @@ const billing = onCall(
   })
 );
 
+/** Platform admins, and the owners of the target's agency: they see the agency's own cost on ledger rows. */
+const agencyWide = (t) => {
+  const p = t.caller?.profile || {};
+  return guard.isPlatformAdmin(p) || (guard.isAgencyOwner(p) && p.agency_id === t.agencyId);
+};
+/** Who may switch a wallet's spend block off: the platform for agency wallets, the agency (or platform) for sub-accounts. */
+const mayExtendCredit = (t) => {
+  const p = t.caller?.profile || {};
+  if (guard.isPlatformAdmin(p)) return true;
+  return t.scope === "subaccount" && guard.isAgencyOwner(p) && p.agency_id === t.agencyId;
+};
+
 /** A sub-account tops up its own wallet only when that wallet pays for its usage (rebilling / SaaS plan rebilling). */
 async function requireSubWallet(svc, t) {
   const payer = await svc.payerFor(t.accountId);
@@ -292,7 +328,9 @@ async function runSandbox(svc, t, data) {
       const sub = await guard.loadSubAccount(accountId);
       if (!sub || sub.agency_id !== t.agencyId) throw new HttpsError("invalid-argument", "Pick one of your sub-accounts.");
       const units = Math.min(Math.max(Math.round(Number(data.units) || 1), 1), 100000);
-      return svc.recordUsage({ accountId, category: String(data.category || ""), units, meta: { simulated: true } });
+      // As if it ran on the platform's own provider account; usage that the D3 rule leaves to the customer's own
+      // Twilio (no platform telephony) is still recorded with charge 0 (whoPays.js).
+      return svc.recordUsage({ accountId, category: String(data.category || ""), units, meta: { simulated: true }, account: "platform" });
     }
     case "grant_credit": {
       return svc.adjustWallet(t.key, { amountMicros: core.centsToMicros(Math.min(Math.max(Math.round(Number(data.amountCents) || 0), 100), 100000)), description: "Sandbox credit" });
@@ -511,6 +549,19 @@ const billingTick = onSchedule({ schedule: "every day 02:00", timeZone: "Asia/Ko
   console.log("[billingTick]", JSON.stringify({ checked: out.checked, changed: out.results.length, complete: out.complete, ms: Date.now() - started }));
 });
 
+/**
+ * Every 10 minutes (B4 / B5 backstop): posts usage queued under contention, finishes roll-ups the hot path left
+ * pending, finalizes prepaid sends never captured, and retries auto-recharges whose back-off is over (with Razorpay
+ * nothing else would: a blocked wallet sees no more debits to trigger one). Bound to the Razorpay secrets like
+ * billingTick, because a recharge charges the saved mandate.
+ */
+const SWEEP_BUDGET_MS = 4 * 60 * 1000;
+const billingUsageSweep = onSchedule({ schedule: "every 10 minutes", timeZone: "Asia/Kolkata", timeoutSeconds: 300, memory: "256MiB", maxInstances: 1, retryCount: 0, ...billingSecretOptions() }, async () => {
+  const started = Date.now();
+  const out = await billingService().sweepUsage({ deadline: started + SWEEP_BUDGET_MS });
+  console.log("[billingUsageSweep]", JSON.stringify({ ...out, ms: Date.now() - started }));
+});
+
 /** Daily: purge sub-accounts past their undo window, deletion reminders, purge expired agencies. */
 const lifecycleTick = onSchedule({ schedule: "every day 03:00", timeZone: "Asia/Kolkata", maxInstances: 1, timeoutSeconds: 540 }, async () => {
   const out = await billingService().lifecycle.tick();
@@ -601,4 +652,4 @@ const billingLockMirror = require("firebase-functions/v2/firestore").onDocumentW
 /** Razorpay webhooks (us-central1, raw-body signature check): see razorpayWebhook.js. */
 const razorpayWebhook = require("./razorpayWebhook").createRazorpayWebhookFunction();
 
-module.exports = { billing, saas, payments, publicPayments, billingTick, lifecycleTick, billingLockMirror, billingService, access, createSubAccount, subAccountLifecycle, stripeWebhook, razorpayWebhook, verifyWebhookSignature, needsTriggeredRecharge };
+module.exports = { billing, saas, payments, publicPayments, billingTick, billingUsageSweep, lifecycleTick, billingLockMirror, billingService, access, createSubAccount, subAccountLifecycle, stripeWebhook, razorpayWebhook, verifyWebhookSignature, needsTriggeredRecharge };

@@ -1155,6 +1155,7 @@ service cloud.firestore {
     match /BillingLock/{docId} { allow read, write: if false; }          // per-account money-operation lease
     match /BillingNotice/{docId} { allow read, write: if false; }        // billing e-mail / bell idempotency + low-balance state
     match /BillingReconciliation/{docId} { allow read, write: if false; } // nightly provider-vs-records report
+    match /UsageEvent/{docId} { allow read, write: if false; }          // one per usage event, posted with its wallet debits (billing/metering.js)
     match /AccountSnapshot/{docId} {
       allow read: if isPlatformAdmin() || (isActiveUser() && (resource.data.agency_id == null || sameAgency(resource.data.agency_id)));
       allow write: if false;

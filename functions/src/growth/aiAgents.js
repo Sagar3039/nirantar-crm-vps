@@ -54,9 +54,16 @@ const deps = {
   // Plan / wallet gates and metering (billing/hooks.js). Throws an HttpsError when the plan has no AI agents
   // (Conversation AI add-on, or Agency Pro) or sending is paused.
   checkModule: (accountId) => require("../billing/hooks").checkModule(accountId, "ai_agents", "AI agents"),
-  checkCanSend: (accountId) => require("../billing/hooks").checkCanSend(accountId),
+  // May the reply go out on its own? Locks only: the reply itself is billed (or not) by the channel that sends it.
+  checkCanSend: (accountId) => require("../billing/hooks").checkCanSend(accountId, { wallet: false }),
+  // The platform pays Anthropic for every model call, so each one is prepaid BEFORE the model is called (suggest mode,
+  // auto replies, workflow AI steps and agent tests alike), captured once a reply exists, and given back otherwise.
+  authorizeAi: (accountId, ref, meta) => require("../billing/hooks").authorizeAi(accountId, ref, meta),
+  releaseAi: (accountId, ref, reason) => require("../billing/hooks").releaseAi(accountId, ref, reason),
   recordAiMessage: (accountId, ref) => require("../billing/hooks").recordAiMessage(accountId, ref),
+  rateLimit: (bucket, key, perMinute) => require("../lib/rateLimit").enforceRateLimit(bucket, key, perMinute),
 };
+const AI_TEST_PER_MINUTE = 10;
 
 // ---- Pure helpers ----------------------------------------------------------
 
@@ -383,16 +390,27 @@ async function handleInboundActivity(activityId, activity) {
   }
   const auto = reasons.length === 0;
 
+  // Prepay the model call (suggest mode too: the platform pays for it either way). An empty wallet means no call.
+  try {
+    await deps.authorizeAi(subAccountId, activityId, { agent_id: agent.id, kind: auto ? "auto" : "suggest" });
+  } catch (err) {
+    console.warn(`[aiAgents] ${subAccountId}: not generating a reply - ${err.message}`);
+    return err?.code === "resource-exhausted" ? "wallet_empty" : "billing_refused";
+  }
   let result;
   try {
     result = await generateReply(agent, sub?.name || sub?.business_name || "", messages, apiKey);
   } catch (err) {
     console.error(`[aiAgents] Claude call failed for agent ${agent.id}:`, err?.message);
+    await deps.releaseAi(subAccountId, activityId, "model_error");
     return "model_error";
   }
   await logUsage(subAccountId, agent.id, result, auto ? "auto" : "suggest");
-  if (!result.text) return result.refused ? "refused" : "empty_reply";
-  await deps.recordAiMessage(subAccountId, activityId); // Conversation AI rate, once per generated reply
+  if (!result.text) {
+    await deps.releaseAi(subAccountId, activityId, result.refused ? "refused" : "empty_reply");
+    return result.refused ? "refused" : "empty_reply";
+  }
+  await deps.recordAiMessage(subAccountId, activityId); // Conversation AI rate, once per generated reply (captures the prepay)
 
   const now = new Date(deps.now()).toISOString();
   if (auto) {
@@ -503,13 +521,20 @@ const aiAgentTest = onCall({ timeoutSeconds: 120 }, async (request) => {
   const messages = historyToMessages([...history, { role: "user", content: message }].map((m, i) => ({
     type: "sms", direction: m.role === "user" ? "inbound" : "outbound", description: m.content, created_date: String(i).padStart(4, "0"),
   })));
+  // A test reply costs the platform a model call like any other: rate-limited, prepaid from the wallet, metered.
+  await deps.rateLimit("ai_agent_test", accountId, AI_TEST_PER_MINUTE);
+  const ref = `test:${agent.id}:${require("node:crypto").randomUUID()}`;
+  await deps.authorizeAi(accountId, ref, { agent_id: agent.id, kind: "test" });
   let result;
   try {
     result = await generateReply(agent, sub?.name || sub?.business_name || "", messages, apiKey);
   } catch (err) {
+    await deps.releaseAi(accountId, ref, "model_error");
     throw new HttpsError("unavailable", `The AI model could not be reached: ${err?.message || "unknown error"}.`);
   }
   await logUsage(accountId, agent.id, result, "test");
+  if (result.text) await deps.recordAiMessage(accountId, ref);
+  else await deps.releaseAi(accountId, ref, result.refused ? "refused" : "empty_reply");
   return {
     reply: result.text,
     refused: Boolean(result.refused),

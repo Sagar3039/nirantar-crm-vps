@@ -110,10 +110,16 @@ test("top_up_start takes only amount_minor (validated); top_up_complete -> { sta
   // A sub-account wallet can be topped up only when it pays for its own usage (rebilling).
   await assert.rejects(call("subAdmin", { action: "top_up_start", scope: "subaccount", accountId: "S1", amount_minor: 75000 }), (e) => e.code === "failed-precondition" && /agency wallet/.test(e.message));
   const ag = db.store.get("BillingAccount/agency_A");
+  // Rebilling is re-checked against the plan on every use (audit 02-D13): Starter has none, so the switch alone is not enough.
   put("BillingAccount/agency_A", { ...ag, rebilling: { enabled: true, markup_percent: 0 } });
+  await assert.rejects(call("subAdmin", { action: "top_up_start", scope: "subaccount", accountId: "S1", amount_minor: 75000 }), /agency wallet/);
+  // The legacy top_up action follows the same rule (it returns a Checkout under Razorpay).
+  await assert.rejects(call("subAdmin", { action: "top_up", scope: "subaccount", accountId: "S1", amountCents: 75000 }), (e) => e.code === "failed-precondition" && /agency wallet/.test(e.message));
+  put("BillingAccount/agency_A", { ...ag, plan_id: "unlimited", rebilling: { enabled: true, markup_percent: 0 } });
   const sub = await call("subAdmin", { action: "top_up_start", scope: "subaccount", accountId: "S1", amount_minor: 75000 });
   assert.equal(sub.checkout.amount, 75000);
   await assert.rejects(call("staffA", { action: "top_up_start", scope: "subaccount", accountId: "S1", amount_minor: 75000 }), (e) => e.code === "permission-denied");
+  put("BillingAccount/agency_A", { ...db.store.get("BillingAccount/agency_A"), plan_id: ag.plan_id });
 });
 
 test("invoice_pay_start -> { checkout } for the account's own payable invoice; invoice_pay_complete -> { status, invoice }", async () => {
@@ -133,4 +139,31 @@ test("invoice_pay_start -> { checkout } for the account's own payable invoice; i
   const { account } = await call("ownerA", { action: "summary" });
   assert.deepEqual([account.status, account.plan_id], ["active", "unlimited"]);
   await assert.rejects(call("ownerA", { action: "invoice_pay_start", invoice_id: invoiceId }), /already paid/);
+});
+
+test("wallet_options: only the wallet's issuer lifts the spend block; transactions are paged and CSV-exported, without the agency's cost for the sub-account", async () => {
+  const cat = await call("ownerA", { action: "catalog" });
+  assert.deepEqual([cat.usage_billing.sms_outbound, cat.usage_billing.ai_agent, cat.usage_billing.email], ["own_provider", "wallet", "wallet_when_platform_email"]);
+  const sub = { scope: "subaccount", accountId: "S1" };
+  await assert.rejects(call("subAdmin", { action: "wallet_options", ...sub, options: { block_on_empty: false } }), (e) => e.code === "permission-denied" && /agency/.test(e.message));
+  await assert.rejects(call("ownerA", { action: "wallet_options", options: { block_on_empty: false } }), (e) => e.code === "permission-denied" && /platform/.test(e.message));
+  assert.equal((await call("ownerA", { action: "wallet_options", ...sub, options: { block_on_empty: false } })).wallet.block_on_empty, false, "the agency extends credit to its client");
+  assert.equal((await call("pa", { action: "wallet_options", agencyId: "A", options: { block_on_empty: false } })).wallet.block_on_empty, false, "the platform extends credit to the agency");
+  await call("pa", { action: "wallet_options", agencyId: "A", options: { block_on_empty: true } });
+  await call("ownerA", { action: "wallet_options", ...sub, options: { block_on_empty: true } });
+
+  for (let i = 0; i < 5; i++) {
+    put(`WalletTransaction/x${i}`, { account_key: "sub_S1", type: "usage", description: `Usage ${i}`, amount_micros: -100, base_micros: 80, rebilled: true, balance_after_micros: -100 * (i + 1), created_at: new Date(Date.UTC(2026, 10, 2, 0, i)).toISOString() });
+  }
+  const p1 = await call("subAdmin", { action: "transactions", ...sub, limit: 3 });
+  assert.equal(p1.transactions.length, 3);
+  assert.equal(p1.transactions[0].description, "Usage 4", "newest first");
+  assert.ok(p1.transactions.every((t) => !("base_micros" in t) && !("rebilled" in t)), "the sub-account never sees the agency's cost");
+  const p2 = await call("subAdmin", { action: "transactions", ...sub, limit: 3, cursor: p1.next_cursor });
+  assert.deepEqual([p2.transactions.length >= 2, p2.transactions.some((t) => p1.transactions.some((x) => x.id === t.id))], [true, false]);
+  assert.equal((await call("ownerA", { action: "transactions", ...sub, limit: 1 })).transactions[0].base_micros, 80, "the agency sees it");
+  const csv = await call("subAdmin", { action: "transactions_csv", ...sub });
+  assert.ok(csv.rows >= 5);
+  assert.ok(!csv.csv.split("\n")[0].includes("base_cost"));
+  await assert.rejects(call("staffA", { action: "transactions_csv", ...sub }), (e) => e.code === "permission-denied");
 });

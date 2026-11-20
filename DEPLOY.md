@@ -645,6 +645,7 @@ rail; Stripe is legacy; the mock is for tests and development. Design: `docs/bil
    (defaults: 1,500,000 paise = INR 15,000, the RBI limit for debits without extra authentication; 10 years).
 6. **Deploy all functions** (env and secret changes reach a function only when it is redeployed):
    `npm run deploy -- <project> functions`. The Razorpay key secret is bound only to `billing`, `billingTick`,
+   `billingUsageSweep` (every 10 minutes: queued usage, roll-ups, auto-recharge retries after a back-off),
    `billingLockMirror` (starts auto-recharges, since send functions cannot charge), `billingReconcile` (reads payments,
    settles stuck invoices) and `razorpayWebhook` (which also gets the webhook secret). After rotating a secret: `npm run deploy -- <project> functions --with-secret RAZORPAY_KEY_SECRET`.
 7. **Check:** `billing` `summary` returns `provider: { name: "razorpay", keyId: "rzp_test_...", currency: "INR",

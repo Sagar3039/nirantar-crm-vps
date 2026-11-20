@@ -57,6 +57,18 @@ async function runAi(cfg, run, H, ctx, action) {
     H.failStep(`AI: ${err?.message || "this plan does not include AI."}`);
   }
   const content = `${p.prompt}${p.instructions ? `\n\nInstructions: ${p.instructions}` : ""}\n\nKeep it to ${LENGTHS[p.length].words}.`;
+  // The platform pays for the model call: prepaid from the wallet before it is made (one charge per step execution;
+  // a retry of the same step is not charged again, a failed call is given back).
+  const meterRef = `wf:${run.runId}:${action?.id || "ai"}:${Number(run.jumps) || 0}`;
+  const subId = run.automation.sub_account_id;
+  if (ai.deps.authorizeAi) {
+    try {
+      await ai.deps.authorizeAi(subId, meterRef, { automation_id: run.automation.id, kind: "workflow" });
+    } catch (err) {
+      H.failStep(`AI: ${err?.message || "the wallet balance is too low."}`);
+    }
+  }
+  const release = (why) => Promise.resolve(ai.deps.releaseAi?.(subId, meterRef, why)).catch(() => {});
   let response;
   try {
     const client = ai.deps.createClient(apiKey);
@@ -70,21 +82,22 @@ async function runAi(cfg, run, H, ctx, action) {
       messages: [{ role: "user", content }],
     });
   } catch (err) {
+    await release("model_error");
     const e = new Error(`The AI could not be reached: ${err?.message || "unknown error"}.`);
     e.isStepFailure = true;
     e.retryable = retryableAiError(err);
     throw e;
   }
-  if (response?.stop_reason === "refusal") H.failStep("The AI declined to write this text. Change the prompt and try again.");
+  if (response?.stop_reason === "refusal") { await release("refused"); H.failStep("The AI declined to write this text. Change the prompt and try again."); }
   const text = (response?.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim().slice(0, MAX_OUTPUT_CHARS);
-  if (!text) H.failStep("The AI returned no text. Try a more specific prompt.");
+  if (!text) { await release("empty_reply"); H.failStep("The AI returned no text. Try a more specific prompt."); }
   const usage = response.usage || {};
   await H.db.collection("AIUsage").add({
     sub_account_id: run.automation.sub_account_id, agent_id: null, automation_id: run.automation.id, model: response.model || ai.MODEL,
     input_tokens: Number(usage.input_tokens) || 0, output_tokens: Number(usage.output_tokens) || 0,
     cache_read_input_tokens: Number(usage.cache_read_input_tokens) || 0, kind: "workflow", created_at: new Date().toISOString(),
   }).catch((err) => console.warn("[automation] AI usage not logged:", err?.message));
-  await Promise.resolve(ai.deps.recordAiMessage?.(run.automation.sub_account_id, `wf:${run.runId}:${action?.id || "ai"}:${Number(run.jumps) || 0}`)).catch((err) => console.warn("[automation] AI usage not metered:", err?.message));
+  await Promise.resolve(ai.deps.recordAiMessage?.(subId, meterRef)).catch((err) => console.warn("[automation] AI usage not metered:", err?.message));
   run.aiOutput = text;
   let saved = "";
   if (p.target) {

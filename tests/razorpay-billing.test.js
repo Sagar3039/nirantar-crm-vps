@@ -23,7 +23,7 @@ import {
 import {
   AFA_LIMIT_MINOR_INR, PENDING_MESSAGE, NETWORK_MESSAGE, autoRechargeHints, autopayExplainer, billingCurrency, catalogCurrency, chargeOutcome,
   checkoutLock, describePaymentMethod, invoiceActions, invoiceMatchesFilter, isNetworkError, isRazorpay, normalizeProvider, payableInvoice,
-  paymentErrorMessage, paymentSetupUi, providerFrom, runCheckoutFlow, testModeNotice, topUpAmount, topUpOptions,
+  paymentErrorMessage, paymentSetupUi, providerFrom, runCheckoutFlow, testModeNotice, topUpAmount, topUpCredited, topUpOptions, usageBillingNote,
 } from '../src/lib/billingProviderModel.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -649,20 +649,51 @@ describe('payment methods for display', () => {
 });
 
 describe('wallet top-up and auto-recharge', () => {
-  it('offers amounts in the account currency', () => {
-    assert.deepEqual(topUpOptions('INR').presets.map((m) => formatMoney(m, 'INR', undefined, { trimZeros: true })), ['₹500', '₹1,000', '₹2,500', '₹5,000']);
+  // The server's limits (catalog.prices.wallet, from BillingConfig/prices), the same numbers top_up_start enforces.
+  const INR_LIMITS = { topup_min: 10000, topup_max: 10000000 };
+
+  it('offers amounts in the account currency, within the server limits', () => {
+    assert.deepEqual(topUpOptions('INR', INR_LIMITS).presets.map((m) => formatMoney(m, 'INR', undefined, { trimZeros: true })), ['₹500', '₹1,000', '₹2,500', '₹5,000']);
+    assert.deepEqual(topUpOptions('INR', { topup_min: 50000, topup_max: 150000 }).presets, [50000, 100000], 'presets outside the limits are dropped');
+    assert.deepEqual([topUpOptions('INR', { topup_min: 50000, topup_max: 1500000 }).min, topUpOptions('INR', { topup_min: 50000, topup_max: 1500000 }).max], [50000, 1500000]);
     assert.deepEqual(topUpOptions('USD').presets, [1000, 2500, 5000, 10000], 'USD presets unchanged');
     assert.equal(topUpOptions('USD').min, 500);
   });
 
+  it('says so when the owner has not set INR top-up limits yet (no hard-coded guess)', () => {
+    assert.equal(topUpOptions('INR').unavailable, true);
+    assert.equal(topUpOptions('INR', { topup_min: 5 }).unavailable, true);
+    assert.deepEqual(topUpAmount({ preset: 100000, custom: '' }, 'INR'), { minor: null, error: 'Top-up limits in INR are not set yet. Contact support.' });
+  });
+
   it('validates the custom amount in plain words', () => {
-    assert.deepEqual(topUpAmount({ preset: 100000, custom: '' }, 'INR'), { minor: 100000, error: null });
-    assert.deepEqual(topUpAmount({ preset: 100000, custom: '1,250.50' }, 'INR'), { minor: 125050, error: null });
-    assert.equal(topUpAmount({ preset: 100000, custom: '50' }, 'INR').error, 'The minimum top-up is ₹100.');
-    assert.equal(topUpAmount({ preset: 100000, custom: '5,00,000' }, 'INR').error, 'The maximum top-up is ₹1,00,000.');
-    assert.equal(topUpAmount({ preset: 100000, custom: 'abc' }, 'INR').error, 'Enter an amount between ₹100 and ₹1,00,000.');
+    assert.deepEqual(topUpAmount({ preset: 100000, custom: '' }, 'INR', INR_LIMITS), { minor: 100000, error: null });
+    assert.deepEqual(topUpAmount({ preset: 100000, custom: '1,250.50' }, 'INR', INR_LIMITS), { minor: 125050, error: null });
+    assert.equal(topUpAmount({ preset: 100000, custom: '50' }, 'INR', INR_LIMITS).error, 'The minimum top-up is ₹100.');
+    assert.equal(topUpAmount({ preset: 100000, custom: '5,00,000' }, 'INR', INR_LIMITS).error, 'The maximum top-up is ₹1,00,000.');
+    assert.equal(topUpAmount({ preset: 100000, custom: 'abc' }, 'INR', INR_LIMITS).error, 'Enter an amount between ₹100 and ₹1,00,000.');
+    assert.equal(topUpAmount({ preset: 100000, custom: '200' }, 'INR', { topup_min: 50000, topup_max: 1500000 }).error, 'The minimum top-up is ₹500.');
     assert.equal(topUpAmount({ preset: 2500, custom: '4' }, 'USD').error, 'The minimum top-up is $5.');
     assert.deepEqual(topUpAmount({ preset: 2500, custom: '' }, 'USD'), { minor: 2500, error: null });
+  });
+
+  it('a pending top-up is credited only by its own ledger row, never by a balance change', () => {
+    const pending = { invoiceId: 'tu_1', minor: 250000, since: Date.parse('2026-11-20T10:00:00Z') };
+    const usage = { type: 'usage', amount_micros: -10000, ref: 'usage:ai:x', created_at: '2026-11-20T10:01:00Z' };
+    assert.equal(topUpCredited(pending, [usage]), false);
+    assert.equal(topUpCredited(pending, [{ type: 'topup', ref: 'tu_other', amount_micros: 2500000000, created_at: '2026-11-20T10:02:00Z' }]), false, 'another top-up of the same amount');
+    assert.equal(topUpCredited(pending, [usage, { type: 'topup', ref: 'tu_1', amount_micros: 2500000000, created_at: '2026-11-20T10:02:00Z' }]), true);
+    const noId = { invoiceId: null, minor: 250000, since: Date.parse('2026-11-20T10:00:00Z') };
+    assert.equal(topUpCredited(noId, [{ type: 'topup', amount_micros: 2500000000, created_at: '2026-11-20T10:02:00Z' }]), true);
+    assert.equal(topUpCredited(noId, [{ type: 'topup', amount_micros: 2500000000, created_at: '2026-11-19T10:00:00Z' }]), false, 'an older top-up');
+    assert.equal(topUpCredited(null, []), false);
+  });
+
+  it('explains who pays for each usage type (own Twilio / SendGrid usage is not a wallet charge)', () => {
+    assert.match(usageBillingNote('own_provider'), /own Twilio/);
+    assert.match(usageBillingNote('wallet_when_platform_email'), /platform's email/);
+    assert.equal(usageBillingNote('wallet'), null);
+    assert.equal(usageBillingNote(undefined), null);
   });
 
   it('auto-recharge hints follow the e-mandate rules (Razorpay only)', () => {

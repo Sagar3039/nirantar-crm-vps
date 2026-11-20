@@ -85,7 +85,7 @@ const NOT_WORKSPACE_DATA = [
   "Agency", "Users", "User", "SubAccount", // the workspace's own profile and team are exported as _workspace / _team
   "SystemSettings", "System", "Idea", "AccountSnapshot", "ApiKey", "SaasPlan",
   "BillingAccount", "BillingPaymentMethod", "BillingInvoice", "WalletTransaction", "BillingUsage", "BillingEvent",
-  "BillingWebhookEvent", "BillingDispute", "BillingConfig", "BillingProviderOrder", "BillingLock",
+  "BillingWebhookEvent", "BillingDispute", "BillingConfig", "BillingProviderOrder", "BillingLock", "UsageEvent",
   "BillingNotice", "BillingReconciliation", // billing e-mail idempotency records, reconciliation reports: ids and counts only
   "OAuthStates", "CalendarSecrets", "RateLimits", "TenantLock", "MemberClaim", "SubAccountCreateLock",
   "AccountDeletionRequest",

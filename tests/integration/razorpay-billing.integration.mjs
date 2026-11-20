@@ -97,8 +97,10 @@ const CATALOG_INR = {
   ],
   addons: [], rate_card: { sms_outbound: { label: 'SMS', unit: 'message', micros: 790000 } }, test_cards: {}, trial_days: 14, yearly_discount_months: 2,
   currency: 'INR', payment_mode: 'test',
+  // The owner's INR top-up limits (BillingConfig/prices): the dialog uses exactly what the server enforces.
+  prices: { wallet: { topup_min: 10000, topup_max: 10000000 } },
 };
-const CATALOG_USD = { ...CATALOG_INR, currency: undefined, payment_mode: 'test', test_cards: { 4242424242424242: { note: 'Succeeds' } } };
+const CATALOG_USD = { ...CATALOG_INR, prices: null, currency: undefined, payment_mode: 'test', test_cards: { 4242424242424242: { note: 'Succeeds' } } };
 
 function makeAccount(over = {}) {
   return {
@@ -198,7 +200,10 @@ check('UPI AutoPay is requested from the server', callsOf('payment_method_setup_
 await dismiss();
 
 // 3. Wallet top-up -> pending
-server_();
+const walletDb = server_({ extra: {
+  transactions: (data, db) => ({ transactions: db.tx || [], next_cursor: null }),
+  top_up_start: (data) => ({ invoice_id: 'tu_1', checkout: { key: 'rzp_test_1', order_id: 'order_t1', amount: data.amount_minor, currency: 'INR', name: 'Nirantar CRM', description: 'Wallet top-up' } }),
+} });
 await mount(h(AgencyBilling, { initialTab: 'wallet' }));
 check('wallet balance is in rupees', body().includes('₹1,000.0000'));
 check('auto-recharge fields are labelled in rupees, with the e-mandate hint', body().includes('When balance falls below (₹)') && body().includes('2 days of usage'));
@@ -218,6 +223,15 @@ check('top_up_complete gets the three Razorpay fields', JSON.stringify(callsOf('
 check('a pending top-up says "Payment processing — we\'ll update this when your bank confirms"', /Payment processing — we.ll update this when your bank confirms/.test(body()) && body().includes('₹2,500.00 top-up'));
 check('no success is claimed for a pending top-up', !toasts('success').length && !body().includes('added to wallet'));
 check('focus is back on Add Funds', document.activeElement === addFunds, document.activeElement?.outerHTML?.slice(0, 120));
+// A usage debit that moves the balance meanwhile is not the top-up: only its own ledger credit is announced.
+walletDb.account = { ...walletDb.account, wallet: { ...walletDb.account.wallet, balance_micros: 999e6 } };
+walletDb.tx = [{ id: 'u1', type: 'usage', description: 'Conversation AI message: 1 message', amount_micros: -1e6, balance_after_micros: 999e6, created_at: new Date().toISOString() }];
+await click(btn('Refresh'));
+check('a usage debit during a pending top-up is not announced as the top-up', !toasts('success').length && /Payment processing/.test(body()), JSON.stringify(toasts('success')));
+walletDb.account = { ...walletDb.account, wallet: { ...walletDb.account.wallet, balance_micros: 3499e6 } };
+walletDb.tx = [{ id: 'wtx_tu_1', type: 'topup', ref: 'tu_1', description: 'Manual top-up', amount_micros: 250000 * 10000, balance_after_micros: 3499e6, created_at: new Date().toISOString() }, ...walletDb.tx];
+await click(btn('Refresh'));
+check('the top-up is announced once its own credit is in the ledger', toasts('success').some((t) => t.textContent.includes('₹2,500.00 added to wallet')) && !/Payment processing/.test(body()), JSON.stringify(toasts()));
 
 // 4. Invoices: Pay Now on an invoice that needs approval
 const INVOICES = [

@@ -13,6 +13,8 @@ const { deliverSms } = require("./twilioMessaging");
 const { instrumentEmail, newToken } = require("./tracking");
 const { normalizeAbTest, assignVariants, pickWinner } = require("./growth/abTest");
 const { isPlatformAdmin, isAgencyOwner, assignedSubaccountsOf } = require("./lib/guard");
+const crypto = require("node:crypto");
+const { emailAccountOf } = require("./billing/whoPays");
 
 // ─── constants ───────────────────────────────────────────────────────────────
 const EMAIL_RATE_LIMIT = 60;
@@ -153,17 +155,21 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
   const { html, text, links } = instrumentEmail({ html: baseHtml, text: baseText, recipientId, unsubToken });
 
   let result;
+  let ticket = null;
+  const hooks = require("./billing/hooks");
+  // Whose SendGrid account carries it (billing/whoPays.js): only the platform's own key is charged to the wallet.
+  const providerAccount = emailAccountOf(settings);
   try {
-    // A locked account sends nothing; an empty wallet only stops email that goes through the platform (SendGrid).
-    const hooks = require("./billing/hooks");
+    // A locked account sends nothing; the wallet only pays for email that goes through the platform's SendGrid,
+    // prepaid per message (refused when the wallet cannot cover it, given back when SendGrid refuses it).
     const mailbox = await resolveSendingMailbox(senderId, campaign.mailbox_provider || null);
     if (mailbox) {
       if (hooks.checkNotLocked) await hooks.checkNotLocked(accountId);
       result = await sendFromMailbox(mailbox, { to, subject, html, text, fromName });
     } else {
-      if (hooks.checkCanSend) await hooks.checkCanSend(accountId);
       const apiKey = settings?.api_key;
       if (!apiKey || !fromEmail) throw new Error("No sending mailbox: connect Gmail/Outlook in Settings → Email Synchronization, or configure SendGrid with a from address.");
+      if (hooks.checkCanSend) ticket = await hooks.checkCanSend(accountId, { service: "email", account: providerAccount, units: 1, originKey: `cmp:${campaign.id || "x"}:${recipientId || contact.id}:${crypto.randomUUID()}` });
       sgMail.setApiKey(apiKey);
       // custom_args come back on every SendGrid event webhook call, so sendgridEvents can find this recipient.
       const customArgs = recipientId ? { recipient_id: String(recipientId), campaign_id: String(campaign.id || "") } : undefined;
@@ -171,6 +177,7 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
       result = { provider: "sendgrid", id: res?.headers?.["x-message-id"] };
     }
   } catch (err) {
+    if (ticket && hooks.releaseUsage) await hooks.releaseUsage(ticket, "provider_rejected");
     return { ok: false, reason: err.message, contactId: contact.id };
   }
 
@@ -183,7 +190,7 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
   });
   // Only email sent through the platform's email service is metered; a connected Gmail / Outlook mailbox
   // sends through the customer's own account (same as one-to-one emails in Conversations).
-  if ((result.provider || "sendgrid") === "sendgrid") await require("./billing/hooks").recordEmail(accountId, 1, result.id || null);
+  if ((result.provider || "sendgrid") === "sendgrid") await hooks.recordEmail(accountId, 1, result.id || null, { account: providerAccount, ticket });
   return { ok: true, contactId: contact.id, messageId: result.id, links, provider: result.provider || "sendgrid", subject };
 }
 
@@ -467,14 +474,21 @@ async function deliverTestEmail({ accountId, caller, request, subject, html, tex
   await enforceRateLimit("email", accountId, EMAIL_RATE_LIMIT);
   const settings = await getEmailSettingsDoc(accountId);
   const mailbox = await resolveSendingMailbox(caller.uid, null);
+  const hooks = require("./billing/hooks");
+  const providerAccount = emailAccountOf(settings);
+  let ticket = null;
   try {
     if (mailbox) await sendFromMailbox(mailbox, { to, subject, html, text, fromName: fromName || "Nirantar CRM" });
     else {
       if (!settings?.api_key || !(fromEmail || settings?.from_email)) throw new Error("No sending mailbox: connect Gmail or Outlook in Settings → Email Synchronization.");
+      // A test through the platform's SendGrid is a billable email like any other (prepaid, given back on failure).
+      if (hooks.checkCanSend) ticket = await hooks.checkCanSend(accountId, { service: "email", account: providerAccount, units: 1, originKey: `email:test:${crypto.randomUUID()}` });
       sgMail.setApiKey(settings.api_key);
-      await sgMail.send({ to, from: { email: fromEmail || settings.from_email, name: fromName || "Nirantar CRM" }, subject, html, text });
+      const [res] = await sgMail.send({ to, from: { email: fromEmail || settings.from_email, name: fromName || "Nirantar CRM" }, subject, html, text });
+      if (hooks.recordEmail) await hooks.recordEmail(accountId, 1, res?.headers?.["x-message-id"] || null, { account: providerAccount, ticket });
     }
   } catch (err) {
+    if (ticket && hooks.releaseUsage) await hooks.releaseUsage(ticket, "provider_rejected");
     throw new HttpsError("failed-precondition", err.message || "Could not send the test.");
   }
   return { success: true, to };

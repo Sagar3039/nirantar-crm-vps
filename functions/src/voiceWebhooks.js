@@ -12,6 +12,7 @@ const {
   loadRecordingSettings, shouldAutoRecord, shouldAnnounce, recordingStatusCallbackUrl, callActivityBelongsTo, RECORDING_SID_RE,
 } = require("./lib/callRecording");
 const { saveVoicemailRecording } = require("./recordings");
+const { twilioAccountOf } = require("./billing/whoPays");
 
 const VoiceResponse = twilio.twiml.VoiceResponse;
 
@@ -184,12 +185,20 @@ const voiceOutbound = onRequest(async (req, res) => {
 
   const { accountId, agent, blocked } = await resolveOutboundAccountId(cred, req.body);
   const twiml = new VoiceResponse();
+  // Every call is checked here, not only when the dialer's hour-long token was issued: a locked or paused account
+  // cannot call, and when the platform pays Twilio for calls (billing/whoPays.js) the call needs a funded wallet and
+  // is cut off when the balance runs out (timeLimit).
+  const gate = blocked || !to ? null : await require("./billing/hooks").callGate(accountId, { account: twilioAccountOf(cred) });
   if (blocked) {
     console.warn(`[voiceOutbound] Refused call from ${agent?.uid} for ${accountId}: ${blocked}.`);
     twiml.say("This user can't place calls right now.");
     twiml.hangup();
   } else if (!to) {
     twiml.say("No destination number was provided.");
+  } else if (gate && !gate.allowed) {
+    console.warn(`[voiceOutbound] Refused call for ${accountId}: ${gate.message}`);
+    twiml.say("Calling is paused for this account. Please contact your administrator.");
+    twiml.hangup();
   } else {
     // Sub-account policy: automatically record outbound calls. The announcement is whispered only when the notice
     // is on AND the account records calls (mode not "off"); then it plays on every call, since an agent may still
@@ -235,6 +244,7 @@ const voiceOutbound = onRequest(async (req, res) => {
       answerOnBridge: true,
       action: getCallbackUrl(req, "/webhooks/outbound-call-status", `accountId=${encodeURIComponent(accountId)}`),
     };
+    if (gate?.time_limit_s) dialAttrs.timeLimit = gate.time_limit_s; // seconds the paying wallet can afford
     if (autoRecord) {
       dialAttrs.record = "record-from-answer-dual";
       dialAttrs.recordingStatusCallback = recordingStatusCallbackUrl(accountId, "auto");
@@ -296,7 +306,7 @@ const outboundCallStatus = onRequest(async (req, res) => {
         { merge: true }
       );
       if (durSec > 0 && requestedAccountId) {
-        await require("./billing/hooks").recordCall(requestedAccountId, { callSid, seconds: durSec, direction: "outbound" });
+        await require("./billing/hooks").recordCall(requestedAccountId, { callSid, seconds: durSec, direction: "outbound", account: twilioAccountOf(cred) });
       }
     } catch (err) {
       console.error("Failed to finalize outbound call Activity:", err);
@@ -482,7 +492,7 @@ const voicemailGreeting = onRequest(async (req, res) => {
         { merge: true }
       );
       if (answered && durSec > 0 && cred.sub_account_id) {
-        await require("./billing/hooks").recordCall(cred.sub_account_id, { callSid, seconds: durSec, direction: "inbound" });
+        await require("./billing/hooks").recordCall(cred.sub_account_id, { callSid, seconds: durSec, direction: "inbound", account: twilioAccountOf(cred) });
       }
     } catch (err) {
       console.error("Failed to finalize inbound call Activity:", err);
@@ -554,8 +564,8 @@ const voicemailRecorded = onRequest(async (req, res) => {
     const secs = duration ? Number(duration) : 0;
     if (secs > 0) {
       const hooks = require("./billing/hooks");
-      if (callSid) await hooks.recordCall(scopedAccountId, { callSid: `vm_${callSid}`, seconds: secs, direction: "inbound" });
-      await hooks.recordCallRecording(scopedAccountId, { recordingSid, seconds: secs });
+      if (callSid) await hooks.recordCall(scopedAccountId, { callSid: `vm_${callSid}`, seconds: secs, direction: "inbound", account: twilioAccountOf(cred) });
+      await hooks.recordCallRecording(scopedAccountId, { recordingSid, seconds: secs, account: twilioAccountOf(cred) });
     }
   }
 

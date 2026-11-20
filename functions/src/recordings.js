@@ -113,7 +113,7 @@ const recordingStatus = onRequest(async (req, res) => {
       twilioAccountSid: body.AccountSid || cred.account_sid || null,
     });
     if (status === "completed" && Number(body.RecordingDuration) > 0) {
-      await require("./billing/hooks").recordCallRecording(scopedAccountId, { recordingSid, seconds: Number(body.RecordingDuration) });
+      await require("./billing/hooks").recordCallRecording(scopedAccountId, { recordingSid, seconds: Number(body.RecordingDuration), account: require("./billing/whoPays").twilioAccountOf(cred) });
     }
     await rec.rememberWebhook("recordingStatus", replayToken, { recording_sid: recordingSid, status });
     res.status(200).send("ok");

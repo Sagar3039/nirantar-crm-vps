@@ -15,7 +15,7 @@ import { useEntitlements } from "@/lib/EntitlementsContext";
 import { MODULE_LABEL } from "@/lib/planAccess";
 import {
   billingCurrency, catalogCurrency, chargeOutcome, describePaymentMethod, isInvoiceProcessing, isRazorpay, normalizeProvider,
-  payableInvoice, paymentSetupUi, providerFrom, PENDING_MESSAGE,
+  payableInvoice, paymentSetupUi, providerFrom, PENDING_MESSAGE, usageBillingNote,
 } from "@/lib/billingProviderModel";
 import { PaymentMethodsPanel, InvoicesPanel, WalletPanel, UsagePanel, BillingDetailsPanel } from "./panels";
 import {
@@ -449,9 +449,9 @@ function RebillingTab({ target, account, catalog, reload, currency = "USD", plan
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatCard label="Rebilling" value={account.rebilling.enabled ? "On" : "Off"} hint={account.rebilling.enabled ? `${account.rebilling.markup_percent}% markup` : "Agency wallet pays all usage"} />
         <StatCard label="Rebilling earnings" value={micros(account.earnings_micros, 2)} hint="Markup collected from sub-account wallets" />
-        <StatCard label="Agency wallet" value={micros(account.wallet.balance_micros, 2)} hint="Used when rebilling is off" />
+        <StatCard label="Agency wallet" value={micros(account.wallet.balance_micros, 2)} hint="Always pays the base rate, rebilling on or off" />
       </div>
-      <Section title="SMS, Call and Email Rebilling" description="When on, each sub-account pays for its own usage from its own wallet at your marked-up price. You keep the difference." flush>
+      <Section title="Usage Rebilling" description="When on, each sub-account also pays for its usage from its own wallet at your marked-up price, while your agency wallet pays the base rate. You keep the difference. Usage on your own Twilio or SendGrid account is not billed by the wallet at all." flush>
         <div className="px-5 pb-5">
           {!allowed && <Notice tone="amber" icon={AlertTriangle} className="mb-4">Rebilling is not in your current plan. Upgrade to Unlimited or Agency Pro to turn it on.</Notice>}
           <div className="flex items-center justify-between gap-4 border-t border-line py-4">
@@ -478,9 +478,10 @@ function RebillingTab({ target, account, catalog, reload, currency = "USD", plan
             <tbody>
               {Object.entries(catalog.rate_card).map(([k, r]) => {
                 const client = Math.round(r.micros * (1 + m / 100));
+                const note = usageBillingNote(catalog.usage_billing?.[k]);
                 return (
                   <tr key={k} className={TR}>
-                    <td className={cn(TD, "text-ink")}>{r.label} <span className="text-[12px] text-ink-3">/ {r.unit}</span></td>
+                    <td className={cn(TD, "text-ink")}>{r.label} <span className="text-[12px] text-ink-3">/ {r.unit}</span>{note && <span className="block text-[11.5px] text-ink-4">{note}</span>}</td>
                     <td className={cn(TD, "text-right tabular-nums")}>{rate(r.micros)}</td>
                     <td className={cn(TD, "text-right tabular-nums")}>{on ? rate(client) : "-"}</td>
                     <td className={cn(TD, "text-right tabular-nums", on && "text-emerald-300")}>{on ? `+${rate(client - r.micros)}` : "-"}</td>
@@ -573,7 +574,7 @@ function SandboxTab({ target, account, catalog, reload }) {
             <Input id="sim-units" type="number" inputMode="numeric" min="1" className="tabular-nums" value={sim.units} onChange={(e) => setSim({ ...sim, units: e.target.value })} />
           </div>
         </div>
-        <div className="mt-4"><Btn id="sim" disabled={!sim.accountId} onClick={() => run("sim", { op: "simulate_usage", ...sim }, (r) => r.skipped ? `Skipped: ${r.skipped}` : `Charged ${fmtMicros(r.charged_micros)} to ${r.pay_key.startsWith("sub_") ? "sub-account" : "agency"} wallet`)}><Zap aria-hidden="true" className="w-3.5 h-3.5" /> Record Usage</Btn></div>
+        <div className="mt-4"><Btn id="sim" disabled={!sim.accountId} onClick={() => run("sim", { op: "simulate_usage", ...sim }, (r) => r.skipped ? `Skipped: ${r.skipped}` : r.billed === false ? `Recorded, not charged (${String(r.reason || "own provider").replace(/_/g, " ")})` : `Charged ${fmtMicros(r.charged_micros)} to ${r.pay_key.startsWith("sub_") ? "sub-account" : "agency"} wallet`)}><Zap aria-hidden="true" className="w-3.5 h-3.5" /> Record Usage</Btn></div>
       </Section>
       <Section title="Event Log" description="Stripe-style events your real webhook handler will receive." flush actions={<Button size="sm" variant="ghost" onClick={events.reload}><RefreshCw aria-hidden="true" className="w-3.5 h-3.5" /> Refresh</Button>}>
         {events.loading ? <Loading /> : events.error ? <div className="px-5 pb-5"><ErrorBox message={events.error} onRetry={events.reload} /></div> : (
@@ -653,8 +654,8 @@ export default function AgencyBilling({ initialTab = "plan" }) {
       {tab === "plan" && <PlanTab {...common} />}
       {tab === "payment-methods" && <PaymentMethodsPanel {...common} />}
       {tab === "history" && <InvoicesPanel target={target} account={account} onChanged={reload} provider={provider} currency={currency} />}
-      {tab === "wallet" && <WalletPanel {...common} isAgency />}
-      {tab === "usage" && <UsagePanel target={target} rateCard={cat.rate_card} isAgency currency={currency} rateCurrency={planCurrency} />}
+      {tab === "wallet" && <WalletPanel {...common} isAgency walletLimits={cat.prices?.wallet || null} canChangeSpendBlock={Boolean(user?.isPlatformAdmin)} />}
+      {tab === "usage" && <UsagePanel target={target} rateCard={cat.rate_card} isAgency currency={currency} rateCurrency={planCurrency} usageBilling={cat.usage_billing || null} />}
       {tab === "addons" && <AddonsList {...common} />}
       {tab === "rebilling" && account.entitlements.features.rebilling && <RebillingTab {...common} />}
       {tab === "details" && <BillingDetailsPanel target={target} account={account} reload={reload} />}

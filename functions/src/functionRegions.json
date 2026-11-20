@@ -21,6 +21,7 @@
     "billingTick",
     "billingNoticeTick",
     "billingReconcile",
+    "billingUsageSweep",
     "bulkActionScheduler",
     "calendarSyncScheduled",
     "campaignAbWinnerScheduler",

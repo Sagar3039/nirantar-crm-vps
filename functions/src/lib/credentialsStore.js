@@ -257,7 +257,10 @@ async function getEmailSettingsDoc(accountId) {
     // (agency-level) SendGrid key. The key is read live, never copied, so rotating it at the agency applies.
     if (own && !own.api_key) {
       const inherited = await getInheritedEmailSettings(accountId);
-      return inherited?.api_key ? { ...own, api_key: inherited.api_key, api_key_inherited: true } : own;
+      // api_key_source / api_key_agency_id: whose SendGrid account the key is (billing/whoPays.js emailAccountOf).
+      return inherited?.api_key
+        ? { ...own, api_key: inherited.api_key, api_key_inherited: true, api_key_source: inherited.sub_account_id || null, api_key_agency_id: inherited.agency_id || null }
+        : own;
     }
     if (own) return own;
     return getInheritedEmailSettings(accountId);
