@@ -36,7 +36,9 @@ const checkoutPayload = (data) => ({
 
 let _payments = null;
 function paymentsService() {
-  if (!_payments) _payments = createPaymentsService({ db, provider: getProvider(), billing: billingService() });
+  // With the Stripe gateway, like paymentsHub: the legacy callables must see a live connection and the server's Stripe
+  // Connect setup, or test mode (and its 4242 card) stays reachable through them (B14).
+  if (!_payments) _payments = createPaymentsService({ db, provider: getProvider(), billing: billingService(), stripe: require("./stripe").getStripeGateway() });
   return _payments;
 }
 
@@ -460,7 +462,9 @@ const payments = onCall(
         const pr = caller.profile;
         const subForConnect = await guard.loadSubAccount(accountId);
         if (!(guard.isPlatformAdmin(pr) || (guard.isAgencyOwner(pr) && pr.agency_id === subForConnect?.agency_id) || guard.isSubAccountAdmin(pr, accountId) || guard.isSubAccountOwnerOf(subForConnect, caller.uid))) throw new HttpsError("permission-denied", "Only admins can connect or disconnect Stripe.");
-        return data.action === "connect" ? b.connectStripe(key, {}) : b.disconnectStripe(key);
+        // B14: "connect" used to switch test mode on directly, past every guard. It now goes through the Payments
+        // module's own test-mode switch, which refuses when live Stripe can be connected or the account is live.
+        return data.action === "connect" ? svc.mockConnect(accountId) : b.disconnectStripe(key);
       }
       case "list": return { items: await svc.list(String(data.type), accountId) };
       case "save": return svc.save(String(data.type), accountId, data.item || {}, data.id || null);

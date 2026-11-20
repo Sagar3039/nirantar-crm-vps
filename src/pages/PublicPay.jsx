@@ -168,7 +168,10 @@ export default function PublicPay() {
   );
 
   const isEstimate = d.type === "estimate";
-  const canPay = !isEstimate && d.payments_ready && (d.type === "link" ? d.status === "open" : d.status === "sent");
+  // A partly paid invoice is paid off with its balance; one on hold (paid in another currency) waits for the business.
+  const partlyPaid = d.type === "invoice" && d.status === "partially_paid";
+  const payCents = d.type === "invoice" && d.amount_due_cents != null ? d.amount_due_cents : d.total_cents;
+  const canPay = !isEstimate && d.payments_ready && !d.on_hold && (d.type === "link" ? d.status === "open" : d.status === "sent" || (partlyPaid && payCents > 0));
   const canRespond = isEstimate && d.status === "sent";
   const bannerMsg = isEstimate
     ? (d.status === "accepted" || d.status === "invoiced" ? `Accepted${d.accepted_name ? ` by ${d.accepted_name}` : ""}${d.accepted_at ? ` on ${fmtDate(d.accepted_at)}` : ""}. Thank you!`
@@ -177,7 +180,8 @@ export default function PublicPay() {
     : d.type === "invoice" && d.status === "paid" ? "This invoice has been paid. Thank you!"
       : d.status === "void" ? "This invoice was voided." : d.status === "refunded" || d.status === "partially_refunded" ? "This invoice was refunded."
         : d.status === "draft" ? "This invoice has not been sent yet." : d.status === "inactive" ? "This payment link is no longer active."
-          : !d.payments_ready ? "This business has not finished setting up online payments yet." : "";
+          : d.on_hold ? "This invoice is being reviewed by the business. Please contact them before paying again."
+            : !d.payments_ready ? "This business has not finished setting up online payments yet." : "";
   const returnedCanceled = params.get("checkout") === "canceled";
 
   return frame(
@@ -221,6 +225,12 @@ export default function PublicPay() {
             {d.discount_cents > 0 && <div className="flex justify-between py-2.5 text-emerald-300"><span>Discount{d.coupon?.code ? ` (${d.coupon.code})` : ""}</span><span className="tabular-nums">-{fmtUsd(d.discount_cents)}</span></div>}
             {d.tax_cents > 0 && <div className="flex justify-between py-2.5 text-ink-2"><span>{d.tax_name || "Tax"}</span><span className="tabular-nums">{fmtUsd(d.tax_cents)}</span></div>}
             <div className="flex justify-between py-3 text-[15px] font-semibold text-ink"><span>Total</span><span className="tabular-nums">{fmtUsd(d.total_cents)}</span></div>
+            {partlyPaid && (
+              <>
+                <div className="flex justify-between py-2.5 text-ink-2"><span>Paid so far</span><span className="tabular-nums">-{fmtUsd(d.amount_paid_cents)}</span></div>
+                <div className="flex justify-between py-3 text-[15px] font-semibold text-ink"><span>Balance due</span><span className="tabular-nums">{fmtUsd(payCents)}</span></div>
+              </>
+            )}
           </div>
           {d.notes && <p className="mt-3 whitespace-pre-wrap text-[12.5px] text-ink-3">{d.notes}</p>}
           {d.recurring && (
@@ -295,7 +305,7 @@ export default function PublicPay() {
               )}
               {err && <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{err}</p>}
               <Button type="submit" disabled={busy || (testMode && (!f.number || !f.expiry || !f.cvc)) || (d.type === "link" && !f.email)} className="mt-1 w-full">
-                {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />} {busy ? (testMode ? "Processing…" : "Opening Stripe…") : testMode ? `Pay ${fmtUsd(d.total_cents)}` : `Pay ${fmtUsd(d.total_cents)} with Stripe`}
+                {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />} {busy ? (testMode ? "Processing…" : "Opening Stripe…") : testMode ? `Pay ${fmtUsd(payCents)}` : `Pay ${fmtUsd(payCents)} with Stripe`}
               </Button>
               {testMode ? (
                 <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-300">

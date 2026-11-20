@@ -73,6 +73,8 @@ const EXCLUDED_COLLECTIONS = {
   CallRecordingMarker: "Internal call-recording webhook receipts.",
   SendgridEvent: "Internal email-event receipts.",
   SiteVisit: "Internal page-view dedupe markers.",
+  // Also holds Stripe events waiting for their subscription (billing/payments.js parkEvent): Stripe ids, amounts and
+  // periods only (no customer details), cleared when applied or after 7 days.
   PayWebhookEvent: "Internal payment-webhook receipts.",
   BookingSlotLock: "Internal booking slot locks.",
   AccountExport: "Records of data exports like this one.",

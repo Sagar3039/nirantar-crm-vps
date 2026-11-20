@@ -366,8 +366,10 @@ export function salesReport(deals, transactions = [], pipelineNames = {}, { rang
     .sort((a, b) => a.rank - b.rank || a.pipeline.localeCompare(b.pipeline) || a.order - b.order || b.count - a.count)
     .map(({ rank: _rank, order: _order, ...row }) => row);
 
-  const paid = (transactions || []).filter((t) => t.status === "succeeded");
-  const refunded = (transactions || []).filter((t) => t.status === "refunded");
+  // Test-mode payments (mock test cards, Stripe test keys) are not revenue (functions/src/billing/testMode.js).
+  const real = (transactions || []).filter((t) => t.mode !== "test" && t.livemode !== false);
+  const paid = real.filter((t) => t.status === "succeeded");
+  const refunded = real.filter((t) => t.status === "refunded");
   return {
     total: created.length,
     created: created.length,

@@ -125,6 +125,20 @@ function createStripeGateway({ client = null, clientId = null, webhookSecret = n
       return need().checkout.sessions.retrieve(id, {}, on(accountId));
     },
 
+    /** Expires an open Checkout Session so it can no longer be paid (Stripe refuses for a completed one: throws). */
+    async expireCheckoutSession(accountId, id) {
+      return need().checkout.sessions.expire(id, {}, on(accountId));
+    },
+
+    /**
+     * The paid InvoicePayment objects of an invoice (API 2025-03-31.basil and later: Invoice has no payment_intent /
+     * charge any more). Each: { status, is_default, payment: { type, payment_intent | charge } }.
+     */
+    async listInvoicePayments(accountId, invoiceId) {
+      const r = await need().invoicePayments.list({ invoice: invoiceId, status: "paid", limit: 10 }, on(accountId));
+      return r.data || [];
+    },
+
     async createCoupon(accountId, { percentOff, amountOffCents, currency = "usd", name }) {
       const params = { duration: "once", name: String(name || "Discount").slice(0, 40) };
       if (percentOff) params.percent_off = percentOff; else { params.amount_off = amountOffCents; params.currency = currency; }
