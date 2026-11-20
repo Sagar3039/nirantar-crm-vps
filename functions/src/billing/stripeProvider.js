@@ -7,7 +7,9 @@
  *   detachCard(paymentMethodId)                     -> { ok }
  *   charge({ customerId, paymentMethodId, amount, currency, description, idempotencyKey, connectedAccount? })
  *                                                   -> { ok, id, failure_code?, failure_message? }
- *   refund({ chargeId, amount, connectedAccount? }) -> { ok, id }
+ *   refund({ chargeId, amount, connectedAccount?, idempotencyKey? }) -> { ok, id }
+ *
+ * Platform billing reaches this through providers/stripe.js (the PaymentProvider interface); it is legacy.
  *   createConnectAccount()                          -> throws: Standard accounts connect through OAuth
  *
  * PCI: this provider never accepts raw card numbers. If the caller passes card fields without a
@@ -86,11 +88,15 @@ function createStripeProvider(gateway = getStripeGateway()) {
       }
     },
 
-    async refund({ chargeId, amount, connectedAccount }) {
+    async refund({ chargeId, amount, connectedAccount, idempotencyKey }) {
       const id = String(chargeId || "");
+      if (!id) throw new StripeConfigError("Nothing to refund: the payment id is missing.");
       const params = id.startsWith("pi_") ? { payment_intent: id } : { charge: id };
       if (amount) params.amount = amount;
-      const r = await s().refunds.create(params, connectedAccount ? { stripeAccount: connectedAccount } : undefined);
+      const opts = {};
+      if (connectedAccount) opts.stripeAccount = connectedAccount;
+      if (idempotencyKey) opts.idempotencyKey = String(idempotencyKey).slice(0, 255);
+      const r = await s().refunds.create(params, Object.keys(opts).length ? opts : undefined);
       return { ok: r.status !== "failed" && r.status !== "canceled", id: r.id };
     },
 

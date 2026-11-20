@@ -13,7 +13,7 @@ let _svc = null;
 function billingService() {
   if (!_svc) {
     const { admin, db } = require("../lib/admin");
-    const { getProvider } = require("./provider");
+    const { getPaymentProvider } = require("./providers/registry");
     const { createBillingService } = require("./service");
     const { createLifecycle } = require("./lifecycle");
     const lifecycle = createLifecycle({
@@ -21,7 +21,8 @@ function billingService() {
       deleteAuthUser: (uid) => admin.auth().deleteUser(uid),
       purgeFiles: (prefix) => admin.storage().bucket().deleteFiles({ prefix, force: true }),
     });
-    _svc = createBillingService({ db, provider: getProvider(), lifecycle });
+    // Platform billing provider (Razorpay / legacy Stripe / mock), fail-closed rules in providers/registry.js.
+    _svc = createBillingService({ db, provider: getPaymentProvider(), lifecycle });
   }
   return _svc;
 }

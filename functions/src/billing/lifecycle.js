@@ -610,7 +610,8 @@ function createLifecycle({
         if (acc.scope !== "agency") continue;
         if (!acc.terminated_at) {
           // Locked before the lifecycle existed: start its 90 days now (first reminder at 60 days left).
-          await col("BillingAccount").doc(d.id).set({ ...d.data(), terminated_at: now, deletion_reminders_sent: [] });
+          // Field updates only: a whole-document write here could undo a wallet movement made meanwhile (B2).
+          await col("BillingAccount").doc(d.id).update({ terminated_at: now, deletion_reminders_sent: [] });
           await log("agency.retention_started", acc.owner_id, { deletion_at: iso(now + core.RETENTION_DAYS * core.DAY) });
           continue;
         }
@@ -626,7 +627,7 @@ function createLifecycle({
           const finalAt = fresh.data().final_reminder_at || null;
           if (!finalAt) {
             const sent = fresh.data().deletion_reminders_sent || [];
-            await col("BillingAccount").doc(d.id).set({ ...fresh.data(), final_reminder_at: now, deletion_reminders_sent: Array.from(new Set([...sent, ...core.DELETION_REMINDER_DAYS])) });
+            await col("BillingAccount").doc(d.id).update({ final_reminder_at: now, deletion_reminders_sent: Array.from(new Set([...sent, ...core.DELETION_REMINDER_DAYS])) });
             await log("agency.deletion_reminder", agencyId, { days_left: finalDays, deletion_at: iso(now + finalDays * core.DAY) });
             out.reminders++;
             continue;
@@ -640,7 +641,7 @@ function createLifecycle({
         if (due !== undefined) {
           const remindersNow = core.DELETION_REMINDER_DAYS.filter((r) => daysLeft <= r);
           const isFinal = remindersNow.includes(Math.min(...core.DELETION_REMINDER_DAYS));
-          await col("BillingAccount").doc(d.id).set({ ...d.data(), deletion_reminders_sent: Array.from(new Set([...sent, ...remindersNow])), ...(isFinal ? { final_reminder_at: now } : {}) });
+          await col("BillingAccount").doc(d.id).update({ deletion_reminders_sent: Array.from(new Set([...sent, ...remindersNow])), ...(isFinal ? { final_reminder_at: now } : {}) });
           await log("agency.deletion_reminder", agencyId, { days_left: daysLeft, deletion_at: iso(delAt) });
           out.reminders++;
         }

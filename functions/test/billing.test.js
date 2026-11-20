@@ -6,48 +6,9 @@ const { mock } = require("../src/billing/provider");
 const { createBillingService } = require("../src/billing/service");
 const { createPaymentsService } = require("../src/billing/payments");
 
-// ---- tiny in-memory Firestore (equality queries, transactions) ----
-function makeDb() {
-  const store = new Map();
-  let n = 0;
-  const ref = (coll, id) => {
-    const key = `${coll}/${id}`;
-    return {
-      id,
-      get: async () => ({ id, exists: store.has(key), data: () => JSON.parse(JSON.stringify(store.get(key))) }),
-      set: async (d, opts) => { const next = JSON.parse(JSON.stringify(d)); store.set(key, opts?.merge && store.has(key) ? { ...store.get(key), ...next } : next); },
-      create: async (d) => { if (store.has(key)) throw new Error("exists"); store.set(key, JSON.parse(JSON.stringify(d))); },
-      delete: async () => { store.delete(key); },
-      update: async (upd) => { if (!store.has(key)) throw new Error("not found"); store.set(key, { ...store.get(key), ...upd }); },
-    };
-  };
-  const query = (coll, filters = [], lim = Infinity) => ({
-    where: (f, op, v) => query(coll, [...filters, [f, v]], lim),
-    limit: (x) => query(coll, filters, x),
-    get: async () => {
-      const docs = [];
-      for (const [k, v] of store) {
-        if (!k.startsWith(`${coll}/`)) continue;
-        if (filters.every(([f, val]) => v[f] === val)) docs.push({ id: k.slice(coll.length + 1), data: () => JSON.parse(JSON.stringify(v)) });
-      }
-      const sliced = docs.slice(0, lim);
-      return { docs: sliced, empty: sliced.length === 0 };
-    },
-  });
-  return {
-    store,
-    collection: (coll) => ({
-      doc: (id) => ref(coll, id === undefined ? `auto${++n}` : id),
-      add: async (d) => { const id = `auto${++n}`; store.set(`${coll}/${id}`, JSON.parse(JSON.stringify(d))); return { id }; },
-      where: (...a) => query(coll).where(...a),
-    }),
-    runTransaction: async (fn) => fn({
-      get: (r) => r.get(),
-      set: (r, d, o) => r.set(d, o),
-      update: (r, d) => r.update(d),
-    }),
-  };
-}
+// ---- in-memory Firestore with real transaction semantics, orderBy and cursors (helpers/memoryDb.js) ----
+// (Was a tiny local fake that ran transactions sequentially and had no orderBy; the paginated billingTick needs both.)
+const { makeDb } = require("./helpers/memoryDb");
 
 const GOOD = { number: "4242 4242 4242 4242", exp_month: 12, exp_year: 2099, cvc: "123", name: "Test" };
 const card = (number) => ({ ...GOOD, number });

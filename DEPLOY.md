@@ -582,3 +582,96 @@ sites) signs in to Auth and Firestore without App Check.
    `npm run dev`, copy the debug token the browser console prints into App Check -> Apps -> Manage debug tokens, then
    set `VITE_APPCHECK_DEBUG_TOKEN=<that token>`. A debug token mints valid tokens for anyone who has it, so
    `vite build` refuses to run while it is set. Emulator runs (`VITE_USE_FIREBASE_EMULATOR=true`) never start App Check.
+
+## Razorpay
+
+Platform billing (agency subscriptions, add-ons, pause plan, wallet top-ups and auto-recharge, SaaS clients) charges
+through the provider chosen by `BILLING_PROVIDER` (`functions/src/billing/providers/registry.js`). Razorpay is the live
+rail; Stripe is legacy; the mock is for tests and development. Design: `docs/billing/README.md` and
+`docs/billing/TARGET_ARCHITECTURE.md` section 7.
+
+### What a deploy does when nothing is set (today)
+
+- `BILLING_PROVIDER` is unset, so billing keeps the **mock** provider exactly as before (USD, test cards, no money
+  moves). New: every instance logs `PAYMENTS ARE NOT LIVE` once, and `billing` `summary` / `catalog` return
+  `provider: { name: "mock", live: false, mode: "mock", warning: "..." }` so the app can say payments are not live.
+- No Razorpay secret is declared, so the deploy needs nothing new. (firebase-tools checks every declared
+  `defineSecret` on deploy and fails a non-interactive deploy if it does not exist; the Razorpay secrets are only
+  declared when `BILLING_PROVIDER=razorpay` is in the deploy-time `functions/.env.<project>`.)
+- One new function, `razorpayWebhook` (HTTP, us-central1, public). Until Razorpay is configured it answers 503.
+- `billingTick` now runs with `timeoutSeconds: 540`, 512 MiB, one instance, and pages through every account (the old
+  500-per-status cap is gone). It stops after about 8 minutes and resumes from `BillingConfig/tick_state` next run.
+- Every charge now writes a pending `BillingInvoice` (deterministic id) before calling the provider, and the outcome
+  is applied once, in a transaction. Money operations on one account hold a lease (`BillingLock/{account}`).
+- Auto-recharge failures back off (10 min, 1 h, 6 h, 24 h) and switch auto-recharge off after 4 failures in a row
+  (before: retried every 10 minutes forever). Refunds of wallet top-ups take the money back out of the wallet.
+- Firestore rules: two explicit deny-all lines (`BillingProviderOrder`, `BillingLock`); both already fell under the
+  catch-all deny, so deploying the rules is optional.
+- Optional, stricter now: `BILLING_STRICT=true` makes production refuse to run without an explicit `BILLING_PROVIDER`;
+  `BILLING_PROVIDER=mock` (explicit) in production accepts only published test card numbers.
+
+### Go live in Razorpay **test mode**
+
+1. **Razorpay dashboard (Test Mode):** Account & Settings -> API Keys -> Generate Test Key. Note the Key Id
+   (`rzp_test_...`) and the Key Secret. Ask Razorpay support to enable **Recurring Payments** (cards, UPI AutoPay,
+   eMandate) on the account if the dashboard does not show them; turn on automatic capture.
+2. **Secrets** (Secret Manager; they must exist before the deploy in step 5):
+   ```bash
+   firebase functions:secrets:set RAZORPAY_KEY_SECRET --project <project>      # the Key Secret
+   firebase functions:secrets:set RAZORPAY_WEBHOOK_SECRET --project <project>  # a long random string, also used in step 4
+   ```
+3. **Env** in `functions/.env.<project>` (not a shell variable: the deploy reads this file):
+   ```
+   BILLING_PROVIDER=razorpay
+   RAZORPAY_KEY_ID=rzp_test_xxxxxxxxxxxxxx
+   BILLING_MERCHANT_NAME=Nirantar CRM        # optional: the name shown in Razorpay Checkout
+   ```
+4. **Webhook** (Razorpay dashboard -> Account & Settings -> Webhooks -> Add New Webhook; Test Mode asks for the OTP
+   `754081`): URL `https://us-central1-<project>.cloudfunctions.net/razorpayWebhook`, Secret = the
+   `RAZORPAY_WEBHOOK_SECRET` value, Active events:
+   `payment.captured`, `payment.failed`, `order.paid`, `refund.processed`, `refund.failed`,
+   `payment.dispute.created`, `payment.dispute.action_required`, `payment.dispute.under_review`,
+   `payment.dispute.won`, `payment.dispute.lost`, `payment.dispute.closed`,
+   `token.confirmed`, `token.rejected`, `token.cancelled`, `token.paused`.
+5. **Prices** (Firestore console, document `BillingConfig/prices`; amounts in paise, usage in micro-rupees per unit).
+   Nothing is charged in INR until these exist; missing ones fail with "Prices in INR are not set yet":
+   ```
+   { INR: { starter: { month, year }, unlimited: { month, year }, agency_pro: { month, year },
+            addons: { workflow_premium: { month }, conversation_ai: { month } }, pause: { month },
+            wallet: { topup_min, topup_max, recharge_min?, recharge_max?, threshold_min? },
+            usage: { sms_outbound, sms_inbound, email, ai_agent, ... } } }
+   ```
+   Optional `BillingConfig/razorpay`: `{ mandate_max_amount_minor, emandate_max_amount_minor, mandate_expire_years }`
+   (defaults: 1,500,000 paise = INR 15,000, the RBI limit for debits without extra authentication; 10 years).
+6. **Deploy all functions** (env and secret changes reach a function only when it is redeployed):
+   `npm run deploy -- <project> functions`. The Razorpay key secret is bound only to `billing`, `billingTick`,
+   `billingLockMirror` (starts auto-recharges, since send functions cannot charge) and `razorpayWebhook` (which also
+   gets the webhook secret). After rotating a secret: `npm run deploy -- <project> functions --with-secret RAZORPAY_KEY_SECRET`.
+7. **Check:** `billing` `summary` returns `provider: { name: "razorpay", keyId: "rzp_test_...", currency: "INR",
+   live: false, mode: "test" }`; Razorpay's webhook page shows 200s. A misconfigured Razorpay (missing key id or
+   secret) never falls back to the mock: payments answer "Payments are unavailable right now: ..." and renewals are
+   skipped (nobody is pushed into dunning).
+
+Going live later is the same with live keys (`rzp_live_...`, live webhook, live secrets).
+
+### What changes for existing accounts when `BILLING_PROVIDER=razorpay` (owner decision, backlog B17)
+
+Accounts created under the mock are billed in USD with mock cards, which Razorpay cannot charge. They are **not**
+charged and **not** put into dunning: their renewals are skipped (logged) and they keep access until migrated. An
+account with no wallet balance, no credit and no real payment moves to INR when its admin sets up a Razorpay payment
+method; one holding a mock-era wallet balance or credit is refused ("Contact support to move it to INR") until the owner
+decides how to migrate it.
+
+### How payments flow (for support)
+
+- Saving a method: `payment_method_setup_start` opens Razorpay Checkout for an INR 1 card / UPI authorisation (INR 0
+  for eMandate) with `recurring`; `payment_method_setup_complete` verifies the signature, saves the token / mandate as the
+  default method and refunds the INR 1.
+- Renewals and auto-recharge are charged with the saved token. Razorpay sends the customer the pre-debit notice and
+  debits about 36 hours later, so the invoice stays `pending` and access continues until the `payment.captured` /
+  `payment.failed` webhook. A failure enters the usual dunning (grace, retries, lock).
+- Above INR 15,000 (or above the mandate's limit) a debit needs the customer: the invoice becomes `requires_action`
+  and the customer pays it on-session (`invoice_pay_start` / `invoice_pay_complete`); renewals count it as a failed
+  attempt in the meantime.
+- Plan changes, add-ons, pause / reactivation and manual top-ups are paid on-session through Checkout
+  (`requires_action` + `checkout` in the callable's answer; then `invoice_pay_complete` or `top_up_complete`).

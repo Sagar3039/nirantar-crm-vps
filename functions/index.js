@@ -189,7 +189,7 @@ module.exports = {
   unsubscribe: tracking.unsubscribe, // unsubscribe page
   countdownTimer: tracking.countdownTimer, // embeddable countdown timer page
 
-  // Billing (mock payment provider - swap in billing/provider.js for live Stripe)
+  // Billing (provider from BILLING_PROVIDER: razorpay | stripe (legacy) | mock - see billing/providers/registry.js)
   billing: billingApi.billing,
   access: billingApi.access, // plan entitlements (drives menus / route guards)
   createSubAccount: billingApi.createSubAccount, // plan-limited sub-account creation
@@ -203,6 +203,7 @@ module.exports = {
   tenantLockOnAgency: require("./src/billing/lockMarkers").tenantLockOnAgency, // TenantLock markers for firestore.rules
   tenantLockOnSubAccount: require("./src/billing/lockMarkers").tenantLockOnSubAccount,
   stripeWebhook: billingApi.stripeWebhook,
+  razorpayWebhook: billingApi.razorpayWebhook, // Razorpay payments / refunds / disputes / tokens (us-central1, see DEPLOY.md "Razorpay")
 
   // Snapshots & Templates
   snapshots: snapshots.snapshots,
