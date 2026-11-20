@@ -645,8 +645,8 @@ rail; Stripe is legacy; the mock is for tests and development. Design: `docs/bil
    (defaults: 1,500,000 paise = INR 15,000, the RBI limit for debits without extra authentication; 10 years).
 6. **Deploy all functions** (env and secret changes reach a function only when it is redeployed):
    `npm run deploy -- <project> functions`. The Razorpay key secret is bound only to `billing`, `billingTick`,
-   `billingLockMirror` (starts auto-recharges, since send functions cannot charge) and `razorpayWebhook` (which also
-   gets the webhook secret). After rotating a secret: `npm run deploy -- <project> functions --with-secret RAZORPAY_KEY_SECRET`.
+   `billingLockMirror` (starts auto-recharges, since send functions cannot charge), `billingReconcile` (reads payments,
+   settles stuck invoices) and `razorpayWebhook` (which also gets the webhook secret). After rotating a secret: `npm run deploy -- <project> functions --with-secret RAZORPAY_KEY_SECRET`.
 7. **Check:** `billing` `summary` returns `provider: { name: "razorpay", keyId: "rzp_test_...", currency: "INR",
    live: false, mode: "test" }`; Razorpay's webhook page shows 200s. A misconfigured Razorpay (missing key id or
    secret) never falls back to the mock: payments answer "Payments are unavailable right now: ..." and renewals are
@@ -675,3 +675,73 @@ decides how to migrate it.
   attempt in the meantime.
 - Plan changes, add-ons, pause / reactivation and manual top-ups are paid on-session through Checkout
   (`requires_action` + `checkout` in the callable's answer; then `invoice_pay_complete` or `top_up_complete`).
+
+## Billing e-mails and nightly reconciliation (backlog B12, B18)
+
+Code: `functions/src/billing/notices.js` (+ `noticeEmails.js` copy), `reconcile.js`, `billingJobs.js` (the functions).
+Tests: `functions/test/billing-notices.test.js`, `billing-reconcile.test.js`. Neither touches the billing engine: they
+react to what it writes, and the reconciliation changes money only through `applyPaymentOutcome` (stuck invoices).
+
+**New functions (5):** `billingNoticeOnInvoice` / `billingNoticeOnAccount` / `billingNoticeOnEvent` (Firestore
+triggers, us-central1), `billingNoticeTick` (daily 09:00 IST, us-east1), `billingReconcile` (daily 04:00 IST, us-east1,
+540 s; it also binds `RAZORPAY_KEY_SECRET` when `BILLING_PROVIDER=razorpay` is in the deploy-time env). Deploy them as
+one batch. Rules: two explicit deny-all lines (`BillingNotice`, `BillingReconciliation`); both already fell under the
+catch-all deny, so deploying the rules is optional. No new index.
+
+### The e-mails
+
+| E-mail | Sent when | To |
+|---|---|---|
+| Payment receipt (number, amount in the invoice currency, date, method) | an invoice becomes paid (amount > 0) | payer |
+| Payment failed (reason, next retry, grace end, lock date; deletion date once locked) | an automatic attempt fails (renewal, dunning retry, auto-recharge) | payer |
+| Approve your payment (INR 15,000 mandate rule / 3-D Secure, link to Pay now) | an automatic attempt needs the customer | payer |
+| Free trial ends in 7 / 3 / 1 day(s) (price to be charged, or "add a payment method") | `billingNoticeTick` | payer |
+| Subscription canceled / free trial ended (data kept until ...) / account suspended | the account's status changes | payer |
+| Account scheduled for deletion / final reminder | `lifecycleTick`'s reminder rows (60 / 30 / 5 days, `agency.deletion_reminder`) | agency owners |
+| Wallet balance low / wallet empty (sending paused) | the balance crosses below the auto-recharge threshold (only when auto-recharge is off) or to 0; once per crossing, at most once a day per level | payer |
+| Wallet auto-recharge turned off | 4 failures in a row (`wallet.auto_recharge_disabled`) | payer |
+| Billing reconciliation findings | `billingReconcile` found something | platform admins |
+
+"Payer": an agency's own billing goes to its agency owners and the account's billing e-mail; a sub-account's (SaaS
+client, client wallet) to its admins and billing e-mail (agency owners when it has no admin), **white-labelled**: the
+agency's name as sender and in the text, never the platform's (unless the agency has no name). Each e-mail also lands
+in the bell (types `payment_*`, `subscription_*`, `account_deletion`: the Payments filter), except where
+`lib/notifyEvents.js` already rang it (first failure / lock of a subscription). A client wallet's low-balance and
+auto-recharge-off alerts also ring the agency owners' bell.
+
+**Which need the platform sender:** every agency, trial, deletion and reconciliation e-mail goes **only** through the
+platform sender (`EmailSettings` `agency_default` with no `agency_id`, or `SENDGRID_API_KEY` + `PLATFORM_FROM_EMAIL`,
+section 3b). Sub-account e-mails go through the agency's own Email Settings when it has a SendGrid key and a from
+address, else through the platform sender under the agency's name. **Production has no platform sender today**: the
+bell entries are written and each e-mail is skipped with one log line
+(`[billingNotices] receipt e-mail skipped for agency_x: no platform e-mail sender is configured`); billing is never
+blocked. Set the platform sender to turn the e-mails on (nothing else to do). `BILLING_MERCHANT_NAME` is the platform
+name printed in agency e-mails (default "Nirantar CRM").
+
+Each notice is sent once: `BillingNotice/{id}` (server-only; kind, account key, counts, no address or amount) is
+claimed before sending. Only low-balance alerts are optional: Notifications -> "Low wallet balance" (and the person's
+"Email notifications" switch); receipts, failures, trial, cancellation and deletion notices always go.
+
+### The reconciliation report
+
+`billingReconcile` lists the provider's payments and refunds of the last 7 days (pages of 100, 250 ms apart, at most
+300 extra payment look-ups, stops at 8 minutes) and compares them with `BillingProviderOrder`, `BillingInvoice` and
+`WalletTransaction`. Settings (optional) in `BillingConfig/reconcile`: `{ days: 7, pending_hours: 72 }`. With the mock
+provider or Razorpay not configured it only logs `[billingReconcile] skipped: ...` once per instance and writes nothing.
+
+Each run writes `BillingReconciliation/<YYYY-MM-DD>` (IST date; a re-run the same day replaces it): `window`,
+`totals` (payments, captured, refunds, invoices checked, look-ups), `counts` per finding type, `by_severity`,
+`findings` (first 500: type, check a-e, severity, invoice / payment / order / refund ids, account key, our amount vs
+the provider's), `resolved`, `complete` (false: a limit was hit, the next night's overlapping window covers it) and
+`alerted`. The platform admins get a bell entry and an e-mail only when there are findings.
+
+| Finding | Meaning | What to do |
+|---|---|---|
+| `captured_without_invoice` (a) | money captured, no invoice of ours (`unknown_order`: not a billing order) | find the payment in Razorpay; refund it or attach it by hand |
+| `captured_invoice_unpaid` (a) | captured, our invoice is open / void | check the webhook log (`BillingWebhookEvent`), then retry the event or refund |
+| `duplicate_capture` (a) | a second payment for an invoice already paid | refund the extra payment |
+| `paid_without_payment`, `paid_payment_not_captured` (b) | invoice paid, no captured payment behind it | investigate before the next renewal; the invoice may need voiding |
+| `amount_mismatch`, `currency_mismatch`, `refund_amount_mismatch` (c) | amounts differ | compare in the Razorpay dashboard |
+| `refund_not_recorded`, `refund_not_in_wallet`, `refund_failed_not_recorded`, `refund_unmatched` (d) | refunds not reflected in our records / the wallet | record or correct the refund (wallet adjustment) |
+| `stuck_pending` (e) | pending longer than `pending_hours`; `detail` `applied_paid` / `applied_failed` = settled from Razorpay's final state through `applyPaymentOutcome` (BillingEvent rows with `source: "reconcile"`), anything else = still open | only the unresolved ones need a look |
+| `setup_not_refunded`, `authorized_not_captured` | an INR 1 card authorisation not refunded; an authorised payment never captured | refund / capture in the Razorpay dashboard |

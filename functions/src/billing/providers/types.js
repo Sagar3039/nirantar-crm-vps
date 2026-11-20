@@ -113,6 +113,9 @@
  * @property {(rawBody: string | Buffer, headers: object) => { eventId: string | null, event: object }} verifyWebhook   throws on a bad signature
  * @property {(body: object, opts?: { eventId?: string }) => NormalizedEvent[]} normalizeEvent
  * @property {(a: { paymentId: string, account?: string }) => Promise<object>} [fetchPayment]   latest state (fetch-latest)
+ * @property {(a: { from: number, to: number, count?: number, skip?: number, account?: string }) => Promise<{ items: object[] }>} [listPayments]  one page, for reconcile.js
+ * @property {(a: { from: number, to: number, count?: number, skip?: number, account?: string }) => Promise<{ items: object[] }>} [listRefunds]   one page, for reconcile.js
+ * @property {(a: { orderId: string, account?: string }) => Promise<object[]>} [fetchOrderPayments]   an order's payments, for reconcile.js
  */
 
 const EVENT_TYPES = Object.freeze([

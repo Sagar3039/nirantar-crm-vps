@@ -359,6 +359,24 @@ describe('firestore.rules (emulator)', { skip }, () => {
         await assertFails(ref(as(who), 'AccountDeletionRequest', 'agency_B').set({ scope: 'agency', agency_id: 'B', status: 'pending', purge_at: '2000-01-01T00:00:00.000Z' }));
       }
     });
+    it('billing e-mail records and reconciliation reports are server-only, even for the platform admin and the account owner', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await ctx.firestore().collection('BillingNotice').doc('receipt_inv1').set({ kind: 'receipt', account_key: 'agency_A', agency_id: 'A', status: 'done' });
+        await ctx.firestore().collection('BillingNotice').doc('state_lowbal_agency_A').set({ kind: 'low_balance_state', account_key: 'agency_A', level: 1 });
+        await ctx.firestore().collection('BillingReconciliation').doc('2026-11-20').set({ date: '2026-11-20', provider: 'razorpay', findings_total: 1 });
+      });
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'BillingNotice', 'receipt_inv1').get());
+        await assertFails(as(who).collection('BillingNotice').where('agency_id', '==', 'A').get());
+        await assertFails(ref(as(who), 'BillingNotice', 'state_lowbal_agency_A').update({ level: 0 })); // re-arming alerts is the server's
+        await assertFails(ref(as(who), 'BillingNotice', 'receipt_inv2').set({ kind: 'receipt', account_key: 'agency_A', status: 'done' }));
+        await assertFails(ref(as(who), 'BillingNotice', 'receipt_inv1').delete());
+        await assertFails(ref(as(who), 'BillingReconciliation', '2026-11-20').get());
+        await assertFails(as(who).collection('BillingReconciliation').get());
+        await assertFails(ref(as(who), 'BillingReconciliation', '2026-11-21').set({ date: '2026-11-21', findings_total: 0 }));
+      }
+      await assertFails(ref(anon(), 'BillingReconciliation', '2026-11-20').get());
+    });
   });
 
   // The recording policy changes only through the saveRecordingSettings callable (validated + audit-logged).
