@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Loader2, Rocket, ExternalLink, Crown, PackageOpen, Users, Check } from "lucide-react";
@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/AuthContext";
 import { agencyTarget, saas, catalog as fetchCatalog } from "@/lib/billingApi";
+import { actionOutcome, newRequestId } from "@/lib/billingProviderModel";
 import { ConnectCard } from "@/components/billing/StripeConnectPanel";
 import { Loading, ErrorBox, StatusBadge, CardDialog, useAsync, fmtUsd, fmtMicros, fmtDate } from "@/components/billing/shared";
 import { Page, PageHeader, PageTabs, Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
@@ -21,6 +22,7 @@ const FEATURE_LABEL = {
   ai_agents: "AI Agents", marketing: "Marketing", automation: "Automation", sites: "Sites", memberships: "Memberships",
   media_storage: "Media Storage", reputation: "Reputation", reporting: "Reporting",
 };
+const CLIENT_PENDING_MESSAGE = "Payment processing — the client is created as soon as it's confirmed.";
 const blankPlan = (features) => ({
   name: "", description: "", price_monthly: "97", price_yearly: "970", trial_days: 0, setup_fee: "0",
   features: Object.fromEntries(features.map((f) => [f, true])), rebilling: { enabled: true, markup_percent: 0 }, is_active: true,
@@ -86,13 +88,20 @@ function AddClientDialog({ open, onClose, plans, testCards, onCreate }) {
   const [step, setStep] = useState(0);
   const [f, setF] = useState({ planId: "", interval: "monthly", name: "", email: "", first_name: "", last_name: "", phone: "" });
   const [busy, setBusy] = useState(false);
+  // One idempotency key per opening of the dialog: a double click or a retry after an error sends the same key, so
+  // the server creates (and charges) the client once. A fresh key after a success.
+  const [requestId, setRequestId] = useState(null);
+  useEffect(() => { if (open) setRequestId(newRequestId()); }, [open]);
   const plan = active.find((p) => p.id === (f.planId || active[0]?.id));
   const price = plan ? (f.interval === "yearly" ? plan.price_yearly_cents : plan.price_monthly_cents) : 0;
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const valid = f.name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email) && plan;
 
   const create = async (card) => {
-    await onCreate({ planId: plan.id, interval: f.interval, client: { name: f.name, email: f.email, first_name: f.first_name, last_name: f.last_name, phone: f.phone }, card });
+    const request_id = requestId || newRequestId();
+    if (!requestId) setRequestId(request_id);
+    await onCreate({ planId: plan.id, interval: f.interval, client: { name: f.name, email: f.email, first_name: f.first_name, last_name: f.last_name, phone: f.phone }, card, request_id });
+    setRequestId(newRequestId());
     setStep(0); onClose();
   };
 
@@ -390,7 +399,14 @@ export default function Reselling() {
 
       {editing && <PlanDialog open key={editing.id || "new"} initial={editing} features={cat.saas_features} onClose={() => setEditing(null)} onSave={savePlan} />}
       <AddClientDialog open={adding} onClose={() => setAdding(false)} plans={ov.plans} testCards={cat.test_cards}
-        onCreate={async (payload) => { await saas(target, "create_client", payload); toast.success("Client added and subscribed"); await reload(); }} />
+        onCreate={async (payload) => {
+          const out = actionOutcome(await saas(target, "create_client", payload));
+          // { ok: false, status: "pending", sub_account_id }: the first payment is still processing.
+          if (out.kind === "succeeded") toast.success("Client added and subscribed");
+          else if (out.kind === "failed") toast.error(out.message);
+          else toast(out.kind === "pending" ? CLIENT_PENDING_MESSAGE : out.message);
+          await reload();
+        }} />
     </Page>
   );
 }

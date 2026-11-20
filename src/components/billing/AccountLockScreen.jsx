@@ -8,7 +8,7 @@ import { useEntitlements } from "@/lib/EntitlementsContext";
 import { agencyTarget, bill, subTarget, catalog as fetchCatalog } from "@/lib/billingApi";
 import { chargeOutcome, isRazorpay, normalizeProvider, PENDING_MESSAGE, providerFrom } from "@/lib/billingProviderModel";
 import { CardDialog, fmtDate } from "./shared";
-import { STAGE_LABEL, busyButtonProps, useMandateSetup, usePayInvoice } from "./razorpay";
+import { ProcessingNotice, STAGE_LABEL, busyButtonProps, useChargeAction, useMandateSetup, usePayInvoice, usePendingRefresh } from "./razorpay";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import WorkspaceDeletionSection from "@/components/settings/WorkspaceDeletionSection";
 import ExportDataSection from "@/components/settings/ExportDataSection";
@@ -74,14 +74,17 @@ export default function AccountLockScreen({ accountId = null }) {
   // can_manage_billing is true for the admins of this account (the server checks again before any undo or export).
   const deletionAdmin = reason === "subaccount_deleted" && Boolean(accountId) && ent.canManageBilling;
 
-  const run = async (fn, ok) => {
+  // Reactivating a paused agency bills the plan: with Razorpay that can need Checkout or still be processing.
+  const agencyT = useMemo(() => agencyTarget(user), [user?.agencyId, user?.agency_id]);
+  const resume = useChargeAction({ target: agencyT, provider: null, onDone: () => ent.refresh?.() });
+  const reactivateRef = useRef(null);
+  usePendingRefresh(Boolean(resume.pendingInvoice), () => ent.refresh?.());
+  const reactivatePaused = async () => {
     setBusy(true);
-    try { await fn(); toast.success(ok); ent.refresh?.(); }
-    catch (e) { toast.error(e.message); }
-    finally { setBusy(false); }
+    try {
+      await resume.run(() => bill(agencyT, "resume"), { success: "Account reactivated - welcome back", returnFocusTo: reactivateRef.current });
+    } finally { setBusy(false); }
   };
-
-  const reactivatePaused = () => run(() => bill(agencyTarget(user), "resume"), "Account reactivated - welcome back");
   const openCard = async () => {
     try { setTestCards((await fetchCatalog()).test_cards || {}); } catch { /* card form still works without test cards */ }
     setCardOpen(true);
@@ -134,7 +137,11 @@ export default function AccountLockScreen({ accountId = null }) {
 
   const calm = reason === "paused" || reason === "subaccount_paused";
   const primary = ownerCanFix && reason === "paused"
-    ? <Button disabled={busy} onClick={reactivatePaused}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} Reactivate Account</Button>
+    ? (
+      <Button ref={reactivateRef} {...busyButtonProps(busy)} onClick={() => { if (!busy) reactivatePaused(); }}>
+        {busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {resume.paying ? STAGE_LABEL[resume.stage] : "Reactivate Account"}
+      </Button>
+    )
     : ownerCanFix
       ? <Button onClick={() => navigate("/settings?tab=billing")}>{reason === "payment_failed" ? "Update Card and Pay" : "Reactivate Account"}</Button>
       : rzFix
@@ -158,6 +165,7 @@ export default function AccountLockScreen({ accountId = null }) {
         </div>
         <h1 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-ink">{copy.title}</h1>
         <p className="mx-auto mt-2 max-w-[46ch] text-[13.5px] leading-6 text-ink-3">{copy.body}</p>
+        {resume.pendingInvoice && <ProcessingNotice className="mt-5 text-left" onRefresh={() => ent.refresh?.()} />}
 
         {deletionAdmin && (
           <div className="mt-5 space-y-4 text-left">

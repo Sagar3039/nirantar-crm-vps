@@ -259,6 +259,78 @@ export function chargeOutcome(result) {
   return { kind: "pending", message: PENDING_MESSAGE, invoiceId };
 }
 
+/**
+ * The answer of a billing action that may charge (pause, reactivate, add-ons, retry, SaaS reactivation). Razorpay can
+ * answer, instead of throwing:
+ *   { ok: false, status: "requires_action", checkout, invoice }   the customer pays the invoice in Razorpay Checkout
+ *   { ok: false, status: "pending", invoice }                      the bank is still processing it
+ * A completed action carries no `status` (Stripe, mock and older servers answer exactly as before), so it is a success
+ * whatever else it holds.
+ *   -> chargeOutcome's { kind, message, invoiceId }
+ */
+export function actionOutcome(res) {
+  if (!res || typeof res !== "object" || (!res.status && res.ok !== false)) return { kind: "succeeded", message: null, invoiceId: null };
+  return chargeOutcome(res);
+}
+
+/**
+ * Whether the invoice an action left "pending" is still processing: yes until the invoice list shows it settled
+ * (an invoice the list does not have yet still counts as processing).
+ */
+export function stillProcessing(pendingInvoice, invoices) {
+  if (!pendingInvoice) return false;
+  const cur = pendingInvoice.id ? (invoices || []).find((i) => i.id === pendingInvoice.id) : null;
+  return cur ? isInvoiceProcessing(cur) : true;
+}
+
+/**
+ * Idempotency key for one submission: a double click or a retry after a network error sends the same key, so the
+ * server applies it once. crypto.randomUUID needs a secure context (https or localhost); getRandomValues does not.
+ */
+export function newRequestId(cryptoImpl = globalThis.crypto) {
+  if (typeof cryptoImpl?.randomUUID === "function") return cryptoImpl.randomUUID();
+  const b = new Uint8Array(16);
+  if (typeof cryptoImpl?.getRandomValues === "function") cryptoImpl.getRandomValues(b);
+  else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40; // version 4
+  b[8] = (b[8] & 0x3f) | 0x80; // RFC 4122 variant
+  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/* ------------------------------------------------ platform admin adjustments */
+
+export const ADJUST_REASON_MIN = 3;
+export const ADJUST_REASON_MAX = 500;
+/** Wallet balances are micros (millionths of the major unit): 1 minor unit = 10,000 micros. */
+export const MICROS_PER_MINOR = 10000;
+
+/**
+ * The platform admin's "Adjust balance" form -> what to send, or what is still missing.
+ *   form      { kind: "wallet" | "credit", direction: "add" | "remove", amount: "250.50" (major units), reason }
+ *   balances  { walletMinor, creditMinor } current balances in minor units (omit when unknown)
+ *   -> { amountMinor: signed integer (negative for Remove) | null, reason: trimmed, blockers: [plain sentences], valid }
+ */
+export function adjustmentDraft({ kind, direction, amount, reason } = {}, currency = "USD", balances = {}) {
+  const blockers = [];
+  const typed = String(amount ?? "").trim();
+  const minor = typed ? toMinor(typed, currency) : NaN;
+  const amountOk = Number.isSafeInteger(minor) && minor > 0;
+  if (!typed) blockers.push("Enter an amount.");
+  else if (!amountOk) blockers.push("Enter an amount above zero, like 500 or 500.50.");
+  const why = String(reason ?? "").trim();
+  if (!why) blockers.push("Add a reason.");
+  else if (why.length < ADJUST_REASON_MIN) blockers.push(`The reason needs at least ${ADJUST_REASON_MIN} characters.`);
+  else if (why.length > ADJUST_REASON_MAX) blockers.push(`Shorten the reason to ${ADJUST_REASON_MAX} characters or fewer.`);
+  const known = kind === "credit" ? balances.creditMinor : balances.walletMinor;
+  const current = known == null ? NaN : Number(known);
+  if (amountOk && direction === "remove" && Number.isFinite(current) && minor > current) {
+    const what = kind === "credit" ? "account credit" : "wallet balance";
+    blockers.push(`That would take the ${what} below zero. You can remove up to ${formatMoney(Math.max(current, 0), currency)}.`);
+  }
+  return { amountMinor: amountOk ? (direction === "remove" ? -minor : minor) : null, reason: why, blockers, valid: blockers.length === 0 };
+}
+
 /** Errors from the callable that mean "could not reach the server" (worth a retry, not a business refusal). */
 export function isNetworkError(err) {
   const code = String(err?.code || "").replace(/^functions\//, "");

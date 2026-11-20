@@ -645,8 +645,8 @@ rail; Stripe is legacy; the mock is for tests and development. Design: `docs/bil
    (defaults: 1,500,000 paise = INR 15,000, the RBI limit for debits without extra authentication; 10 years).
 6. **Deploy all functions** (env and secret changes reach a function only when it is redeployed):
    `npm run deploy -- <project> functions`. The Razorpay key secret is bound only to `billing`, `billingTick`,
-   `billingLockMirror` (starts auto-recharges, since send functions cannot charge) and `razorpayWebhook` (which also
-   gets the webhook secret). After rotating a secret: `npm run deploy -- <project> functions --with-secret RAZORPAY_KEY_SECRET`.
+   `billingLockMirror` (starts auto-recharges, since send functions cannot charge), `deleteAgency` (cancels the deleted
+   agency's saved mandates / cards at Razorpay) and `razorpayWebhook` (which also gets the webhook secret). After rotating a secret: `npm run deploy -- <project> functions --with-secret RAZORPAY_KEY_SECRET`.
 7. **Check:** `billing` `summary` returns `provider: { name: "razorpay", keyId: "rzp_test_...", currency: "INR",
    live: false, mode: "test" }`; Razorpay's webhook page shows 200s. A misconfigured Razorpay (missing key id or
    secret) never falls back to the mock: payments answer "Payments are unavailable right now: ..." and renewals are

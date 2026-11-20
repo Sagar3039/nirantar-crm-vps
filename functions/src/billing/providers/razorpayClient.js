@@ -21,7 +21,9 @@ function toProviderError(status, body) {
   const description = String(e.description || "").slice(0, 300) || `Razorpay request failed (HTTP ${status}).`;
   const base = { providerCode: e.code || null, reason: e.reason || null, status };
   if (status === 401 || status === 403) {
-    return new ProviderError("Razorpay rejected the server's API keys. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.", { ...base, code: "failed-precondition", providerCode: e.code || "AUTHENTICATION_ERROR" });
+    // The platform's configuration, never the customer's payment: providerCode "provider_auth" so the engine keeps
+    // the attempt pending and alerts instead of putting anyone into dunning.
+    return new ProviderError("Razorpay rejected the server's API keys. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.", { ...base, code: "failed-precondition", providerCode: "provider_auth", reason: e.code || "AUTHENTICATION_ERROR" });
   }
   if (status === 404) return new ProviderError(description, { ...base, code: "not-found" });
   if (status === 409) return new ProviderError(description, { ...base, code: "aborted", retryable: false });

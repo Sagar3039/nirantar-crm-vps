@@ -1,21 +1,200 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Shield, Building2, Plus, RefreshCw, Ban, CheckCircle2, Trash2,
-  Users as UsersIcon, ArrowRight, Edit3, Check, Layers
+  Users as UsersIcon, ArrowRight, Edit3, Check, Layers, Wallet, ScrollText, Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { functions, db } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { collection, getDocs } from "firebase/firestore";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
-import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
+import { bill } from "@/lib/billingApi";
+import { currencySymbol, normalizeCurrency } from "@/lib/money";
+import { ADJUST_REASON_MAX, MICROS_PER_MINOR, adjustmentDraft, newRequestId } from "@/lib/billingProviderModel";
+import { ErrorBox, Notice, useAsync, fmtDate, fmtMicros, fmtMoney } from "@/components/billing/shared";
+import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/app/confirm";
+
+const ADJUST_KINDS = [{ key: "wallet", label: "Wallet balance" }, { key: "credit", label: "Account credit" }];
+const ADJUST_DIRECTIONS = [{ key: "add", label: "Add" }, { key: "remove", label: "Remove" }];
+const KIND_NAME = { wallet: "Wallet balance", credit: "Account credit" };
+const KIND_SHORT = { wallet: "Wallet", credit: "Credit" };
+
+/**
+ * Platform admin: add or remove an agency's wallet balance or account credit, with a required reason
+ * (billing callable: summary, admin_adjust, admin_adjustments). Mounted per opening, so each opening starts with a
+ * fresh request_id; a double click or a retry after an error reuses it (the server applies it once), and a success
+ * replaces it for the next adjustment.
+ */
+function AdjustBalanceDialog({ agency, onClose }) {
+  const uid = useId();
+  const ids = { amount: `${uid}-amount`, reason: `${uid}-reason`, reasonHint: `${uid}-reason-hint`, blocked: `${uid}-blocked`, history: `${uid}-history` };
+  const target = useMemo(() => ({ scope: "agency", agencyId: agency.id }), [agency.id]);
+  const summary = useAsync(() => bill(target, "summary"), [agency.id]);
+  const history = useAsync(() => bill(target, "admin_adjustments"), [agency.id]);
+  const [form, setForm] = useState({ kind: "wallet", direction: "add", amount: "", reason: "" });
+  const [requestId, setRequestId] = useState(() => newRequestId());
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setError(""); };
+
+  const account = summary.data?.account || null;
+  const currency = normalizeCurrency(account?.currency, "USD");
+  const money = (minor, opts) => fmtMoney(minor, currency, opts);
+  const balances = account
+    ? { walletMinor: Math.floor(Number(account.wallet?.balance_micros || 0) / MICROS_PER_MINOR), creditMinor: Number(account.credit_cents || 0) }
+    : {};
+  const draft = adjustmentDraft(form, currency, balances);
+  const blockers = account ? draft.blockers : [summary.error ? "The current balances couldn't be loaded." : "Loading the current balances…"];
+  const blocked = blockers.length > 0;
+  const adjustments = [...(history.data?.adjustments || [])].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+
+  const submit = async (e) => {
+    e?.preventDefault();
+    if (blocked || inFlight.current) return;
+    inFlight.current = true;
+    setSubmitting(true);
+    setError("");
+    try {
+      const res = await bill(target, "admin_adjust", { kind: form.kind, amount_minor: draft.amountMinor, reason: draft.reason, request_id: requestId });
+      const adj = res?.adjustment || {};
+      const amount = fmtMoney(adj.amount_minor ?? draft.amountMinor, adj.currency || currency, { sign: true });
+      const what = KIND_NAME[adj.kind || form.kind];
+      toast.success(res?.duplicate ? `Already recorded: ${what} ${amount}. It was not applied twice.` : `${what} adjusted: ${amount}`);
+      setRequestId(newRequestId());
+      setForm((f) => ({ ...f, amount: "", reason: "" }));
+      summary.reload();
+      history.reload();
+    } catch (err) {
+      setError(err?.message || "The adjustment couldn't be saved. Try again.");
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const submitLabel = draft.amountMinor
+    ? `${form.direction === "remove" ? "Remove" : "Add"} ${money(Math.abs(draft.amountMinor))} ${form.direction === "remove" ? "from" : "to"} ${KIND_SHORT[form.kind]}`
+    : "Apply Adjustment";
+  const segmentLabel = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
+
+  return (
+    <Dialog open onOpenChange={(v) => { if (!v && !submitting) onClose(); }}>
+      <DialogContent className="flex max-h-[88vh] max-w-2xl flex-col gap-0 p-0">
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit} noValidate>
+          <div className="border-b border-line px-5 py-4 pr-12">
+            <DialogTitle className="text-[15px] font-semibold text-ink">Adjust Balance</DialogTitle>
+            <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">Add or remove wallet balance or account credit for {agency.name}.</DialogDescription>
+          </div>
+
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            {summary.error ? (
+              <ErrorBox message={summary.error} onRetry={summary.reload} />
+            ) : !account ? (
+              <p role="status" className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading balances…</p>
+            ) : (
+              <dl className="grid grid-cols-2 gap-3">
+                <div className="rounded-lg border border-line bg-surface-2 px-3 py-2.5">
+                  <dt className="text-[12px] text-ink-3">Wallet balance</dt>
+                  <dd className="mt-0.5 text-[15px] font-semibold tabular-nums text-ink">{fmtMicros(account.wallet?.balance_micros || 0, 2, currency)}</dd>
+                </div>
+                <div className="rounded-lg border border-line bg-surface-2 px-3 py-2.5">
+                  <dt className="text-[12px] text-ink-3">Account credit</dt>
+                  <dd className="mt-0.5 text-[15px] font-semibold tabular-nums text-ink">{money(account.credit_cents || 0)}</dd>
+                </div>
+              </dl>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <span className={segmentLabel} aria-hidden="true">Adjust</span>
+                <Segmented aria-label="What to adjust" items={ADJUST_KINDS} value={form.kind} onChange={(k) => set("kind", k)} />
+              </div>
+              <div>
+                <span className={segmentLabel} aria-hidden="true">Direction</span>
+                <Segmented aria-label="Add or remove" items={ADJUST_DIRECTIONS} value={form.direction} onChange={(k) => set("direction", k)} />
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor={ids.amount} className={segmentLabel}>Amount ({currencySymbol(currency)})</Label>
+              <Input id={ids.amount} name="amount" inputMode="decimal" autoComplete="off" placeholder="0.00" className="tabular-nums sm:max-w-[220px]"
+                value={form.amount} onChange={(e) => set("amount", e.target.value)} />
+            </div>
+
+            <div>
+              <Label htmlFor={ids.reason} className={segmentLabel}>Reason<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></Label>
+              <Textarea id={ids.reason} name="reason" rows={3} required aria-describedby={ids.reasonHint}
+                placeholder="e.g. Goodwill credit for the SMS outage on 18 Nov"
+                value={form.reason} onChange={(e) => set("reason", e.target.value)} />
+              <p id={ids.reasonHint} className={cn("mt-1.5 text-[12px] tabular-nums", form.reason.trim().length > ADJUST_REASON_MAX ? "text-red-400" : "text-ink-3")}>
+                3 to {ADJUST_REASON_MAX} characters · {form.reason.trim().length}/{ADJUST_REASON_MAX}
+              </p>
+            </div>
+
+            <Notice tone="neutral" icon={ScrollText}>
+              Every adjustment is recorded in the agency&rsquo;s ledger and audit log with your name.
+            </Notice>
+
+            {error && <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{error}</p>}
+
+            <section aria-labelledby={ids.history} className="border-t border-line pt-4">
+              <h3 id={ids.history} className="text-[13px] font-semibold text-ink">Recent Adjustments</h3>
+              {history.error ? (
+                <div className="mt-2"><ErrorBox message={history.error} onRetry={history.reload} /></div>
+              ) : !history.data ? (
+                <p role="status" className="mt-2 text-[12.5px] text-ink-3">Loading…</p>
+              ) : adjustments.length === 0 ? (
+                <p className="mt-1 text-[12.5px] text-ink-3">No adjustments yet.</p>
+              ) : (
+                <ul className="mt-2 divide-y divide-line rounded-lg border border-line">
+                  {adjustments.map((a) => (
+                    <li key={a.id} className="px-3 py-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 text-[12px] text-ink-3">
+                          <StatusPill dot={false}>{KIND_SHORT[a.kind] || a.kind}</StatusPill>
+                          {fmtDate(a.created_at, true)}
+                        </span>
+                        <span className={cn("text-[13px] font-semibold tabular-nums", a.amount_minor < 0 ? "text-ink" : "text-emerald-300")}>
+                          {fmtMoney(a.amount_minor, a.currency || currency, { sign: true })}
+                        </span>
+                      </div>
+                      <p className="mt-1 break-words text-[12.5px] text-ink-2">{a.reason}</p>
+                      <p className="mt-0.5 text-[12px] text-ink-3">
+                        By {a.admin_email || a.admin_uid || "a platform admin"}
+                        {a.balance_after_minor != null && Number.isFinite(Number(a.balance_after_minor))
+                          ? ` · ${KIND_NAME[a.kind] || "Balance"} after: ${fmtMoney(a.balance_after_minor, a.currency || currency)}` : ""}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3">
+            <p id={ids.blocked} className="mr-auto min-w-0 flex-1 text-[12px] text-ink-3">{blocked ? blockers.join(" ") : null}</p>
+            <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Close</Button>
+            <Button type="submit" aria-disabled={blocked || submitting || undefined} aria-busy={submitting || undefined}
+              aria-describedby={blocked ? ids.blocked : undefined}
+              className={cn((blocked || submitting) && "cursor-not-allowed opacity-50")}>
+              {submitting && <Loader2 aria-hidden="true" className="animate-spin" />}
+              {submitting ? "Saving…" : submitLabel}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export default function PlatformAgencies() {
   const navigate = useNavigate();
@@ -28,6 +207,7 @@ export default function PlatformAgencies() {
   const [updating, setUpdating] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editAgency, setEditAgency] = useState(null);
+  const [adjustAgency, setAdjustAgency] = useState(null);
   const [form, setForm] = useState({ name: "", owner_email: "" });
   const [editForm, setEditForm] = useState({ name: "", owner_email: "", status: "active" });
 
@@ -255,6 +435,16 @@ export default function PlatformAgencies() {
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 text-ink-3"
+                      aria-label={`Adjust balance for ${agency.name}`}
+                      title="Adjust balance"
+                      onClick={() => setAdjustAgency(agency)}
+                    >
+                      <Wallet aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-ink-3"
                       aria-label={suspended ? `Reactivate ${agency.name}` : `Suspend ${agency.name}`}
                       title={suspended ? "Reactivate agency" : "Suspend agency"}
                       onClick={() => toggleStatus(agency)}
@@ -356,6 +546,8 @@ export default function PlatformAgencies() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {adjustAgency && <AdjustBalanceDialog key={adjustAgency.id} agency={adjustAgency} onClose={() => setAdjustAgency(null)} />}
     </Page>
   );
 }

@@ -23,7 +23,7 @@ async function invoke(name, payload) {
 }
 
 /** Anything that can change what the user is allowed to use re-fetches entitlements app-wide. */
-const READ_ONLY = new Set(["overview", "summary", "catalog", "invoices", "transactions", "usage", "events", "preview_plan_change", "list", "status"]);
+const READ_ONLY = new Set(["overview", "summary", "catalog", "invoices", "transactions", "usage", "events", "preview_plan_change", "list", "status", "admin_adjustments"]);
 const notifyChanged = () => { try { window.dispatchEvent(new Event("billing:changed")); } catch (err) { console.debug("billingApi notifyChanged non-browser:", err); } };
 
 export const agencyTarget = (user) => ({ scope: "agency", agencyId: user?.agencyId || user?.agency_id || undefined });

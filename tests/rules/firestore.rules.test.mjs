@@ -564,6 +564,31 @@ describe('firestore.rules (emulator)', { skip }, () => {
     });
   });
 
+  describe('billing records written only by the billing functions', () => {
+    // Platform-admin adjustments (B6), SaaS sign-up idempotency records (B16), founding-member claims (P7-6).
+    const seedBilling = () => env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await db.collection('BillingAdjustment').doc('adj_1').set({ account_key: 'agency_A', agency_id: 'A', kind: 'wallet', amount_minor: 5000, reason: 'goodwill', admin_uid: 'pa' });
+      await db.collection('SaasSignup').doc('ss_1').set({ agency_id: 'A', sub_account_id: 'S9', status: 'pending' });
+      await db.collection('FoundingClaim').doc('A').set({ agency_id: 'A', seat: 1 });
+    });
+    it('nobody reads or writes them from the browser, not even the platform admin or the owning agency', async () => {
+      await seedBilling();
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'BillingAdjustment', 'adj_1').get());
+        await assertFails(ref(as(who), 'BillingAdjustment', 'adj_2').set({ account_key: 'agency_A', kind: 'credit', amount_minor: 100000, reason: 'self-granted' }));
+        await assertFails(ref(as(who), 'BillingAdjustment', 'adj_1').update({ amount_minor: 1 }));
+        await assertFails(ref(as(who), 'BillingAdjustment', 'adj_1').delete());
+        await assertFails(ref(as(who), 'SaasSignup', 'ss_1').get());
+        await assertFails(ref(as(who), 'SaasSignup', 'ss_1').update({ status: 'completed' }));
+        await assertFails(ref(as(who), 'FoundingClaim', 'A').get());
+        await assertFails(ref(as(who), 'FoundingClaim', 'A').delete());
+        await assertFails(ref(as(who), 'FoundingClaim', 'B').set({ agency_id: 'B' }));
+      }
+      await assertFails(ref(anon(), 'BillingAdjustment', 'adj_1').get());
+    });
+  });
+
   describe('granular staff permissions enforced by the rules', () => {
     const draft = { sub_account_id: 'S1', agency_id: 'A', status: 'draft', name: 'W' };
     const seedDraft = () => env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('Automation').doc('w1').set(draft));

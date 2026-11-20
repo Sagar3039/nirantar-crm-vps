@@ -24,6 +24,7 @@ import {
   AFA_LIMIT_MINOR_INR, PENDING_MESSAGE, NETWORK_MESSAGE, autoRechargeHints, autopayExplainer, billingCurrency, catalogCurrency, chargeOutcome,
   checkoutLock, describePaymentMethod, invoiceActions, invoiceMatchesFilter, isNetworkError, isRazorpay, normalizeProvider, payableInvoice,
   paymentErrorMessage, paymentSetupUi, providerFrom, runCheckoutFlow, testModeNotice, topUpAmount, topUpOptions,
+  actionOutcome, stillProcessing, newRequestId, adjustmentDraft, ADJUST_REASON_MAX, MICROS_PER_MINOR,
 } from '../src/lib/billingProviderModel.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -565,6 +566,78 @@ describe('charge outcomes and errors', () => {
     assert.equal(paymentErrorMessage(Object.assign(new Error('Top-up must be between ₹100 and ₹1,00,000.'), { code: 'invalid-argument' })), 'Top-up must be between ₹100 and ₹1,00,000.');
     assert.ok(isNetworkError({ code: 'deadline-exceeded' }));
     assert.ok(!isNetworkError({ code: 'failed-precondition', message: 'No open invoice' }));
+  });
+});
+
+describe('actions that may need a payment (pause, reactivate, add-ons)', () => {
+  it('answers without a status are successes, whatever else they carry (Stripe / mock unchanged)', () => {
+    for (const res of [undefined, null, {}, { ok: true }, { ok: true, account: {} }, { ok: true, invoice: { id: 'i', status: 'open' } }, { workflows_drafted: 2 }]) {
+      assert.equal(actionOutcome(res).kind, 'succeeded', JSON.stringify(res));
+    }
+  });
+
+  it('reads Razorpay\'s requires_action / pending answers', () => {
+    const ra = actionOutcome({ ok: false, status: 'requires_action', requires_action: true, checkout: { order_id: 'o' }, invoice: { id: 'inv_p' } });
+    assert.equal(ra.kind, 'requires_action');
+    assert.equal(ra.invoiceId, 'inv_p');
+    const pending = actionOutcome({ ok: false, status: 'pending', pending: true, invoice: { id: 'inv_q' } });
+    assert.equal(pending.kind, 'pending');
+    assert.equal(pending.message, PENDING_MESSAGE);
+    assert.equal(actionOutcome({ ok: false, status: 'failed', failure_message: 'Mandate cancelled' }).message, 'Mandate cancelled');
+  });
+
+  it('keeps the processing note until the invoice list shows the invoice settled', () => {
+    assert.equal(stillProcessing(null, []), false);
+    assert.equal(stillProcessing({ id: 'inv_q' }, []), true, 'not in the list yet');
+    assert.equal(stillProcessing({ id: 'inv_q' }, [{ id: 'inv_q', status: 'pending' }]), true);
+    assert.equal(stillProcessing({ id: 'inv_q' }, [{ id: 'inv_q', status: 'paid' }]), false);
+    assert.equal(stillProcessing({}, [{ id: 'x', status: 'paid' }]), true, 'no id: shown until the screen reloads');
+  });
+
+  it('request ids are UUIDs, also without crypto.randomUUID (plain http)', () => {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    assert.match(newRequestId(), uuid);
+    assert.notEqual(newRequestId(), newRequestId());
+    const viaBytes = newRequestId({ getRandomValues: (b) => { b.fill(0xff); return b; } });
+    assert.match(viaBytes, uuid);
+    assert.match(newRequestId({}), uuid);
+  });
+});
+
+describe('platform admin: adjust wallet / credit', () => {
+  const form = (over = {}) => ({ kind: 'wallet', direction: 'add', amount: '250.50', reason: 'Goodwill for the outage', ...over });
+
+  it('turns the typed amount into signed integer minor units', () => {
+    assert.deepEqual(adjustmentDraft(form(), 'INR'), { amountMinor: 25050, reason: 'Goodwill for the outage', blockers: [], valid: true });
+    assert.equal(adjustmentDraft(form({ direction: 'remove' }), 'INR').amountMinor, -25050);
+    assert.equal(adjustmentDraft(form({ amount: '1,00,000' }), 'INR').amountMinor, 10000000);
+    assert.equal(adjustmentDraft(form({ amount: '0.1' }), 'USD').amountMinor, 10, 'no float drift');
+    assert.equal(adjustmentDraft(form({ reason: '  spaced  ' }), 'USD').reason, 'spaced');
+  });
+
+  it('says what is missing', () => {
+    assert.deepEqual(adjustmentDraft(form({ amount: '', reason: '' }), 'INR').blockers, ['Enter an amount.', 'Add a reason.']);
+    for (const amount of ['0', '-5', 'abc', '0.001']) {
+      const d = adjustmentDraft(form({ amount }), 'INR');
+      assert.equal(d.valid, false, amount);
+      assert.equal(d.amountMinor, null, amount);
+      assert.match(d.blockers[0], /above zero/, amount);
+    }
+    assert.match(adjustmentDraft(form({ reason: 'ab' }), 'INR').blockers[0], /at least 3 characters/);
+    assert.match(adjustmentDraft(form({ reason: 'x'.repeat(ADJUST_REASON_MAX + 1) }), 'INR').blockers[0], /500 characters or fewer/);
+    assert.equal(adjustmentDraft(form({ reason: 'x'.repeat(ADJUST_REASON_MAX) }), 'INR').valid, true);
+  });
+
+  it('does not offer to remove more than the balance', () => {
+    const balances = { walletMinor: 100000, creditMinor: 5000 };
+    assert.equal(adjustmentDraft(form({ direction: 'remove', amount: '1000' }), 'INR', balances).valid, true);
+    const over = adjustmentDraft(form({ direction: 'remove', amount: '1000.01' }), 'INR', balances);
+    assert.equal(over.valid, false);
+    assert.match(over.blockers[0], /wallet balance below zero\. You can remove up to ₹1,000\.00\./);
+    assert.match(adjustmentDraft(form({ kind: 'credit', direction: 'remove', amount: '51' }), 'INR', balances).blockers[0], /account credit below zero.*₹50\.00/);
+    assert.equal(adjustmentDraft(form({ direction: 'add', amount: '99999' }), 'INR', balances).valid, true, 'adding has no ceiling here');
+    assert.equal(adjustmentDraft(form({ direction: 'remove', amount: '99999' }), 'INR').valid, true, 'unknown balance: the server decides');
+    assert.equal(MICROS_PER_MINOR, 10000);
   });
 });
 

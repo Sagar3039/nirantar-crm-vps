@@ -54,7 +54,9 @@ export const updateDoc = async (r, data) => {
   if (!store.has(key)) throw new Error(`No document to update: ${key}`);
   store.set(key, { ...store.get(key), ...clone(data) }); notify();
 };
-export const httpsCallable = () => async () => ({ data: {} });
+// Callables answer { data: {} } unless a test puts a handler here: callables.listAgencies = (payload) => ({ agencies: [] }).
+export const callables = {};
+export const httpsCallable = (_functions, name) => async (payload) => ({ data: (callables[name] ? await callables[name](payload) : null) ?? {} });
 // auth
 export class GoogleAuthProvider {} export class EmailAuthProvider { static credential() { return {}; } }
 export const onAuthStateChanged = (a, cb) => { queueMicrotask(() => cb(a.currentUser)); return () => {}; };

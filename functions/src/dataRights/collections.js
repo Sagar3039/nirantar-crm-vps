@@ -84,6 +84,7 @@ const NOT_WORKSPACE_DATA = [
   "SystemSettings", "System", "Idea", "AccountSnapshot", "ApiKey", "SaasPlan",
   "BillingAccount", "BillingPaymentMethod", "BillingInvoice", "WalletTransaction", "BillingUsage", "BillingEvent",
   "BillingWebhookEvent", "BillingDispute", "BillingConfig", "BillingProviderOrder", "BillingLock",
+  "BillingAdjustment", "SaasSignup", "FoundingClaim",
   "OAuthStates", "CalendarSecrets", "RateLimits", "TenantLock", "MemberClaim", "SubAccountCreateLock",
   "AccountDeletionRequest",
   "messages", // ChatSession/{id}/messages, exported with ChatSession

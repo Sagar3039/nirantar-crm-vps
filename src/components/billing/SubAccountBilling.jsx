@@ -1,13 +1,12 @@
-import { useMemo, useState } from "react";
-import { toast } from "sonner";
-import { AlertTriangle, Info } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { AlertTriangle, Info, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { subTarget, bill, catalog as fetchCatalog } from "@/lib/billingApi";
-import { billingCurrency, catalogCurrency, isRazorpay, normalizeProvider, providerFrom } from "@/lib/billingProviderModel";
+import { billingCurrency, catalogCurrency, isRazorpay, normalizeProvider, providerFrom, stillProcessing } from "@/lib/billingProviderModel";
 import { PaymentMethodsPanel, InvoicesPanel, WalletPanel, UsagePanel, BillingDetailsPanel } from "./panels";
 import { Panel, Loading, ErrorBox, Notice, StatusBadge, useAsync, fmtMoney, fmtDate } from "./shared";
-import { TestModeNotice } from "./razorpay";
+import { ProcessingNotice, STAGE_LABEL, TestModeNotice, busyButtonProps, useChargeAction, usePendingRefresh } from "./razorpay";
 import { PageHeader as KitPageHeader, PageTabs } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 
@@ -26,13 +25,19 @@ const TABS = [
   { id: "details", label: "Billing Details" },
 ];
 
-function SubscriptionTab({ account, canManage, target, selfCancel, reload, currency = "USD", provider = null }) {
+function SubscriptionTab({ account, canManage, target, selfCancel, reload, currency = "USD", provider = null, invoices = [] }) {
   const hasPlan = account.plan_kind === "saas" && account.status !== "none";
   const [busy, setBusy] = useState(false);
-  const act = async (action, ok, confirmOpts) => {
+  const reactivateRef = useRef(null);
+  // Reactivating bills the plan: with Razorpay that can need Checkout or still be processing.
+  const charge = useChargeAction({ target, provider, onDone: () => reload() });
+  const processing = stillProcessing(charge.pendingInvoice, invoices);
+  usePendingRefresh(processing, reload);
+  const act = async (action, ok, confirmOpts, returnFocusTo) => {
+    if (busy) return;
     if (confirmOpts && !(await confirmAction(confirmOpts))) return;
     setBusy(true);
-    try { await bill(target, action); toast.success(ok); await reload(); } catch (e) { toast.error(e.message); } finally { setBusy(false); }
+    try { await charge.run(() => bill(target, action), { success: ok, returnFocusTo }); } finally { setBusy(false); }
   };
   return (
     <Panel title="Your Plan" desc="Your agency provides this subscription.">
@@ -52,8 +57,10 @@ function SubscriptionTab({ account, canManage, target, selfCancel, reload, curre
             {canManage && (
               <div className="flex flex-wrap gap-2">
                 {(["canceled", "unpaid", "past_due"].includes(account.status) || account.cancel_at_period_end) && (
-                  <Button size="sm" disabled={busy} onClick={() => act("saas_reactivate", "Subscription reactivated")}>
-                    {account.status === "past_due" ? "Retry Payment" : account.cancel_at_period_end ? "Keep My Subscription" : "Reactivate Subscription"}
+                  <Button ref={reactivateRef} size="sm" {...busyButtonProps(busy)}
+                    onClick={() => act("saas_reactivate", "Subscription reactivated", null, reactivateRef.current)}>
+                    {busy && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />}
+                    {charge.paying ? STAGE_LABEL[charge.stage] : account.status === "past_due" ? "Retry Payment" : account.cancel_at_period_end ? "Keep My Subscription" : "Reactivate Subscription"}
                   </Button>
                 )}
                 {selfCancel && ["active", "trialing"].includes(account.status) && !account.cancel_at_period_end && (
@@ -63,6 +70,7 @@ function SubscriptionTab({ account, canManage, target, selfCancel, reload, curre
               </div>
             )}
           </div>
+          {processing && <ProcessingNotice onRefresh={reload} className="mt-4" />}
           {account.status === "past_due" && (
             <Notice tone="amber" icon={AlertTriangle} className="mt-4">
               {isRazorpay(provider)
@@ -109,7 +117,7 @@ export default function SubAccountBilling({ accountId, canManage = true }) {
       {!ent.agencyRebilling && <Notice tone="neutral" icon={Info}>Your agency pays for usage such as SMS, calls and email, so this account has no wallet to manage.</Notice>}
       {tab === "wallet" && <WalletPanel {...common} isAgency={false} />}
       {tab === "usage" && <UsagePanel target={target} rateCard={cat.rate_card} isAgency={false} currency={currency} rateCurrency={catalogCurrency(cat, provider)} />}
-      {tab === "plan" && <SubscriptionTab account={account} canManage={canManage} target={target} selfCancel={ent.saasSelfCancel} reload={reload} currency={currency} provider={provider} />}
+      {tab === "plan" && <SubscriptionTab account={account} canManage={canManage} target={target} selfCancel={ent.saasSelfCancel} reload={reload} currency={currency} provider={provider} invoices={overview.invoices || []} />}
       {tab === "payment-methods" && <PaymentMethodsPanel {...common} />}
       {tab === "history" && <InvoicesPanel target={target} account={account} onChanged={reload} provider={provider} currency={currency} canManage={canManage} accountId={accountId} />}
       {tab === "details" && <BillingDetailsPanel target={target} account={account} reload={reload} />}

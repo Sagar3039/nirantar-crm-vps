@@ -325,7 +325,10 @@ function createRazorpayProvider({
           notes: cleanNotes({ reference, attempt: key }),
         }, { account });
       } catch (err) {
-        if (err instanceof ProviderError && !err.retryable && err.code === "failed-precondition") {
+        // Only Razorpay refusing THIS payment (HTTP 400 on the payment request: token unknown / not confirmed, amount
+        // above the mandate...) is a failed payment. Rejected API keys (401/403), unknown resources (404), conflicts
+        // and outages are the platform's problem: they propagate and the engine keeps the attempt pending.
+        if (err instanceof ProviderError && !err.retryable && err.code === "failed-precondition" && err.httpStatus === 400) {
           return { status: "failed", paymentId: null, orderId: order.id, failureCode: err.reason || err.providerCode || "payment_failed", failureMessage: err.message };
         }
         throw err;

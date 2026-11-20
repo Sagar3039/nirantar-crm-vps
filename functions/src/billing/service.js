@@ -63,8 +63,20 @@ const AR_MAX_FAILURES = 4; // then auto-recharge switches itself off (and says s
 const CHECKOUT_TTL_MS = core.DAY; // an unpaid one-off checkout (plan change, top-up) expires after a day
 const CHECKOUT_BUSY_MS = 60 * 60 * 1000; // the tick leaves an invoice alone while its checkout is this fresh
 const PRICE_CACHE_MS = 30 * 1000;
+// A debit the provider has accepted but not settled for this long is checked with the provider (fetch-latest) and,
+// if still unsettled, flagged for review. Razorpay debits ~36 h after the pre-debit notice.
+const MAX_PENDING_MS = 4 * core.DAY;
+// Founding members' add-on cycle: an unpaid cycle switches the add-ons off after this long.
+const ADDON_CYCLE_GRACE_MS = 7 * core.DAY;
+// Code catalogue (core.PLANS) price version, stored in each USD subscriber's price snapshot (B13).
+const CODE_CATALOG_VERSION = "usd-code-2026-11";
 const MICROS_PER_MINOR = core.MICROS_PER_CENT; // 1 cent = 1 paisa = 10,000 micros
 const PAID = ["paid", "refunded", "partially_refunded"];
+const OPEN = ["open", "requires_action"];
+/** What paying an invoice does (on_paid.kind; older invoices have none). */
+const kindOf = (inv) => inv?.on_paid?.kind || (["subscription", "saas"].includes(inv?.type) ? "renewal" : null);
+/** Invoices that buy the subscription period: paying one makes the account's other open ones obsolete. */
+const PERIOD_KINDS = ["renewal", "plan", "saas_signup"];
 const RENEWABLE = ["trialing", "active", "past_due", "unpaid", "paused"];
 const DUNNABLE = ["trialing", "active", "past_due", "paused"];
 const DUE_STATUSES = ["active", "trialing", "past_due", "paused"];
@@ -98,6 +110,7 @@ const USD_BOOK = {
     return core.planPrice(p, interval);
   },
   addon: (id) => core.getAddon(id)?.price_monthly ?? null,
+  version: () => CODE_CATALOG_VERSION,
   pause: () => core.PAUSE_PRICE_CENTS,
   wallet: () => ({ topupMin: 500, topupMax: 500000, rechargeMin: 1000, rechargeMax: 500000, thresholdMin: 500 }),
   usage: (category) => core.RATE_CARD[category]?.micros ?? null,
@@ -131,6 +144,11 @@ function makeBook(currency, table) {
       const n = amount(table?.addons?.[id], "month");
       if (n === null) throw missing();
       return n;
+    },
+    /** Price version for snapshots: the owner's `version` for this currency, else a fingerprint of the plan's prices. */
+    version(id) {
+      if (table?.version !== undefined && table?.version !== null) return `${currency}-v${String(table.version).slice(0, 40)}`;
+      return `${currency}-${crypto.createHash("sha256").update(JSON.stringify(table?.[id] ?? null)).digest("hex").slice(0, 10)}`;
     },
     pause() {
       const n = amount(table?.pause, "month");
@@ -203,7 +221,11 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     });
   }
 
-  async function ensureAccount(key) {
+  /**
+   * `hints` ({ agencyId, name, email }) describe a sub-account that does not exist yet: a SaaS sign-up charges its
+   * billing account before the SubAccount doc is created (B16).
+   */
+  async function ensureAccount(key, hints = null) {
     const existing = await getAccount(key);
     if (existing) return existing;
 
@@ -218,6 +240,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     } else {
       const s = await col("SubAccount").doc(ownerId).get();
       if (s.exists) { agencyId = s.data().agency_id || null; name = s.data().name || ""; email = s.data().email || s.data().owner_email || ""; }
+      else if (hints) { agencyId = hints.agencyId || null; name = hints.name || ""; email = hints.email || ""; }
     }
     // A sub-account pays in its agency's currency; a new agency in the provider's.
     let currency = provider.capabilities.defaultCurrency || "usd";
@@ -291,9 +314,9 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
   // -------------------------------------------------------------- prices ----
   let priceCache = null;
   async function priceConfig() {
-    if (priceCache && Date.now() - priceCache.at < PRICE_CACHE_MS) return priceCache.data;
+    if (priceCache && Date.now() - priceCache.at < PRICE_CACHE_MS && Math.abs(clock() - priceCache.clockAt) < PRICE_CACHE_MS) return priceCache.data; // time travel (sandbox) refreshes too
     const snap = await col("BillingConfig").doc("prices").get();
-    priceCache = { at: Date.now(), data: (snap.exists && snap.data()) || {} };
+    priceCache = { at: Date.now(), clockAt: clock(), data: (snap.exists && snap.data()) || {} };
     return priceCache.data;
   }
   async function priceBook(currency) {
@@ -303,16 +326,97 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     return makeBook(cur, cfg[cur.toUpperCase()] || null);
   }
   const bookFor = (acc) => priceBook(curOf(acc));
+
+  /**
+   * Price snapshot (B13): what this subscriber pays, fixed when they subscribe / start the trial / first renew after
+   * this release. Editing prices (core.PLANS, BillingConfig/prices, a SaaS plan) never reprices them silently: only
+   * repriceSubscription (platform admin) moves them to the current price.
+   */
+  const snapshotOf = (acc, planId = acc.plan_id, interval = acc.interval) => {
+    const s = acc?.price_snapshot;
+    return s && s.plan_id === planId && s.interval === interval && s.currency === curOf(acc) && Number.isSafeInteger(s.amount_minor) ? s : null;
+  };
+  const makeSnapshot = (acc, book, planId, interval, now) => ({
+    plan_id: planId, interval, currency: curOf(acc), amount_minor: book.plan(planId, interval), plan_version: book.version(planId), at: iso(now),
+  });
+  /** Snapshot fields to store on the account (top-level mirrors for reports: price_minor, plan_version). */
+  const snapshotFields = (snap) => ({ price_snapshot: snap, price_minor: snap.amount_minor, plan_version: snap.plan_version });
   const accountBasePrice = (acc, book) => {
-    if (acc.plan_kind === "saas") return Number(acc.price_cents) || 0;
+    if (acc.plan_kind === "saas") return Number(acc.price_minor ?? acc.price_cents) || 0;
+    const snap = snapshotOf(acc);
+    if (snap) return snap.amount_minor;
     const plan = core.getPlan(acc.plan_id);
     return plan ? book.plan(plan.id, acc.interval) : 0;
   };
+  /** Monthly price of one add-on: what it cost when it was added (same currency), else today's price. */
+  const addonPrice = (acc, book, id) => {
+    const a = acc?.addons?.[id];
+    if (a && Number.isSafeInteger(a.price_minor) && a.currency === curOf(acc)) return a.price_minor;
+    return book.addon(id) || 0;
+  };
+  const addonEntry = (acc, book, id, now) => ({ added_at: iso(now), price_minor: book.addon(id) || 0, currency: curOf(acc) });
   const addonsTotal = (acc, book, interval = acc.interval) =>
-    Object.keys(acc.addons || {}).reduce((s, id) => s + (book.addon(id) || 0), 0) * (interval === "yearly" ? 12 : 1);
+    Object.keys(acc.addons || {}).reduce((s, id) => s + (core.getAddon(id) ? addonPrice(acc, book, id) : 0), 0) * (interval === "yearly" ? 12 : 1);
+
+  // ------------------------------------------------------------ suspension ----
+  /** Is the agency suspended by the platform (Agency.status, mirrored as BillingAccount.platform_suspended)? */
+  async function platformSuspended(acc) {
+    if (!acc) return false;
+    if (acc.platform_suspended) return true;
+    const agencyId = acc.scope === "agency" ? acc.owner_id : acc.agency_id;
+    if (!agencyId) return false;
+    const ag = await col("Agency").doc(agencyId).get();
+    return ag.exists && ag.data().status === "suspended";
+  }
+
+  /**
+   * B9: no new commitments while suspended. A chargeback / dispute suspension is lifted only by the platform
+   * (`resume` as platform admin); a platform suspension by reactivating the agency.
+   */
+  async function assertNotSuspended(acc) {
+    if (acc?.status === "suspended") throw new BillingError("permission-denied", "This account is suspended because of a payment dispute. Contact support to restore it.");
+    if (await platformSuspended(acc)) throw new BillingError("permission-denied", "This agency is suspended by the platform, so billing is paused. Contact support.");
+  }
+
+  /**
+   * B9: lifting a suspension restarts the billing clock at `now`, with no catch-up for the time suspended. Time that
+   * was still paid for (or still in the trial) when the suspension started is kept; a renewal that was already due
+   * becomes due now (the new period starts now); dunning dates move by the suspension's length, so the grace period
+   * does not run out while suspended. `status` is the status the account returns to.
+   */
+  function resumeShift(acc, since, now, status = acc.status) {
+    const gap = Math.max(now - (Number(since) || now), 0);
+    if (!gap) return {};
+    const p = {};
+    if (["active", "trialing", "paused"].includes(status)) {
+      if (acc.current_period_end) {
+        if (acc.current_period_end > since) {
+          p.current_period_end = acc.current_period_end + gap;
+          if (acc.current_period_start) p.current_period_start = acc.current_period_start + gap;
+        } else {
+          p.current_period_end = now;
+        }
+      }
+      if (acc.trial_end) p.trial_end = acc.trial_end > since ? acc.trial_end + gap : now;
+      if (acc.addons_period_end) {
+        p.addons_period_end = acc.addons_period_end > since ? acc.addons_period_end + gap : now;
+        if (acc.addons_period_start && acc.addons_period_end > since) p.addons_period_start = acc.addons_period_start + gap;
+      }
+    }
+    if (status === "past_due") {
+      if (acc.past_due_since) p.past_due_since = acc.past_due_since + gap;
+      if (acc.next_retry_at) p.next_retry_at = Math.max(acc.next_retry_at + gap, now);
+    }
+    return p;
+  }
 
   // -------------------------------------------------------------- locks ----
-  /** Takes the account's money-operation lease. Returns a lease id, or null when someone else holds it. */
+  /**
+   * Takes the account's money-operation lease. Returns a lease id, or null when someone else holds it.
+   * No fencing token: a holder that outlives LOCK_MS (a hung provider call) can overlap the next holder. That is safe
+   * because the lease only serialises callers; correctness comes from the deterministic invoice id + attempt key
+   * (beginAttempt claims the attempt in a transaction, the provider dedupes on the key) and from applyPaymentOutcome.
+   */
   async function claimAccount(key, op, leaseMs = LOCK_MS) {
     const ref = col("BillingLock").doc(key);
     const id = `${op}:${crypto.randomBytes(6).toString("hex")}`;
@@ -374,15 +478,28 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     return customerId;
   }
 
-  /** Can the current provider charge this saved method off-session? */
-  async function chargeablePaymentMethod(acc, pmId = null) {
-    const pm = await getPaymentMethod(pmId || acc.default_payment_method_id, acc.id);
+  const pmUsable = (pm) => (pm.provider ? pm.provider === provider.name : provider.capabilities.serverCardForm !== null);
+  const pmProblem = (pm) => {
     if (!pm) return { ok: false, code: "no_payment_method", message: "No payment method on file." };
-    const usable = pm.provider ? pm.provider === provider.name : provider.capabilities.serverCardForm !== null;
-    if (!usable) return { ok: false, code: "payment_method_unusable", message: "Your saved payment method can't be used for automatic payments any more. Add a payment method again in Settings → Billing." };
+    if (!pmUsable(pm)) return { ok: false, code: "payment_method_unusable", message: "Your saved payment method can't be used for automatic payments any more. Add a payment method again in Settings → Billing." };
     if (pm.status === "inactive") return { ok: false, code: "payment_method_inactive", message: "Your bank cancelled or rejected the automatic-payment authorisation. Set up a payment method again in Settings → Billing." };
     if (pm.status === "pending") return { ok: false, code: "payment_method_pending", message: "Your bank has not confirmed the automatic-payment authorisation yet." };
-    return { ok: true, pm };
+    return null;
+  };
+
+  /**
+   * Can the current provider charge this saved method off-session? When the default cannot be used (a mandate the
+   * bank has not confirmed yet, a cancelled one, another provider's card) another active method of the account is
+   * used instead; only when there is none is it a failed payment. An explicitly chosen method is never swapped.
+   */
+  async function chargeablePaymentMethod(acc, pmId = null) {
+    const pm = await getPaymentMethod(pmId || acc.default_payment_method_id, acc.id);
+    const problem = pmProblem(pm);
+    if (!problem) return { ok: true, pm };
+    if (pmId) return problem;
+    const others = (await listPaymentMethods(acc.id)).filter((p) => p.id !== pm?.id && !pmProblem(p));
+    const fallback = others.find((p) => p.is_default) || others[others.length - 1];
+    return fallback ? { ok: true, pm: fallback, fallback: true } : problem;
   }
 
   /** Legacy card form (mock: Stripe test cards; Stripe: a pm_ id from Stripe Elements). */
@@ -496,7 +613,12 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (realPaid || (acc.wallet?.balance_micros || 0) !== 0 || (Number(acc.credit_cents) || 0) > 0) {
       throw precondition(`This account is billed in ${cur.toUpperCase()}, which ${provider.name} cannot charge. Contact support to move it to ${want.toUpperCase()}.`);
     }
-    return patchAccount(acc.id, { currency: want });
+    // Mock-era open invoices in the old currency can never be paid by the new provider: void them (the next renewal
+    // or retry bills in the new currency) instead of retrying them for ever.
+    for (const inv of invoices) {
+      if ([...OPEN, "pending"].includes(inv.status) && (inv.currency || "usd") !== want) await voidInvoice(inv.id, "currency_migrated");
+    }
+    return patchAccount(acc.id, { currency: want, price_snapshot: null, price_minor: null, plan_version: null });
   }
 
   /** payment_method_setup_start: a Checkout that authorises a token / mandate for automatic payments. */
@@ -560,6 +682,11 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     const d = saved.display || {};
     const pmRef = col("BillingPaymentMethod").doc(pmId);
     const before = await pmRef.get();
+    const others = (await listPaymentMethods(key)).filter((p) => p.id !== pmId);
+    // A mandate the bank has not confirmed yet does not replace a working default: it becomes the default when the
+    // token.confirmed webhook arrives (payment_method.active). With no working method it is the default at once.
+    const working = others.some((p) => !pmProblem(p));
+    const makeDefault = saved.status === "active" || !working;
     const pm = {
       ...(before.exists ? before.data() : {}),
       account_key: key, provider: provider.name, provider_id: saved.tokenId, customer_id: saved.customerId, method: saved.method,
@@ -567,10 +694,10 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       issuer: d.issuer || null, vpa: d.vpa || null, bank: d.bank || null, label: d.label || saved.method,
       max_amount_minor: saved.maxAmountMinor, expires_at: saved.expiresAt ? iso(saved.expiresAt) : null, status: saved.status,
       email: saved.email || null, contact: saved.contact || null, setup_payment_id: saved.paymentId, setup_order_id: orderId,
-      is_default: true, created_at: before.exists ? before.data().created_at : iso(clock()), updated_at: iso(clock()),
+      is_default: makeDefault, wants_default: !makeDefault, created_at: before.exists ? before.data().created_at : iso(clock()), updated_at: iso(clock()),
     };
     await pmRef.set(pm);
-    await applyDefault(acc, pmId, (await listPaymentMethods(key)).filter((p) => p.id !== pmId));
+    if (makeDefault) await applyDefault(acc, pmId, others);
     await mapRef.set({ ...m, status: "completed", payment_method_id: pmId, completed_at: iso(clock()) });
     // The INR 1 authorisation payment is returned to the customer.
     if (saved.captured && saved.authAmountMinor > 0) {
@@ -600,6 +727,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
    */
   async function beginAttempt(acc, spec, now) {
     const ref = col("BillingInvoice").doc(spec.id);
+    const accRef = col("BillingAccount").doc(acc.id);
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       const cur = snap.exists ? snap.data() : null;
@@ -608,32 +736,96 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
         const started = Date.parse(cur.attempt_started_at || cur.created_at || 0) || 0;
         return { state: now - started > LOCK_MS ? "stale" : "in_flight", inv: { id: spec.id, ...cur } };
       }
-      if (cur && cur.status === "requires_action" && spec.session === "on" && cur.checkout) return { state: "awaiting", inv: { id: spec.id, ...cur } };
+      // An open Checkout is handed out again (double click) only while it is fresh; an old one gets a new order.
+      const freshCheckout = cur?.checkout && now - (Date.parse(cur.checkout_started_at || cur.created_at || 0) || 0) < CHECKOUT_TTL_MS;
+      if (cur && cur.status === "requires_action" && spec.session === "on" && freshCheckout) return { state: "awaiting", inv: { id: spec.id, ...cur } };
       let base;
-      if (cur) {
-        base = { ...cur };
+      let accWrite = null;
+      if (cur && cur.status !== "void") {
+        base = { ...cur }; // an open invoice being retried keeps the terms it was created with
       } else {
-        const t = invoiceTotals(acc, spec.lines);
+        // A new invoice - or a voided one asked for again (the same request on the same account state: an expired
+        // Checkout, a sign-up retried after a decline) - gets the request's current terms: lines, quote validity,
+        // periods. Account credit is reserved now (B6/P3-6): two invoices never spend the same credit and a retry of a
+        // failed invoice never applies it again. A void gives it back (voidInvoice / applyPaymentOutcome).
+        const a = await tx.get(accRef);
+        const live = a.exists ? { ...acc, ...a.data(), id: acc.id } : acc;
+        const t = invoiceTotals(live, spec.lines);
         base = {
+          ...(cur || {}),
           account_key: acc.id, agency_id: acc.agency_id || null, type: spec.type, description: spec.description,
           lines: t.lines, subtotal_cents: t.subtotal, total_cents: t.due, total_minor: t.due, currency: curOf(acc),
-          credit_used_minor: t.creditUsed, credit_created_minor: t.creditCreated, reference: spec.id,
+          credit_used_minor: t.creditUsed, credit_created_minor: t.creditCreated, credit_reserved: t.creditUsed > 0 && a.exists, credit_released: false, reference: spec.id,
           on_paid: spec.on_paid || null, on_failed: spec.on_failed || null, session: spec.session || "off",
-          number: invoiceNumber(now), created_at: iso(now),
+          number: cur?.number || invoiceNumber(now), created_at: cur?.created_at || iso(now),
           period_start: isoOrNull(spec.period_start ?? acc.current_period_start), period_end: isoOrNull(spec.period_end ?? acc.current_period_end),
           ...(spec.invoiceExtra || {}),
         };
+        if (base.credit_reserved) accWrite = { ...a.data(), credit_cents: Math.max((Number(a.data().credit_cents) || 0) - t.creditUsed, 0), updated_at: iso(now) };
       }
+      if (accWrite) tx.set(accRef, accWrite);
       const n = (cur?.attempt_count || 0) + 1;
       const history = cur?.attempt_key ? [...(cur.attempts || []), { key: cur.attempt_key, status: cur.attempt_status || null, payment_id: cur.provider_charge_id || null }].slice(-10) : cur?.attempts || [];
       const inv = {
         ...base, status: "pending", provider: provider.name, attempt_count: n, attempt_key: `${spec.id}_a${n}`, attempt_status: "pending",
         attempt_mode: spec.mode || "manual", attempt_started_at: iso(now), attempts: history, provider_charge_id: null, provider_order_id: null,
-        checkout: null, failure_code: null, failure_message: null, paid_at: null,
+        checkout: null, failure_code: null, failure_message: null, paid_at: null, void_reason: null,
       };
       tx.set(ref, inv);
       return { state: "new", inv: { id: spec.id, ...inv } };
     });
+  }
+
+  /** The account after a void gives back the credit its invoice had reserved (pure). */
+  const releasedCredit = (accData, inv) => (inv.credit_reserved && !inv.credit_released && inv.credit_used_minor > 0
+    ? { ...accData, credit_cents: (Number(accData.credit_cents) || 0) + inv.credit_used_minor }
+    : null);
+
+  /**
+   * Voids an unpaid invoice (open / requires_action; `pending` only with allowPending, for an attempt known never to
+   * have reached a provider that can charge) and gives back its reserved credit, in one transaction.
+   * Returns true when it voided something.
+   */
+  async function voidInvoice(id, reason, { allowPending = false } = {}) {
+    const ref = col("BillingInvoice").doc(id);
+    return db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return false;
+      const inv = s.data();
+      if (!(OPEN.includes(inv.status) || (allowPending && inv.status === "pending"))) return false;
+      const accRef = col("BillingAccount").doc(inv.account_key);
+      const a = await tx.get(accRef);
+      const released = a.exists ? releasedCredit(a.data(), inv) : null;
+      tx.set(ref, { ...inv, status: "void", checkout: null, void_reason: reason, voided_at: iso(clock()), ...(released ? { credit_released: true } : {}) });
+      if (released) tx.set(accRef, { ...released, updated_at: iso(clock()) });
+      return true;
+    });
+  }
+
+  /**
+   * After an invoice that buys the period is paid, the account's other unpaid period invoices are obsolete: they are
+   * voided so no retry, tick or Pay Now can charge for the same time again (a payment that still arrives on one of
+   * them is refunded, applyPaid "superseded"). Pending ones are left to settle: their outcome is checked the same way.
+   */
+  async function voidOtherPeriodInvoices(key, paidId) {
+    let n = 0;
+    for (const inv of await listInvoices(key)) {
+      if (inv.id === paidId || !OPEN.includes(inv.status) || !PERIOD_KINDS.includes(kindOf(inv))) continue;
+      if (await voidInvoice(inv.id, `superseded_by:${paidId}`)) n++;
+    }
+    if (n) await emit("invoice.voided", await getAccount(key), { count: n, superseded_by: paidId });
+    return n;
+  }
+
+  /** On-session Checkouts nobody paid within CHECKOUT_TTL_MS are voided (their reserved credit comes back). */
+  async function expireStaleCheckouts(key, now) {
+    const snap = await col("BillingInvoice").where("account_key", "==", key).where("status", "==", "requires_action").limit(50).get();
+    for (const d of snap.docs) {
+      const inv = d.data();
+      if (onFailedOf(inv) === "dunning") continue; // a renewal waiting for approval stays payable (dunning decides)
+      const started = Date.parse(inv.checkout_started_at || inv.created_at || 0) || 0;
+      if (now - started > CHECKOUT_TTL_MS) await voidInvoice(d.id, "expired");
+    }
   }
 
   /** Provider order -> our invoice. Written before the provider can take any payment on that order. */
@@ -654,10 +846,19 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
   /** Opens (or reopens) an on-session Checkout for an invoice: the customer pays now. */
   async function openCheckout(acc, inv) {
     const n = (inv.checkout_count || 0) + 1;
-    const { checkout, orderId } = await provider.startOneTimePayment({
-      customerId: customerIdFor(acc), amountMinor: dueOf(inv), currency: inv.currency || curOf(acc), reference: inv.id,
-      receipt: `${inv.id}_c${n}`, description: inv.description, prefill: prefillFor(acc),
-    });
+    let started;
+    try {
+      started = await provider.startOneTimePayment({
+        customerId: customerIdFor(acc), amountMinor: dueOf(inv), currency: inv.currency || curOf(acc), reference: inv.id,
+        receipt: `${inv.id}_c${n}`, description: inv.description, prefill: prefillFor(acc),
+      });
+    } catch (err) {
+      // Rejected keys, outages...: the platform's problem. Platform admins are alerted; the customer gets a plain message.
+      if (err?.name === "BillingError" && err.code === "invalid-argument") throw err;
+      await noteProviderError(acc, inv, err);
+      throw new BillingError("unavailable", "The payment page could not be opened right now. Try again in a few minutes.");
+    }
+    const { checkout, orderId } = started;
     await recordProviderOrder(inv, orderId, "checkout");
     const ref = col("BillingInvoice").doc(inv.id);
     await db.runTransaction(async (tx) => {
@@ -685,6 +886,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (!provider.configured) throw precondition(`Payments are unavailable right now: ${provider.problem || "the payment provider is not configured."}`);
     if (!chargesCurrency(acc)) throw currencyRefusal(acc);
     const now = spec.now ?? clock();
+    if (spec.session === "on") await expireStaleCheckouts(acc.id, now).catch((e) => console.warn(`[billing] checkout expiry ${acc.id}:`, e.message));
     const begun = await beginAttempt(acc, spec, now);
     const inv = begun.inv;
     if (begun.state === "paid") return { ok: true, status: "succeeded", invoice: inv, account: acc, failure: null, checkout: null, effects: {}, already: true };
@@ -717,10 +919,17 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
           transferTo: await saasDestination(acc),
         });
       } catch (err) {
-        // A definite refusal is a failed payment; anything uncertain (network, 5xx, provider down) leaves the attempt
-        // pending so the next run re-drives it with the same idempotency key instead of charging again.
-        const definite = err && err.name === "BillingError" && !err.retryable && !["provider_unavailable", "idempotency_conflict"].includes(err.providerCode);
-        if (!definite) throw err;
+        // Only a refusal of THIS payment (a decline, or a request that can never succeed) is a failed payment. Anything
+        // else - network, 5xx, rejected API keys, an order the provider no longer knows, an idempotency conflict - is the
+        // platform's problem, not the customer's: the attempt stays pending (re-driven later with the same idempotency
+        // key), nobody goes into dunning, platform admins are alerted and the customer sees a generic message.
+        const definite = err && err.name === "BillingError" && !err.retryable && (err.declined === true || err.code === "invalid-argument")
+          && !["provider_unavailable", "idempotency_conflict"].includes(err.providerCode);
+        if (!definite) {
+          await noteProviderError(acc, inv, err);
+          if (spec.mode === "auto") throw err;
+          throw new BillingError("unavailable", "The payment could not be completed right now. Try again in a few minutes; you will not be charged twice.");
+        }
         result = { status: "failed", paymentId: null, orderId: null, failureCode: err.providerCode || err.reason || "payment_failed", failureMessage: err.message };
       }
     }
@@ -731,8 +940,34 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     }), result);
   }
 
+  /**
+   * A provider error that is not the customer's (keys rejected, unknown order, outage): kept on the pending invoice,
+   * logged as an error (Cloud Logging alert) and as a `billing.provider_error` event for the platform admins.
+   */
+  async function noteProviderError(acc, inv, err) {
+    const info = {
+      code: String(err?.providerCode || err?.code || err?.name || "error").slice(0, 80), status: err?.httpStatus || null,
+      message: String(err?.message || err).slice(0, 300), at: iso(clock()),
+    };
+    console.error(`[billing] provider error on ${inv.id} (${acc.id}): ${info.code} ${info.message}`);
+    try {
+      const ref = col("BillingInvoice").doc(inv.id);
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref);
+        if (s.exists && s.data().status === "pending" && s.data().attempt_key === inv.attempt_key) tx.set(ref, { ...s.data(), last_provider_error: info });
+      });
+    } catch (e) {
+      console.warn("[billing] could not record the provider error:", e.message);
+    }
+    await emit("billing.provider_error", acc, { invoice: inv.id, ...info, platform_alert: true });
+  }
+
   function finish(out, result = {}) {
     const inv = out.invoice || null;
+    if (out.superseded) {
+      const failure = { code: "superseded", message: "Your account changed while this payment was being made, so it was not applied; it is being refunded." };
+      return { ok: false, status: "failed", invoice: inv, account: out.account || null, failure, checkout: null, effects: out.effectResults || {}, superseded: out.superseded };
+    }
     const st = inv?.status;
     const status = PAID.includes(st) ? "succeeded" : st === "requires_action" ? "requires_action" : st === "pending" ? "pending" : "failed";
     const failure = status === "failed" || status === "requires_action"
@@ -741,20 +976,80 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     return { ok: status === "succeeded", status, invoice: inv, account: out.account || null, failure, checkout: status === "requires_action" ? inv?.checkout || result.checkout || null : null, effects: out.effectResults || {} };
   }
 
-  /** What a paid invoice does to its account (pure). */
+  /**
+   * Is a paid invoice's purpose gone? Then nothing is applied and the payment is refunded (review "superseded"):
+   *   - it had been voided (an expired Checkout, replaced by another payment, the agency deleted);
+   *   - a renewal for a period the account no longer has (cancelled, paused, suspended, plan / interval changed, or
+   *     paid by another invoice in the meantime) - checked against the period it continued (`from_period_end`);
+   *   - a plan change, pause or add-on priced against an account state that has changed since (`expect`), or a
+   *     prorated quote paid after it expired;
+   *   - anything while the account is suspended.
+   * Wallet top-ups are always credited (money in the wallet is never lost).
+   */
+  function supersededReason(a, inv, op, kind, now) {
+    if (!kind || kind === "wallet_credit") return null;
+    if (inv.paid_after_void) return `voided${inv.void_reason ? `:${inv.void_reason}` : ""}`.slice(0, 120);
+    if (a.status === "suspended" || a.platform_suspended) return "suspended";
+    const changed = op.expect && Object.entries(op.expect).some(([k, v]) => (a[k] ?? null) !== v);
+    if (kind === "renewal") {
+      if (!RENEWABLE.includes(a.status)) return `inactive:${a.status}`;
+      if (op.from_period_end !== undefined && (a.current_period_end ?? null) !== op.from_period_end) return "period_changed";
+    } else if (kind === "plan" || kind === "pause") {
+      if (changed) return "account_changed";
+      if (op.valid_until && now > op.valid_until && op.on_late !== "restart") return "expired";
+    } else if (kind === "addon") {
+      if (a.addons?.[op.addon_id]) return "already_enabled";
+      if (changed) return "account_changed";
+      if (op.valid_until && now > op.valid_until) return "expired";
+    } else if (kind === "addon_cycle") {
+      if ((a.addons_period_end ?? null) !== op.from_end || !Object.keys(a.addons || {}).length || a.status !== "trialing") return "period_changed";
+    }
+    return null;
+  }
+
+  /** A plan / pause paid after its quote expired starts now (same length) instead of in the past. */
+  function rebased(op, patch, now) {
+    if (!(op.on_late === "restart" && op.valid_until && now > op.valid_until && op.quoted_at)) return patch;
+    const shift = now - op.quoted_at;
+    const p = { ...patch };
+    for (const f of ["current_period_start", "current_period_end", "trial_end"]) if (typeof p[f] === "number") p[f] += shift;
+    if (p.pause && typeof p.pause.since === "number") p.pause = { ...p.pause, since: p.pause.since + shift };
+    return p;
+  }
+
+  /** What a paid invoice does to its account (pure). `docs`: other documents to write in the same transaction. */
   function applyPaid(acc, inv, now) {
     const a = { ...acc, wallet: { ...(acc.wallet || {}) } };
     const op = inv.on_paid || {};
-    const kind = op.kind || (["subscription", "saas"].includes(inv.type) ? "renewal" : null);
+    const kind = kindOf(inv);
     const events = [["invoice.paid", { invoice: inv.id, amount: dueOf(inv), currency: inv.currency || "usd" }]];
     const effects = [];
+    const docs = [];
     let walletTx = null;
-    a.credit_cents = Math.max((Number(a.credit_cents) || 0) - (inv.credit_used_minor || 0), 0) + (inv.credit_created_minor || 0);
-    if (kind === "plan") {
+    const why = supersededReason(a, inv, op, kind, now);
+    if (why) {
+      // Nothing is applied: the credit the invoice had reserved comes back and the payment is refunded (runEffects).
+      if (inv.credit_reserved && !inv.credit_released && inv.credit_used_minor > 0) a.credit_cents = (Number(a.credit_cents) || 0) + inv.credit_used_minor;
+      events.push(["invoice.superseded", { invoice: inv.id, reason: why, amount: dueOf(inv) }]);
+      a.updated_at = iso(now);
+      return { acc: a, walletTx: null, events, effects: [{ kind: "refund_superseded", invoice: inv.id, reason: why }], docs, superseded: why };
+    }
+    // Credit reserved when the invoice was made is already off the balance (taken again if a void had released it).
+    const creditTaken = inv.credit_reserved ? (inv.credit_released ? inv.credit_used_minor || 0 : 0) : inv.credit_used_minor || 0;
+    a.credit_cents = Math.max((Number(a.credit_cents) || 0) - creditTaken, 0) + (inv.credit_created_minor || 0);
+    if (kind === "plan" || kind === "saas_signup") {
       if (op.clear_lock) Object.assign(a, LOCK_CLEAR);
-      Object.assign(a, op.patch || {});
+      Object.assign(a, rebased(op, op.patch || {}, now));
       if (op.event) events.push([op.event, op.event_data || {}]);
       for (const e of op.effects || []) effects.push(e);
+      if (kind === "saas_signup") {
+        // B16: the client's sub-account exists only once its first payment has succeeded (same transaction).
+        if (op.sub_account) docs.push(["SubAccount", op.sub_account_id, op.sub_account]);
+        docs.push(["SaasSubscription", op.saas_subscription_id, { ...op.saas_subscription, status: a.status }]);
+        docs.push(["SaasSignup", op.signup_id, { ...op.signup, status: "completed", invoice_id: inv.id, completed_at: iso(now) }]);
+        effects.push({ kind: "saas_signup_complete", sub_account_id: op.sub_account_id, agency_id: a.agency_id, created: Boolean(op.sub_account) });
+      }
+      effects.push({ kind: "void_other_period_invoices", invoice: inv.id });
     } else if (kind === "renewal") {
       if (RENEWABLE.includes(a.status)) {
         const interval = op.interval || (a.pause?.active ? "monthly" : a.interval);
@@ -772,10 +1067,16 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
         }
         a.status = a.pause?.active ? "paused" : "active";
         Object.assign(a, { trial_end: null, attempt_count: 0, next_retry_at: null, last_failure: null, past_due_since: null, terminated_at: null, deletion_reminders_sent: [] });
+        if (op.snapshot && !snapshotOf(a)) Object.assign(a, snapshotFields(op.snapshot));
         if (a.scope === "subaccount" && a.plan_kind === "saas") effects.push({ kind: "saas_sync" });
+        effects.push({ kind: "void_other_period_invoices", invoice: inv.id });
       } else {
         events.push(["invoice.paid_while_inactive", { invoice: inv.id, status: a.status }]);
       }
+    } else if (kind === "addon_cycle") {
+      a.addons_period_start = op.period_start;
+      a.addons_period_end = op.period_end;
+      events.push(["customer.subscription.updated", { addons_period_end: op.period_end }]);
     } else if (kind === "wallet_credit") {
       const amt = Number(op.amount_micros) || 0;
       const balance = (a.wallet.balance_micros || 0) + amt;
@@ -791,14 +1092,16 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       }
       events.push(["wallet.topped_up", { invoice: inv.id, amount_micros: amt, auto: op.tx_type === "auto_recharge" }]);
     } else if (kind === "addon") {
-      a.addons = { ...(a.addons || {}), [op.addon_id]: { added_at: iso(now) } };
+      const price = Number.isSafeInteger(op.price_minor) ? { price_minor: op.price_minor, currency: inv.currency || curOf(a) } : {};
+      a.addons = { ...(a.addons || {}), [op.addon_id]: { added_at: iso(now), ...price } };
+      if (op.cycle && !(a.addons_period_end > now)) Object.assign(a, { addons_period_start: op.cycle.start, addons_period_end: op.cycle.end });
       events.push(["customer.subscription.updated", { addon: op.addon_id, enabled: true }]);
     } else if (kind === "pause") {
-      Object.assign(a, op.patch || {});
+      Object.assign(a, rebased(op, op.patch || {}, now));
       effects.push({ kind: "pause", reason: op.reason || null });
     }
     a.updated_at = iso(now);
-    return { acc: a, walletTx, events, effects };
+    return { acc: a, walletTx, events, effects, docs };
   }
 
   /**
@@ -857,7 +1160,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
    *   channel "off_session": a saved-method charge (failures drive dunning for automatic attempts)
    *   channel "checkout":    the customer paying in a Checkout (a failure only records; they can try again)
    */
-  async function applyPaymentOutcome({ reference, status, paymentId = null, orderId = null, amountMinor = null, currency = null, failure = null, checkout = null, channel = "off_session", source = "sync", pmDisplay = null } = {}) {
+  async function applyPaymentOutcome({ reference, status, paymentId = null, orderId = null, amountMinor = null, currency = null, failure = null, checkout = null, channel = "off_session", source = "sync", pmDisplay = null, attemptKey = null } = {}) {
     if (!reference) return { ignored: "no_reference" };
     if (!["succeeded", "failed", "pending", "requires_action"].includes(status)) throw bad(`Unknown payment status "${status}".`);
     const now = clock();
@@ -896,15 +1199,24 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
           provider_charge_id: paymentId || inv.provider_charge_id || null, provider_order_id: orderId || inv.provider_order_id || null,
           failure_code: null, failure_message: null, checkout: null, ...(inv.status === "void" ? { paid_after_void: true } : {}),
         };
-        write(paid);
         if (acc) {
           const applied = applyPaid(acc, paid, now);
+          write(applied.superseded ? { ...paid, review: "superseded", superseded_reason: applied.superseded } : paid);
           tx.set(accRef, strip(applied.acc));
           if (applied.walletTx) tx.set(col("WalletTransaction").doc(`wtx_${inv.id}`), applied.walletTx);
+          for (const [c, id, data] of applied.docs || []) tx.set(col(c).doc(id), data);
           res.account = applied.acc;
           res.events.push(...applied.events);
           res.effects.push(...applied.effects);
+          if (applied.superseded) return { ...res, applied: "superseded", superseded: applied.superseded };
+        } else if (kindOf(inv) && kindOf(inv) !== "wallet_credit") {
+          // The account is gone (agency deleted, failed SaaS sign-up cleaned up): nothing to apply, refund it.
+          write({ ...paid, review: "superseded", superseded_reason: "no_account" });
+          res.events.push(["invoice.superseded", { invoice: inv.id, reason: "no_account" }]);
+          res.effects.push({ kind: "refund_superseded", invoice: inv.id, reason: "no_account" });
+          return { ...res, applied: "superseded", superseded: "no_account" };
         } else {
+          write(paid);
           res.events.push(["invoice.paid", { invoice: inv.id }]);
         }
         return { ...res, applied: "paid" };
@@ -923,6 +1235,9 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
         return { ...res, ignored: "checkout_pending" };
       }
       if (source === "webhook" && paymentId && inv.provider_charge_id && paymentId !== inv.provider_charge_id) return { ...res, ignored: "other_attempt" };
+      // An event for an earlier attempt (the order mapping remembers which attempt it was made for) never fails or
+      // re-pends the current one: a redelivered failure of attempt 1 cannot fail attempt 2.
+      if (attemptKey && inv.attempt_key && attemptKey !== inv.attempt_key) return { ...res, ignored: "other_attempt" };
       if (status === "pending") {
         if (inv.status !== "pending") return { ...res, ignored: "not_pending" };
         write({ ...inv, ...withPm, attempt_status: "pending", provider_charge_id: paymentId || inv.provider_charge_id || null, provider_order_id: orderId || inv.provider_order_id || null });
@@ -944,36 +1259,83 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
           provider_charge_id: paymentId || inv.provider_charge_id || null, provider_order_id: orderId || inv.provider_order_id || null,
         };
       }
+      // A void gives back the credit the invoice had reserved.
+      const released = next.status === "void" && acc ? releasedCredit(acc, inv) : null;
+      if (released) next.credit_released = true;
       write(next);
+      let accNext = released ? { ...released, updated_at: iso(now) } : null;
       res.events.push(["invoice.payment_failed", { invoice: inv.id, amount: dueOf(inv), failure: f.code, requires_action: status === "requires_action" }]);
-      if (acc && onFailed === "dunning" && inv.attempt_mode === "auto" && DUNNABLE.includes(acc.status)) {
+      // Dunning only for the account's CURRENT renewal (a late failure of a superseded one changes nothing) and never
+      // while the account is suspended (B9: billing is paused).
+      const op = inv.on_paid || {};
+      const current = !acc || op.from_period_end === undefined || (acc.current_period_end ?? null) === op.from_period_end;
+      if (acc && onFailed === "dunning" && inv.attempt_mode === "auto" && DUNNABLE.includes(acc.status) && current && !acc.platform_suspended) {
         const d = dunningState(acc, f, now);
-        tx.set(accRef, strip(d.acc));
-        res.account = d.acc;
+        accNext = d.acc;
         res.events.push(...d.events);
         res.effects.push(...d.effects);
+      } else if (acc && onFailed === "dunning" && !current) {
+        res.events.push(["invoice.failure_ignored", { invoice: inv.id, reason: "superseded" }]);
       }
       if (acc && onFailed === "auto_recharge") {
-        const r = rechargeFailedState(acc, inv.id, f.message, now);
+        const r = rechargeFailedState(accNext ? { ...accNext, id: acc.id } : acc, inv.id, f.message, now);
         if (r) {
-          tx.set(accRef, strip(r.acc));
-          res.account = r.acc;
+          accNext = r.acc;
           res.events.push(...r.events);
         }
+      }
+      if (accNext) {
+        tx.set(accRef, strip(accNext));
+        res.account = { ...accNext, id: acc.id };
       }
       return { ...res, applied: status === "requires_action" ? "requires_action" : "failed", failure: f };
     });
     const who = out.account || (out.invoice ? { id: out.invoice.account_key, agency_id: out.invoice.agency_id } : null);
     for (const [type, data] of out.events || []) await emit(type, who, { ...data, source });
-    out.effectResults = out.effects?.length && out.account ? await runEffects(out.effects, out.account) : {};
+    out.effectResults = out.effects?.length && (out.account || who) ? await runEffects(out.effects, out.account || who) : {};
     return out;
+  }
+
+  /**
+   * Refunds a payment whose purpose was gone when it arrived (applyPaid "superseded"): idempotent per invoice (the
+   * provider gets the same refund key every time; recordRefund records it once). A refund the provider refuses leaves
+   * `review: "superseded_refund_failed"` and a platform alert, for a person to sort out.
+   */
+  async function refundSuperseded(invoiceId, reason) {
+    const snap = await col("BillingInvoice").doc(invoiceId).get();
+    if (!snap.exists) return null;
+    const inv = { id: invoiceId, ...snap.data() };
+    if (!(dueOf(inv) > 0) || ["refunded"].includes(inv.status)) return { skipped: "nothing_to_refund" };
+    try {
+      let r = { refundId: `local_sup_${invoiceId}`, status: "succeeded" };
+      if (inv.provider_charge_id && (!inv.provider || inv.provider === provider.name)) {
+        r = await provider.refund({ paymentId: inv.provider_charge_id, amountMinor: dueOf(inv) - (inv.refunded_cents || 0), idempotencyKey: `sup_${invoiceId}` });
+        if (r.status === "failed") throw new Error("The provider refused the refund.");
+      } else if (inv.provider_charge_id) {
+        throw new Error(`Paid through ${inv.provider}; refund it there.`);
+      }
+      await recordRefund({ invoiceId, refundId: r.refundId || `sup_${invoiceId}`, status: r.status === "pending" ? "pending" : "succeeded", reason: `superseded:${reason}`, source: "superseded" });
+      return { refunded: true };
+    } catch (err) {
+      console.error(`[billing] refund of superseded invoice ${invoiceId} failed:`, err.message);
+      const ref = col("BillingInvoice").doc(invoiceId);
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref);
+        if (s.exists && !s.data().refunds) tx.set(ref, { ...s.data(), review: "superseded_refund_failed", review_error: String(err.message || err).slice(0, 300) });
+      }).catch(() => {});
+      await emit("invoice.superseded_refund_failed", { id: inv.account_key, agency_id: inv.agency_id || null }, { invoice: invoiceId, reason, error: String(err.message || err).slice(0, 300), platform_alert: true });
+      return { refunded: false, error: err.message };
+    }
   }
 
   async function runEffects(effects, acc) {
     const results = {};
     for (const e of effects) {
       try {
-        if (e.kind === "pause") results.pause = await pauseEffects(acc, e);
+        if (e.kind === "refund_superseded") results.refund = await refundSuperseded(e.invoice, e.reason);
+        else if (e.kind === "void_other_period_invoices") results.voided = await voidOtherPeriodInvoices(acc.id, e.invoice);
+        else if (e.kind === "saas_signup_complete") results.signup = await completeSaasSignupEffects(e);
+        else if (e.kind === "pause") results.pause = await pauseEffects(acc, e);
         else if (e.kind === "saas_auto_pause") {
           const s = await saasSettings(acc.agency_id);
           if (s.auto_pause) await lc.draftWorkflows([acc.owner_id], "saas_payment_failed");
@@ -998,7 +1360,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     const lines = [{ description: `${label} (${acc.interval === "yearly" ? "yearly" : "monthly"})`, amount_cents: accountBasePrice(acc, book) }];
     for (const id of Object.keys(acc.addons || {})) {
       const a = core.getAddon(id);
-      if (a) lines.push({ description: `Add-on: ${a.name}`, amount_cents: book.addon(id) * (acc.interval === "yearly" ? 12 : 1) });
+      if (a) lines.push({ description: `Add-on: ${a.name}`, amount_cents: addonPrice(acc, book, id) * (acc.interval === "yearly" ? 12 : 1) });
     }
     return lines;
   }
@@ -1022,8 +1384,15 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (!["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
     const newPrice = book.plan(plan.id, interval);
     const live = acc.status === "active" && acc.plan_kind === "platform";
+    const mult = (iv) => (iv === "yearly" ? 12 : 1);
+    const addonIds = Object.keys(acc.addons || {}).filter((id) => core.getAddon(id));
+    // Add-ons bought again for the new interval, at today's add-on price (B13 snapshot taken when paid).
+    const addons = {};
+    for (const id of addonIds) addons[id] = { added_at: acc.addons[id]?.added_at || iso(now), price_minor: book.addon(id) || 0, currency: curOf(acc) };
     if (!live) {
-      return { mode: "start", lines: [{ description: `${plan.name} (${interval})`, amount_cents: newPrice }], plan, interval, net_cents: newPrice, period_start: now, period_end: core.addPeriod(now, interval) };
+      const lines = [{ description: `${plan.name} (${interval})`, amount_cents: newPrice }];
+      for (const id of addonIds) lines.push({ description: `Add-on: ${core.getAddon(id).name}`, amount_cents: (book.addon(id) || 0) * mult(interval) });
+      return { mode: "start", lines, plan, interval, net_cents: lines.reduce((s, l) => s + l.amount_cents, 0), period_start: now, period_end: core.addPeriod(now, interval), addons };
     }
     if (acc.plan_id === planId && acc.interval === interval) throw bad("You are already on this plan.");
     const oldPlan = core.getPlan(acc.plan_id);
@@ -1037,13 +1406,27 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       { description: `Unused time on ${oldPlan?.name || "previous plan"}`, amount_cents: -p.credit },
       { description: `${resetAnchor ? "New billing period" : "Remaining time"} on ${plan.name} (${interval})`, amount_cents: resetAnchor ? newPrice : p.charge },
     ];
+    if (resetAnchor) {
+      // P3-6: monthly <-> yearly moves the add-ons to the new period too: their unused time is credited and they are
+      // charged for the new period (a net credit becomes account credit, never a cash refund).
+      for (const id of addonIds) {
+        const a = core.getAddon(id);
+        const used = core.prorate({ oldPrice: addonPrice(acc, book, id) * mult(acc.interval), newPrice: 0, periodStart: acc.current_period_start, periodEnd: acc.current_period_end, now });
+        if (used.credit) lines.push({ description: `Unused time on add-on ${a.name}`, amount_cents: -used.credit });
+        lines.push({ description: `Add-on: ${a.name} (${interval})`, amount_cents: (book.addon(id) || 0) * mult(interval) });
+      }
+    }
     const net = lines.reduce((s, l) => s + l.amount_cents, 0);
     return {
       mode: "change", lines, plan, interval, net_cents: net,
       period_start: resetAnchor ? now : acc.current_period_start,
       period_end: resetAnchor ? core.addPeriod(now, interval) : acc.current_period_end,
+      addons: resetAnchor ? addons : null,
     };
   }
+
+  /** Founding member still inside the free year (P7-6). */
+  const inFoundingYear = (acc, now) => acc.status === "trialing" && Boolean(acc.founding_member) && acc.trial_end > now;
 
   /** GHL: before moving to a smaller plan you must get under its limits (e.g. Starter = 3 sub-accounts). */
   async function assertFitsPlan(acc, plan) {
@@ -1080,6 +1463,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
   async function startTrial(key, { planId = core.DEFAULT_TRIAL_PLAN, interval = "monthly", card = null, paymentMethodId = null, founding = false } = {}) {
     const acc = await ensureAccount(key);
     if (acc.scope !== "agency") throw precondition("Only agencies start a platform trial.");
+    await assertNotSuspended(acc);
     if (acc.status !== "incomplete") throw precondition("Your free trial has already been used. Choose a plan to continue.");
     const plan = core.getPlan(planId);
     if (!plan) throw bad("Unknown plan.");
@@ -1093,27 +1477,51 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       if (acc.default_payment_method_id !== pm.id) await applyDefault(acc, pm.id, await listPaymentMethods(key));
     }
     const fresh = await getAccount(key);
-    let days = core.TRIAL_DAYS;
-    if (founding) {
-      // Claim one founding seat atomically: a free year, no card needed up front.
-      const ref = col("BillingConfig").doc("founding");
-      await db.runTransaction(async (tx) => {
-        const s = await tx.get(ref); const cfg = s.exists ? s.data() : {};
-        const seats = Number(cfg.seats ?? core.FOUNDING_SEATS), claimed = Number(cfg.claimed || 0);
-        if (cfg.enabled === false || claimed >= seats) throw precondition("All founding-member places have been taken.");
-        tx.set(ref, { seats, claimed: claimed + 1, enabled: cfg.enabled !== false }, { merge: true });
-      });
-      days = core.FOUNDING_DAYS;
-    } else if (!fresh.default_payment_method_id) {
-      throw precondition("Add a card to start your free trial. You won't be charged until the trial ends.");
-    }
     const now = clock();
-    const next = await patchAccount(key, {
+    const book = await bookFor(fresh);
+    // B13: the price the trial will bill is fixed now (the plan card the agency picked).
+    const snap = (() => { try { return makeSnapshot(fresh, book, plan.id, interval, now); } catch { return null; } })();
+    const trialPatch = (days) => ({
       status: "trialing", plan_id: plan.id, interval,
       trial_end: now + days * core.DAY, current_period_start: now, current_period_end: now + days * core.DAY,
-      trial_started_at: iso(now), founding_member: Boolean(founding), ...(founding ? { founding_joined_at: iso(now) } : {}),
+      trial_started_at: iso(now), founding_member: Boolean(founding), ...(snap ? snapshotFields(snap) : {}),
     });
-    await emit("customer.subscription.created", next, { plan: plan.id, interval, trial: true });
+    let next;
+    if (founding) {
+      // P7-6: the seat, the agency's claim record (one seat per agency), the owner's claim (one agency per owner email)
+      // and the trial itself are written in ONE transaction: no seat is taken without a trial, and no agency or owner
+      // gets two.
+      const agencyId = fresh.owner_id;
+      const ag = await col("Agency").doc(agencyId).get();
+      const ownerEmail = String((ag.exists && ag.data().owner_email) || fresh.billing_details?.email || "").trim().toLowerCase();
+      const cfgRef = col("BillingConfig").doc("founding");
+      const claimRef = col("FoundingClaim").doc(agencyId);
+      const ownerRef = ownerEmail ? col("FoundingClaim").doc(`owner_${hashKey("owner", ownerEmail)}`) : null;
+      const accRef = col("BillingAccount").doc(key);
+      next = await db.runTransaction(async (tx) => {
+        const s = await tx.get(cfgRef);
+        const claim = await tx.get(claimRef);
+        const owner = ownerRef ? await tx.get(ownerRef) : null;
+        const a = await tx.get(accRef);
+        const cfg = s.exists ? s.data() : {};
+        const seats = Number(cfg.seats ?? core.FOUNDING_SEATS), claimed = Number(cfg.claimed || 0);
+        if (!a.exists || a.data().status !== "incomplete") throw precondition("Your free trial has already been used. Choose a plan to continue.");
+        if (claim.exists) throw precondition("This agency has already claimed its founding-member place.");
+        if (owner?.exists && owner.data().agency_id !== agencyId) throw precondition("This owner has already claimed a founding-member place for another agency.");
+        if (cfg.enabled === false || claimed >= seats) throw precondition("All founding-member places have been taken.");
+        const record = { agency_id: agencyId, account_key: key, plan_id: plan.id, interval, seat: claimed + 1, claimed_at: iso(now), free_until: iso(now + core.FOUNDING_DAYS * core.DAY) };
+        tx.set(cfgRef, { ...cfg, seats, claimed: claimed + 1, enabled: cfg.enabled !== false });
+        tx.set(claimRef, record);
+        if (ownerRef) tx.set(ownerRef, { ...record, kind: "owner" });
+        const patched = { ...a.data(), ...trialPatch(core.FOUNDING_DAYS), founding_joined_at: iso(now), founding_free_until: now + core.FOUNDING_DAYS * core.DAY, updated_at: iso(now) };
+        tx.set(accRef, patched);
+        return { id: key, ...patched };
+      });
+    } else {
+      if (!fresh.default_payment_method_id) throw precondition("Add a card to start your free trial. You won't be charged until the trial ends.");
+      next = await patchAccount(key, trialPatch(core.TRIAL_DAYS));
+    }
+    await emit("customer.subscription.created", next, { plan: plan.id, interval, trial: true, founding: Boolean(founding) });
     return { ok: true, account: await summaryOf(next) };
   }
 
@@ -1122,35 +1530,54 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (first.scope !== "agency") throw precondition("Only agencies can subscribe to a platform plan.");
     return withAccountLock(key, "subscribe", async () => {
       const acc = await getAccount(key);
+      // B9: a suspended account (chargeback / dispute, or the platform) cannot subscribe its way out of the suspension.
+      await assertNotSuspended(acc);
       const now = clock();
       const book = await bookFor(acc);
+      if (inFoundingYear(acc, now)) return changeFoundingPlan(acc, { planId, interval }, book, now);
       const q = planChangeQuote(acc, { planId, interval }, now, book);
       await assertFitsPlan(acc, q.plan);
-      const pm = paymentMethodId || acc.default_payment_method_id;
-      if (!pm) throw precondition("Add a payment method before subscribing.");
+      if (!paymentMethodId && !acc.default_payment_method_id) throw precondition("Add a payment method before subscribing.");
 
-      const lines = [...q.lines];
-      if (q.mode === "start") {
-        for (const id of Object.keys(acc.addons || {})) {
-          const a = core.getAddon(id);
-          if (a) lines.push({ description: `Add-on: ${a.name}`, amount_cents: book.addon(id) * (interval === "yearly" ? 12 : 1) });
-        }
-      }
       const description = q.mode === "start" ? `${q.plan.name} subscription` : `Plan change to ${q.plan.name}`;
+      const snap = makeSnapshot(acc, book, q.plan.id, interval, now);
       const r = await chargeInvoice(acc, {
         // Same request on the same account state = same invoice: a double click cannot charge twice.
         id: invoiceIdFor("sub", key, planId, interval, acc.status, acc.plan_id, acc.interval, acc.current_period_start, acc.current_period_end),
-        type: q.mode === "start" ? "subscription" : "proration", description, lines, period_start: q.period_start, period_end: q.period_end,
+        type: q.mode === "start" ? "subscription" : "proration", description, lines: q.lines, period_start: q.period_start, period_end: q.period_end,
         on_paid: {
           kind: "plan", clear_lock: true,
-          patch: { plan_id: q.plan.id, interval, current_period_start: q.period_start, current_period_end: q.period_end, status: "active" },
-          event: acc.status === "active" ? "customer.subscription.updated" : "customer.subscription.created", event_data: { plan: q.plan.id, interval },
+          patch: { plan_id: q.plan.id, interval, current_period_start: q.period_start, current_period_end: q.period_end, status: "active", ...snapshotFields(snap), ...(q.addons ? { addons: q.addons } : {}) },
+          event: acc.status === "active" ? "customer.subscription.updated" : "customer.subscription.created", event_data: { plan: q.plan.id, interval, plan_version: snap.plan_version },
+          // A prorated change is only valid for the period it was priced against; a new subscription paid late starts then.
+          ...(q.mode === "change"
+            ? { expect: { status: acc.status, plan_id: acc.plan_id, interval: acc.interval, current_period_end: acc.current_period_end ?? null }, valid_until: now + CHECKOUT_TTL_MS }
+            : { valid_until: now + CHECKOUT_TTL_MS, quoted_at: now, on_late: "restart" }),
         },
-        on_failed: "void", session: "on", mode: "manual", pmId: pm, now,
+        on_failed: "void", session: "on", mode: "manual", pmId: paymentMethodId || null, now,
       });
       if (!r.ok) return notDone(r, { account: await summaryOf(acc, book) });
       return { ok: true, invoice: r.invoice, account: await summaryOf(r.account || (await getAccount(key)), book) };
     });
+  }
+
+  /**
+   * P7-6: a founding member changing plan inside the free year keeps the free year (no charge now, same trial end);
+   * the new plan's price is what the first paid renewal bills.
+   */
+  async function changeFoundingPlan(acc, { planId, interval }, book, now) {
+    const plan = core.getPlan(planId);
+    if (!plan) throw bad("Unknown plan.");
+    if (!["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
+    if (acc.plan_id === planId && acc.interval === interval) throw bad("You are already on this plan.");
+    await assertFitsPlan(acc, plan);
+    const snap = makeSnapshot(acc, book, plan.id, interval, now);
+    const next = await patchAccount(acc.id, (cur) => {
+      if (!inFoundingYear(cur, now)) throw precondition("Your free year has ended. Choose a plan to continue.");
+      return { plan_id: plan.id, interval, ...snapshotFields(snap) };
+    });
+    await emit("customer.subscription.updated", next, { plan: plan.id, interval, founding: true, free_until: isoOrNull(next.trial_end) });
+    return { ok: true, invoice: null, founding: true, account: await summaryOf(next, book) };
   }
 
   async function cancelSubscription(key, { immediately = false, reason = "user_canceled" } = {}) {
@@ -1208,6 +1635,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (first.scope !== "agency") throw precondition("Only agencies can pause their account.");
     return withAccountLock(key, "pause", async () => {
       const acc = await getAccount(key);
+      await assertNotSuspended(acc);
       if (acc.status !== "active") throw precondition("Only an active, paid subscription can be paused.");
       const now = clock();
       const book = await bookFor(acc);
@@ -1222,6 +1650,8 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
             status: "paused", cancel_at_period_end: false, current_period_start: now, current_period_end: end,
             pause: { active: true, since: now, reason: String(reason || "").slice(0, 300), resume_plan_id: acc.plan_id, resume_interval: acc.interval },
           },
+          // Paid only while the account is still the active one it was priced for; a late payment starts then.
+          expect: { status: "active" }, valid_until: now + CHECKOUT_TTL_MS, quoted_at: now, on_late: "restart",
         },
         on_failed: "void", session: "on", mode: "manual", now,
       });
@@ -1240,13 +1670,16 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     const now = clock();
     const book = await bookFor(acc);
     const end = core.addPeriod(now, iv);
+    // B13: the plan comes back at the subscriber's own price if it is the same plan and interval, else at today's.
+    const snap = snapshotOf(acc, plan.id, iv) || makeSnapshot(acc, book, plan.id, iv, now);
     const r = await chargeInvoice(acc, {
       id: invoiceIdFor("rx", acc.id, plan.id, iv, acc.pause?.since, acc.updated_at),
       type: "subscription", description: `${plan.name} subscription (reactivated)`,
-      lines: renewalLines({ ...acc, plan_id: plan.id, interval: iv, pause: null }, book), period_start: now, period_end: end,
+      lines: renewalLines({ ...acc, plan_id: plan.id, interval: iv, pause: null, ...snapshotFields(snap) }, book), period_start: now, period_end: end,
       on_paid: {
-        kind: "plan", clear_lock: true, patch: { plan_id: plan.id, interval: iv, current_period_start: now, current_period_end: end, status: "active" },
+        kind: "plan", clear_lock: true, patch: { plan_id: plan.id, interval: iv, current_period_start: now, current_period_end: end, status: "active", ...snapshotFields(snap) },
         event: "customer.subscription.resumed", event_data: { plan: plan.id, from: "pause" },
+        valid_until: now + CHECKOUT_TTL_MS, quoted_at: now, on_late: "restart",
       },
       on_failed: "void", session: "on", mode: "manual", now,
     });
@@ -1257,23 +1690,220 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
   async function resumeSubscription(key, opts = {}) {
     const acc = await ensureAccount(key);
     const now = clock();
+    if (acc.status === "suspended") {
+      // Suspension (chargeback / policy) is lifted by the platform, never by the suspended account itself. B9: the
+      // billing clock restarts now - paid / trial time left at the suspension is kept, nothing is charged for the
+      // time suspended, and a renewal that was due becomes due now.
+      if (!opts.admin) throw new BillingError("permission-denied", "This account is suspended. Contact support to restore it.");
+      const next = await patchAccount(key, (cur) => {
+        if (cur.status !== "suspended") return {};
+        const status = cur.previous_status || (cur.trial_end && cur.trial_end > now ? "trialing" : "active");
+        // A platform suspension still in force shifts the clock itself when it is lifted (setPlatformSuspension).
+        const shift = cur.platform_suspended ? {} : resumeShift(cur, cur.suspended_at, now, status);
+        return { status, ...shift, suspended_at: null, suspension_reason: null, previous_status: null, resumed_at: iso(now) };
+      });
+      await emit("customer.subscription.resumed", next, { from: "suspension" });
+      return { ok: true, account: await summaryOf(next) };
+    }
+    await assertNotSuspended(acc);
     if (acc.status === "paused" || (acc.status === "past_due" && acc.pause?.active)) {
       return withAccountLock(key, "reactivate", async () => reactivatePaused(await getAccount(key), opts));
-    }
-    if (acc.status === "suspended") {
-      // Suspension (chargeback / policy) is lifted by the platform, never by the suspended account itself.
-      if (!opts.admin) throw new BillingError("permission-denied", "This account is suspended. Contact support to restore it.");
-      const next = await patchAccount(key, {
-        status: acc.previous_status || (acc.trial_end && acc.trial_end > now ? "trialing" : "active"),
-        suspended_at: null, suspension_reason: null, previous_status: null,
-      });
-      await emit("customer.subscription.resumed", next, {});
-      return { ok: true, account: await summaryOf(next) };
     }
     if (!(acc.status === "active" && acc.cancel_at_period_end)) throw precondition("This subscription is not scheduled to cancel or suspended.");
     const next = await patchAccount(key, { cancel_at_period_end: false });
     await emit("customer.subscription.updated", next, { cancel_at_period_end: false });
     return { ok: true, account: await summaryOf(next) };
+  }
+
+  // ------------------------------------------- platform agency lifecycle (B9) ----
+  /**
+   * The platform suspends / reactivates an agency (agencies.js updateAgency). Suspended: no renewals, retries or
+   * dunning for the agency or its SaaS clients (renewLocked skips them; a payment still in flight is refunded when it
+   * lands, applyPaid "superseded"), and no new commitments (assertNotSuspended). Reactivated: the billing clock restarts
+   * now for the agency and its SaaS clients (resumeShift) - no catch-up charges for the time suspended.
+   */
+  async function setPlatformSuspension(agencyId, suspended, { by = null, reason = null } = {}) {
+    const key = agencyKey(agencyId);
+    if (!(await getAccount(key))) return { ok: true, changed: false, account: null };
+    const now = clock();
+    let since = null;
+    let changed = false;
+    const next = await patchAccount(key, (cur) => {
+      since = null;
+      changed = Boolean(cur.platform_suspended) !== Boolean(suspended);
+      if (!changed) return {};
+      if (suspended) return { platform_suspended: true, platform_suspended_at: now, platform_suspended_by: by, platform_suspension_reason: reason ? String(reason).slice(0, 300) : null };
+      since = cur.platform_suspended_at || now;
+      // A chargeback suspension still in force shifts the clock itself when it is lifted (resumeSubscription).
+      const shift = cur.status === "suspended" ? {} : resumeShift(cur, since, now);
+      return { platform_suspended: false, platform_suspended_at: null, platform_suspended_by: null, platform_suspension_reason: null, ...shift, resumed_at: iso(now) };
+    });
+    if (!changed) return { ok: true, changed: false, account: await summaryOf(next) };
+    let clients = 0;
+    if (!suspended && since !== null) {
+      // The agency's SaaS clients were not billed while it was suspended either: their clocks restart now too.
+      const subs = await col("BillingAccount").where("agency_id", "==", agencyId).limit(5000).get();
+      for (const d of subs.docs) {
+        const c = d.data();
+        if (c.scope !== "subaccount" || c.plan_kind !== "saas" || c.status === "suspended") continue;
+        await patchAccount(d.id, (cur) => resumeShift(cur, since, now));
+        clients++;
+      }
+    }
+    await emit(suspended ? "agency.billing_paused" : "agency.billing_resumed", next, { by, reason, saas_clients_resumed: clients });
+    return { ok: true, changed: true, account: await summaryOf(next), saas_clients_resumed: clients };
+  }
+
+  /**
+   * The platform deletes an agency (agencies.js deleteAgency): its subscription is cancelled now, unpaid invoices are
+   * voided, auto-recharge is switched off and every saved payment method is cancelled at the provider (token /
+   * mandate / card) and removed. The billing account and invoices stay as accounting records (lifecycle purge).
+   * A method the provider could not cancel is kept, marked `detach_failed`, and reported (platform alert).
+   */
+  async function closeAgencyBilling(agencyId, { by = null } = {}) {
+    const key = agencyKey(agencyId);
+    const acc = await getAccount(key);
+    if (!acc) return { ok: true, closed: false, payment_methods_removed: 0, payment_methods_failed: 0, invoices_voided: 0 };
+    const now = clock();
+    const next = await patchAccount(key, (cur) => ({
+      status: "canceled", canceled_at: cur.canceled_at && cur.status === "canceled" ? cur.canceled_at : now, terminated_at: cur.terminated_at || now,
+      cancel_at_period_end: false, cancel_reason: "agency_deleted", canceled_by: "platform", next_retry_at: null, pause: null,
+      default_payment_method_id: null, agency_deleted_at: iso(now), agency_deleted_by: by,
+      wallet: { ...(cur.wallet || {}), auto_recharge: { ...(cur.wallet?.auto_recharge || {}), enabled: false } },
+    }));
+    let voided = 0;
+    for (const inv of await listInvoices(key)) {
+      if (OPEN.includes(inv.status) && (await voidInvoice(inv.id, "agency_deleted"))) voided++;
+    }
+    let removed = 0;
+    const failed = [];
+    for (const pm of await listPaymentMethods(key)) {
+      try {
+        const owner = pm.provider || (provider.capabilities.serverCardForm ? provider.name : null);
+        if (owner === provider.name) await provider.cancelPaymentMethod({ customerId: pm.customer_id || customerIdFor(acc), tokenId: pm.provider_id });
+        else if (owner) throw new Error(`saved with ${owner}, which is not the current provider`);
+        await col("BillingPaymentMethod").doc(pm.id).delete();
+        removed++;
+      } catch (err) {
+        failed.push({ id: pm.id, error: String(err.message || err).slice(0, 200) });
+        await col("BillingPaymentMethod").doc(pm.id).set({ ...strip(pm), status: "inactive", is_default: false, detach_failed: true, detach_error: String(err.message || err).slice(0, 200), updated_at: iso(now) });
+      }
+    }
+    await emit("customer.subscription.deleted", next, { reason: "agency_deleted", by, invoices_voided: voided, payment_methods_removed: removed });
+    if (failed.length) {
+      console.error(`[billing] agency ${agencyId} deleted: ${failed.length} payment method(s) could not be cancelled at ${provider.name}.`);
+      await emit("billing.payment_method_detach_failed", next, { failed, platform_alert: true });
+    }
+    return { ok: true, closed: true, invoices_voided: voided, payment_methods_removed: removed, payment_methods_failed: failed.length };
+  }
+
+  // ------------------------------------------- platform admin adjustments (B6) ----
+  const ADJUST_MAX_MINOR = 100000000; // 10 lakh rupees / 1 million dollars in one adjustment
+
+  /**
+   * Platform admin adds to / takes from an account's wallet balance or account credit. Requires a reason; written in
+   * ONE transaction with an append-only ledger entry (BillingAdjustment/{adj_<hash(account, request id)>}: who, why,
+   * before / after) and, for the wallet, a WalletTransaction. Idempotent by request id: the same request again returns
+   * the first result (a different amount under the same id is refused). Neither balance can go below zero here.
+   * The caller (api.js) has checked the platform-admin role and writes the audit log entry.
+   */
+  async function adminAdjust(key, { kind, amountMinor, reason, requestId, by = {} } = {}) {
+    if (!["wallet", "credit"].includes(kind)) throw bad("kind must be \"wallet\" or \"credit\".");
+    const amount = Number(amountMinor);
+    if (!Number.isSafeInteger(amount) || amount === 0) throw bad("amount_minor must be a whole, non-zero number of minor units (paise / cents).");
+    if (Math.abs(amount) > ADJUST_MAX_MINOR) throw bad("That adjustment is too large for one entry.");
+    const why = String(reason ?? "").trim();
+    if (why.length < 3) throw bad("Give a reason for the adjustment (at least 3 characters).");
+    if (why.length > 500) throw bad("Keep the reason under 500 characters.");
+    const rid = String(requestId ?? "").trim();
+    if (!/^[A-Za-z0-9_.:-]{8,100}$/.test(rid)) throw bad("request_id is required (8-100 letters, digits, - _ . :).");
+    if (!by.uid) throw precondition("The admin making the adjustment is unknown.");
+    await ensureAccount(key);
+    const id = `adj_${hashKey("adjust", key, rid)}`;
+    const adjRef = col("BillingAdjustment").doc(id);
+    const accRef = col("BillingAccount").doc(key);
+    const out = await db.runTransaction(async (tx) => {
+      const ex = await tx.get(adjRef);
+      const s = await tx.get(accRef);
+      if (ex.exists) {
+        const d = ex.data();
+        if (d.account_key !== key || d.kind !== kind || d.amount_minor !== amount) {
+          throw new BillingError("already-exists", "This request id was already used for a different adjustment. Start a new adjustment.");
+        }
+        return { duplicate: true, adjustment: { id, ...d } };
+      }
+      if (!s.exists) throw precondition("Billing account not found.");
+      const acc = s.data();
+      const cur = curOf(acc);
+      const now = clock();
+      let before;
+      let after;
+      if (kind === "wallet") {
+        before = acc.wallet?.balance_micros || 0;
+        after = before + amount * MICROS_PER_MINOR;
+        if (after < 0) throw bad(`The wallet holds ${fmtMoney(Math.max(Math.floor(before / MICROS_PER_MINOR), 0), cur)}, so at most that can be removed.`);
+        tx.set(accRef, { ...acc, wallet: { ...(acc.wallet || {}), balance_micros: after }, updated_at: iso(now) });
+        tx.set(col("WalletTransaction").doc(`wtx_${id}`), {
+          account_key: key, agency_id: acc.agency_id || null, type: "adjustment", description: `Platform adjustment: ${why}`.slice(0, 300),
+          category: null, ref: `adjustment:${id}`, amount_micros: amount * MICROS_PER_MINOR, balance_after_micros: after, created_at: iso(now),
+          admin_uid: by.uid, adjustment_id: id,
+        });
+      } else {
+        before = Math.max(Number(acc.credit_cents) || 0, 0);
+        after = before + amount;
+        if (after < 0) throw bad(`The account has ${fmtMoney(before, cur)} of credit, so at most that can be removed.`);
+        tx.set(accRef, { ...acc, credit_cents: after, updated_at: iso(now) });
+      }
+      const minor = (v) => (kind === "wallet" ? Math.round(v / MICROS_PER_MINOR) : v);
+      const adj = {
+        account_key: key, agency_id: acc.agency_id || null, scope: acc.scope || null, kind, amount_minor: amount, currency: cur.toUpperCase(),
+        reason: why, request_id: rid, admin_uid: String(by.uid), admin_email: by.email ? String(by.email).slice(0, 200) : null,
+        balance_before_minor: minor(before), balance_after_minor: minor(after), ...(kind === "wallet" ? { balance_after_micros: after } : {}),
+        created_at: iso(now),
+      };
+      tx.set(adjRef, adj);
+      return { duplicate: false, adjustment: { id, ...adj } };
+    });
+    const acc = await getAccount(key);
+    if (!out.duplicate) {
+      await emit("admin.balance_adjusted", acc, {
+        adjustment_id: id, kind, amount_minor: amount, currency: out.adjustment.currency, reason: why, admin_uid: String(by.uid),
+      });
+    }
+    return { ok: true, duplicate: out.duplicate, adjustment: out.adjustment, account: await summaryOf(acc) };
+  }
+
+  /** The account's adjustment ledger, newest first. */
+  async function listAdjustments(key, limit = 50) {
+    const snap = await col("BillingAdjustment").where("account_key", "==", key).limit(500).get();
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, limit);
+  }
+
+  /**
+   * B13: the deliberate migration of one subscriber to today's price (platform admin). Takes effect from the next
+   * renewal; nothing is charged or credited now.
+   */
+  async function repriceSubscription(key, { by = null, reason = null } = {}) {
+    const acc = await ensureAccount(key);
+    const now = clock();
+    let patch;
+    if (acc.plan_kind === "saas") {
+      const sp = acc.saas_plan_id ? await col("SaasPlan").doc(acc.saas_plan_id).get() : null;
+      if (!sp?.exists) throw precondition("The SaaS plan of this account no longer exists.");
+      const p = sp.data();
+      const price = acc.interval === "yearly" ? p.price_yearly_cents : p.price_monthly_cents;
+      patch = {
+        price_cents: price, price_minor: price, plan_version: p.version || 1,
+        price_snapshot: { plan_id: acc.saas_plan_id, interval: acc.interval, currency: curOf(acc), amount_minor: price, plan_version: p.version || 1, at: iso(now) },
+      };
+    } else {
+      if (!core.getPlan(acc.plan_id)) throw precondition("This account has no platform plan.");
+      patch = snapshotFields(makeSnapshot(acc, await bookFor(acc), acc.plan_id, acc.interval, now));
+    }
+    const before = { price_minor: acc.plan_kind === "saas" ? acc.price_minor ?? acc.price_cents ?? null : snapshotOf(acc)?.amount_minor ?? null, plan_version: acc.plan_version || null };
+    const next = await patchAccount(key, patch);
+    await emit("customer.subscription.repriced", next, { by, reason: reason ? String(reason).slice(0, 300) : null, before, after: { price_minor: patch.price_minor, plan_version: patch.plan_version } });
+    return { ok: true, before, after: { price_minor: patch.price_minor, plan_version: patch.plan_version }, account: await summaryOf(next) };
   }
 
   // ------------------------------------------------- refunds & disputes ----
@@ -1381,18 +2011,30 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     const acc = await ensureAccount(key);
     const now = clock();
     const ref = disputeId ? col("BillingDispute").doc(`${provider.name}_${disputeId}`) : col("BillingDispute").doc();
-    if (disputeId) {
-      const ex = await ref.get();
-      if (ex.exists) return { ok: true, duplicate: true, dispute_id: ref.id, account: summarize(acc) };
-    }
-    const next = await patchAccount(key, (cur) => ({
-      previous_status: cur.status === "suspended" ? cur.previous_status || null : cur.status,
-      status: "suspended", suspended_at: now, suspension_reason: `chargeback_${reason}`,
-    }));
-    await ref.set({
-      account_key: key, agency_id: acc.agency_id, charge_id: chargeId, amount_cents: amountCents, reason, status: "under_review",
-      provider: disputeId ? provider.name : null, provider_dispute_id: disputeId, invoice_id: invoiceId, created_at: iso(now),
+    const accRef = col("BillingAccount").doc(key);
+    // One transaction: the dispute record and the suspension. A redelivered dispute is a no-op; a second dispute
+    // keeps the status from before the first one (previous_status) and the original suspension time (B9 / C7).
+    const out = await db.runTransaction(async (tx) => {
+      const ex = await tx.get(ref);
+      const s = await tx.get(accRef);
+      if (ex.exists) return { duplicate: true, acc: { id: key, ...(s.exists ? s.data() : acc) } };
+      const cur = s.exists ? s.data() : strip(acc);
+      const already = cur.status === "suspended";
+      const patched = {
+        ...cur, previous_status: already ? cur.previous_status || null : cur.status,
+        status: "suspended", suspended_at: already && cur.suspended_at ? cur.suspended_at : now,
+        suspension_reason: already && cur.suspension_reason ? cur.suspension_reason : `chargeback_${reason}`,
+        dispute_count: (Number(cur.dispute_count) || 0) + 1, updated_at: iso(now),
+      };
+      tx.set(accRef, patched);
+      tx.set(ref, {
+        account_key: key, agency_id: acc.agency_id, charge_id: chargeId, amount_cents: amountCents, reason, status: "under_review",
+        provider: disputeId ? provider.name : null, provider_dispute_id: disputeId, invoice_id: invoiceId, created_at: iso(now),
+      });
+      return { duplicate: false, acc: { id: key, ...patched } };
     });
+    if (out.duplicate) return { ok: true, duplicate: true, dispute_id: ref.id, account: summarize(out.acc) };
+    const next = out.acc;
     if (invoiceId) {
       const inv = await col("BillingInvoice").doc(invoiceId).get();
       if (inv.exists) await col("BillingInvoice").doc(invoiceId).set({ ...inv.data(), disputed: true, dispute_id: ref.id });
@@ -1427,49 +2069,108 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (enabled === has) return { ok: true, account: await summaryOf(acc) };
     if (acc.scope !== "agency") throw precondition("Add-ons are available on agency accounts.");
     if (!["active", "trialing"].includes(acc.status)) throw precondition("Subscribe to a plan before adding add-ons.");
+    if (enabled) await assertNotSuspended(acc);
     const now = clock();
     if (enabled && acc.status === "active") {
       return withAccountLock(key, "addon", async () => {
         const cur = await getAccount(key);
         if (cur.addons?.[addonId]) return { ok: true, account: await summaryOf(cur) };
         const book = await bookFor(cur);
-        const price = book.addon(addonId) * (cur.interval === "yearly" ? 12 : 1);
+        const monthly = book.addon(addonId) || 0;
+        const price = monthly * (cur.interval === "yearly" ? 12 : 1);
         const frac = core.prorate({ oldPrice: 0, newPrice: price, periodStart: cur.current_period_start, periodEnd: cur.current_period_end, now });
         const r = await chargeInvoice(cur, {
           id: invoiceIdFor("add", key, addonId, cur.current_period_start, cur.current_period_end, cur.updated_at),
           type: "addon", description: `Add-on: ${addon.name}`, lines: [{ description: `${addon.name} (prorated)`, amount_cents: frac.charge }],
-          on_paid: { kind: "addon", addon_id: addonId }, on_failed: "void", session: "on", mode: "manual", now,
+          on_paid: {
+            kind: "addon", addon_id: addonId, price_minor: monthly,
+            // The proration is for this period only: paid after the period changed (or late) it is refunded instead.
+            expect: { status: "active", interval: cur.interval, current_period_end: cur.current_period_end ?? null }, valid_until: now + CHECKOUT_TTL_MS,
+          },
+          on_failed: "void", session: "on", mode: "manual", now,
         });
         if (!r.ok) return notDone(r, { account: await summaryOf(cur, book) });
         return { ok: true, account: await summaryOf(r.account || (await getAccount(key)), book) };
       });
     }
+    if (enabled && inFoundingYear(acc, now)) return withAccountLock(key, "addon", () => addFoundingAddon(key, addon));
+    const book = await bookFor(acc).catch(() => null);
+    const entry = (cur) => {
+      try { return book ? addonEntry(cur, book, addonId, now) : { added_at: iso(now) }; } catch { return { added_at: iso(now) }; }
+    };
     const next = await patchAccount(key, (cur) => {
       const addons = { ...(cur.addons || {}) };
-      if (enabled) addons[addonId] = { added_at: iso(now) };
+      if (enabled) addons[addonId] = entry(cur);
       else delete addons[addonId];
-      return { addons };
+      return { addons, ...(Object.keys(addons).length ? {} : { addons_period_start: null, addons_period_end: null }) };
     });
     await emit("customer.subscription.updated", next, { addon: addonId, enabled });
     return { ok: true, account: await summaryOf(next) };
   }
 
+  /**
+   * P7-6: founding members pay for add-ons during their free year. Add-ons run on a monthly add-on cycle
+   * (addons_period_start / _end, capped at the end of the free year); one added mid-cycle is prorated to the cycle end.
+   * renewLocked bills the next cycle; at the end of the free year the normal renewal bills the plan and the add-ons.
+   */
+  async function addFoundingAddon(key, addon) {
+    const cur = await getAccount(key);
+    const now = clock();
+    if (cur.addons?.[addon.id]) return { ok: true, account: await summaryOf(cur) };
+    if (!inFoundingYear(cur, now)) throw precondition("Your free year has ended. Subscribe to a plan before adding add-ons.");
+    const book = await bookFor(cur);
+    const monthly = book.addon(addon.id) || 0;
+    let start = cur.addons_period_start;
+    let end = cur.addons_period_end;
+    let cycle = null;
+    if (!(end > now)) {
+      start = now;
+      end = Math.min(core.addPeriod(now, "monthly"), cur.trial_end);
+      cycle = { start, end };
+    }
+    const full = Math.max(core.addPeriod(start, "monthly") - start, 1);
+    const charge = Math.round((monthly * Math.max(end - now, 0)) / full);
+    const r = await chargeInvoice(cur, {
+      id: invoiceIdFor("fadd", key, addon.id, start, end, cur.updated_at),
+      type: "addon", description: `Add-on: ${addon.name}`,
+      lines: [{ description: `${addon.name} (to ${new Date(end).toISOString().slice(0, 10)})`, amount_cents: charge }],
+      period_start: now, period_end: end,
+      on_paid: {
+        kind: "addon", addon_id: addon.id, price_minor: monthly, cycle,
+        expect: { status: "trialing", addons_period_end: cur.addons_period_end ?? null }, valid_until: now + CHECKOUT_TTL_MS,
+      },
+      on_failed: "void", session: "on", mode: "manual", now,
+    });
+    if (!r.ok) return notDone(r, { account: await summaryOf(cur, book) });
+    return { ok: true, account: await summaryOf(r.account || (await getAccount(key)), book) };
+  }
+
   // ------------------------------------------------------------ renewals ----
+  /** A founding member's add-on cycle is due (add-ons are billed during the free year, P7-6). */
+  const addonCycleDue = (acc, now) => acc.status === "trialing" && Boolean(acc.founding_member) && Object.keys(acc.addons || {}).length > 0
+    && Boolean(acc.addons_period_end) && now >= acc.addons_period_end && Boolean(acc.trial_end) && acc.addons_period_end < acc.trial_end;
+
   function isDue(acc, now) {
     if (acc.status === "active" && acc.cancel_at_period_end && now >= acc.current_period_end) return true;
     if (acc.status === "trialing" && acc.trial_end && now >= acc.trial_end) return true;
+    if (addonCycleDue(acc, now)) return true;
     if ((acc.status === "active" || acc.status === "paused") && now >= acc.current_period_end) return true;
     return acc.status === "past_due" && (!acc.next_retry_at || now >= acc.next_retry_at);
   }
 
-  /** The open (unpaid, payable) subscription invoice of an account, newest first. */
-  async function findOpenRenewalInvoice(key) {
-    return (await listInvoices(key)).find((i) => ["open", "requires_action"].includes(i.status) && ["subscription", "saas"].includes(i.type)) || null;
+  const isRenewalInvoice = (inv) => kindOf(inv) === "renewal";
+  /**
+   * The account's live renewal invoice, newest first: pending (a debit in flight), open (failed, in dunning) or
+   * requires_action (waiting for the customer). There is at most one per account: renewLocked never starts another
+   * while one is pending, and paying any period invoice voids the others.
+   */
+  async function findLiveRenewalInvoice(key) {
+    return (await listInvoices(key)).find((i) => isRenewalInvoice(i) && [...OPEN, "pending"].includes(i.status)) || null;
   }
 
   /** A charge attempt on an existing open invoice. */
-  function attemptInvoice(acc, inv, { mode }) {
-    return chargeInvoice(acc, { id: inv.id, type: inv.type, description: inv.description, lines: inv.lines || [], session: "off", mode });
+  function attemptInvoice(acc, inv, { mode, now = undefined }) {
+    return chargeInvoice(acc, { id: inv.id, type: inv.type, description: inv.description, lines: inv.lines || [], session: "off", mode, now });
   }
 
   const renewResult = async (key, r) => {
@@ -1492,9 +2193,68 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     }
   }
 
+  /**
+   * A renewal debit the provider accepted is still pending. Nothing new is charged while it is in flight. An attempt
+   * interrupted before the provider answered (no payment id, older than LOCK_MS) is re-driven with its own key; one
+   * pending longer than MAX_PENDING_MS is checked with the provider (fetch-latest) and settled, or flagged for review.
+   */
+  async function handlePendingRenewal(acc, inv, now) {
+    const started = Date.parse(inv.attempt_started_at || inv.created_at || 0) || 0;
+    if (!inv.provider_charge_id) {
+      if (now - started <= LOCK_MS) return { result: "pending", invoice: inv.id };
+      if (!provider.configured) return { skipped: "provider_unavailable" };
+      if ((inv.currency || curOf(acc)) !== curOf(acc) || !chargesCurrency(acc)) return { skipped: "currency_unsupported" };
+      return renewResult(acc.id, await attemptInvoice(acc, inv, { mode: inv.attempt_mode || "auto", now }));
+    }
+    if (now - started <= MAX_PENDING_MS) return { result: "pending", invoice: inv.id };
+    const latest = typeof provider.fetchPayment === "function" && provider.configured
+      ? await provider.fetchPayment({ paymentId: inv.provider_charge_id }).catch((e) => ({ error: e.message })) : null;
+    if (latest && ["succeeded", "failed"].includes(latest.status)) {
+      const out = await applyPaymentOutcome({
+        reference: inv.id, status: latest.status, paymentId: inv.provider_charge_id, orderId: latest.orderId || null,
+        amountMinor: latest.status === "succeeded" ? latest.amountMinor : null, currency: latest.status === "succeeded" ? latest.currency : null,
+        failure: latest.failure || null, source: "reconcile",
+      });
+      return { result: latest.status === "succeeded" ? "paid" : (await getAccount(acc.id))?.status || "past_due", reconciled: true, applied: out.applied || out.already || out.ignored || null, invoice: inv.id };
+    }
+    if (inv.review !== "stuck_pending") {
+      const ref = col("BillingInvoice").doc(inv.id);
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref);
+        if (s.exists && s.data().status === "pending" && s.data().review !== "stuck_pending") tx.set(ref, { ...s.data(), review: "stuck_pending", review_at: iso(now) });
+      });
+      console.error(`[billing] ${inv.id} (${acc.id}) has been pending since ${inv.attempt_started_at}; the provider says: ${latest?.status || latest?.error || "unknown"}.`);
+      await emit("invoice.pending_stuck", acc, { invoice: inv.id, since: inv.attempt_started_at, provider_status: latest?.status || null, platform_alert: true });
+    }
+    return { result: "pending", invoice: inv.id, stuck: true };
+  }
+
+  /** A founding member's monthly add-on cycle during the free year (P7-6). Unpaid for a week: add-ons switched off. */
+  async function renewAddonCycle(acc, now) {
+    const book = await bookFor(acc);
+    const start = acc.addons_period_end;
+    const end = Math.min(core.addPeriod(start, "monthly"), acc.trial_end);
+    if (now - start > ADDON_CYCLE_GRACE_MS) {
+      const next = await patchAccount(acc.id, (cur) => (cur.addons_period_end === start ? { addons: {}, addons_period_start: null, addons_period_end: null } : {}));
+      await emit("customer.subscription.updated", next, { addons_removed: Object.keys(acc.addons || {}), reason: "addon_cycle_unpaid" });
+      return { result: "addons_removed" };
+    }
+    const full = Math.max(core.addPeriod(start, "monthly") - start, 1);
+    const lines = Object.keys(acc.addons || {}).filter((id) => core.getAddon(id))
+      .map((id) => ({ description: `Add-on: ${core.getAddon(id).name}`, amount_cents: Math.round((addonPrice(acc, book, id) * (end - start)) / full) }));
+    const r = await chargeInvoice(acc, {
+      id: invoiceIdFor("acy", acc.id, start, curOf(acc)), type: "addon", description: "Add-ons", lines, period_start: start, period_end: end,
+      on_paid: { kind: "addon_cycle", period_start: start, period_end: end, from_end: start },
+      on_failed: "void", session: "off", mode: "auto", now,
+    });
+    return renewResult(acc.id, r);
+  }
+
   async function renewLocked(key, now) {
     const acc = await getAccount(key);
     if (!acc) return { skipped: "no_account" };
+    // B9: billing is paused while the platform suspends the agency (also for its SaaS clients).
+    if (await platformSuspended(acc)) return { skipped: "suspended" };
 
     if (acc.status === "active" && acc.cancel_at_period_end && now >= acc.current_period_end) {
       const next = await patchAccount(key, { status: "canceled", canceled_at: now, terminated_at: now, cancel_at_period_end: false });
@@ -1505,16 +2265,30 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     const trialDue = acc.status === "trialing" && acc.trial_end && now >= acc.trial_end;
     const periodDue = (acc.status === "active" || acc.status === "paused") && now >= acc.current_period_end;
     const retryDue = acc.status === "past_due" && (!acc.next_retry_at || now >= acc.next_retry_at);
-    if (!(trialDue || periodDue || retryDue)) return { skipped: "not_due" };
+    const addonDue = !trialDue && addonCycleDue(acc, now);
+    if (!(trialDue || periodDue || retryDue || addonDue)) return { skipped: "not_due" };
 
-    if (retryDue) {
-      const open = await findOpenRenewalInvoice(key);
-      if (open) {
-        if (!provider.configured) return { skipped: "provider_unavailable" };
-        if (!chargesCurrency(acc)) return { skipped: "currency_unsupported" };
+    // At most one live renewal per account: while a debit is in flight nothing else is charged (Razorpay debits
+    // ~36 h after the pre-debit notice; a second invoice here would be a second debit for the same period).
+    const live = await findLiveRenewalInvoice(key);
+    if (live?.status === "pending") return handlePendingRenewal(acc, live, now);
+
+    if (addonDue) {
+      if (!provider.configured) return { skipped: "provider_unavailable" };
+      if (!chargesCurrency(acc)) return { skipped: "currency_unsupported" };
+      return renewAddonCycle(acc, now);
+    }
+
+    if (retryDue && live) {
+      if (!provider.configured) return { skipped: "provider_unavailable" };
+      if (!chargesCurrency(acc)) return { skipped: "currency_unsupported" };
+      if ((live.currency || "usd") !== curOf(acc)) {
+        // An invoice in the account's old currency (mock era, B17) can never be paid: void it, bill afresh below.
+        await voidInvoice(live.id, "currency_migrated");
+      } else {
         // The customer is paying it in a checkout right now: don't race them with an automatic attempt.
-        if (open.status === "requires_action" && open.checkout_started_at && now - Date.parse(open.checkout_started_at) < CHECKOUT_BUSY_MS) return { skipped: "checkout_in_progress" };
-        return renewResult(key, await attemptInvoice(acc, open, { mode: "auto" }));
+        if (live.status === "requires_action" && live.checkout_started_at && now - Date.parse(live.checkout_started_at) < CHECKOUT_BUSY_MS) return { skipped: "checkout_in_progress" };
+        return renewResult(key, await attemptInvoice(acc, live, { mode: "auto", now }));
       }
     }
 
@@ -1536,14 +2310,21 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     const interval = acc.pause?.active ? "monthly" : acc.interval;
     const start = periodDue ? acc.current_period_end : now;
     const end = core.addPeriod(start, interval);
-    // One invoice per period: what anchors it (period end, trial end) is fixed, so re-runs find the same invoice.
-    const anchor = periodDue ? acc.current_period_end : trialDue ? acc.trial_end : acc.past_due_since || acc.current_period_end;
+    // One invoice per unpaid period: anchored on what that period continues (period end, or trial end), never on the
+    // dunning dates, so a retry finds the same invoice instead of making a second one for the same period.
+    const anchor = periodDue ? acc.current_period_end : trialDue ? acc.trial_end : acc.trial_end || acc.current_period_end;
+    const cur = curOf(acc);
+    // B13: a subscriber renews at their own snapshot price; one without a snapshot gets today's price, stored when paid.
+    const snap = acc.plan_kind === "platform" && !acc.pause?.active && !snapshotOf(acc) && core.getPlan(acc.plan_id) ? makeSnapshot(acc, book, acc.plan_id, acc.interval, now) : null;
     const r = await chargeInvoice(acc, {
-      id: invoiceIdFor("rn", key, anchor, interval, acc.plan_kind === "saas" ? acc.saas_plan_id : acc.plan_id),
+      id: invoiceIdFor("rn", key, anchor, interval, acc.plan_kind === "saas" ? acc.saas_plan_id : acc.plan_id, ...(cur === "usd" ? [] : [cur])),
       type: acc.plan_kind === "saas" ? "saas" : "subscription",
       description: acc.pause?.active ? "Account pause" : `${acc.plan_kind === "saas" ? acc.plan_name : core.getPlan(acc.plan_id)?.name} subscription`,
-      lines: renewalLines(acc, book), period_start: start, period_end: end,
-      on_paid: { kind: "renewal", period_start: start, period_end: end, interval },
+      lines: renewalLines(snap ? { ...acc, ...snapshotFields(snap) } : acc, book), period_start: start, period_end: end,
+      // from_period_end: the period this renewal continues. If the account's period has moved on by the time the money
+      // arrives (cancelled, paused, plan change, paid otherwise), the payment is refunded instead of applied, and a
+      // late failure does not put a paid-up account back into dunning.
+      on_paid: { kind: "renewal", period_start: start, period_end: end, interval, from_period_end: acc.current_period_end ?? null, ...(snap ? { snapshot: snap } : {}) },
       on_failed: "dunning", session: "off", mode: "auto", now,
     });
     return renewResult(key, r);
@@ -1552,7 +2333,10 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
   async function retryOpenInvoiceLocked(key, { mode = "manual" } = {}) {
     const acc = await getAccount(key);
     if (!acc) throw precondition("No billing account.");
-    const open = await findOpenRenewalInvoice(key);
+    await assertNotSuspended(acc);
+    const live = await findLiveRenewalInvoice(key);
+    if (live?.status === "pending") throw precondition("A payment for this invoice is already being processed. Check again in a few minutes.");
+    const open = live && OPEN.includes(live.status) ? live : null;
     if (!open) throw precondition("There is no unpaid invoice.");
     if (provider.capabilities.hostedCheckout && mode === "manual") {
       // The customer is here: pay now in a checkout (an automatic debit would land ~36 h later).
@@ -1570,17 +2354,29 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     return withAccountLock(key, "retry", () => retryOpenInvoiceLocked(key, { mode: "manual" }));
   }
 
+  /** B13 backfill: a subscriber from before price snapshots gets one at today's price (its next renewal's price). */
+  async function backfillSnapshot(key) {
+    const acc = await getAccount(key);
+    if (!acc || acc.plan_kind !== "platform" || acc.pause?.active || snapshotOf(acc) || !core.getPlan(acc.plan_id)) return false;
+    const book = await bookFor(acc);
+    const snap = makeSnapshot(acc, book, acc.plan_id, acc.interval, clock());
+    await patchAccount(key, (cur) => (snapshotOf(cur) || cur.plan_id !== snap.plan_id || cur.interval !== snap.interval || curOf(cur) !== snap.currency ? {} : snapshotFields(snap)));
+    return true;
+  }
+
   /**
    * Daily scheduler: pages through every account in a billable status, ordered by id, renewing the due ones (each
-   * under its own lease, a few in parallel). Stops before `deadline` (epoch ms, wall clock) and returns a cursor to
-   * resume from.
+   * under its own lease, a few in parallel). Stops before `deadline` (epoch ms, wall clock) - also between batches
+   * inside a page - and returns a cursor to resume from; `onPage(cursor)` is called after every page so a run that is
+   * killed mid-way resumes near where it was, not from the start.
    */
-  async function tick(now = clock(), { deadline = Infinity, pageSize = 200, cursor = null, concurrency = 4 } = {}) {
+  async function tick(now = clock(), { deadline = Infinity, pageSize = 200, cursor = null, concurrency = 4, onPage = null } = {}) {
     const out = { checked: 0, results: [], complete: true, cursor: null };
     if (!provider.configured) {
       console.error(`[billing] renewals skipped: ${provider.problem || "the payment provider is not configured"}`);
       out.provider_unavailable = true;
     }
+    const save = async (c) => { if (onPage) await Promise.resolve(onPage(c)).catch((e) => console.warn("[billing] tick cursor save:", e.message)); };
     const startAt = cursor && DUE_STATUSES.includes(cursor.status) ? DUE_STATUSES.indexOf(cursor.status) : 0;
     for (const status of DUE_STATUSES.slice(startAt)) {
       let after = cursor && cursor.status === status ? cursor.after || null : null;
@@ -1595,18 +2391,27 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
         const snap = await q.get();
         const docs = snap.docs;
         for (let i = 0; i < docs.length; i += concurrency) {
+          if (i > 0 && Date.now() > deadline) {
+            out.complete = false;
+            out.cursor = { status, after: docs[i - 1].id };
+            await save(out.cursor);
+            return out;
+          }
           await Promise.all(docs.slice(i, i + concurrency).map(async (d) => {
             out.checked++;
-            if (isDue({ id: d.id, ...d.data() }, now)) {
+            const acc = { id: d.id, ...d.data() };
+            if (isDue(acc, now)) {
               const r = await renew(d.id, now).catch((e) => ({ error: e.message }));
               if (r && !r.skipped) out.results.push({ key: d.id, ...r });
             }
+            if (acc.plan_kind === "platform" && !snapshotOf(acc)) await backfillSnapshot(d.id).catch(() => {});
             // Time alone can lock an account (end of the 21-day grace period) without any write: re-mirror daily.
             await syncBillingLock(d.id).catch((e) => console.warn(`[billing] lock sync ${d.id}:`, e.message));
           }));
         }
         if (docs.length < pageSize) break;
         after = docs[docs.length - 1].id;
+        await save({ status, after });
       }
     }
     return out;
@@ -1814,12 +2619,10 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (inv.status === "pending") throw precondition("A payment for this invoice is already in progress. Check again in a few minutes.");
     if (!["open", "requires_action"].includes(inv.status)) throw precondition("This invoice can no longer be paid.");
     if (!(dueOf(inv) > 0)) throw precondition("Nothing is due on this invoice.");
+    if (inv.type !== "wallet_topup") await assertNotSuspended(acc);
     const now = clock();
-    if (onFailedOf(inv) !== "dunning" && now - Date.parse(inv.created_at || 0) > CHECKOUT_TTL_MS) {
-      await db.runTransaction(async (tx) => {
-        const s = await tx.get(col("BillingInvoice").doc(inv.id));
-        if (s.exists && !PAID.includes(s.data().status)) tx.set(col("BillingInvoice").doc(inv.id), { ...s.data(), status: "void", checkout: null, failure_code: "expired", failure_message: "This payment request expired." });
-      });
+    if (onFailedOf(inv) !== "dunning" && now - Date.parse(inv.attempt_started_at || inv.created_at || 0) > CHECKOUT_TTL_MS) {
+      await voidInvoice(inv.id, "expired"); // gives back any credit it had reserved
       throw precondition("This payment request has expired. Start again.");
     }
     if (inv.status === "requires_action" && inv.checkout && inv.checkout_started_at && now - Date.parse(inv.checkout_started_at) < CHECKOUT_TTL_MS) {
@@ -1894,6 +2697,8 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
           reference: m.reference, status, paymentId: evt.paymentId, orderId: evt.orderId,
           amountMinor: status === "succeeded" ? evt.amountMinor : null, currency: status === "succeeded" ? evt.currency : null,
           failure: evt.failure, channel: m.kind === "checkout" ? "checkout" : "off_session", source: "webhook",
+          // The attempt this order was made for: an event about an older attempt never fails the current one.
+          attemptKey: m.kind === "recurring" ? m.attempt_key || null : null,
         });
         return { applied: out.applied || null, ignored: out.ignored || null, already: out.already || null, reference: m.reference };
       }
@@ -1938,7 +2743,12 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
           if (evt.type === "payment_method.active" && ["cancelled", "rejected"].includes(pm.status_reason)) continue;
           const status = evt.type === "payment_method.active" ? "active" : "inactive";
           if (pm.status === status && pm.status_reason === evt.tokenStatus) continue;
-          await col("BillingPaymentMethod").doc(d.id).set({ ...pm, status, status_reason: evt.tokenStatus || null, status_at: iso(clock()) });
+          await col("BillingPaymentMethod").doc(d.id).set({ ...pm, status, status_reason: evt.tokenStatus || null, status_at: iso(clock()), ...(status === "active" ? { wants_default: false } : {}) });
+          // A mandate set up while another method was the default becomes the default once the bank confirms it.
+          if (status === "active" && pm.wants_default) {
+            const acc = await getAccount(pm.account_key);
+            if (acc) await applyDefault(acc, d.id, (await listPaymentMethods(pm.account_key)).filter((p) => p.id !== d.id));
+          }
           await emit("payment_method.updated", { id: pm.account_key, agency_id: null }, { payment_method: d.id, status, reason: evt.tokenStatus || null });
           n++;
         }
@@ -2322,6 +3132,10 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       status: acc.status, plan_kind: acc.plan_kind, plan_id: acc.plan_id, plan_name: plan?.name || acc.plan_name || null,
       interval: acc.interval, currency: cur.toUpperCase(),
       price_cents: amountOrNull((b) => accountBasePrice(acc, b)), addons_cents: amountOrNull((b) => addonsTotal(acc, b)),
+      price_snapshot: acc.price_snapshot ? { amount_minor: acc.price_snapshot.amount_minor, currency: String(acc.price_snapshot.currency || cur).toUpperCase(), plan_version: acc.price_snapshot.plan_version || null, at: acc.price_snapshot.at || null } : null,
+      platform_suspended: Boolean(acc.platform_suspended),
+      founding_member: Boolean(acc.founding_member),
+      addons_period_end: acc.addons_period_end ? iso(acc.addons_period_end) : null,
       trial_end: acc.trial_end ? iso(acc.trial_end) : null,
       current_period_start: acc.current_period_start ? iso(acc.current_period_start) : null,
       current_period_end: acc.current_period_end ? iso(acc.current_period_end) : null,
@@ -2488,10 +3302,15 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (planId) {
       const snap = await saasPlans().doc(planId).get();
       if (!snap.exists || snap.data().agency_id !== agencyId) throw bad("Plan not found.");
-      await saasPlans().doc(planId).set({ ...snap.data(), ...clean, updated_at: iso(clock()) });
-      return { id: planId, ...snap.data(), ...clean };
+      // B13: a price change is a new plan version. Existing clients keep the price stored on their account (price_minor /
+      // price_snapshot) until the agency or platform deliberately reprices them.
+      const old = snap.data();
+      const repriced = ["price_monthly_cents", "price_yearly_cents", "setup_fee_cents"].some((f) => (old[f] ?? null) !== clean[f]);
+      const version = (Number(old.version) || 1) + (repriced ? 1 : 0);
+      await saasPlans().doc(planId).set({ ...old, ...clean, version, updated_at: iso(clock()) });
+      return { id: planId, ...old, ...clean, version };
     }
-    const doc = { ...clean, created_at: iso(clock()) };
+    const doc = { ...clean, version: 1, created_at: iso(clock()) };
     const ref = await saasPlans().add(doc);
     return { id: ref.id, ...doc };
   }
@@ -2505,80 +3324,184 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     return { ok: true };
   }
 
-  /** Creates (or re-uses) the sub-account, stores the card, subscribes it. Agency-owned revenue. */
-  async function createSaasClient(agencyId, { planId, interval = "monthly", client, card, subAccountId = null, createdBy = null }) {
+  /** Saves a card for a sign-up unless the same card is already on the account (a retry of the same sign-up). */
+  async function addCardOnce(key, card) {
+    try {
+      await addPaymentMethod(key, card, { makeDefault: true });
+    } catch (err) {
+      if (!/already saved/i.test(err.message || "")) throw err;
+      const acc = await getAccount(key);
+      if (!acc?.default_payment_method_id) {
+        const [first] = await listPaymentMethods(key);
+        if (first) await applyDefault(acc, first.id, await listPaymentMethods(key));
+      }
+    }
+  }
+
+  /**
+   * A sign-up whose first payment failed leaves nothing behind: its invoice is voided, and for a NEW client the
+   * billing account made for the charge and its saved card (cancelled at the provider too) are removed. The sign-up
+   * record stays "failed"; the same request id can try again.
+   */
+  async function failSaasSignup(signupRef, key, { isNew, invoiceId, failure }) {
+    if (invoiceId) await voidInvoice(invoiceId, "signup_failed").catch(() => false);
+    if (isNew) {
+      const acc = await getAccount(key);
+      if (acc && acc.plan_kind !== "saas") {
+        for (const pm of await listPaymentMethods(key)) {
+          const owner = pm.provider || (provider.capabilities.serverCardForm ? provider.name : null);
+          if (owner === provider.name) await provider.cancelPaymentMethod({ customerId: pm.customer_id || customerIdFor(acc), tokenId: pm.provider_id }).catch((e) => console.warn(`[billing] signup card cleanup ${pm.id}:`, e.message));
+          await col("BillingPaymentMethod").doc(pm.id).delete();
+        }
+        await col("BillingAccount").doc(key).delete();
+      }
+    }
+    const s = await signupRef.get();
+    if (s.exists && s.data().status !== "completed") {
+      await signupRef.set({ ...s.data(), status: "failed", failure: failure ? { code: failure.code || null, message: String(failure.message || "").slice(0, 300) } : null, failed_at: iso(clock()) });
+    }
+  }
+
+  /** After a SaaS sign-up's sub-account exists (applyPaid "saas_signup"): default pipelines and the creation event. */
+  async function completeSaasSignupEffects({ sub_account_id: accountId, agency_id: agencyId, created }) {
+    if (created) {
+      await seedPipelines(accountId, agencyId);
+      await emit("sub_account.created", { id: agencyKey(agencyId), agency_id: agencyId }, { sub_account: accountId, via: "saas" });
+    }
+    return { sub_account_id: accountId };
+  }
+
+  /**
+   * Onboards a SaaS client (or moves an existing sub-account onto a SaaS plan). B16 - atomic and idempotent:
+   *   - The request's `requestId` (from the browser, one per "add client" dialog) names a SaasSignup record, which
+   *     reserves the new sub-account's id. The same request again never creates a second client: it returns the
+   *     first result, or retries the payment of a sign-up that failed.
+   *   - The SubAccount doc, the account's SaaS plan (plan_kind "saas") and the SaasSubscription are written in the
+   *     same transaction that records the first payment as paid (applyPaymentOutcome -> applyPaid "saas_signup"), so
+   *     a client exists only once it has paid - or at once when the plan starts with a free trial and no setup fee.
+   *   - A failed payment leaves nothing half-created (failSaasSignup). A payment still processing (async) creates
+   *     the client when it succeeds (webhook): the answer is { ok: false, status: "pending", sub_account_id }.
+   */
+  async function createSaasClient(agencyId, { planId, interval = "monthly", client, card, subAccountId = null, createdBy = null, requestId = null }) {
     const agency = await ensureAccount(agencyKey(agencyId));
     if (!core.entitlementsFor(agency, clock()).features.saas_mode) throw precondition("SaaS mode requires the Agency Pro plan.");
     if (!agency.stripe_connect?.connected) throw precondition("Connect Stripe before onboarding SaaS clients.");
+    await assertNotSuspended(agency);
     const plan = (await saasPlans().doc(planId).get());
     if (!plan.exists || plan.data().agency_id !== agencyId || !plan.data().is_active) throw bad("That SaaS plan is not available.");
     const p = { id: planId, ...plan.data() };
     if (!["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
+    const trial = p.trial_days > 0;
 
-    let accountId = subAccountId;
-    if (!accountId) {
-      await assertWithinLimit(agencyId, "sub_accounts");
-      const email = String(client?.email || "").trim().toLowerCase();
+    let clientDoc = null;
+    let email = "";
+    if (!subAccountId) {
+      email = String(client?.email || "").trim().toLowerCase();
       if (!client?.name?.trim()) throw bad("Business name is required.");
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad("A valid client email is required.");
-      const ref = await col("SubAccount").add({
+      await assertWithinLimit(agencyId, "sub_accounts");
+      clientDoc = {
         name: client.name.trim(), email, owner_email: email,
         first_name: String(client.first_name || "").trim(), last_name: String(client.last_name || "").trim(),
-        phone: String(client.phone || "").trim(), agency_id: agencyId, status: p.trial_days > 0 ? "trial" : "active",
+        phone: String(client.phone || "").trim(), agency_id: agencyId, status: trial ? "trial" : "active",
         plan: "pro", saas_plan_id: planId, created_via: "saas", created_date: iso(clock()),
         // Who onboarded the client (the new-sub-account notification leaves them out, lib/notifyEvents.js).
         ...(createdBy ? { created_by: String(createdBy) } : {}),
-      });
-      accountId = ref.id;
-      await seedPipelines(accountId, agencyId);
+      };
     } else {
-      const s = await col("SubAccount").doc(accountId).get();
+      const s = await col("SubAccount").doc(subAccountId).get();
       if (!s.exists || s.data().agency_id !== agencyId) throw bad("Sub-account not found.");
     }
-    const key = subKey(accountId);
-    const acc = await ensureAccount(key);
-    if (["active", "trialing", "past_due"].includes(acc.status)) throw precondition("This sub-account already has a subscription.");
-    if (card) await addPaymentMethod(key, card, { makeDefault: true });
-    const withCard = await getAccount(key);
-    if (!withCard.default_payment_method_id && (p.trial_days === 0 || p.setup_fee_cents > 0)) throw precondition("A payment method is required.");
 
+    // Idempotency: one sign-up per request id (without one: per client email / sub-account, plan and interval).
+    const rid = String(requestId || "").trim().slice(0, 100) || `auto:${subAccountId || email}:${planId}:${interval}`;
+    const signupRef = col("SaasSignup").doc(`ss_${hashKey("saas_signup", agencyId, rid)}`);
+    const signup = await db.runTransaction(async (tx) => {
+      const s = await tx.get(signupRef);
+      if (s.exists) {
+        const d = s.data();
+        if (d.status !== "failed") return d;
+        const again = { ...d, status: "pending", failure: null, retried_at: iso(clock()) };
+        tx.set(signupRef, again);
+        return again;
+      }
+      const d = {
+        agency_id: agencyId, request_id: rid, sub_account_id: subAccountId || col("SubAccount").doc().id, existing: Boolean(subAccountId),
+        plan_id: planId, interval, status: "pending", created_by: createdBy ? String(createdBy) : null, created_at: iso(clock()),
+      };
+      tx.set(signupRef, d);
+      return d;
+    });
+    if (signup.plan_id !== planId || signup.interval !== interval || (subAccountId && signup.sub_account_id !== subAccountId) || (!subAccountId && signup.existing)) {
+      throw new BillingError("already-exists", "This request was already used for a different client or plan. Close the form and start again.");
+    }
+    const accountId = signup.sub_account_id;
+    const key = subKey(accountId);
+    const subscriptionId = `saas_${signupRef.id}`;
+    if (signup.status === "completed") {
+      const inv = signup.invoice_id ? await col("BillingInvoice").doc(signup.invoice_id).get() : null;
+      return { ok: true, duplicate: true, sub_account_id: accountId, subscription_id: subscriptionId, invoice: inv?.exists ? { id: inv.id, ...inv.data() } : null };
+    }
+
+    const acc = await ensureAccount(key, clientDoc ? { agencyId, name: clientDoc.name, email } : null);
+    if (["active", "trialing", "past_due"].includes(acc.status)) throw precondition("This sub-account already has a subscription.");
     const now = clock();
     const price = interval === "yearly" ? p.price_yearly_cents : p.price_monthly_cents;
-    const fresh = await patchAccount(key, {
-      plan_kind: "saas", plan_id: planId, plan_name: p.name, saas_plan_id: planId, price_cents: price, interval,
-      cancel_at_period_end: false, attempt_count: 0, next_retry_at: null, canceled_at: null,
-    });
     const trialEnd = now + p.trial_days * core.DAY;
-    const startPatch = p.trial_days > 0
+    const startPatch = trial
       ? { status: "trialing", trial_end: trialEnd, current_period_start: now, current_period_end: trialEnd }
       : { status: "active", trial_end: null, current_period_start: now, current_period_end: core.addPeriod(now, interval) };
+    // B13: the client keeps this price until it is deliberately repriced (editing the plan makes a new plan version).
+    const planPatch = {
+      plan_kind: "saas", plan_id: planId, plan_name: p.name, saas_plan_id: planId, price_cents: price, price_minor: price, plan_version: p.version || 1,
+      price_snapshot: { plan_id: planId, interval, currency: curOf(acc), amount_minor: price, plan_version: p.version || 1, at: iso(now) },
+      interval, cancel_at_period_end: false, attempt_count: 0, next_retry_at: null, canceled_at: null, terminated_at: null, ...startPatch,
+    };
     // GHL: the one-time setup fee is charged at sign-up even when the plan starts with a free trial.
-    const lines = p.trial_days > 0
+    const lines = trial
       ? (p.setup_fee_cents > 0 ? [{ description: "One-time setup fee", amount_cents: p.setup_fee_cents }] : [])
       : [{ description: `${p.name} (${interval})`, amount_cents: price }, ...(p.setup_fee_cents > 0 ? [{ description: "One-time setup fee", amount_cents: p.setup_fee_cents }] : [])];
-    let invoice = null;
-    let status = startPatch.status;
-    if (lines.length) {
-      const r = await withAccountLock(key, "saas_start", () => chargeInvoice(fresh, {
-        id: invoiceIdFor("sc", key, planId, interval, fresh.updated_at), type: "saas",
-        description: p.trial_days > 0 ? `${p.name} setup fee` : `${p.name} subscription`, lines,
-        period_start: startPatch.current_period_start, period_end: startPatch.current_period_end,
-        on_paid: { kind: "plan", patch: startPatch }, on_failed: "void", session: "off", mode: "manual", now,
-      }));
-      if (!r.ok) {
-        throw precondition(r.status === "failed" ? r.failure?.message || "Payment failed." : "The client's first payment needs their approval; SaaS sign-up is not available with this payment provider yet.");
+    const saasSub = { agency_id: agencyId, sub_account_id: accountId, saas_plan_id: planId, plan_name: p.name, interval, price_cents: price, signup_id: signupRef.id, created_at: iso(now) };
+    const invoiceId = invoiceIdFor("sc", signupRef.id);
+
+    return withAccountLock(key, "saas_start", async () => {
+      if (card) await addCardOnce(key, card);
+      const withCard = await getAccount(key);
+      if (!withCard.default_payment_method_id && (!trial || p.setup_fee_cents > 0)) {
+        await failSaasSignup(signupRef, key, { isNew: Boolean(clientDoc), invoiceId: null, failure: { code: "no_payment_method", message: "A payment method is required." } });
+        throw precondition("A payment method is required.");
       }
-      invoice = r.invoice;
-      status = r.account?.status || status;
-    } else {
-      await patchAccount(key, startPatch);
-    }
-    const subRef = await col("SaasSubscription").add({
-      agency_id: agencyId, sub_account_id: accountId, saas_plan_id: planId, plan_name: p.name, interval,
-      price_cents: price, status, created_at: iso(now),
+      if (!lines.length) {
+        // Free trial, no setup fee: nothing to pay, so everything is created now, in one transaction.
+        const accRef = col("BillingAccount").doc(key);
+        await db.runTransaction(async (tx) => {
+          const a = await tx.get(accRef);
+          const sd = await tx.get(signupRef);
+          if (sd.exists && sd.data().status === "completed") return;
+          tx.set(accRef, { ...(a.exists ? a.data() : strip(withCard)), ...planPatch, updated_at: iso(now) });
+          if (clientDoc) tx.set(col("SubAccount").doc(accountId), clientDoc);
+          tx.set(col("SaasSubscription").doc(subscriptionId), { ...saasSub, status: planPatch.status });
+          tx.set(signupRef, { ...signup, status: "completed", invoice_id: null, completed_at: iso(now) });
+        });
+        await completeSaasSignupEffects({ sub_account_id: accountId, agency_id: agencyId, created: Boolean(clientDoc) });
+        await emit("customer.subscription.created", { id: key, agency_id: agencyId }, { saas_plan: planId, interval, trial: true });
+        return { ok: true, sub_account_id: accountId, subscription_id: subscriptionId, invoice: null };
+      }
+      const r = await chargeInvoice(withCard, {
+        id: invoiceId, type: "saas", description: trial ? `${p.name} setup fee` : `${p.name} subscription`, lines,
+        period_start: startPatch.current_period_start, period_end: startPatch.current_period_end,
+        on_paid: {
+          kind: "saas_signup", patch: planPatch, signup_id: signupRef.id, signup, sub_account_id: accountId, sub_account: clientDoc,
+          saas_subscription_id: subscriptionId, saas_subscription: saasSub,
+          event: "customer.subscription.created", event_data: { saas_plan: planId, interval, plan_version: p.version || 1 },
+        },
+        on_failed: "void", session: "off", mode: "manual", now,
+      });
+      if (r.ok) return { ok: true, sub_account_id: accountId, subscription_id: subscriptionId, invoice: r.invoice };
+      if (r.status === "pending") return { ok: false, status: "pending", pending: true, sub_account_id: accountId, subscription_id: subscriptionId, invoice: r.invoice };
+      await failSaasSignup(signupRef, key, { isNew: Boolean(clientDoc), invoiceId, failure: r.failure });
+      throw precondition(r.status === "failed" ? r.failure?.message || "Payment failed." : "The client's first payment needs their approval; SaaS sign-up is not available with this payment provider yet.");
     });
-    await emit("customer.subscription.created", fresh, { saas_plan: planId, interval });
-    return { ok: true, sub_account_id: accountId, subscription_id: subRef.id, invoice };
   }
 
   async function listSaasSubscriptions(agencyId) {
@@ -2631,6 +3554,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     const key = subKey(accountId);
     const acc = await getAccount(key);
     if (!acc || acc.plan_kind !== "saas") throw precondition("This account has no subscription to reactivate.");
+    await assertNotSuspended(acc);
     if (["past_due", "unpaid"].includes(acc.status)) {
       const r = await withAccountLock(key, "retry", () => retryOpenInvoiceLocked(key, { mode: "manual" }));
       if (!r.ok) return r;
@@ -2642,9 +3566,13 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
         return chargeInvoice(cur, {
           id: invoiceIdFor("sr", key, cur.canceled_at, cur.updated_at), type: "saas",
           description: `${cur.plan_name || "Plan"} subscription (reactivated)`,
-          lines: [{ description: `${cur.plan_name || "Plan"} (${cur.interval})`, amount_cents: Number(cur.price_cents) || 0 }],
+          // B13: the client's own price (snapshot), not the plan's current price.
+          lines: [{ description: `${cur.plan_name || "Plan"} (${cur.interval})`, amount_cents: Number(cur.price_minor ?? cur.price_cents) || 0 }],
           period_start: now, period_end: end,
-          on_paid: { kind: "plan", clear_lock: true, patch: { current_period_start: now, current_period_end: end, status: "active" }, event: "customer.subscription.resumed", event_data: { saas: true } },
+          on_paid: {
+            kind: "plan", clear_lock: true, patch: { current_period_start: now, current_period_end: end, status: "active" }, event: "customer.subscription.resumed", event_data: { saas: true },
+            valid_until: now + CHECKOUT_TTL_MS, quoted_at: now, on_late: "restart",
+          },
           on_failed: "void", session: "on", mode: "manual", now,
         });
       });
@@ -2851,6 +3779,8 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     startPaymentMethodSetup, completePaymentMethodSetup,
     // subscription
     startTrial, foundingOffer, previewPlanChange, subscribe, cancelSubscription, adminCancelSubscription, pauseSubscription, resumeSubscription, refundSubscription, recordChargeback, setAddon, renew, retryOpenInvoice, tick,
+    // platform agency lifecycle + admin tools (B6, B9, B13)
+    setPlatformSuspension, closeAgencyBilling, adminAdjust, listAdjustments, repriceSubscription,
     // payments (one outcome path for sync charges, checkouts and webhooks)
     applyPaymentOutcome, processProviderEvent, recordRefund, startInvoicePayment, completeInvoicePayment,
     // wallet & usage

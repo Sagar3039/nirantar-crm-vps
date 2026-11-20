@@ -23,8 +23,9 @@ const { enforceRateLimit } = require("../lib/rateLimit");
 const core = require("./core");
 const { getProvider } = require("./provider");
 const { getPaymentProvider, providerInfo, billingSecretOptions } = require("./providers/registry");
-const { BillingError } = require("./service");
+const { BillingError, fmtMoney } = require("./service");
 const { billingService } = require("./hooks");
+const { writeAudit } = require("../lib/audit");
 const { createPaymentsService } = require("./payments");
 
 /** The three fields Razorpay Checkout hands the browser after a payment; nothing else from the client is used. */
@@ -208,6 +209,41 @@ const billing = onCall(
       case "chargeback": {
         await guard.requirePlatformAdmin(request);
         return svc.recordChargeback(key, { chargeId: data.chargeId, amountCents: data.amountCents, reason: data.reason });
+      }
+      // ---- Platform admin billing tools (B6, B13). Platform admins only; every change is in the account's ledger
+      // (BillingAdjustment / BillingEvent) and the agency's audit log with the admin's uid. ----
+      case "admin_adjust": {
+        await guard.requirePlatformAdmin(request);
+        const out = await svc.adminAdjust(key, {
+          kind: String(data.kind || ""), amountMinor: data.amount_minor, reason: data.reason, requestId: data.request_id,
+          by: { uid: t.caller.uid, email: t.caller.profile?.email || null },
+        });
+        if (!out.duplicate) {
+          const a = out.adjustment;
+          await writeAudit({
+            agencyId: t.agencyId, subAccountId: t.accountId || undefined, actor: t.caller, action: "billing.adjustment",
+            targetType: "billing_account", targetId: key,
+            summary: `Platform admin ${a.amount_minor > 0 ? "added" : "removed"} ${fmtMoney(Math.abs(a.amount_minor), a.currency)} ${a.kind === "wallet" ? "wallet balance" : "account credit"}: ${a.reason}`.slice(0, 500),
+            metadata: { adjustment_id: a.id, kind: a.kind, amount_minor: a.amount_minor, currency: a.currency, request_id: a.request_id, balance_after_minor: a.balance_after_minor },
+          });
+        }
+        return out;
+      }
+      case "admin_adjustments": {
+        await guard.requirePlatformAdmin(request);
+        return { adjustments: await svc.listAdjustments(key) };
+      }
+      case "admin_reprice": {
+        await guard.requirePlatformAdmin(request);
+        const reason = String(data.reason || "").trim();
+        if (reason.length < 3) throw new HttpsError("invalid-argument", "Give a reason for moving this subscriber to the current price.");
+        const out = await svc.repriceSubscription(key, { by: t.caller.uid, reason });
+        await writeAudit({
+          agencyId: t.agencyId, subAccountId: t.accountId || undefined, actor: t.caller, action: "billing.repriced", targetType: "billing_account", targetId: key,
+          summary: `Platform admin moved the subscription to the current price (${out.before.plan_version || "no snapshot"} -> ${out.after.plan_version}): ${reason}`.slice(0, 500),
+          metadata: { before: out.before, after: out.after },
+        });
+        return out;
       }
       case "card_expiry_alert": return svc.getCardExpirationAlert(key);
       case "api_keys_list": return { keys: await svc.listApiKeys(t.agencyId) };
@@ -414,6 +450,8 @@ const saas = onCall(
       case "create_client": return svc.createSaasClient(agencyId, {
         planId: data.planId, interval: data.interval, client: data.client, card: data.card, subAccountId: data.subAccountId || null,
         createdBy: caller.uid,
+        // B16: one sign-up per "add client" form, so a retried request never creates a second client.
+        requestId: data.request_id ? String(data.request_id).slice(0, 100) : null,
       });
       case "subscription_action": return svc.saasSubscriptionAction(agencyId, String(data.subscriptionId || ""), String(data.op || ""));
       case "settings": return svc.setSaasSettings(agencyId, data.settings || {});
@@ -499,7 +537,9 @@ const billingTick = onSchedule({ schedule: "every day 02:00", timeZone: "Asia/Ko
   const started = Date.now();
   const stateRef = db.collection("BillingConfig").doc("tick_state");
   const state = (await stateRef.get()).data() || {};
-  const out = await billingService().tick(undefined, { deadline: started + TICK_BUDGET_MS, cursor: state.cursor || null });
+  // The cursor is saved after every page, so a run that is killed mid-way resumes near where it stopped.
+  const onPage = (cursor) => stateRef.set({ ...state, cursor, last_page_at: new Date().toISOString() });
+  const out = await billingService().tick(undefined, { deadline: started + TICK_BUDGET_MS, cursor: state.cursor || null, onPage });
   await stateRef.set({
     cursor: out.complete ? null : out.cursor, complete: out.complete, last_run_at: new Date(started).toISOString(),
     last_checked: out.checked, last_changed: out.results.length, provider_unavailable: Boolean(out.provider_unavailable),
