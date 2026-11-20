@@ -199,6 +199,7 @@ module.exports = {
   payments: billingApi.payments,
   publicPayments: billingApi.publicPayments,
   billingTick: billingApi.billingTick,
+  billingUsageSweep: billingApi.billingUsageSweep, // queued usage, roll-ups, auto-recharge retries (every 10 min)
   billingLockMirror: billingApi.billingLockMirror, // Agency / SubAccount billing_locked
   tenantLockOnAgency: require("./src/billing/lockMarkers").tenantLockOnAgency, // TenantLock markers for firestore.rules
   tenantLockOnSubAccount: require("./src/billing/lockMarkers").tenantLockOnSubAccount,

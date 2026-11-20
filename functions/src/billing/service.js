@@ -28,7 +28,9 @@
  *   BillingProviderOrder/{provider}_{order}   provider order -> our invoice / setup (how webhooks find us)
  *   BillingLock/{key}                         per-account money-operation lease
  *   WalletTransaction/{id}                    immutable wallet ledger
- *   BillingUsage/{agency_<id>_<YYYYMM>}       monthly usage roll-up (+ per sub-account)
+ *   UsageEvent/{u_<hash of ref>}              one per usage event, created with its debits (metering.js, B4)
+ *   BillingUsage/{agency_<id>_<YYYYMM>[_s<n>]} monthly usage roll-up (+ per sub-account); new usage goes to the shards
+ *   BillingConfig/usage_policy                who pays the provider per service (whoPays.js; owner decision D3)
  *   BillingEvent/{id}                         event log
  *   BillingConfig/prices                      prices per non-USD currency (server only), BillingConfig/razorpay
  *   SaasPlan, SaasSubscription                agency reselling (SaaS mode)
@@ -39,6 +41,8 @@ const { createLifecycle } = require("./lifecycle");
 const { ensureDefaultPipelines } = require("../lib/pipelines");
 const { asPaymentProvider } = require("./providers/legacy");
 const { providerInfo } = require("./providers/registry");
+const { createMetering, mergeUsageDocs, ROLLUP_SHARDS } = require("./metering");
+const { whoPays, mergePolicy } = require("./whoPays");
 
 class BillingError extends Error {
   constructor(code, message) {
@@ -428,12 +432,20 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     return { id: ref.id, ...pm };
   }
 
+  /** Flips only `is_default`, in a transaction on the current document: never brings back a status a webhook changed. */
+  async function setPmDefaultFlag(pmId, isDefault) {
+    const ref = col("BillingPaymentMethod").doc(pmId);
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (s.exists && Boolean(s.data().is_default) !== isDefault) tx.set(ref, { ...s.data(), is_default: isDefault });
+    });
+  }
+
   async function applyDefault(acc, pmId, existing) {
     for (const p of existing) {
-      if (p.id !== pmId && p.is_default) await col("BillingPaymentMethod").doc(p.id).set({ ...strip(p), is_default: false });
+      if (p.id !== pmId && p.is_default) await setPmDefaultFlag(p.id, false);
     }
-    const snap = await col("BillingPaymentMethod").doc(pmId).get();
-    if (snap.exists && !snap.data().is_default) await col("BillingPaymentMethod").doc(pmId).set({ ...snap.data(), is_default: true });
+    await setPmDefaultFlag(pmId, true);
     acc.default_payment_method_id = pmId;
     await patchAccount(acc.id, { default_payment_method_id: pmId });
   }
@@ -442,6 +454,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     const acc = await ensureAccount(key);
     const pm = await getPaymentMethod(pmId, key);
     if (!pm) throw bad("Payment method not found.");
+    if (pm.status === "inactive") throw precondition("This payment method was cancelled or revoked, so it cannot be the default. Set up a new one.");
     await applyDefault(acc, pmId, await listPaymentMethods(key));
     return { ok: true };
   }
@@ -464,7 +477,8 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (acc.default_payment_method_id === pmId) {
       acc.default_payment_method_id = null;
       await patchAccount(key, { default_payment_method_id: null });
-      if (others[0]) await applyDefault(acc, others[0].id, others);
+      const next = others.find((p) => p.status !== "inactive");
+      if (next) await applyDefault(acc, next.id, others);
     }
     await emit("payment_method.detached", acc, { last4: pm.last4 });
     return { ok: true };
@@ -843,6 +857,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     };
     const events = [["wallet.auto_recharge_failed", { error: a.auto_recharge_state.last_error, failures }]];
     if (failures >= AR_MAX_FAILURES) {
+      a.auto_recharge_state.next_attempt_at = null; // switched off: nothing left for billingUsageSweep to retry
       a.wallet = { ...(a.wallet || {}), auto_recharge: { ...(a.wallet?.auto_recharge || {}), enabled: false } };
       events.push(["wallet.auto_recharge_disabled", { failures }]);
     }
@@ -1279,10 +1294,17 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
   // ------------------------------------------------- refunds & disputes ----
   /**
    * Records a refund on its invoice exactly once per provider refund id (admin action, synchronous answer and the
-   * refund webhooks converge here). A wallet top-up refund takes the money back out of the wallet; a refund that
-   * later fails puts it back.
+   * refund webhooks converge here), all in one transaction:
+   *   - only money we took: a refund for an invoice that is not paid yet is retried later while the payment is still
+   *     pending (webhooks arrive out of order), and otherwise only noted on the invoice for review;
+   *   - monotonic: pending -> succeeded, either -> failed (money back); never succeeded -> pending, never out of failed;
+   *   - a wallet top-up refund takes the money back out of the wallet, floored at zero (a refund made in the Razorpay
+   *     dashboard can exceed what is left: the rest is recorded as unrecovered_micros); an admin refund already took
+   *     it when it placed its hold (refundSubscription), so consuming the hold moves no money twice. A webhook that
+   *     overtakes the admin call consumes the open hold of the same amount.
    */
-  async function recordRefund({ invoiceId, refundId, amountMinor = null, status = "succeeded", reason = null, source = "admin" }) {
+  const REFUND_RANK = { pending: 1, succeeded: 2 };
+  async function recordRefund({ invoiceId, refundId, amountMinor = null, status = "succeeded", reason = null, source = "admin", holdKey = null }) {
     const ref = col("BillingInvoice").doc(invoiceId);
     const now = clock();
     const out = await db.runTransaction(async (tx) => {
@@ -1291,41 +1313,76 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       const inv = s.data();
       const accRef = col("BillingAccount").doc(inv.account_key);
       const accSnap = await tx.get(accRef);
+      if (!PAID.includes(inv.status)) {
+        if (inv.status === "pending") throw new BillingError("aborted", "This payment is not recorded as paid yet; the refund is retried later.");
+        const unapplied = { ...(inv.unapplied_refunds || {}) };
+        if (unapplied[refundId]?.status === status) return { ignored: "not_paid", already: true, invoice: { id: invoiceId, ...inv } };
+        unapplied[refundId] = { amount: amountMinor ?? null, status, source, at: iso(now) };
+        tx.set(ref, { ...inv, unapplied_refunds: unapplied, review: inv.review || "refund_on_unpaid_invoice" });
+        return { ignored: "not_paid", invoice: { id: invoiceId, ...inv } };
+      }
       const refunds = { ...(inv.refunds || {}) };
+      const holds = { ...(inv.refund_holds || {}) };
       const prev = refunds[refundId] || null;
       const counted = (r) => r && r.status !== "failed";
+      const isTopUp = inv.type === "wallet_topup";
       const total = dueOf(inv);
       let refunded = inv.refunded_cents || 0;
-      let delta = 0;
+      let delta = 0; // minor units, for the event log
+      let walletMicros = 0; // what this call moves in / out of the wallet
       if (status === "failed") {
         if (prev && prev.status === "failed") return { already: true, invoice: { id: invoiceId, ...inv } };
-        if (counted(prev)) { refunded -= prev.amount; delta = prev.amount; }
+        if (counted(prev)) {
+          refunded -= prev.amount;
+          delta = prev.amount;
+          walletMicros = isTopUp ? prev.debited_micros ?? prev.amount * MICROS_PER_MINOR : 0;
+        } else if (!prev && holdKey && holds[holdKey]) {
+          walletMicros = holds[holdKey].micros || 0;
+          delete holds[holdKey];
+        }
         refunds[refundId] = { ...(prev || { amount: amountMinor || 0, at: iso(now), source }), status: "failed", failed_at: iso(now) };
-      } else if (counted(prev)) {
-        if (prev.status === status) return { already: true, invoice: { id: invoiceId, ...inv } };
+      } else if (prev) {
+        if (prev.status === "failed" || (REFUND_RANK[status] || 0) <= (REFUND_RANK[prev.status] || 0)) return { already: true, invoice: { id: invoiceId, ...inv } };
         refunds[refundId] = { ...prev, status };
       } else {
-        const amt = Math.min(amountMinor ?? total - refunded, total - refunded);
+        let hk = holdKey && holds[holdKey] ? holdKey : null;
+        if (!hk && amountMinor) hk = Object.keys(holds).find((k) => holds[k].amount === amountMinor) || null;
+        const otherHolds = Object.entries(holds).filter(([k]) => k !== hk).reduce((sum, [, h]) => sum + (h.amount || 0), 0);
+        const room = total - refunded - otherHolds;
+        const amt = hk ? holds[hk].amount : Math.min(amountMinor ?? room, room);
         if (!(amt > 0)) return { ignored: "nothing_to_refund", invoice: { id: invoiceId, ...inv } };
         refunded += amt;
         delta = -amt;
-        refunds[refundId] = { amount: amt, status, reason: reason || null, source, at: iso(now) };
+        let debited = 0;
+        let unrecovered = 0;
+        if (hk) {
+          debited = holds[hk].micros || 0;
+          delete holds[hk];
+        } else if (isTopUp) {
+          const want = amt * MICROS_PER_MINOR;
+          const balance = accSnap.exists ? accSnap.data().wallet?.balance_micros || 0 : 0;
+          debited = Math.min(want, Math.max(balance, 0));
+          unrecovered = want - debited;
+          walletMicros = -debited;
+        }
+        refunds[refundId] = {
+          amount: amt, status, reason: reason || null, source, at: iso(now), debited_micros: debited,
+          ...(unrecovered ? { unrecovered_micros: unrecovered } : {}), ...(hk ? { hold: hk } : {}),
+        };
       }
       const newStatus = total > 0 && refunded >= total ? "refunded" : refunded > 0 ? "partially_refunded" : "paid";
       const next = {
-        ...inv, refunds, refunded_cents: refunded, refunded_minor: refunded, status: newStatus, refund_count: Object.keys(refunds).length,
+        ...inv, refunds, refund_holds: holds, refunded_cents: refunded, refunded_minor: refunded, status: newStatus, refund_count: Object.keys(refunds).length,
         refund_reason: reason || inv.refund_reason || null, refunded_at: iso(now),
       };
       tx.set(ref, next);
-      if (delta !== 0 && inv.type === "wallet_topup" && accSnap.exists) {
-        const acc = accSnap.data();
-        const micros = delta * MICROS_PER_MINOR;
-        const balance = (acc.wallet?.balance_micros || 0) + micros;
-        tx.set(accRef, { ...acc, wallet: { ...(acc.wallet || {}), balance_micros: balance }, updated_at: iso(now) });
+      if (walletMicros !== 0 && isTopUp && accSnap.exists) {
+        const balance = (accSnap.data().wallet?.balance_micros || 0) + walletMicros;
+        tx.set(accRef, { ...accSnap.data(), wallet: { ...(accSnap.data().wallet || {}), balance_micros: balance }, updated_at: iso(now) });
         tx.set(col("WalletTransaction").doc(`wtx_rf_${hashKey(refundId, status)}`), {
           account_key: inv.account_key, agency_id: inv.agency_id || null, type: "refund",
-          description: delta < 0 ? "Top-up refunded" : "Refund failed: balance restored", category: null, ref: `refund:${refundId}`,
-          amount_micros: micros, balance_after_micros: balance, created_at: iso(now),
+          description: walletMicros < 0 ? "Top-up refunded" : "Refund failed: balance restored", category: null, ref: `refund:${refundId}`,
+          amount_micros: walletMicros, balance_after_micros: balance, created_at: iso(now),
         });
       }
       return { invoice: { id: invoiceId, ...next }, delta };
@@ -1336,7 +1393,64 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     return out;
   }
 
-  /** Platform admin refund (B6: the provider is called with one object; a top-up refund debits the wallet). */
+  /**
+   * An admin refund of a wallet top-up first HOLDS the money: in one transaction the wallet must still hold it, and it
+   * is taken out before the provider is asked - so it cannot be spent and refunded at the same time.
+   */
+  async function placeRefundHold(invoiceId, holdKey, amountMinor) {
+    const ref = col("BillingInvoice").doc(invoiceId);
+    const now = clock();
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) throw bad("Invoice not found.");
+      const inv = s.data();
+      const accRef = col("BillingAccount").doc(inv.account_key);
+      const accSnap = await tx.get(accRef);
+      if (!PAID.includes(inv.status)) throw precondition("Only paid invoices can be refunded.");
+      const holds = { ...(inv.refund_holds || {}) };
+      if (holds[holdKey]) throw new BillingError("aborted", "A refund of this invoice is already in progress.");
+      const held = Object.values(holds).reduce((sum, h) => sum + (h.amount || 0), 0);
+      if (amountMinor > dueOf(inv) - (inv.refunded_cents || 0) - held) throw precondition("This invoice has already been fully refunded.");
+      const balance = accSnap.exists ? accSnap.data().wallet?.balance_micros || 0 : 0;
+      const available = Math.floor(Math.max(balance, 0) / MICROS_PER_MINOR);
+      if (amountMinor > available) throw precondition(`The wallet holds only ${fmtMoney(available, inv.currency || "usd")} of this top-up, so at most that can be refunded.`);
+      const micros = amountMinor * MICROS_PER_MINOR;
+      holds[holdKey] = { amount: amountMinor, micros, at: iso(now) };
+      tx.set(ref, { ...inv, refund_holds: holds });
+      tx.set(accRef, { ...accSnap.data(), wallet: { ...(accSnap.data().wallet || {}), balance_micros: balance - micros }, updated_at: iso(now) });
+      tx.set(col("WalletTransaction").doc(`wtx_rfh_${hashKey(holdKey)}`), {
+        account_key: inv.account_key, agency_id: inv.agency_id || null, type: "refund", description: "Top-up refunded", category: null,
+        ref: `refund_hold:${holdKey}`, amount_micros: -micros, balance_after_micros: balance - micros, created_at: iso(now),
+      });
+    });
+  }
+
+  /** The provider did not refund: the held money goes back into the wallet (unless a refund already consumed it). */
+  async function releaseRefundHold(invoiceId, holdKey) {
+    const ref = col("BillingInvoice").doc(invoiceId);
+    const now = clock();
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return;
+      const inv = s.data();
+      const hold = inv.refund_holds?.[holdKey];
+      if (!hold) return;
+      const accRef = col("BillingAccount").doc(inv.account_key);
+      const accSnap = await tx.get(accRef);
+      const holds = { ...inv.refund_holds };
+      delete holds[holdKey];
+      tx.set(ref, { ...inv, refund_holds: holds });
+      if (!accSnap.exists) return;
+      const balance = (accSnap.data().wallet?.balance_micros || 0) + (hold.micros || 0);
+      tx.set(accRef, { ...accSnap.data(), wallet: { ...(accSnap.data().wallet || {}), balance_micros: balance }, updated_at: iso(now) });
+      tx.set(col("WalletTransaction").doc(`wtx_rfr_${hashKey(holdKey)}`), {
+        account_key: inv.account_key, agency_id: inv.agency_id || null, type: "refund", description: "Refund not made: balance restored", category: null,
+        ref: `refund_release:${holdKey}`, amount_micros: hold.micros || 0, balance_after_micros: balance, created_at: iso(now),
+      });
+    });
+  }
+
+  /** Platform admin refund (B6: the provider is called with one object; a top-up refund is held from the wallet first). */
   async function refundSubscription(invoiceId, { amountCents = null, reason = "requested_by_customer" } = {}) {
     const snap = await col("BillingInvoice").doc(invoiceId).get();
     if (!snap.exists) throw bad("Invoice not found.");
@@ -1353,23 +1467,30 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (refundable <= 0) throw precondition("This invoice has already been fully refunded.");
     const refundAmount = amountCents !== null && amountCents !== undefined ? Math.min(Math.max(Math.round(Number(amountCents)) || 0, 0), refundable) : refundable;
     if (refundAmount <= 0) throw bad("Refund amount must be greater than 0.");
-    if (inv.type === "wallet_topup") {
-      // Top-up money that has already been spent cannot also be refunded.
-      const acc = await getAccount(inv.account_key);
-      const available = Math.floor((acc?.wallet?.balance_micros || 0) / MICROS_PER_MINOR);
-      if (refundAmount > available) throw precondition(`The wallet holds only ${fmtMoney(Math.max(available, 0), inv.currency || "usd")} of this top-up, so at most that can be refunded.`);
-    }
     const n = (inv.refund_count || 0) + 1;
-    let r = { refundId: null, status: "succeeded" };
     if (inv.provider_charge_id) {
       const paidWith = inv.provider || null;
       if (paidWith && paidWith !== provider.name) throw precondition(`This invoice was paid through ${paidWith}; refund it there.`);
       if (!paidWith && !provider.capabilities.serverCardForm) throw precondition("This invoice was paid before the current payment provider was connected; refund it with the previous provider.");
-      r = await provider.refund({ paymentId: inv.provider_charge_id, amountMinor: refundAmount, idempotencyKey: `rf_${invoiceId}_${n}` });
-      if (r.status === "failed") throw precondition("The payment provider could not refund this payment.");
+    }
+    // Top-up money that has already been spent cannot also be refunded: hold it in the same transaction as the check.
+    const holdKey = inv.type === "wallet_topup" ? `rf_${invoiceId}_${n}` : null;
+    if (holdKey) await placeRefundHold(invoiceId, holdKey, refundAmount);
+    let r = { refundId: null, status: "succeeded" };
+    if (inv.provider_charge_id) {
+      try {
+        r = await provider.refund({ paymentId: inv.provider_charge_id, amountMinor: refundAmount, idempotencyKey: `rf_${invoiceId}_${n}` });
+      } catch (err) {
+        if (holdKey) await releaseRefundHold(invoiceId, holdKey).catch((e) => console.error(`[billing] refund hold ${holdKey} not released:`, e.message));
+        throw err;
+      }
+      if (r.status === "failed") {
+        if (holdKey) await releaseRefundHold(invoiceId, holdKey);
+        throw precondition("The payment provider could not refund this payment.");
+      }
     }
     const refundId = r.refundId || `local_${invoiceId}_${n}`;
-    const out = await recordRefund({ invoiceId, refundId, amountMinor: refundAmount, status: r.status === "pending" ? "pending" : "succeeded", reason, source: "admin" });
+    const out = await recordRefund({ invoiceId, refundId, amountMinor: refundAmount, status: r.status === "pending" ? "pending" : "succeeded", reason, source: "admin", holdKey });
     return { ok: true, invoice_id: invoiceId, refunded_cents: refundAmount, refund_id: refundId, refund_status: r.status, status: out.invoice?.status || inv.status };
   }
 
@@ -1790,7 +1911,15 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       if (r.status === "pending") return { recharged: false, pending: true };
       return { recharged: false, error: r.failure?.message || "Auto-recharge failed." };
     } catch (err) {
-      // Not a payment outcome (provider unreachable, ...): free the slot with a back-off and say so.
+      // An UNCERTAIN error (timeout / 5xx after the provider may already have created the payment) leaves the invoice
+      // pending: keep the slot and that invoice, so the next run re-drives the SAME attempt key (the provider finds
+      // the existing order / payment) instead of debiting again under a new invoice. Only a definite failure - the
+      // charge never started (no invoice) or the invoice is no longer pending - frees the slot with a back-off.
+      const left = await col("BillingInvoice").doc(invoiceId).get().catch(() => null);
+      if (left?.exists && left.data().status === "pending") {
+        await emit("wallet.auto_recharge_uncertain", acc, { invoice: invoiceId, error: err.message });
+        return { recharged: false, pending: true, uncertain: true, error: err.message };
+      }
       await db.runTransaction(async (tx) => {
         const s = await tx.get(ref);
         if (!s.exists) return;
@@ -1950,11 +2079,28 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
   }
 
   // --------------------------------------------------------------- usage ----
+  // Metering and wallet posting live in metering.js (B4); who pays the provider for an event in whoPays.js (D3).
+  let policyCache = null;
+  /** BillingConfig/usage_policy (owner-editable, server-only) over the D3 default: no platform-owned telephony. */
+  async function usagePolicy() {
+    if (policyCache && Date.now() - policyCache.at < PRICE_CACHE_MS) return policyCache.data;
+    const snap = await col("BillingConfig").doc("usage_policy").get().catch(() => null);
+    policyCache = { at: Date.now(), data: mergePolicy(snap?.exists ? snap.data() : null) };
+    return policyCache.data;
+  }
+
+  /**
+   * Which wallet pays a sub-account's usage. Rebilling (and its markup) is re-checked against the agency's plan on
+   * every event, so a downgraded agency stops rebilling / marking up at once (audit 02-D13); a SaaS client follows its
+   * plan's own rebilling setting when the agency's plan still allows rebilling.
+   */
   async function payerFor(accountId) {
-    const sub = await col("SubAccount").doc(accountId).get();
-    const agencyId = sub.exists ? sub.data().agency_id || null : null;
+    const subSnap = await col("SubAccount").doc(accountId).get();
+    const sub = subSnap.exists ? subSnap.data() : null;
+    const agencyId = sub?.agency_id || null;
     if (!agencyId) return null;
     const agency = await ensureAccount(agencyKey(agencyId));
+    const features = core.accessFor(agency, clock()).features || {};
     let rebill = Boolean(agency.rebilling?.enabled);
     let markupPercent = Number(agency.rebilling?.markup_percent) || 0;
     // A SaaS client follows its plan's own rebilling setting (SaaS Configurator > plan > Rebilling), if set.
@@ -1964,28 +2110,33 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       const r = sp.exists ? sp.data().rebilling : null;
       if (r && typeof r.enabled === "boolean") { rebill = r.enabled; markupPercent = Number(r.markup_percent) || 0; }
     }
-    return { agencyId, agency, rebill, markupPercent, payKey: rebill ? subKey(accountId) : agencyKey(agencyId) };
+    if (!features.rebilling) rebill = false;
+    if (!features.rebilling_markup) markupPercent = 0;
+    if (!rebill) markupPercent = 0;
+    return { agencyId, agency, sub, rebill, markupPercent, payKey: rebill ? subKey(accountId) : agencyKey(agencyId) };
   }
 
   /**
    * GoHighLevel wallet rules: sending stops at $0, and - when auto-recharge is on - also once the
    * balance drops below half of the recharge threshold (e.g. threshold $10 -> must stay above $5).
-   * An auto-recharge is attempted first. Only applies to wallets that pause sending (block_on_empty).
+   * `need`: the cost of what is about to be sent (the wallet must cover it). An auto-recharge is attempted first.
+   * Only applies to wallets that pause sending (block_on_empty, on by default; only the agency / platform can turn it off).
+   * Returns { blocked, available } (available: what the wallet can still spend, Infinity when it never blocks).
    */
-  async function walletBlocked(key) {
+  async function walletState(key, need = 0) {
     let acc = await getAccount(key);
-    if (!acc?.wallet?.block_on_empty) return false;
+    if (!acc || acc.wallet?.block_on_empty === false) return { blocked: false, available: Infinity };
     const floor = (a) => {
       const ar = a.wallet.auto_recharge;
       return ar?.enabled ? Math.round((Number(ar.threshold_cents) || 0) * MICROS_PER_MINOR / 2) : 0;
     };
-    const low = (a) => (a.wallet.balance_micros || 0) <= 0 || (a.wallet.balance_micros || 0) < floor(a);
-    if (!low(acc)) return false;
-    if (acc.wallet.auto_recharge?.enabled) {
+    const bal = (a) => a.wallet.balance_micros || 0;
+    const low = (a) => bal(a) <= 0 || bal(a) < floor(a) || bal(a) < need;
+    if (low(acc) && acc.wallet.auto_recharge?.enabled) {
       await maybeAutoRecharge(key);
       acc = await getAccount(key);
     }
-    return low(acc);
+    return { blocked: low(acc), available: Math.max(bal(acc) - floor(acc), 0) };
   }
 
   /** Agency billing access, including a platform-admin suspension of the Agency itself. */
@@ -1997,12 +2148,21 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
   }
 
   /**
-   * Throws a BillingError when sending must be paused (locked agency / client, or empty wallet).
-   * `wallet: false` checks the lock only - for sends that never touch the wallet (a connected Gmail / Outlook mailbox).
+   * Throws a BillingError when sending must be paused: the agency or SaaS client is locked, the sub-account is paused
+   * or waiting to be deleted, or - only when the platform pays the provider for `service` (whoPays.js) - a wallet that
+   * pays for it is too low. Usage on the customer's own Twilio / SendGrid never waits on the wallet.
+   *   wallet: false   lock checks only (a connected Gmail / Outlook mailbox, a BYO send)
+   *   service         usage category about to be sent; omitted = the legacy "check the wallet" behaviour
+   *   account         whose provider account carries it ("platform" | "customer" | null), see whoPays.js
+   *   units           quantity about to be sent (the wallet must cover its cost)
+   * Returns { billed, wallet_checked, available_micros, unit_micros } (used by hooks.js to bound its OK cache).
    */
-  async function assertCanSend(accountId, { wallet = true } = {}) {
+  async function assertCanSend(accountId, { wallet = true, service = null, account = null, units = 1 } = {}) {
     const payer = await payerFor(accountId);
-    if (!payer) return;
+    if (!payer) return { billed: false, wallet_checked: false };
+    const life = payer.sub?.lifecycle_status;
+    if (life === "paused") throw precondition("This sub-account is paused, so sending is off. Your agency can resume it.");
+    if (life === "pending_deletion") throw precondition("This sub-account is scheduled for deletion, so sending is off.");
     const access = await agencyAccess(payer.agencyId, payer.agency);
     if (access.state === "restricted" || access.state === "setup_required") {
       throw precondition("Your agency subscription is inactive, so sending is paused. Reactivate it in Settings → Billing.");
@@ -2013,16 +2173,31 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       const sa = core.subAccountAccess(access, subAcc, sp?.exists ? sp.data() : { features: {} }, await saasSettings(payer.agencyId));
       if (sa.state === "restricted") throw precondition("This account's subscription is inactive, so sending is paused. Contact your agency.");
     }
-    if (!wallet) return;
-    if (await walletBlocked(agencyKey(payer.agencyId))) {
+    let billed = true;
+    let need = 0;
+    if (service) {
+      billed = whoPays(service, { account, policy: await usagePolicy() }).billed;
+      if (billed) need = (await usageBase(curOf(payer.agency), service, units)) || 0;
+    }
+    if (!wallet || !billed) return { billed, wallet_checked: false };
+    const ag = await walletState(agencyKey(payer.agencyId), need);
+    if (ag.blocked) {
       throw new BillingError("resource-exhausted", "Your agency wallet balance is too low, so sending is paused. Add funds in Settings → Billing → Wallet.");
     }
+    let available = ag.available;
+    let unit = Math.round(need / Math.max(Number(units) || 1, 1));
     if (payer.rebill) {
       await ensureAccount(subKey(accountId));
-      if (await walletBlocked(subKey(accountId))) {
+      const clientNeed = core.withMarkup(need, payer.markupPercent);
+      const st = await walletState(subKey(accountId), clientNeed);
+      if (st.blocked) {
         throw new BillingError("resource-exhausted", "Wallet balance is too low, so sending is paused. Add funds in Settings → Billing → Wallet.");
       }
+      // The cache budget is bounded by the wallet that runs out first.
+      const clientUnit = core.withMarkup(unit, payer.markupPercent);
+      if (unit > 0 && clientUnit > 0 && st.available / clientUnit < available / unit) { available = st.available; unit = clientUnit; }
     }
+    return { billed, wallet_checked: true, available_micros: available, unit_micros: unit };
   }
 
   /** Base usage cost in micros of the agency's currency, or null when that currency has no rate for it yet. */
@@ -2033,82 +2208,78 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     return Math.round(rate * Math.max(Number(units) || 0, 0));
   }
 
+  const metering = createMetering({
+    db, clock,
+    deps: {
+      BillingError, payerFor, ensureAccount, usageBase, usagePolicy, warnOnce, agencyKey, subKey, curOf,
+      maybeAutoRecharge: (key) => maybeAutoRecharge(key),
+    },
+  });
+
   /**
-   * Records one billable event. Idempotent per `ref` (e.g. Twilio MessageSid).
-   * Rebilling ON  -> sub-account wallet pays base * (1 + markup); agency earns the markup.
-   * Rebilling OFF -> agency wallet pays the base rate.
+   * Records one usage event after the fact (inbound, callbacks, a send that already went out). Idempotent per `ref`
+   * (Twilio MessageSid, CallSid, "rec:<RecordingSid>", ...): UsageEvent create-if-absent + debits + earnings in one
+   * transaction (metering.js). Charged only when the platform paid the provider (whoPays.js); otherwise metered with
+   * charge 0. Rebilling ON -> the sub-account wallet pays base x (1 + markup), the agency wallet pays base and earns
+   * the difference; OFF -> the agency wallet pays base.
+   *   account   "platform" | "customer" | null: whose provider account carried it
+   *   direction "inbound" | "outbound" (default by category); outbound never takes a blocking wallet below zero
+   *   providerRef  the provider's id when `ref` is the sender's own origin key (a prepaid send being captured)
    */
-  async function recordUsage({ accountId, category, units = 1, ref = null, meta = {} }) {
-    if (!core.RATE_CARD[category]) throw bad(`Unknown usage category "${category}".`);
-    const payer = await payerFor(accountId);
-    if (!payer) return { skipped: "no_agency" };
-    if (ref) {
-      const dup = await col("WalletTransaction").where("ref", "==", `usage:${ref}`).limit(1).get();
-      if (!dup.empty) return { skipped: "duplicate" };
-    }
-    const currency = curOf(payer.agency);
-    const base = await usageBase(currency, category, units);
-    if (base === null) {
-      warnOnce(`rate:${currency}:${category}`, `[billing] no ${currency.toUpperCase()} usage rate for "${category}" in BillingConfig/prices: usage not billed.`);
-      return { skipped: "no_rate" };
-    }
-    if (base <= 0) return { skipped: "free" };
-    const rate = core.RATE_CARD[category];
-    const desc = `${rate.label}: ${units} ${rate.unit}${units === 1 ? "" : "s"}`;
-    const aKey = agencyKey(payer.agencyId);
-
-    // GoHighLevel model: the AGENCY wallet always pays the base rate. With rebilling on, the
-    // sub-account's own wallet is ALSO charged (base x markup) and the agency keeps the difference.
-    const agencyTx = await walletTx(aKey, -base, {
-      type: "usage", category, ref: ref ? `usage:${ref}` : null, description: desc,
-      extra: { sub_account_id: accountId, units, base_micros: base, rebilled: payer.rebill, ...meta },
-    });
-    let charged = base;
-    let subBalance = null;
-    if (payer.rebill) {
-      charged = core.withMarkup(base, payer.markupPercent);
-      await ensureAccount(subKey(accountId));
-      const t = await walletTx(subKey(accountId), -charged, {
-        type: "usage", category, ref: ref ? `usage:${ref}:client` : null, description: desc,
-        extra: { sub_account_id: accountId, units, base_micros: base, ...meta },
-      });
-      subBalance = t.balance;
-    }
-
-    const period = core.periodKey(clock());
-    const uref = col("BillingUsage").doc(`${aKey}_${period}`);
-    await db.runTransaction(async (tx) => {
-      const snap = await tx.get(uref);
-      const u = snap.exists ? snap.data() : { agency_id: payer.agencyId, period, total_micros: 0, base_micros: 0, by_category: {}, by_account: {} };
-      const cat = u.by_category[category] || { units: 0, cost_micros: 0 };
-      cat.units += units; cat.cost_micros += charged;
-      u.by_category[category] = cat;
-      const acct = u.by_account[accountId] || { units: 0, cost_micros: 0, by_category: {} };
-      acct.units += units; acct.cost_micros += charged;
-      const ac = acct.by_category[category] || { units: 0, cost_micros: 0 };
-      ac.units += units; ac.cost_micros += charged;
-      acct.by_category[category] = ac;
-      u.by_account[accountId] = acct;
-      u.total_micros += charged; u.base_micros += base;
-      tx.set(uref, u);
-    });
-
-    if (payer.rebill && charged > base) {
-      const agencyRef = col("BillingAccount").doc(aKey);
-      await db.runTransaction(async (tx) => {
-        const s2 = await tx.get(agencyRef);
-        const a2 = s2.data();
-        tx.set(agencyRef, { ...a2, earnings_micros: (a2.earnings_micros || 0) + (charged - base) });
-      });
-    }
-    const recharge = (await maybeAutoRecharge(aKey)) || (payer.rebill ? await maybeAutoRecharge(subKey(accountId)) : null);
-    return {
-      charged_micros: charged, base_micros: base, balance_micros: payer.rebill ? subBalance : agencyTx.balance,
-      agency_balance_micros: agencyTx.balance, pay_key: payer.rebill ? subKey(accountId) : aKey, recharge,
-    };
+  async function recordUsage({ accountId, category, units = 1, ref = null, meta = {}, account = null, direction = null, providerRef = null }) {
+    return metering.post({ accountId, category, units, ref, meta, account, direction, providerRef }, { mode: "record" });
   }
 
-  /** Workflow premium actions (webhooks...) need the add-on, then cost $0.01 per execution. */
+  /**
+   * Prepays an outbound send the platform pays for, BEFORE the provider is called (B10): lock checks, the GHL wallet
+   * floor (with an auto-recharge first), then the charge itself in one transaction - refused (resource-exhausted)
+   * when a wallet that pauses sending cannot cover it. Returns null when the customer pays the provider (nothing to
+   * prepay; record the send afterwards), else { event_id, ref, ... }. Capture with recordUsage({ ref }) after the
+   * send; voidUsage(ref) if the send failed. Idempotent per `originKey` (a retry of the same send is not charged
+   * again; a voided one is charged again).
+   */
+  async function authorizeUsage({ accountId, category, units = 1, originKey, account = null, meta = {} }) {
+    if (!originKey) throw bad("authorizeUsage needs an originKey.");
+    const gate = await assertCanSend(accountId, { service: category, account, units });
+    if (!gate.billed) return null;
+    const r = await metering.post({ accountId, category, units, ref: originKey, meta, account, direction: "outbound" }, { mode: "authorize" });
+    return { ...r, ref: originKey };
+  }
+
+  /** Gives a usage event's charge back (send failed, provider reported it failed, goodwill). Idempotent. */
+  async function voidUsage(ref, { reason = "send_failed", accountId = null } = {}) {
+    if (!ref) return { ignored: "no_ref" };
+    return metering.voidEvent(metering.usageEventId(ref), { reason, accountId });
+  }
+
+  /**
+   * A message the provider reports failed / undelivered: charge it back when the platform paid (audit 02-D15,
+   * "charge only when the provider charges"); a BYO message is taken out of the usage totals.
+   */
+  async function refundFailedMessage(accountId, providerRef, status = "failed") {
+    const ev = await metering.findByProviderRef(providerRef);
+    if (!ev || ev.sub_account_id !== accountId) return { ignored: "unknown_message" };
+    return metering.voidEvent(ev.id, { reason: `provider_${status}`, accountId });
+  }
+
+  /**
+   * Outbound call gate, checked when Twilio asks the voice webhook what to dial (a token stays valid for an hour, so
+   * the check at token issue alone is not enough). Lock checks always; when the platform pays for calls
+   * (platform telephony on for call_outbound + platform-managed credentials) the paying wallets must afford a
+   * minute, and the call gets Twilio's `timeLimit` = what they can afford (at most 4 hours). Returns
+   * { time_limit_s: number | null }; throws a BillingError when the call must not start.
+   */
+  const MAX_CALL_SECONDS = 4 * 60 * 60;
+  async function callGate(accountId, { account = null } = {}) {
+    const gate = await assertCanSend(accountId, { service: "call_outbound", account, units: 1 });
+    if (!gate.billed || !gate.wallet_checked) return { time_limit_s: null, billed: gate.billed };
+    if (!(gate.unit_micros > 0) || gate.available_micros === Infinity) return { time_limit_s: MAX_CALL_SECONDS, billed: true };
+    const minutes = Math.floor(gate.available_micros / gate.unit_micros);
+    if (minutes < 1) throw new BillingError("resource-exhausted", "The wallet balance is too low for a call. Add funds in Settings → Billing → Wallet.");
+    return { time_limit_s: Math.min(minutes * 60, MAX_CALL_SECONDS), billed: true };
+  }
+
+  /** Workflow premium actions (webhooks...) need the add-on, then are prepaid per execution (a retry is free). */
   async function meterPremiumAction(accountId, ref = null) {
     const sub = await col("SubAccount").doc(accountId).get();
     const agencyId = sub.exists ? sub.data().agency_id : null;
@@ -2118,24 +2289,46 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (!access.features.workflow_premium) {
       throw new BillingError("permission-denied", "Premium workflow actions need the Workflow Premium Actions add-on (Agency → Add-Ons).");
     }
-    return recordUsage({ accountId, category: "workflow_premium", units: 1, ref });
+    return authorizeUsage({ accountId, category: "workflow_premium", units: 1, originKey: ref || `premium:${crypto.randomUUID()}` });
   }
 
+  /** Monthly usage: the legacy roll-up document plus its shards (metering.js), per month, newest first. */
   async function getUsage(agencyId, { periods = 6, accountId = null } = {}) {
     const out = [];
     const now = new Date(clock());
     for (let i = 0; i < periods; i++) {
       const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
       const key = core.periodKey(d.getTime());
-      const snap = await col("BillingUsage").doc(`${agencyKey(agencyId)}_${key}`).get();
-      let u = snap.exists ? snap.data() : { period: key, total_micros: 0, base_micros: 0, by_category: {}, by_account: {} };
+      const id = `${agencyKey(agencyId)}_${key}`;
+      const snaps = await Promise.all([id, ...Array.from({ length: ROLLUP_SHARDS }, (_, n) => `${id}_s${n}`)].map((x) => col("BillingUsage").doc(x).get()));
+      let u = mergeUsageDocs(key, snaps.map((s) => (s.exists ? s.data() : null)));
       if (accountId) {
+        // A sub-account sees what it was charged, never the agency's base cost.
         const a = u.by_account?.[accountId] || { units: 0, cost_micros: 0, by_category: {} };
         u = { period: key, total_micros: a.cost_micros, base_micros: a.cost_micros, by_category: a.by_category || {}, by_account: {} };
       }
       out.push({ period: key, total_micros: u.total_micros || 0, base_micros: u.base_micros || 0, by_category: u.by_category || {}, by_account: u.by_account || {} });
     }
     return out;
+  }
+
+  /** billingUsageSweep: queued postings, pending roll-ups, stale authorizations, then due auto-recharge retries. */
+  async function sweepUsage({ deadline = Infinity } = {}) {
+    const usage = await metering.sweep({ deadline });
+    const recharge = { tried: 0 };
+    const now = clock();
+    // Razorpay: send functions cannot charge, and billingLockMirror starts a recharge only on a balance decrease, so a
+    // wallet that stopped sending after a failed recharge would never retry. Retry once its back-off is over, and
+    // re-drive an attempt left pending by an uncertain error (same attempt key, see maybeAutoRecharge).
+    const due = await col("BillingAccount").where("auto_recharge_state.next_attempt_at", "<=", now).limit(200).get();
+    const stale = await col("BillingAccount").where("auto_recharge_state.pending_since", "<=", now - LOCK_MS).limit(200).get();
+    const keys = new Set([...due.docs, ...stale.docs].map((d) => d.id));
+    for (const key of keys) {
+      if (Date.now() > deadline) break;
+      recharge.tried++;
+      await maybeAutoRecharge(key).catch((err) => console.warn(`[billing] auto-recharge retry ${key}:`, err?.message));
+    }
+    return { usage, recharge };
   }
 
 
@@ -2189,7 +2382,8 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
         saasPlan = sp.exists ? sp.data() : null;
       }
       result = core.subAccountAccess(agencyAcc, sub, saasPlan, await saasSettings(agencyId));
-      result.agency_rebilling = Boolean(agency.rebilling?.enabled);
+      // Whether THIS sub-account's own wallet pays its usage: the agency setting, or its SaaS plan's override (02-D14).
+      result.agency_rebilling = Boolean((await payerFor(accountId).catch(() => null))?.rebill ?? agency.rebilling?.enabled);
       const sa = await col("SubAccount").doc(accountId).get();
       const life = sa.exists ? sa.data().lifecycle_status || "active" : "active";
       result.account_lifecycle = life;
@@ -2358,9 +2552,68 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   }
 
-  async function listWalletTransactions(key, limit = 200) {
-    const snap = await col("WalletTransaction").where("account_key", "==", key).limit(1000).get();
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, limit);
+  // Fields of a ledger row only the agency (and platform) may see: what the agency itself pays the platform.
+  const AGENCY_COST_FIELDS = ["base_micros", "rebilled", "uncollected_micros", "event_id"];
+  const ledgerRow = (d, hideAgencyCost) => {
+    const row = { id: d.id, ...d.data() };
+    if (hideAgencyCost) for (const f of AGENCY_COST_FIELDS) delete row[f];
+    return row;
+  };
+  const encodeCursor = (row) => Buffer.from(JSON.stringify([row.created_at, row.id])).toString("base64url");
+  function decodeCursor(cursor) {
+    try {
+      const [at, id] = JSON.parse(Buffer.from(String(cursor), "base64url").toString("utf8"));
+      return typeof at === "string" && typeof id === "string" ? [at, id] : null;
+    } catch { return null; }
+  }
+
+  /**
+   * One page of an account's wallet ledger, newest first (ordered by created_at, then id - nothing dropped beyond any
+   * row count). `cursor` = the previous page's next_cursor. `hideAgencyCost`: a sub-account viewer never sees the
+   * agency's base cost (audit 02-D17).
+   */
+  async function listLedger(key, { limit = 100, cursor = null, hideAgencyCost = false } = {}) {
+    const n = Math.min(Math.max(Math.round(Number(limit) || 100), 1), 500);
+    let q = col("WalletTransaction").where("account_key", "==", key).orderBy("created_at", "desc").orderBy("__name__", "desc").limit(n + 1);
+    const after = cursor ? decodeCursor(cursor) : null;
+    if (cursor && !after) throw bad("Invalid page cursor.");
+    if (after) q = q.startAfter(...after);
+    const snap = await q.get();
+    const rows = snap.docs.slice(0, n).map((d) => ledgerRow(d, hideAgencyCost));
+    return { transactions: rows, next_cursor: snap.docs.length > n ? encodeCursor(rows[rows.length - 1]) : null };
+  }
+
+  async function listWalletTransactions(key, limit = 200, opts = {}) {
+    return (await listLedger(key, { ...opts, limit })).transactions;
+  }
+
+  /** The whole ledger as CSV (amounts in currency units, newest first), up to `maxRows` rows. */
+  async function exportLedgerCsv(key, { hideAgencyCost = false, maxRows = 20000 } = {}) {
+    const acc = await getAccount(key);
+    const currency = curOf(acc).toUpperCase();
+    const esc = (v) => {
+      const s = v === null || v === undefined ? "" : String(v);
+      const safe = /^[=+\-@\t\r]/.test(s) && !/^-?\d/.test(s) ? `'${s}` : s; // no spreadsheet formulas
+      return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+    };
+    const money = (m) => (Number(m || 0) / core.MICROS_PER_USD).toFixed(6);
+    const header = ["date", "type", "description", "category", "units", "amount", "balance_after", "currency", "reference", ...(hideAgencyCost ? [] : ["base_cost"])];
+    const lines = [header.join(",")];
+    let cursor = null;
+    let rows = 0;
+    let truncated = false;
+    for (;;) {
+      const page = await listLedger(key, { limit: 500, cursor, hideAgencyCost });
+      for (const t of page.transactions) {
+        if (rows >= maxRows) { truncated = true; break; }
+        lines.push([t.created_at, t.type, t.description, t.category, t.units, money(t.amount_micros), money(t.balance_after_micros), currency, t.ref,
+          ...(hideAgencyCost ? [] : [t.base_micros !== undefined ? money(t.base_micros) : ""])].map(esc).join(","));
+        rows++;
+      }
+      if (truncated || !page.next_cursor) break;
+      cursor = page.next_cursor;
+    }
+    return { csv: `${lines.join("\n")}\n`, rows, truncated, filename: `wallet-${key}-${new Date(clock()).toISOString().slice(0, 10)}.csv` };
   }
 
   async function listEvents(agencyId, limit = 30) {
@@ -2854,8 +3107,9 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     // payments (one outcome path for sync charges, checkouts and webhooks)
     applyPaymentOutcome, processProviderEvent, recordRefund, startInvoicePayment, completeInvoicePayment,
     // wallet & usage
-    topUp, startTopUp, completeTopUp, setAutoRecharge, setWalletOptions, adjustWallet, listWalletTransactions, maybeAutoRecharge,
-    assertCanSend, recordUsage, meterPremiumAction, getUsage, setRebilling, payerFor,
+    topUp, startTopUp, completeTopUp, setAutoRecharge, setWalletOptions, adjustWallet, listWalletTransactions, listLedger, exportLedgerCsv, maybeAutoRecharge,
+    assertCanSend, recordUsage, authorizeUsage, voidUsage, refundFailedMessage, callGate, meterPremiumAction, getUsage, setRebilling, payerFor,
+    usagePolicy, sweepUsage, metering,
     // plan access
     getAccess, agencyAccess, syncBillingLock, completeStripeConnect, countAgency, assertActiveAgency, assertFeature, assertWithinLimit, assertSubAccountModule, createSubAccount,
     // lifecycle

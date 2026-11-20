@@ -427,6 +427,51 @@ test("AI step: text kept as {{ai.output}} across a wait and saved to a field; no
   }
 });
 
+test("AI step: prepaid before the model call (empty wallet -> clear failure, no call); a failed call is given back", async () => {
+  reset();
+  const realAi = ai.deps.ai;
+  const calls = [];
+  const billing = { prepaid: [], released: [], captured: [], refuse: null, modelError: null };
+  ai.deps.ai = () => ({
+    MODEL: "claude-opus-5-5",
+    deps: {
+      apiKey: () => "sk-test", checkModule: async () => {},
+      authorizeAi: async (acc, ref) => { if (billing.refuse) throw billing.refuse; billing.prepaid.push([acc, ref]); },
+      releaseAi: async (acc, ref, why) => { billing.released.push([acc, ref, why]); },
+      recordAiMessage: async (acc, ref) => { billing.captured.push([acc, ref]); },
+      createClient: () => ({ beta: { messages: { create: async (req) => {
+        calls.push(req);
+        if (billing.modelError) throw billing.modelError;
+        return { model: "claude-opus-5-5", stop_reason: "end_turn", content: [{ type: "text", text: "Hi!" }], usage: {} };
+      } } } }),
+    },
+  });
+  try {
+    putWf(wf({ steps: [act("ai", "ai_generate", { prompt: "Greet {{first_name}}" })] }));
+    await runner.processEvents([created()], "aip1");
+    assert.equal(billing.prepaid.length, 1);
+    assert.match(billing.prepaid[0][1], /^wf:aip1_0_w1:ai:0$/);
+    assert.deepEqual(billing.captured, billing.prepaid, "captured with the same reference");
+
+    reset();
+    billing.refuse = Object.assign(new Error("Your agency wallet balance is too low, so sending is paused."), { code: "resource-exhausted" });
+    putWf(wf({ steps: [act("ai", "ai_generate", { prompt: "x" })] }));
+    const before = calls.length;
+    await runner.processEvents([created()], "aip2");
+    assert.match(lastMsg("aip2_0_w1"), /wallet balance is too low/);
+    assert.equal(calls.length, before, "the model is not called without a prepaid charge");
+    billing.refuse = null;
+
+    reset();
+    billing.modelError = Object.assign(new Error("invalid request"), { status: 400 });
+    putWf(wf({ steps: [act("ai", "ai_generate", { prompt: "x" })] }));
+    await runner.processEvents([created()], "aip3");
+    assert.deepEqual(billing.released.at(-1)?.[2], "model_error");
+  } finally {
+    ai.deps.ai = realAi;
+  }
+});
+
 test("one-time code: saved to the custom field, texted, never shown in the run log or the conversation", async () => {
   reset();
   const realCode = commerce.deps.randomCode;

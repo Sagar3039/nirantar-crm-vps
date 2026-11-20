@@ -217,7 +217,7 @@ const smsInbound = onRequest(async (req, res) => {
     console.error("Failed to save inbound message:", err);
   }
 
-  await require("./billing/hooks").recordInboundSms(accountId, { sid: messageSid, body, isWhatsApp, mediaCount: Number(req.body.NumMedia) || 0 });
+  await require("./billing/hooks").recordInboundSms(accountId, { sid: messageSid, body, isWhatsApp, mediaCount: Number(req.body.NumMedia) || 0, account: require("./billing/whoPays").twilioAccountOf(cred) });
   res.type("text/xml").send(twimlMessage(replyText));
 });
 
@@ -281,6 +281,11 @@ const smsStatusCallback = onRequest(async (req, res) => {
           { merge: true }
         );
         await recordBulkDelivery(activity.data(), messageStatus, errorCode);
+      }
+      // Twilio charges nothing for a message it could not deliver: when the platform paid for it, the wallet gets
+      // the charge back (once); a message on the customer's own Twilio just leaves the usage totals.
+      if ((messageStatus === "failed" || messageStatus === "undelivered") && activity && activity.data().sub_account_id === cred.sub_account_id) {
+        await require("./billing/hooks").refundFailedMessage(cred.sub_account_id, messageSid, messageStatus);
       }
     } catch (err) {
       console.error("Failed to update message status:", err);

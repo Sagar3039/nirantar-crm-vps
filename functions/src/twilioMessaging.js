@@ -6,7 +6,10 @@ const { getTwilioCredDoc } = require("./lib/credentialsStore");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { db } = require("./lib/admin");
 const { renderTemplate, loadMergeContext } = require("./lib/templateRender");
+const crypto = require("node:crypto");
 const billingHooks = require("./billing/hooks");
+const { twilioAccountOf } = require("./billing/whoPays");
+const { smsSegments } = require("./billing/core");
 const { isChannelDnd, dndRefusalMessage, cleanAttachments } = require("./conversations/helpers");
 
 const SMS_RATE_LIMIT_PER_MINUTE = 60;
@@ -96,7 +99,6 @@ async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFro
   }
 
   await enforceRateLimit("sms", accountId, SMS_RATE_LIMIT_PER_MINUTE);
-  await billingHooks.checkCanSend(accountId); // blocks when the agency/client is locked or the wallet is too low
 
   const cred = await getTwilioCredDoc(accountId);
   const hasAuthToken = Boolean(cred?.auth_token);
@@ -162,6 +164,14 @@ async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFro
   // so the hosting route never delivered the queued/sent/delivered/failed status.
   const statusCallback = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT ? directFunctionUrl("smsStatusCallback") : undefined;
 
+  // Blocks when the agency / client is locked or the sub-account paused. The wallet is involved only when the platform
+  // pays Twilio for this message (whoPays.js): then it is prepaid here and given back if Twilio refuses it.
+  const account = twilioAccountOf(cred);
+  const category = isWhatsApp ? "whatsapp" : media.length ? "mms_outbound" : "sms_outbound";
+  const ticket = await billingHooks.checkCanSend(accountId, {
+    service: category, account, units: category === "sms_outbound" ? smsSegments(body) : 1, originKey: `sms:${crypto.randomUUID()}`,
+  });
+
   let result;
   try {
     const client = hasApiKey
@@ -179,13 +189,15 @@ async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFro
       ...(statusCallback ? { statusCallback } : {}),
     });
   } catch (err) {
+    if (ticket) await billingHooks.releaseUsage(ticket, "provider_rejected");
     // details.status / details.code: the provider's HTTP status and error code, so callers (the workflow runner) can
     // tell a rate limit / outage (429 / 5xx, worth retrying) from a permanent refusal.
     const status = Number(err?.status) || null;
     throw new HttpsError("invalid-argument", twilioErrorMessage(err, formattedTo), { status, code: err?.code ?? null });
   }
 
-  await billingHooks.recordSms(accountId, { sid: result.sid, body, isWhatsApp, mediaCount: media.length }); // wallet debit + usage roll-up
+  // Usage record (charge 0 on the customer's own Twilio; captures the prepaid charge otherwise).
+  await billingHooks.recordSms(accountId, { sid: result.sid, body, isWhatsApp, mediaCount: media.length, account, ticket });
   return { sid: result.sid, status: result.status, formattedTo, isWhatsApp };
 }
 

@@ -13,8 +13,13 @@ const { makeDb } = require("./helpers/memoryDb");
 const GOOD = { number: "4242 4242 4242 4242", exp_month: 12, exp_year: 2099, cvc: "123", name: "Test" };
 const card = (number) => ({ ...GOOD, number });
 
+// Usage on a provider account the PLATFORM pays for (whoPays.js): platform telephony switched on + account "platform".
+// (By default - owner decision D3 - telephony runs on the customer's own Twilio and is not charged; see billing-metering.test.js.)
+const PLATFORM_TELEPHONY = { platform_telephony: Object.fromEntries([...require("../src/billing/whoPays").TELEPHONY_SERVICES].map((k) => [k, true])) };
+
 function setup() {
   const db = makeDb();
+  db.store.set("BillingConfig/usage_policy", PLATFORM_TELEPHONY);
   const clock = { t: Date.UTC(2026, 10, 1) };
   const svc = createBillingService({ db, provider: mock, clock: () => clock.t });
   db.store.set("Agency/A", { name: "Agency A", owner_email: "o@a.com" });
@@ -190,14 +195,14 @@ test("wallet: top-up, usage debits agency at base rate, idempotent per ref, auto
   const t = await svc.topUp("agency_A", { amountCents: 2000 });
   assert.equal(t.balance_micros, 20000000);
 
-  const u = await svc.recordUsage({ accountId: "s1", category: "sms_outbound", units: 2, ref: "SM1" });
+  const u = await svc.recordUsage({ accountId: "s1", category: "sms_outbound", units: 2, ref: "SM1", account: "platform" });
   assert.equal(u.charged_micros, 15800);
   assert.equal(u.pay_key, "agency_A");
-  assert.equal((await svc.recordUsage({ accountId: "s1", category: "sms_outbound", units: 2, ref: "SM1" })).skipped, "duplicate");
+  assert.equal((await svc.recordUsage({ accountId: "s1", category: "sms_outbound", units: 2, ref: "SM1", account: "platform" })).skipped, "duplicate");
   assert.equal((await svc.getAccount("agency_A")).wallet.balance_micros, 20000000 - 15800);
 
   await svc.setAutoRecharge("agency_A", { enabled: true, threshold_cents: 1999, amount_cents: 5000 });
-  const r = await svc.recordUsage({ accountId: "s1", category: "call_outbound", units: 1, ref: "CA1" });
+  const r = await svc.recordUsage({ accountId: "s1", category: "call_outbound", units: 1, ref: "CA1", account: "platform" });
   assert.equal(r.recharge.recharged, true);
   assert.ok((await svc.getAccount("agency_A")).wallet.balance_micros > 20000000);
 
@@ -218,7 +223,7 @@ test("rebilling (GHL model): agency wallet pays base; client wallet pays markup;
   await svc.topUp("sub_s1", { amountCents: 1000 });
   await svc.topUp("agency_A", { amountCents: 1000 });
 
-  const u = await svc.recordUsage({ accountId: "s1", category: "email", units: 1000, ref: "E1" });
+  const u = await svc.recordUsage({ accountId: "s1", category: "email", units: 1000, ref: "E1", account: "platform" });
   assert.equal(u.base_micros, 675000);
   assert.equal(u.charged_micros, 1350000);
   assert.equal(u.pay_key, "sub_s1");
@@ -396,9 +401,9 @@ test("GHL parity: premium workflow actions need the add-on and cost $0.01 each; 
   const r = await svc.meterPremiumAction("s1", "wf1");
   assert.equal(r.charged_micros, 10000);
   assert.equal((await svc.meterPremiumAction("s1", "wf1")).skipped, "duplicate");
-  assert.equal((await svc.recordUsage({ accountId: "s1", category: "sms_inbound", units: 1, ref: "in:SM9" })).charged_micros, 7900);
-  assert.equal((await svc.recordUsage({ accountId: "s1", category: "call_recording", units: 4, ref: "rec:RE1" })).charged_micros, 10000);
-  assert.equal((await svc.recordUsage({ accountId: "s1", category: "mms_outbound", units: 1 })).charged_micros, 20000);
+  assert.equal((await svc.recordUsage({ accountId: "s1", category: "sms_inbound", units: 1, ref: "in:SM9", account: "platform" })).charged_micros, 7900);
+  assert.equal((await svc.recordUsage({ accountId: "s1", category: "call_recording", units: 4, ref: "rec:RE1", account: "platform" })).charged_micros, 10000);
+  assert.equal((await svc.recordUsage({ accountId: "s1", category: "mms_outbound", units: 1, account: "platform" })).charged_micros, 20000);
   assert.equal(core.RATE_CARD.call_outbound.micros, 18000);
 });
 
@@ -614,7 +619,7 @@ test("SaaS: setup fee is charged at sign-up even with a free trial; a plan's own
   // Agency-wide rebilling is OFF, but this plan rebills at +50%.
   await svc.topUp("agency_A", { amountCents: 1000 });
   await svc.topUp(`sub_${res.sub_account_id}`, { amountCents: 1000 });
-  const u = await svc.recordUsage({ accountId: res.sub_account_id, category: "email", units: 1000, ref: "SAAS1" });
+  const u = await svc.recordUsage({ accountId: res.sub_account_id, category: "email", units: 1000, ref: "SAAS1", account: "platform" });
   assert.equal(u.pay_key, `sub_${res.sub_account_id}`);
   assert.equal(u.charged_micros, 1012500); // 675000 x 1.5
   void db;

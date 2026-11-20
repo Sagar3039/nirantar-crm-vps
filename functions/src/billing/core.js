@@ -254,13 +254,37 @@ function usageCost(category, units) {
   return Math.round(rate.micros * Math.max(Number(units) || 0, 0));
 }
 
+// GSM 03.38 default alphabet (1 septet each) and its extension table (escape + char = 2 septets). Anything else
+// (most accented Latin letters, Devanagari, emoji, ...) switches the whole message to UCS-2.
+const GSM7_BASIC = new Set(Array.from("@\u00a3$\u00a5\u00e8\u00e9\u00f9\u00ec\u00f2\u00c7\n\u00d8\u00f8\r\u00c5\u00e5\u0394_\u03a6\u0393\u039b\u03a9\u03a0\u03a8\u03a3\u0398\u039e\u00c6\u00e6\u00df\u00c9 !\"#\u00a4%&'()*+,-./0123456789:;<=>?\u00a1ABCDEFGHIJKLMNOPQRSTUVWXYZ\u00c4\u00d6\u00d1\u00dc\u00a7\u00bfabcdefghijklmnopqrstuvwxyz\u00e4\u00f6\u00f1\u00fc\u00e0"));
+const GSM7_EXTENSION = new Set(Array.from("\f^{}\\[~]|\u20ac"));
+
+/** "gsm7" or "ucs2" - the encoding a carrier uses for this text. */
+function smsEncoding(text) {
+  for (const c of Array.from(String(text || ""))) if (!GSM7_BASIC.has(c) && !GSM7_EXTENSION.has(c)) return "ucs2";
+  return "gsm7";
+}
+
+/**
+ * Billable SMS segments. GSM-7: 160 septets in one segment, 153 per part when split; an extension character
+ * (^ { } \ [ ~ ] | \u20ac form feed) takes 2 septets and is never split across parts. UCS-2: 70 code units in one
+ * segment, 67 per part; an emoji / astral character is a surrogate pair (2 units) and is never split either.
+ */
 const smsSegments = (text) => {
   const s = String(text || "");
   if (!s.length) return 1;
-  // GSM-7: 160 single / 153 multipart; UCS-2 (any non-latin1 char): 70 / 67
-  const ucs2 = /[^\u0000-\u00ff]/.test(s);
-  const [single, multi] = ucs2 ? [70, 67] : [160, 153];
-  return s.length <= single ? 1 : Math.ceil(s.length / multi);
+  const gsm = smsEncoding(s) === "gsm7";
+  const units = Array.from(s).map((c) => (gsm ? (GSM7_EXTENSION.has(c) ? 2 : 1) : c.length));
+  const total = units.reduce((a, b) => a + b, 0);
+  const [single, part] = gsm ? [160, 153] : [70, 67];
+  if (total <= single) return 1;
+  let segments = 1;
+  let used = 0;
+  for (const u of units) {
+    if (used + u > part) { segments += 1; used = 0; }
+    used += u;
+  }
+  return segments;
 };
 const callMinutes = (seconds) => Math.max(Math.ceil((Number(seconds) || 0) / 60), 0);
 
@@ -465,5 +489,5 @@ module.exports = {
   VALID_STATUSES, RETENTION_DAYS, isWithinRetentionPeriod, isCardExpiringSoon, terminatedAt, deletionAt, lockReason,
   getPlan, getAddon, planPrice, addPeriod, periodKey,
   digitsOnly, luhnValid, cardBrand, validateCard, attachFailure, chargeOutcome,
-  prorate, accountBasePrice, usageCost, smsSegments, callMinutes, withMarkup, entitlementsFor, accessFor, subAccountAccess,
+  prorate, accountBasePrice, usageCost, smsSegments, smsEncoding, callMinutes, withMarkup, entitlementsFor, accessFor, subAccountAccess,
 };

@@ -140,6 +140,7 @@ stubModule(require.resolve(path.join(__dirname, "../src/billing/hooks")), {
   checkCanSend: async () => {},
   recordCallRecording: async (accountId, x) => { hooks.recordings.push({ accountId, ...x }); },
   recordCall: async () => {},
+  callGate: async () => ({ allowed: true, time_limit_s: null }),
 });
 
 // ------------------------------------------------------------ fake Twilio
@@ -1086,6 +1087,29 @@ test("outbound call, recording OFF: no record and NO announcement (the call neve
     const act = store.Activity[`call_${CALL}`];
     assert.strictEqual(act.recording_notice, false);
     assert.deepStrictEqual([act.agent_uid, act.agent_email], ["staffYes", "s@x.com"]);
+  }
+});
+
+test("outbound call: the billing gate runs on every call - refused -> hang up; a platform-paid call gets a timeLimit", async () => {
+  const billingHooks = require("../src/billing/hooks");
+  const real = billingHooks.callGate;
+  store.SubAccount.a1.settings = {};
+  try {
+    const seen = [];
+    billingHooks.callGate = async (acc, o) => { seen.push([acc, o.account]); return { allowed: true, time_limit_s: 180 }; };
+    delete store.Activity[`call_${CALL}`];
+    let out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody());
+    assert.match(out.body, /<Dial [^>]*timeLimit="180"/);
+    assert.deepStrictEqual(seen, [["a1", "customer"]], "checked for the resolved account, on the customer's own Twilio");
+    billingHooks.callGate = async () => ({ allowed: true, time_limit_s: null });
+    out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody());
+    assert.doesNotMatch(out.body, /timeLimit/);
+    billingHooks.callGate = async () => ({ allowed: false, message: "The wallet balance is too low for a call." });
+    out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody());
+    assert.match(out.body, /<Hangup\/>/);
+    assert.doesNotMatch(out.body, /<Dial/);
+  } finally {
+    billingHooks.callGate = real;
   }
 });
 

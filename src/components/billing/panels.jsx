@@ -10,7 +10,7 @@ import { bill } from "@/lib/billingApi";
 import { currencySymbol, fromMinor, toMinor } from "@/lib/money";
 import {
   autoRechargeHints, billingCurrency, checkoutLock, describePaymentMethod, invoiceActions, invoiceMatchesFilter,
-  isInvoiceProcessing, isRazorpay, paymentSetupUi, topUpAmount, topUpOptions,
+  isInvoiceProcessing, isRazorpay, paymentSetupUi, topUpAmount, topUpCredited, topUpOptions, usageBillingNote,
 } from "@/lib/billingProviderModel";
 import {
   Panel, Loading, ErrorBox, Empty, Notice, Meter, StatusBadge, CardDialog, CardBrand, useAsync, TH, TD, TR,
@@ -215,12 +215,19 @@ export function InvoicesPanel({ target, account, onChanged, provider = null, cur
 }
 
 /* =================================================================== wallet */
-const TYPE_LABEL = { topup: "Top-up", auto_recharge: "Auto-recharge", usage: "Usage", adjustment: "Adjustment", refund: "Refund" };
+const TYPE_LABEL = { topup: "Top-up", auto_recharge: "Auto-recharge", usage: "Usage", usage_refund: "Usage refund", adjustment: "Adjustment", refund: "Refund" };
 
-export function WalletPanel({ target, account, methods, testCards, reload, isAgency, provider = null, currency = "USD", canManage = true, accountId = null }) {
-  const { data, loading, error, reload: reloadTx } = useAsync(() => bill(target, "transactions"), [target.agencyId, target.accountId, account.wallet.balance_micros]);
+/**
+ * `walletLimits`: catalog.prices.wallet (the server's top-up limits). `canChangeSpendBlock`: only whoever issues the
+ * wallet may let it go below zero - the platform for an agency wallet, the agency for a sub-account wallet (the server
+ * enforces it; this only explains it).
+ */
+export function WalletPanel({ target, account, methods, testCards, reload, isAgency, provider = null, currency = "USD", canManage = true, accountId = null, walletLimits = null, canChangeSpendBlock = false }) {
+  const { data, loading, error, reload: reloadTx } = useAsync(() => bill(target, "transactions", { limit: 100 }), [target.agencyId, target.accountId, account.wallet.balance_micros]);
   const rz = isRazorpay(provider);
-  const opts = topUpOptions(currency);
+  const opts = topUpOptions(currency, walletLimits);
+  const [more, setMore] = useState({ rows: [], cursor: undefined, busy: false }); // older ledger pages
+  const [exporting, setExporting] = useState(false);
   const [topUp, setTopUp] = useState(false);
   const [amount, setAmount] = useState(opts.defaultMinor);
   const [custom, setCustom] = useState("");
@@ -229,7 +236,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
   const [busy, setBusy] = useState(false);
   const [ar, setAr] = useState(account.wallet.auto_recharge);
   const [savingAr, setSavingAr] = useState(false);
-  const [pendingTopUp, setPendingTopUp] = useState(null); // { balance, minor }: paid in Razorpay, waiting for the bank
+  const [pendingTopUp, setPendingTopUp] = useState(null); // { invoiceId, minor, since }: paid in Razorpay, waiting for the bank
   const addRef = useRef(null);
   const checkout = useCheckoutFlow(provider);
 
@@ -237,21 +244,57 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
   useEffect(() => { setPm(account.default_payment_method_id || methods[0]?.id || ""); }, [account.default_payment_method_id, methods]);
 
   const balance = account.wallet.balance_micros;
-  const low = balance < 5e6;
-  const picked = topUpAmount({ preset: amount, custom }, currency);
+  // "Low" = below the auto-recharge threshold when it is on, else 5 currency units.
+  const lowAt = account.wallet.auto_recharge?.enabled ? (Number(account.wallet.auto_recharge.threshold_cents) || 0) * 10000 : 5e6;
+  const low = balance < lowAt;
+  const picked = topUpAmount({ preset: amount, custom }, currency, walletLimits);
   const cents = picked.minor;
   const lock = checkoutLock(provider, { canManage });
   const zero = fmtMoney(0, currency, { trimZeros: true });
   const sym = currencySymbol(currency);
 
-  // A pending top-up is done once the balance moves (the payment webhook credits the wallet).
+  // A pending top-up is done once ITS credit is in the ledger (the payment webhook writes it). A usage debit that moves
+  // the balance meanwhile is not a credit, so the balance alone is never taken as "added".
   usePendingRefresh(Boolean(pendingTopUp), reload);
   useEffect(() => {
-    if (pendingTopUp && balance !== pendingTopUp.balance) {
+    if (pendingTopUp && topUpCredited(pendingTopUp, data?.transactions)) {
       toast.success(`${fmtMoney(pendingTopUp.minor, currency)} added to wallet`);
       setPendingTopUp(null);
     }
-  }, [balance]);
+  }, [data]);
+  // The ledger is paged (newest first); older pages load on demand and reset whenever the first page reloads.
+  useEffect(() => { setMore({ rows: [], cursor: undefined, busy: false }); }, [data]);
+  const rows = [...(data?.transactions || []), ...more.rows];
+  const nextCursor = more.cursor === undefined ? data?.next_cursor || null : more.cursor;
+  const loadMore = async () => {
+    setMore((m) => ({ ...m, busy: true }));
+    try {
+      const page = await bill(target, "transactions", { limit: 100, cursor: nextCursor });
+      setMore((m) => ({ rows: [...m.rows, ...(page.transactions || [])], cursor: page.next_cursor || null, busy: false }));
+    } catch (e) {
+      toast.error(e.message);
+      setMore((m) => ({ ...m, busy: false }));
+    }
+  };
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const out = await bill(target, "transactions_csv");
+      const url = URL.createObjectURL(new Blob([out.csv], { type: "text/csv;charset=utf-8" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = out.filename || "wallet.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (out.truncated) toast.message(`Exported the newest ${out.rows.toLocaleString()} rows.`);
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const doTopUp = async () => {
     setBusy(true);
@@ -270,16 +313,21 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
   /** Razorpay: top_up_start -> Checkout -> top_up_complete. The dialog closes before Razorpay opens. */
   const doRazorpayTopUp = async () => {
     const minor = cents;
-    const balanceBefore = balance;
+    const since = Date.now();
+    let invoiceId = null;
     const outcome = await checkout.run({
-      start: () => bill(target, "top_up_start", { amount_minor: minor }),
+      start: async () => {
+        const r = await bill(target, "top_up_start", { amount_minor: minor });
+        invoiceId = r?.invoice_id || null;
+        return r;
+      },
       complete: (resp) => bill(target, "top_up_complete", resp),
       returnFocusTo: addRef.current,
       beforeOpen: async () => { setTopUp(false); setCustom(""); await waitForDialogsToClose(); },
     });
     if (outcome.kind === "error" && outcome.stage === "start") { toast.error(outcome.message); return; } // dialog still open: fix and retry
     const kind = announceOutcome(outcome, { success: `${fmtMoney(minor, currency)} added to wallet` });
-    if (kind === "pending") setPendingTopUp({ balance: balanceBefore, minor });
+    if (kind === "pending") setPendingTopUp({ invoiceId, minor, since });
     if (!["busy", "dismissed"].includes(kind)) { await reload(); reloadTx(); }
   };
 
@@ -325,7 +373,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
         <section className="panel flex flex-col p-5">
           <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-3"><WalletIcon aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" /> {isAgency ? "Agency wallet" : "Wallet balance"}</p>
           <p className="mt-2 text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMicros(balance, 4, currency)}</p>
-          <p className="mt-1 text-[12px] text-ink-3">Pays for SMS, calls, email and premium actions.</p>
+          <p className="mt-1 text-[12px] text-ink-3">Pays for AI replies, premium workflow actions and email sent through the platform. SMS and calls on your own Twilio are billed by Twilio.</p>
           <div className="mt-auto pt-4">
             {lock
               ? <LockedAction lock={lock} label="Add funds" accountId={accountId} size="default" variant="default" className="w-full" icon={Plus}>Add Funds</LockedAction>
@@ -368,9 +416,12 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
             <div className="flex items-center justify-between gap-4 border-t border-line py-3.5">
               <div>
                 <Label htmlFor="ar-block" className="text-[13px] font-medium text-ink">Pause sending when the balance is empty</Label>
-                <p className="mt-0.5 text-[12px] text-ink-3">SMS and email stop at {zero} instead of going negative.</p>
+                <p className="mt-0.5 text-[12px] text-ink-3">
+                  Paid sending stops at {zero} instead of going negative.
+                  {!canChangeSpendBlock && (isAgency ? " Only the platform can change this." : " Only your agency can change this.")}
+                </p>
               </div>
-              <Switch id="ar-block" checked={account.wallet.block_on_empty} onCheckedChange={toggleBlock} />
+              <Switch id="ar-block" checked={account.wallet.block_on_empty} onCheckedChange={toggleBlock} disabled={!canChangeSpendBlock} />
             </div>
           </div>
           <div className="flex justify-end border-t border-line px-5 py-3">
@@ -379,15 +430,22 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
         </Panel>
       </div>
 
-      <Panel title="Transactions" desc="A permanent ledger of every credit and debit." flush>
-        {loading ? <Loading /> : error ? <div className="px-5 pb-5"><ErrorBox message={error} onRetry={reloadTx} /></div> : (data.transactions.length === 0 ? (
+      <Panel
+        title="Transactions" desc="A permanent ledger of every credit and debit, newest first." flush
+        actions={rows.length > 0 ? (
+          <Button size="sm" variant="outline" onClick={exportCsv} disabled={exporting}>
+            {exporting ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Download aria-hidden="true" className="w-3.5 h-3.5" />} Export CSV
+          </Button>
+        ) : null}
+      >
+        {loading ? <Loading /> : error ? <div className="px-5 pb-5"><ErrorBox message={error} onRetry={reloadTx} /></div> : (rows.length === 0 ? (
           <Empty icon={WalletIcon} title="No transactions yet" desc="Top-ups and usage charges appear here." />
         ) : (
           <div className="overflow-x-auto border-t border-line">
             <table className="w-full">
               <thead><tr><th className={TH}>Date</th><th className={TH}>Type</th><th className={TH}>Description</th><th className={cn(TH, "text-right")}>Amount</th><th className={cn(TH, "text-right")}>Balance</th></tr></thead>
               <tbody>
-                {data.transactions.map((t) => (
+                {rows.map((t) => (
                   <tr key={t.id} className={TR}>
                     <td className={cn(TD, "whitespace-nowrap tabular-nums")}>{fmtDate(t.created_at, true)}</td>
                     <td className={TD}><span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink-2">{t.amount_micros >= 0 ? <ArrowDownLeft aria-hidden="true" className="w-3 h-3 text-emerald-400" /> : <ArrowUpRight aria-hidden="true" className="w-3 h-3 text-ink-4" />}{TYPE_LABEL[t.type] || t.type}</span></td>
@@ -398,6 +456,13 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
                 ))}
               </tbody>
             </table>
+            {nextCursor && (
+              <div className="flex justify-center border-t border-line px-5 py-3">
+                <Button size="sm" variant="outline" onClick={loadMore} disabled={more.busy}>
+                  {more.busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} Load older transactions
+                </Button>
+              </div>
+            )}
           </div>
         ))}
       </Panel>
@@ -408,25 +473,31 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
             <DialogTitle>Add Funds to Wallet</DialogTitle>
             <DialogDescription>{rz ? "You pay in Razorpay's secure window with a card, UPI or netbanking." : "Funds are available immediately."}</DialogDescription>
           </DialogHeader>
-          <div role="radiogroup" aria-label="Amount" className="grid grid-cols-4 gap-2">
-            {opts.presets.map((a) => {
-              const sel = !custom && amount === a;
-              return (
-                <button key={a} type="button" role="radio" aria-checked={sel} onClick={() => { setAmount(a); setCustom(""); }}
-                  className={cn("h-9 rounded-lg border text-[13px] font-medium tabular-nums transition-colors", sel ? "border-line-2 bg-surface-4 text-ink" : "border-line text-ink-2 hover:bg-surface-2 hover:text-ink")}>
-                  {fmtMoney(a, currency, { trimZeros: true })}
-                </button>
-              );
-            })}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="topup-custom" className="text-[12.5px] font-medium text-ink-2">
-              Custom amount ({fmtMoney(opts.min, currency, { trimZeros: true })} to {fmtMoney(opts.max, currency, { trimZeros: true })})
-            </Label>
-            <Input id="topup-custom" type="text" inputMode="decimal" autoComplete="off" className="tabular-nums" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Other amount"
-              aria-invalid={picked.error ? true : undefined} aria-describedby={picked.error ? "topup-custom-err" : undefined} />
-            {picked.error && <p id="topup-custom-err" role="alert" className="text-[12px] text-red-300">{picked.error}</p>}
-          </div>
+          {opts.unavailable ? (
+            <Notice tone="amber" icon={AlertTriangle}>{picked.error}</Notice>
+          ) : (
+            <>
+              <div role="radiogroup" aria-label="Amount" className="grid grid-cols-4 gap-2">
+                {opts.presets.map((a) => {
+                  const sel = !custom && amount === a;
+                  return (
+                    <button key={a} type="button" role="radio" aria-checked={sel} onClick={() => { setAmount(a); setCustom(""); }}
+                      className={cn("h-9 rounded-lg border text-[13px] font-medium tabular-nums transition-colors", sel ? "border-line-2 bg-surface-4 text-ink" : "border-line text-ink-2 hover:bg-surface-2 hover:text-ink")}>
+                      {fmtMoney(a, currency, { trimZeros: true })}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="topup-custom" className="text-[12.5px] font-medium text-ink-2">
+                  Custom amount ({fmtMoney(opts.min, currency, { trimZeros: true })} to {fmtMoney(opts.max, currency, { trimZeros: true })})
+                </Label>
+                <Input id="topup-custom" type="text" inputMode="decimal" autoComplete="off" className="tabular-nums" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Other amount"
+                  aria-invalid={picked.error ? true : undefined} aria-describedby={picked.error ? "topup-custom-err" : undefined} />
+                {picked.error && <p id="topup-custom-err" role="alert" className="text-[12px] text-red-300">{picked.error}</p>}
+              </div>
+            </>
+          )}
           {!rz && (
             <div className="space-y-1.5">
               <Label htmlFor="topup-method" className="text-[12.5px] font-medium text-ink-2">Pay with</Label>
@@ -460,7 +531,8 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
 }
 
 /* ==================================================================== usage */
-export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateCurrency }) {
+/** `usageBilling`: catalog.usage_billing - who pays the provider per usage type (own Twilio / SendGrid usage costs the wallet nothing). */
+export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateCurrency, usageBilling = null }) {
   const { data, loading, error, reload } = useAsync(() => bill(target, "usage", { periods: 6 }), [target.agencyId, target.accountId]);
   const [idx, setIdx] = useState(0);
   if (loading) return <Loading />;
@@ -488,8 +560,8 @@ export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateC
         <StatCard label="Messages sent" value={((p.by_category.sms_outbound?.units || 0) + (p.by_category.whatsapp?.units || 0) + (p.by_category.email?.units || 0)).toLocaleString()} hint="SMS, WhatsApp and email" />
         <StatCard label="Call minutes" value={((p.by_category.call_outbound?.units || 0) + (p.by_category.call_inbound?.units || 0)).toLocaleString()} hint="Inbound and outbound" />
       </div>
-      <Panel title="Usage by Type" desc="What was charged to the wallet this period.">
-        {cats.length === 0 ? <Empty icon={BarChart3} title="No usage this period" desc="Charges appear here as messages and calls are sent." /> : (
+      <Panel title="Usage by Type" desc="What was used and charged to the wallet this period. Usage on your own Twilio or SendGrid account is counted at no wallet charge.">
+        {cats.length === 0 ? <Empty icon={BarChart3} title="No usage this period" desc="Usage appears here as messages, calls and AI replies are sent." /> : (
           <div className="space-y-4">
             {cats.map(([cat, v]) => (
               <div key={cat}>
@@ -515,11 +587,17 @@ export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateC
           </div>
         </Panel>
       )}
-      <Panel title="Rates" desc="Per-unit rates charged to the wallet.">
+      <Panel title="Rates" desc="Per-unit rates charged to the wallet when the platform provides the service.">
         <dl className="grid gap-x-8 sm:grid-cols-2">
-          {Object.entries(rateCard || {}).map(([k, r]) => (
-            <div key={k} className="flex justify-between gap-3 border-b border-line py-2 text-[13px]"><dt className="text-ink-2">{r.label}</dt><dd className="tabular-nums text-ink-3"><span className="text-ink">{rate(r.micros)}</span> / {r.unit}</dd></div>
-          ))}
+          {Object.entries(rateCard || {}).map(([k, r]) => {
+            const note = usageBillingNote(usageBilling?.[k]);
+            return (
+              <div key={k} className="flex justify-between gap-3 border-b border-line py-2 text-[13px]">
+                <dt className="text-ink-2">{r.label}{note && <span className="block text-[11.5px] text-ink-4">{note}</span>}</dt>
+                <dd className="tabular-nums text-ink-3"><span className="text-ink">{rate(r.micros)}</span> / {r.unit}</dd>
+              </div>
+            );
+          })}
         </dl>
       </Panel>
     </div>

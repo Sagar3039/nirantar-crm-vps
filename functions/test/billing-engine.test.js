@@ -419,13 +419,13 @@ test("a usage debit during a renewal is not lost (no whole-document save after t
   clock.t += 15 * core.DAY;
   const renewal = svc.renew("agency_A", clock.t);
   await reached;
-  const u = await svc.recordUsage({ accountId: "s1", category: "sms_outbound", units: 2, ref: "SM_during_renewal" });
-  assert.equal(u.charged_micros, 15800);
+  const u = await svc.recordUsage({ accountId: "s1", category: "email", units: 2, ref: "EM_during_renewal", account: "platform" });
+  assert.equal(u.charged_micros, 1350);
   release();
   assert.equal((await renewal).result, "paid");
   const acc = await svc.getAccount("agency_A");
   assert.equal(acc.status, "active");
-  assert.equal(acc.wallet.balance_micros, 10 * core.MICROS_PER_USD - 15800, "the debit made during the charge is still there");
+  assert.equal(acc.wallet.balance_micros, 10 * core.MICROS_PER_USD - 1350, "the debit made during the charge is still there");
 });
 
 // ---------------------------------------------------- disputes, tokens ----
@@ -574,8 +574,8 @@ test("INR prices come only from BillingConfig/prices: missing prices refuse clea
   assert.equal((await ctx.svc.getAccount("agency_A")).status, "trialing", "not pushed into dunning");
   const s = await ctx.svc.summaryOf(await ctx.svc.getAccount("agency_A"));
   assert.deepEqual([s.price_cents, s.currency], [null, "INR"]);
-  const u = await ctx.svc.recordUsage({ accountId: "s1", category: "sms_outbound", units: 1, ref: "SM_inr" });
-  assert.equal(u.skipped, "no_rate", "INR usage is billed only at an INR rate");
+  const u = await ctx.svc.recordUsage({ accountId: "s1", category: "email", units: 1, ref: "EM_inr", account: "platform" });
+  assert.deepEqual([u.billed, u.reason, u.charged_micros], [false, "no_rate", 0], "INR usage is billed only at an INR rate (still metered)");
 });
 
 test("switching production to Razorpay: mock-era USD accounts are never charged or dunned; a clean one moves to INR on setup", async () => {

@@ -80,7 +80,9 @@ function SubscriptionTab({ account, canManage, target, selfCancel, reload, curre
 export default function SubAccountBilling({ accountId, canManage = true }) {
   const target = useMemo(() => subTarget(accountId), [accountId]);
   const ent = useEntitlements();
-  // GHL: a sub-account only has its own wallet/usage when the agency rebills; otherwise the agency wallet pays.
+  // GHL: a sub-account only has its own wallet/usage when its usage is rebilled to it; otherwise the agency wallet pays.
+  // `agencyRebilling` comes from the server's own decision for THIS sub-account (billing payerFor): the agency's
+  // setting, or the SaaS plan's rebilling override, and only while the agency's plan includes rebilling.
   const tabs = ent.agencyRebilling ? TABS : TABS.filter((t) => !["wallet", "usage"].includes(t.id));
   const [tab, setTab] = useState(ent.agencyRebilling ? "wallet" : "plan");
   const { data, loading, error, reload } = useAsync(async () => {
@@ -106,9 +108,9 @@ export default function SubAccountBilling({ accountId, canManage = true }) {
         <PageTabs items={tabs.map((t) => ({ key: t.id, label: t.label }))} value={activeTab} onChange={setTab} />
       </KitPageHeader>
       <TestModeNotice provider={provider} />
-      {!ent.agencyRebilling && <Notice tone="neutral" icon={Info}>Your agency pays for usage such as SMS, calls and email, so this account has no wallet to manage.</Notice>}
-      {tab === "wallet" && <WalletPanel {...common} isAgency={false} />}
-      {tab === "usage" && <UsagePanel target={target} rateCard={cat.rate_card} isAgency={false} currency={currency} rateCurrency={catalogCurrency(cat, provider)} />}
+      {!ent.agencyRebilling && <Notice tone="neutral" icon={Info}>Your agency pays for platform usage such as AI replies and premium workflow actions, so this account has no wallet to manage. SMS and calls are billed by the Twilio account they run on.</Notice>}
+      {tab === "wallet" && <WalletPanel {...common} isAgency={false} walletLimits={cat.prices?.wallet || null} canChangeSpendBlock={Boolean(ent.agencyWide || ent.isPlatformAdmin)} />}
+      {tab === "usage" && <UsagePanel target={target} rateCard={cat.rate_card} isAgency={false} currency={currency} rateCurrency={catalogCurrency(cat, provider)} usageBilling={cat.usage_billing || null} />}
       {tab === "plan" && <SubscriptionTab account={account} canManage={canManage} target={target} selfCancel={ent.saasSelfCancel} reload={reload} currency={currency} provider={provider} />}
       {tab === "payment-methods" && <PaymentMethodsPanel {...common} />}
       {tab === "history" && <InvoicesPanel target={target} account={account} onChanged={reload} provider={provider} currency={currency} canManage={canManage} accountId={accountId} />}

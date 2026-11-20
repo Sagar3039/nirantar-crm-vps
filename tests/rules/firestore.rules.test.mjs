@@ -403,6 +403,18 @@ describe('firestore.rules (emulator)', { skip }, () => {
         await assertFails(ref(as(who), 'CallRecordingMarker', 'm2').set({ kind: 'x' }));
       }
     });
+    it('usage events, wallet ledger and usage roll-ups are server-only (billing/metering.js)', async () => {
+      await env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('UsageEvent').doc('u_seed').set({ agency_id: 'A', sub_account_id: 'S1', status: 'posted', charged_micros: 7900 }));
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'UsageEvent', 'u_seed').get());
+        await assertFails(ref(as(who), 'UsageEvent', 'u_seed').update({ status: 'voided' }));
+        await assertFails(ref(as(who), 'UsageEvent', 'u_new').set({ agency_id: 'A', sub_account_id: 'S1', status: 'voided' }));
+        await assertFails(ref(as(who), 'UsageEvent', 'u_seed').delete());
+        await assertFails(as(who).collection('UsageEvent').where('sub_account_id', '==', 'S1').get());
+        await assertFails(ref(as(who), 'WalletTransaction', 'w1').set({ account_key: 'sub_S1', amount_micros: 1e9 }));
+        await assertFails(ref(as(who), 'BillingUsage', 'agency_A_202611_s0').set({ agency_id: 'A', total_micros: 0 }));
+      }
+    });
   });
 
   describe('bell notifications and access requests', () => {

@@ -6,6 +6,8 @@ const { getEmailSettingsDoc, upsertEmailSettingsDoc, agencyIdForKey } = require(
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { MAILBOX_SECRETS, resolveSendingMailbox, sendFromMailbox } = require("./mailbox");
 const { db } = require("./lib/admin");
+const crypto = require("node:crypto");
+const { emailAccountOf } = require("./billing/whoPays");
 const { isChannelDnd, dndRefusalMessage, cleanAttachments, replyRouteToken, buildReplyToAddress, normalizeDomain } = require("./conversations/helpers");
 
 // Fallback key, optionally used when configured via environment or Settings.
@@ -114,6 +116,8 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId: reques
 
   const settings = platformSender ? await platformEmailSettings() : await getEmailSettingsDoc(subAccountId);
   let apiKey = platformSender ? settings?.api_key || null : settings?.api_key || process.env.SENDGRID_API_KEY || null;
+  // Whose SendGrid account carries this email (billing/whoPays.js): only the platform's key is charged to the wallet.
+  const providerAccount = emailAccountOf(settings, { usedEnvKey: !platformSender && !settings?.api_key && Boolean(apiKey) });
   if (!apiKey) {
     throw new Error(platformSender
       ? "The platform has no email sender configured (platform Email Settings or SENDGRID_API_KEY)."
@@ -149,8 +153,12 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId: reques
     html || `<div style="font-family: sans-serif; line-height: 1.6; color: #333;">${String(text || "").replace(/\n/g, "<br/>")}</div>`;
 
   sgMail.setApiKey(apiKey);
-  if (subAccountId) await require("./billing/hooks").checkCanSend(subAccountId);
   const extraHeaders = cleanMailHeaders(headers);
+  // Locked / paused accounts send nothing; on the platform's key the email is prepaid here (refused when the wallet
+  // cannot cover it) and given back if SendGrid refuses it.
+  const ticket = subAccountId
+    ? await require("./billing/hooks").checkCanSend(subAccountId, { service: "email", account: providerAccount, units: recipientList.length, originKey: `email:${crypto.randomUUID()}` })
+    : null;
 
   try {
     const [response] = await sgMail.send({
@@ -176,7 +184,7 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId: reques
         : {}),
     });
 
-    if (subAccountId) await require("./billing/hooks").recordEmail(subAccountId, recipientList.length, response?.headers?.["x-message-id"] || null);
+    if (subAccountId) await require("./billing/hooks").recordEmail(subAccountId, recipientList.length, response?.headers?.["x-message-id"] || null, { account: providerAccount, ticket });
     return {
       success: true,
       id: response?.headers?.["x-message-id"] || null,
@@ -184,6 +192,7 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId: reques
       to: recipientList,
     };
   } catch (err) {
+    if (ticket) await require("./billing/hooks").releaseUsage(ticket, "provider_rejected");
     const body = err?.response?.body;
     const sgMessage = body?.errors?.map((e) => e.message).join("; ") || err.message || "Failed to send email";
     throw new Error(`SendGrid: ${sgMessage}`);

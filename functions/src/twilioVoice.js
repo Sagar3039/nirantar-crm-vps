@@ -30,9 +30,10 @@ const getTwilioVoiceToken = onCall(async (request) => {
     throw new HttpsError("permission-denied", "Calling is disabled for your user account. Contact your administrator.");
   }
   assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "make_calls", "make or take calls", await loadSubAccount(accountId));
-  await require("./billing/hooks").checkCanSend(accountId); // empty wallet / locked account: no calls
-
   const cred = await getTwilioCredDoc(accountId);
+  // Locked / paused account: no calls. The wallet matters only when the platform pays Twilio for calls (whoPays.js);
+  // each call is checked again (with a time limit) in the voice webhook, since this token lives for an hour.
+  await require("./billing/hooks").checkCanSend(accountId, { service: "call_outbound", account: require("./billing/whoPays").twilioAccountOf(cred) });
   if (!cred?.account_sid || !cred?.auth_token) {
     throw new HttpsError("failed-precondition", "No Twilio credentials found. Configure them in Settings.");
   }

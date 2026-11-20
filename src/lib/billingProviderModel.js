@@ -320,17 +320,33 @@ export async function runCheckoutFlow({ start, open, complete, onStage = () => {
 
 /* ------------------------------------------------------------------- wallet */
 
-/** Top-up presets and limits in minor units of the account currency. */
-export function topUpOptions(currency) {
+/**
+ * Top-up presets and limits in minor units of the account currency. `limits` = the server's catalog.prices.wallet
+ * ({ topup_min, topup_max }, set by the owner in BillingConfig/prices): the server checks every top-up against them, so
+ * the dialog uses the same numbers. USD keeps the code limits; another currency without limits is `unavailable`.
+ */
+export function topUpOptions(currency, limits = null) {
+  const lim = limits && Number.isFinite(Number(limits.topup_min)) && Number.isFinite(Number(limits.topup_max)) && Number(limits.topup_min) <= Number(limits.topup_max)
+    ? { min: Number(limits.topup_min), max: Number(limits.topup_max) } : null;
+  const within = (presets, min, max) => {
+    const inside = presets.filter((p) => p >= min && p <= max);
+    return inside.length ? inside : [min];
+  };
   if (normalizeCurrency(currency) === "INR") {
-    return { presets: [50000, 100000, 250000, 500000], min: 10000, max: 10000000, defaultMinor: 100000 };
+    if (!lim) return { presets: [], min: null, max: null, defaultMinor: null, unavailable: true };
+    const presets = within([50000, 100000, 250000, 500000], lim.min, lim.max);
+    return { presets, min: lim.min, max: lim.max, defaultMinor: presets.includes(100000) ? 100000 : presets[0] };
   }
-  return { presets: [1000, 2500, 5000, 10000], min: 500, max: 500000, defaultMinor: 2500 };
+  const min = lim?.min ?? 500;
+  const max = lim?.max ?? 500000;
+  const presets = within([1000, 2500, 5000, 10000], min, max);
+  return { presets, min, max, defaultMinor: presets.includes(2500) ? 2500 : presets[0] };
 }
 
 /** The amount picked in the top-up dialog: a preset, or the typed custom amount. -> { minor, error } */
-export function topUpAmount({ preset, custom }, currency) {
-  const { min, max } = topUpOptions(currency);
+export function topUpAmount({ preset, custom }, currency, limits = null) {
+  const { min, max, unavailable } = topUpOptions(currency, limits);
+  if (unavailable) return { minor: null, error: `Top-up limits in ${normalizeCurrency(currency)} are not set yet. Contact support.` };
   const typed = String(custom ?? "").trim();
   const minor = typed ? toMinor(typed, currency) : Number(preset);
   const range = `${formatMoney(min, currency, undefined, { trimZeros: true })} and ${formatMoney(max, currency, undefined, { trimZeros: true })}`;
@@ -338,6 +354,31 @@ export function topUpAmount({ preset, custom }, currency) {
   if (minor < min) return { minor, error: `The minimum top-up is ${formatMoney(min, currency, undefined, { trimZeros: true })}.` };
   if (minor > max) return { minor, error: `The maximum top-up is ${formatMoney(max, currency, undefined, { trimZeros: true })}.` };
   return { minor, error: null };
+}
+
+const MICROS_PER_MINOR = 10000; // wallet amounts are micro-units: 1 paisa / 1 cent = 10,000
+
+/**
+ * Has a pending top-up (paid in Razorpay, waiting for the bank) been credited? Only its own ledger row counts - the
+ * row's ref is the top-up invoice id (or, without one, a top-up row of exactly that amount made after it started). A
+ * usage debit that moves the balance in the meantime is not a credit.
+ */
+export function topUpCredited(pending, transactions = []) {
+  if (!pending) return false;
+  return (transactions || []).some((t) => t && ["topup", "auto_recharge"].includes(t.type) && (pending.invoiceId
+    ? t.ref === pending.invoiceId
+    : Number(t.amount_micros) === Number(pending.minor) * MICROS_PER_MINOR && Date.parse(t.created_at || 0) >= (pending.since || 0) - 60000));
+}
+
+/**
+ * Who pays for each usage type (catalog.usage_billing from the server, billing/whoPays.js), in plain words; null when
+ * the wallet pays. Usage on the customer's own Twilio / SendGrid is billed by that provider, not the wallet.
+ */
+export function usageBillingNote(kind) {
+  if (kind === "own_provider") return "Billed by your own Twilio account, not the wallet";
+  if (kind === "wallet_when_platform_email") return "Wallet only when sent with the platform's email service";
+  if (kind === "wallet_when_platform_numbers") return "Wallet only on platform-provided numbers";
+  return null;
 }
 
 /** Plain-language hints under the auto-recharge settings (Razorpay: e-mandate rules). */

@@ -1153,6 +1153,7 @@ service cloud.firestore {
     match /BillingDispute/{docId} { allow read, write: if false; }
     match /BillingProviderOrder/{docId} { allow read, write: if false; } // Razorpay order -> our invoice / mandate setup
     match /BillingLock/{docId} { allow read, write: if false; }          // per-account money-operation lease
+    match /UsageEvent/{docId} { allow read, write: if false; }          // one per usage event, posted with its wallet debits (billing/metering.js)
     match /AccountSnapshot/{docId} {
       allow read: if isPlatformAdmin() || (isActiveUser() && (resource.data.agency_id == null || sameAgency(resource.data.agency_id)));
       allow write: if false;
