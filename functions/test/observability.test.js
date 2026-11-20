@@ -498,7 +498,7 @@ test("report: the deployed function is public HTTP, single instance, in the defa
 
 // ---------------------------------------------------------------- healthz
 
-function healthHarness({ probe, ttlMs = 15000, timeoutMs = 50 } = {}) {
+function healthHarness({ probe, ttlMs = 15000, timeoutMs = 50, firstTimeoutMs = timeoutMs } = {}) {
   const clock = { t: Date.parse("2026-11-19T12:00:00Z") };
   const errors = [];
   const calls = { n: 0 };
@@ -507,6 +507,7 @@ function healthHarness({ probe, ttlMs = 15000, timeoutMs = 50 } = {}) {
     now: () => clock.t,
     ttlMs,
     timeoutMs,
+    firstTimeoutMs,
     logError: (m) => errors.push(m),
   });
   const get = async (method = "GET") => { const res = fakeRes(); await handler({ method, headers: {} }, res); return res; };
@@ -548,6 +549,14 @@ test("healthz: a Firestore read that hangs is cut off and reported as a timeout"
   assert.ok(Date.now() - started < 1000, "does not wait for the hung read");
   assert.strictEqual(res.statusCode, 503);
   assert.strictEqual(JSON.parse(res.body).checks.firestore.error, "timeout");
+});
+
+test("healthz: the first read on a fresh instance gets the longer cold-start allowance, later reads the short one", async () => {
+  let delay = 60; // slower than timeoutMs, faster than firstTimeoutMs: a cold connection
+  const h = healthHarness({ probe: () => new Promise((r) => setTimeout(r, delay)), ttlMs: 0, timeoutMs: 20, firstTimeoutMs: 500 });
+  assert.strictEqual((await h.get()).statusCode, 200, "a slow first connection is not reported as down");
+  delay = 60;
+  assert.strictEqual((await h.get()).statusCode, 503, "once connected, the same delay counts as a timeout");
 });
 
 test("healthz: a probe that throws synchronously is still a clean 503", async () => {

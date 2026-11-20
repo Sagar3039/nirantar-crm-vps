@@ -386,9 +386,12 @@ function createReportHandler({ verifyIdToken, writeLine, now = Date.now, env = p
  * 200 when everything answered, 503 otherwise. The Firestore answer is reused for `ttlMs`, so a burst of
  * requests costs one read, while a once-a-minute uptime check always gets a fresh one.
  */
-function createHealthHandler({ probe, now = Date.now, ttlMs = 15000, timeoutMs = 2500, logError = console.error } = {}) {
+function createHealthHandler({ probe, now = Date.now, ttlMs = 15000, timeoutMs = 2500, firstTimeoutMs = 8000, logError = console.error } = {}) {
   let cached = null;
   let inflight = null;
+  // A fresh instance opens its Firestore connection on the first read, which takes a few seconds: that first read
+  // gets longer before it counts as down, or every uptime check that lands on a cold instance would raise an alert.
+  let connected = false;
 
   async function readFirestore() {
     const started = now();
@@ -396,8 +399,9 @@ function createHealthHandler({ probe, now = Date.now, ttlMs = 15000, timeoutMs =
     try {
       await Promise.race([
         Promise.resolve().then(probe),
-        new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error("Firestore did not answer in time"), { timedOut: true })), timeoutMs); }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error("Firestore did not answer in time"), { timedOut: true })), connected ? timeoutMs : firstTimeoutMs); }),
       ]);
+      connected = true;
       return { ok: true, ms: now() - started, checkedAt: new Date(now()).toISOString() };
     } catch (err) {
       logError(`[healthz] Firestore check failed: ${err?.message || err}`);
