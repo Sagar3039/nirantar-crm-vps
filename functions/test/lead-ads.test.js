@@ -583,7 +583,7 @@ test("callable: status shows Pages, forms and recent leads - names only, never t
   graphLead();
   graphForm();
   await post(leadgenPayload());
-  db.store.set("MetaConnection/444", { sub_account_id: "s1", page_id: "444", page_name: "Old Page", page_token: "T2", status: "connected" });
+  db.store.set("MetaConnection/444", { sub_account_id: "s1", page_id: "444", page_name: "Old Page", page_token: "OLD_PAGE_TOKEN_SECRET", status: "connected" });
   const s = await callApi("staff1", { action: "status", accountId: "s1" });
   assert.equal(s.appConfigured, true);
   assert.equal(s.leadAdsEnabled, true);
@@ -596,7 +596,7 @@ test("callable: status shows Pages, forms and recent leads - names only, never t
   assert.equal(s.recent[0].contact_name, "Priya Sharma");
   assert.equal(s.recent[0].status, "saved");
   assert.equal(s.forms[0].form_name, "Diwali enquiry");
-  assert.ok(!JSON.stringify(s).includes("PAGE_TOKEN_SECRET") && !JSON.stringify(s).includes("T2"));
+  assert.ok(!JSON.stringify(s).includes("PAGE_TOKEN_SECRET") && !JSON.stringify(s).includes("OLD_PAGE_TOKEN_SECRET")); // not "T2": ISO times between 20:00 and 23:59 UTC contain it
   assert.equal((await callApi("admin1", { action: "status", accountId: "s1" })).canManage, true);
   await assert.rejects(callApi("admin2", { action: "status", accountId: "s1" }), /permission|access/i);
 });
