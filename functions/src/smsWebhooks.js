@@ -213,6 +213,7 @@ const smsInbound = onRequest(async (req, res) => {
       updated_date: new Date().toISOString(),
     });
     console.log(`[smsInbound] Saved inbound Activity ${activityRef.id} for contact ${contactId}`);
+    if (!optKeyword) await recordBulkReply({ accountId, contactId, channel: isWhatsApp ? "whatsapp" : "sms" });
   } catch (err) {
     console.error("Failed to save inbound message:", err);
   }
@@ -248,6 +249,37 @@ async function recordBulkDelivery(activity, messageStatus, errorCode) {
     if (first) await db.collection("BulkAction").doc(activity.bulk_action_id).update({ [`stats.${terminal}`]: FieldValue.increment(1) });
   } catch (err) {
     console.warn("Failed to record bulk delivery status:", err?.message);
+  }
+}
+
+const REPLY_WINDOW_MS = 7 * 86400000;
+
+/**
+ * Bulk SMS / WhatsApp: an inbound message from a contact who got one in the last 7 days counts once as a reply on the
+ * most recent such job (stats.replied), so Bulk Actions shows who answered. Opt-out keywords are not replies.
+ */
+async function recordBulkReply({ accountId, contactId, channel, now = Date.now() }) {
+  if (!accountId || !contactId) return null;
+  try {
+    const snap = await db.collection("CampaignRecipient").where("contact_id", "==", contactId).where("bulk", "==", true).get();
+    const latest = snap.docs
+      .map((d) => ({ ref: d.ref, ...d.data() }))
+      .filter((r) => r.sub_account_id === accountId && r.channel === channel && r.status === "sent" && !r.replied
+        && Number.isFinite(Date.parse(r.sent_at)) && now - Date.parse(r.sent_at) <= REPLY_WINDOW_MS)
+      .sort((a, b) => Date.parse(b.sent_at) - Date.parse(a.sent_at))[0];
+    if (!latest) return null;
+    const first = await db.runTransaction(async (tx) => {
+      const cur = await tx.get(latest.ref);
+      if (!cur.exists || cur.data().replied) return false;
+      tx.update(latest.ref, { replied: true, replied_at: new Date(now).toISOString() });
+      return true;
+    });
+    if (!first) return null;
+    await db.collection("BulkAction").doc(latest.campaign_id).update({ "stats.replied": FieldValue.increment(1) }).catch(() => null);
+    return latest.campaign_id;
+  } catch (err) {
+    console.warn("Failed to record bulk reply:", err?.message);
+    return null;
   }
 }
 
@@ -295,4 +327,4 @@ const smsStatusCallback = onRequest(async (req, res) => {
   res.status(200).send("OK");
 });
 
-module.exports = { smsInbound, smsStatusCallback, recordBulkDelivery, handleOptKeyword, resolveOptKeyword };
+module.exports = { smsInbound, smsStatusCallback, recordBulkDelivery, recordBulkReply, handleOptKeyword, resolveOptKeyword };

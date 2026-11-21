@@ -13,6 +13,7 @@ export const AUDIT_CATEGORIES = [
   { value: "snapshot", label: "Snapshots" },
   { value: "subaccount", label: "Sub-accounts" },
   { value: "settings", label: "Settings" },
+  { value: "bulk", label: "Bulk actions" },
   { value: "other", label: "Other" },
 ];
 

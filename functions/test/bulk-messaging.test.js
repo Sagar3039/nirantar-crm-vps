@@ -69,7 +69,8 @@ test("eligibility: no phone, DND, duplicate numbers, foreign and missing contact
   const a = action(res.actionId);
   assert.strictEqual(a.status, "in_progress");
   assert.strictEqual(a.stats.total, 9);
-  assert.strictEqual(a.created_by, "owner@x.com");
+  assert.deepStrictEqual(a.created_by, { uid: "owner", name: "owner", email: "owner@x.com" });
+  assert.strictEqual(a.created_by_uid, "owner");
   assert.strictEqual(byStatus(res.actionId, "pending").length, 3);
   assert.strictEqual(byStatus(res.actionId, "skipped").length, 6);
 });
@@ -150,7 +151,8 @@ test("a failing number is recorded as failed and the rest still go out; all-fail
   await bulk.processBulkAction(actionId);
   assert.strictEqual(action(actionId).stats.sent, 2);
   assert.strictEqual(action(actionId).stats.failed, 1);
-  assert.strictEqual(action(actionId).status, "completed");
+  assert.strictEqual(action(actionId).status, "completed_with_errors"); // finished, but not everyone got it
+  assert.match(action(actionId).errors[0].reason, /not a valid mobile/);
   assert.match(byStatus(actionId, "failed")[0].error, /not a valid mobile/);
 
   seed(2);

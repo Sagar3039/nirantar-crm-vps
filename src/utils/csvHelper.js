@@ -240,13 +240,23 @@ export function normalizeContactStatus(status) {
  * @returns {Array<object>}
  */
 export function parseContactsCsv(csvText, subAccountId = null, fileName = "") {
+  return parseContactsCsvReport(csvText, subAccountId, fileName).contacts.map(({ _row, ...c }) => c);
+}
+
+/**
+ * parseContactsCsv for imports that report every row: contacts carry `_row` (their line in the file, the header is
+ * line 1; strip it before saving) and `rejected` lists the non-empty rows that were left out:
+ * [{ row, label, reason, outcome: "failed" }].
+ */
+export function parseContactsCsvReport(csvText, subAccountId = null, fileName = "") {
   const rows = parseRFC4180Csv(csvText);
-  if (rows.length < 2) return [];
+  if (rows.length < 2) return { contacts: [], rejected: [] };
 
   const rawHeaders = rows[0];
   const canonicalHeaders = rawHeaders.map(h => normalizeHeaderKey(h));
 
   const contacts = [];
+  const rejected = [];
 
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
@@ -271,6 +281,7 @@ export function parseContactsCsv(csvText, subAccountId = null, fileName = "") {
 
     // Require at least a first name or last name or company or email to consider valid row
     if (!firstName && !lastName && !rawData.email && !rawData.company) {
+      rejected.push({ row: r + 1, label: String(rawData.phone || "").trim(), reason: "No name, email or company in this row", outcome: "failed" });
       continue;
     }
 
@@ -317,10 +328,11 @@ export function parseContactsCsv(csvText, subAccountId = null, fileName = "") {
       contact.custom_fields = customFields;
     }
 
+    contact._row = r + 1;
     contacts.push(contact);
   }
 
-  return contacts;
+  return { contacts, rejected };
 }
 
 /**
@@ -529,15 +541,27 @@ export function planContactImport(rows = [], existingContacts = [], { mode, dedu
   return plan;
 }
 
+/** A failed contact write in plain words. */
+export function importWriteError(err) {
+  const code = String(err?.code || "");
+  if (code.includes("permission-denied")) return "You don't have permission to save this contact";
+  if (code.includes("unavailable")) return "Connection lost while saving";
+  if (code.includes("invalid-argument")) return `A value in this row can't be saved: ${String(err?.message || "").slice(0, 160)}`;
+  return String(err?.message || "Could not be saved").slice(0, 200);
+}
+
 /**
  * Imports an array of contact objects in asynchronous batches of 15 concurrent writes.
  * @param {Array<object>} contacts
- * @param {Function} onProgress - Optional callback (processedCount, totalCount)
+ * @param {Function} onProgress - Optional callback (processedCount, totalCount, counts) - counts: { imported, updated,
+ *   errors, skippedDuplicates, skippedNoMatch } so far
  * @param {Array<object>} existingContacts - Existing sub-account contacts (with ids)
  * @param {object} deduplicationSettings - Deduplication preferences
- * @param {object} importMeta - { fileName, mode } (mode: see planContactImport)
+ * @param {object} importMeta - { fileName, mode } (mode: see planContactImport); optional shouldStop() (checked before
+ *   each batch, stops the import when it returns true) and write: { add(data) -> { id }, update(id, data) } (tests)
  * @returns {Promise<{ imported: number, updated: number, errors: number, skippedDuplicates: number,
- *   skippedNoMatch: number, createdIds: string[], updatedIds: string[] }>}
+ *   skippedNoMatch: number, createdIds: string[], updatedIds: string[], failures: { index, reason }[],
+ *   skips: { index, reason: "duplicate" | "no_match" }[], stopped: boolean }>} (index: position in `contacts`)
  */
 export async function batchImportContacts(contacts, onProgress = null, existingContacts = [], deduplicationSettings = null, importMeta = {}) {
   const BATCH_SIZE = 15;
@@ -546,10 +570,15 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
   let errors = 0;
   const createdIds = [];
   const updatedIds = [];
+  const failures = [];
+  const writer = importMeta?.write || { add: (data) => _addDoc("Contact", data), update: (id, data) => _updateDoc("Contact", id, data) };
+  const indexOf = new Map((contacts || []).map((c, i) => [c, i]));
 
   const plan = planContactImport(contacts, existingContacts, { mode: importMeta?.mode, deduplicationSettings });
+  const skips = plan.filter((p) => p.action === "skip").map((p) => ({ index: indexOf.get(p.row), reason: p.reason }));
   const skippedDuplicates = plan.filter((p) => p.action === "skip" && p.reason === "duplicate").length;
   const skippedNoMatch = plan.filter((p) => p.action === "skip" && p.reason === "no_match").length;
+  let stopped = false;
 
   // Rows that update a contact created earlier in this same file are folded into that create.
   const work = [];
@@ -569,6 +598,10 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
 
   let processed = 0;
   for (let i = 0; i < work.length; i += BATCH_SIZE) {
+    if (importMeta?.shouldStop?.()) {
+      stopped = true;
+      break;
+    }
     const batch = work.slice(i, i + BATCH_SIZE);
     const results = await Promise.allSettled(
       batch.map(async (step) => {
@@ -585,7 +618,7 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
             created_date: contactData.created_date || now,
             updated_at: now
           };
-          const created = await _addDoc("Contact", enriched);
+          const created = await writer.add(enriched);
           return { kind: "create", id: created.id };
         }
         const target = step.target;
@@ -593,13 +626,13 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
         if (!patch) return { kind: "update", id: target.id, noop: true };
         const { tags, ...fields } = patch;
         const data = { ...fields, updated_at: now, last_import_file: importMeta?.fileName || step.row?.import_file || "" };
-        if (tags?.length) data.tags = arrayUnion(...tags);
-        await _updateDoc("Contact", target.id, data);
+        if (tags?.length) data.tags = importMeta?.write ? tags : arrayUnion(...tags);
+        await writer.update(target.id, data);
         return { kind: "update", id: target.id };
       })
     );
 
-    for (const res of results) {
+    results.forEach((res, k) => {
       if (res.status === "fulfilled") {
         if (res.value.kind === "create") {
           imported++;
@@ -610,18 +643,19 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
         }
       } else {
         errors++;
+        failures.push({ index: indexOf.get(batch[k].row), reason: importWriteError(res.reason) });
         console.error("Failed to import contact row:", res.reason);
       }
-    }
+    });
 
     processed += batch.length;
     if (onProgress) {
-      onProgress(Math.min(contacts.length, processed + skippedDuplicates + skippedNoMatch), contacts.length);
+      onProgress(Math.min(contacts.length, processed + skippedDuplicates + skippedNoMatch), contacts.length, { imported, updated, errors, skippedDuplicates, skippedNoMatch });
     }
   }
-  if (onProgress && work.length === 0) onProgress(contacts.length, contacts.length);
+  if (onProgress && work.length === 0) onProgress(contacts.length, contacts.length, { imported, updated, errors, skippedDuplicates, skippedNoMatch });
 
-  return { imported, updated, errors, skippedDuplicates, skippedNoMatch, createdIds, updatedIds };
+  return { imported, updated, errors, skippedDuplicates, skippedNoMatch, createdIds, updatedIds, failures, skips, stopped };
 }
 
 // ─────────────────────────────────────────────────────────────

@@ -1092,12 +1092,14 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
     }
   }, [currentStep, selectedObjects, file, csvRows, columnMappings, consentAgreed]);
 
-  // Construct contacts payload according to mapped fields
+  // Construct contacts payload according to mapped fields. Each record carries `_row` (its line in the file; the header
+  // is line 1) so the import can say which rows failed; rows with nothing mapped are returned as `invalid`.
   const buildRecords = useCallback(() => {
     const records = [];
+    const invalid = [];
     const now = new Date().toISOString();
 
-    for (const row of csvRows) {
+    for (const [rowIndex, row] of csvRows.entries()) {
       const contact = {
         status: "lead",
         source: "import",
@@ -1141,16 +1143,19 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       }
 
       if (hasValidIdentity) {
+        contact._row = rowIndex + 2;
         records.push(contact);
+      } else if (row.some((cell) => String(cell || "").trim())) {
+        invalid.push({ row: rowIndex + 2, label: "", reason: "None of the mapped columns has a value in this row" });
       }
     }
-    return records;
+    return { records, invalid };
   }, [csvRows, columnMappings, skipEmpty, accountId, file]);
 
   // Execute import into Firestore
   // Execute import in the background so user is never blocked
   const executeImport = () => {
-    const contactsToImport = buildRecords();
+    const { records: contactsToImport, invalid: invalidRows } = buildRecords();
     if (contactsToImport.length === 0) {
       toast.error("No valid records found to import");
       return;
@@ -1158,6 +1163,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
 
     runBackgroundImport({
       contactsToImport,
+      invalidRows,
       accountId,
       file,
       fileName: file?.name,

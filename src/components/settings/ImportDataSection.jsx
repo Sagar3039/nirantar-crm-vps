@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { collection, query, where, getDocs, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { parseContactsCsv } from "@/utils/csvHelper";
+import { parseContactsCsvReport } from "@/utils/csvHelper";
+import { normalizeAction } from "@/lib/bulkActionModel";
 import { runBackgroundImport } from "@/lib/backgroundImport";
 import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
 import ImportWizard from "@/components/contacts/ImportWizard";
@@ -103,19 +104,20 @@ export default function ImportDataSection({ accountId }) {
               query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId))
             );
             const bLogs = bSnap.docs
-              .map((d) => ({ id: d.id, ...d.data() }))
-              .filter((b) => b.type === "import" || b.operation === "Import" || String(b.action_name || "").toLowerCase().includes("import"))
+              .map((d) => normalizeAction({ id: d.id, ...d.data() }))
+              .filter((b) => b.type === "contacts_import")
               .map((b) => ({
                 id: b.id,
                 source: "CSV File",
-                fileName: b.file_name || b.action_name || "contacts-import.csv",
-                importedBy: b.created_by || "User",
-                status: b.status === "completed" || b.status === "Completed" ? "completed" : "failed",
-                records: b.stats?.delivered || b.stats?.sent || b.count || 0,
-                skipped: b.stats?.skipped || 0,
-                errors: b.stats?.failed || 0,
-                created_date: b.created_at || b.executed_at,
-                completedAt: b.completed_at || b.executed_at,
+                fileName: b.fileName || b.title || "contacts-import.csv",
+                importedBy: b.createdBy.name || "User",
+                status: b.running ? "importing" : b.status === "completed" || b.status === "completed_with_errors" ? "completed" : "failed",
+                records: b.stats.created ?? b.stats.succeeded ?? 0,
+                updated: b.stats.updated || 0,
+                skipped: b.stats.skipped || 0,
+                errors: b.stats.failed || 0,
+                created_date: b.raw.created_at || b.raw.executed_at,
+                completedAt: b.raw.completed_at || b.raw.executed_at,
               }));
             logs = bLogs;
           } catch (err) {
@@ -155,7 +157,7 @@ export default function ImportDataSection({ accountId }) {
       }
 
       try {
-        const parsed = parseContactsCsv(text, accountId, fileName);
+        const { contacts: parsed, rejected } = parseContactsCsvReport(text, accountId, fileName);
         if (!parsed || parsed.length === 0) {
           toast.error("No valid contact rows found. Check your CSV headers.");
           return;
@@ -163,6 +165,7 @@ export default function ImportDataSection({ accountId }) {
 
         setCsvPreview({
           contacts: parsed,
+          rejected,
           fileName,
           startedAt,
           fileSize: (file.size / 1024).toFixed(1) + " KB",
@@ -204,11 +207,12 @@ export default function ImportDataSection({ accountId }) {
   // Confirm and execute the batch import in the background
   const confirmCsvImport = async () => {
     if (!csvPreview) return;
-    const { contacts: parsed, fileName } = csvPreview;
+    const { contacts: parsed, rejected = [], fileName } = csvPreview;
     setCsvPreview(null);
 
     runBackgroundImport({
       contactsToImport: parsed,
+      invalidRows: rejected,
       accountId,
       fileName,
       onComplete: () => {

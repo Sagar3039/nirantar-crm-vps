@@ -1,0 +1,257 @@
+/**
+ * Bulk Actions in the browser: start server jobs, track operations this tab runs itself, and read the live list.
+ *
+ *   startContactsJob({ accountId, op, contactIds, params, origin })   delete / add_tags / remove_tags / set_field /
+ *       add_to_workflow, run on the server (functions/src/bulkJobs.js). Resolves { actionId, total, title } at once.
+ *   startBrowserBulkAction({ accountId, type, title, total, ... })     for work this tab does itself (CSV imports,
+ *       opportunity edits): writes the BulkAction record BEFORE the work starts and returns a tracker:
+ *         tracker.progress(stats)    throttled progress writes (every PROGRESS_WRITE_MS / 10% step)
+ *         tracker.addErrors([...])   problems to keep (capped)
+ *         tracker.finish({ stats })  final status + duration; asks the server for the audit-log entries
+ *         tracker.fail(err, stats)   final "failed" with the reason
+ *         tracker.cancelRequested    true once Cancel was pressed for it (the work loop checks it)
+ *       It never throws: if the record cannot be saved the work still runs (the tracker becomes a no-op).
+ *   useBulkActions(accountId)  /  useBulkActionTray(accountId, uid)   live (onSnapshot) lists, normalized.
+ * The record's schema: functions/src/lib/bulkActionRecord.js. Pure helpers: src/lib/bulkActionModel.js.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { addDoc, collection, doc, updateDoc, onSnapshot, query, where, orderBy, limit as fsLimit } from "firebase/firestore";
+import { db, auth, functions } from "@/lib/firebase";
+import { httpsCallable } from "@/lib/callable";
+import {
+  ERROR_SAMPLE_MAX, RUNNING_STATUSES, TYPES, normalizeAction, shouldWriteProgress,
+} from "@/lib/bulkActionModel";
+
+const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
+
+/** Server contacts job. op: delete | add_tags | remove_tags | set_field | add_to_workflow. */
+export const startContactsJob = ({ accountId, op, contactIds, params = null, origin = "contacts" }) =>
+  call("bulkJobs", { action: "start", accountId, op, contactIds, params, origin });
+
+/** Asks the server to write the audit-log entries this record is due (idempotent; failures are ignored). */
+export function requestAudit(accountId, actionId) {
+  if (!accountId || !actionId) return Promise.resolve(null);
+  return call("bulkJobs", { action: "audit", accountId, actionId }).catch((err) => {
+    console.debug("Bulk action audit request failed (the scheduler will write it):", err?.message || err);
+    return null;
+  });
+}
+
+// ---- operations run by this tab ---------------------------------------------------------------------------------
+
+const localTrackers = new Map(); // actionId -> tracker, for Cancel from the tray / tab of this browser tab
+
+export const isLocalBulkAction = (id) => localTrackers.has(id);
+
+/** Cancel an operation this tab runs. Returns false when it is not running here. */
+export function requestLocalCancel(id) {
+  const t = localTrackers.get(id);
+  if (!t) return false;
+  t.cancelRequested = true;
+  return true;
+}
+
+function currentUser(user) {
+  const u = auth.currentUser;
+  const uid = user?.uid || u?.uid || null;
+  const email = user?.email || u?.email || "";
+  const name = user?.full_name || user?.display_name || user?.displayName || u?.displayName || (email ? email.split("@")[0] : "") || "Team member";
+  return { uid, name: String(name).slice(0, 120), email: String(email).slice(0, 200) };
+}
+
+const capErrors = (list) => {
+  const failed = list.filter((e) => e.outcome !== "skipped");
+  const skipped = list.filter((e) => e.outcome === "skipped");
+  return [...failed, ...skipped].slice(0, ERROR_SAMPLE_MAX);
+};
+
+const cleanError = (e) => ({
+  ...(e.row !== undefined && e.row !== null ? { row: e.row } : {}),
+  ...(e.contact_id ? { contact_id: String(e.contact_id) } : {}),
+  ...(e.label ? { label: String(e.label).slice(0, 120) } : {}),
+  reason: String(e.reason || "Unknown error").slice(0, 300),
+  outcome: e.outcome === "skipped" ? "skipped" : "failed",
+});
+
+/**
+ * Registers an operation this tab is about to run and returns its tracker (see the file comment).
+ * extraStats: the type's own counters at zero (e.g. { created: 0, updated: 0, duplicates: 0 }).
+ */
+export async function startBrowserBulkAction({
+  accountId, agencyId = null, type, title, total, params = null, extraStats = {}, fileName = null, details = null,
+  pipeline = null, module, user = null, cancellable = false,
+}) {
+  const me = currentUser(user);
+  const nowIso = new Date().toISOString();
+  const tracker = {
+    id: null, cancelRequested: false, finished: false, accountId,
+    stats: { processed: 0, succeeded: 0, failed: 0, skipped: 0, ...extraStats },
+    total: Math.max(0, Number(total) || 0), errors: [], errorCount: 0,
+    startedAt: Date.now(), lastWriteAt: 0, lastProcessed: 0, timer: null, pending: false,
+  };
+  if (accountId && me.uid && TYPES[type]) {
+    const record = {
+      schema_version: 2, sub_account_id: accountId, ...(agencyId ? { agency_id: agencyId } : {}),
+      type, module: module || TYPES[type].module, title: String(title || TYPES[type].label).slice(0, 200), runner: "browser",
+      status: "in_progress", total: tracker.total, stats: tracker.stats, errors: [], error_count: 0,
+      created_by: me, created_by_uid: me.uid, created_at: nowIso, started_at: nowIso, updated_at: nowIso, heartbeat_at: nowIso,
+      cancellable: Boolean(cancellable), params: params || null, needs_audit: true,
+      ...(fileName ? { file_name: String(fileName).slice(0, 200) } : {}),
+      ...(details ? { details: String(details).slice(0, 300) } : {}),
+      ...(pipeline?.id ? { pipeline_id: pipeline.id, pipeline_name: pipeline.name || "" } : {}),
+    };
+    try {
+      const ref = await addDoc(collection(db, "BulkAction"), record);
+      tracker.id = ref.id;
+      localTrackers.set(ref.id, tracker);
+      requestAudit(accountId, ref.id);
+    } catch (err) {
+      console.warn("Bulk action record not saved (the operation still runs):", err?.code || err);
+    }
+  }
+
+  const write = async (patch) => {
+    if (!tracker.id) return;
+    try {
+      await updateDoc(doc(db, "BulkAction", tracker.id), patch);
+    } catch (err) {
+      console.debug("Bulk action progress not saved:", err?.code || err);
+    }
+  };
+
+  const flush = async () => {
+    clearTimeout(tracker.timer);
+    tracker.timer = null;
+    tracker.pending = false;
+    if (tracker.finished) return;
+    tracker.lastWriteAt = Date.now();
+    tracker.lastProcessed = tracker.stats.processed || 0;
+    const nowIso2 = new Date().toISOString();
+    await write({
+      stats: tracker.stats, total: tracker.total, errors: tracker.errors, error_count: tracker.errorCount,
+      updated_at: nowIso2, heartbeat_at: nowIso2, ...(tracker.cancelRequested ? { cancel_requested_at: nowIso2 } : {}),
+    });
+  };
+
+  tracker.progress = (stats = {}, { total: newTotal } = {}) => {
+    tracker.stats = { ...tracker.stats, ...stats };
+    if (Number.isFinite(newTotal)) tracker.total = newTotal;
+    if (!tracker.id || tracker.finished) return;
+    if (shouldWriteProgress({ lastAt: tracker.lastWriteAt, lastProcessed: tracker.lastProcessed, processed: tracker.stats.processed || 0, total: tracker.total })) {
+      flush();
+    } else if (!tracker.timer) {
+      tracker.pending = true;
+      tracker.timer = setTimeout(flush, 1500);
+    }
+  };
+
+  tracker.addErrors = (list = []) => {
+    if (!list.length) return;
+    tracker.errorCount += list.length;
+    tracker.errors = capErrors([...tracker.errors, ...list.map(cleanError)]);
+  };
+
+  tracker.finish = async ({ stats = {}, status = null, cancelled = false, lastError = null } = {}) => {
+    clearTimeout(tracker.timer);
+    if (tracker.finished) return tracker.finalStatus || null;
+    tracker.stats = { ...tracker.stats, ...stats };
+    const failed = Number(tracker.stats.failed) || 0;
+    const succeeded = Number(tracker.stats.succeeded) || 0;
+    const final = status || (cancelled || tracker.cancelRequested ? "cancelled" : failed > 0 && succeeded === 0 ? "failed" : failed > 0 ? "completed_with_errors" : "completed");
+    const completedAt = new Date().toISOString();
+    tracker.finished = true;
+    tracker.finalStatus = final;
+    await write({
+      status: final, stats: tracker.stats, total: tracker.total, errors: tracker.errors, error_count: tracker.errorCount,
+      completed_at: completedAt, updated_at: completedAt, heartbeat_at: completedAt, duration_ms: Date.now() - tracker.startedAt,
+      cancellable: false, ...(lastError ? { last_error: String(lastError).slice(0, 300) } : {}),
+      ...(final === "cancelled" ? { cancel_requested_at: completedAt } : {}),
+    });
+    if (tracker.id) {
+      localTrackers.delete(tracker.id);
+      requestAudit(accountId, tracker.id);
+    }
+    return final;
+  };
+
+  tracker.fail = (err, stats = {}) => {
+    const reason = err?.message || String(err || "The operation stopped with an error");
+    tracker.addErrors([{ reason, outcome: "failed" }]);
+    return tracker.finish({ stats, status: "failed", lastError: reason });
+  };
+
+  return tracker;
+}
+
+// ---- live lists -------------------------------------------------------------------------------------------------
+
+function useLiveQuery(buildQuery, deps, { fallback = null } = {}) {
+  const [state, setState] = useState({ items: [], loading: true, error: null });
+  useEffect(() => {
+    const q = buildQuery();
+    if (!q) {
+      setState({ items: [], loading: false, error: null });
+      return undefined;
+    }
+    setState((s) => ({ ...s, loading: true }));
+    let unsubFallback = null;
+    const unsub = onSnapshot(
+      q,
+      (snap) => setState({ items: snap.docs.map((d) => ({ id: d.id, ...d.data() })), loading: false, error: null }),
+      (err) => {
+        // A missing index (failed-precondition) while it builds: read without the ordering, sort here.
+        const fq = fallback?.();
+        if (fq && String(err?.code || "").includes("failed-precondition")) {
+          unsubFallback = onSnapshot(
+            fq,
+            (snap) => setState({ items: snap.docs.map((d) => ({ id: d.id, ...d.data() })), loading: false, error: null }),
+            (e2) => setState({ items: [], loading: false, error: e2 }),
+          );
+          return;
+        }
+        console.warn("Bulk actions could not be loaded:", err?.code || err);
+        setState({ items: [], loading: false, error: err });
+      },
+    );
+    return () => {
+      unsub();
+      unsubFallback?.();
+    };
+  }, deps); // buildQuery / fallback are rebuilt every render; `deps` says when the query really changes
+  return state;
+}
+
+const byNewest = (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0);
+
+/** Every bulk action of a sub-account, newest first, live. `max` grows with "Load more". */
+export function useBulkActions(accountId, { max = 200 } = {}) {
+  const live = useLiveQuery(
+    () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), orderBy("created_at", "desc"), fsLimit(max)) : null),
+    [accountId, max],
+    { fallback: () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), fsLimit(max)) : null) },
+  );
+  const items = useMemo(() => live.items.map(normalizeAction).sort(byNewest), [live.items]);
+  return { items, loading: live.loading, error: live.error, maybeMore: live.items.length >= max };
+}
+
+/**
+ * For the floating tray: everything still running in the sub-account, plus its latest records (so the current user's
+ * recently finished ones can show their result). Live; reads records, not component state, so it survives reloads.
+ */
+export function useBulkActionTray(accountId) {
+  const running = useLiveQuery(
+    () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), where("status", "in", RUNNING_STATUSES), orderBy("created_at", "desc"), fsLimit(30)) : null),
+    [accountId],
+    { fallback: () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), where("status", "in", RUNNING_STATUSES), fsLimit(30)) : null) },
+  );
+  const recent = useLiveQuery(
+    () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), orderBy("created_at", "desc"), fsLimit(15)) : null),
+    [accountId],
+  );
+  const items = useMemo(() => {
+    const map = new Map();
+    for (const r of [...running.items, ...recent.items]) map.set(r.id, r);
+    return [...map.values()].map(normalizeAction).sort(byNewest);
+  }, [running.items, recent.items]);
+  return { items, loading: running.loading && recent.loading };
+}

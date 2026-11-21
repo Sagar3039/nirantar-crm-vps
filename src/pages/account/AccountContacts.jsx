@@ -34,16 +34,15 @@ import CustomFieldsTab from "@/components/contacts/CustomFieldsTab";
 import PhoneInput from "@/components/ui/phone-input";
 import { runBackgroundImport } from "@/lib/backgroundImport";
 import {
-  parseContactsCsv,
+  parseContactsCsvReport,
   exportContactsToCsv,
   downloadCsvFile
 } from "@/utils/csvHelper";
 import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates, withPendingTag } from "@/utils/validation";
-import { captureContactsSnapshot } from "@/utils/versionHistory";
+import { startBrowserBulkAction, startContactsJob } from "@/lib/bulkActions";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
 import { confirmAction } from "@/components/app/confirm";
-import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
 import { sendReviewRequest, listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
@@ -395,6 +394,7 @@ export default function AccountContacts() {
     const tabParam = new URLSearchParams(window.location.search).get("tab");
     if (tabParam === "Business" || tabParam === "Companies") return "Companies";
     if (tabParam === "smart-lists" || tabParam === "Smart Lists") return "Smart Lists";
+    if (tabParam === "bulk-actions") return "Bulk Actions";
     if (tabParam) return tabParam;
     return "Contacts";
   });
@@ -496,6 +496,7 @@ export default function AccountContacts() {
     if (tabParam) {
       if (tabParam === "Business" || tabParam === "Companies") setActiveTab("Companies");
       else if (tabParam === "smart-lists" || tabParam === "Smart Lists") setActiveTab("Smart Lists");
+      else if (tabParam === "bulk-actions") setActiveTab("Bulk Actions");
       else if (tabParam === "Contacts" || tabParam === "contacts") setActiveTab("Contacts");
       else setActiveTab(tabParam);
     }
@@ -658,25 +659,37 @@ export default function AccountContacts() {
     setShowBulkDeleteModal(true);
   };
 
+  // Bulk delete runs on the server (functions/src/bulkJobs.js): it checks the delete permission, saves a version-history
+  // snapshot of every contact before deleting it, keeps going if this tab is closed, and can be cancelled. Progress
+  // shows in the floating Bulk Actions tray and the Bulk Actions tab from the moment it starts.
   const confirmBulkDelete = async () => {
     if (!selected.length) return;
-    const count = selected.length;
+    const ids = [...selected];
     setDeletingBulk(true);
-    toast.loading(`Deleting ${count} contacts…`, { id: "bulk-delete" });
     try {
-      const affected = contacts.filter(c => selected.includes(c.id));
-      await captureContactsSnapshot(accountId, affected, `Before bulk delete (${count} contacts)`);
-      await Promise.all(selected.map(id => _deleteDoc("Contact", id)));
-      setContacts(prev => prev.filter(c => !selected.includes(c.id)));
+      await startBulkJob("delete", ids, null, { verb: "Deleting" });
+      setContacts(prev => prev.filter(c => !ids.includes(c.id)));
       setSelected([]);
       setSelectAllAcrossPages(false);
       setShowBulkDeleteModal(false);
-      toast.success(`Successfully deleted ${count} contact${count > 1 ? "s" : ""}`, { id: "bulk-delete" });
-    } catch (err) {
-      console.error("Bulk delete error:", err);
-      toast.error("Failed to delete selected contacts", { id: "bulk-delete" });
     } finally {
       setDeletingBulk(false);
+    }
+  };
+
+  /** Starts a server bulk job for these contacts and says so. Resolves true when it started. */
+  const startBulkJob = async (op, ids, params, { verb = "Updating" } = {}) => {
+    try {
+      const res = await startContactsJob({ accountId, op, contactIds: ids, params });
+      toast.success(`${verb} ${res.total} contact${res.total === 1 ? "" : "s"} in the background. Follow it in the Bulk Actions tray.`, {
+        duration: 6000,
+        action: { label: "Details", onClick: () => setActiveTab("Bulk Actions") }
+      });
+      return true;
+    } catch (err) {
+      console.error(`Bulk ${op} could not start:`, err);
+      toast.error(err?.message || "The bulk action could not be started.");
+      return false;
     }
   };
 
@@ -735,13 +748,13 @@ export default function AccountContacts() {
         return;
       }
 
-      const parsed = parseContactsCsv(text, accountId, fileName);
+      const { contacts: parsed, rejected } = parseContactsCsvReport(text, accountId, fileName);
       if (parsed.length === 0) {
         toast.error("No valid contact records found in CSV");
         return;
       }
 
-      setCsvPreview({ contacts: parsed, fileName, startedAt });
+      setCsvPreview({ contacts: parsed, rejected, fileName, startedAt });
     };
 
     reader.readAsText(file);
@@ -751,11 +764,12 @@ export default function AccountContacts() {
   const confirmCsvImport = async () => {
     if (!csvPreview) return;
     if (!canImport) return denied("import contacts");
-    const { contacts: parsed, fileName } = csvPreview;
+    const { contacts: parsed, rejected = [], fileName } = csvPreview;
     setCsvPreview(null);
 
     runBackgroundImport({
       contactsToImport: parsed,
+      invalidRows: rejected,
       accountId,
       fileName,
       deduplicationSettings: subAccountData?.deduplication_settings,
@@ -984,24 +998,13 @@ export default function AccountContacts() {
       toast.error("Pick a published workflow first.");
       return;
     }
-    if (selected.length > 500) {
-      toast.error("Add at most 500 contacts to a workflow at once.");
-      return;
-    }
     setBulkBusy(true);
-    toast.loading(`Adding ${selected.length} contacts to "${wf.name || "workflow"}"…`, { id: "trigger-automation" });
     try {
-      const res = await enrollContactsInWorkflow({ accountId, automationId: wf.id, contactIds: selected, source: "contacts" });
-      const parts = [`${res.enrolled} added to "${res.workflowName || wf.name}"`];
-      if (res.skipped) parts.push(`${res.skipped} already in it`);
-      if (res.failed) parts.push(`${res.failed} failed`);
-      if (res.notFound) parts.push(`${res.notFound} not found`);
-      (res.failed ? toast.warning : toast.success)(parts.join(" · "), { id: "trigger-automation" });
-      setShowAutomationModal(false);
-      setSelected([]);
-    } catch (e) {
-      console.error(e);
-      toast.error(e?.message || "Could not add the contacts to the workflow.", { id: "trigger-automation" });
+      // A server bulk job: tracked from the start, no 500-contact limit, keeps going if this tab is closed.
+      if (await startBulkJob("add_to_workflow", [...selected], { automationId: wf.id, source: "contacts" }, { verb: `Adding to "${wf.name || "workflow"}":` })) {
+        setShowAutomationModal(false);
+        setSelected([]);
+      }
     } finally {
       setBulkBusy(false);
     }
@@ -1014,19 +1017,10 @@ export default function AccountContacts() {
       toast.error("Please enter a company name");
       return;
     }
-    toast.loading(`Updating company for ${selected.length} contacts…`, { id: "manage-company" });
-    try {
-      await Promise.all(selected.map(id => _updateDoc("Contact", id, {
-        company: newCompanyName.trim()
-      })));
-      await loadData();
+    if (await startBulkJob("set_field", [...selected], { field: "company", value: newCompanyName.trim() })) {
       setShowManageCompaniesModal(false);
       setNewCompanyName("");
       setSelected([]);
-      toast.success(`Updated company name to "${newCompanyName.trim()}" for ${selected.length} contacts`, { id: "manage-company" });
-    } catch (e) {
-      console.error(e);
-      toast.error("Failed to update company name", { id: "manage-company" });
     }
   };
 
@@ -1055,45 +1049,69 @@ export default function AccountContacts() {
     }
     setBulkBusy(true);
     toast.loading(`Creating opportunities for ${selected.length} contacts…`, { id: "manage-opps" });
+    const selectedContactsList = contacts.filter(c => selected.includes(c.id));
+    // Tracked in Bulk Actions from the start: one result per contact, failures listed with the reason.
+    const tracker = await startBrowserBulkAction({
+      accountId, agencyId: subAccountData?.agency_id || null, type: "opportunities_create",
+      title: `Create opportunities in ${oppPipeline.name} › ${oppStage} (${selectedContactsList.length} contacts)`,
+      total: selectedContactsList.length, pipeline: oppPipeline, params: { stage: oppStage, value: Number(oppValue) || 0 }
+    });
+    let created = 0;
+    let failedCount = 0;
     try {
       const nowIso = new Date().toISOString();
       const value = Number(oppValue) || 0;
-      const selectedContactsList = contacts.filter(c => selected.includes(c.id));
-      await Promise.all(selectedContactsList.map(c => {
+      await Promise.all(selectedContactsList.map(async c => {
         const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.company || c.email || "Contact";
-        return _addDoc("Deal", {
-          title: `${fullName} Opportunity`,
-          stage: oppStage,
-          stage_id: (oppPipeline.stages || []).find(st => st?.name === oppStage)?.id || null,
-          value,
-          currency: accountCurrency,
-          pipeline_id: oppPipeline.id,
-          status: "open",
-          probability: 50,
-          tags: [],
-          contact_id: c.id,
-          contact_name: fullName,
-          contact_email: c.email || null,
-          contact_phone: c.phone || null,
-          contact_company: c.company || null,
-          sub_account_id: accountId,
-          agency_id: subAccountData?.agency_id || null,
-          created_by: auth.currentUser?.uid || null,
-          created_at: nowIso,
-          updated_at: nowIso,
-          last_stage_change: nowIso
-        });
+        try {
+          await createDealFor(c, fullName, { nowIso, value });
+          created++;
+        } catch (err) {
+          failedCount++;
+          tracker.addErrors([{ contact_id: c.id, label: fullName, reason: err?.code === "permission-denied" ? "You do not have permission to create opportunities" : err?.message || "Could not be created", outcome: "failed" }]);
+        }
+        tracker.progress({ processed: created + failedCount, succeeded: created, failed: failedCount });
       }));
+      await tracker.finish({ stats: { processed: created + failedCount, succeeded: created, failed: failedCount, skipped: 0 } });
+      if (failedCount && !created) {
+        toast.error(`No opportunities were created: ${tracker.errors[0]?.reason || "they could not be saved"}.`, { id: "manage-opps" });
+        return;
+      }
       setShowManageOpportunitiesModal(false);
       setSelected([]);
-      toast.success(`Created ${selectedContactsList.length} opportunities in ${oppPipeline.name}`, { id: "manage-opps" });
+      (failedCount ? toast.warning : toast.success)(`Created ${created} opportunities in ${oppPipeline.name}${failedCount ? ` (${failedCount} failed - see Bulk Actions)` : ""}`, { id: "manage-opps" });
     } catch (e) {
       console.error(e);
+      await tracker.fail(e);
       toast.error(e?.code === "permission-denied" ? "You do not have permission to create opportunities." : "Could not create the opportunities.", { id: "manage-opps" });
     } finally {
       setBulkBusy(false);
     }
   };
+
+  /** One Deal for a contact in the chosen pipeline / stage (Create Opportunities). */
+  const createDealFor = (c, fullName, { nowIso, value }) => _addDoc("Deal", {
+    title: `${fullName} Opportunity`,
+    stage: oppStage,
+    stage_id: (oppPipeline.stages || []).find(st => st?.name === oppStage)?.id || null,
+    value,
+    currency: accountCurrency,
+    pipeline_id: oppPipeline.id,
+    status: "open",
+    probability: 50,
+    tags: [],
+    contact_id: c.id,
+    contact_name: fullName,
+    contact_email: c.email || null,
+    contact_phone: c.phone || null,
+    contact_company: c.company || null,
+    sub_account_id: accountId,
+    agency_id: subAccountData?.agency_id || null,
+    created_by: auth.currentUser?.uid || null,
+    created_at: nowIso,
+    updated_at: nowIso,
+    last_stage_change: nowIso
+  });
 
   // Request Reviews (callable `sendReviewRequest`, owned by the reputation module)
   const handleSendReviews = async () => {
@@ -1123,21 +1141,10 @@ export default function AccountContacts() {
   // Remove Tag
   const handleRemoveTag = async () => {
     if (!selected.length || !tagToRemove) return;
-    toast.loading(`Removing tag "${tagToRemove}"...`, { id: "remove-tag" });
-    try {
-      const selectedContactsList = contacts.filter(c => selected.includes(c.id));
-      await Promise.all(selectedContactsList.map(c => {
-        const remaining = (c.tags || []).filter(t => t.toLowerCase() !== tagToRemove.toLowerCase());
-        return _updateDoc("Contact", c.id, { tags: remaining });
-      }));
-      await loadData();
+    if (await startBulkJob("remove_tags", [...selected], { tags: [tagToRemove] }, { verb: `Removing "${tagToRemove}" from` })) {
       setShowRemoveTagsModal(false);
       setTagToRemove("");
       setSelected([]);
-      toast.success(`Removed tag "${tagToRemove}" from selected contacts`, { id: "remove-tag" });
-    } catch (e) {
-      console.error(e);
-      toast.error("Failed to remove tag", { id: "remove-tag" });
     }
   };
 
@@ -1390,7 +1397,7 @@ export default function AccountContacts() {
       )}
 
       {activeTab === "Bulk Actions" && (
-        <BulkActionsView contacts={contacts} onDone={loadData} />
+        <BulkActionsView key={location.search} accountId={accountId} contacts={contacts} module="contacts" />
       )}
 
       {activeTab === "Custom Fields" && (
@@ -2600,11 +2607,8 @@ export default function AccountContacts() {
         selectedContacts={contacts.filter(c => selected.includes(c.id))}
         accountId={accountId}
         tagsMeta={subAccountData?.tags_meta || []}
-        updateContactDoc={_updateDoc}
-        onComplete={() => {
-          setSelected([]);
-          loadData();
-        }}
+        onApplied={(ids, _tags, merge) => setContacts(prev => prev.map(c => (ids.includes(c.id) ? { ...c, tags: merge(c.tags) } : c)))}
+        onComplete={() => setSelected([])}
       />
 
       <BulkDeleteModal

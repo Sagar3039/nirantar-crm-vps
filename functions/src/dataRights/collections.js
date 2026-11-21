@@ -89,6 +89,7 @@ const EXCLUDED_COLLECTIONS = {
   WhatsAppThread: "Internal WhatsApp 24-hour reply window markers (time of each customer's last message).",
   // Daily counts only (contacts by source / status, calls, messages, appointments), recomputed from the records above.
   ReportRollup: "Internal report totals, worked out from the exported contacts, activity and appointments.",
+  BulkActionChunk: "Internal work lists of server bulk jobs (the contact ids still to process); the job itself is in BulkAction.",
   AccountExport: "Records of data exports like this one.",
 };
 

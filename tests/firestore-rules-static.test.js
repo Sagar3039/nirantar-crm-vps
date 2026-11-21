@@ -120,15 +120,31 @@ describe('firestore.rules - secrets and server-owned data are closed to the brow
       assert.ok(writes.length > 0 && writes.every((x) => x.cond === 'false'), `${c} lets the browser write`);
     });
   }
-  it('BulkAction jobs cannot be created or edited from the browser, only removed once finished', () => {
+  it('BulkAction: server-run jobs are never written by the browser; a browser-run operation registers itself and only its creator updates its progress', () => {
     const a = allows(blocks.BulkAction);
-    assert.ok(a.find((x) => x.ops.includes('update')).cond === 'false');
-    // The browser may only log finished, non-messaging history rows (imports, bulk tag) - never a runnable job.
     const create = a.find((x) => x.ops.includes('create')).cond;
-    assert.match(create, /status.*completed/);
+    assert.match(create, /get\('runner', ''\) == 'browser'/);
+    assert.match(create, /get\('status', ''\) == 'in_progress'/);
+    assert.match(create, /get\('created_by_uid', ''\) == request\.auth\.uid/);
+    assert.match(create, /keys\(\)\.hasOnly\(bulkBrowserKeys\(\)\)/);
+    assert.match(create, /bulkBrowserTypeAllowed\(request\.resource\.data\)/);
+    // older builds may still log finished, non-messaging history rows - never a runnable job
     assert.match(create, /!\('target_contacts' in request\.resource\.data\)/);
+    assert.match(create, /!\('runner' in request\.resource\.data\)/);
     assert.ok(!/'(sms|email|whatsapp)'/.test(create), 'a messaging channel can be created from the browser');
-    assert.match(a.find((x) => x.ops.includes('delete')).cond, /completed.*failed.*cancelled/);
+    const types = fnBody('bulkBrowserTypeAllowed');
+    assert.ok(!/send_|contacts_delete|contacts_add_tags|contacts_update_field/.test(types), 'a server-run type can be created from the browser');
+    const update = a.find((x) => x.ops.includes('update')).cond;
+    assert.match(update, /resource\.data\.get\('runner', ''\) == 'browser'/);
+    assert.match(update, /resource\.data\.get\('created_by_uid', ''\) == request\.auth\.uid/);
+    assert.match(update, /resource\.data\.get\('status', ''\) == 'in_progress'/);
+    assert.match(update, /affectedKeys\(\)\.hasOnly\(bulkProgressKeys\(\)\)/);
+    // what a browser may write never includes the server's bookkeeping
+    const keys = fnBody('bulkBrowserKeys');
+    for (const k of ['audit_ids', 'lease_until', 'next_run_at', 'channel', 'target_contacts', 'cancel_requested_at']) assert.ok(!keys.includes(`'${k}'`), `browser can set ${k}`);
+    const progress = fnBody('bulkProgressKeys');
+    for (const k of ['audit_ids', 'needs_audit', 'runner', 'type', 'created_by', 'created_by_uid', 'sub_account_id', 'agency_id', 'lease_until']) assert.ok(!progress.includes(`'${k}'`), `browser can change ${k}`);
+    assert.match(a.find((x) => x.ops.includes('delete')).cond, /completed.*completed_with_errors.*failed.*cancelled/);
   });
   it('platform-wide SystemSettings is for the platform admin only', () => {
     const a = allows(blocks.SystemSettings || '');

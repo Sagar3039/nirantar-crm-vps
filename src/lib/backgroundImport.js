@@ -6,6 +6,13 @@ import { batchImportContacts } from "@/utils/csvHelper";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeUid } from "@/lib/assignees";
+import { startBrowserBulkAction } from "@/lib/bulkActions";
+import { importStats, rowLabel, splitImportRows } from "@/lib/bulkActionModel";
+
+const SKIP_REASON = {
+  duplicate: "Duplicate of an existing contact (same email or phone) - skipped",
+  no_match: "No existing contact with this email or phone to update - skipped",
+};
 
 /** enrollContactsInWorkflow accepts at most this many contacts per call (MAX_BULK_ENROLL). */
 const ENROLL_CHUNK = 500;
@@ -53,9 +60,15 @@ export function useBackgroundImport() {
  * importMode: "create" (new contacts only, duplicates skipped), "create_update" (update the
  * contact matching on email then phone, create the rest), "update" (update matches only).
  * When omitted, duplicates are skipped (the quick-import behaviour).
+ *
+ * The run is a Bulk Action (src/lib/bulkActions.js): its record is written before the first contact, its counters
+ * (created / updated / duplicates / failed) as it goes, and every row it could not import is listed with its line and
+ * the reason. Rows may carry `_row` (their line in the file); `invalidRows` are rows the caller already rejected
+ * ([{ row, label, reason }]) - they count as failed.
  */
 export async function runBackgroundImport({
   contactsToImport = [],
+  invalidRows = [],
   accountId,
   file,
   fileName,
@@ -94,10 +107,17 @@ export async function runBackgroundImport({
     }
   }
 
+  // Rows that can't be imported (empty, bad email / phone) are reported with their line, never written.
+  const { valid, invalid } = splitImportRows(contactsToImport);
+  const rejected = [...(invalidRows || []).map((r) => ({ ...r, outcome: "failed" })), ...invalid];
+  const rows = valid.map((v) => v.row);
+  const lines = valid.map((v) => v.line);
+  const totalRows = contactsToImport.length + (invalidRows || []).length;
+
   currentImportJob = {
     id: Date.now(),
     fileName: displayName,
-    total: contactsToImport.length,
+    total: rows.length,
     done: 0,
     progress: 0,
     status: "importing",
@@ -106,14 +126,35 @@ export async function runBackgroundImport({
   };
   notifySubscribers();
 
-  toast.info(`Import started in background for ${contactsToImport.length} contacts. You can continue working.`, {
+  toast.info(`Import started in background for ${rows.length} contacts. You can continue working.`, {
     duration: 4000
   });
+
+  // The Bulk Actions record exists before the first contact is written (the tab and the tray show it right away).
+  const tracker = await startBrowserBulkAction({
+    accountId,
+    type: "contacts_import",
+    title: `Import ${displayName}`,
+    total: totalRows,
+    fileName: displayName,
+    cancellable: true,
+    extraStats: { created: 0, updated: 0, duplicates: 0 },
+    params: {
+      file_name: displayName,
+      mode: importMode || "create",
+      tags: addTags && Array.isArray(selectedTags) ? selectedTags.slice(0, 20) : [],
+      workflow_id: addToWorkflow ? selectedWorkflowId || null : null,
+      smart_list: createSmartList ? smartListName.trim() || null : null
+    }
+  });
+  tracker.addErrors(rejected);
+  tracker.progress(importStats({ invalid: rejected.length }));
+  if (currentImportJob) currentImportJob = { ...currentImportJob, bulkActionId: tracker.id };
 
   try {
     // 1. Add tags if option was enabled
     if (addTags && Array.isArray(selectedTags) && selectedTags.length > 0) {
-      contactsToImport.forEach((c) => {
+      rows.forEach((c) => {
         c.tags = Array.from(new Set([...(c.tags || []), ...selectedTags]));
       });
     }
@@ -125,16 +166,16 @@ export async function runBackgroundImport({
         : null;
 
     if (smartListImportTag) {
-      contactsToImport.forEach((c) => {
+      rows.forEach((c) => {
         c.tags = Array.from(new Set([...(c.tags || []), smartListImportTag]));
       });
     }
 
     // 2b. Contact owner: a CSV holds an email or a name; store the team member's uid when it resolves.
-    if (accountId && contactsToImport.some((c) => c.assigned_to)) {
+    if (accountId && rows.some((c) => c.assigned_to)) {
       try {
         const team = await listAssignees(accountId);
-        contactsToImport.forEach((c) => {
+        rows.forEach((c) => {
           if (c.assigned_to) c.assigned_to = assigneeUid(c.assigned_to, team);
         });
       } catch (e) {
@@ -162,10 +203,13 @@ export async function runBackgroundImport({
       skippedDuplicates: skippedDup = 0,
       skippedNoMatch = 0,
       createdIds,
-      updatedIds = []
+      updatedIds = [],
+      failures = [],
+      skips = [],
+      stopped = false
     } = await batchImportContacts(
-      contactsToImport,
-      (done, total) => {
+      rows,
+      (done, total, counts) => {
         if (currentImportJob && currentImportJob.status === "importing") {
           currentImportJob = {
             ...currentImportJob,
@@ -175,12 +219,18 @@ export async function runBackgroundImport({
           };
           notifySubscribers();
         }
+        if (counts) tracker.progress(importStats({ invalid: rejected.length, ...counts }));
       },
       existing,
       deduplicationSettings || null,
-      { fileName: displayName, mode: importMode || undefined }
+      { fileName: displayName, mode: importMode || undefined, shouldStop: () => tracker.cancelRequested }
     );
     const skippedDuplicates = skippedDup + skippedNoMatch;
+    tracker.addErrors([
+      ...failures.map((f) => ({ row: lines[f.index], label: rowLabel(rows[f.index]), reason: f.reason, outcome: "failed" })),
+      ...skips.map((s) => ({ row: lines[s.index], label: rowLabel(rows[s.index]), reason: SKIP_REASON[s.reason] || "Skipped", outcome: "skipped" }))
+    ]);
+    const finalStats = importStats({ invalid: rejected.length, imported, updated, errors, skippedDuplicates: skippedDup, skippedNoMatch });
 
     const completedAt = new Date().toISOString();
     const isSuccess = imported > 0 || updated > 0 || (skippedDuplicates > 0 && errors === 0);
@@ -230,7 +280,14 @@ export async function runBackgroundImport({
       }
     }
 
-    // 7. Activity & BulkAction logging
+    // 7. Bulk Actions record: final counters and status (the server writes the audit-log entry).
+    const bulkStatus = await tracker.finish({
+      stats: { ...finalStats, ...(addToWorkflow && selectedWorkflowId ? { enrolled: workflowEnrolledCount } : {}) },
+      cancelled: stopped,
+      lastError: workflowEnrollError ? `Imported, but adding the contacts to the workflow failed: ${workflowEnrollError}` : null
+    });
+
+    // 8. Activity logging
     if (accountId) {
       try {
         await addDoc(collection(db, "Activity"), {
@@ -258,27 +315,6 @@ export async function runBackgroundImport({
           completedAt,
           created_date: completedAt
         });
-
-        await addDoc(collection(db, "BulkAction"), {
-          sub_account_id: accountId,
-          action_name: displayName,
-          operation: "Import",
-          type: "import",
-          channel: "import",
-          status: isSuccess ? "completed" : "failed",
-          created_by: resolvedUserName || "User",
-          created_at: startedAt,
-          completed_at: completedAt,
-          file_name: displayName,
-          stats: {
-            total: contactsToImport.length,
-            eligible: contactsToImport.length,
-            sent: imported + updated,
-            delivered: imported + updated,
-            failed: errors || 0,
-            skipped: skippedDuplicates || 0
-          }
-        });
       } catch (e) {
         console.warn("Could not log import activity:", e);
       }
@@ -293,14 +329,18 @@ export async function runBackgroundImport({
       createdIds,
       updatedIds,
       workflowEnrolledCount,
-      total: contactsToImport.length,
+      invalid: rejected.length,
+      cancelled: stopped,
+      bulkActionId: tracker.id,
+      bulkStatus,
+      total: totalRows,
       fileName: displayName,
       smartListName: createSmartList ? smartListName.trim() : null
     };
 
     currentImportJob = {
       ...currentImportJob,
-      done: contactsToImport.length,
+      done: rows.length,
       progress: 100,
       status: "completed",
       result: completedResult
@@ -316,14 +356,16 @@ export async function runBackgroundImport({
       console.warn("onComplete callback error:", cbErr);
     }
 
-    toast.success(
-      `Import complete! ${imported} contacts imported${updated ? `, ${updated} updated` : ""}${skippedDuplicates ? `, ${skippedDuplicates} skipped` : ""}${errors ? `, ${errors} errors` : ""}`,
+    const failedRows = errors + rejected.length;
+    (failedRows ? toast.warning : toast.success)(
+      `${stopped ? "Import cancelled" : "Import complete"}: ${imported} contacts imported${updated ? `, ${updated} updated` : ""}${skippedDuplicates ? `, ${skippedDuplicates} skipped` : ""}${failedRows ? `, ${failedRows} failed (see Bulk Actions for the rows and reasons)` : ""}`,
       { duration: 6000 }
     );
 
     return completedResult;
   } catch (err) {
     console.error("Background import failed:", err);
+    await tracker.fail(err);
     currentImportJob = {
       ...currentImportJob,
       status: "error",

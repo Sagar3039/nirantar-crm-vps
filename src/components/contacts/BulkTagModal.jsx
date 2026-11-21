@@ -5,12 +5,15 @@ import { Input } from "@/components/ui/input";
 import { FormDialog, SearchInput } from "@/components/app/kit";
 import { toast } from "sonner";
 import { addTagsCaseInsensitive } from "@/utils/validation";
-import { captureContactsSnapshot } from "@/utils/versionHistory";
-import { doc, getDoc, addDoc, collection } from "firebase/firestore";
-import { db, auth } from "@/lib/firebase";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import TagBadge from "@/components/common/TagBadge";
-import { useAuth } from "@/lib/AuthContext";
+import { startContactsJob } from "@/lib/bulkActions";
 
+/**
+ * Add tags to the selected contacts. Runs as a server bulk job; `onApplied(contactIds, tags, merge)` lets a page show
+ * the new tags right away (merge(currentTags) -> tags after the change).
+ */
 export default function BulkTagModal({
   open,
   onClose,
@@ -19,9 +22,8 @@ export default function BulkTagModal({
   accountId,
   tagsMeta: initialTagsMeta = [],
   onComplete,
-  updateContactDoc,
+  onApplied,
 }) {
-  const { user: authUser } = useAuth();
   const [selectedTagsToAdd, setSelectedTagsToAdd] = useState([]);
   const [customTagInput, setCustomTagInput] = useState("");
   const [availableTags, setAvailableTags] = useState(initialTagsMeta);
@@ -119,63 +121,20 @@ export default function BulkTagModal({
     }
 
     setSaving(true);
-    toast.loading(`Adding tags to ${selectedContacts.length} contacts…`, {
-      id: "bulk-tag",
-    });
-
     try {
-      await captureContactsSnapshot(
-        accountId,
-        selectedContacts,
-        `Before bulk add tag (${selectedContacts.length} contacts)`
-      );
-
-      const tagString = finalTags.join(", ");
-      await Promise.all(
-        selectedContacts.map(async (c) => {
-          const updatedTags = addTagsCaseInsensitive(tagString, c.tags || []);
-          await updateContactDoc("Contact", c.id, { tags: updatedTags });
-        })
-      );
-
-      if (accountId) {
-        try {
-          const userName = authUser?.full_name || authUser?.displayName || auth.currentUser?.displayName || authUser?.email || auth.currentUser?.email || "Unknown user";
-          await addDoc(collection(db, "BulkAction"), {
-            sub_account_id: accountId,
-            action_name: `Add tag: ${tagString}`,
-            operation: "Add tag",
-            type: "tag_add",
-            channel: "tag",
-            status: "completed",
-            created_by: userName,
-            created_at: new Date().toISOString(),
-            completed_at: new Date().toISOString(),
-            stats: {
-              total: selectedContacts.length,
-              eligible: selectedContacts.length,
-              sent: selectedContacts.length,
-              delivered: selectedContacts.length,
-              failed: 0,
-              skipped: 0
-            }
-          });
-        } catch (bErr) {
-          console.warn("Could not write BulkAction record for tag:", bErr);
-        }
-      }
-
-      toast.success(
-        `Added ${finalTags.length} tag(s) to ${selectedContacts.length} contact(s)`,
-        { id: "bulk-tag" }
-      );
+      // A server bulk job (functions/src/bulkJobs.js): a version-history snapshot first, tracked in Bulk Actions and
+      // the floating tray from the start, keeps going if this tab is closed.
+      const ids = selectedContacts.map((c) => c.id);
+      const res = await startContactsJob({ accountId, op: "add_tags", contactIds: ids, params: { tags: finalTags } });
+      onApplied?.(ids, finalTags, (tags) => addTagsCaseInsensitive(finalTags.join(", "), tags || []));
+      toast.success(`Adding ${finalTags.length} tag${finalTags.length === 1 ? "" : "s"} to ${res.total} contact${res.total === 1 ? "" : "s"} in the background.`, { id: "bulk-tag" });
       setSelectedTagsToAdd([]);
       setCustomTagInput("");
       onComplete?.();
       onClose();
     } catch (err) {
       console.error("Bulk tag error:", err);
-      toast.error("Failed to add tags", { id: "bulk-tag" });
+      toast.error(err?.message || "Failed to add tags", { id: "bulk-tag" });
     } finally {
       setSaving(false);
     }

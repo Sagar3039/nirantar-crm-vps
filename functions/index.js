@@ -196,9 +196,10 @@ module.exports = {
   sendCampaignTest: marketing.sendCampaignTest,
   startBulkMessage: bulk.startBulkMessage, // Contacts → Bulk SMS / Bulk Email
   sendBulkTestEmail: bulk.sendBulkTestEmail,
-  controlBulkAction: bulk.controlBulkAction, // pause / resume / cancel
-  bulkActionScheduler: bulk.bulkActionScheduler, // scheduled + drip sends
-  bulkActionOnReady: bulk.bulkActionOnReady, // "send now" starts immediately
+  controlBulkAction: bulk.controlBulkAction, // pause / resume / cancel (cancel also for contacts jobs)
+  bulkActionScheduler: bulk.bulkActionScheduler, // scheduled + drip sends, contacts jobs, stale browser jobs, audit
+  bulkActionOnReady: bulk.bulkActionOnReady, // "send now" and contacts jobs start immediately
+  bulkJobs: require("./src/bulkJobs").bulkJobs, // Contacts → bulk delete / tags / field / workflow; audit of browser-run ones
   sendTemplateTest: marketing.sendTemplateTest, // "Send test email" on Email Templates
   campaignScheduler: marketing.campaignScheduler, // sends scheduled campaigns
   trackLink: tracking.trackLink, // Trigger Link redirect + click tracking

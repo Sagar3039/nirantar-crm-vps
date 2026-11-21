@@ -1,15 +1,17 @@
 /**
  * Runs an opportunity import planned by importModel.planImport(): creates the missing contacts, then writes the
- * opportunities in batches (every Deal write through pipelineOps.dealWriteFields), then records the run in
- * BulkAction (the Bulk Actions tab). Rows of a batch that fails are reported as failed with the reason.
+ * opportunities in batches (every Deal write through pipelineOps.dealWriteFields). The run is a Bulk Action
+ * (src/lib/bulkActions.js): its record is written before anything else, its counters as each batch lands, and every
+ * row that failed or was skipped is listed with its line and reason. Rows of a batch that fails are reported as failed.
  *
  * Deals (and contacts) the import CREATES carry `import_batch_id` and `skip_automation` (true when the person ticked
  * "Don't trigger workflows"); workflow triggers ignore creates with skip_automation true. firestore.rules don't let
  * an update change those two fields, so updates made by an import run their workflows as usual.
  */
-import { collection, doc, writeBatch, addDoc } from "firebase/firestore";
+import { collection, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { dealWriteFields, fetchDeals } from "@/lib/pipelineOps";
+import { startBrowserBulkAction } from "@/lib/bulkActions";
 import { contactDocFor, createPatch, updatePatch, mergeRows, withoutUndefined } from "./importModel";
 
 const CHUNK = 400; // Firestore batches hold up to 500 writes
@@ -61,9 +63,41 @@ export async function runOpportunityImport(plan, meta, onProgress) {
   const contactsNeeded = new Set(live.map((e) => e.contactRef?.pending).filter(Boolean));
   const contacts = plan.newContacts.filter((c) => contactsNeeded.has(c));
   const total = contacts.length + live.length || 1;
+
+  // Bulk Actions record, before anything is written. Rows the plan already skips / rejects are decided from the start.
+  const tracker = await startBrowserBulkAction({
+    accountId: meta.accountId,
+    agencyId: meta.agencyId,
+    type: "opportunities_import",
+    title: `Import ${meta.fileName || "opportunities"}`,
+    total: plan.entries.length,
+    fileName: meta.fileName || null,
+    pipeline: meta.defaultPipeline || null,
+    user: meta.uid ? { uid: meta.uid, email: meta.userEmail || "" } : null,
+    extraStats: { created: 0, updated: 0, contacts_created: 0 },
+    params: { file_name: meta.fileName || "", import_batch_id: meta.batchId || null, skip_automation: Boolean(meta.skipAutomation) }
+  });
+  const preSkipped = plan.entries.filter((e) => e.action === "skip").length;
+  const preFailed = plan.entries.filter((e) => e.action === "fail").length;
+  let contactsSoFar = 0;
+  const liveStats = () => {
+    let created = 0; let updated = 0; let failed = preFailed;
+    for (const o of outcome.values()) {
+      if (o.outcome === "created") created++;
+      else if (o.outcome === "updated") updated++;
+      else if (o.outcome === "failed") failed++;
+    }
+    return { processed: preSkipped + preFailed + outcome.size, succeeded: created + updated, failed, skipped: preSkipped, created, updated, contacts_created: contactsSoFar };
+  };
+
   let done = 0;
-  const tick = (n) => { done += n; onProgress?.(Math.min(done, total), total); };
+  const tick = (n) => {
+    done += n;
+    onProgress?.(Math.min(done, total), total);
+    tracker.progress(liveStats());
+  };
   onProgress?.(0, total);
+  tracker.progress(liveStats());
 
   // 1. Contacts
   let contactsCreated = 0;
@@ -80,6 +114,7 @@ export async function runOpportunityImport(plan, meta, onProgress) {
       await batch.commit();
       chunk.forEach((c, j) => { c.id = refs[j].id; });
       contactsCreated += chunk.length;
+      contactsSoFar = contactsCreated;
     } catch (err) {
       console.error("Import: contact batch failed", err);
       chunk.forEach((c) => { c.error = errorReason(err); });
@@ -148,32 +183,16 @@ export async function runOpportunityImport(plan, meta, onProgress) {
   const counts = { created: 0, updated: 0, skipped: 0, failed: 0, contactsCreated };
   for (const r of results) counts[r.outcome] += 1;
 
-  // 3. History row for the Bulk Actions tab.
-  const processed = counts.created + counts.updated;
-  await addDoc(collection(db, "BulkAction"), {
-    action_name: `CSV Import: ${counts.created} created, ${counts.updated} updated`,
-    name: "CSV Import: Opportunities",
-    channel: "opportunity_import",
-    type: "opportunity_import",
-    status: processed === 0 && counts.failed > 0 ? "failed" : "completed",
-    count: processed,
-    created_count: counts.created,
-    updated_count: counts.updated,
-    skipped_count: counts.skipped,
-    failed_count: counts.failed,
-    contacts_created: contactsCreated,
-    import_batch_id: meta.batchId,
-    skip_automation: Boolean(meta.skipAutomation),
-    file_name: meta.fileName || "",
-    executed_at: now,
-    created_at: now,
-    completed_at: new Date().toISOString(),
-    pipeline_name: meta.defaultPipeline?.name || "",
-    pipeline_id: meta.defaultPipeline?.id || "",
-    sub_account_id: meta.accountId,
-    agency_id: meta.agencyId || null,
-    user_email: meta.userEmail || null
-  }).catch((err) => console.warn("Import history not saved:", err?.message || err));
+  // 3. Final counters and the rows that did not make it (the server writes the audit-log entry).
+  tracker.addErrors(results
+    .filter((r) => r.outcome === "failed" || r.outcome === "skipped")
+    .map((r) => ({ row: r.line, label: r.title || "", reason: r.reason || (r.outcome === "skipped" ? "Skipped" : "Not saved"), outcome: r.outcome })));
+  const bulkActionStatus = await tracker.finish({
+    stats: {
+      processed: results.length, succeeded: counts.created + counts.updated, failed: counts.failed, skipped: counts.skipped,
+      created: counts.created, updated: counts.updated, contacts_created: contactsCreated
+    }
+  });
 
-  return { results, counts };
+  return { results, counts, bulkActionId: tracker.id, bulkActionStatus };
 }

@@ -5,11 +5,14 @@
  * drip sends only ran while someone had the Bulk Actions tab open.
  *
  * Data
- *   BulkAction          one job: type, name, mode (now | scheduled | drip), status, content, drip settings, stats
+ *   BulkAction          one job (the shared record of every bulk operation, see lib/bulkActionRecord.js; runner
+ *                       "messaging"): type, title, mode (now | scheduled | drip), status, content, drip settings, stats
  *   CampaignRecipient   one row per contact of the job (bulk: true) - the same collection the open / click /
  *                       unsubscribe endpoints use, so bulk emails are tracked exactly like campaigns
  *
- * Status:  preparing -> scheduled | in_progress -> completed | failed        (paused / cancelled at any time)
+ * Status:  preparing -> scheduled | in_progress -> completed | completed_with_errors | failed   (paused / cancelled
+ *          at any time). Counters: stats.processed = sent + failed + skipped, stats.succeeded = sent; delivered /
+ *          undelivered / opened / clicked / replied / unsubscribed come in later from the delivery and tracking webhooks.
  * Delivery modes (as in HighLevel): "now" = all at once, "scheduled" = all at one future time,
  *   "drip" = N contacts every X minutes / hours / days, optionally only on chosen weekdays / hours.
  * Contacts who are Do-Not-Disturb / unsubscribed, have no usable address or are duplicates are skipped and counted.
@@ -29,6 +32,7 @@ const { newToken } = require("./tracking");
 const { renderTemplate, loadMergeContext } = require("./lib/templateRender");
 const engine = require("./automation/engine");
 const marketing = require("./marketing");
+const rec = require("./lib/bulkActionRecord");
 
 const MAX_RECIPIENTS = 5000;
 const RUN_BUDGET_MS = 6.5 * 60 * 1000; // one worker run; the scheduler continues what is left
@@ -285,11 +289,14 @@ async function sendToRecipient({ action, recipient, creator, settings }) {
   }
 
   if (result.ok) {
+    // Email through a mailbox (Gmail / Outlook) has no delivery webhook: accepted counts as delivered. SendGrid email
+    // and every SMS / WhatsApp are counted delivered by their delivery webhooks instead.
+    const deliveredNow = action.channel === "email" && result.provider !== "sendgrid";
     await ref.update({
-      status: "sent", sent_at: new Date().toISOString(), delivered: action.channel === "email", provider_message_id: result.messageId || null, subject: result.subject || null,
+      status: "sent", sent_at: new Date().toISOString(), delivered: deliveredNow, provider_message_id: result.messageId || null, subject: result.subject || null,
       links: result.links || [], error: null, updated_at: new Date().toISOString(),
     });
-    return { outcome: "sent" };
+    return { outcome: "sent", delivered: deliveredNow };
   }
   await ref.update({ status: "failed", error: result.reason || "Send failed", sent_at: new Date().toISOString(), updated_at: new Date().toISOString() });
   return { outcome: "failed", reason: result.reason };
@@ -321,9 +328,13 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
 
     // rows left in "sending" by a worker that died: failed, not retried (a retry could double-send)
     const stale = await db.collection("CampaignRecipient").where("campaign_id", "==", actionId).where("status", "==", "sending").get();
+    const errors = Array.isArray(action.errors) ? [...action.errors] : [];
     for (const d of stale.docs) {
-      await d.ref.update({ status: "failed", error: "Interrupted (server restart) - not retried to avoid a duplicate message." });
-      await ref.update({ "stats.failed": FieldValue.increment(1) });
+      const reason = "Interrupted (server restart) - not retried to avoid a duplicate message.";
+      await d.ref.update({ status: "failed", error: reason });
+      const merged = rec.capErrors(errors, [{ contact_id: d.data().contact_id, label: d.data().contact_name, reason, outcome: "failed" }]);
+      errors.splice(0, errors.length, ...merged);
+      await ref.update({ "stats.failed": FieldValue.increment(1), "stats.processed": FieldValue.increment(1), errors, error_count: FieldValue.increment(1), updated_at: new Date().toISOString() });
     }
 
     const limit = action.mode === "drip" ? Math.max(1, Number(action.drip?.batchQuantity) || 10) : Infinity;
@@ -347,14 +358,28 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
           return { outcome: "failed", reason: err?.message || "Unexpected error" };
         })));
         const inc = {};
-        for (const r of results) {
-          if (r.outcome === "deferred") { deferred = true; continue; }
+        const bump = (k) => { inc[`stats.${k}`] = (inc[`stats.${k}`] || 0) + 1; };
+        const problems = [];
+        results.forEach((r, k) => {
+          if (r.outcome === "deferred") { deferred = true; return; }
           done++;
           totals[r.outcome] += 1;
-          inc[`stats.${r.outcome}`] = (inc[`stats.${r.outcome}`] || 0) + 1;
-        }
+          bump(r.outcome);
+          bump("processed");
+          if (r.outcome === "sent") bump("succeeded");
+          if (r.delivered) bump("delivered"); // mailbox sends: accepted = delivered (no delivery webhook)
+          if (r.outcome !== "sent") {
+            const row = chunk[k];
+            problems.push({ contact_id: row.contact_id, label: row.contact_name || row.phone || row.email, reason: SKIP_LABELS[r.reason] || r.reason || "Send failed", outcome: r.outcome });
+          }
+        });
+        if (problems.length) errors.splice(0, errors.length, ...rec.capErrors(errors, problems));
         if (Object.keys(inc).length) {
-          await ref.update(Object.fromEntries(Object.entries(inc).map(([k, v]) => [k, FieldValue.increment(v)])));
+          await ref.update({
+            ...Object.fromEntries(Object.entries(inc).map(([k, v]) => [k, FieldValue.increment(v)])),
+            ...(problems.length ? { errors, error_count: FieldValue.increment(problems.length) } : {}),
+            updated_at: new Date().toISOString(),
+          });
         }
       }
     }
@@ -368,8 +393,12 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
     }
     const left = await db.collection("CampaignRecipient").where("campaign_id", "==", actionId).where("status", "==", "pending").limit(1).get();
     if (left.empty) {
-      const s = cur.stats || {};
-      await release({ status: (s.sent || 0) === 0 && (s.failed || 0) > 0 ? "failed" : "completed", completed_at: new Date().toISOString(), next_run_at: null });
+      const completedAt = new Date().toISOString();
+      await release({
+        status: rec.finalStatus(cur.stats || {}), completed_at: completedAt, next_run_at: null, cancellable: false, updated_at: completedAt,
+        duration_ms: rec.durationMs(cur.started_at || cur.created_at, completedAt),
+      });
+      await rec.recordAudit(actionId);
       return { processed: true, completed: true, ...totals };
     }
     // more to do: drip waits one interval (inside the allowed window), otherwise continue next minute
@@ -405,7 +434,8 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
   if (!channel) throw new HttpsError("invalid-argument", "channel must be sms, whatsapp or email.");
   // A bulk send is many sends: the same check as one message of this channel (admins here first, then the legacy
   // account-wide switch, viewers, and "Send SMS messages" / "Send emails to contacts").
-  assertCanSendMessages({ ...caller.profile, uid: caller.uid }, accountId, channel, await loadSubAccount(accountId));
+  const subAccount = await loadSubAccount(accountId);
+  assertCanSendMessages({ ...caller.profile, uid: caller.uid }, accountId, channel, subAccount);
   const ids = Array.from(new Set((Array.isArray(d.contactIds) ? d.contactIds : []).map(String).filter(Boolean)));
   if (!ids.length) throw new HttpsError("invalid-argument", "Select at least one contact.");
   if (ids.length > MAX_RECIPIENTS) throw new HttpsError("invalid-argument", `A bulk action can include at most ${MAX_RECIPIENTS} contacts. Split the list.`);
@@ -479,14 +509,28 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
   const now = new Date();
   const name = String(d.action_name || "").trim().slice(0, 100) || `Bulk ${CHANNEL_LABEL[channel]} - ${now.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
   const actionRef = db.collection("BulkAction").doc();
+  const skipped = ids.length - eligible;
+  // Contacts that cannot receive it are already "processed" (skipped, with the reason) when the job is created.
+  const skipSamples = rows.filter((r) => !r.check.ok).map((r) => ({
+    contact_id: r.contactId, label: r.contact ? `${r.contact.first_name || ""} ${r.contact.last_name || ""}`.trim() || r.contact.email || r.contact.phone || "" : "",
+    reason: SKIP_LABELS[r.check.reason] || r.check.reason, outcome: "skipped",
+  }));
   const base = {
-    sub_account_id: accountId, type: TYPES[channel], channel, action_name: name, name,
+    ...rec.newRecord({
+      accountId, agencyId: subAccount?.agency_id || null, type: TYPES[channel], title: name, runner: "messaging", total: ids.length,
+      actor: rec.actorOf(caller, tokenEmail), status: "preparing", now: now.toISOString(), params: { channel, mode: delivery.mode },
+    }),
+    channel, action_name: name, name,
     mode: delivery.mode, scheduled_at: delivery.scheduled_at || null, send_on_days: delivery.send_on_days, window: delivery.window,
     drip: delivery.drip || null, drip_config: delivery.drip ? { batchQuantity: delivery.drip.batchQuantity, repeatAfter: delivery.drip.repeatAfter, repeatUnit: delivery.drip.repeatUnit, currentBatch: 1 } : null,
-    content, status: "preparing",
-    stats: { total: ids.length, eligible, sent: 0, delivered: 0, failed: 0, skipped: ids.length - eligible, undelivered: 0, opened: 0, clicked: 0, unsubscribed: 0 },
-    created_by: caller.profile?.email || tokenEmail || "", created_by_uid: caller.uid,
-    created_at: now.toISOString(), next_run_at: null, lease_until: null,
+    content,
+    stats: {
+      total: ids.length, eligible, processed: skipped, succeeded: 0, sent: 0, delivered: 0, failed: 0, skipped, undelivered: 0,
+      opened: 0, clicked: 0, replied: 0, unsubscribed: 0,
+    },
+    skip_reasons: skipCounts,
+    errors: rec.capErrors([], skipSamples), error_count: skipped,
+    next_run_at: null, lease_until: null,
   };
   await actionRef.set(base);
 
@@ -506,7 +550,8 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
 
   // go live
   const live = { scheduled: { status: "scheduled", next_run_at: delivery.scheduled_at } }[delivery.mode] || { status: "in_progress", next_run_at: nextAllowed({ send_on_days: delivery.send_on_days, window: delivery.window }, Date.now() - 1) };
-  await actionRef.update(live);
+  await actionRef.update({ ...live, updated_at: new Date().toISOString() });
+  await rec.recordAudit(actionRef.id, { actor: { uid: caller.uid, email: caller.profile?.email || tokenEmail || null } });
   return { success: true, actionId: actionRef.id, total: ids.length, eligible, skipped: ids.length - eligible, skippedBy: skipCounts, status: live.status };
 }
 
@@ -543,6 +588,22 @@ async function applyControl(actionId, accountId, op) {
   if (!snap.exists || snap.data().sub_account_id !== accountId) throw new HttpsError("not-found", "Bulk action not found.");
   const a = snap.data();
   const now = new Date().toISOString();
+  // Contacts jobs run by bulkJobs.js: cancel only (a worker that is on a chunk stops after it).
+  if (a.runner === "server") {
+    if (op !== "cancel") throw new HttpsError("failed-precondition", "This bulk action can only be cancelled.");
+    return require("./bulkJobs").cancelJob(actionId);
+  }
+  // Run by a browser tab: only that tab can stop it while it works. Once it has gone quiet (the tab was closed or lost
+  // its connection) it can be closed from here.
+  if (a.runner === "browser") {
+    if (op !== "cancel") throw new HttpsError("failed-precondition", "This bulk action can only be cancelled.");
+    if (!rec.isRunning(a.status)) throw new HttpsError("failed-precondition", `A ${String(a.status).replace(/_/g, " ")} action cannot be cancelled.`);
+    const jobs = require("./bulkJobs");
+    if (!(await jobs.closeBrowserJob(actionId, { cancelled: true, staleMs: jobs.BROWSER_CANCEL_AFTER_MS }))) {
+      throw new HttpsError("failed-precondition", "This runs in the browser tab that started it. Cancel it from that tab (closing the tab stops it too).");
+    }
+    return { success: true };
+  }
   if (op === "pause") {
     if (!["scheduled", "in_progress"].includes(a.status)) throw new HttpsError("failed-precondition", `A ${a.status} action cannot be paused.`);
     await ref.update({ status: "paused", paused_from: a.status, updated_at: now });
@@ -557,11 +618,15 @@ async function applyControl(actionId, accountId, op) {
     await ref.update(a.status === "scheduled" ? { scheduled_at: due, next_run_at: due, updated_at: now } : { next_run_at: due, updated_at: now });
   } else if (op === "cancel") {
     if (!["scheduled", "in_progress", "paused", "preparing"].includes(a.status)) throw new HttpsError("failed-precondition", `A ${a.status} action cannot be cancelled.`);
-    await ref.update({ status: "cancelled", completed_at: now, next_run_at: null, updated_at: now });
+    await ref.update({
+      status: "cancelled", completed_at: now, next_run_at: null, updated_at: now, cancel_requested_at: now, cancellable: false,
+      duration_ms: rec.durationMs(a.started_at || a.created_at, now),
+    });
     const pending = await db.collection("CampaignRecipient").where("campaign_id", "==", actionId).where("status", "==", "pending").get();
     for (let i = 0; i < pending.docs.length; i += 25) {
       await Promise.all(pending.docs.slice(i, i + 25).map((p) => p.ref.update({ status: "cancelled" })));
     }
+    await rec.recordAudit(actionId);
   } else {
     throw new HttpsError("invalid-argument", "op must be pause, resume, run_now or cancel.");
   }
@@ -576,29 +641,47 @@ const controlBulkAction = onCall(async (request) => {
 
 // ---- schedulers / triggers ---------------------------------------------------
 
-/** Every minute: start scheduled jobs that are due, and continue drip / long jobs whose next run has arrived. */
+/** Records this engine runs: bulk messages, and jobs left by the old browser-driven version (target_contacts). */
+const isMessagingRecord = (a) => a.runner === "messaging"
+  || (!a.runner && (["sms", "email", "whatsapp"].includes(a.channel) || (!a.channel && Array.isArray(a.target_contacts))));
+
+/**
+ * Every minute: start scheduled message jobs that are due and continue drip / long ones whose next run has arrived;
+ * then the contacts jobs (bulkJobs.js: continue / resume, close browser-run jobs whose tab is gone, missing audit entries).
+ */
 async function bulkSchedulerHandler() {
+  const deadline = Date.now() + 8 * 60 * 1000;
   const nowIso = new Date().toISOString();
-  const scheduled = await db.collection("BulkAction").where("status", "==", "scheduled").get();
-  const running = await db.collection("BulkAction").where("status", "==", "in_progress").get();
-  const due = [...scheduled.docs, ...running.docs]
-    .map((d) => ({ id: d.id, ...d.data() }))
+  const [scheduled, running, queued] = await Promise.all(["scheduled", "in_progress", "queued"].map((st) => db.collection("BulkAction").where("status", "==", st).get()));
+  const records = [...scheduled.docs, ...running.docs, ...queued.docs].map((d) => ({ id: d.id, ...d.data() }));
+  const due = records
+    .filter((a) => isMessagingRecord(a) && a.status !== "queued")
     .filter((a) => (a.status === "scheduled" ? a.scheduled_at <= nowIso : !a.next_run_at || a.next_run_at <= nowIso))
     .slice(0, 5);
   for (const a of due) await processBulkAction(a.id);
+  await require("./bulkJobs").schedulerTick({ records, deadline }).catch((err) => console.error("[bulk] jobs tick failed:", err));
   return due.length;
 }
 const bulkActionScheduler = onSchedule({ schedule: "every 1 minutes", timeoutSeconds: 540, memory: "512MiB", secrets: MAILBOX_SECRETS, retryCount: 0 }, bulkSchedulerHandler);
 
-/** "Send now" jobs start immediately when they go live (the scheduler would only pick them up within a minute). */
-const bulkActionOnReady = onDocumentUpdated({ document: "BulkAction/{docId}", timeoutSeconds: 540, memory: "512MiB", secrets: MAILBOX_SECRETS }, async (event) => {
+/**
+ * Jobs start immediately when they go live (the scheduler would only pick them up within a minute): "send now"
+ * message jobs, and contacts jobs (bulkJobs.js: preparing -> queued).
+ */
+async function onReadyHandler(event) {
   const before = event.data?.before?.data();
   const after = event.data?.after?.data();
-  if (before?.status === "preparing" && after?.status === "in_progress" && after.mode !== "scheduled") await processBulkAction(event.params.docId);
-});
+  if (before?.status !== "preparing") return;
+  if (after?.runner === "server" && after.status === "queued") {
+    await require("./bulkJobs").processJob(event.params.docId);
+    return;
+  }
+  if (after?.status === "in_progress" && after.mode !== "scheduled" && isMessagingRecord(after)) await processBulkAction(event.params.docId);
+}
+const bulkActionOnReady = onDocumentUpdated({ document: "BulkAction/{docId}", timeoutSeconds: 540, memory: "512MiB", secrets: MAILBOX_SECRETS }, onReadyHandler);
 
 module.exports = {
   startBulkMessage, sendBulkTestEmail, controlBulkAction, bulkActionScheduler, bulkActionOnReady,
-  handlers: { scheduler: bulkSchedulerHandler },
-  createBulkAction, processBulkAction, applyControl, classify, normalizeDelivery, windowOf, nextAllowed, SKIP_LABELS, MAX_RECIPIENTS,
+  handlers: { scheduler: bulkSchedulerHandler, onReady: onReadyHandler },
+  createBulkAction, processBulkAction, applyControl, classify, normalizeDelivery, windowOf, nextAllowed, isMessagingRecord, SKIP_LABELS, MAX_RECIPIENTS,
 };

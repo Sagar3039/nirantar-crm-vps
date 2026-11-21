@@ -1,0 +1,200 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { AlertCircle, Ban, CheckCircle2, ChevronDown, ChevronUp, Layers, Loader2, X } from "lucide-react";
+import { toast } from "sonner";
+import { controlBulkAction } from "@/lib/bulkMessagingApi";
+import { isLocalBulkAction, requestLocalCancel, useBulkActionTray } from "@/lib/bulkActions";
+import { bulkActionUrl, canCancel, isMessaging, progressOf, statusMeta, summaryLine, trayItems } from "@/lib/bulkActionModel";
+import { confirmAction } from "@/components/app/confirm";
+import { cn } from "@/lib/utils";
+
+const MIN_KEY = "bulkTray:minimized";
+const ALL_KEY = "bulkTray:showAll";
+const dismissedKey = (accountId) => `bulkTray:dismissed:${accountId}`;
+
+function readJson(key, fallback) {
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : JSON.parse(v);
+  } catch {
+    return fallback;
+  }
+}
+function writeJson(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode: not remembered */ }
+}
+
+function StatusIcon({ view }) {
+  if (view.running) return <Loader2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-400" />;
+  if (view.status === "completed") return <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-400" />;
+  if (view.status === "cancelled") return <Ban aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />;
+  return <AlertCircle aria-hidden="true" className={cn("h-3.5 w-3.5 shrink-0", view.status === "failed" ? "text-red-400" : "text-amber-400")} />;
+}
+
+/**
+ * Floating "Bulk actions" tray, mounted once in the sub-account layout. It reads BulkAction records (live), not page
+ * state, so it shows every running bulk action the current user started - imports, deletes, tags, messages, opportunity
+ * edits - on every page and after a reload. Admins can switch to everyone's running actions. Finished ones stay with
+ * their result for 30 minutes (or until dismissed) with a link to their details in the Bulk Actions tab.
+ */
+export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
+  const navigate = useNavigate();
+  const { items } = useBulkActionTray(accountId);
+  const [minimized, setMinimized] = useState(() => readJson(MIN_KEY, false));
+  const [showAll, setShowAll] = useState(() => readJson(ALL_KEY, false));
+  const [dismissed, setDismissed] = useState(() => readJson(dismissedKey(accountId), []));
+  const [now, setNow] = useState(Date.now());
+  const seenStatus = useRef(new Map());
+
+  useEffect(() => setDismissed(readJson(dismissedKey(accountId), [])), [accountId]);
+  useEffect(() => writeJson(MIN_KEY, minimized), [minimized]);
+  useEffect(() => writeJson(ALL_KEY, showAll), [showAll]);
+
+  const shown = useMemo(
+    () => trayItems(items, { uid, showAll: canSeeAll && showAll, dismissed, now }),
+    [items, uid, canSeeAll, showAll, dismissed, now],
+  );
+  const running = shown.filter((v) => v.running);
+
+  // Ticks while something runs (elapsed time, recent items ageing out).
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), running.length ? 1000 : 30000);
+    return () => clearInterval(t);
+  }, [running.length]);
+
+  // A run that finishes while we watch: refresh contact lists, and say so when it was one of mine.
+  useEffect(() => {
+    for (const v of items) {
+      const before = seenStatus.current.get(v.id);
+      seenStatus.current.set(v.id, v.status);
+      if (!before || !v.final || before === v.status || !["queued", "preparing", "scheduled", "in_progress", "paused"].includes(before)) continue;
+      if (v.module === "contacts" && !isMessaging(v)) window.dispatchEvent(new CustomEvent("crm-contacts-updated", { detail: { bulkActionId: v.id } }));
+      if (v.createdBy?.uid === uid && v.runner !== "browser") {
+        const m = statusMeta(v.status);
+        (v.status === "completed" ? toast.success : v.status === "cancelled" ? toast.info : toast.warning)(`${v.title}: ${m.label.toLowerCase()} - ${summaryLine(v)}`, {
+          duration: 7000,
+          action: { label: "Details", onClick: () => navigate(bulkActionUrl(accountId, v)) },
+        });
+      }
+    }
+  }, [items, uid, accountId, navigate]);
+
+  if (!accountId || !shown.length) return null;
+
+  const dismiss = (id) => {
+    const next = [...dismissed.filter((x) => x !== id), id].slice(-100);
+    setDismissed(next);
+    writeJson(dismissedKey(accountId), next);
+  };
+  const clearFinished = () => {
+    const next = [...dismissed, ...shown.filter((v) => v.final).map((v) => v.id)].slice(-100);
+    setDismissed(next);
+    writeJson(dismissedKey(accountId), next);
+  };
+  const cancel = async (v) => {
+    if (!(await confirmAction({ title: `Cancel "${v.title}"?`, description: "It stops after the batch it is working on. What is already done stays done.", confirmText: "Cancel Action", cancelText: "Keep Running" }))) return;
+    if (requestLocalCancel(v.id)) {
+      toast.success("Stopping after the current batch…");
+      return;
+    }
+    try {
+      const res = await controlBulkAction(accountId, v.id, "cancel");
+      toast.success(res?.stopping ? "Stopping after the current batch…" : "Cancelled.");
+    } catch (err) {
+      toast.error(err?.message || "Could not cancel it.");
+    }
+  };
+
+  const overall = running.length
+    ? Math.floor(running.reduce((n, v) => n + progressOf(v).percent, 0) / running.length)
+    : 100;
+
+  if (minimized) {
+    return (
+      <button
+        type="button"
+        onClick={() => setMinimized(false)}
+        className="fixed bottom-5 right-5 z-[55] flex items-center gap-2 rounded-full border border-line-2 bg-surface-1 px-3 py-1.5 text-[12px] text-ink-2 shadow-xl transition-colors hover:bg-surface-2"
+        aria-label="Show bulk actions"
+      >
+        {running.length ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-blue-400" /> : <Layers aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />}
+        <span className="font-medium">
+          {running.length ? `${running.length} bulk action${running.length === 1 ? "" : "s"} running · ${overall}%` : `${shown.length} bulk action${shown.length === 1 ? "" : "s"} finished`}
+        </span>
+        <ChevronUp aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+      </button>
+    );
+  }
+
+  return (
+    <section
+      aria-label="Bulk actions"
+      className="fixed bottom-5 right-5 z-[55] flex max-h-[min(460px,calc(100vh-6rem))] w-[22rem] max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-2xl"
+    >
+      <header className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <Layers aria-hidden="true" className="h-4 w-4 text-ink-3" />
+          <h2 className="text-[13px] font-semibold text-ink">Bulk actions</h2>
+          {running.length > 0 && <span className="rounded-full bg-primary/15 px-1.5 text-[11px] font-medium tabular-nums text-blue-300">{running.length} running</span>}
+        </div>
+        <div className="flex items-center gap-1">
+          {canSeeAll && (
+            <button type="button" onClick={() => setShowAll((v) => !v)} className="rounded-md px-1.5 py-0.5 text-[11.5px] text-ink-3 hover:bg-surface-3 hover:text-ink" aria-pressed={showAll} title="Show the running actions of everyone in this sub-account">
+              {showAll ? "Everyone" : "Mine"}
+            </button>
+          )}
+          <button type="button" aria-label="Minimize" onClick={() => setMinimized(true)} className="grid h-6 w-6 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink">
+            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </header>
+
+      <ul className="flex-1 divide-y divide-line overflow-y-auto" aria-live="polite">
+        {shown.map((v) => {
+          const p = progressOf(v);
+          const cancelable = canCancel(v, { local: isLocalBulkAction(v.id), now });
+          return (
+            <li key={v.id} className="px-3.5 py-2.5">
+              <div className="flex items-start gap-2">
+                <span className="mt-0.5"><StatusIcon view={v} /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12.5px] font-medium text-ink" title={v.title}>{v.title}</p>
+                  <p className="truncate text-[11.5px] text-ink-3">
+                    {v.running
+                      ? `${statusMeta(v.status, { cancelRequested: v.cancelRequested }).label} · ${p.done.toLocaleString("en-US")} of ${v.total.toLocaleString("en-US")}`
+                      : `${statusMeta(v.status).label} · ${summaryLine(v)}`}
+                    {showAll && v.createdBy?.uid !== uid ? ` · ${v.createdBy.name}` : ""}
+                  </p>
+                </div>
+                {v.final && (
+                  <button type="button" aria-label={`Dismiss ${v.title}`} onClick={() => dismiss(v.id)} className="grid h-5 w-5 shrink-0 place-items-center rounded text-ink-4 hover:bg-surface-3 hover:text-ink">
+                    <X aria-hidden="true" className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+              {v.running && (
+                <div className="mt-1.5 flex items-center gap-2">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p.percent} aria-label={`${v.title}: ${p.percent}%`}>
+                    <div className="h-full rounded-full bg-blue-500 transition-[width] duration-500 ease-out" style={{ width: `${Math.max(2, p.percent)}%` }} />
+                  </div>
+                  <span className="w-9 text-right text-[11px] font-medium tabular-nums text-blue-300">{p.percent}%</span>
+                </div>
+              )}
+              <div className="mt-1.5 flex items-center gap-3 text-[11.5px]">
+                <button type="button" onClick={() => navigate(bulkActionUrl(accountId, v))} className="font-medium text-blue-400 hover:text-blue-300 hover:underline">View details</button>
+                {cancelable && <button type="button" onClick={() => cancel(v)} className="text-red-300 hover:underline">Cancel</button>}
+                {v.running && v.runner === "browser" && isLocalBulkAction(v.id) && <span className="text-ink-4">Keep this tab open</span>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      {shown.some((v) => v.final) && (
+        <footer className="border-t border-line px-3.5 py-1.5 text-right">
+          <button type="button" onClick={clearFinished} className="text-[11.5px] text-ink-3 hover:text-ink">Clear finished</button>
+        </footer>
+      )}
+    </section>
+  );
+}

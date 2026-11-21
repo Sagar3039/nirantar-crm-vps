@@ -35,6 +35,7 @@ import { formatDateTimeInZone, resolveTimeZone, timeZoneAbbr } from "@/lib/local
 import useAgencyBranding from "@/components/settings/agency/useAgencyBranding";
 import { NativeSelect } from "@/components/app/kit";
 import { confirmAction, promptText } from "@/components/app/confirm";
+import { startContactsJob } from "@/lib/bulkActions";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -238,22 +239,35 @@ export default function ContactsTab() {
     }
   };
 
-  // Bulk Actions
+  // Bulk Actions run on the server, one job per sub-account of the selection (each is tracked under that
+  // sub-account's Bulk Actions and its audit log, with a version-history snapshot before the change).
+  const runJobs = async (op, params) => {
+    const bySub = new Map();
+    for (const id of selected) {
+      const sub = contacts.find(x => x.id === id)?.sub_account_id || accountId || targetAccountId;
+      if (!sub) continue;
+      if (!bySub.has(sub)) bySub.set(sub, []);
+      bySub.get(sub).push(id);
+    }
+    if (!bySub.size) return { started: 0, error: new Error("Pick a sub-account first: these contacts are not in one.") };
+    const results = await Promise.allSettled([...bySub.entries()].map(([sub, ids]) => startContactsJob({ accountId: sub, op, contactIds: ids, params })));
+    const failed = results.filter(r => r.status === "rejected");
+    return { started: results.length - failed.length, error: failed[0]?.reason || null };
+  };
+
   const handleBulkDelete = async () => {
     if (!selected.length) return;
     const count = selected.length;
-    if (await confirmAction({ title: `Delete ${count} contacts?`, description: "These contacts are permanently deleted. This cannot be undone.", confirmText: "Delete Contacts" })) {
-      toast.loading("Deleting contacts…", { id: "bulk-del" });
-      try {
-        await Promise.all(selected.map(id => _deleteDoc("Contact", id)));
-        setContacts(prev => prev.filter(c => !selected.includes(c.id)));
-        setSelected([]);
-
-
-        toast.success("Contacts deleted successfully", { id: "bulk-del" });
-      } catch (err) {
-        toast.error("Failed to delete contacts", { id: "bulk-del" });
+    if (await confirmAction({ title: `Delete ${count} contacts?`, description: "These contacts are permanently deleted (a version-history snapshot is kept). This runs in the background; follow it under Bulk Actions.", confirmText: "Delete Contacts" })) {
+      const ids = [...selected];
+      const { started, error } = await runJobs("delete", null);
+      if (error && !started) {
+        toast.error(error?.message || "Failed to delete contacts", { id: "bulk-del" });
+        return;
       }
+      setContacts(prev => prev.filter(c => !ids.includes(c.id)));
+      setSelected([]);
+      (error ? toast.warning : toast.success)(error ? `Deleting in the background; part of the selection could not start: ${error.message}` : `Deleting ${count} contacts in the background.`, { id: "bulk-del" });
     }
   };
 
@@ -261,25 +275,16 @@ export default function ContactsTab() {
     if (!selected.length) return;
     const tag = await promptText({ title: `Add tags to ${selected.length} contact${selected.length === 1 ? "" : "s"}`, label: "Tags", description: "Separate several tags with commas.", placeholder: "e.g. vip, follow-up", confirmText: "Add Tags" });
     if (!tag || !tag.trim()) return;
-
-    const count = selected.length;
-    toast.loading("Adding tags…", { id: "bulk-tag" });
-    try {
-      await Promise.all(selected.map(async id => {
-        const c = contacts.find(x => x.id === id);
-        if (c) {
-          const newTags = addTagsCaseInsensitive(tag, c.tags || []);
-          await _updateDoc("Contact", id, { tags: newTags });
-        }
-      }));
-      await load();
-      setSelected([]);
-
-
-      toast.success("Tags added to selected contacts", { id: "bulk-tag" });
-    } catch (err) {
-      toast.error("Failed to update tags", { id: "bulk-tag" });
+    const tags = tag.split(",").map(t => t.trim()).filter(Boolean);
+    const ids = [...selected];
+    const { started, error } = await runJobs("add_tags", { tags });
+    if (error && !started) {
+      toast.error(error?.message || "Failed to update tags", { id: "bulk-tag" });
+      return;
     }
+    setContacts(prev => prev.map(c => (ids.includes(c.id) ? { ...c, tags: addTagsCaseInsensitive(tags.join(", "), c.tags || []) } : c)));
+    setSelected([]);
+    (error ? toast.warning : toast.success)(error ? `Adding tags in the background; part of the selection could not start: ${error.message}` : "Adding the tags in the background.", { id: "bulk-tag" });
   };
 
   const handleExportCsv = () => {

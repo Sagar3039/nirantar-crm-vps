@@ -212,6 +212,10 @@
     "src/bulkMessaging.js",
     "bulkActionScheduler"
   ],
+  "bulkJobs": [
+    "src/bulkJobs.js",
+    "bulkJobs"
+  ],
   "calendarOAuthCallback": [
     "src/calendarSync.js",
     "calendarOAuthCallback"

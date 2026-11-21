@@ -32,6 +32,7 @@ import SubAccountSwitcher from "./SubAccountSwitcher";
 import Dialer from "./Dialer";
 import IncomingCallListener from "./IncomingCallListener";
 import QuickNotesWidget from "./QuickNotesWidget";
+import BulkActionTray from "./bulk/BulkActionTray";
 import NotificationBell from "./notifications/NotificationBell";
 import NavSearchBar from "./search/NavSearchBar";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
@@ -836,6 +837,9 @@ export default function SubAccountLayout() {
           <div id="content-overlay-slot" className="pointer-events-none absolute inset-0 z-40 [&>*]:pointer-events-auto" />
         </div>
       </div>
+
+      {/* Running / just-finished bulk actions (imports, deletes, tags, messages...), on every page of the sub-account */}
+      <BulkActionTray accountId={accountId} uid={user?.uid || null} canSeeAll={isPlatformAdmin || isAgencyOwner || isSubAccountAdmin} />
 
     </div>
   );

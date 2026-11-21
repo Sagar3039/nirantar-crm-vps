@@ -44,6 +44,8 @@ const TENANT_COLLECTIONS = [
   "LeadAdsForm", "LeadAdsLead",
   "PayCreditNote",
   "ReportRollup", // report totals (functions/src/reporting/rollup.js)
+  // Server bulk jobs' work lists (functions/src/bulkJobs.js)
+  "BulkActionChunk",
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that

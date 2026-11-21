@@ -23,6 +23,7 @@
     "billingReconcile",
     "billingUsageSweep",
     "bulkActionScheduler",
+    "bulkJobs",
     "calendarSyncScheduled",
     "campaignAbWinnerScheduler",
     "campaignScheduler",

@@ -66,7 +66,8 @@ import {
   downloadTextFile,
   slugForFile
 } from "./board/boardModel";
-import { buildUpdateOps, buildDeleteOps, commitOps, recordBulkAction, updatableFields, writeErrorMessage } from "./board/bulkOps";
+import { buildUpdateOps, buildDeleteOps, commitOps, opsStats, trackBulkAction, updatableFields, writeErrorMessage } from "./board/bulkOps";
+import { startContactsJob } from "@/lib/bulkActions";
 
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, PageTabs, Segmented, Section, Toolbar, EmptyState, SearchInput } from "@/components/app/kit";
@@ -76,7 +77,6 @@ import { useAuth } from "@/lib/AuthContext";
 import { confirmAction } from "@/components/app/confirm";
 import { dealFromLegacy, lostReasonsFor } from "@/lib/crmModel";
 import { canPerform, getScopedUser } from "@/lib/permissions";
-import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
 import {
   dealWriteFields,
   dealProbability,
@@ -116,7 +116,8 @@ export default function PipelineBoard({
   const prefsKey = `opp_board_prefs_${uid || "anon"}_${accountId || "none"}`;
   const [initialPrefs] = useState(() => readPrefs(prefsKey));
 
-  const [activeTab, setActiveTab] = useState("opportunities");
+  // ?tab=bulk-actions (the floating Bulk Actions tray links here) opens that tab.
+  const [activeTab, setActiveTab] = useState(() => (/^bulk[-_]actions$/.test(new URLSearchParams(window.location.search).get("tab") || "") ? "bulk_actions" : "opportunities"));
   const [activePipelineId, setActivePipelineId] = useState(initialPrefs.pipelineId || null);
   const [boardView, setBoardView] = useState(initialPrefs.view === "list" ? "list" : "kanban");
   const [searchQuery, setSearchQuery] = useState("");
@@ -706,16 +707,23 @@ export default function PipelineBoard({
         return;
       }
       setBulkProgress({ done: 0, total: ops.length });
-      const res = await commitOps(ops, { onProgress: (done, total) => setBulkProgress({ done, total }) });
+      // The Bulk Actions record exists before the first write; selected deals that already match count as done.
+      const unchanged = targets.length - ops.length;
+      const tracker = await trackBulkAction({
+        accountId, agencyId, user, operation, details, total: targets.length, pipeline: activePipeline,
+        title: `${label} (${plural(targets.length)})`
+      });
+      tracker.progress(opsStats({ selected: unchanged, unchanged, done: 0, total: 0 }));
+      const res = await commitOps(ops, {
+        onProgress: (done, total) => {
+          setBulkProgress({ done, total });
+          tracker.progress(opsStats({ selected: unchanged + done, unchanged, done, total: done }));
+        }
+      });
       const migrated = ops.filter((o) => o.kind === "migrate" && res.ids.includes(o.id)).map((o) => o.id);
       if (migrated.length) dropLegacy(migrated);
-      await recordBulkAction({
-        accountId, agencyId, user, operation, details,
-        label: `${label}: ${plural(res.done)}`,
-        count: res.done,
-        failed: res.total - res.done,
-        pipeline: activePipeline
-      });
+      if (res.error) tracker.addErrors([{ reason: `${res.total - res.done} not changed: ${writeErrorMessage(res.error, verb)}`, outcome: "failed" }]);
+      await tracker.finish({ stats: opsStats({ selected: targets.length, unchanged, done: res.done, total: res.total }) });
       setHistoryKey((k) => k + 1);
       if (res.error) {
         console.error("Bulk update stopped:", res.error);
@@ -809,9 +817,19 @@ export default function PipelineBoard({
     setBulkBusy(true);
     setBulkProgress({ done: 0, total: targets.length });
     try {
-      const res = await commitOps(buildDeleteOps(targets), { onProgress: (done, total) => setBulkProgress({ done, total }) });
+      const tracker = await trackBulkAction({
+        accountId, agencyId, user, operation: "delete", total: targets.length, pipeline: activePipeline,
+        title: `Delete ${plural(targets.length)}`
+      });
+      const res = await commitOps(buildDeleteOps(targets), {
+        onProgress: (done, total) => {
+          setBulkProgress({ done, total });
+          tracker.progress({ processed: done, succeeded: done });
+        }
+      });
       dropLegacy(targets.filter((d) => d._legacy && res.ids.includes(d.id)).map((d) => d.id));
-      await recordBulkAction({ accountId, agencyId, user, operation: "delete", label: `Deleted ${plural(res.done)}`, count: res.done, failed: res.total - res.done, pipeline: activePipeline });
+      if (res.error) tracker.addErrors([{ reason: `${res.total - res.done} not deleted: ${writeErrorMessage(res.error, "delete opportunities")}`, outcome: "failed" }]);
+      await tracker.finish({ stats: { processed: res.total, succeeded: res.done, failed: res.total - res.done, skipped: 0 } });
       setHistoryKey((k) => k + 1);
       if (res.error) toast.error(`${res.done} of ${res.total} deleted. ${writeErrorMessage(res.error, "delete opportunities")}`);
       else {
@@ -826,23 +844,16 @@ export default function PipelineBoard({
     }
   };
   const selectedContactIds = useMemo(() => [...new Set(selectedDeals.map((d) => d.contact_id).filter(Boolean))], [selectedDeals]);
+  // Runs as a server bulk job (functions/src/bulkJobs.js): tracked from the start, keeps going if this tab closes.
   const bulkWorkflow = async (automation) => {
     if (!automation || !selectedContactIds.length) return;
     try {
-      const res = await enrollContactsInWorkflow({ accountId, automationId: automation.id, contactIds: selectedContactIds, source: "pipeline" });
-      const name = res?.workflowName || automation.name || "the workflow";
-      const parts = [`${res?.enrolled ?? 0} added to "${name}"`];
-      if (res?.skipped) parts.push(`${res.skipped} already in it`);
-      if (res?.failed) parts.push(`${res.failed} failed`);
-      if (res?.notFound) parts.push(`${res.notFound} not found`);
-      (res?.failed ? toast.warning : toast.success)(parts.join(" · "));
-      await recordBulkAction({
-        accountId, agencyId, user, operation: "workflow",
-        label: `Added to workflow "${name}"`,
-        details: parts.join(" · "),
-        count: res?.enrolled ?? 0,
-        failed: res?.failed ?? 0,
-        pipeline: activePipeline
+      const res = await startContactsJob({
+        accountId, op: "add_to_workflow", contactIds: selectedContactIds, origin: "opportunities",
+        params: { automationId: automation.id, source: "pipeline" }
+      });
+      toast.success(`Adding ${plural(res?.total ?? selectedContactIds.length, "contact", "contacts")} to "${automation.name || "the workflow"}". Follow it in Bulk Actions.`, {
+        action: { label: "View", onClick: () => setActiveTab("bulk_actions") }
       });
       setHistoryKey((k) => k + 1);
     } catch (err) {
