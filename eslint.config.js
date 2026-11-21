@@ -6,7 +6,7 @@ import pluginUnusedImports from "eslint-plugin-unused-imports";
 
 export default [
   // Git worktrees of other branches (agent work in progress) are linted in their own checkout, not from here.
-  { ignores: [".claude/**"] },
+  { ignores: [".claude/**", "tests/e2e/.cache/**"] }, // e2e copies functions/ there for the emulator run
   // The Cloud Functions entry point is CommonJS and returns early once it has loaded the one function an instance
   // serves (cold starts, functions/src/lib/entryPoints.js): a top-level return is valid there.
   { files: ["functions/index.js"], languageOptions: { sourceType: "commonjs" } },
