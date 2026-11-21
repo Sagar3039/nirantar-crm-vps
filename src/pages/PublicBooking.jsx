@@ -377,7 +377,11 @@ export default function PublicBooking() {
                   <CheckCircle2 aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
                   <div>
                     <h2 className="text-[15px] font-semibold text-ink">You're booked</h2>
-                    <p className="mt-0.5 text-[13px] text-ink-3">A confirmation was sent to {booked.contact?.email}.</p>
+                    <p className="mt-0.5 text-[13px] text-ink-3">
+                      {booked.confirmation_email_sent === false
+                        ? "We couldn't email your confirmation, so keep these details or add the event to your calendar below."
+                        : `A confirmation was sent to ${booked.contact?.email}.`}
+                    </p>
                   </div>
                 </div>
                 <dl className="grid gap-2 rounded-lg border border-line bg-surface-2 px-4 py-3 text-[13px]">

@@ -492,6 +492,9 @@ async function notifyAppointment(kind, { appt, apptId, cfg, owner, members, subA
   };
   const msg = core.renderAppointmentMessage(kind, base);
   const sent = { email: false, sms: false, host: false };
+  // Guest email, guest SMS and host email go out together: the booking page waits for them, and one slow provider
+  // call shouldn't add to the others.
+  const jobs = [];
   if (appt.contact_email && !isDnd(contact, "email")) {
     // A calendar invite (.ics) so the guest can add, move or remove the event in any calendar app in one tap.
     let attachments;
@@ -504,10 +507,10 @@ async function notifyAppointment(kind, { appt, apptId, cfg, owner, members, subA
       });
       attachments = [{ data: Buffer.from(ics, "utf8"), filename: "invite.ics", content_type: "text/calendar" }];
     }
-    sent.email = await sendEmailSafe({ to: appt.contact_email, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id, senderName: businessName || undefined, attachments }, kind);
+    jobs.push(sendEmailSafe({ to: appt.contact_email, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id, senderName: businessName || undefined, attachments }, kind).then((ok) => { sent.email = ok; }));
   }
   if (cfg.reminders.sms_enabled && appt.contact_phone && !isDnd(contact, "sms") && appt.sms_consent !== false) {
-    sent.sms = await sendSmsSafe(cfg.sub_account_id, appt.contact_phone, msg.sms, kind);
+    jobs.push(sendSmsSafe(cfg.sub_account_id, appt.contact_phone, msg.sms, kind).then((ok) => { sent.sms = ok; }));
   }
   if (cfg.notify_assigned_user) {
     const hostKind = kind === "confirmation" ? "host_new" : `host_${kind}`;
@@ -521,9 +524,10 @@ async function notifyAppointment(kind, { appt, apptId, cfg, owner, members, subA
     };
     const recipients = [...new Set(hosts.filter((m, i) => wants(i)).map((m) => m?.email).filter((e) => core.EMAIL_RE.test(e || "")))];
     if (recipients.length) {
-      sent.host = await sendEmailSafe({ to: recipients, subject: hostMsg.subject, text: hostMsg.text, html: hostMsg.html, subAccountId: cfg.sub_account_id }, `host ${kind}`);
+      jobs.push(sendEmailSafe({ to: recipients, subject: hostMsg.subject, text: hostMsg.text, html: hostMsg.html, subAccountId: cfg.sub_account_id }, `host ${kind}`).then((ok) => { sent.host = ok; }));
     }
   }
+  await Promise.all(jobs);
   if (apptId) {
     await db.collection("Appointment").doc(apptId).set({ notifications: { [kind]: { ...sent, at: new Date().toISOString() } } }, { merge: true }).catch(() => {});
   }
@@ -690,11 +694,13 @@ async function performBooking({ cfg, members, subAccount, accountId }, input) {
   }).catch((e) => console.warn("[booking] activity:", e.message));
 
   const manageUrl = manageUrlFor(input.baseUrl, token);
-  await notifyAppointment("confirmation", { appt: synced, apptId: apptRef.id, cfg, owner, members, subAccount, contact, manageUrl });
+  const sent = await notifyAppointment("confirmation", { appt: synced, apptId: apptRef.id, cfg, owner, members, subAccount, contact, manageUrl });
 
   return {
     success: true,
     appointment_id: apptRef.id,
+    // The booking page only says "a confirmation was sent" when it really was.
+    confirmation_email_sent: Boolean(sent?.email),
     title: appt.title,
     calendar_name: cfg.name,
     start: slot.start,

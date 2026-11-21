@@ -75,7 +75,7 @@ function stub(rel, exports_) {
 const sent = { email: [], sms: [], pushes: [] };
 stub("../src/lib/admin.js", { db: fakeDb, admin: {} });
 stub("../src/mailbox.js", { MAILBOX_SECRETS: [] });
-stub("../src/email.js", { sendEmailInternal: async (m) => { sent.email.push(m); return { ok: true }; } });
+stub("../src/email.js", { sendEmailInternal: async (m) => { if (sent.failEmail) throw new Error("SendGrid: Maximum credits exceeded"); sent.email.push(m); return { ok: true }; } });
 stub("../src/twilioMessaging.js", { deliverSms: async (acc, m) => { sent.sms.push({ acc, ...m }); return { sid: "SM1" }; } });
 stub("../src/calendarSync.js", {
   OAUTH_PROVIDERS: new Set(["google", "outlook"]),
@@ -270,6 +270,21 @@ test("public: a calendar group slug lists the group's active calendars (calendar
   assert.equal(meta.name, "Consult");
 });
 
+test("public: when the confirmation email fails the booking still succeeds and says the email was not sent", async () => {
+  seed();
+  sent.email.length = 0;
+  const av = await booking.getPublicBookingAvailability.run(req({ accountId: "s1", slug: "consult", from: TARGET_DAY, to: TARGET_DAY }));
+  sent.failEmail = true;
+  try {
+    const res = await booking.createPublicBooking.run(req(bookingData(av.slots[0].start)));
+    assert.ok(res.success && res.appointment_id);
+    assert.equal(res.confirmation_email_sent, false);
+    assert.equal(store.get(`Appointment/${res.appointment_id}`).notifications.confirmation.email, false);
+  } finally {
+    sent.failEmail = false;
+  }
+});
+
 test("public: book -> contact + mapped field + appointment + token; slot then taken; manage, reschedule, cancel", async () => {
   seed();
   const av = await booking.getPublicBookingAvailability.run(req({ accountId: "s1", slug: "consult", from: TARGET_DAY, to: TARGET_DAY }));
@@ -278,6 +293,7 @@ test("public: book -> contact + mapped field + appointment + token; slot then ta
   await assert.rejects(booking.createPublicBooking.run(req(bookingData(av.slots[0].start, { consent: false }))), /consent/);
   const res = await booking.createPublicBooking.run(req(bookingData(av.slots[0].start)));
   assert.ok(res.success && res.manage_token);
+  assert.equal(res.confirmation_email_sent, true);
   const appt = store.get(`Appointment/${res.appointment_id}`);
   assert.equal(appt.owner_uid, "u1");
   assert.equal(appt.answers.company, "Initech");

@@ -195,8 +195,30 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId: reques
     if (ticket) await require("./billing/hooks").releaseUsage(ticket, "provider_rejected");
     const body = err?.response?.body;
     const sgMessage = body?.errors?.map((e) => e.message).join("; ") || err.message || "Failed to send email";
-    throw new Error(`SendGrid: ${sgMessage}`);
+    const status = Number(err?.code) || Number(err?.response?.statusCode) || null;
+    // The account itself can't send (credits used up, key revoked or suspended): every email on it fails until someone
+    // fixes the account, so log it as an error (the error-log alert pages the platform owner) rather than a warning.
+    const providerUnavailable = providerAccountUnavailable(sgMessage, status);
+    const keyOwner = platformSender || providerAccount === "platform" ? "platform" : "workspace";
+    if (providerUnavailable) console.error(`[email] SendGrid account unavailable (${keyOwner} key): ${sgMessage}`);
+    // The "SendGrid: ..." text is kept for callers that classify retries by message; `userMessage` is what people see.
+    const out = new Error(`SendGrid: ${sgMessage}`);
+    out.status = status;
+    out.providerUnavailable = providerUnavailable;
+    out.keyOwner = keyOwner;
+    out.userMessage = providerUnavailable
+      ? (keyOwner === "platform"
+        ? "This email couldn't be sent because the email service isn't available right now. The platform team has been alerted."
+        : "Your SendGrid account refused this email (" + sgMessage + "). Check the account in Settings > Email Services.")
+      : null;
+    throw out;
   }
+}
+
+/** SendGrid answers that mean the account can't send at all (not a problem with this one message). */
+function providerAccountUnavailable(message, status) {
+  if (status === 401 || status === 403) return true;
+  return /maximum credits exceeded|credits? (have been )?exceeded|account (is |has been )?(disabled|suspended|deactivated)|unauthori[sz]ed|forbidden|does not have permission/i.test(String(message || ""));
 }
 
 /** Domain that receives replies through SendGrid Inbound Parse (wave/conversations.js emailInbound). Optional. */
@@ -385,6 +407,7 @@ async function performEmailSend(scopedAccountId, sender, data = {}) {
   } catch (err) {
     // Mailbox (Gmail/Outlook) errors are already user-facing HttpsErrors.
     if (err instanceof HttpsError) throw err;
+    if (err.userMessage) throw new HttpsError(err.keyOwner === "platform" ? "unavailable" : "failed-precondition", err.userMessage);
     const msg = err.message || "Failed to send email";
     if (/verified/i.test(msg)) {
       throw new HttpsError("failed-precondition", msg);
@@ -529,4 +552,4 @@ const validateSendGridKey = onCall(async (request) => {
   throw new HttpsError("unavailable", `Could not verify SendGrid key (HTTP ${result.statusCode}).`);
 });
 
-module.exports = { sendEmail, sendEmailInternal, performEmailSend, resolveDefaultSender, platformEmailSettings, DEFAULT_SENDER_NAME, inboundEmailDomain, saveEmailSettings, getEmailStatus, validateSendGridKey };
+module.exports = { sendEmail, sendEmailInternal, performEmailSend, resolveDefaultSender, platformEmailSettings, DEFAULT_SENDER_NAME, inboundEmailDomain, saveEmailSettings, getEmailStatus, validateSendGridKey, providerAccountUnavailable };
