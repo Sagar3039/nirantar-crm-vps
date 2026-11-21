@@ -197,10 +197,11 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId: reques
     const sgMessage = body?.errors?.map((e) => e.message).join("; ") || err.message || "Failed to send email";
     const status = Number(err?.code) || Number(err?.response?.statusCode) || null;
     // The account itself can't send (credits used up, key revoked or suspended): every email on it fails until someone
-    // fixes the account, so log it as an error (the error-log alert pages the platform owner) rather than a warning.
+    // fixes the account, so log it at ERROR severity (the error-log alert pages the platform owner), not as a warning.
     const providerUnavailable = providerAccountUnavailable(sgMessage, status);
     const keyOwner = platformSender || providerAccount === "platform" ? "platform" : "workspace";
-    if (providerUnavailable) console.error(`[email] SendGrid account unavailable (${keyOwner} key): ${sgMessage}`);
+    // firebase-functions logger: plain console.error lands without a severity, so it would never trip the alert.
+    if (providerUnavailable) require("firebase-functions/logger").error(`[email] SendGrid account unavailable (${keyOwner} key): ${sgMessage}`, { status, keyOwner });
     // The "SendGrid: ..." text is kept for callers that classify retries by message; `userMessage` is what people see.
     const out = new Error(`SendGrid: ${sgMessage}`);
     out.status = status;
