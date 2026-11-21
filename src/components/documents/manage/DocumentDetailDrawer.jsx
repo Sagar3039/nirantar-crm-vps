@@ -18,7 +18,7 @@ import { RowMenu } from "@/components/automation/list/ListUi";
 import { canSignNow } from "../documentModel";
 import {
   isDraft, isWaiting, canDeleteDocument, canVoidDocument, documentValue, formatMoney, describeEvent, EVENT_TONE,
-  flattenFieldValues, toMillis, statusOf,
+  flattenFieldValues, toMillis, statusOf, recipientDelivery, recipientDisplayStatus,
 } from "./manageModel";
 import { useDocumentEvents } from "./documentsData";
 import { remindAction, copyLinkAction, downloadAction, voidAction, deleteAction, duplicateAction, saveAsTemplateAction } from "./documentActions";
@@ -156,10 +156,15 @@ export default function DocumentDetailDrawer({
                             {[r.channel !== "sms" && r.email, r.channel !== "email" && r.phone].filter(Boolean).join(" · ") || "No contact details"}
                           </p>
                         </div>
-                        <RecipientStatusPill status={r.status} />
+                        <RecipientStatusPill status={recipientDisplayStatus(r)} />
                       </div>
+                      {recipientDelivery(r).undelivered && (
+                        <p role="status" className="mt-1.5 text-[12px] leading-5 text-red-300">
+                          {recipientDelivery(r).reason} Fix it and press Remind, or copy the link and send it another way.
+                        </p>
+                      )}
                       <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-3">
-                        {r.sent_at && <Stamp label="Sent" at={r.sent_at} />}
+                        {r.sent_at && <Stamp label={recipientDelivery(r).undelivered ? "Last tried" : "Sent"} at={recipientDelivery(r).at || r.sent_at} />}
                         {r.viewed_at && <Stamp label="Viewed" at={r.viewed_at} />}
                         {r.signed_at && <Stamp label="Signed" at={r.signed_at} />}
                         {r.declined_at && <Stamp label="Declined" at={r.declined_at} />}

@@ -46,6 +46,30 @@ async function loadCallerProfile(uid) {
   return snap.exists ? snap.data() : null;
 }
 
+/**
+ * Reads made while checking one request, kept for that request only (WeakMap on the request object): a callable that
+ * calls requireAccountAccess, then requireActiveUser, then loadSubAccountFor reads the caller's profile and the
+ * sub-account once each instead of twice. Nothing outlives the request, so a changed role applies to the next call.
+ */
+const requestReads = new WeakMap();
+function memoFor(request, key, load) {
+  if (!request || typeof request !== "object") return load();
+  let reads = requestReads.get(request);
+  if (!reads) requestReads.set(request, (reads = new Map()));
+  if (!reads.has(key)) {
+    const pending = load();
+    reads.set(key, pending);
+    pending.catch(() => reads.delete(key)); // a failed read is retried by the next check, not remembered
+  }
+  return reads.get(key);
+}
+const shallow = (v) => (v && typeof v === "object" ? { ...v } : v);
+
+/** The sub-account for this request (read once per request; see requestReads). */
+async function loadSubAccountFor(request, accountId) {
+  return shallow(await memoFor(request, `sub:${accountId}`, () => loadSubAccount(accountId)));
+}
+
 /** Older role names still honoured by isPlatformAdmin / isAgencyOwner / isSubAccountAdmin below. */
 const LEGACY_ROLE_ALIASES = ["platformAdmin", "agency_admin", "admin", "owner", "subaccount_admin"];
 const ACCEPTED_ROLES = new Set([...VALID_ROLES, ...LEGACY_ROLE_ALIASES]);
@@ -66,7 +90,7 @@ async function requireActiveUser(request) {
   if (isChatToken(auth)) {
     throw new HttpsError("permission-denied", "This sign-in is for website chat only.");
   }
-  const profile = await loadCallerProfile(auth.uid);
+  const profile = shallow(await memoFor(request, `profile:${auth.uid}`, () => loadCallerProfile(auth.uid)));
   if (!profile || profile.status !== "active") {
     throw new HttpsError(
       "permission-denied",
@@ -221,6 +245,10 @@ function isSuspendedInSubAccount(profile, accId, subAgencyId) {
  * pseudo-account an agency owner gets back their own per-agency key.
  */
 async function requireAccountAccess(request, accountId) {
+  // The sub-account is read alongside the caller's profile (one round trip instead of two); both stay with the request.
+  if (typeof accountId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(accountId.trim()) && !isAgencyDefaultKey(accountId.trim()) && request?.auth && !isChatToken(request.auth)) {
+    loadSubAccountFor(request, accountId.trim()).catch(() => null);
+  }
   const caller = await requireActiveUser(request);
   const accId = requireString(accountId, "accountId");
 
@@ -246,7 +274,7 @@ async function requireAccountAccess(request, accountId) {
     throw new HttpsError("permission-denied", "Your user profile is not linked to any agency.");
   }
 
-  const subAccount = await loadSubAccount(accId);
+  const subAccount = await loadSubAccountFor(request, accId);
   if (!subAccount) {
     throw new HttpsError("not-found", "Sub-account not found.");
   }
@@ -608,6 +636,7 @@ module.exports = {
   assertCanSendMessages,
   assertPaymentsAction,
   loadSubAccount,
+  loadSubAccountFor,
   loadCallerProfile,
   agencyDefaultKey,
   isAgencyDefaultKey,

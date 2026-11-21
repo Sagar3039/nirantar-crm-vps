@@ -43,6 +43,7 @@ const TENANT_COLLECTIONS = [
   // Facebook & Instagram Lead Ads (functions/src/leadAds/store.js)
   "LeadAdsForm", "LeadAdsLead",
   "PayCreditNote",
+  "ReportRollup", // report totals (functions/src/reporting/rollup.js)
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that

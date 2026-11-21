@@ -721,8 +721,35 @@ export default function ConversationBubble({
 
           <AttachmentList attachments={message.attachments} mediaUrl={message.mediaUrl} tone="out" />
         </div>
+        {(status === "failed" || status === "undelivered") && (
+          <p role="status" className="mt-1 text-right text-[11.5px] leading-5 text-red-300">
+            Not delivered{deliveryFailureText(message) ? `: ${deliveryFailureText(message)}` : "."}
+          </p>
+        )}
       </div>
     </div>
   );
+}
+
+/** Carrier error codes Twilio reports on status callbacks, in words (the server stores the code as error_code). */
+const SMS_ERROR_TEXT = {
+  21610: "the person replied STOP, so they can't be texted.",
+  21614: "the number isn't a mobile number.",
+  30003: "the phone was switched off or out of reach.",
+  30004: "the number has blocked messages.",
+  30005: "the number doesn't exist or is no longer in service.",
+  30006: "the number is a landline or can't receive texts.",
+  30007: "the carrier filtered it as spam.",
+  30008: "the carrier couldn't deliver it.",
+  63016: "WhatsApp only allows a template message outside the 24-hour reply window.",
+};
+
+/** Why an outgoing message failed: the server's plain reason (message.error), else the carrier's code in words. */
+export function deliveryFailureText(message) {
+  const reason = String(message?.error || "").trim();
+  if (reason) return reason;
+  const code = Number(message?.error_code);
+  if (SMS_ERROR_TEXT[code]) return SMS_ERROR_TEXT[code];
+  return Number.isFinite(code) && code > 0 ? `the carrier couldn't deliver it (error ${code}).` : "";
 }
 

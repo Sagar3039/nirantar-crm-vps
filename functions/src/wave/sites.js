@@ -15,5 +15,5 @@ module.exports = {
   submitForm: api.submitForm,
   publishSite: api.publishSite,
   unpublishSite: api.unpublishSite,
-  sitesOnSiteWrite: api.sitesOnSiteWrite,
+  sitesOnSiteWrite: require("../sites/triggers").sitesOnSiteWrite,
 };

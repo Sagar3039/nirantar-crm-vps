@@ -165,6 +165,9 @@ function activityToMessage(a) {
     status: a.status || "delivered",
     queued_until: a.queued_until || null, // promotional SMS through MSG91 waiting for 10:00 IST
     error_message: a.error_message || "", // why WhatsApp (Meta) didn't deliver it, in plain words
+    // Why a message failed (server: plain words; Twilio status callbacks: error_code), shown under the bubble.
+    error: typeof a.error === "string" ? a.error : "",
+    error_code: a.error_code || a.delivery_error_code || "",
     timestamp: new Date(a.created_date || a.timestamp || Date.now()).getTime(),
     visibility: a.visibility || "public",
     attachments: Array.isArray(a.attachments) ? a.attachments : [],

@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ruleMatches, validateFields, visibleSteps } from "./formModel";
-import { captureUtm, sessionId, submitPublicForm, urlParam } from "./publicApi";
+import { captureUtm, sessionId, submitPublicForm, urlParam, warmUpFormSubmit } from "./publicApi";
 
 const inputBase =
   "block w-full rounded-lg border px-3 py-2 text-[15px] leading-6 outline-none transition-[border-color,box-shadow] focus-visible:ring-2";
@@ -117,6 +117,11 @@ export default function FormRenderer({ form, accountId, formId, preview = false,
   const [done, setDone] = useState(null);
   const [honeypot, setHoneypot] = useState("");
   const rootRef = useRef(null);
+
+  // Start the submit function while the visitor types, so Submit doesn't wait for it to boot (not in the builder preview).
+  useEffect(() => {
+    if (!preview && formId) warmUpFormSubmit();
+  }, [preview, formId]);
 
   // Hidden fields take their value from the URL (or the embedding page's URL), else their default.
   useEffect(() => {

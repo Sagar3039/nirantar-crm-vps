@@ -1189,6 +1189,9 @@ service cloud.firestore {
     match /DltTemplate/{docId} { allow read, write: if false; }
     match /SmsQueue/{docId} { allow read, write: if false; }
     match /SmsMessageLog/{docId} { allow read, write: if false; }
+    // Report totals (contacts, calls / messages, appointments per day) kept by the Contact / Activity / Appointment
+    // triggers and read by the reportSummary function (functions/src/reporting/), which checks access itself.
+    match /ReportRollup/{docId} { allow read, write: if false; }
 
     // ---- Agency: audit trail + feature ideas -----------------------------
     // Written only by Cloud Functions (functions/src/lib/audit.js writeAudit); the UI reads it via listAuditLogs.

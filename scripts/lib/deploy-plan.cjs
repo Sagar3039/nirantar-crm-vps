@@ -96,8 +96,10 @@ const isOwnSource = (file) => samePath(file).startsWith(samePath(FUNCTIONS_DIR) 
 const rel = (file) => path.relative(ROOT, file).split(path.sep).join("/");
 
 // Non-literal require() calls that are understood: index.js loads src/wave/* in a loop (index.js changing deploys
-// everything anyway) and lib/admin.js may load a service-account file named by an env var (not part of the source).
-const DYNAMIC_REQUIRE_OK = new Set(["functions/index.js", "functions/src/lib/admin.js"]);
+// everything anyway), lib/admin.js may load a service-account file named by an env var (not part of the source), and
+// lib/entryPoints.js loads, for index.js, the module src/entryPoints.json names for a function - a module index.js
+// loads anyway (both files are part of what every function loads, so changing them deploys everything).
+const DYNAMIC_REQUIRE_OK = new Set(["functions/index.js", "functions/src/lib/admin.js", "functions/src/lib/entryPoints.js"]);
 
 const requireCache = new Map();
 function staticRequires(file) {

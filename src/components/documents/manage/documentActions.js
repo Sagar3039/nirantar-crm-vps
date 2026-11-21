@@ -18,6 +18,13 @@ export async function remindAction({ accountId, doc, recipient = null }) {
   try {
     const res = await remindDocument({ accountId, documentId: doc.id, recipientId: recipient?.id || null });
     const n = Number(res?.reminded);
+    const failed = Array.isArray(res?.failed) ? res.failed : [];
+    if (failed.length) {
+      // The reminder didn't reach them: the reason, not "Reminder sent".
+      const who = failed.map((f) => f.name || "the recipient").join(", ");
+      toast.error(`Reminder not delivered to ${who}. ${failed[0].error || ""}`.trim(), { id, duration: 12000 });
+      return false;
+    }
     toast.success(
       recipient ? `Reminder sent to ${recipient.name || "the recipient"}.`
         : Number.isFinite(n) ? (n ? `Reminder sent to ${n} recipient${n === 1 ? "" : "s"}.` : "Nobody needs a reminder right now.")

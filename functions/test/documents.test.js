@@ -118,7 +118,7 @@ function draft(over = {}) {
   };
 }
 
-function setup({ doc = draft(), rateLimit = null } = {}) {
+function setup({ doc = draft(), rateLimit = null, sendEmail = null } = {}) {
   const f = makeDb();
   let clock = NOW;
   const emails = [];
@@ -133,7 +133,7 @@ function setup({ doc = draft(), rateLimit = null } = {}) {
   const svc = createDocumentsService({
     db: f.db,
     now: () => clock,
-    sendEmail: async (m) => { emails.push(m); return { ok: true }; },
+    sendEmail: async (m) => { emails.push(m); if (sendEmail) return sendEmail(m); return { ok: true }; },
     sendSms: async (m) => { sms.push(m); return { sid: "SM1" }; },
     saveImage: async ({ path: p, buffer }) => { images.set(p, buffer); return `https://firebasestorage.googleapis.com/v0/b/test/o/${encodeURIComponent(p)}?alt=media&token=t`; },
     loadImage: async (p) => images.get(p) || null,
@@ -717,4 +717,54 @@ test("workflow action Send document: dry run, create + send from a template, ide
   } finally {
     docActions.deps.service = saved;
   }
+});
+
+// ================================================================= delivery outcome (live audit: "Sent" though the email failed)
+test("delivery: a refused email is recorded on the recipient as not delivered, with a plain reason; a later reminder that works clears it", async () => {
+  let refuse = true;
+  const sendEmail = async () => {
+    if (!refuse) return { ok: true };
+    // What email.js sendEmailInternal throws when the platform's SendGrid account is out of credits.
+    const err = new Error("SendGrid: Maximum credits exceeded");
+    err.status = 400;
+    err.providerUnavailable = true;
+    err.keyOwner = "platform";
+    err.userMessage = "This email couldn't be sent because the email service isn't available right now. The platform team has been alerted.";
+    throw err;
+  };
+  const { h, out } = await sentDoc({}, { sendEmail });
+  assert.equal(out.sent, 0);
+  assert.equal(out.failed.length, 1);
+  assert.match(out.failed[0].error, /^Email: This email couldn't be sent because the email service isn't available/);
+  assert.ok(!/SendGrid|credits/i.test(out.failed[0].error), "the provider's raw answer is not shown");
+  const r1 = h.doc().recipients[0];
+  assert.equal(r1.status, "sent", "the link is live: the recipient can still be reminded or sent the link another way");
+  assert.equal(r1.delivery.status, "failed");
+  assert.equal(r1.delivery.kind, "request");
+  assert.deepEqual(r1.delivery.channels, { email: "failed" });
+  assert.match(r1.delivery.reason, /^Email: This email couldn't be sent/);
+  assert.equal(h.doc().recipients[1].delivery, undefined, "only the people who were messaged get an outcome");
+
+  // A reminder while it still fails says so instead of "reminded".
+  const again = await h.svc.remind({ accountId: "s1", documentId: "d1", actor: { uid: "u1" } });
+  assert.equal(again.reminded, 0);
+  assert.equal(again.failed.length, 1);
+  assert.equal(h.doc().recipients[0].delivery.kind, "reminder");
+
+  refuse = false;
+  assert.deepEqual(await h.svc.remind({ accountId: "s1", documentId: "d1", actor: { uid: "u1" } }), { reminded: 1 });
+  const fixed = h.doc().recipients[0].delivery;
+  assert.equal(fixed.status, "sent");
+  assert.equal(fixed.reason, null);
+});
+
+test("delivery: the shared plain-words reasons for email and text failures", () => {
+  const { emailFailureReason, smsFailureReason } = require("../src/lib/deliveryReason");
+  assert.equal(emailFailureReason(new Error("No SendGrid API key configured. Add one in Email Settings.")), "Email isn't set up for this account yet. Add a sender in Settings > Email Services.");
+  assert.equal(emailFailureReason(new Error("Invalid recipient email address: x")), "The email address isn't valid.");
+  assert.equal(emailFailureReason(new Error("SendGrid: The from address does not match a verified Sender Identity.")), "The sender address isn't verified with the email service. Verify it in Settings > Email Services.");
+  assert.match(emailFailureReason(Object.assign(new Error("SendGrid: Maximum credits exceeded"), { userMessage: "Your SendGrid account refused this email." })), /^Your SendGrid account refused/);
+  assert.equal(smsFailureReason(21610), "The person replied STOP, so they can't be texted.");
+  assert.equal(smsFailureReason({ details: { code: 30006 } }), "The number is a landline or can't receive texts.");
+  assert.equal(smsFailureReason(99999), "The phone carrier couldn't deliver it (error 99999).");
 });

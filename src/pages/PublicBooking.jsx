@@ -6,15 +6,15 @@
  * and the booking itself. There is no client-side fallback: an unknown or inactive calendar shows
  * "calendar not found".
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, CalendarPlus, CheckCircle2, ChevronRight, Clock, Download, ExternalLink, Loader2, MapPin, Phone, Users, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, NativeSelect } from "@/components/app/kit";
-import SlotPicker, { formatLongDate, formatTime, viewerTimezone } from "@/components/calendar/SlotPicker";
-import { bookPublic, bookingErrorMessage, getPublicCalendar, getPublicSlots } from "@/components/calendar/bookingApi";
+import SlotPicker, { formatLongDate, formatTime, slotRangeForMonth, viewerTimezone } from "@/components/calendar/SlotPicker";
+import { bookPublic, bookingErrorMessage, getPublicCalendar, getPublicSlots, warmUpBooking } from "@/components/calendar/bookingApi";
 import { downloadIcs, googleCalendarUrl, outlookCalendarUrl } from "@/components/calendar/calendarLinks";
 import { useNoIndex, usePageHead } from "@/hooks/usePageHead";
 import { NOINDEX, INDEX } from "@/lib/seo";
@@ -143,9 +143,16 @@ export default function PublicBooking() {
   const [submitError, setSubmitError] = useState("");
   const [booked, setBooked] = useState(null);
 
+  // Each booking call runs in its own function, and each one's first start took seconds. So the page starts all three
+  // at once: the calendar, this month's open times (handed to the time picker when it asks for them) and a warm-up of
+  // the booking function, instead of one after another.
+  const firstMonth = useRef(null);
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    const { from, to } = slotRangeForMonth(new Date());
+    firstMonth.current = { from, to, used: false, promise: getPublicSlots(accountId, slug, from, to).catch(() => null) };
+    warmUpBooking();
     getPublicCalendar(accountId, slug)
       .then((meta) => {
         if (!alive) return;
@@ -175,7 +182,15 @@ export default function PublicBooking() {
     : null;
   usePageHead(headSpec, headSpec ? `${cal.id}:${isEmbedded}` : "");
 
-  const loadSlots = useCallback((from, to) => getPublicSlots(cal?.sub_account_id || accountId, cal?.id || slug, from, to), [cal, accountId, slug]);
+  const loadSlots = useCallback((from, to) => {
+    const fresh = () => getPublicSlots(cal?.sub_account_id || accountId, cal?.id || slug, from, to);
+    const pre = firstMonth.current;
+    if (pre && !pre.used && pre.from === from && pre.to === to) {
+      pre.used = true;
+      return pre.promise.then((res) => res || fresh());
+    }
+    return fresh();
+  }, [cal, accountId, slug]);
 
   const validate = () => {
     const e = {};

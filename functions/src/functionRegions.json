@@ -73,6 +73,7 @@
     "recomputeContactScores",
     "removeSubAccountStaff",
     "repairTenantData",
+    "reportSummary",
     "reprovisionTwilioVoice",
     "retryWorkflowRun",
     "revokeMySessions",

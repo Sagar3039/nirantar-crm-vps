@@ -7,6 +7,9 @@ import pluginUnusedImports from "eslint-plugin-unused-imports";
 export default [
   // Git worktrees of other branches (agent work in progress) are linted in their own checkout, not from here.
   { ignores: [".claude/**"] },
+  // The Cloud Functions entry point is CommonJS and returns early once it has loaded the one function an instance
+  // serves (cold starts, functions/src/lib/entryPoints.js): a top-level return is valid there.
+  { files: ["functions/index.js"], languageOptions: { sourceType: "commonjs" } },
   {
     // All app code (App.jsx, main.jsx, lib, hooks, utils too - they used to be skipped). Only the generated shadcn/ui
     // primitives are left out.

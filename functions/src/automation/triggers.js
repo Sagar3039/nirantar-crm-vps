@@ -51,14 +51,21 @@ function snapshotData(snap) {
 /**
  * Shared write handler. Workflows, staff notifications and the optional `afterWrite` job run independently: one of
  * them failing never skips the others (a crashing workflow must not swallow the "assigned to you" email).
+ * `bookkeeping` (report roll-ups, the "Contact created" timeline entry) starts at once, alongside the workflows, so it
+ * never waits behind a long workflow run.
  */
-function writtenHandler(detect, { afterWrite = null } = {}) {
+function writtenHandler(detect, { afterWrite = null, bookkeeping = null } = {}) {
   return async (event) => {
     const deadline = Date.now() + TRIGGER_BUDGET_MS;
     const before = snapshotData(event.data?.before);
     const after = snapshotData(event.data?.after);
     const docId = event.params.docId;
     const label = event.document || docId;
+    const books = bookkeeping
+      ? Promise.resolve()
+        .then(() => bookkeeping(docId, before, after, event.id || null))
+        .catch((err) => console.error(`[automation] bookkeeping failed for ${label}:`, err))
+      : null;
     let events = [];
     try {
       // Deleted records (opportunity_deleted) carry the last known data.
@@ -87,7 +94,25 @@ function writtenHandler(detect, { afterWrite = null } = {}) {
         console.error(`[automation] follow-up job failed for ${label}:`, err);
       }
     }
+    if (books) await books;
   };
+}
+
+/**
+ * Report roll-ups (reporting/report.js applyWrite): contacts, calls / messages and appointments are counted as they are
+ * written, so the Reporting pages read totals instead of every record. Records that add nothing return at once; the
+ * event id makes a redelivered event count once.
+ */
+const rollup = (kind) => (docId, before, after, eventId = null) => require("../reporting/report").applyWrite(require("../lib/admin").db, kind, before, after, { eventId });
+
+/** New contacts: roll-ups plus a "Contact created" entry on their timeline (lib/contactCreated.js), whoever made them. */
+async function contactBookkeeping(docId, before, after, eventId = null) {
+  const { db: adminDb } = require("../lib/admin");
+  const jobs = [rollup("Contact")(docId, before, after, eventId)];
+  if (!before && after) jobs.push(require("../lib/contactCreated").logContactCreated(adminDb, docId, before, after));
+  const results = await Promise.allSettled(jobs);
+  const failed = results.find((r) => r.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 /** Deals: say so when the loop guard stops a chain of workflow-made changes. */
@@ -99,7 +124,10 @@ function logDealHopLimit(docId, before, after) {
 
 /** The Contact / Deal handlers (exported for tests). */
 const writeHandlers = {
-  Contact: writtenHandler(engine.detectContactEvents, { afterWrite: (id, before, after) => require("./opportunityJobs").syncContactToDeals(id, before, after) }),
+  Contact: writtenHandler(engine.detectContactEvents, {
+    afterWrite: (id, before, after) => require("./opportunityJobs").syncContactToDeals(id, before, after),
+    bookkeeping: contactBookkeeping,
+  }),
   Deal: writtenHandler(engine.detectDealEvents, { afterWrite: logDealHopLimit }),
 };
 
@@ -110,7 +138,7 @@ function retargetAppointmentWaits(docId, before, after) {
   return require("./runner").retargetAppointmentWaits(docId, before, after);
 }
 
-writeHandlers.Appointment = writtenHandler(engine.detectAppointmentEvents, { afterWrite: retargetAppointmentWaits });
+writeHandlers.Appointment = writtenHandler(engine.detectAppointmentEvents, { afterWrite: retargetAppointmentWaits, bookkeeping: rollup("Appointment") });
 const automationOnAppointmentWrite = onDocumentWritten(options("Appointment/{docId}"), writeHandlers.Appointment);
 
 // Clicks recorded by the trackLink endpoint ("Trigger Link Clicked").
@@ -118,7 +146,10 @@ const automationOnLinkClick = onDocumentWritten(options("TriggerLinkClick/{docId
 
 // Activity covers inbound messages, notes and tasks (created / completed), so it is watched on every write. A task's
 // "Task due reminder" docs follow its due date / status (sweeps.syncTaskReminders; returns at once for non-tasks).
-writeHandlers.Activity = writtenHandler(engine.detectActivityEvents, { afterWrite: (id, before, after) => require("./sweeps").syncTaskReminders(id, before, after) });
+writeHandlers.Activity = writtenHandler(engine.detectActivityEvents, {
+  afterWrite: (id, before, after) => require("./sweeps").syncTaskReminders(id, before, after),
+  bookkeeping: rollup("Activity"),
+});
 const automationOnActivityWrite = onDocumentWritten(options("Activity/{docId}"), writeHandlers.Activity);
 
 const { onCall, HttpsError } = require("firebase-functions/v2/https");

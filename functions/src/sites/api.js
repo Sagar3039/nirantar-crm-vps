@@ -16,15 +16,14 @@
  *  submitForm    HTTP  POST {accountId, formId, answers, utm, page, sessionId, _hp, _t}
  *  publishSite   callable {accountId, siteId} -> { url, pages }
  *  unpublishSite callable {accountId, siteId}
- *  sitesOnSiteWrite  Firestore trigger on Site/{id}: releases the site's custom-domain claim when its domain is
- *                    removed / changed, and takes a deleted site offline (slug, pages, domain claim).
+ *  sitesOnSiteWrite  Firestore trigger on Site/{id} (./triggers.js, which calls onSiteWritten here): releases the
+ *                    site's custom-domain claim when its domain is removed / changed, and takes a deleted site offline.
  *
  * Collections written here (all client-locked): FormSubmission, SitePage, SiteSlug, SiteDomain, SiteVisit.
  * Contact + Activity + Form.submission_count are also written by submitForm.
  */
 const crypto = require("node:crypto");
 const { onRequest, onCall, HttpsError } = require("firebase-functions/v2/https");
-const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { FieldValue } = require("firebase-admin/firestore");
 const { db } = require("../lib/admin");
 const { requirePermission, normalizePhoneNumber } = require("../lib/guard");
@@ -91,31 +90,25 @@ async function getPublicForm({ accountId, formId }) {
   return { status: 200, body: { form: F.publicFormView(form, formId) }, cache: "public, max-age=30, s-maxage=60" };
 }
 
+/** The existing contact for a submission: email as typed, then lower-case, then phone as typed, then normalised. */
 async function findContact(accountId, email, phone) {
-  if (email) {
-    for (const candidate of new Set([email, email.toLowerCase()])) {
-      const snap = await db.collection("Contact").where("sub_account_id", "==", accountId).where("email", "==", candidate).limit(1).get();
-      if (!snap.empty) return { id: snap.docs[0].id, ...snap.docs[0].data() };
-    }
-  }
-  if (phone) {
-    const norm = normalizePhoneNumber(phone);
-    for (const candidate of new Set([phone.trim(), norm].filter(Boolean))) {
-      const snap = await db.collection("Contact").where("sub_account_id", "==", accountId).where("phone", "==", candidate).limit(1).get();
-      if (!snap.empty) return { id: snap.docs[0].id, ...snap.docs[0].data() };
-    }
-  }
-  return null;
+  const lookups = [];
+  if (email) for (const candidate of new Set([email, email.toLowerCase()])) lookups.push(["email", candidate]);
+  if (phone) for (const candidate of new Set([phone.trim(), normalizePhoneNumber(phone)].filter(Boolean))) lookups.push(["phone", candidate]);
+  // All lookups at once (the visitor waits for them); the first hit in the order above wins, as before.
+  const snaps = await Promise.all(lookups.map(([field, value]) => db.collection("Contact").where("sub_account_id", "==", accountId).where(field, "==", value).limit(1).get()));
+  const hit = snaps.find((s) => !s.empty);
+  return hit ? { id: hit.docs[0].id, ...hit.docs[0].data() } : null;
 }
 
 async function customFieldIds(accountId, form) {
-  const wanted = F.allFields(form).map((f) => String(f.map_to || "")).filter((m) => m.startsWith("cf:")).map((m) => m.slice(3)).filter(F.isId);
+  const wanted = [...new Set(F.allFields(form).map((f) => String(f.map_to || "")).filter((m) => m.startsWith("cf:")).map((m) => m.slice(3)).filter(F.isId))];
+  const snaps = await Promise.all(wanted.map((id) => db.collection("CustomField").doc(id).get()));
   const ids = new Set();
-  for (const id of new Set(wanted)) {
-    const snap = await db.collection("CustomField").doc(id).get();
-    const cf = snap.exists ? snap.data() : null;
+  wanted.forEach((id, i) => {
+    const cf = snaps[i].exists ? snaps[i].data() : null;
     if (cf && (!cf.sub_account_id || cf.sub_account_id === accountId)) ids.add(id);
-  }
+  });
   return ids;
 }
 
@@ -153,11 +146,16 @@ async function submitFormHandler(rawBody, { ip } = {}) {
   if (!F.isId(accountId) || !F.isId(formId)) return { status: 400, body: { error: "accountId and formId are required." } };
 
   const ipKey = ipHash(ip || "unknown");
-  if (await limited("form_ip", ipKey, LIMITS.submitPerIpPerMinute)) {
+  // The visitor waits for this whole function, so independent reads run together: the per-network limit with the
+  // form, then the per-form limit with the sub-account, the custom fields and the existing-contact lookup.
+  const [ipLimited, snap] = await Promise.all([
+    limited("form_ip", ipKey, LIMITS.submitPerIpPerMinute),
+    db.collection("Form").doc(formId).get(),
+  ]);
+  if (ipLimited) {
     return { status: 429, body: { error: "Too many submissions from your network. Wait a minute and try again." } };
   }
 
-  const snap = await db.collection("Form").doc(formId).get();
   const form = snap.exists ? snap.data() : null;
   if (!form || form.sub_account_id !== accountId) return { status: 404, body: { error: "This form does not exist." } };
   if (form.status === "draft" || form.archived) return { status: 403, body: { error: "This form is not accepting submissions." } };
@@ -169,14 +167,19 @@ async function submitFormHandler(rawBody, { ip } = {}) {
     return { status: 200, body: { ok: true, on_submit: onSubmit } };
   }
 
-  if (await limited("form_submit", formId, LIMITS.submitPerFormPerMinute)) {
+  const { ok, errors, answers } = F.validateSubmission(form, body.answers);
+  const identity = ok ? F.contactPatch(form, answers) : { email: "", phone: "" }; // email / phone only
+  const [formLimited, subSnap, cfIds, existing] = await Promise.all([
+    limited("form_submit", formId, LIMITS.submitPerFormPerMinute),
+    ok ? db.collection("SubAccount").doc(accountId).get() : null,
+    ok ? customFieldIds(accountId, form) : null,
+    ok && (identity.email || identity.phone) ? findContact(accountId, identity.email, identity.phone) : null,
+  ]);
+  if (formLimited) {
     return { status: 429, body: { error: "This form is receiving a lot of submissions. Try again in a minute." } };
   }
-
-  const { ok, errors, answers } = F.validateSubmission(form, body.answers);
   if (!ok) return { status: 400, body: { error: "Some answers need attention.", errors } };
 
-  const subSnap = await db.collection("SubAccount").doc(accountId).get();
   const sub = subSnap.exists ? subSnap.data() : null;
   if (!sub) return { status: 404, body: { error: "This form does not exist." } };
   const agencyId = sub.agency_id || null;
@@ -185,7 +188,7 @@ async function submitFormHandler(rawBody, { ip } = {}) {
   const utm = form.settings?.capture_utm === false ? {} : F.sanitizeUtm(body.utm);
   const page = F.sanitizePage(body.page);
   const rows = F.labelledAnswers(form, answers);
-  const patch = F.contactPatch(form, answers, await customFieldIds(accountId, form));
+  const patch = F.contactPatch(form, answers, cfIds);
   const tags = F.formTags(form);
   const formName = F.cleanStr(form.name, 200) || "Form";
 
@@ -194,7 +197,6 @@ async function submitFormHandler(rawBody, { ip } = {}) {
   let contactName = "";
   let created = false;
   if (patch.email || patch.phone) {
-    const existing = await findContact(accountId, patch.email, patch.phone);
     if (existing) {
       contactId = existing.id;
       const upd = { updated_date: now, last_activity: now, tags: F.mergeTags(existing.tags, tags) };
@@ -258,10 +260,11 @@ async function submitFormHandler(rawBody, { ip } = {}) {
   };
   const subRef = await db.collection("FormSubmission").add(submission);
 
-  await db.collection("Form").doc(formId).update({ submission_count: FieldValue.increment(1), last_submission_at: now }).catch(() => {});
+  // Everything after the submission is independent (counter, timeline entry, page conversion, staff email): together.
+  const jobs = [db.collection("Form").doc(formId).update({ submission_count: FieldValue.increment(1), last_submission_at: now }).catch(() => {})];
 
   if (contactId) {
-    await db.collection("Activity").add({
+    jobs.push(db.collection("Activity").add({
       type: "form_submission",
       title: `Submitted ${formName}`,
       description: rows.map((r) => `${r.label}: ${F.formatValue(r.value)}`).join("\n").slice(0, 4000),
@@ -273,27 +276,33 @@ async function submitFormHandler(rawBody, { ip } = {}) {
       direction: "inbound",
       created_date: now,
       created_at: now,
-    }).catch((e) => console.warn("[submitForm] activity notice:", e.message));
+    }).catch((e) => console.warn("[submitForm] activity notice:", e.message)));
   }
 
   if (page.site_id && page.page_id && F.isId(body.sessionId)) {
-    await recordSiteEvent(accountId, page.site_id, page.page_id, body.sessionId, "conversion").catch(() => {});
+    jobs.push(recordSiteEvent(accountId, page.site_id, page.page_id, body.sessionId, "conversion").catch(() => {}));
   }
 
-  // ---- staff notification (never blocks or fails the visitor's submission)
+  // ---- staff notification (never blocks or fails the visitor's submission). The submission records what really
+  // happened: "sent" only when the email service accepted it, else "failed" with the reason in plain words.
   const to = F.notifyEmails(form);
-  let notification = to.length ? "sent" : "none";
   if (to.length) {
-    try {
-      const { sendEmailInternal } = require("../email");
-      const msg = F.notificationEmail(form, rows, { contactName, page });
-      await sendEmailInternal({ to, ...msg, subAccountId: accountId });
-    } catch (err) {
-      notification = "failed";
-      console.warn("[submitForm] notification email notice:", err.message);
-    }
-    await db.collection("FormSubmission").doc(subRef.id).update({ notification, notification_error: notification === "failed" ? "Email is not set up for this sub-account." : null }).catch(() => {});
+    jobs.push((async () => {
+      let notification = "sent";
+      let reason = null;
+      try {
+        const { sendEmailInternal } = require("../email");
+        const msg = F.notificationEmail(form, rows, { contactName, page });
+        await sendEmailInternal({ to, ...msg, subAccountId: accountId });
+      } catch (err) {
+        notification = "failed";
+        reason = require("../lib/deliveryReason").emailFailureReason(err);
+        console.warn("[submitForm] notification email notice:", err.message);
+      }
+      await db.collection("FormSubmission").doc(subRef.id).update({ notification, notification_error: reason, notification_at: nowIso() }).catch(() => {});
+    })());
   }
+  await Promise.all(jobs);
 
   return { status: 200, body: { ok: true, submission_id: subRef.id, on_submit: onSubmit } };
 }
@@ -515,6 +524,12 @@ async function sitesPublicHandler(req, res) {
 }
 
 async function submitFormHttp(req, res) {
+  // GET ?warmup=1: the form page asks for this when it opens, so this function is already running when the visitor
+  // presses Submit (a cold start here took seconds). Reads and writes nothing.
+  if (req.method === "GET" && String(req.query?.warmup || "") === "1") {
+    res.set("Cache-Control", "no-store");
+    return res.status(204).send("");
+  }
   if (req.method !== "POST") return send(res, { status: 405, body: { error: "Use POST." } });
   const body = parseBody(req);
   if (!body) return send(res, { status: 400, body: { error: "Invalid request." } });
@@ -711,22 +726,13 @@ const sitesPublic = onRequest({ cors: true, timeoutSeconds: 30 }, sitesPublicHan
 const submitForm = onRequest({ cors: true, timeoutSeconds: 60 }, submitFormHttp);
 const publishSite = onCall({ timeoutSeconds: 120 }, publishSiteHandler);
 const unpublishSite = onCall({ timeoutSeconds: 60 }, unpublishSiteHandler);
-const sitesOnSiteWrite = onDocumentWritten({ document: "Site/{siteId}", retry: false }, async (event) => {
-  const before = event.data?.before?.exists ? event.data.before.data() : null;
-  const after = event.data?.after?.exists ? event.data.after.data() : null;
-  try {
-    await onSiteWritten(event.params.siteId, before, after);
-  } catch (err) {
-    console.error("[sitesOnSiteWrite] failed", event.params?.siteId, err);
-  }
-});
+// sitesOnSiteWrite lives in ./triggers.js: the Firestore-trigger SDK it needs is not loaded by the public endpoints.
 
 module.exports = {
   sitesPublic,
   submitForm,
   publishSite,
   unpublishSite,
-  sitesOnSiteWrite,
   // exported for tests
   _internal: {
     getPublicForm, submitFormHandler, getPublicPage, trackHandler, recordSiteEvent, publishSiteHandler, unpublishSiteHandler, parseBody, ipHash,

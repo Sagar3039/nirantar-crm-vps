@@ -32,9 +32,10 @@ const displayName = (p, fallback = "") =>
 
 /** Sub-account access + the Payments "record" permission (viewers and staff without it are refused). */
 async function documentsCaller(request, accountId) {
+  // The profile and sub-account requireAccountAccess read are reused for this request (guard.loadSubAccountFor).
   const accId = await guard.requireAccountAccess(request, accountId);
   const caller = await guard.requireActiveUser(request);
-  const sub = await guard.loadSubAccount(accId);
+  const sub = await guard.loadSubAccountFor(request, accId);
   if (!sub) throw new HttpsError("not-found", "Sub-account not found.");
   guard.assertStaffCan({ ...caller.profile, uid: caller.uid }, accId, "payments", "record_payments", "send or manage documents", sub);
   const p = caller.profile || {};

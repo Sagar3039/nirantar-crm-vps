@@ -41,6 +41,17 @@ export async function fetchPublicPage({ accountId, site, page, host }, { signal 
   return readJson(res);
 }
 
+/**
+ * Starts the submitForm function while the visitor fills in the form (it reads and writes nothing), so pressing Submit
+ * doesn't wait for a cold start. Once per page.
+ */
+let warmed = false;
+export function warmUpFormSubmit() {
+  if (warmed || typeof fetch !== "function") return;
+  warmed = true;
+  fetch(`${functionsBase()}/submitForm?warmup=1`, { method: "GET", keepalive: true }).catch(() => {});
+}
+
 export async function submitPublicForm(payload) {
   const res = await fetch(`${functionsBase()}/submitForm`, {
     method: "POST",
