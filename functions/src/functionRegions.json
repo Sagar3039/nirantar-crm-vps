@@ -160,6 +160,7 @@
     "memberPortalSession",
     "paymentsPublic",
     "publicPayments",
+    "pushDevice",
     "requestPasswordReset",
     "requestAccess",
     "rescheduleAppointment",

@@ -223,6 +223,10 @@ module.exports = {
   // Facebook & Instagram Lead Ads (src/leadAds). Leads arrive through metaWebhook (Page field `leadgen`).
   leadAds: require("./src/leadAds/api").leadAds, // settings, lead forms + field mapping, status, import, retry
   leadAdsSweep: require("./src/leadAds/api").leadAdsSweep, // every 10 minutes: retries, unfinished leads and imports
+  // Push notifications (src/push): this browser's registration (callable, us-west1) and a push for every new bell
+  // entry (Firestore trigger on Notification, us-central1). Browser side: VITE_FCM_VAPID_KEY (DEPLOY.md).
+  pushDevice: require("./src/push").pushDevice,
+  pushOnNotificationWrite: require("./src/push").pushOnNotificationWrite,
 
   // Observability (public HTTP, us-central1): browser error reports for Cloud Error Reporting, and the uptime check
   reportClientError: require("./src/observability").reportClientError,

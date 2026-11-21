@@ -64,6 +64,7 @@ const waveFiles = [
   'whatsapp-model.test.js',
   'lead-ads.test.js',
   'gst-model.test.js',
+  'pwa.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');
