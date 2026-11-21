@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/app/confirm";
 import { deletionConfirmWord, formatDeletionDate, timeLeftLabel } from "@/lib/dataRightsModel";
+import { scopeSubAccounts, subAccountScopeHint } from "@/lib/subAccountScope";
+import { browserTimeZone } from "@/lib/localeDefaults";
 
 const _listDocs = async (coll, sortField, limitNum, user) => {
   try {
@@ -166,9 +168,7 @@ export default function SubAccounts() {
   const [viewMode, setViewMode] = useState("grid"); // 'grid' | 'table'
 
   useEffect(() => {
-    if (activeAgencyId) {
-      setSelectedAgencyFilter(activeAgencyId);
-    }
+    setSelectedAgencyFilter(activeAgencyId || "all");
   }, [activeAgencyId]);
 
   const load = async () => {
@@ -192,6 +192,8 @@ export default function SubAccounts() {
   const openNew = () => {
     setForm({
       ...emptyForm,
+      // A new sub-account starts in the creator's own time zone (they can change it); never a US default.
+      timezone: browserTimeZone(),
       agency_id: activeAgencyId || user?.agency_id || (agencies.length > 0 ? agencies[0].id : ""),
     });
     setEditing(null);
@@ -341,9 +343,11 @@ export default function SubAccounts() {
     }
   };
 
-  // Filter accounts
-  const pendingDeletion = accounts.filter((a) => a.lifecycle_status === "pending_deletion");
-  const filteredAccounts = accounts.filter((a) => {
+  // Filter accounts. A platform admin loads every agency's sub-accounts; with one agency selected, the stats, the
+  // pending-deletion list and the table cover that agency only.
+  const scopedAccounts = scopeSubAccounts(accounts, { isPlatformAdmin: Boolean(user?.isPlatformAdmin), agencyFilter: selectedAgencyFilter });
+  const pendingDeletion = scopedAccounts.filter((a) => a.lifecycle_status === "pending_deletion");
+  const filteredAccounts = scopedAccounts.filter((a) => {
     if (a.lifecycle_status === "pending_deletion") return false;
     const matchesStatus =
       statusFilter === "all" ||
@@ -365,17 +369,17 @@ export default function SubAccounts() {
       a.email?.toLowerCase().includes(q) ||
       a.city?.toLowerCase().includes(q);
 
-    const matchesAgency =
-      !user?.isPlatformAdmin ||
-      selectedAgencyFilter === "all" ||
-      a.agency_id === selectedAgencyFilter;
-
-    return matchesStatus && matchesPlan && matchesSearch && matchesAgency;
+    return matchesStatus && matchesPlan && matchesSearch;
   });
 
-  const activeCount = accounts.filter(a => statusKey(a) === "active" && a.lifecycle_status !== "pending_deletion").length;
-  const trialCount = accounts.filter(a => a.status === "trial").length;
-  const enterpriseCount = accounts.filter(a => a.plan === "enterprise" || a.plan === "pro").length;
+  const activeCount = scopedAccounts.filter(a => statusKey(a) === "active" && a.lifecycle_status !== "pending_deletion").length;
+  const trialCount = scopedAccounts.filter(a => a.status === "trial").length;
+  const enterpriseCount = scopedAccounts.filter(a => a.plan === "enterprise" || a.plan === "pro").length;
+  const scopeHint = subAccountScopeHint({
+    isPlatformAdmin: Boolean(user?.isPlatformAdmin),
+    agencyFilter: selectedAgencyFilter,
+    agencyName: agencies.find((ag) => ag.id === selectedAgencyFilter)?.name || "",
+  });
 
   const accountMenu = (a) => (
     <DropdownMenu>
@@ -452,11 +456,11 @@ export default function SubAccounts() {
       />
 
       <StatGrid>
-        <StatCard label="Total Accounts" value={accounts.length} hint="Across your agency" icon={Building2} />
+        <StatCard label="Total Accounts" value={scopedAccounts.length} hint={scopeHint} icon={Building2} />
         <StatCard
           label="Active"
           value={activeCount}
-          hint={`${accounts.length ? Math.round((activeCount / accounts.length) * 100) : 0}% of all accounts`}
+          hint={`${scopedAccounts.length ? Math.round((activeCount / scopedAccounts.length) * 100) : 0}% of these accounts`}
           icon={CheckCircle2}
         />
         <StatCard label="Trialing" value={trialCount} hint="Still onboarding" icon={Clock} />

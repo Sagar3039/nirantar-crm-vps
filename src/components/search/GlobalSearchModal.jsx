@@ -42,6 +42,8 @@ import { collection, query, where, getDocs } from "firebase/firestore";
 import { listScopedAsSnap } from "@/lib/tenantScope";
 import { db } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
+import { formatMoney } from "@/lib/pipelineOps";
+import { defaultCurrency } from "@/lib/localeDefaults";
 
 /* ── Static Navigation Catalogs ───────────────────────────────────── */
 
@@ -618,7 +620,7 @@ export default function GlobalSearchModal({
           const data = d.data();
           seenDealIds.add(d.id);
           const name = data.name || data.title || "Unnamed Opportunity";
-          const val = data.monetary_value ? `$${Number(data.monetary_value).toLocaleString()}` : "";
+          const val = data.monetary_value ? formatMoney(data.monetary_value, data.currency || defaultCurrency()) : "";
           const stage = data.stage_name || data.status || "";
           deals.push({
             id: `opp_${d.id}`,
@@ -638,7 +640,7 @@ export default function GlobalSearchModal({
           if (seenDealIds.has(d.id)) return;
           const data = d.data();
           const name = data.name || data.title || "Unnamed Deal";
-          const val = data.monetary_value ? `$${Number(data.monetary_value).toLocaleString()}` : "";
+          const val = data.monetary_value ? formatMoney(data.monetary_value, data.currency || defaultCurrency()) : "";
           const stage = data.stage_name || data.status || "";
           deals.push({
             id: `deal_${d.id}`,

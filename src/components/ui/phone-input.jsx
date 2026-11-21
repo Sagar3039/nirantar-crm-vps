@@ -2,6 +2,14 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { COUNTRIES, getDialCodeForCountry } from "@/utils/countries";
 import { cn } from "@/lib/utils";
 import { ChevronDown, Search } from "lucide-react";
+import { guessCountryCode, phoneExample } from "@/lib/localeDefaults";
+
+// New numbers start in the viewer's country (India for Indian agencies, not the US); a pasted "+..." number still
+// picks its own country.
+const DEFAULT_COUNTRY = (() => {
+  const code = guessCountryCode();
+  return COUNTRIES.some((c) => c.code === code) ? code : "IN";
+})();
 
 // Convert 2-letter ISO country code to flag emoji
 export function getCountryFlag(countryCode) {
@@ -49,8 +57,8 @@ const SORTED_COUNTRIES = (() => {
  * Props:
  * - value: string (e.g. "+91 9876543210", "+1 (555) 000-0000", or "9876543210")
  * - onChange: (e: { target: { value: string, name: string } }, rawValue: string) => void
- * - defaultCountry: string (e.g. "US" or "IN", default "US")
- * - placeholder: string
+ * - defaultCountry: string (e.g. "US" or "IN"; default: the viewer's country, see localeDefaults.guessCountryCode)
+ * - placeholder: string (default: an example number for the selected country, e.g. "98765 43210" for India)
  * - disabled: boolean
  * - required: boolean
  * - className: string
@@ -62,8 +70,8 @@ const SORTED_COUNTRIES = (() => {
 export default function PhoneInput({
   value = "",
   onChange,
-  defaultCountry = "US",
-  placeholder = "Phone number",
+  defaultCountry = DEFAULT_COUNTRY,
+  placeholder,
   disabled = false,
   required = false,
   className = "",
@@ -223,7 +231,7 @@ export default function PhoneInput({
         disabled={disabled}
         required={required}
         autoFocus={autoFocus}
-        placeholder={placeholder}
+        placeholder={placeholder ?? phoneExample(selectedCountry)}
         className="w-full h-full bg-transparent px-3 text-ink outline-none placeholder:text-ink-4 font-medium text-inherit"
       />
     </div>

@@ -44,7 +44,8 @@ import { db, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { cn } from "@/lib/utils";
 import { digitsOf, isEmailLike, isPhoneLike, mergeById, rankItems } from "./searchUtils";
-import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
+import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
+import { defaultCurrency } from "@/lib/localeDefaults";
 
 const DEBOUNCE_MS = 150;
 // Loaded lists are reused while the dropdown is reopened, then re-read so new records show up.
@@ -698,7 +699,7 @@ export default function NavSearchBar({
           const data = d.data();
           seenDealIds.add(d.id);
           const name = data.name || data.title || "Unnamed Opportunity";
-          const val = data.monetary_value ? `$${Number(data.monetary_value).toLocaleString()}` : "";
+          const val = data.monetary_value ? formatMoney(data.monetary_value, data.currency || defaultCurrency()) : "";
           const stage = data.stage_name || data.status || "";
           deals.push({
             id: `opp_${d.id}`,
@@ -718,7 +719,7 @@ export default function NavSearchBar({
           if (seenDealIds.has(d.id)) return;
           const data = d.data();
           const name = data.name || data.title || "Unnamed Deal";
-          const val = data.monetary_value ? `$${Number(data.monetary_value).toLocaleString()}` : "";
+          const val = data.monetary_value ? formatMoney(data.monetary_value, data.currency || defaultCurrency()) : "";
           const stage = data.stage_name || data.status || "";
           deals.push({
             id: `deal_${d.id}`,

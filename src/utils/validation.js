@@ -63,6 +63,18 @@ export function addTagsCaseInsensitive(tagInput, existingTags = []) {
 }
 
 /**
+ * The tags to save when a form is submitted: the confirmed chips plus whatever is still typed in the tag box (a
+ * tag typed without pressing Enter used to be dropped silently on save).
+ * @param {string[]} tags - confirmed tags
+ * @param {string} pendingInput - text still in the tag input
+ * @returns {string[]}
+ */
+export function withPendingTag(tags, pendingInput) {
+  const base = Array.isArray(tags) ? tags : [];
+  return String(pendingInput || "").trim() ? addTagsCaseInsensitive(pendingInput, base) : base;
+}
+
+/**
  * Normalizes a phone number to digits only for accurate duplicate matching.
  * @param {string} phone
  * @returns {string}

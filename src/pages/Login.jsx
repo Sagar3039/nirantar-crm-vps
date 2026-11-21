@@ -44,8 +44,11 @@ export default function Login({ defaultMode = 'login' }) {
     user,
     logout,
     authConfig,
+    requestAuthConfig,
     authError,
   } = useAuth();
+  // The sign-in screen is one of the few places that needs the public auth config (loaded on demand, cached).
+  useEffect(() => { requestAuthConfig?.(); }, [requestAuthConfig]);
   // Without SMS configured there is no OTP: everything happens with email + password.
   const smsEnabled = authConfig?.smsEnabled === true;
   const navigate = useNavigate();

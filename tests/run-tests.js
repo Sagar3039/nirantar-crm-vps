@@ -59,6 +59,7 @@ const waveFiles = [
   'error-reporting.test.js',
   'browser-compat.test.js',
   'razorpay-billing.test.js',
+  'ui-audit-fixes.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

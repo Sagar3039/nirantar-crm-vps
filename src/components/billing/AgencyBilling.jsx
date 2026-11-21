@@ -454,8 +454,8 @@ export function AddonsList({ target, account, catalog, reload, provider = null, 
 
 /* ============================================================ rebilling tab */
 function RebillingTab({ target, account, catalog, reload, currency = "USD", planCurrency = "USD" }) {
-  const micros = (v, digits = 4) => fmtMicros(v, digits, currency);
-  const rate = (v) => fmtMicros(v, 4, planCurrency);
+  const micros = (v, digits = "auto") => fmtMicros(v, digits, currency);
+  const rate = (v) => fmtMicros(v, "auto", planCurrency);
   const [on, setOn] = useState(account.rebilling.enabled);
   const [markup, setMarkup] = useState(account.rebilling.markup_percent);
   const [busy, setBusy] = useState(false);

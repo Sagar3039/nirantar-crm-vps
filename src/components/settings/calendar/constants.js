@@ -1,3 +1,5 @@
+import { browserTimeZone, canonicalTimeZone } from "@/lib/localeDefaults";
+
 // Time slots from 12:00 AM to 11:30 PM, every 30 minutes.
 export const TIME_OPTIONS = [
   "12:00 AM", "12:30 AM", "01:00 AM", "01:30 AM", "02:00 AM", "02:30 AM",
@@ -26,6 +28,16 @@ export const TIMEZONES = [
   { value: "GMT+10:00 Australia/Sydney (AEST)", label: "GMT+10:00 Australia/Sydney (AEST)" },
   { value: "GMT+00:00 UTC (UTC)", label: "GMT+00:00 UTC (UTC)" }
 ];
+
+/**
+ * Time zone for a schedule nobody has saved yet: the entry for the viewer's own zone, else India (the product's home
+ * market). It used to be New York for everyone.
+ */
+export function defaultCalendarTimezone(zone = browserTimeZone()) {
+  const tz = canonicalTimeZone(zone);
+  const match = TIMEZONES.find((t) => t.value.split(" ")[1] === tz);
+  return (match || TIMEZONES.find((t) => t.value.includes("Asia/Kolkata"))).value;
+}
 
 export const WEEK_DAYS = [
   { key: "Sun", label: "Sunday" },

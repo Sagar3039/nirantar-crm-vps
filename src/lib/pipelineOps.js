@@ -16,6 +16,7 @@
  */
 import { collection, query, where, onSnapshot, getDocs, writeBatch, doc, getCountFromServer } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { currencyForAccount } from "@/lib/localeDefaults";
 
 export const DEAL_STATUSES = ["open", "won", "lost", "abandoned"];
 
@@ -109,9 +110,12 @@ export function isDealStale(deal, stages = [], now = Date.now()) {
 }
 
 /** The sub-account's currency code (ISO 4217), "USD" when unset. */
+/**
+ * The sub-account's currency: its saved business currency, else its country's (India -> INR), else the viewer's.
+ * It used to fall back to USD, so Indian accounts saw "Value (USD)" and "$" totals.
+ */
 export function currencyFor(subAccount) {
-  const c = String(subAccount?.business_currency || subAccount?.currency || "").trim().toUpperCase();
-  return /^[A-Z]{3}$/.test(c) ? c : "USD";
+  return currencyForAccount(subAccount);
 }
 
 export function formatMoney(amount, currency = "USD", { compact = false } = {}) {

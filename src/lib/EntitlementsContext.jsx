@@ -96,18 +96,26 @@ export function EntitlementsProvider({ children }) {
       saasStatus: src.saas_status || null, saasSelfCancel: Boolean(src.saas_self_cancel),
       agencyRebilling: permissive ? true : Boolean(src.agency_rebilling),
       hasModule: (m) => (permissive ? true : src.modules?.[m] === true),
+      // What the server enforces for THIS sub-account's plan (functions/src/billing assertSubAccountModule), also
+      // for platform admins, whose screens are otherwise never locked. Unknown (no account, not loaded, fetch
+      // error, no agency) -> true: fail open like the rest, the server still decides.
+      accountHasModule: (m) => {
+        if (previewing) return a?.modules?.[m] === true;
+        if (!accountId || !data || error || data.no_agency) return true;
+        return data.modules?.[m] === true;
+      },
       hasFeature: (f) => (permissive ? true : src.features?.[f] === true),
       limit: (k) => (permissive ? -1 : src.limits?.[k] ?? -1),
       isPlatformAdmin: platformAdmin,
       refresh: load, setPreview, preview,
     };
-  }, [data, error, platformAdmin, preview, plans, load, setPreview]);
+  }, [data, error, platformAdmin, preview, plans, load, setPreview, accountId]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 const FALLBACK = {
-  ready: true, permissive: true, state: "ok", hasModule: () => true, hasFeature: () => true, limit: () => -1, limits: {}, usage: null,
+  ready: true, permissive: true, state: "ok", hasModule: () => true, accountHasModule: () => true, hasFeature: () => true, limit: () => -1, limits: {}, usage: null,
   addons: [], isPlatformAdmin: false, refresh: () => {}, setPreview: () => {}, preview: "", previewing: null,
 };
 export const useEntitlements = () => useContext(Ctx) || FALLBACK;

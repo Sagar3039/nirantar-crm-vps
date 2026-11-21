@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { COUNTRIES, TIMEZONES, getDialCodeForCountry, normalizeTimezone } from "@/utils/countries";
+import { browserTimeZone, currencyForAccount, defaultCurrency } from "@/lib/localeDefaults";
 import { Switch } from "@/components/ui/switch";
 import PhoneInput from "@/components/ui/phone-input";
 import {
@@ -140,7 +141,8 @@ const defaultForm = {
   branded_domain: "",
   website: "",
   business_niche: "Business Broker",
-  business_currency: "USD",
+  // Unset values follow the account's country / the viewer's locale (see localeDefaults.js), not USD / New York.
+  business_currency: defaultCurrency(),
   business_type: "",
   business_industry: "",
   registration_id_type: "",
@@ -152,7 +154,7 @@ const defaultForm = {
   postal_code: "",
   state: "Minnesota",
   country: "United States",
-  timezone: "America/New_York",
+  timezone: browserTimeZone(),
   platform_language: "English (United States)",
   outbound_language: "English (United States)",
   rep_first_name: "",
@@ -230,6 +232,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
             name: data.name || data.friendly_business_name || prev.name,
             // Older docs saved the non-IANA "America/New_York_EDT".
             timezone: normalizeTimezone(data.timezone, prev.timezone),
+            business_currency: currencyForAccount(data),
             general_settings,
             deduplication_settings,
             regions_of_operations: Array.isArray(data.regions_of_operations)
@@ -368,7 +371,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
         branded_domain: (form.branded_domain || "").trim(),
         website: (form.website || "").trim(),
         business_niche: form.business_niche || "",
-        business_currency: form.business_currency || "USD"
+        business_currency: form.business_currency || currencyForAccount(form)
       };
       await updateDoc(doc(db, "SubAccount", accountId), payload);
       toast.success("General Information updated successfully");

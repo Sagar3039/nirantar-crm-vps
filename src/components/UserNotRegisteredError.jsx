@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/AuthContext';
 
 const UserNotRegisteredError = () => {
-  const { authError, claimFirstAdmin, logout, authConfig } = useAuth();
+  const { authError, claimFirstAdmin, logout, authConfig, requestAuthConfig } = useAuth();
+  useEffect(() => { requestAuthConfig?.(); }, [requestAuthConfig]);
   // Only a brand-new install (no platform admin ever) offers "make me admin"; everyone else just waits.
   const canClaimAdmin = authConfig?.needsBootstrap === true;
   const status = authError?.status || 'pending';

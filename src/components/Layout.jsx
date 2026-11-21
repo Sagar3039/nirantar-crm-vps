@@ -37,6 +37,7 @@ import {
 import {
   Sheet,
   SheetContent,
+  SheetTitle,
 } from "@/components/ui/sheet";
 import {
   DropdownMenu,
@@ -306,7 +307,8 @@ export default function Layout() {
 
       {/* Mobile Navigation Sheet */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 font-sans text-ink">
+        <SheetContent side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 font-sans text-ink">
+          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
           <div className="flex h-14 flex-shrink-0 items-center px-4">{brand}</div>
           <div className="flex-shrink-0 px-3 pb-3">
             <SubAccountSwitcher collapsed={false} />

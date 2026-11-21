@@ -42,6 +42,7 @@ import ConversationsBusinessView from "@/components/conversations/ConversationsB
 import { exportContactsToCsv, downloadCsvFile } from "@/utils/csvHelper";
 import { requestDialer } from "@/lib/dialerStore";
 import { sendConversationEmail, sendConversationSms, scheduleConversationMessage, sendChannelMessage } from "@/lib/conversationMessaging";
+import { friendlySendError } from "@/lib/errorMessage";
 import {
   INBOX_MESSAGE_TYPES, COMPOSER_CHANNEL_TYPE, CHANNEL_LABELS, MAX_CHANNEL_TEXT, MAX_CHANNEL_ATTACHMENTS,
   isChatComposerChannel, reachableChatChannels, defaultComposerChannel, channelContactId, isChannelDnd,
@@ -1083,7 +1084,9 @@ export default function Conversations() {
       dropOptimistic(targetContact.id, optimisticId);
       toast.success(isEmail ? `Email sent to ${targetContact.email}` : `${isWhatsApp ? "WhatsApp" : files.length ? "MMS" : "SMS"} sent`);
     } catch (err) {
-      const errMsg = err.message || "Failed to send message";
+      // Never show a provider's raw error ("SendGrid: Maximum credits exceeded"): say what happened and who can fix it.
+      const { message: errMsg, detail } = friendlySendError(err, isEmail ? "email" : isWhatsApp ? "whatsapp" : "sms");
+      if (detail && detail !== errMsg) console.warn("Send failed:", detail);
       setMsgError(errMsg);
       toast.error(errMsg);
       failOptimistic(targetContact.id, optimisticId, errMsg);

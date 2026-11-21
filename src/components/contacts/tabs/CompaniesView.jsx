@@ -1245,7 +1245,6 @@ export default function CompaniesView({
                   <PhoneInput
                     value={bForm.phone}
                     onChange={(e) => setBForm((prev) => ({ ...prev, phone: e.target.value }))}
-                    placeholder="555 000-0000"
                     size="sm"
                   />
                 </div>

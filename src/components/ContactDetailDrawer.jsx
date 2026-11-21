@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
 import { X, ChevronDown, ChevronRight, Check, Tag } from "lucide-react";
-import { validateContactForm, addTagsCaseInsensitive } from "@/utils/validation";
+import { validateContactForm, addTagsCaseInsensitive, withPendingTag } from "@/utils/validation";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, arrayUnion, arrayRemove } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { phoneExampleE164 } from "@/lib/localeDefaults";
 
 
 const _getDocs = async (coll, filters) => {
@@ -151,6 +152,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
       });
       setCustomValues(contact.custom_fields || {});
       setTags(Array.isArray(contact.tags) ? contact.tags : []);
+      setTagInput("");
       setDnd({
         ...DEFAULT_DND,
         ...(contact.dnd_settings || {})
@@ -246,8 +248,10 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
       for (const [ch, val] of Object.entries(dnd)) {
         if (Boolean(initialDnd[ch]) !== Boolean(val)) payload[`dnd_settings.${ch}`] = Boolean(val);
       }
-      const added = tags.filter(t => !initialTags.includes(t));
-      const removed = initialTags.filter(t => !tags.includes(t));
+      // A tag still typed in the tag box (not confirmed with Enter) is saved too.
+      const finalTags = withPendingTag(tags, tagInput);
+      const added = finalTags.filter(t => !initialTags.includes(t));
+      const removed = initialTags.filter(t => !finalTags.includes(t));
       for (const k of Object.keys({ ...initialCustom, ...customValues })) {
         if (!same(customValues[k], initialCustom[k])) {
           if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) payload[`custom_fields.${k}`] = customValues[k] ?? "";
@@ -259,7 +263,9 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
       if (Object.keys(payload).length > 0) await updateDoc(ref, payload);
       if (removed.length) await updateDoc(ref, { tags: arrayRemove(...removed) });
       if (added.length) await updateDoc(ref, { tags: arrayUnion(...added) });
-      const updated = { ...contact, ...form, custom_fields: { ...initialCustom, ...customValues }, tags, dnd_settings: { ...initialDnd, ...dnd } };
+      setTags(finalTags);
+      setTagInput("");
+      const updated = { ...contact, ...form, custom_fields: { ...initialCustom, ...customValues }, tags: finalTags, dnd_settings: { ...initialDnd, ...dnd } };
       toast.success("Contact updated successfully");
       if (onSave) onSave(updated);
       if (onClose) onClose();
@@ -396,7 +402,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                   autoComplete="off"
                   value={form.phone}
                   onChange={v => setField("phone", v)}
-                  placeholder="+1 (555) 000-0000"
+                  placeholder={phoneExampleE164()}
                   error={errors.phone}
                 />
               </Field>

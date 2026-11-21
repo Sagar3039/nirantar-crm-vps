@@ -37,7 +37,7 @@ import {
   exportContactsToCsv,
   downloadCsvFile
 } from "@/utils/csvHelper";
-import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates } from "@/utils/validation";
+import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates, withPendingTag } from "@/utils/validation";
 import { captureContactsSnapshot } from "@/utils/versionHistory";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
@@ -46,6 +46,7 @@ import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
 import { startBulkMessage } from "@/lib/bulkMessagingApi";
 import { sendReviewRequest, listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
+import { currencyFor, formatMoney } from "@/lib/pipelineOps";
 import { buildFieldCatalog, matchesSmartList } from "@/lib/smartListFilter";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
@@ -281,6 +282,8 @@ export default function AccountContacts() {
     });
   }, [customFields]);
   const [subAccountData, setSubAccountData] = useState(null);
+  // Opportunity values are in the sub-account's currency (its saved currency, else its country's, else the viewer's).
+  const accountCurrency = currencyFor(subAccountData);
   const [loading, setLoading] = useState(true);
 
   // Search, Smart Lists & Filter States
@@ -814,8 +817,11 @@ export default function AccountContacts() {
     try {
       const nowIso = new Date().toISOString();
       const currentUser = auth.currentUser;
+      // A tag typed but not yet confirmed with Enter is still a tag the person meant to add.
+      const tags = withPendingTag(addForm.tags, addTagInput);
       const payload = {
         ...addForm,
+        tags,
         first_name: addForm.first_name.trim(),
         last_name: (addForm.last_name || "").trim(),
         email: (addForm.email || "").trim(),
@@ -832,6 +838,7 @@ export default function AccountContacts() {
 
       const created = await _addDoc("Contact", payload);
       setContacts(prev => [created, ...prev]);
+      setAddTagInput("");
 
       if (andAddAnother) {
         setAddForm({
@@ -1060,7 +1067,7 @@ export default function AccountContacts() {
           stage: oppStage,
           stage_id: (oppPipeline.stages || []).find(st => st?.name === oppStage)?.id || null,
           value,
-          currency: "USD",
+          currency: accountCurrency,
           pipeline_id: oppPipeline.id,
           status: "open",
           probability: 50,
@@ -1261,7 +1268,7 @@ export default function AccountContacts() {
       case "assigned_to":
         return assigneeLabel(contact.assigned_to, teamMembers, "—");
       case "opportunity_value":
-        return contact.opportunity_value ? `$${contact.opportunity_value}` : "—";
+        return contact.opportunity_value ? formatMoney(contact.opportunity_value, accountCurrency) : "—";
       case "dnd":
         return contact.dnd ? "Yes" : "No";
       case "lead_score":
@@ -2178,7 +2185,6 @@ export default function AccountContacts() {
                   <span className={LABEL} id="add-phone-label">Phone</span>
                   <div aria-labelledby="add-phone-label" role="group">
                     <PhoneInput
-                      placeholder="555 000-0000"
                       value={addForm.phone}
                       onChange={e => handleAddFormChange("phone", e.target.value)}
                       error={Boolean(addFormErrors.phone)}
@@ -2430,7 +2436,7 @@ export default function AccountContacts() {
                 </select>
               </div>
               <div>
-                <label htmlFor="bulk-value" className={LABEL}>Value (USD)</label>
+                <label htmlFor="bulk-value" className={LABEL}>Value ({accountCurrency})</label>
                 <input
                   id="bulk-value"
                   type="number"

@@ -20,6 +20,7 @@ import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
 import { useAuth } from "@/lib/AuthContext";
 import ContactChannels from "@/components/conversations/ContactChannels";
 import { CHAT_DND_TOGGLES, hasContactChannels } from "@/lib/conversationChannels";
+import { phoneExampleE164 } from "@/lib/localeDefaults";
 
 const memberKey = (m) => (m ? m.id || m.uid || m.email : null);
 
@@ -1059,7 +1060,7 @@ export default function ConversationContextPanel({
                     value={form.business_phone}
                     onChange={v => handleFieldChange("business_phone", v)}
                     onBlur={v => persistField("business_phone", v)}
-                    placeholder="+1 (555) 000-0000"
+                    placeholder={phoneExampleE164()}
                     type="tel"
                     rightElement={
                       form.business_phone ? (

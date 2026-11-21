@@ -216,7 +216,8 @@ const walletDb = server_({ extra: {
   top_up_start: (data) => ({ invoice_id: 'tu_1', checkout: { key: 'rzp_test_1', order_id: 'order_t1', amount: data.amount_minor, currency: 'INR', name: 'Nirantar CRM', description: 'Wallet top-up' } }),
 } });
 await mount(h(AgencyBilling, { initialTab: 'wallet' }));
-check('wallet balance is in rupees', body().includes('₹1,000.0000'));
+// Balances show 2 decimals (sub-cent precision is only for single usage charges in the ledger).
+check('wallet balance is in rupees', body().includes('₹1,000.00') && !body().includes('₹1,000.0000'));
 check('auto-recharge fields are labelled in rupees, with the e-mandate hint', body().includes('When balance falls below (₹)') && body().includes('2 days of usage'));
 const addFunds = btn('Add Funds');
 await click(addFunds);

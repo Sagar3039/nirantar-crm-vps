@@ -130,14 +130,27 @@ export function formatMoney(minor, currency = "USD", locale, { sign = false, tri
 }
 
 /**
+ * Decimals needed to show `micros` exactly, between 2 and 4: 30_000_000 -> 2 ("30.00"), 700 -> 4 ("0.0007"),
+ * 1_230_000 -> 2 ("1.23"), 1_234_500 -> 4 ("1.2345"). Finer than 4 decimals is rounded to 4.
+ */
+export function microsDigits(micros) {
+  const n = Math.abs(Math.round(Number(micros) || 0));
+  if (n % 10_000 === 0) return 2;
+  if (n % 1_000 === 0) return 3;
+  return 4;
+}
+
+/**
  * Wallet and usage amounts are millionths of the currency's major unit (micros) so a 0.79c SMS stays exact.
- * Shown with `digits` decimals (4 by default).
+ * Shown with `digits` decimals (4 by default). `digits: "auto"` shows 2 decimals unless the amount has sub-cent
+ * precision (a single SMS or email charge), then up to 4: "$30.00", "$0.0007".
  */
 export function formatMicros(micros, currency = "USD", locale, { digits = 4, sign = false } = {}) {
   const cur = normalizeCurrency(currency);
   const n = Number(micros) || 0;
   const abs = Math.abs(n) / 1e6;
-  return render(abs, cur, locale || defaultLocaleFor(cur), digits, { sign, negative: n < 0 && abs >= 0.5 * 10 ** -digits });
+  const d = digits === "auto" ? microsDigits(n) : digits;
+  return render(abs, cur, locale || defaultLocaleFor(cur), d, { sign, negative: n < 0 && abs >= 0.5 * 10 ** -d });
 }
 
 /** The currency symbol on its own ("₹", "$"), for input labels such as "Recharge by (₹)". */

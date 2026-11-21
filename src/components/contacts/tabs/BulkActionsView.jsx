@@ -36,9 +36,12 @@ import { downloadCsvFile } from "@/utils/csvHelper";
 import { Button } from "@/components/ui/button";
 import { Section, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
+import { browserTimeZone, timeZoneAbbr } from "@/lib/localeDefaults";
 
-// Format date in EDT format matching GoHighLevel screenshot: "Oct 30, 2026 03:07 PM"
-function formatDateTimeEDT(dateInput) {
+const VIEWER_TZ_LABEL = timeZoneAbbr(browserTimeZone());
+
+// "Oct 30, 2026 03:07 PM" in the viewer's own time zone (named by VIEWER_TZ_LABEL).
+function formatDateTimeLocal(dateInput) {
   if (!dateInput) return "-";
   const d = new Date(dateInput);
   if (isNaN(d.getTime())) return "-";
@@ -655,8 +658,8 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                   const label = action.action_name || action.name || "Bulk Action";
                   const operation = getOperationText(action);
                   const user = getUserInfo(action);
-                  const createdStr = formatDateTimeEDT(action.created_at);
-                  const completedStr = action.completed_at ? formatDateTimeEDT(action.completed_at) : "-";
+                  const createdStr = formatDateTimeLocal(action.created_at);
+                  const completedStr = action.completed_at ? formatDateTimeLocal(action.completed_at) : "-";
                   const isProcessing = processingActionId === action.id;
 
                   return (
@@ -699,12 +702,12 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                         </div>
                       </td>
 
-                      {/* 5. Created (EDT) */}
+                      {/* 5. Created */}
                       <td className="h-11 whitespace-nowrap border-b border-line px-4 text-[13px] tabular-nums text-ink-3">
                         {createdStr}
                       </td>
 
-                      {/* 6. Completed (EDT) */}
+                      {/* 6. Completed */}
                       <td className="h-11 whitespace-nowrap border-b border-line px-4 text-[13px] tabular-nums text-ink-3">
                         {completedStr}
                       </td>
@@ -916,7 +919,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                     {statsAction.action_name || statsAction.name || "Bulk Action Statistics"}
                   </h2>
                   <p className="text-xs text-ink-3">
-                    Operation: <span className="font-semibold text-ink-2">{getOperationText(statsAction)}</span> · Created {formatDateTimeEDT(statsAction.created_at)}
+                    Operation: <span className="font-semibold text-ink-2">{getOperationText(statsAction)}</span> · Created {formatDateTimeLocal(statsAction.created_at)}
                   </p>
                 </div>
               </div>
@@ -1192,16 +1195,16 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                 </div>
 
                 <div className="p-3 bg-surface-2 rounded-lg border border-line">
-                  <span className="text-ink-3 font-medium block">Created (EDT)</span>
+                  <span className="text-ink-3 font-medium block">Created ({VIEWER_TZ_LABEL})</span>
                   <span className="font-medium text-ink mt-1 block">
-                    {formatDateTimeEDT(detailsAction.created_at)}
+                    {formatDateTimeLocal(detailsAction.created_at)}
                   </span>
                 </div>
 
                 <div className="p-3 bg-surface-2 rounded-lg border border-line">
-                  <span className="text-ink-3 font-medium block">Completed (EDT)</span>
+                  <span className="text-ink-3 font-medium block">Completed ({VIEWER_TZ_LABEL})</span>
                   <span className="font-medium text-ink mt-1 block">
-                    {detailsAction.completed_at ? formatDateTimeEDT(detailsAction.completed_at) : "-"}
+                    {detailsAction.completed_at ? formatDateTimeLocal(detailsAction.completed_at) : "-"}
                   </span>
                 </div>
               </div>

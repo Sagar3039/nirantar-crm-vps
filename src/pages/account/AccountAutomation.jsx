@@ -21,7 +21,7 @@ import { useWorkflowLookups } from "@/components/automation/useWorkflowLookups";
 import { validationContext } from "@/components/automation/validationContext";
 import { saveVersion } from "@/components/automation/BuilderExtras";
 import {
-  TRIGGER_CATALOG, cloneSteps, cloneTriggers, defaultSettings, emptyWorkflow, isPublished, triggerTypesOf, upgradeLegacyWorkflow,
+  TRIGGER_CATALOG, cloneSteps, cloneTriggers, defaultSettings, defaultWorkflowName, emptyWorkflow, isPublished, triggerTypesOf, upgradeLegacyWorkflow,
 } from "@/components/automation/workflowModel";
 import { confirmAction } from "@/components/app/confirm";
 import {
@@ -217,7 +217,7 @@ export default function AccountAutomation() {
   // ---- create -------------------------------------------------------------------
   const createWorkflow = guard(async (recipe) => {
     const tz = lookups.timezone || undefined;
-    const base = emptyWorkflow({ name: recipe?.name || `New Workflow : ${Date.now()}`, subAccountId: accountId, ownerUid: uid, folderId, timezone: tz });
+    const base = emptyWorkflow({ name: recipe?.name || defaultWorkflowName(new Date(), { timeZone: tz }), subAccountId: accountId, ownerUid: uid, folderId, timezone: tz });
     const body = recipe ? recipe.build() : {};
     const full = {
       ...base, ...body,
