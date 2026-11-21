@@ -5,6 +5,7 @@
  *   payments.js     PaySubscription created / cancelled   -> subscription_created / subscription_cancelled
  *   memberships.js  access granted / revoked              -> membership_access_granted / membership_access_revoked
  *                   lesson / course completed (portal)    -> membership_lesson_completed / membership_course_completed
+ *   leadAds/process.js  Facebook / Instagram lead saved      -> facebook_lead_form_submitted
  *
  * The runs are QUEUED (resume_at = now): the caller - a callable, the Stripe webhook, a renewal job - returns right
  * away and the per-minute resume worker starts the workflow within a minute. Emitting never throws: a workflow problem

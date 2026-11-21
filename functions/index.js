@@ -215,6 +215,10 @@ module.exports = {
   // Snapshots & Templates
   snapshots: snapshots.snapshots,
 
+  // Facebook & Instagram Lead Ads (src/leadAds). Leads arrive through metaWebhook (Page field `leadgen`).
+  leadAds: require("./src/leadAds/api").leadAds, // settings, lead forms + field mapping, status, import, retry
+  leadAdsSweep: require("./src/leadAds/api").leadAdsSweep, // every 10 minutes: retries, unfinished leads and imports
+
   // Observability (public HTTP, us-central1): browser error reports for Cloud Error Reporting, and the uptime check
   reportClientError: require("./src/observability").reportClientError,
   // Deployed as systemHealth, not healthz: Google's front end answers 404 for the reserved path /healthz.

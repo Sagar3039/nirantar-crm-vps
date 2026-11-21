@@ -109,6 +109,17 @@ export const EXTRA_TRIGGER_GROUPS = [
   {
     group: "Forms",
     items: [
+      // functions/src/leadAds/process.js -> emit.emitEvents - config.page_id / form_id / platform (engine.triggerMatches);
+      // page_name / form_name are saved next to the ids for the canvas (catalog/leadAdsTriggerFields.jsx)
+      {
+        type: "facebook_lead_form_submitted", label: "Facebook lead form submitted", icon: "Megaphone",
+        desc: "Runs when someone fills in one of your Facebook or Instagram lead ad forms (Settings → Integrations → Facebook & Instagram Lead Ads). Answers are in {{trigger.answers.<question key>}}, the ad in {{trigger.ad_name}} and {{trigger.campaign_name}}.",
+        fields: [
+          { key: "page_id", kind: "lead_ads_page", label: "Facebook Page (leave empty for any)" },
+          { key: "form_id", kind: "lead_ads_form", label: "Lead form (leave empty for any)" },
+          { key: "platform", kind: "select", label: "Where the ad ran", options: [any, { value: "facebook", label: "Facebook" }, { value: "instagram", label: "Instagram" }] },
+        ],
+      },
       // engine.detectFormSubmissionEvents (FormSubmission.form_kind "survey") - config.form_id + answer filter
       {
         type: "survey_submitted", label: "Survey submitted", icon: "FileText",

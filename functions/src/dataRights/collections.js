@@ -36,6 +36,9 @@ const EXPORT_COLLECTIONS = [
   // Sites, forms, media library
   { name: "Site" }, { name: "SitePage" }, { name: "SiteSlug" }, { name: "SiteDomain" }, { name: "UrlRedirect" },
   { name: "Form" }, { name: "FormSubmission" }, { name: "MediaFile" }, { name: "MediaFolder" }, { name: "Folder" },
+  // Facebook & Instagram Lead Ads: each lead form's field mapping, and the log of leads received (no answers: those
+  // are on the contact and its activity). Page tokens live in MetaConnection and are never exported.
+  { name: "LeadAdsForm" }, { name: "LeadAdsLead" },
   // Reputation
   { name: "Review" }, { name: "ReviewRequest" }, { name: "ReputationSettings", byId: true },
   // Memberships

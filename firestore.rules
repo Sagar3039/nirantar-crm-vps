@@ -1197,6 +1197,10 @@ service cloud.firestore {
     // (functions/src/dataRights/deletion.js): read and written only through the exportAccountData / accountDeletion callables.
     match /AccountExport/{docId} { allow read, write: if false; }
     match /AccountDeletionRequest/{docId} { allow read, write: if false; }
+    // Facebook & Instagram Lead Ads (functions/src/leadAds): per-form field mapping and the lead log. Written by the
+    // Meta webhook, the leadAds callable and leadAdsSweep; the browser reads them only through the leadAds callable.
+    match /LeadAdsForm/{docId} { allow read, write: if false; }
+    match /LeadAdsLead/{docId} { allow read, write: if false; }
 
     match /{document=**} {
       allow read, write: if false;
