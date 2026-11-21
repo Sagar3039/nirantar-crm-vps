@@ -5,6 +5,7 @@ import { NativeSelect, TextInput } from "../ui";
 import { DocumentTemplateField } from "../actionFields/ActionExtras";
 import { MAX_SCHEDULE_CONTACTS, SCHEDULE_AUDIENCES, SCHEDULE_FREQUENCY_OPTIONS, WEEKDAY_OPTIONS } from "./extraTriggers";
 import { useCourseLessons, useFormQuestions, useScopedList } from "./useScopedLookups";
+import { LeadAdsFormField, LeadAdsPageField } from "./leadAdsTriggerFields";
 
 /**
  * Renderers for trigger field kinds that panels.jsx TriggerField doesn't know: { [kind]: Component }.
@@ -323,4 +324,6 @@ export const EXTRA_FIELD_KINDS = {
   schedule: ScheduleField,
   audience: AudienceField,
   webhook_mapping: WebhookMappingField,
+  lead_ads_page: LeadAdsPageField,
+  lead_ads_form: LeadAdsFormField,
 };

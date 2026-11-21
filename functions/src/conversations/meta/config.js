@@ -39,7 +39,15 @@ function normalizeConfig(d) {
     verify_token: String(d.verify_token || ""),
     graph_version: /^v\d{1,2}\.\d{1,2}$/.test(String(d.graph_version || "")) ? d.graph_version : DEFAULT_GRAPH_VERSION,
     updated_at: d.updated_at || null,
+    // Facebook Lead Ads (functions/src/leadAds): turned on by the platform admin once the Meta app has the lead permissions.
+    lead_ads_enabled: d.lead_ads_enabled === true,
+    lead_ads_updated_at: d.lead_ads_updated_at || null,
   };
+}
+
+/** Facebook Login scopes for this app config: SCOPES, plus the Lead Ads permissions when Lead Ads are on. */
+function scopesFor(cfg) {
+  return require("../../leadAds/meta").connectScopes(cfg, SCOPES);
 }
 
 /** The platform Meta app config, or null when nothing is saved. Cached for a minute per instance. */
@@ -126,6 +134,7 @@ function appOrigin(request) {
 module.exports = {
   DEFAULT_GRAPH_VERSION,
   SCOPES,
+  scopesFor,
   STATE_TTL_MS,
   loadAppConfig,
   isConfigured,

@@ -18,6 +18,7 @@ const { requirePlatformAdmin, requireSubAccountAdmin, requireAccountAccess } = r
 const graph = require("./graph");
 const config = require("./config");
 const store = require("./store");
+const leadAdsMeta = require("../../leadAds/meta");
 
 const PENDING_TTL_MS = 15 * 60 * 1000;
 const MESSAGING_TASKS = ["MODERATE", "MESSAGING", "MANAGE"];
@@ -35,7 +36,7 @@ function appStatusView(cfg) {
     graph_version: cfg?.graph_version || config.DEFAULT_GRAPH_VERSION,
     webhook_url: config.webhookUrl(),
     oauth_redirect_uri: config.oauthRedirectUri(),
-    scopes: config.SCOPES,
+    scopes: config.scopesFor(cfg),
     updated_at: cfg?.updated_at || null,
   };
 }
@@ -116,7 +117,7 @@ async function buildConnectUrl({ accountId, uid, origin }) {
   const nonce = config.randomToken(18);
   const state = config.signState({ accountId, uid, nonce, origin }, cfg.app_secret);
   return {
-    url: graph.loginDialogUrl({ version: cfg.graph_version, appId: cfg.app_id, redirectUri: config.oauthRedirectUri(), state, scopes: config.SCOPES }),
+    url: graph.loginDialogUrl({ version: cfg.graph_version, appId: cfg.app_id, redirectUri: config.oauthRedirectUri(), state, scopes: config.scopesFor(cfg) }),
     nonce,
   };
 }
@@ -252,6 +253,8 @@ async function handleOAuthCallback(req, res) {
       uid: st.uid,
       pages,
       instagram_permission: granted ? granted.has("instagram_manage_messages") : null,
+      // Lead Ads (functions/src/leadAds): did the person allow reading leads? (null = Meta didn't say)
+      leads_permission: leadAdsMeta.leadAdsEnabled(cfg) ? leadAdsMeta.hasLeadPermissions(granted) : null,
       created_at: new Date(now).toISOString(),
       expires_ms: now + PENDING_TTL_MS,
       expires_at: new Date(now + PENDING_TTL_MS),
@@ -363,6 +366,12 @@ async function connectPages(caller, nonce, pageIds) {
           updated_at: now,
           status: "connected",
           last_error: null,
+          // Lead Ads status (functions/src/leadAds): set again below by the webhook subscription
+          leads_permission: data.leads_permission ?? null,
+          can_advertise: leadAdsMeta.canAdvertise(page.tasks),
+          leads_subscribed: false,
+          leads_error: null,
+          leads_last_at: cur.exists ? cur.data()?.leads_last_at || null : null,
         });
       });
     } catch (err) {
@@ -370,14 +379,10 @@ async function connectPages(caller, nonce, pageIds) {
       continue;
     }
     try {
-      await graph.graphRequest({
-        method: "POST",
-        version: cfg.graph_version,
-        path: `${page.id}/subscribed_apps`,
-        token: page.access_token,
-        appSecret: cfg.app_secret,
-        query: { subscribed_fields: "messages,messaging_postbacks" },
-      });
+      // Messages, plus `leadgen` when Lead Ads are on and lead access was allowed (refused: messages only).
+      const wantLeads = leadAdsMeta.leadAdsEnabled(cfg) && data.leads_permission !== false;
+      const sub = await leadAdsMeta.subscribePage({ cfg, pageId: page.id, token: page.access_token, leads: wantLeads });
+      if (wantLeads) await db.collection(store.CONNECTIONS).doc(page.id).set({ leads_subscribed: sub.leadsSubscribed, leads_error: sub.leadsError }, { merge: true });
       connected.push(store.publicConnection({ id: page.id, page_id: page.id, page_name: page.name, ig_account_id: page.ig?.id, ig_username: page.ig?.username, status: "connected", connected_at: now, connected_by_name: byName }));
     } catch (err) {
       const message = subscribeErrorMessage(err);

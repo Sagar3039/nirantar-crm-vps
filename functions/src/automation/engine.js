@@ -81,6 +81,8 @@ const TRIGGER_TYPES = Object.freeze({
   DOCUMENT_SIGNED: "document_signed",
   DOCUMENT_COMPLETED: "document_completed",
   DOCUMENT_DECLINED: "document_declined",
+  // Facebook / Instagram lead ad forms (functions/src/leadAds/process.js reports them through ./emit.js)
+  FACEBOOK_LEAD_FORM_SUBMITTED: "facebook_lead_form_submitted",
 });
 const VALID_TRIGGERS = new Set(Object.values(TRIGGER_TYPES));
 
@@ -1046,6 +1048,8 @@ function triggerMatches(trigger, event, ctx = null) {
     case TRIGGER_TYPES.DOCUMENT_COMPLETED:
     case TRIGGER_TYPES.DOCUMENT_DECLINED:
       return optionalMatch(cfg.template_id, p.template_id) && optionalMatch(cfg.kind, p.kind);
+    case TRIGGER_TYPES.FACEBOOK_LEAD_FORM_SUBMITTED:
+      return optionalMatch(cfg.page_id, p.page_id) && optionalMatch(cfg.form_id, p.form_id) && optionalMatch(cfg.platform, p.platform);
     case TRIGGER_TYPES.REVIEW_RECEIVED: {
       const rating = Number(p.rating) || 0;
       const min = Number(cfg.min_rating);

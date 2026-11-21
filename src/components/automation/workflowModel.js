@@ -1472,6 +1472,8 @@ export function describeTrigger(t, names = {}) {
     else if (f.kind === "opportunity_field") v = OPPORTUNITY_CHANGE_FIELDS.find((o) => o.value === raw)?.label || (String(raw || "").startsWith("custom_fields.") ? "a custom field" : raw);
     else if (f.kind === "workflow") v = raw ? names.workflows?.[raw] || "a workflow" : raw;
     else if (f.kind === "form") v = raw ? names.forms?.[raw] || "a form" : raw;
+    else if (f.kind === "lead_ads_page") v = raw ? c.page_name || "a Facebook Page" : raw;
+    else if (f.kind === "lead_ads_form") v = raw ? c.form_name || "a lead form" : raw;
     else if (f.kind === "campaign") v = raw ? names.campaigns?.[raw] || "a campaign" : raw;
     else if (f.kind === "calendar") v = raw ? names.calendars?.[raw] || "a calendar" : raw;
     else if (f.kind === "offer") v = raw ? names.offers?.[raw] || "an offer" : raw;

@@ -848,3 +848,58 @@ Settings → WhatsApp → Connect with Facebook → the number shows Connected, 
 it appears in Conversations (WhatsApp channel); reply within 24 hours (free text) and later (template only); delivery
 ticks move sent → delivered → read. "STOP" turns on WhatsApp Do Not Disturb and sends the opt-out confirmation.
 
+## Facebook & Instagram Lead Ads
+
+Leads from Facebook and Instagram lead ad forms (instant forms) become contacts in the sub-account that connected the
+Page. Code: `functions/src/leadAds/*`; the leads arrive on the existing `metaWebhook` (Page field `leadgen`). New
+functions: `leadAds` (callable, us-east1) and `leadAdsSweep` (every 10 minutes, us-east1). **No new secrets**: it uses
+the platform Meta app saved in Platform Settings (`PlatformSecret/meta`). **Off until the platform admin turns it on**
+(Platform Settings → "Facebook & Instagram Lead Ads"), so deploying changes nothing for Messenger / Instagram.
+
+Deploy: the index `LeadAdsLead (sub_account_id ASC, received_at DESC)` (firestore.indexes.json) first, then the
+functions (`leadAds`, `leadAdsSweep`, `metaWebhook`, `metaConnectUrl`, `metaOAuthCallback`, `metaConnectPages`,
+`metaAppStatus`, plus the automation functions that load `automation/engine.js`), hosting, then rules (`LeadAdsForm`,
+`LeadAdsLead`: server-only).
+
+### What the owner changes in the Meta app (developers.facebook.com)
+
+1. **Products**: keep Messenger / Facebook Login for Business; add **Marketing API** if it isn't listed.
+2. **Permissions** (App Review → Permissions and features), next to the Messenger ones already requested:
+   `leads_retrieval`, `pages_read_engagement`, `pages_manage_ads`, `ads_management` (`pages_show_list` and
+   `pages_manage_metadata` are already requested). Advanced Access is needed for Pages of businesses that have no
+   role on the app (every agency client). In App Review, show: connecting a Page in Settings → Integrations, a test
+   lead from the Lead Ads Testing Tool arriving as a contact, and the lead form mapping screen.
+3. **Webhooks**: object **Page**, same Callback URL and Verify token as Messenger (Platform Settings shows them),
+   subscribe the **`leadgen`** field (next to `messages`, `messaging_postbacks`).
+4. Turn on Platform Settings → "Facebook & Instagram Lead Ads". Only then does Facebook Login ask for the lead
+   permissions (asking for permissions the app doesn't have would break connecting Pages for Messenger too).
+5. Each sub-account clicks **Reconnect** on its Facebook card once and allows the new permissions; Pages connected
+   before step 4 show "Leads not turned on" with a **Turn on leads** button (works when the token already allows it,
+   otherwise it says to reconnect). The person connecting must be able to advertise on the Page.
+6. If a Page uses **Leads Access** (Meta Business Suite → Business settings → Integrations → Leads access), give
+   this app access there, or Facebook sends no leads for that Page.
+
+### Testing
+
+Meta's Lead Ads Testing Tool (https://developers.facebook.com/tools/lead-ads-testing): pick the Page and a form,
+**Create lead**. It arrives through the real webhook, becomes a contact (flagged "Test lead" in the lead list;
+placeholder answers are not written to contact fields) and starts "Facebook lead form submitted" workflows. Delete the
+test lead in the tool before sending another one for the same form. The webhook dashboard's own "Test" button sends a
+made-up Page id: it is counted as `lead_no_connection` and ignored.
+
+### How it works (for support)
+
+- One `LeadAdsLead/{leadgen_id}` per lead (status `received` → `processing` → `saved` / `skipped` / `error`): Meta's
+  retries and the import never save a lead twice. Answers are not stored there: they are on the contact (mapped
+  fields) and its activity (`Activity/leadads_{leadgen_id}`, type `lead_ad`).
+- Contacts are matched in the same sub-account by email, then phone (the inbound-SMS spellings); email / phone of an
+  existing contact are never replaced. New contacts: source "Facebook Lead Ad" / "Instagram Lead Ad", the form name
+  as a tag, `attribution` (form, ad, ad set, campaign ids and names).
+- `LeadAdsForm/{pageId}_{formId}` holds a form's settings (Settings → Integrations → Lead forms & leads → Set up):
+  where each answer goes (contact field, custom field, tag, or only the activity), tags, an optional opportunity
+  (pipeline / stage; none when the contact already has an open one there), on / off, and the import state.
+- Failures: Facebook busy / unreachable → retried by `leadAdsSweep` (after 2, 10, 30, 120, 360 minutes); an expired
+  token or a missing permission → shown on the Page with "Reconnect", then **Retry failed** in the lead list.
+- Import: "Import past leads" per form (up to 90 days, Facebook's limit), 45 seconds per call while the window is
+  open, then `leadAdsSweep` carries on. Imported contacts don't start workflows or ring the bell unless "Also start
+  workflows" was ticked.

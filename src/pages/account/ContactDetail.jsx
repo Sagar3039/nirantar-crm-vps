@@ -146,6 +146,7 @@ const ACTIVITY_ICONS = {
   email_event: Mail,
   payment: DollarSign,
   document: FileText,
+  lead_ad: Facebook, // Facebook / Instagram lead form (functions/src/leadAds)
 };
 
 
@@ -1697,7 +1698,7 @@ export default function ContactDetail() {
                               {new Date(act.created_date).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
                             </time>
                           </div>
-                          <p className="mt-0.5 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-4">{act.type === "email_event" ? "email" : act.type}</p>
+                          <p className="mt-0.5 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-4">{act.type === "email_event" ? "email" : act.type === "lead_ad" ? "lead ad" : act.type}</p>
                           {(act.description || act.type === "call") && (
                             <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-5 text-ink-2">
                               {act.type === "call" && (act.duration_seconds != null || act.duration != null) && (!act.description || act.description.includes("0m 0s"))

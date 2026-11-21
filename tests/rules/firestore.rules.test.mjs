@@ -374,6 +374,22 @@ describe('firestore.rules (emulator)', { skip }, () => {
         await assertFails(ref(as(who), 'AccountDeletionRequest', 'agency_B').set({ scope: 'agency', agency_id: 'B', status: 'pending', purge_at: '2000-01-01T00:00:00.000Z' }));
       }
     });
+    it('Facebook lead form settings and the lead log are server-only, even for the platform admin and the sub-account admin', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await ctx.firestore().collection('LeadAdsForm').doc('p1_f1').set({ sub_account_id: 'S1', agency_id: 'A', form_name: 'Diwali enquiry', mapping: {} });
+        await ctx.firestore().collection('LeadAdsLead').doc('l1').set({ sub_account_id: 'S1', agency_id: 'A', status: 'saved', contact_id: 'c1' });
+      });
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'LeadAdsForm', 'p1_f1').get());
+        await assertFails(ref(as(who), 'LeadAdsLead', 'l1').get());
+        await assertFails(as(who).collection('LeadAdsForm').where('sub_account_id', '==', 'S1').get());
+        await assertFails(as(who).collection('LeadAdsLead').where('sub_account_id', '==', 'S1').get());
+        await assertFails(ref(as(who), 'LeadAdsForm', 'p1_f1').update({ mapping: { email: 'phone' } }));
+        await assertFails(ref(as(who), 'LeadAdsForm', 'p2_f2').set({ sub_account_id: 'S1', agency_id: 'A' }));
+        await assertFails(ref(as(who), 'LeadAdsLead', 'l2').set({ sub_account_id: 'S1', agency_id: 'A', status: 'saved' }));
+        await assertFails(ref(as(who), 'LeadAdsLead', 'l1').delete());
+      }
+    });
     it('billing e-mail records and reconciliation reports are server-only, even for the platform admin and the account owner', async () => {
       await env.withSecurityRulesDisabled(async (ctx) => {
         await ctx.firestore().collection('BillingNotice').doc('receipt_inv1').set({ kind: 'receipt', account_key: 'agency_A', agency_id: 'A', status: 'done' });

@@ -40,6 +40,8 @@ const TENANT_COLLECTIONS = [
   "SmsProviderConfig", "DltRegistry", "DltTemplate", "SmsQueue", "SmsMessageLog",
   // WhatsApp Business Platform (conversations/whatsapp/store.js): the encrypted token, templates, 24-hour-window markers.
   "WhatsAppConnection", "WhatsAppTemplate", "WhatsAppThread",
+  // Facebook & Instagram Lead Ads (functions/src/leadAds/store.js)
+  "LeadAdsForm", "LeadAdsLead",
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that

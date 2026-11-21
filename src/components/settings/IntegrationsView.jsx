@@ -8,13 +8,15 @@ import { PageHeader, PageTabs, Section, EmptyState, StatusPill } from "@/compone
 import { Button } from "@/components/ui/button";
 import { MetaConnectCard, useMetaIntegration } from "@/components/settings/integrations/MetaConnect";
 import MetaConnectPagePicker from "@/components/settings/integrations/MetaConnectPagePicker";
+import { LeadAdsCard, useLeadAds } from "@/components/settings/integrations/LeadAds";
 
 /**
  * Settings > Integrations: a directory of the apps this sub-account can connect.
  * Every "available" card opens the screen where that connection really lives (and is used by the
  * product). Integrations that are not built yet are listed as "Coming soon" with no connect button,
  * so nothing here pretends to connect. Facebook and Instagram (`meta`) connect right here
- * (integrations/MetaConnect.jsx); one Facebook Page connection serves both cards.
+ * (integrations/MetaConnect.jsx); one Facebook Page connection serves both cards, and Facebook & Instagram Lead Ads
+ * (`leadAds`, integrations/LeadAds.jsx) once the platform admin has turned them on.
  */
 const INTEGRATIONS = [
   {
@@ -55,6 +57,7 @@ const INTEGRATIONS = [
   },
   { id: "facebook", name: "Facebook Messenger", description: "Receive and reply to your Facebook Page's Messenger messages in Conversations.", icon: Facebook, category: "messaging", meta: "facebook" },
   { id: "instagram", name: "Instagram Direct Messages", description: "Receive and reply to Instagram DMs in Conversations, through the Facebook Page linked to your Instagram account.", icon: Instagram, category: "messaging", meta: "instagram" },
+  { id: "facebook-lead-ads", name: "Facebook & Instagram Lead Ads", description: "Leads from your Facebook and Instagram lead ad forms become contacts instantly, with their answers, tags and the ad they came from.", icon: Megaphone, category: "lead-sources", leadAds: true },
   { id: "linkedin", name: "LinkedIn Lead Ads", description: "Bring leads from LinkedIn lead generation forms into the CRM.", icon: Linkedin, category: "lead-sources" },
   { id: "tiktok-messaging", name: "TikTok Messaging", description: "Sync TikTok business messages to Conversations.", icon: MessageSquare, category: "messaging" },
   { id: "tiktok-lead-ads", name: "TikTok Lead Ads", description: "Bring leads from TikTok lead generation ads into the CRM.", icon: Megaphone, category: "lead-sources" },
@@ -76,6 +79,7 @@ export default function IntegrationsView() {
   const [activeTab, setActiveTab] = useState("all");
   const [search, setSearch] = useState("");
   const meta = useMetaIntegration(accountId);
+  const leads = useLeadAds(accountId);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -83,14 +87,14 @@ export default function IntegrationsView() {
       if (activeTab !== "all" && i.category !== activeTab) return false;
       if (q && !i.name.toLowerCase().includes(q) && !i.description.toLowerCase().includes(q)) return false;
       return true;
-    }).sort((a, b) => Number(Boolean(b.to || b.meta)) - Number(Boolean(a.to || a.meta)));
+    }).sort((a, b) => Number(Boolean(b.to || b.meta || b.leadAds)) - Number(Boolean(a.to || a.meta || a.leadAds)));
   }, [activeTab, search]);
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Integrations"
-        description="Apps this sub-account can connect. Facebook and Instagram connect right here; the others open their own settings screen."
+        description="Apps this sub-account can connect. Facebook, Instagram and their lead ads connect right here; the others open their own settings screen."
         actions={
           <div className="relative w-full sm:w-72">
             <Search aria-hidden="true" className="w-4 h-4 text-ink-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -111,6 +115,7 @@ export default function IntegrationsView() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
         {filtered.map((item) => {
           if (item.meta) return <MetaConnectCard key={item.id} kind={item.meta} item={item} meta={meta} />;
+          if (item.leadAds) return <LeadAdsCard key={item.id} item={item} meta={meta} leads={leads} />;
           const Icon = item.icon;
           const available = Boolean(item.to);
           return (
@@ -156,7 +161,7 @@ export default function IntegrationsView() {
           accountId={accountId}
           nonce={meta.pickerNonce}
           onClose={meta.closePicker}
-          onConnected={meta.reload}
+          onConnected={() => { meta.reload(); leads.reload(); }}
           onRetry={() => { meta.closePicker(); meta.connect(); }}
         />
       )}

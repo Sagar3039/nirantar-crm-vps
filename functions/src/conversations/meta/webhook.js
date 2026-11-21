@@ -10,6 +10,8 @@
  * of the customer's last message for Meta's 24-hour rule (used by send()).
  *
  * Always answers 200 quickly (bad payloads included) except a failed signature check (403).
+ *
+ * Lead Ads: Page `leadgen` changes in the same POST go to functions/src/leadAds/webhook.js (see processPayload).
  */
 const crypto = require("node:crypto");
 const { onRequest } = require("firebase-functions/v2/https");
@@ -316,6 +318,12 @@ async function processPayload(payload, cfg, { budgetMs = PROCESS_BUDGET_MS } = {
     }
   }
   if (outcomes.out_of_time) console.warn(`[metaWebhook] ran out of time; ${outcomes.out_of_time} event(s) not processed.`);
+  // Facebook Lead Ads: `leadgen` changes on Page entries (functions/src/leadAds/webhook.js, never throws). Leads it has
+  // no time left for are recorded and finished by leadAdsSweep.
+  if (object === "page") {
+    const leads = await require("../../leadAds/webhook").processLeadgen(payload, cfg, { stopAt });
+    for (const [k, n] of Object.entries(leads)) outcomes[k] = (outcomes[k] || 0) + n;
+  }
   return outcomes;
 }
 

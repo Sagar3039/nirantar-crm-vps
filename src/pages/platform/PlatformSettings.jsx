@@ -9,6 +9,7 @@ import { doc, getDoc, setDoc, deleteField } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import MetaConnectAppSettings from "@/components/settings/integrations/MetaConnectAppSettings";
 import WhatsAppPlatformSettings from "@/components/settings/integrations/WhatsAppPlatformSettings";
+import LeadAdsAppSettings from "@/components/settings/integrations/LeadAdsAppSettings";
 
 const DEFAULTS = { allowSelfRegistration: true, maintenanceMode: false, maintenanceMessage: "" };
 
@@ -154,8 +155,9 @@ export default function PlatformSettings() {
       <div className="mt-6">
         <MetaConnectAppSettings />
       </div>
-      <div className="mt-6">
+      <div className="mt-6 space-y-6">
         <WhatsAppPlatformSettings />
+        <LeadAdsAppSettings />
       </div>
     </Page>
   );
