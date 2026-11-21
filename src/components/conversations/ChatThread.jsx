@@ -64,6 +64,7 @@ import { renderTemplate } from "@/lib/templateRender";
 import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal";
 import ConversationBubble, { formatSessionDateHeader, BubbleAvatar } from "@/components/conversations/ConversationBubble";
 import { COMPOSER_CHANNEL_TYPE, MAX_CHANNEL_TEXT, composerChannelFor, isChatComposerChannel } from "@/lib/conversationChannels";
+import DltAssist from "@/components/sms/DltAssist";
 
 function formatDayLabel(ts) {
   if (!ts) return "";
@@ -881,6 +882,8 @@ export default function ChatThread({
                   className="w-full resize-none bg-transparent p-0 text-[13.5px] leading-relaxed text-ink placeholder:text-ink-4 focus-visible:outline-none disabled:cursor-not-allowed"
                   style={{ minHeight: isExpanded ? "150px" : "64px" }}
                 />
+                {/* India DLT (sub-accounts that send SMS through MSG91): which approved template this text matches */}
+                {channel === "SMS" && !missingField && <DltAssist accountId={accountId} text={message} onUseTemplate={setMessage} className="mt-1.5" />}
               </div>
             )}
 

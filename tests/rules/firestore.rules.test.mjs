@@ -433,6 +433,24 @@ describe('firestore.rules (emulator)', { skip }, () => {
         await assertFails(ref(as(who), 'BillingUsage', 'agency_A_202611_s0').set({ agency_id: 'A', total_micros: 0 }));
       }
     });
+    it('India SMS: provider settings (MSG91 key), DLT registry and templates, send queue and MSG91 log are server-only (functions/src/sms)', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await db.collection('SmsProviderConfig').doc('S1').set({ sub_account_id: 'S1', agency_id: 'A', provider: 'msg91', msg91_auth_key: 'secret', webhook_token: 'secret' });
+        await db.collection('DltTemplate').doc('S1_1107161234567890123').set({ sub_account_id: 'S1', agency_id: 'A', template_id: '1107161234567890123', content: 'Hi {#var#}' });
+      });
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'SmsProviderConfig', 'S1').get());
+        await assertFails(ref(as(who), 'SmsProviderConfig', 'S1').update({ provider: 'twilio' }));
+        await assertFails(ref(as(who), 'DltTemplate', 'S1_1107161234567890123').get());
+        await assertFails(ref(as(who), 'DltTemplate', 'S1_1107161234567890123').delete());
+        await assertFails(as(who).collection('DltTemplate').where('sub_account_id', '==', 'S1').get());
+        for (const c of ['SmsProviderConfig', 'DltRegistry', 'DltTemplate', 'SmsQueue', 'SmsMessageLog']) {
+          await assertFails(ref(as(who), c, 'S1_new').set({ sub_account_id: 'S1', agency_id: 'A' }));
+        }
+      }
+      await assertFails(ref(anon(), 'SmsProviderConfig', 'S1').get());
+    });
   });
 
   describe('bell notifications and access requests', () => {

@@ -676,6 +676,13 @@ export default function ConversationBubble({
         {status === "sending" && (
           <Clock aria-label="Sending" className="w-3 h-3 text-ink-4 animate-pulse" />
         )}
+        {status === "queued" && (
+          // India DLT: a promotional SMS through MSG91 waits for 10:00-21:00 IST (queued_until)
+          <span title={message.queued_until ? `Waiting to send at ${new Date(message.queued_until).toLocaleString()} (promotional SMS go out between 10:00 and 21:00 IST)` : "Queued"} className="flex items-center gap-1 text-[11.5px] text-ink-4">
+            <Clock aria-hidden="true" className="w-3 h-3" />
+            {message.queued_until ? "Waiting for 10:00 IST" : "Queued"}
+          </span>
+        )}
         {status === "sent" && (
           <Check aria-label="Sent" className="w-3.5 h-3.5 text-ink-4" />
         )}

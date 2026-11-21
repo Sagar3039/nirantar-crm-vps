@@ -162,6 +162,7 @@ function activityToMessage(a) {
     time: new Date(a.created_date || a.timestamp || Date.now()).toLocaleString(),
     rawDate: a.created_date || a.timestamp,
     status: a.status || "delivered",
+    queued_until: a.queued_until || null, // promotional SMS through MSG91 waiting for 10:00 IST
     timestamp: new Date(a.created_date || a.timestamp || Date.now()).getTime(),
     visibility: a.visibility || "public",
     attachments: Array.isArray(a.attachments) ? a.attachments : [],
@@ -1054,6 +1055,7 @@ export default function Conversations() {
     if (isEmail) setEmailSubject("");
 
     try {
+      let smsResult = null;
       if (isEmail) {
         await sendConversationEmail({
           to: targetContact.email,
@@ -1067,7 +1069,7 @@ export default function Conversations() {
           ...(files.length ? { attachments: files } : {}),
         });
       } else {
-        await sendConversationSms({
+        smsResult = await sendConversationSms({
           accountId,
           to: isWhatsApp ? `whatsapp:${targetContact.phone}` : targetContact.phone,
           // WhatsApp always goes out from the WhatsApp sender configured in Phone Integration.
@@ -1081,7 +1083,9 @@ export default function Conversations() {
       }
       // The listener shows the stored Activity (written by the server) - drop the stand-in.
       dropOptimistic(targetContact.id, optimisticId);
-      toast.success(isEmail ? `Email sent to ${targetContact.email}` : `${isWhatsApp ? "WhatsApp" : files.length ? "MMS" : "SMS"} sent`);
+      // A promotional SMS through MSG91 outside 10:00-21:00 IST is queued, not sent (India DLT rules).
+      if (smsResult?.queued) toast.success(smsResult.notice || "Promotional SMS queued until 10:00 IST.");
+      else toast.success(isEmail ? `Email sent to ${targetContact.email}` : `${isWhatsApp ? "WhatsApp" : files.length ? "MMS" : "SMS"} sent`);
     } catch (err) {
       const errMsg = err.message || "Failed to send message";
       setMsgError(errMsg);

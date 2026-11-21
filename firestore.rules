@@ -1112,6 +1112,14 @@ service cloud.firestore {
     match /RateLimits/{docId} { allow read, write: if false; }
     // Reply-To routing tokens for inbound email (reply+<token>@INBOUND_EMAIL_DOMAIN).
     match /EmailReplyRoute/{docId} { allow read, write: if false; }
+    // India SMS (functions/src/sms/): SMS provider choice + MSG91 auth key + delivery-report token, the DLT entity /
+    // headers / approved templates, queued promotional SMS and the MSG91 message log. Functions only: the browser
+    // reads and changes them through the smsSettings callable (which checks the sub-account and the admin role).
+    match /SmsProviderConfig/{docId} { allow read, write: if false; }
+    match /DltRegistry/{docId} { allow read, write: if false; }
+    match /DltTemplate/{docId} { allow read, write: if false; }
+    match /SmsQueue/{docId} { allow read, write: if false; }
+    match /SmsMessageLog/{docId} { allow read, write: if false; }
 
     // ---- Agency: audit trail + feature ideas -----------------------------
     // Written only by Cloud Functions (functions/src/lib/audit.js writeAudit); the UI reads it via listAuditLogs.

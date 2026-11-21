@@ -109,7 +109,12 @@ export const SETTINGS_TAB_ACCESS = {
   compliance: {
     who: "admin",
     label: "Compliance",
-    reason: "Only admins of this account can view and edit the business and A2P 10DLC registration details.",
+    reason: "Only admins of this account can view and edit the DLT and A2P 10DLC registration details.",
+  },
+  "sms-provider": {
+    who: "admin",
+    label: "SMS Provider",
+    reason: "Only admins of this account can choose who sends its SMS or change the provider's keys.",
   },
   "manage-scoring": {
     who: "admin",

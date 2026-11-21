@@ -3,13 +3,14 @@ import { Loader2, ExternalLink, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Section, Field, NativeSelect, StatusPill } from "@/components/app/kit";
+import { Section, Field, NativeSelect, StatusPill, Segmented } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import LockedButton from "@/components/access/LockedButton";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { useAuth } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { loadSubAccount, saveSubAccountFields, errorText } from "./api";
+import DltRegistry from "./DltRegistry";
 
 const REQUEST_KEY = "settings:compliance";
 const ADMIN_ONLY_HELP = "Only account admins can change this.";
@@ -42,7 +43,7 @@ const REQUIRED = [
  * (the agency marks it submitted after filing in Twilio).
  * Admins only (`canEdit`): everyone else sees the fields disabled, "Save Details" locked and a "Request edit access" note.
  */
-export default function ComplianceSettings({ accountId, canEdit }) {
+function A2pComplianceForm({ accountId, canEdit }) {
   const { user } = useAuth();
   const [form, setForm] = useState(EMPTY);
   const [loading, setLoading] = useState(true);
@@ -266,5 +267,21 @@ export default function ComplianceSettings({ accountId, canEdit }) {
         </div>
       )}
     </form>
+  );
+}
+
+const REGIONS = [{ key: "india", label: "India (DLT)" }, { key: "us", label: "US (A2P 10DLC)" }];
+
+/**
+ * Settings → Compliance: carrier registration for business SMS. India (DLT entity, sender headers and approved
+ * templates, used to check every SMS sent through MSG91: DltRegistry.jsx) and US A2P 10DLC (A2pComplianceForm above).
+ */
+export default function ComplianceSettings({ accountId, canEdit }) {
+  const [region, setRegion] = useState("india");
+  return (
+    <div className="space-y-6">
+      <Segmented aria-label="Where you send SMS" items={REGIONS} value={region} onChange={setRegion} />
+      {region === "india" ? <DltRegistry accountId={accountId} canEdit={canEdit} /> : <A2pComplianceForm accountId={accountId} canEdit={canEdit} />}
+    </div>
   );
 }

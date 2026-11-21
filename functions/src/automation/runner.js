@@ -539,9 +539,11 @@ async function actionSendSms(cfg, run) {
     sender_id: automation.owner_uid || null,
     sender_name: label,
     sender_email: "",
-    status: "sent", // updated by smsStatusCallback
+    status: sent.queued ? "queued" : "sent", // updated by smsStatusCallback / msg91Webhook; queued = promotional MSG91 SMS waiting for 10:00 IST
     provider_sid: sid,
     direction: "outbound",
+    ...(sent.provider === "msg91" ? { provider: "msg91", dlt_template_id: sent.dlt?.template_id || null } : {}),
+    ...(sent.queued ? { queued_until: sent.send_after || null } : {}),
     automated: true, // sent by a workflow, not typed by a person: it must not mark the customer's message as read
     template_id: content.templateId || null,
     automation_id: automation.id,
@@ -550,7 +552,7 @@ async function actionSendSms(cfg, run) {
     created_date: new Date().toISOString(),
   });
 
-  return `SMS sent to ${formattedTo}.`;
+  return sent.queued ? `SMS to ${formattedTo} queued: ${sent.notice || "promotional SMS waits for 10:00 IST."}` : `SMS sent to ${formattedTo}.`;
 }
 
 // ---- Send social / chat message (website chat, Facebook Messenger, Instagram DMs) ----------
@@ -2425,7 +2427,12 @@ async function previewAction(node, run, ctx) {
       if (phone.replace(/\D/g, "").length < 7) return fails("Contact has no valid phone number.");
       const { message } = content;
       const media = content.files.length ? ` (+ ${content.files.length} attachment${content.files.length > 1 ? "s" : ""})` : "";
-      return would(`Would text ${phone}: "${message.length > 160 ? `${message.slice(0, 157)}...` : message}"${media}`, { to: phone, message });
+      // MSG91 sub-accounts (India DLT): the text must match an approved template (null = Twilio, nothing to check).
+      const dltCheck = await require("../sms/routing").checkSms(run.automation.sub_account_id, message).catch(() => null);
+      if (dltCheck && !dltCheck.ok) return fails(`Would not be sent: ${dltCheck.reason}`);
+      if (dltCheck && content.files.length) return fails("Would not be sent: this sub-account sends SMS through MSG91, which carries text only. Remove the attachments.");
+      const via = dltCheck ? ` via MSG91 with DLT template "${dltCheck.template.template_name || dltCheck.template.template_id}"${dltCheck.queuedUntil ? ` (${dltCheck.notice})` : ""}` : "";
+      return would(`Would text ${phone}${via}: "${message.length > 160 ? `${message.slice(0, 157)}...` : message}"${media}`, { to: phone, message });
     }
     case T.SEND_CHANNEL_MESSAGE:
       return previewSendChannelMessage(cfg, run);

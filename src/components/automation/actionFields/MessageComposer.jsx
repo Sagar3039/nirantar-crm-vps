@@ -13,6 +13,8 @@ import { renderTemplate } from "@/lib/templateRender";
 import { isInlineMessage } from "../workflowModel";
 import { Field, NativeSelect, TextInput } from "../ui";
 import { Group, MergeTagPicker, Note, TriggerTagsHint, useAccountId } from "./shared";
+import DltAssist from "@/components/sms/DltAssist";
+import { useSmsProvider } from "@/lib/smsProviderApi";
 
 const MODE_ITEMS = [{ key: "inline", label: "Write the message" }, { key: "template", label: "Use a template" }];
 const SAMPLE = { contact: { first_name: "Jane", last_name: "Doe", email: "jane@example.com", phone: "+15550100", company: "Acme" } };
@@ -102,6 +104,10 @@ export function TextMessageFields({ config, setConfig, lookups, channel = "sms" 
   const body = String(config.body || "");
   const seg = useMemo(() => smsSegments(body), [body]);
   const whatsapp = channel === "whatsapp";
+  const accountId = useAccountId();
+  // India DLT: a sub-account that sends SMS through MSG91 sends text only, from the template's DLT header.
+  const { isMsg91 } = useSmsProvider(whatsapp ? null : accountId);
+  const dltSms = !whatsapp && isMsg91;
   const setMode = (k) => setConfig({ mode: k });
   return (
     <div className="space-y-4">
@@ -126,6 +132,7 @@ export function TextMessageFields({ config, setConfig, lookups, channel = "sms" 
             <span className={body.length > 1600 ? "text-red-300" : ""}>{seg.characters} / 1600</span>
           </div>
           {!whatsapp && seg.encoding === "Unicode" && body && <p className="mt-1 text-[11px] text-amber-300">Emoji or special characters make every segment shorter (70 characters).</p>}
+          {!whatsapp && <DltAssist accountId={accountId} text={body} onUseTemplate={(v) => setConfig({ body: v })} className="mt-1.5" />}
           <div className="mt-1.5"><TriggerTagsHint /></div>
         </Group>
       ) : (
@@ -138,13 +145,16 @@ export function TextMessageFields({ config, setConfig, lookups, channel = "sms" 
           emptyHint="No SMS snippets yet. Create one under Conversations → Snippets or Marketing → Templates."
         />
       )}
-      <Attachments
-        value={config.attachments}
-        onChange={(attachments) => setConfig({ attachments })}
-        accept={whatsapp ? "any" : "image"}
-        hint={whatsapp ? "Pictures, PDFs, audio or video, sent by URL from Media Storage." : "Pictures turn the text into an MMS (supported in the US and Canada)."}
-      />
-      {!whatsapp && <FromNumber value={config.from} onChange={(v) => setConfig({ from: v })} />}
+      {!dltSms && (
+        <Attachments
+          value={config.attachments}
+          onChange={(attachments) => setConfig({ attachments })}
+          accept={whatsapp ? "any" : "image"}
+          hint={whatsapp ? "Pictures, PDFs, audio or video, sent by URL from Media Storage." : "Pictures turn the text into an MMS (supported in the US and Canada)."}
+        />
+      )}
+      {!whatsapp && !dltSms && <FromNumber value={config.from} onChange={(v) => setConfig({ from: v })} />}
+      {dltSms && <Note>Sent through MSG91 from the DLT sender header of the matching template, as text only. If the message (after merge tags are filled in) matches no approved DLT template, the step fails and nothing is sent.</Note>}
       {whatsapp
         ? <Note>Sent from the WhatsApp sender in Settings → Phone Integration. WhatsApp only delivers free-form messages within 24 hours of the contact's last message. Skipped for contacts with WhatsApp Do Not Disturb.</Note>
         : <p className="text-xs text-ink-3">Skipped for contacts with SMS Do Not Disturb turned on.</p>}
