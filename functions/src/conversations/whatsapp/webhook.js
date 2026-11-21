@@ -44,6 +44,7 @@ const deps = {
   sendSystemText: (...a) => require("./send").sendSystemText(...a),
   optKeywords: () => require("../../smsWebhooks"),
   recordBulkDelivery: (...a) => require("../../smsWebhooks").recordBulkDelivery(...a),
+  recordBulkReply: (...a) => require("../../smsWebhooks").recordBulkReply(...a),
   billing: () => require("../../billing/hooks"),
 };
 
@@ -298,6 +299,7 @@ async function handleMessage({ cfg, conn, value, m, deadline, now = Date.now() }
       updated_at: nowIso,
     }, { merge: true });
 
+    if (!optKeyword) await deps.recordBulkReply({ accountId, contactId: contact.id, channel: "whatsapp", now });
     await deps.billing().recordInboundSms(accountId, { sid: parsed.wamid, body: description, isWhatsApp: true, account: "customer" });
     if (optReply) await deps.sendSystemText(accountId, waId, optReply);
     return contact.created ? "saved_new_contact" : "saved";

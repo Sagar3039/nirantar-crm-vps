@@ -87,6 +87,7 @@ const EXCLUDED_COLLECTIONS = {
   SmsQueue: "Promotional SMS waiting for the 10:00-21:00 IST window (each message is also in the Activity export).",
   SmsMessageLog: "Internal MSG91 delivery-report receipts (template used and status of each SMS).",
   WhatsAppThread: "Internal WhatsApp 24-hour reply window markers (time of each customer's last message).",
+  BulkActionChunk: "Internal work lists of server bulk jobs (the contact ids still to process); the job itself is in BulkAction.",
   AccountExport: "Records of data exports like this one.",
 };
 

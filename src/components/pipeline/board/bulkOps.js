@@ -1,16 +1,17 @@
 /**
  * Batch writes for bulk actions on opportunities. Every changed deal goes through dealWriteFields; writes are
  * committed with writeBatch in chunks of 400. Legacy `Opportunity` docs are migrated into `Deal` on the way.
- * Each run is recorded in BulkAction (shown under Opportunities > Bulk Actions).
+ * Each run is a Bulk Action (Opportunities > Bulk Actions, the floating tray): trackBulkAction() writes its record
+ * before the first write, commitOps' onProgress feeds its counters, finish() closes it.
  */
-import { addDoc, collection, deleteDoc, doc, writeBatch } from "firebase/firestore";
+import { deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { dealWriteFields } from "@/lib/pipelineOps";
 import { cleanData } from "@/lib/firestoreCrud";
 import { dealFromLegacy } from "@/lib/crmModel";
+import { startBrowserBulkAction } from "@/lib/bulkActions";
 
 export const BULK_CHUNK = 400;
-export const BULK_CHANNEL = "opportunity_bulk_edit";
 
 /** Tenant keys and UI-only flags never go into an update (the rules reject tenant changes). */
 export function updatableFields(fields) {
@@ -83,33 +84,33 @@ export async function commitOps(ops, { onProgress } = {}) {
   return { done, total: ops.length, error, ids };
 }
 
-/** History row for the Bulk Actions tab. Never throws (the change itself already happened). */
-export async function recordBulkAction({ accountId, agencyId, user, operation, label, count, failed = 0, pipeline, details = null }) {
-  const now = new Date().toISOString();
-  try {
-    await addDoc(collection(db, "BulkAction"), cleanData({
-      action_name: label,
-      name: label,
-      channel: BULK_CHANNEL,
-      type: BULK_CHANNEL,
-      operation,
-      status: count > 0 || !failed ? "completed" : "failed",
-      count,
-      failed_count: failed,
-      details,
-      executed_at: now,
-      created_at: now,
-      completed_at: now,
-      pipeline_name: pipeline?.name || "",
-      pipeline_id: pipeline?.id || "",
-      sub_account_id: accountId,
-      agency_id: agencyId || null,
-      user_email: user?.email || null,
-      user_uid: user?.uid || null
-    }));
-  } catch (err) {
-    console.warn("The bulk action ran, but its history row could not be saved:", err?.code || err);
-  }
+/**
+ * Registers a bulk edit / delete of opportunities before it starts. Returns the tracker (src/lib/bulkActions.js);
+ * never throws - if the record cannot be saved the operation still runs.
+ * operation: status | stage | pipeline | owner | tags | delete.
+ */
+export function trackBulkAction({ accountId, agencyId, user, operation, title, total, pipeline, details = null }) {
+  return startBrowserBulkAction({
+    accountId,
+    agencyId,
+    user,
+    type: operation === "delete" ? "opportunities_delete" : "opportunities_update",
+    title,
+    total,
+    pipeline,
+    details,
+    params: { operation },
+    extraStats: operation === "delete" ? {} : { changed: 0, unchanged: 0 }
+  });
+}
+
+/**
+ * Counters of a finished commitOps run: `unchanged` deals needed no write, the rest were written in order until the
+ * first failed batch (those after it were not changed).
+ */
+export function opsStats({ selected, unchanged = 0, done, total }) {
+  const failed = Math.max(0, total - done);
+  return { processed: selected, succeeded: unchanged + done, failed, skipped: 0, changed: done, unchanged };
 }
 
 /** Plain words for a failed write. */

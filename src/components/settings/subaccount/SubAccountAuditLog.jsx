@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { ScrollText, Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, EmptyState, StatusPill, Toolbar, SearchInput, NativeSelect } from "@/components/app/kit";
+import { bulkActionUrl } from "@/lib/bulkActionModel";
 import { listSubAccountAuditLogs, errorText, isPermissionDenied } from "./api";
 
 const CATEGORIES = [
@@ -12,9 +14,10 @@ const CATEGORIES = [
   { value: "billing", label: "Billing" },
   { value: "snapshot", label: "Snapshots" },
   { value: "subaccount", label: "Sub-Account" },
+  { value: "bulk", label: "Bulk Actions" },
   { value: "auth", label: "Sign-In" },
 ];
-const TONE = { team: "neutral", security: "amber", settings: "blue", billing: "blue", snapshot: "neutral", subaccount: "green", auth: "neutral" };
+const TONE = { team: "neutral", security: "amber", settings: "blue", billing: "blue", snapshot: "neutral", subaccount: "green", bulk: "blue", auth: "neutral" };
 
 /**
  * Security-relevant events for one sub-account (AuditLog docs written by Cloud Functions).
@@ -23,9 +26,11 @@ const TONE = { team: "neutral", security: "amber", settings: "blue", billing: "b
  * everyone else, and if a non-admin still gets here the refusal is shown as a plain note, not an error.
  */
 export default function SubAccountAuditLog({ accountId }) {
+  // ?audit_search=<id> (Bulk Actions > "View in Audit Log") opens the log filtered to that bulk action's entries.
+  const initialSearch = () => new URLSearchParams(window.location.search).get("audit_search") || "";
   const [category, setCategory] = useState("");
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState(initialSearch);
+  const [query, setQuery] = useState(initialSearch);
   const [items, setItems] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -75,7 +80,7 @@ export default function SubAccountAuditLog({ accountId }) {
   };
 
   return (
-    <Section flush title="Security Events" description="Team, role, settings and API changes recorded by the server. These cannot be edited.">
+    <Section flush title="Security Events" description="Team, role, settings and API changes, and every bulk action (start and result), recorded by the server. These cannot be edited.">
       {!denied && <Toolbar className="border-b border-line px-5 py-3">
         <SearchInput size="sm" value={search} onChange={setSearch} placeholder="Search by event or person" className="w-full sm:w-64" />
         <label className="flex items-center gap-2 text-[12.5px] text-ink-3">
@@ -99,7 +104,7 @@ export default function SubAccountAuditLog({ accountId }) {
           <Button variant="outline" size="sm" onClick={load}>Try Again</Button>
         </div>
       ) : items.length === 0 ? (
-        <EmptyState icon={ScrollText} title="No security events yet" body="Staff changes, role changes and settings saves in this sub-account will be listed here." />
+        <EmptyState icon={ScrollText} title="No security events yet" body={query ? "Nothing matches this search. Clear it to see every event." : "Staff changes, role changes, settings saves and bulk actions in this sub-account will be listed here."} />
       ) : (
         <>
           <div className="overflow-x-auto">
@@ -118,6 +123,14 @@ export default function SubAccountAuditLog({ accountId }) {
                     <td className="px-5 py-2.5">
                       <p className="text-[13px] text-ink">{log.summary || log.action}</p>
                       {log.summary && <p className="font-mono text-[11.5px] text-ink-4">{log.action}</p>}
+                      {log.target_type === "bulk_action" && log.target_id && (
+                        <Link
+                          to={bulkActionUrl(accountId, { id: log.target_id, module: log.metadata?.module || (String(log.metadata?.type || "").startsWith("opportunities_") && log.metadata?.type !== "opportunities_create" ? "opportunities" : "contacts") })}
+                          className="text-[12px] font-medium text-blue-400 hover:text-blue-300 hover:underline"
+                        >
+                          View bulk action
+                        </Link>
+                      )}
                     </td>
                     <td className="px-3"><StatusPill tone={TONE[log.category] || "neutral"} dot={false} className="capitalize">{log.category || "other"}</StatusPill></td>
                     <td className="hidden px-3 text-[12.5px] text-ink-3 sm:table-cell">{log.actor_email || (log.actor_uid ? "Team member" : "System")}</td>

@@ -93,6 +93,9 @@ async function seed() {
     await put('AccessRequest', 'ar1', { requester_uid: 'staffS1', recipients: ['adminS1'], sub_account_id: 'S1', agency_id: 'A', kind: 'role', key: 'payments', status: 'pending' });
     await put('BulkAction', 'bRun', { sub_account_id: 'S1', agency_id: 'A', status: 'running' });
     await put('BulkAction', 'bDone', { sub_account_id: 'S1', agency_id: 'A', status: 'completed' });
+    await put('BulkAction', 'bServer', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'server', type: 'contacts_delete', status: 'in_progress', created_by_uid: 'staffS1', stats: { processed: 0 } });
+    await put('BulkAction', 'bBrowser', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', type: 'contacts_import', status: 'in_progress', created_by_uid: 'staffS1', total: 10, stats: { processed: 0 }, audit_ids: [] });
+    await put('BulkAction', 'bOppDone', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', module: 'opportunities', type: 'opportunities_update', status: 'completed_with_errors' });
     await put('BrandSettings', 'S2', { sub_account_id: 'S2', agency_id: 'A', brandVoice: 'original' });
     await put('QuickNote', 'n1', { owner_uid: 'staffS1', text: 'mine' });
     await put('TwilioCredentials', 'S1', { sub_account_id: 'S1', auth_token: 'secret' });
@@ -309,7 +312,7 @@ describe('firestore.rules (emulator)', { skip }, () => {
     });
     it('bulk jobs cannot be created or edited from the browser; only finished ones can be removed', async () => {
       await assertFails(ref(as('adminS1'), 'BulkAction', 'new').set({ sub_account_id: 'S1', agency_id: 'A', status: 'running' }));
-      // finished history rows of browser-run operations are fine; anything with a target list or a messaging channel is not
+      // finished history rows of older builds are fine; anything with a target list or a messaging channel is not
       await assertSucceeds(ref(as('staffS1'), 'BulkAction', 'imp').set({ sub_account_id: 'S1', agency_id: 'A', status: 'completed', channel: 'import' }));
       await assertSucceeds(ref(as('staffS1'), 'BulkAction', 'tag').set({ sub_account_id: 'S1', agency_id: 'A', status: 'completed', channel: 'tag' }));
       await assertFails(ref(as('adminS1'), 'BulkAction', 'sms').set({ sub_account_id: 'S1', agency_id: 'A', status: 'completed', channel: 'sms' }));
@@ -318,6 +321,46 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('adminS1'), 'BulkAction', 'bRun').update({ status: 'completed' }));
       await assertFails(ref(as('adminS1'), 'BulkAction', 'bRun').delete());
       await assertSucceeds(ref(as('adminS1'), 'BulkAction', 'bDone').delete());
+    });
+    it('a browser-run operation registers itself before it starts, as its caller, for a type the caller may perform', async () => {
+      const rec = (uid, extra = {}) => ({
+        sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', type: 'contacts_import', module: 'contacts',
+        title: 'Import leads.csv', status: 'in_progress', total: 10, stats: { processed: 0, succeeded: 0, failed: 0, skipped: 0 },
+        errors: [], error_count: 0, created_by: { uid, name: uid, email: `${uid}@example.com` }, created_by_uid: uid,
+        created_at: '2026-11-22T10:00:00.000Z', started_at: '2026-11-22T10:00:00.000Z', updated_at: '2026-11-22T10:00:00.000Z',
+        heartbeat_at: '2026-11-22T10:00:00.000Z', cancellable: true, params: { file_name: 'leads.csv' }, needs_audit: true, ...extra,
+      });
+      await assertSucceeds(ref(as('staffS1'), 'BulkAction', 'i1').set(rec('staffS1')));
+      await assertSucceeds(ref(as('adminS1'), 'BulkAction', 'i2').set(rec('adminS1', { type: 'opportunities_update', module: 'opportunities' })));
+      // someone else's name on it, a finished one, a server type or runner, server bookkeeping keys: refused
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'x1').set(rec('adminS1')));
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'x2').set(rec('staffS1', { status: 'completed' })));
+      await assertFails(ref(as('adminS1'), 'BulkAction', 'x3').set(rec('adminS1', { type: 'contacts_delete' })));
+      await assertFails(ref(as('adminS1'), 'BulkAction', 'x4').set(rec('adminS1', { type: 'send_sms', channel: 'sms' })));
+      await assertFails(ref(as('adminS1'), 'BulkAction', 'x5').set(rec('adminS1', { runner: 'server' })));
+      await assertFails(ref(as('adminS1'), 'BulkAction', 'x6').set(rec('adminS1', { audit_ids: ['fake'] })));
+      await assertFails(ref(as('adminS1'), 'BulkAction', 'x7').set(rec('adminS1', { lease_until: '2030-01-01' })));
+      // the caller must be allowed to do the operation itself
+      await assertFails(ref(as('viewerS1'), 'BulkAction', 'x8').set(rec('viewerS1')));
+      await assertFails(ref(as('staffNoPublish'), 'BulkAction', 'x9').set(rec('staffNoPublish')), 'import switched off');
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'x10').set(rec('staffS1', { type: 'opportunities_delete', module: 'opportunities' })), 'staff cannot delete opportunities by default');
+      await assertFails(ref(as('ownerB'), 'BulkAction', 'x11').set(rec('ownerB')), 'another agency');
+    });
+    it('only the creator updates a browser-run record, only its progress, only while it runs', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'BulkAction', 'bBrowser').update({ stats: { processed: 5, created: 4, failed: 1 }, updated_at: 'x', heartbeat_at: 'x' }));
+      await assertFails(ref(as('adminS1'), 'BulkAction', 'bBrowser').update({ stats: { processed: 6 } }), 'not the creator');
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'bBrowser').update({ audit_ids: ['fake'] }));
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'bBrowser').update({ runner: 'server' }));
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'bBrowser').update({ created_by_uid: 'adminS1' }));
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'bBrowser').update({ sub_account_id: 'S2' }));
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'bBrowser').update({ status: 'queued' }));
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'bServer').update({ stats: { processed: 1 } }), 'server jobs are server-only');
+      await assertSucceeds(ref(as('staffS1'), 'BulkAction', 'bBrowser').update({ status: 'completed_with_errors', completed_at: 'x', duration_ms: 1000, cancellable: false }));
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'bBrowser').update({ status: 'completed' }), 'final records are closed');
+      // removing finished records from the log
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'bOppDone').delete(), 'staff need the delete permission');
+      await assertSucceeds(ref(as('adminS1'), 'BulkAction', 'bOppDone').delete());
+      await assertFails(ref(as('adminS1'), 'BulkAction', 'bServer').delete(), 'a running job stays');
     });
     it('call recordings: admins and staff granted the permission may read; nobody may write', async () => {
       await assertSucceeds(ref(as('adminS1'), 'CallRecording', 'rec1').get());

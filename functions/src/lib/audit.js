@@ -33,6 +33,7 @@ const CATEGORIES = Object.freeze({
   settings: "settings",
   agency: "settings",
   platform: "settings",
+  bulk_action: "bulk", // every bulk operation: start and finish, with its stats (lib/bulkActionRecord.js)
 });
 
 const SECRET_KEY = /(secret|password|token|key_hash|api_key|auth_token|private)/i;
@@ -86,10 +87,15 @@ function buildAuditDoc({ agencyId, subAccountId, actor, action, targetType, targ
   };
 }
 
-async function writeAudit(entry, { db = defaultDb, now = Date.now() } = {}) {
+/** `id` (optional) gives the entry a fixed document id, so writing the same event twice keeps one entry. */
+async function writeAudit(entry, { db = defaultDb, now = Date.now(), id = null } = {}) {
   try {
     const docData = buildAuditDoc(entry, now);
     if (!docData.agency_id && !docData.sub_account_id) return null;
+    if (id) {
+      await db.collection("AuditLog").doc(String(id)).set(docData);
+      return String(id);
+    }
     const ref = await db.collection("AuditLog").add(docData);
     return ref.id;
   } catch (err) {

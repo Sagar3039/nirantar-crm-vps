@@ -65,6 +65,7 @@ const waveFiles = [
   'lead-ads.test.js',
   'gst-model.test.js',
   'pwa.test.js',
+  'bulk-actions.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

@@ -17,6 +17,9 @@ export default function BackgroundImportPopup() {
   }, [importJob?.status, dismiss]);
 
   if (!importJob) return null;
+  // Inside a sub-account the floating Bulk Actions tray (components/bulk/BulkActionTray.jsx) shows the import, from its
+  // BulkAction record, together with every other bulk action. This popup remains for imports started outside one.
+  if (importJob.bulkActionId && window.location.pathname.startsWith("/account/")) return null;
 
   const isImporting = importJob.status === "importing";
   const isCompleted = importJob.status === "completed";

@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "deploy": "bash scripts/deploy.sh",
     "test": "node tests/run-tests.js",
-    "test:pages": "node tests/integration/sidebar-everywhere.integration.mjs && node tests/integration/conversations-read.integration.mjs && node tests/integration/error-boundaries.integration.mjs && node tests/integration/razorpay-billing.integration.mjs",
+    "test:pages": "node tests/integration/sidebar-everywhere.integration.mjs && node tests/integration/conversations-read.integration.mjs && node tests/integration/error-boundaries.integration.mjs && node tests/integration/razorpay-billing.integration.mjs && node tests/integration/bulk-actions.integration.mjs",
     "test:functions": "npm --prefix functions test",
     "test:all": "npm run lint && npm test && npm run test:pages && npm run test:functions && npm run test:rules && npm run build",
     "test:rules": "npx --yes firebase-tools@14.27.0 emulators:exec --only firestore,storage --project demo-nirantar-rules \"node --test --test-concurrency=1 tests/rules/firestore.rules.test.mjs tests/rules/storage.rules.test.mjs\"",

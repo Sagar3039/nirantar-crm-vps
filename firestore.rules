@@ -582,27 +582,71 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
-    // Bulk SMS / email / WhatsApp jobs are created and run by Cloud Functions (startBulkMessage, controlBulkAction).
-    // The browser may only add finished HISTORY rows for non-messaging operations it ran itself (contact CSV import,
-    // opportunity CSV import, bulk add-tag): never a job the bulk engine picks up (no target list, already finished).
-    // Only finished jobs can be removed from the log.
+    // BulkAction: one record per bulk operation, of every kind (schema: functions/src/lib/bulkActionRecord.js).
+    //  * runner "server" (contacts delete / tags / fields / workflow, bulkJobs) and "messaging" (bulk SMS / email /
+    //    WhatsApp, startBulkMessage): created, run and updated only by Cloud Functions.
+    //  * runner "browser" (CSV imports, opportunity edits run by the tab that started them): the tab registers the
+    //    record BEFORE it starts - status in_progress, created by the caller, a type the caller may perform, only the
+    //    keys in bulkBrowserKeys() (never audit ids, leases or a messaging channel / target list). After that only its
+    //    creator may update it, only while it is in progress, only the progress fields, and only to a running or final
+    //    status. Its audit-log entries are written by the server (bulkJobs "audit", scheduler).
+    //  * Finished history rows from older app versions (status completed / failed, channel import / tag /
+    //    opportunity_*) are still accepted, so a tab left open on an old build does not error.
+    //  * Only finished records can be removed from the log.
+    function bulkBrowserKeys() {
+      return ['sub_account_id', 'agency_id', 'schema_version', 'type', 'module', 'title', 'runner', 'status', 'total',
+        'stats', 'errors', 'error_count', 'created_by', 'created_by_uid', 'created_at', 'started_at', 'updated_at',
+        'heartbeat_at', 'cancellable', 'params', 'needs_audit', 'file_name', 'pipeline_id', 'pipeline_name', 'details'];
+    }
+
+    function bulkProgressKeys() {
+      return ['status', 'stats', 'errors', 'error_count', 'updated_at', 'heartbeat_at', 'completed_at', 'duration_ms',
+        'total', 'cancellable', 'cancel_requested_at', 'last_error', 'details'];
+    }
+
+    function bulkBrowserTypeAllowed(data) {
+      let t = data.get('type', '');
+      return (t == 'contacts_import' && canWriteTenantDoc(data, 'contacts', 'create')
+          && (staffModulePermission(docSubAccount(data), 'contacts', 'import') != false || isAdminForDoc(data)))
+        || (t in ['opportunities_import', 'opportunities_create'] && canWriteTenantDoc(data, 'opportunities', 'create'))
+        || (t == 'opportunities_update' && canWriteTenantDoc(data, 'opportunities', 'edit'))
+        || (t == 'opportunities_delete' && canWriteTenantDoc(data, 'opportunities', 'delete'));
+    }
+
     match /BulkAction/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if request.resource.data.get('status', '') in ['completed', 'failed']
-        && !('target_contacts' in request.resource.data)
-        && (
-          (request.resource.data.get('channel', '') == 'opportunity_import'
-            && canWriteTenantDoc(request.resource.data, 'opportunities', 'create'))
-          || (request.resource.data.get('channel', '') == 'opportunity_bulk_edit'
-            && canWriteTenantDoc(request.resource.data, 'opportunities', 'edit'))
-          || (request.resource.data.get('channel', '') == 'tag'
-            && canWriteTenantDoc(request.resource.data, 'contacts', 'edit'))
-          || (request.resource.data.get('channel', '') == 'import'
-            && canWriteTenantDoc(request.resource.data, 'contacts', 'create'))
+      allow create: if (
+          request.resource.data.get('runner', '') == 'browser'
+          && request.resource.data.get('status', '') == 'in_progress'
+          && request.resource.data.get('created_by_uid', '') == request.auth.uid
+          && request.resource.data.keys().hasOnly(bulkBrowserKeys())
+          && bulkBrowserTypeAllowed(request.resource.data)
+        ) || (
+          request.resource.data.get('status', '') in ['completed', 'failed']
+          && !('runner' in request.resource.data)
+          && !('target_contacts' in request.resource.data)
+          && (
+            (request.resource.data.get('channel', '') == 'opportunity_import'
+              && canWriteTenantDoc(request.resource.data, 'opportunities', 'create'))
+            || (request.resource.data.get('channel', '') == 'opportunity_bulk_edit'
+              && canWriteTenantDoc(request.resource.data, 'opportunities', 'edit'))
+            || (request.resource.data.get('channel', '') == 'tag'
+              && canWriteTenantDoc(request.resource.data, 'contacts', 'edit'))
+            || (request.resource.data.get('channel', '') == 'import'
+              && canWriteTenantDoc(request.resource.data, 'contacts', 'create'))
+          )
         );
-      allow update: if false;
-      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete')
-        && resource.data.status in ['completed', 'failed', 'cancelled'];
+      allow update: if resource.data.get('runner', '') == 'browser'
+        && resource.data.get('created_by_uid', '') == request.auth.uid
+        && resource.data.get('status', '') == 'in_progress'
+        && request.resource.data.get('status', '') in ['in_progress', 'completed', 'completed_with_errors', 'failed', 'cancelled']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(bulkProgressKeys())
+        && preservesTenantScope(resource.data, request.resource.data)
+        && canReadTenantDoc(resource.data)
+        && writesAllowed();
+      allow delete: if resource.data.get('status', '') in ['completed', 'completed_with_errors', 'failed', 'cancelled']
+        && (canWriteTenantDoc(resource.data, 'contacts', 'delete')
+          || (resource.data.get('module', '') == 'opportunities' && canWriteTenantDoc(resource.data, 'opportunities', 'delete')));
     }
 
     // One row per contact of a campaign / bulk job (written by Cloud Functions).

@@ -596,7 +596,8 @@ test("callable: status shows Pages, forms and recent leads - names only, never t
   assert.equal(s.recent[0].contact_name, "Priya Sharma");
   assert.equal(s.recent[0].status, "saved");
   assert.equal(s.forms[0].form_name, "Diwali enquiry");
-  assert.ok(!JSON.stringify(s).includes("PAGE_TOKEN_SECRET") && !JSON.stringify(s).includes("T2"));
+  // '"T2"' (the token as a JSON value): a bare T2 also matches any timestamp between 20:00 and 23:59 UTC
+  assert.ok(!JSON.stringify(s).includes("PAGE_TOKEN_SECRET") && !JSON.stringify(s).includes('"T2"'));
   assert.equal((await callApi("admin1", { action: "status", accountId: "s1" })).canManage, true);
   await assert.rejects(callApi("admin2", { action: "status", accountId: "s1" }), /permission|access/i);
 });

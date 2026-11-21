@@ -1422,12 +1422,6 @@ export default function Conversations() {
   };
 
   // BulkTagModal writes to Firestore itself; this keeps the open page's copy of the contacts in step.
-  const updateContactAndLocal = async (coll, id, data) => {
-    const res = await _updateDoc(coll, id, data);
-    setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...data } : c)));
-    return res;
-  };
-
   /* ── Derived data ────────────────────────────── */
 
   // Every conversation with its read state - NOT filtered by tab / search, so the unread badge is always the real total.
@@ -1991,7 +1985,7 @@ export default function Conversations() {
           selectedCount={checked.length}
           selectedContacts={showTagModal ? bulkTagContacts() : []}
           accountId={accountId}
-          updateContactDoc={updateContactAndLocal}
+          onApplied={(ids, _tags, merge) => setContacts((prev) => prev.map((c) => (ids.includes(c.id) ? { ...c, tags: merge(c.tags) } : c)))}
           onComplete={() => setChecked([])}
         />
       </div>

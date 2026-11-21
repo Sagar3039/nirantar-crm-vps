@@ -1,0 +1,195 @@
+/**
+ * Integration test: the Bulk Actions tab and the floating Bulk Actions tray, mounted for real in jsdom against the
+ * in-memory Firebase fake (firebase-mock.js, live onSnapshot). Checks what a person sees:
+ *   a running job is listed with its progress the moment its record exists, and moves on its own as the record changes
+ *   details drawer: counters, problems with rows and reasons, who / when, the link to the audit log
+ *   filters (status), old records still listed
+ *   tray: my running and just-finished actions only (everyone's for admins), progress, minimise / expand across a
+ *   remount (it reads records, not page state), completion refreshes contact lists and says so, Cancel calls the server
+ * Run: node tests/integration/bulk-actions.integration.mjs   (also part of `npm run test:pages`)
+ */
+import { JSDOM } from 'jsdom';
+import { fileURLToPath } from 'node:url';
+
+const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/account/acc1/contacts', pretendToBeVisual: true });
+const w = dom.window;
+for (const k of Object.getOwnPropertyNames(w)) { if (!(k in globalThis)) { try { Object.defineProperty(globalThis, k, { get: () => w[k], set() {}, configurable: true }); } catch { /* ignore */ } } }
+globalThis.localStorage = w.localStorage;
+globalThis.sessionStorage = w.sessionStorage;
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.Event = w.Event; globalThis.CustomEvent = w.CustomEvent;
+w.matchMedia = w.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
+globalThis.matchMedia ??= w.matchMedia;
+class RO { observe() {} unobserve() {} disconnect() {} } w.ResizeObserver = RO; globalThis.ResizeObserver = RO; w.IntersectionObserver = RO; globalThis.IntersectionObserver = RO;
+w.Element.prototype.scrollIntoView = () => {}; w.HTMLElement.prototype.scrollTo = () => {}; w.scrollTo = () => {};
+w.HTMLElement.prototype.hasPointerCapture = () => false; w.HTMLElement.prototype.releasePointerCapture = () => {};
+const errors = [];
+console.error = (...a) => { errors.push(String(a[0]).slice(0, 200)); };
+process.on('unhandledRejection', (e) => { errors.push(`unhandled: ${String(e?.message || e).slice(0, 160)}`); });
+
+const here = (f) => fileURLToPath(new URL(f, import.meta.url));
+const FIREBASE = here('./firebase-mock.js');
+const SONNER = here('./sonner-mock.js');
+const { createServer } = await import('vite');
+const server = await createServer({
+  root: process.cwd(), server: { middlewareMode: true, fs: { strict: false } }, appType: 'custom', logLevel: 'error',
+  optimizeDeps: { noDiscovery: true, include: [] },
+  resolve: { alias: [
+    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
+    { find: /^sonner$/, replacement: SONNER },
+    { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },
+  ] },
+});
+const React = (await import('react')).default;
+const { act } = await import('react');
+const { createRoot } = await import('react-dom/client');
+const mock = await server.ssrLoadModule(FIREBASE);
+const { toasts } = await server.ssrLoadModule(SONNER);
+const { default: BulkActionsView } = await server.ssrLoadModule('/src/components/contacts/tabs/BulkActionsView.jsx');
+const { default: BulkActionTray } = await server.ssrLoadModule('/src/components/bulk/BulkActionTray.jsx');
+const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.jsx');
+const { MemoryRouter, Routes, Route, useLocation } = await server.ssrLoadModule('react-router-dom');
+const h = React.createElement;
+
+const results = [];
+const check = (name, ok, detail = '') => results.push([ok ? 'PASS' : 'FAIL', name, ok ? '' : detail]);
+const settle = async (n = 10) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 15)); }); };
+const text = (el = document.body) => el.textContent.replace(/\s+/g, ' ');
+const click = async (el) => { await act(async () => { el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); }); await settle(); };
+const btn = (label, root = document.body) => [...root.querySelectorAll('button')].find((b) => b.textContent.replace(/\s+/g, ' ').trim() === label || b.getAttribute('aria-label') === label);
+
+const { store } = mock;
+const now = Date.now();
+const iso = (ms) => new Date(ms).toISOString();
+const rec = (id, extra) => store.set(`BulkAction/${id}`, {
+  schema_version: 2, sub_account_id: 'acc1', module: 'contacts', runner: 'server', status: 'in_progress', total: 100,
+  stats: { processed: 0, succeeded: 0, failed: 0, skipped: 0 }, errors: [], error_count: 0,
+  created_by: { uid: 'u1', name: 'Agent', email: 'agent@example.com' }, created_by_uid: 'u1', cancellable: true,
+  created_at: iso(now - 60_000), started_at: iso(now - 60_000), updated_at: iso(now - 1000), audit_ids: [], ...extra,
+});
+const seed = () => {
+  store.clear(); toasts.list.length = 0; localStorage.clear();
+  rec('del1', { type: 'contacts_delete', title: 'Delete 100 contacts', stats: { processed: 40, succeeded: 40, failed: 0, skipped: 0, deleted: 40 } });
+  rec('imp1', {
+    type: 'contacts_import', runner: 'browser', title: 'Import leads.csv', status: 'completed_with_errors', total: 10,
+    stats: { processed: 10, succeeded: 7, failed: 1, skipped: 2, created: 7, updated: 0, duplicates: 2 },
+    errors: [{ row: 8, label: 'Gus Seven', reason: 'Invalid email address "not-an-email"', outcome: 'failed' }, { row: 4, label: 'Cat Three', reason: 'Duplicate of an existing contact', outcome: 'skipped' }],
+    error_count: 3, created_at: iso(now - 120_000), completed_at: iso(now - 100_000), duration_ms: 20_000, audit_ids: ['imp1_started', 'imp1_finished'],
+  });
+  rec('other1', { type: 'send_sms', runner: 'messaging', title: 'Bulk SMS - Nov 22', created_by: { uid: 'u2', name: 'Bo', email: 'bo@x.com' }, created_by_uid: 'u2', total: 50, stats: { processed: 10, succeeded: 10, sent: 10, failed: 0, skipped: 0 } });
+  store.set('BulkAction/legacy1', { sub_account_id: 'acc1', action_name: 'old.csv', operation: 'Import', type: 'import', channel: 'import', status: 'completed', created_by: 'Sam', created_at: iso(now - 86_400_000), completed_at: iso(now - 86_390_000), stats: { total: 5, sent: 5, failed: 0, skipped: 0 } });
+  store.set('BulkAction/oppJob', { schema_version: 2, sub_account_id: 'acc1', module: 'opportunities', type: 'opportunities_update', title: 'Marked won (3 opportunities)', runner: 'browser', status: 'completed', total: 3, stats: { processed: 3, succeeded: 3, failed: 0, skipped: 0 }, created_by: { uid: 'u1', name: 'Agent' }, created_by_uid: 'u1', created_at: iso(now - 30_000), completed_at: iso(now - 29_000) });
+  store.set('BulkAction/otherAccount', { schema_version: 2, sub_account_id: 'acc2', type: 'contacts_delete', title: 'Not mine', runner: 'server', status: 'in_progress', total: 1, stats: { processed: 0 }, created_by_uid: 'u1', created_at: iso(now) });
+};
+const update = async (id, patch) => { await act(async () => { await mock.updateDoc(mock.doc({}, 'BulkAction', id), patch); }); await settle(4); };
+
+let root;
+let lastPath = '';
+function PathSpy() { const l = useLocation(); lastPath = `${l.pathname}${l.search}`; return null; }
+const mount = async (el, path = '/account/acc1/contacts') => {
+  document.body.innerHTML = '<div id="root"></div>';
+  root = createRoot(document.getElementById('root'));
+  await act(async () => {
+    root.render(h(React.Fragment, null,
+      h(MemoryRouter, { initialEntries: [path] }, h(Routes, null,
+        h(Route, { path: '/account/:accountId/*', element: h(React.Fragment, null, el, h(PathSpy)) }))),
+      h(ConfirmHost)));
+  });
+  await settle(12);
+};
+const unmount = async () => { await act(async () => { root.unmount(); }); };
+const rowOf = (title) => [...document.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes(title));
+
+// ---- the Bulk Actions tab ---------------------------------------------------------------------------------------
+seed();
+await mount(h(BulkActionsView, { accountId: 'acc1', module: 'contacts' }));
+check('tab: a running job is listed with its progress', rowOf('Delete 100 contacts') && text(rowOf('Delete 100 contacts')).includes('40 of 100 · 40%'), text());
+check('tab: its status is In progress', text(rowOf('Delete 100 contacts')).includes('In progress'));
+check('tab: finished import shows its result line', text(rowOf('Import leads.csv')).includes('7 created · 2 duplicates · 1 failed'), text(rowOf('Import leads.csv') || document.body));
+check('tab: old records are still listed', Boolean(rowOf('old.csv')) && text(rowOf('old.csv')).includes('5 imported'), text());
+check('tab: opportunity runs and other sub-accounts are not in the contacts tab', !rowOf('Marked won') && !rowOf('Not mine'));
+check('tab: who ran it', text(rowOf('Bulk SMS - Nov 22')).includes('Bo'));
+
+await update('del1', { stats: { processed: 80, succeeded: 80, failed: 0, skipped: 0, deleted: 80 } });
+check('tab: progress moves on by itself (live)', text(rowOf('Delete 100 contacts')).includes('80 of 100 · 80%'), text(rowOf('Delete 100 contacts')));
+rec('new1', { type: 'contacts_add_tags', title: 'Add tags: VIP (5 contacts)', status: 'queued', total: 5, created_at: iso(Date.now()) });
+await act(async () => { await mock.updateDoc(mock.doc({}, 'BulkAction', 'new1'), { updated_at: iso(Date.now()) }); }); await settle(4);
+check('tab: a job that just started appears right away, at the top, as Queued', rowOf('Add tags: VIP') && document.querySelector('tbody tr').textContent.includes('Add tags: VIP') && text(rowOf('Add tags: VIP')).includes('Queued'), text());
+
+const statusSelect = document.querySelector('select[aria-label="Status"]');
+await act(async () => { statusSelect.value = 'running'; statusSelect.dispatchEvent(new w.Event('change', { bubbles: true })); }); await settle(4);
+check('tab: status filter "Running"', Boolean(rowOf('Delete 100 contacts')) && !rowOf('Import leads.csv'), text());
+await act(async () => { statusSelect.value = 'all'; statusSelect.dispatchEvent(new w.Event('change', { bubbles: true })); }); await settle(4);
+
+await click([...rowOf('Import leads.csv').querySelectorAll('button')].find((b) => b.textContent.includes('Import leads.csv')));
+const drawer = () => document.querySelector('[role="dialog"]');
+check('drawer: opens with the run', Boolean(drawer()) && text(drawer()).includes('Import leads.csv'), text());
+check('drawer: counters by type', text(drawer()).includes('Created') && text(drawer()).includes('Duplicates skipped') && /Failed\s*1/.test(text(drawer())), text(drawer() || document.body));
+check('drawer: problems with the row and the reason', text(drawer()).includes('Row 8') && text(drawer()).includes('Invalid email address "not-an-email"') && text(drawer()).includes('Problems (3)'));
+check('drawer: says only the first ones are listed', text(drawer()).includes('Showing the first 2 of 3'));
+check('drawer: who and when', text(drawer()).includes('Run by Agent') && text(drawer()).includes('Took') && text(drawer()).includes('20s'));
+const auditBtn = [...drawer().querySelectorAll('button')].find((b) => b.textContent.includes('View in Audit Log'));
+check('drawer: link to the audit-log entries', Boolean(auditBtn));
+await click(auditBtn);
+check('drawer: the audit link opens Settings > Audit Logs filtered to this action', lastPath === '/account/acc1/settings-account?tab=audit-logs&audit_search=imp1', lastPath);
+await unmount();
+
+// opened from a link (?bulkAction=..., as the tray and the audit log link) and the opportunities tab
+seed();
+await act(async () => { w.history.replaceState(null, '', '/account/acc1/opportunities?tab=bulk-actions&bulkAction=oppJob'); });
+await mount(h(BulkActionsView, { accountId: 'acc1', module: 'opportunities' }), '/account/acc1/opportunities?tab=bulk-actions&bulkAction=oppJob');
+check('opportunities tab: lists its runs only', Boolean(rowOf('Marked won')) && !rowOf('Delete 100 contacts'), text());
+check('a bulkAction link opens its details', Boolean(drawer()) && text(drawer()).includes('Marked won'), text());
+await unmount();
+await act(async () => { w.history.replaceState(null, '', '/account/acc1/contacts'); });
+
+// ---- the floating tray --------------------------------------------------------------------------------------------
+seed();
+store.delete('BulkAction/new1');
+let refreshed = 0;
+w.addEventListener('crm-contacts-updated', () => { refreshed++; });
+const tray = () => document.querySelector('section[aria-label="Bulk actions"]');
+await mount(h(BulkActionTray, { accountId: 'acc1', uid: 'u1', canSeeAll: false }));
+check('tray: shows my running job with its progress', Boolean(tray()) && text(tray()).includes('Delete 100 contacts') && text(tray()).includes('40 of 100') && text(tray()).includes('40%'), text());
+check("tray: shows my just-finished import with its result", text(tray()).includes('Import leads.csv') && text(tray()).includes('7 created · 2 duplicates · 1 failed'));
+check("tray: not someone else's job, not other sub-accounts, not old runs", !text(tray()).includes('Bulk SMS') && !text(tray()).includes('Not mine') && !text(tray()).includes('old.csv'));
+check('tray: Cancel offered for my running server job', Boolean(btn('Cancel', tray())));
+
+let cancelled = null;
+mock.callables.controlBulkAction = async (p) => { cancelled = p; return { success: true, stopping: true }; };
+await click(btn('Cancel', tray()));
+const confirm = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel Action');
+if (confirm) await click(confirm);
+check('tray: Cancel asks, then calls the server', cancelled && cancelled.actionId === 'del1' && cancelled.op === 'cancel', JSON.stringify(cancelled));
+
+await click(btn('Minimize', tray()));
+check('tray: minimises to a pill with the overall progress', !tray() && text().includes('1 bulk action running · 40%'), text());
+await unmount();
+await mount(h(BulkActionTray, { accountId: 'acc1', uid: 'u1', canSeeAll: false }));
+check('tray: stays minimised after a reload / page change', !tray() && text().includes('1 bulk action running'), text());
+await click(btn('Show bulk actions'));
+check('tray: expands again', Boolean(tray()));
+
+await update('del1', { status: 'completed', completed_at: iso(Date.now()), stats: { processed: 100, succeeded: 100, failed: 0, skipped: 0, deleted: 100 } });
+check('tray: a finished job shows its result', text(tray()).includes('Completed · 100 deleted'), text(tray() || document.body));
+check('tray: contact lists are told to refresh', refreshed === 1, String(refreshed));
+check('tray: and the person who ran it is told', toasts.list.some((t) => t.type === 'success' && t.message.includes('Delete 100 contacts') && t.message.includes('100 deleted')), JSON.stringify(toasts.list));
+const viewLinks = [...tray().querySelectorAll('button')].filter((b) => b.textContent.trim() === 'View details');
+await click(viewLinks[0]);
+check('tray: "View details" goes to the Bulk Actions tab with the run open', /\/account\/acc1\/contacts\?tab=bulk-actions&bulkAction=(del1|imp1)/.test(lastPath), lastPath);
+await click(btn('Clear finished', tray()));
+check('tray: "Clear finished" hides finished ones (and the tray when nothing is left)', !tray() && !text().includes('bulk action'), text());
+await unmount();
+
+seed();
+await mount(h(BulkActionTray, { accountId: 'acc1', uid: 'u1', canSeeAll: true }));
+await click(btn('Mine', tray()));
+check("tray (admin): Everyone shows other people's running jobs with their name", text(tray()).includes('Bulk SMS - Nov 22') && text(tray()).includes('Bo'), text(tray() || document.body));
+await unmount();
+
+check('no React errors or unhandled rejections', errors.length === 0, errors.join(' | '));
+const fails = results.filter((r) => r[0] === 'FAIL');
+for (const [r, n, d] of results) console.log(r, '-', n, d ? `\n      ${String(d).slice(0, 600)}` : '');
+console.log(`\n${results.length - fails.length}/${results.length} passed`);
+await server.close();
+process.exit(fails.length ? 1 : 0);
