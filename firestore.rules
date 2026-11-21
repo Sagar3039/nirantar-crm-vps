@@ -1200,6 +1200,7 @@ service cloud.firestore {
     match /PaySettings/{docId} { allow read, write: if false; }      // tax rates, reminders, numbering, Stripe connection
     match /PayEstimate/{docId} { allow read, write: if false; }
     match /PayCoupon/{docId} { allow read, write: if false; }
+    match /PayCreditNote/{docId} { allow read, write: if false; }    // credit notes against Payments invoices (own series, GST records)
     match /PayConnectState/{docId} { allow read, write: if false; }  // one-time Stripe OAuth state tokens
     match /PayWebhookEvent/{docId} { allow read, write: if false; }  // Stripe event ids (idempotency)
     match /ApiKey/{docId} { allow read, write: if false; }
@@ -1213,6 +1214,8 @@ service cloud.firestore {
     match /BillingAdjustment/{docId} { allow read, write: if false; }    // platform admin wallet / credit adjustments (append-only ledger, read via the billing function)
     match /SaasSignup/{docId} { allow read, write: if false; }           // SaaS client sign-up idempotency records
     match /FoundingClaim/{docId} { allow read, write: if false; }        // founding-member claims (one per agency / owner)
+    match /BillingCreditNote/{docId} { allow read, write: if false; }    // credit notes against platform / SaaS invoices (read via the billing function)
+    match /TaxDocCounter/{docId} { allow read, write: if false; }        // gap-free GST invoice / credit-note number series per seller and financial year
     match /AccountSnapshot/{docId} {
       allow read: if isPlatformAdmin() || (isActiveUser() && (resource.data.agency_id == null || sameAgency(resource.data.agency_id)));
       allow write: if false;

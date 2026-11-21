@@ -63,6 +63,7 @@ const waveFiles = [
   'sms-dlt.test.js',
   'whatsapp-model.test.js',
   'lead-ads.test.js',
+  'gst-model.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

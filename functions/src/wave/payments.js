@@ -23,6 +23,15 @@ const { billingService } = require("../billing/hooks");
 const { createPaymentsService } = require("../billing/payments");
 const { getStripeGateway, stripeStatus } = require("../billing/stripe");
 const { buildDocumentPdf } = require("./payments/pdf");
+const { zipEntry, zipDirectory } = require("../dataRights/zip");
+
+/** "INV/26-27/0001" -> "INV-26-27-0001.pdf" (a GST number has slashes; a file name cannot). */
+const pdfName = (d) => `${String(d.doc.number || (d.type === "invoice" ? "draft-invoice" : d.type)).replace(/[^A-Za-z0-9._-]+/g, "-")}.pdf`;
+/** { "b2b.csv": text, ... } -> one zip file (Buffer). */
+function zipFiles(files) {
+  const entries = Object.entries(files).map(([name, text]) => zipEntry(name, Buffer.from(String(text), "utf8")));
+  return Buffer.concat([...entries.map((e) => e.bytes), zipDirectory(entries.map((e) => e.meta))]);
+}
 const { appOrigin, ownWebOrigins } = require("../lib/appUrls");
 const { oauthRedirectUri: redirectUriFor } = require("../lib/functionUrl");
 
@@ -136,7 +145,17 @@ const paymentsHub = onCall(
       case "delete":
         if (data.type === "coupon") requireAdmin(t);
         return s.remove(String(data.type), accountId, String(data.id || ""));
-      case "invoice_action": return s.invoiceAction(accountId, String(data.id || ""), String(data.op || ""), data.payload || {});
+      case "invoice_action":
+        // A credit note gives value back like a refund: the same "issue refunds" permission.
+        if (String(data.op || "") === "credit_note") guard.assertPaymentsAction({ ...t.caller.profile, uid: t.caller.uid }, accountId, "refund", t.sub);
+        return s.invoiceAction(accountId, String(data.id || ""), String(data.op || ""), data.payload || {});
+      case "gstr1": {
+        // GSTR-1 CSVs (one zip) for the account's GST invoices and credit notes in a date range. Admins only.
+        requireAdmin(t);
+        await enforceRateLimit("payments_gstr1", accountId, 10);
+        const out = await s.gstr1Export(accountId, { from: String(data.from || ""), to: String(data.to || "") });
+        return { filename: out.filename, base64: zipFiles(out.files).toString("base64"), summary: out.summary, warnings: out.warnings };
+      }
       case "estimate_action": return s.estimateAction(accountId, String(data.id || ""), String(data.op || ""), data.payload || {});
       case "manual_payment": return s.recordManual(accountId, data.item || {});
       case "refund": return s.refund(accountId, String(data.id || ""), { amountCents: data.amountCents ?? null, reason: data.reason || "" });
@@ -144,7 +163,7 @@ const paymentsHub = onCall(
       case "resume_subscription": return s.resumeSubscription(accountId, String(data.id || ""));
       case "pdf": {
         const d = await s.pdfDataOwned(accountId, String(data.type || "invoice"), String(data.id || ""));
-        return { filename: `${d.doc.number || d.type}.pdf`, base64: buildDocumentPdf(d).toString("base64") };
+        return { filename: pdfName(d), base64: buildDocumentPdf(d).toString("base64") };
       }
       case "payment_link_for_contact":
         return s.createPaymentLinkForContact(accountId, data);
@@ -173,7 +192,7 @@ const paymentsPublic = onCall(
       case "decline": return s.estimateRespond(token, { accept: false, reason: data.reason });
       case "pdf": {
         const d = await s.pdfDataPublic(type, token);
-        return { filename: `${d.doc.number || type}.pdf`, base64: buildDocumentPdf(d).toString("base64") };
+        return { filename: pdfName(d), base64: buildDocumentPdf(d).toString("base64") };
       }
       default: throw new HttpsError("invalid-argument", "Unknown action.");
     }

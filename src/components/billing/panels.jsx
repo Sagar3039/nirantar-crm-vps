@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { bill } from "@/lib/billingApi";
+import { bill, saveBase64Pdf, saveBase64File } from "@/lib/billingApi";
+import { STATE_OPTIONS, GST_RATES, gstinProblem, gstinState, previousMonth } from "@/lib/gstModel";
 import { currencySymbol, fromMinor, toMinor } from "@/lib/money";
 import {
   autoRechargeHints, billingCurrency, checkoutLock, describePaymentMethod, invoiceActions, invoiceMatchesFilter,
@@ -14,7 +15,7 @@ import {
 } from "@/lib/billingProviderModel";
 import {
   Panel, Loading, ErrorBox, Empty, Notice, Meter, StatusBadge, CardDialog, CardBrand, useAsync, TH, TD, TR,
-  fmtMoney, fmtMicros, fmtDate, periodLabel, printInvoice,
+  fmtMoney, fmtMicros, fmtDate, periodLabel,
 } from "./shared";
 import {
   AutoPayExplainer, LockedAction, PayInvoiceButton, ProcessingNotice, SetUpAutoPayButton, STAGE_LABEL, useCheckoutFlow,
@@ -144,6 +145,18 @@ export function InvoicesPanel({ target, account, onChanged, provider = null, cur
     onChanged?.();
   };
 
+  // The server builds the PDF: a paid GST invoice is the tax invoice, an unpaid one a proforma, others a plain invoice.
+  const download = async (inv) => {
+    setBusy(`pdf_${inv.id}`);
+    try {
+      saveBase64Pdf(await bill(target, "invoice_pdf", { id: inv.id }));
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const rows = all.filter((i) => invoiceMatchesFilter(i, filter));
@@ -181,7 +194,9 @@ export function InvoicesPanel({ target, account, onChanged, provider = null, cur
                   const note = isRazorpay(provider) ? a.note : inv.failure_message && inv.status === "open" ? inv.failure_message : null;
                   return (
                     <tr key={inv.id} className={TR}>
-                      <td className={cn(TD, "font-mono text-[12px] text-ink-3 whitespace-nowrap")}>{inv.number}</td>
+                      <td className={cn(TD, "font-mono text-[12px] text-ink-3 whitespace-nowrap")}>
+                        {inv.tax_number ? <><span className="text-ink">{inv.tax_number}</span><span className="block text-[11px]">{inv.number}</span></> : inv.number}
+                      </td>
                       <td className={cn(TD, "whitespace-nowrap tabular-nums")}>{fmtDate(inv.created_at)}</td>
                       <td className={cn(TD, "py-2 text-ink")}>{inv.description}{note && !a.processing && <p className={cn("text-[12px]", inv.status === "requires_action" ? "text-amber-200" : "text-red-300")}>{note}</p>}</td>
                       <td className={cn(TD, "whitespace-nowrap")}>{method ? method.title : "-"}</td>
@@ -199,7 +214,9 @@ export function InvoicesPanel({ target, account, onChanged, provider = null, cur
                                 {busy === inv.id ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />} Retry Payment
                               </Button>
                             ))}
-                          <Button size="sm" variant="ghost" aria-label={`Download invoice ${inv.number}`} title="Download or print" onClick={() => printInvoice(inv, { billTo: account?.billing_details, currency: billingCurrency({ provider, account, record: inv }) })}><Download aria-hidden="true" className="w-3.5 h-3.5" /></Button>
+                          <Button size="sm" variant="ghost" aria-label={`Download invoice ${inv.tax_number || inv.number} as PDF`} title={inv.tax_number ? "Download the tax invoice (PDF)" : "Download the invoice (PDF)"} disabled={busy === `pdf_${inv.id}`} onClick={() => download(inv)}>
+                            {busy === `pdf_${inv.id}` ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Download aria-hidden="true" className="w-3.5 h-3.5" />}
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -210,7 +227,52 @@ export function InvoicesPanel({ target, account, onChanged, provider = null, cur
           </div>
         )}
       </Panel>
+      <CreditNotesPanel target={target} currency={currency} refreshKey={all.length + all.reduce((n, i) => n + (i.refund_count || 0), 0)} />
     </div>
+  );
+}
+
+/* ============================================================= credit notes */
+/** Credit notes issued against this account's GST invoices (refunds). Shown only when there are some. */
+function CreditNotesPanel({ target, currency, refreshKey }) {
+  const { data, error } = useAsync(() => bill(target, "credit_notes"), [target.agencyId, target.accountId, refreshKey]);
+  const [busy, setBusy] = useState(null);
+  const notes = data?.credit_notes || [];
+  if (error || notes.length === 0) return null;
+  const download = async (n) => {
+    setBusy(n.id);
+    try {
+      saveBase64Pdf(await bill(target, "credit_note_pdf", { id: n.id }));
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Panel title="Credit Notes" desc="Issued when a paid tax invoice is refunded. Keep them with your invoices for GST." flush>
+      <div className="overflow-x-auto border-t border-line">
+        <table className="w-full">
+          <thead><tr><th className={TH}>Credit note</th><th className={TH}>Date</th><th className={TH}>Against invoice</th><th className={TH}>Reason</th><th className={cn(TH, "text-right")}>Amount</th><th className={TH}><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>
+            {notes.map((n) => (
+              <tr key={n.id} className={TR}>
+                <td className={cn(TD, "font-mono text-[12px] text-ink whitespace-nowrap")}>{n.number}</td>
+                <td className={cn(TD, "whitespace-nowrap tabular-nums")}>{fmtDate(n.date)}</td>
+                <td className={cn(TD, "font-mono text-[12px] whitespace-nowrap")}>{n.invoice_number}</td>
+                <td className={TD}>{n.reason}</td>
+                <td className={cn(TD, "text-right font-medium text-ink tabular-nums")}>{fmtMoney(n.total_minor, String(n.currency || currency || "usd").toUpperCase())}</td>
+                <td className={cn(TD, "text-right")}>
+                  <Button size="sm" variant="ghost" aria-label={`Download credit note ${n.number} as PDF`} disabled={busy === n.id} onClick={() => download(n)}>
+                    {busy === n.id ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Download aria-hidden="true" className="w-3.5 h-3.5" />}
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
   );
 }
 
@@ -496,6 +558,11 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
                   aria-invalid={picked.error ? true : undefined} aria-describedby={picked.error ? "topup-custom-err" : undefined} />
                 {picked.error && <p id="topup-custom-err" role="alert" className="text-[12px] text-red-300">{picked.error}</p>}
               </div>
+              {account.tax?.charges_gst && (
+                <p className="text-[12px] text-ink-3">
+                  {account.tax.rate}% GST is added at payment: the wallet gets the amount you pick and you receive a tax invoice for the total.
+                </p>
+              )}
             </>
           )}
           {!rz && (
@@ -607,14 +674,28 @@ export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateC
 /* ================================================================== details */
 export function BillingDetailsPanel({ target, account, reload }) {
   const d = account.billing_details || {};
-  const [f, setF] = useState({ ...d, address: { ...(d.address || {}) } });
+  const isAgency = target.scope === "agency";
+  const [f, setF] = useState({
+    // A GSTIN typed into the old free-text tax ID field moves to the GSTIN field.
+    ...d, address: { ...(d.address || {}) }, gstin: d.gstin || (d.tax_id && !gstinProblem(d.tax_id) ? String(d.tax_id).toUpperCase() : ""), legal_name: d.legal_name || "", state_code: d.state_code || "",
+    gst_seller: { enabled: false, registration: "regular", invoice_prefix: "INV", credit_note_prefix: "CN", default_sac: "998315", default_gst_rate: 18, lut_arn: "", ...(d.gst_seller || {}) },
+  });
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const setA = (k, v) => setF((x) => ({ ...x, address: { ...x.address, [k]: v } }));
+  const setS = (patch) => setF((x) => ({ ...x, gst_seller: { ...x.gst_seller, ...patch } }));
+  const inIndia = !f.address?.country || f.address.country === "IN";
+  const gstinErr = gstinProblem(f.gstin);
+  const fromGstin = gstinState(f.gstin);
   const save = async () => {
     setBusy(true);
-    try { await bill(target, "update_details", { details: f }); toast.success("Billing details saved"); await reload(); }
-    catch (e) { toast.error(e.message); } finally { setBusy(false); }
+    try {
+      const details = { ...f, state_code: fromGstin || f.state_code };
+      if (!isAgency) delete details.gst_seller;
+      await bill(target, "update_details", { details });
+      toast.success("Billing details saved");
+      await reload();
+    } catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
   const field = (id, label, props) => (
     <div className="space-y-1.5">
@@ -629,7 +710,7 @@ export function BillingDetailsPanel({ target, account, reload }) {
           {field("bd-name", "Company or name", { name: "organization", autoComplete: "organization", value: f.name || "", onChange: (e) => set("name", e.target.value) })}
           {field("bd-email", "Billing email", { type: "email", name: "email", autoComplete: "email", spellCheck: false, value: f.email || "", onChange: (e) => set("email", e.target.value) })}
           {field("bd-phone", "Phone", { type: "tel", name: "tel", autoComplete: "tel", value: f.phone || "", onChange: (e) => set("phone", e.target.value) })}
-          {field("bd-tax", "Tax ID (GST / VAT)", { name: "tax-id", autoComplete: "off", spellCheck: false, className: "font-mono", value: f.tax_id || "", onChange: (e) => set("tax_id", e.target.value) })}
+          {field("bd-tax", inIndia ? "Other tax ID (optional)" : "Tax ID (VAT, EIN…)", { name: "tax-id", autoComplete: "off", spellCheck: false, className: "font-mono", value: f.tax_id || "", onChange: (e) => set("tax_id", e.target.value) })}
           <div className="sm:col-span-2">
             {field("bd-line1", "Address", { name: "address-line1", autoComplete: "address-line1", value: f.address?.line1 || "", onChange: (e) => setA("line1", e.target.value) })}
           </div>
@@ -638,10 +719,96 @@ export function BillingDetailsPanel({ target, account, reload }) {
           {field("bd-postal", "Postal code", { name: "postal-code", autoComplete: "postal-code", value: f.address?.postal_code || "", onChange: (e) => setA("postal_code", e.target.value) })}
           {field("bd-country", "Country (2-letter code)", { name: "country", autoComplete: "country", maxLength: 2, placeholder: "IN", className: "uppercase", value: f.address?.country || "", onChange: (e) => setA("country", e.target.value.toUpperCase()) })}
         </div>
+        {inIndia && (
+          <div className="mt-5 border-t border-line pt-4">
+            <p className="text-[13px] font-medium text-ink">GST details</p>
+            <p className="mt-0.5 text-[12px] text-ink-3">Printed on your tax invoices. With a GSTIN you get a B2B invoice and can claim input tax credit; the state decides CGST + SGST or IGST.</p>
+            <div className="mt-3 grid gap-x-4 gap-y-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="bd-gstin" className="text-[12.5px] font-medium text-ink-2">GSTIN</Label>
+                <Input id="bd-gstin" className="font-mono uppercase" maxLength={15} autoComplete="off" spellCheck={false} value={f.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase().replace(/\s/g, ""))}
+                  aria-invalid={gstinErr ? true : undefined} aria-describedby={gstinErr ? "bd-gstin-err" : undefined} />
+                {gstinErr && <p id="bd-gstin-err" role="alert" className="text-[12px] text-red-300">{gstinErr}</p>}
+              </div>
+              {field("bd-legal", "Legal name (as on the GST registration)", { autoComplete: "organization", value: f.legal_name || "", onChange: (e) => set("legal_name", e.target.value) })}
+              <div className="space-y-1.5">
+                <Label htmlFor="bd-gst-state" className="text-[12.5px] font-medium text-ink-2">State (place of supply)</Label>
+                <select id="bd-gst-state" className={SELECT_CLS} value={fromGstin || f.state_code || ""} disabled={Boolean(fromGstin)} onChange={(e) => set("state_code", e.target.value)}>
+                  <option value="">Not set</option>
+                  {STATE_OPTIONS.map(([c, n]) => <option key={c} value={c}>{c} - {n}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+        {isAgency && (
+          <div className="mt-5 border-t border-line pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[13px] font-medium text-ink">Invoice your clients with GST</p>
+                <p className="mt-0.5 text-[12px] text-ink-3">You are the seller on your clients&apos; SaaS plan and wallet invoices. GST is added to their charges and each paid invoice gets your own number series.</p>
+              </div>
+              <Switch aria-label="Invoice your clients with GST" checked={Boolean(f.gst_seller.enabled)} onCheckedChange={(v) => setS({ enabled: v })} />
+            </div>
+            {f.gst_seller.enabled && (
+              <div className="mt-3 grid gap-x-4 gap-y-4 sm:grid-cols-3">
+                <div className="space-y-1.5 sm:col-span-3">
+                  <Label htmlFor="bd-reg" className="text-[12.5px] font-medium text-ink-2">Registration</Label>
+                  <select id="bd-reg" className={SELECT_CLS} value={f.gst_seller.registration} onChange={(e) => setS({ registration: e.target.value })}>
+                    <option value="regular">Registered (regular): tax invoices with GST</option>
+                    <option value="composition">Composition scheme: bills of supply, no GST</option>
+                    <option value="unregistered">Not registered: bills of supply, no GST</option>
+                  </select>
+                </div>
+                {field("bd-inv-prefix", "Invoice number prefix", { className: "font-mono uppercase", maxLength: 5, value: f.gst_seller.invoice_prefix || "", onChange: (e) => setS({ invoice_prefix: e.target.value.toUpperCase() }) })}
+                {field("bd-cn-prefix", "Credit note prefix", { className: "font-mono uppercase", maxLength: 5, value: f.gst_seller.credit_note_prefix || "", onChange: (e) => setS({ credit_note_prefix: e.target.value.toUpperCase() }) })}
+                {field("bd-sac", "SAC code", { className: "font-mono", inputMode: "numeric", maxLength: 8, value: f.gst_seller.default_sac || "", onChange: (e) => setS({ default_sac: e.target.value.replace(/\D/g, "") }) })}
+                <div className="space-y-1.5">
+                  <Label htmlFor="bd-rate" className="text-[12.5px] font-medium text-ink-2">GST rate</Label>
+                  <select id="bd-rate" className={SELECT_CLS} value={String(f.gst_seller.default_gst_rate ?? 18)} onChange={(e) => setS({ default_gst_rate: Number(e.target.value) })}>
+                    {GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}
+                  </select>
+                </div>
+                {field("bd-lut", "LUT reference (exports)", { className: "font-mono uppercase", maxLength: 40, value: f.gst_seller.lut_arn || "", onChange: (e) => setS({ lut_arn: e.target.value.toUpperCase() }) })}
+                <p className="self-end text-[12px] text-ink-3 sm:col-span-1">Numbers look like {(f.gst_seller.invoice_prefix || "INV").toUpperCase()}/26-27/0001 and restart every April.</p>
+              </div>
+            )}
+          </div>
+        )}
       </div>
       <div className="flex justify-end border-t border-line px-5 py-3">
-        <Button onClick={save} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {busy ? "Saving…" : "Save Details"}</Button>
+        <Button onClick={save} disabled={busy || Boolean(gstinErr)}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {busy ? "Saving…" : "Save Details"}</Button>
       </div>
+      {isAgency && d.gst_seller?.enabled && <GstReturnsBlock target={target} />}
     </Panel>
+  );
+}
+
+/** GSTR-1 CSVs (one zip) of the agency's invoices and credit notes to its own clients, for a date range. */
+function GstReturnsBlock({ target }) {
+  const [r, setR] = useState(() => ({ ...previousMonth(new Date().toISOString().slice(0, 10)), busy: false, result: null }));
+  const download = async () => {
+    setR((x) => ({ ...x, busy: true, result: null }));
+    try {
+      const out = await bill(target, "gstr1_export", { from: r.from, to: r.to });
+      saveBase64File(out, "application/zip");
+      setR((x) => ({ ...x, busy: false, result: out }));
+      toast.success(`GSTR-1 files downloaded: ${out.summary.invoices} invoices, ${out.summary.credit_notes} credit notes.`);
+    } catch (e) {
+      toast.error(e.message);
+      setR((x) => ({ ...x, busy: false }));
+    }
+  };
+  return (
+    <div className="border-t border-line px-5 py-4">
+      <p className="text-[13px] font-medium text-ink">GST returns</p>
+      <p className="mt-0.5 text-[12px] text-ink-3">Your invoices and credit notes to your clients as GSTR-1 CSV files (B2B, B2CL, B2CS, credit notes, exports, HSN, documents issued).</p>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <div className="space-y-1.5"><Label htmlFor="gr-from" className="text-[12.5px] font-medium text-ink-2">From</Label><Input id="gr-from" type="date" value={r.from} onChange={(e) => setR({ ...r, from: e.target.value })} /></div>
+        <div className="space-y-1.5"><Label htmlFor="gr-to" className="text-[12.5px] font-medium text-ink-2">To</Label><Input id="gr-to" type="date" value={r.to} onChange={(e) => setR({ ...r, to: e.target.value })} /></div>
+        <Button variant="outline" onClick={download} disabled={r.busy || !r.from || !r.to}>{r.busy ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : <Download aria-hidden="true" className="w-4 h-4" />} Download GSTR-1</Button>
+      </div>
+      {r.result?.warnings?.length > 0 && <div className="mt-2 space-y-0.5 text-[12px] text-amber-300">{r.result.warnings.slice(0, 6).map((w) => <p key={w}>{w}</p>)}</div>}
+    </div>
   );
 }

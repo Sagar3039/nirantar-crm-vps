@@ -1,116 +1,103 @@
 /**
- * Dependency-free invoice / estimate PDF (PDF 1.4, standard Helvetica fonts, A4/Letter-neutral 612x792 pt).
- * Text is WinAnsi-safe ASCII (anything else becomes "?"); long item lists continue on extra pages.
+ * Invoice / estimate / credit note PDF of the Payments module (dependency-free, see billing/taxPdf.js).
+ *   - GST documents (doc.gst): the tax-invoice layout (billing/taxPdf.js renderTaxDocument): Tax Invoice / Bill of
+ *     Supply / Credit Note with GSTINs, place of supply, HSN/SAC, CGST + SGST or IGST and the amount in words.
+ *   - Other documents: the simple layout, in the document's own currency.
+ * Text is WinAnsi-safe ASCII ("₹" prints as "Rs."); long item lists continue on extra pages.
  */
+const { pdfMoney, wrap, canvas, assemble, renderTaxDocument } = require("../../billing/taxPdf");
+
 const W = 612;
-const H = 792;
 const M = 50;
 
-const ascii = (s) => String(s ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/•/g, "*").replace(/[^\x20-\x7E]/g, "?");
-const pdfStr = (s) => `(${ascii(s).replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)")})`;
-const money = (cents) => {
-  const n = (Number(cents) || 0) / 100;
-  const sign = n < 0 ? "-" : "";
-  return `${sign}$${Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
-};
-// Helvetica average glyph width ~0.5em; good enough for right-aligning numbers (digits are 0.556em).
-const approxWidth = (s, size) => ascii(s).length * size * 0.53;
+/** Address text ("12 MG Road, Pune, 411001") -> printable lines. */
+const addressLines = (s) => String(s || "").split(/\n/).map((x) => x.trim()).filter(Boolean);
 
-function wrap(text, max) {
-  const words = ascii(text).split(/\s+/).filter(Boolean);
-  const lines = [];
-  let cur = "";
-  for (const w of words) {
-    if ((cur ? `${cur} ${w}` : w).length > max) { if (cur) lines.push(cur); cur = w.slice(0, max); } else cur = cur ? `${cur} ${w}` : w;
+function gstDocumentPdf({ type, doc, business = {}, footer = "" }) {
+  const cur = doc.currency || "inr";
+  const isNote = type === "credit_note";
+  const meta = [];
+  if (type === "invoice") {
+    meta.push(["Due date", doc.due_date || "On receipt"]);
+    meta.push(["Status", String(doc.status || "").replace(/_/g, " ").toUpperCase()]);
+  } else if (type === "estimate") meta.push(["Valid until", doc.expires_on || "-"]);
+  else meta.push(["Reason", String(doc.reason || "").slice(0, 40)]);
+  const extra = [];
+  if (type === "invoice" && Number(doc.amount_paid_cents) > 0) {
+    extra.push(["Amount paid", Number(doc.amount_paid_cents)]);
+    extra.push(["Balance due", Math.max((Number(doc.total_cents) || 0) - (Number(doc.credited_open_cents) || 0) - (Number(doc.amount_paid_cents) || 0), 0)]);
   }
-  if (cur) lines.push(cur);
-  return lines;
+  if (type === "invoice" && Number(doc.credited_cents) > 0) extra.push(["Credited by credit notes", Number(doc.credited_cents)]);
+  return renderTaxDocument({
+    kind: type, number: doc.number || null, date: isNote ? doc.date : doc.issue_date || String(doc.sent_at || doc.created_at || "").slice(0, 10),
+    currency: cur, gst: doc.gst, meta, draft: type === "invoice" && !doc.number,
+    seller: { name: business.name, address_lines: addressLines(business.address), email: business.email, phone: business.phone },
+    buyer: { name: doc.customer_name, lines: [...addressLines(doc.customer_address), doc.customer_email].filter(Boolean) },
+    reference: isNote ? { number: doc.invoice_number, date: doc.invoice_date } : null,
+    extra_totals: extra,
+    notes: [isNote ? `Reason: ${doc.reason || "Credit note"}` : "", type === "invoice" && doc.status === "paid" && doc.paid_at ? `Paid ${String(doc.paid_at).slice(0, 10)}${doc.paid_via ? ` via ${doc.paid_via}` : ""}. Thank you!` : "", doc.notes || ""],
+    footer,
+  });
 }
 
 function buildDocumentPdf({ type = "invoice", doc, business = {}, footer = "" }) {
-  const pages = [];
-  let ops = [];
-  let y = H - M;
-  const text = (x, yy, s, { size = 10, bold = false, gray = false } = {}) => {
-    ops.push(`BT /${bold ? "F2" : "F1"} ${size} Tf ${gray ? "0.42 0.44 0.47 rg" : "0.07 0.07 0.08 rg"} ${x.toFixed(2)} ${yy.toFixed(2)} Td ${pdfStr(s)} Tj ET`);
-  };
-  const right = (xr, yy, s, opts = {}) => text(xr - approxWidth(s, opts.size || 10), yy, s, opts);
-  const rule = (yy, x1 = M, x2 = W - M) => ops.push(`0.85 0.86 0.88 RG 0.6 w ${x1} ${yy.toFixed(2)} m ${x2} ${yy.toFixed(2)} l S`);
-  const newPage = () => { pages.push(ops.join("\n")); ops = []; y = H - M; };
-  const ensure = (need) => { if (y - need < M + 40) { newPage(); text(M, y, `${doc.number || ""} (continued)`, { size: 9, gray: true }); y -= 24; } };
-
-  const label = type === "estimate" ? "ESTIMATE" : "INVOICE";
-  text(M, y, business.name || "Business", { size: 16, bold: true });
-  right(W - M, y, label, { size: 16, bold: true });
-  y -= 18;
-  for (const l of [business.address, business.email, business.phone].filter(Boolean)) { text(M, y, l, { size: 9, gray: true }); y -= 12; }
-  let ry = H - M - 18;
+  if (doc.gst?.supply) return gstDocumentPdf({ type, doc, business, footer });
+  const cur = doc.currency || "usd";
+  const money = (cents) => pdfMoney(cents, cur);
+  const isNote = type === "credit_note";
+  // A credit note against a non-GST invoice: its lines carry the taxable value and the flat tax.
+  const items = isNote ? (doc.lines || []).map((l) => ({ name: l.name, qty: l.qty || 1, amount: l.taxable_minor })) : (doc.items || []).map((i) => ({ name: i.name, qty: i.qty, unit: i.unit_cents, amount: i.qty * i.unit_cents }));
+  const c = canvas({ margin: M, header: doc.number || "" });
+  const label = type === "estimate" ? "ESTIMATE" : isNote ? "CREDIT NOTE" : "INVOICE";
+  c.text(M, c.y, business.name || "Business", { size: 16, bold: true });
+  c.right(W - M, c.y, label, { size: 16, bold: true });
+  c.y -= 18;
+  for (const l of [business.address, business.email, business.phone].filter(Boolean)) { c.text(M, c.y, l, { size: 9, gray: true }); c.y -= 12; }
+  let ry = 792 - M - 18;
   const meta = [
     ["Number", doc.number || ""],
-    [type === "estimate" ? "Date" : "Issued", String(doc.issue_date || doc.sent_at || doc.created_at || "").slice(0, 10)],
-    type === "estimate" ? ["Valid until", doc.expires_on || "-"] : ["Due", doc.due_date || "On receipt"],
+    [type === "estimate" || isNote ? "Date" : "Issued", String(isNote ? doc.date : doc.issue_date || doc.sent_at || doc.created_at || "").slice(0, 10)],
+    type === "estimate" ? ["Valid until", doc.expires_on || "-"] : isNote ? ["Against", doc.invoice_number || "-"] : ["Due", doc.due_date || "On receipt"],
     ["Status", String(doc.status || "").replace(/_/g, " ").toUpperCase()],
   ];
-  for (const [k, v] of meta) { right(W - M - 110, ry, k, { size: 9, gray: true }); right(W - M, ry, v, { size: 9 }); ry -= 12; }
-  y = Math.min(y, ry) - 18;
+  for (const [k, v] of meta) { c.right(W - M - 110, ry, k, { size: 9, gray: true }); c.right(W - M, ry, v, { size: 9 }); ry -= 12; }
+  c.y = Math.min(c.y, ry) - 18;
 
-  text(M, y, "BILL TO", { size: 8, bold: true, gray: true }); y -= 13;
-  for (const l of [doc.customer_name, doc.customer_email, doc.customer_phone].filter(Boolean)) { text(M, y, l, { size: 10 }); y -= 13; }
-  y -= 8;
-  if (doc.title) { text(M, y, doc.title, { size: 12, bold: true }); y -= 20; }
+  c.text(M, c.y, "BILL TO", { size: 8, bold: true, gray: true }); c.y -= 13;
+  for (const l of [doc.customer_name, doc.customer_email, doc.customer_phone].filter(Boolean)) { c.text(M, c.y, l, { size: 10 }); c.y -= 13; }
+  c.y -= 8;
+  if (doc.title) { c.text(M, c.y, doc.title, { size: 12, bold: true }); c.y -= 20; }
 
   const cQty = 360; const cUnit = 460; const cAmt = W - M;
-  text(M, y, "Item", { size: 9, bold: true, gray: true }); right(cQty, y, "Qty", { size: 9, bold: true, gray: true });
-  right(cUnit, y, "Unit price", { size: 9, bold: true, gray: true }); right(cAmt, y, "Amount", { size: 9, bold: true, gray: true });
-  y -= 6; rule(y); y -= 14;
-  for (const it of doc.items || []) {
+  c.text(M, c.y, "Item", { size: 9, bold: true, gray: true }); c.right(cQty, c.y, "Qty", { size: 9, bold: true, gray: true });
+  if (!isNote) c.right(cUnit, c.y, "Unit price", { size: 9, bold: true, gray: true });
+  c.right(cAmt, c.y, "Amount", { size: 9, bold: true, gray: true });
+  c.y -= 6; c.rule(c.y, M); c.y -= 14;
+  for (const it of items) {
     const lines = wrap(it.name, 52);
-    ensure(14 * lines.length + 4);
-    text(M, y, lines[0] || "", { size: 10 });
-    right(cQty, y, String(it.qty), { size: 10 }); right(cUnit, y, money(it.unit_cents), { size: 10 }); right(cAmt, y, money(it.qty * it.unit_cents), { size: 10 });
-    for (const extra of lines.slice(1)) { y -= 12; text(M, y, extra, { size: 10 }); }
-    y -= 8; rule(y); y -= 14;
+    c.ensure(14 * lines.length + 4);
+    c.text(M, c.y, lines[0] || "", { size: 10 });
+    c.right(cQty, c.y, String(it.qty), { size: 10 });
+    if (!isNote) c.right(cUnit, c.y, money(it.unit), { size: 10 });
+    c.right(cAmt, c.y, money(it.amount), { size: 10 });
+    for (const extra of lines.slice(1)) { c.y -= 12; c.text(M, c.y, extra, { size: 10 }); }
+    c.y -= 8; c.rule(c.y, M); c.y -= 14;
   }
-  ensure(90);
+  c.ensure(90);
   const totals = [["Subtotal", money(doc.subtotal_cents)]];
   if (doc.discount_cents) totals.push([doc.coupon_code ? `Discount (${doc.coupon_code})` : "Discount", `-${money(doc.discount_cents)}`]);
-  if (doc.tax_cents) totals.push([doc.tax_name ? `${doc.tax_name} (${doc.tax_percent}%)` : "Tax", money(doc.tax_cents)]);
-  for (const [k, v] of totals) { right(cUnit, y, k, { size: 10, gray: true }); right(cAmt, y, v, { size: 10 }); y -= 14; }
-  rule(y + 6, 380);
-  y -= 6;
-  right(cUnit, y, "Total", { size: 12, bold: true }); right(cAmt, y, money(doc.total_cents), { size: 12, bold: true });
-  y -= 26;
-  if (doc.status === "paid" && doc.paid_at) { text(M, y, `Paid ${String(doc.paid_at).slice(0, 10)}${doc.paid_via ? ` via ${doc.paid_via}` : ""}. Thank you!`, { size: 10, bold: true }); y -= 18; }
-  for (const block of [doc.notes, footer].filter(Boolean)) {
-    for (const l of String(block).split(/\n/).flatMap((p) => wrap(p, 95))) { ensure(14); text(M, y, l, { size: 9, gray: true }); y -= 12; }
-    y -= 6;
+  if (doc.tax_cents) totals.push([doc.tax_name ? `${doc.tax_name}${doc.tax_percent ? ` (${doc.tax_percent}%)` : ""}` : "Tax", money(doc.tax_cents)]);
+  for (const [k, v] of totals) { c.right(cUnit, c.y, k, { size: 10, gray: true }); c.right(cAmt, c.y, v, { size: 10 }); c.y -= 14; }
+  c.rule(c.y + 6, 380);
+  c.y -= 6;
+  c.right(cUnit, c.y, isNote ? "Credit total" : "Total", { size: 12, bold: true }); c.right(cAmt, c.y, money(doc.total_cents), { size: 12, bold: true });
+  c.y -= 26;
+  if (doc.status === "paid" && doc.paid_at) { c.text(M, c.y, `Paid ${String(doc.paid_at).slice(0, 10)}${doc.paid_via ? ` via ${doc.paid_via}` : ""}. Thank you!`, { size: 10, bold: true }); c.y -= 18; }
+  for (const block of [isNote ? `Reason: ${doc.reason || "Credit note"}` : "", doc.notes, footer].filter(Boolean)) {
+    for (const l of String(block).split(/\n/).flatMap((p) => wrap(p, 95))) { c.ensure(14); c.text(M, c.y, l, { size: 9, gray: true }); c.y -= 12; }
+    c.y -= 6;
   }
-  pages.push(ops.join("\n"));
-
-  // ---- assemble objects ----
-  const objects = [];
-  const add = (body) => { objects.push(body); return objects.length; };
-  const catalogId = add(null);
-  const pagesId = add(null);
-  const f1 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
-  const f2 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
-  const pageIds = [];
-  for (const content of pages) {
-    const len = Buffer.byteLength(content, "latin1");
-    const cid = add(`<< /Length ${len} >>\nstream\n${content}\nendstream`);
-    pageIds.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${cid} 0 R >>`));
-  }
-  objects[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
-  objects[pagesId - 1] = `<< /Type /Pages /Kids [${pageIds.map((i) => `${i} 0 R`).join(" ")}] /Count ${pageIds.length} >>`;
-  const infoId = add(`<< /Title ${pdfStr(`${label} ${doc.number || ""}`)} /Producer (Nirantar CRM) >>`);
-
-  let out = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
-  const offsets = [];
-  objects.forEach((body, i) => { offsets.push(Buffer.byteLength(out, "latin1")); out += `${i + 1} 0 obj\n${body}\nendobj\n`; });
-  const xref = Buffer.byteLength(out, "latin1");
-  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
-  out += `trailer\n<< /Size ${objects.length + 1} /Root ${catalogId} 0 R /Info ${infoId} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(out, "latin1");
+  return assemble(c.finish(), `${label} ${doc.number || ""}`);
 }
 
 module.exports = { buildDocumentPdf };

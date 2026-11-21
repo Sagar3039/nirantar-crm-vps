@@ -300,8 +300,10 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
                 {confirm.quote.lines.map((l, i) => (
                   <div key={i} className="flex justify-between gap-3 px-3 py-2"><span className="text-ink-2">{l.description}</span><span className={cn("tabular-nums", l.amount_cents < 0 ? "text-emerald-300" : "text-ink")}>{money(l.amount_cents)}</span></div>
                 ))}
-                {confirm.quote.credit_cents > 0 && confirm.quote.net_cents > 0 && <div className="flex justify-between px-3 py-2 text-emerald-300"><span>Account credit applied</span><span className="tabular-nums">-{money(Math.min(confirm.quote.credit_cents, confirm.quote.net_cents))}</span></div>}
-                <div className="flex justify-between bg-surface-2 px-3 py-2 font-semibold text-ink"><span>{confirm.quote.net_cents < 0 ? "Credit to account" : "Due today"}</span><span className="tabular-nums">{money(confirm.quote.net_cents < 0 ? -confirm.quote.net_cents : Math.max(confirm.quote.net_cents - (confirm.quote.credit_cents || 0), 0))}</span></div>
+                {/* GST is added on top of the net amount when the platform charges GST (summary/preview `tax`). */}
+                {confirm.quote.tax_minor > 0 && <div className="flex justify-between px-3 py-2 text-ink-2"><span>GST ({confirm.quote.tax?.rate}%{confirm.quote.tax?.kind === "cgst_sgst" ? ", CGST + SGST" : confirm.quote.tax?.kind === "igst" ? ", IGST" : ""})</span><span className="tabular-nums">{money(confirm.quote.tax_minor)}</span></div>}
+                {confirm.quote.credit_cents > 0 && confirm.quote.net_cents > 0 && <div className="flex justify-between px-3 py-2 text-emerald-300"><span>Account credit applied</span><span className="tabular-nums">-{money(Math.min(confirm.quote.credit_cents, confirm.quote.net_cents + (confirm.quote.tax_minor || 0)))}</span></div>}
+                <div className="flex justify-between bg-surface-2 px-3 py-2 font-semibold text-ink"><span>{confirm.quote.net_cents < 0 ? "Credit to account" : "Due today"}</span><span className="tabular-nums">{money(confirm.quote.net_cents < 0 ? -confirm.quote.net_cents : Math.max(confirm.quote.net_cents + (confirm.quote.tax_minor || 0) - (confirm.quote.credit_cents || 0), 0))}</span></div>
               </div>
               <p className="text-[12.5px] text-ink-3">Next renewal {fmtDate(confirm.quote.period_end)}.</p>
               {confirm.quote.blocked_reason && <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{confirm.quote.blocked_reason}</p>}
@@ -314,7 +316,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
               ) : (
                 <Button variant="outline" size="sm" onClick={() => setAddCard(true)}><Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Payment Method</Button>
               )}
-              {rz && currency === "INR" && confirm.quote.net_cents > 1500000 && (
+              {rz && currency === "INR" && confirm.quote.net_cents + (confirm.quote.tax_minor || 0) > 1500000 && (
                 <p className="text-[12.5px] text-ink-3">This payment is above {fmtMoney(1500000, "INR", { trimZeros: true })}, so Razorpay asks you to approve it after you confirm.</p>
               )}
             </div>
