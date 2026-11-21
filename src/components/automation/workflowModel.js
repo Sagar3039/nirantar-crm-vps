@@ -527,7 +527,8 @@ export const ACTION_CATALOG = [
     items: [
       { kind: "action", type: "send_sms", label: "Send SMS", icon: "MessageSquare", desc: "Text the contact - write the message here or use a saved snippet. Pictures from Media Storage go as MMS." },
       { kind: "action", type: "send_email", label: "Send email", icon: "Mail", desc: "Email the contact - write it here or use a template, with attachments from Media Storage." },
-      { kind: "action", type: "send_whatsapp", label: "Send WhatsApp", icon: "MessageCircle", desc: "Send a WhatsApp message through your WhatsApp sender (Settings → Phone Integration)." },
+      { kind: "action", type: "send_whatsapp", label: "Send WhatsApp", icon: "MessageCircle", desc: "Send a free-form WhatsApp message (Settings → WhatsApp). WhatsApp delivers it only within 24 hours of the contact's last message." },
+      { kind: "action", type: "send_whatsapp_template", label: "Send WhatsApp template", icon: "MessageCircle", desc: "Send an approved WhatsApp Business Platform template with its variables filled in - works any time, also outside the 24-hour window." },
       { kind: "action", type: "send_channel_message", label: "Send social / chat message", icon: "MessageCircle", desc: "Reply on website chat, Facebook Messenger or Instagram - on the channel the contact last wrote on, or one you choose." },
       { kind: "action", type: "internal_notification", label: "Send internal notification", icon: "Bell", desc: "Tell team members or the contact's assigned user - by email, SMS or the in-app bell." },
       { kind: "action", type: "send_review_request", label: "Send review request", icon: "Star", desc: "Ask the contact for a review by SMS or email, with your review link (Reputation → Settings)." },
@@ -665,6 +666,7 @@ export function createStep(type) {
   // New Send SMS / email / WhatsApp steps start in the inline composer (older steps only have template_id).
   if (type === "send_sms") Object.assign(config, { mode: "inline", body: "", template_id: "", from: "", attachments: [] });
   if (type === "send_whatsapp") Object.assign(config, { mode: "inline", body: "", template_id: "", attachments: [] });
+  if (type === "send_whatsapp_template") Object.assign(config, { template_id: "", template_name: "", template_language: "", values: {}, variable_keys: [], needs_header_media: false, header_media_url: "" });
   if (type === "send_channel_message") Object.assign(config, { channel: "auto", text: "" });
   if (type === "send_email") Object.assign(config, { mode: "inline", subject: "", body: "", body_format: "text", template_id: "", attachments: [] });
   if (type === "create_task") Object.assign(config, { title: "", description: "", task_type: "task", assignee: "", due_amount: 1, due_unit: "days" });
@@ -1150,6 +1152,13 @@ export function validateWorkflow(workflow, ctx = {}) {
         if ((c.attachments || []).length > 10) issues.push({ scope: "step", id: s.id, message: `${what}: attach at most 10 files.` });
         break;
       }
+      case "send_whatsapp_template": {
+        if (!c.template_id) { issues.push({ scope: "step", id: s.id, message: "Send WhatsApp template: choose a template." }); break; }
+        const missing = (c.variable_keys || []).filter((k) => !String(c.values?.[k] ?? "").trim());
+        if (missing.length) issues.push({ scope: "step", id: s.id, message: `Send WhatsApp template: fill in every variable (${missing.length} empty).` });
+        if (c.needs_header_media && !/^(https:\/\/\S+|.*\{\{.+\}\}.*)$/.test(String(c.header_media_url || "").trim())) issues.push({ scope: "step", id: s.id, message: "Send WhatsApp template: add the https link of the header image, video or document." });
+        break;
+      }
       case "send_channel_message":
         if (!CHAT_MESSAGE_CHANNELS.some((o) => o.value === (c.channel || "auto"))) issues.push({ scope: "step", id: s.id, message: "Send social / chat message: choose the channel." });
         if (!String(c.text || "").trim()) issues.push({ scope: "step", id: s.id, message: "Send social / chat message: write the message." });
@@ -1529,6 +1538,8 @@ export function describeStep(step, lookups = {}) {
       if (isInlineMessage(c)) return String(c.body || "").trim() ? `${String(c.body).trim().slice(0, 60)}${files}` : files ? `Picture message${files}` : "Write the message";
       return lookups.sms?.[c.template_id] ? `${lookups.sms[c.template_id]}${files}` : "Choose a message";
     }
+    case "send_whatsapp_template":
+      return c.template_id ? `Template “${c.template_name || "WhatsApp template"}”${c.template_language ? ` · ${c.template_language}` : ""}` : "Choose a template";
     case "send_channel_message": {
       const via = { live_chat: "Chat", facebook: "Facebook", instagram: "Instagram" }[c.channel] || "Automatic";
       const text = String(c.text || "").trim();

@@ -23,6 +23,7 @@ import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
 import ImportWizard from "@/components/contacts/ImportWizard";
 import BulkSmsModal from "@/components/contacts/BulkSmsModal";
 import BulkEmailModal from "@/components/contacts/BulkEmailModal";
+import BulkWhatsAppModal from "@/components/whatsapp/BulkWhatsAppModal";
 import BulkTagModal from "@/components/contacts/BulkTagModal";
 import BulkDeleteModal from "@/components/contacts/BulkDeleteModal";
 import SmartListsView from "@/components/contacts/tabs/SmartListsView";
@@ -43,7 +44,6 @@ import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, g
 import { listScoped } from "@/lib/tenantScope";
 import { confirmAction } from "@/components/app/confirm";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
-import { startBulkMessage } from "@/lib/bulkMessagingApi";
 import { sendReviewRequest, listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
@@ -365,7 +365,6 @@ export default function AccountContacts() {
   const [mergeGroup, setMergeGroup] = useState(null);
 
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
-  const [whatsAppText, setWhatsAppText] = useState("");
 
   // Pagination
   const [page, setPage] = useState(1);
@@ -1158,39 +1157,14 @@ export default function AccountContacts() {
     setMergeGroup(group);
   };
 
-  // Send WhatsApp Broadcast (runs as a bulk job on the server)
-  const handleSendWhatsApp = async () => {
-    if (!selected.length) return;
-    if (!whatsAppText.trim()) {
-      toast.error("Please enter a message to send");
-      return;
-    }
-    setBulkBusy(true);
-    try {
-      const res = await startBulkMessage({
-        accountId,
-        channel: "whatsapp",
-        action_name: `WhatsApp - ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
-        message: whatsAppText.trim(),
-        contactIds: selected,
-        delivery: { mode: "now" }
-      });
-      toast.success(`Sending WhatsApp to ${res.eligible ?? selected.length} contact${(res.eligible ?? selected.length) === 1 ? "" : "s"}${res.skipped ? ` (${res.skipped} skipped)` : ""}. Follow progress under Bulk Actions.`, {
-        duration: 8000,
-        action: { label: "View", onClick: () => setActiveTab("Bulk Actions") }
-      });
-      setShowWhatsAppModal(false);
-      setWhatsAppText("");
-      setSelected([]);
-    } catch (e) {
-      console.error("WhatsApp broadcast failed:", e);
-      const msg = String(e?.message || "");
-      toast.error(/channel must be/i.test(msg)
-        ? "Bulk WhatsApp is not enabled on the server yet. Send it from Conversations for now."
-        : msg || "Could not start the WhatsApp broadcast.");
-    } finally {
-      setBulkBusy(false);
-    }
+  // Send WhatsApp Broadcast (runs as a bulk job on the server; BulkWhatsAppModal picks text or template by provider)
+  const onWhatsAppStarted = (res) => {
+    toast.success(`Sending WhatsApp to ${res.eligible ?? selected.length} contact${(res.eligible ?? selected.length) === 1 ? "" : "s"}${res.skipped ? ` (${res.skipped} skipped)` : ""}. Follow progress under Bulk Actions.`, {
+      duration: 8000,
+      action: { label: "View", onClick: () => setActiveTab("Bulk Actions") }
+    });
+    setShowWhatsAppModal(false);
+    setSelected([]);
   };
 
   // Active filters count
@@ -2539,27 +2513,7 @@ export default function AccountContacts() {
       />
 
       {showWhatsAppModal && (
-        <ContactsDialog
-          title="Send WhatsApp Message"
-          description={`Send one WhatsApp message to ${selected.length} selected contact${selected.length === 1 ? "" : "s"}. Contacts with WhatsApp DND or no number are skipped.`}
-          onClose={() => { if (!bulkBusy) setShowWhatsAppModal(false); }}
-          footer={
-            <>
-              <Button variant="outline" size="sm" onClick={() => setShowWhatsAppModal(false)} disabled={bulkBusy}>Cancel</Button>
-              <Button size="sm" onClick={handleSendWhatsApp} disabled={bulkBusy || !whatsAppText.trim()}>{bulkBusy ? "Sending…" : "Send Message"}</Button>
-            </>
-          }
-        >
-          <label htmlFor="bulk-whatsapp" className={LABEL}>Message</label>
-          <textarea
-            id="bulk-whatsapp"
-            rows={4}
-            value={whatsAppText}
-            onChange={e => setWhatsAppText(e.target.value)}
-            placeholder="Type your message…"
-            className={cn(FIELD, "h-auto resize-y py-2 leading-5")}
-          />
-        </ContactsDialog>
+        <BulkWhatsAppModal accountId={accountId} contactIds={selected} onClose={() => setShowWhatsAppModal(false)} onStarted={onWhatsAppStarted} />
       )}
 
       {/* Common Modals */}

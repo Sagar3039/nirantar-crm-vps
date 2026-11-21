@@ -1252,6 +1252,13 @@ service cloud.firestore {
     match /AccountExport/{docId} { allow read, write: if false; }
     match /AccountDeletionRequest/{docId} { allow read, write: if false; }
 
+    // WhatsApp Business Platform (functions/src/conversations/whatsapp/store.js): the connection holds the encrypted
+    // Meta access token; templates and the 24-hour-window threads are written by the webhook / sync. The browser reads
+    // all of it through the `whatsapp` callable (names and status only), never directly.
+    match /WhatsAppConnection/{docId} { allow read, write: if false; }
+    match /WhatsAppTemplate/{docId} { allow read, write: if false; }
+    match /WhatsAppThread/{docId} { allow read, write: if false; }
+
     match /{document=**} {
       allow read, write: if false;
     }

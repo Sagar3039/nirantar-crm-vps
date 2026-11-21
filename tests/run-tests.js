@@ -61,6 +61,7 @@ const waveFiles = [
   'razorpay-billing.test.js',
   'ui-audit-fixes.test.js',
   'sms-dlt.test.js',
+  'whatsapp-model.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

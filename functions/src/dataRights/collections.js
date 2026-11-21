@@ -30,7 +30,7 @@ const EXPORT_COLLECTIONS = [
   { name: "CalendarServiceMenu" }, { name: "CalendarRoom" }, { name: "CalendarEquipment" }, { name: "Appointment" },
   // Marketing
   { name: "Campaign" }, { name: "CampaignRecipient" }, { name: "BulkAction" }, { name: "EmailTemplate" },
-  { name: "SmsTemplate" }, { name: "TriggerLink" }, { name: "TriggerLinkClick" }, { name: "CountdownTimer" },
+  { name: "SmsTemplate" }, { name: "WhatsAppTemplate" }, { name: "TriggerLink" }, { name: "TriggerLinkClick" }, { name: "CountdownTimer" },
   { name: "Affiliate" }, { name: "AdCampaign" }, { name: "BrandSettings", byId: true },
   // Automation
   { name: "Automation" }, { name: "AutomationVersion" }, { name: "AutomationRun" },
@@ -64,6 +64,7 @@ const EXCLUDED_COLLECTIONS = {
   EmailReplyRoute: "Reply-to routing tokens for inbound email (secret).",
   PayConnectState: "One-time Stripe connection tokens (secret).",
   SmsProviderConfig: "SMS provider choice with the MSG91 auth key and delivery-report token (secret).",
+  WhatsAppConnection: "WhatsApp Business Platform access token and number connection (secret).",
   // Private to one person.
   QuickNote: "Personal scratchpad notes, private to each team member.",
   Notification: "Each person's own bell notifications.",
@@ -81,6 +82,7 @@ const EXCLUDED_COLLECTIONS = {
   BookingSlotLock: "Internal booking slot locks.",
   SmsQueue: "Promotional SMS waiting for the 10:00-21:00 IST window (each message is also in the Activity export).",
   SmsMessageLog: "Internal MSG91 delivery-report receipts (template used and status of each SMS).",
+  WhatsAppThread: "Internal WhatsApp 24-hour reply window markers (time of each customer's last message).",
   AccountExport: "Records of data exports like this one.",
 };
 

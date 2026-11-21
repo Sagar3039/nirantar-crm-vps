@@ -689,12 +689,15 @@ export default function ConversationBubble({
         {(status === "delivered" || status === "completed") && (
           <CheckCheck aria-label="Delivered" className="w-3.5 h-3.5 text-blue-400" />
         )}
+        {status === "read" && message.direction === "outbound" && (
+          <CheckCheck aria-label="Read" className="w-3.5 h-3.5 text-emerald-400" />
+        )}
         {(status === "failed" || status === "undelivered") && (
           <button
             type="button"
             onClick={() => onRetry?.(message)}
             className="flex items-center gap-1 rounded px-1 text-[11.5px] text-red-300 hover:bg-red-500/10 font-medium"
-            title="Not delivered. Click to retry."
+            title={message.error_message ? `Not delivered: ${message.error_message} Click to retry.` : "Not delivered. Click to retry."}
           >
             <AlertCircle aria-hidden="true" className="w-3 h-3" />
             Retry

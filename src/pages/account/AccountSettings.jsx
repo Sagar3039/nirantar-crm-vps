@@ -23,7 +23,7 @@ import WorkspaceDeletionSection from "@/components/settings/WorkspaceDeletionSec
 import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
 import BrandBoardsView from "@/components/marketing/BrandBoardsView";
 import SubAccountAuditLog from "@/components/settings/subaccount/SubAccountAuditLog";
-import WhatsAppSettings from "@/components/settings/subaccount/WhatsAppSettings";
+import WhatsAppChannelSettings from "@/components/settings/subaccount/WhatsAppChannelSettings";
 import PipelinesSettings from "@/components/settings/subaccount/PipelinesSettings";
 import ConversationProviders from "@/components/settings/subaccount/ConversationProviders";
 import UrlRedirects from "@/components/settings/subaccount/UrlRedirects";
@@ -428,8 +428,8 @@ export default function AccountSettings() {
           )}
           {tab === "whatsapp" && (
             <>
-              <PageHeader title="WhatsApp" description="Send and receive WhatsApp messages through this sub-account's Twilio account." />
-              <WhatsAppSettings accountId={accountId} canEdit={isAdmin} />
+              <PageHeader title="WhatsApp" description="Send and receive WhatsApp messages through Twilio or the WhatsApp Business Platform (Meta Cloud API)." />
+              <WhatsAppChannelSettings accountId={accountId} canEdit={isAdmin} />
             </>
           )}
           {tab === "sms-provider" && (

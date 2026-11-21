@@ -430,6 +430,27 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertSucceeds(ref(as('pa'), 'SubAccount', 'S1').update({ name: 'Renamed by platform' }));
       await assertFails(ref(as('viewerS1'), 'SubAccount', 'S1').update({ 'settings.timezone': 'UTC' }));
     });
+    it('WhatsApp Business Platform data is server-only: the token, templates and 24-hour-window markers (conversations/whatsapp/store.js)', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const fs = ctx.firestore();
+        await fs.collection('WhatsAppConnection').doc('S1').set({ sub_account_id: 'S1', agency_id: 'A', provider: 'meta', phone_number_id: '1060', token_enc: 'v1:secret' });
+        await fs.collection('WhatsAppTemplate').doc('S1_9001').set({ sub_account_id: 'S1', agency_id: 'A', name: 'order_update', status: 'APPROVED' });
+        await fs.collection('WhatsAppThread').doc('S1_919876543210').set({ sub_account_id: 'S1', agency_id: 'A', contact_id: 'c1', last_inbound_ms: 1 });
+      });
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'WhatsAppConnection', 'S1').get());
+        await assertFails(as(who).collection('WhatsAppConnection').where('sub_account_id', '==', 'S1').get());
+        await assertFails(ref(as(who), 'WhatsAppConnection', 'S1').update({ provider: 'twilio' }));
+        await assertFails(ref(as(who), 'WhatsAppConnection', 'S2').set({ sub_account_id: 'S2', agency_id: 'A', provider: 'meta', phone_number_id: '1060' }));
+        await assertFails(ref(as(who), 'WhatsAppTemplate', 'S1_9001').get());
+        await assertFails(ref(as(who), 'WhatsAppTemplate', 'S1_9001').update({ status: 'APPROVED' }));
+        await assertFails(ref(as(who), 'WhatsAppTemplate', 'S1_9002').set({ sub_account_id: 'S1', agency_id: 'A', status: 'APPROVED' }));
+        await assertFails(ref(as(who), 'WhatsAppThread', 'S1_919876543210').get());
+        await assertFails(ref(as(who), 'WhatsAppThread', 'S1_919876543210').update({ last_inbound_ms: Date.now() })); // reopening the 24-hour window
+        await assertFails(ref(as(who), 'WhatsAppThread', 'S1_919876543210').delete());
+      }
+      await assertFails(ref(anon(), 'WhatsAppConnection', 'S1').get());
+    });
     it('the call-recording helper markers are server-only', async () => {
       for (const who of ['pa', 'ownerA', 'adminS1']) {
         await assertFails(ref(as(who), 'CallRecordingMarker', 'm1').get());

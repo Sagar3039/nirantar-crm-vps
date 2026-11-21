@@ -85,7 +85,7 @@ async function findContactByPhone(accountId, phoneDigits) {
  * `fallbackFrom: true` (workflows): a saved `from` number that is no longer assigned to the sub-account falls back to
  * the sub-account's default number instead of failing every send (a person sending by hand still gets the error).
  */
-async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFrom = false }) {
+async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFrom = false, contactId = null }) {
   const rawTo = requireString(to, "to");
   const media = Array.isArray(mediaUrls) ? mediaUrls.filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10) : [];
   // A picture message (MMS / WhatsApp media) may have no text.
@@ -96,6 +96,13 @@ async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFro
   }
   if (body.length > 1600) {
     throw new HttpsError("invalid-argument", "Message is too long (max 1600 characters).");
+  }
+
+  // WhatsApp on the Meta Cloud API (Settings → WhatsApp → provider): sent there, with Meta's 24-hour rule enforced.
+  // null = this sub-account's WhatsApp goes through Twilio, exactly as below.
+  if (rawTo.startsWith("whatsapp:")) {
+    const viaMeta = await require("./conversations/whatsapp/send").routeWhatsApp(accountId, { to: rawTo, message: body, mediaUrls: media, contactId });
+    if (viaMeta) return viaMeta;
   }
 
   await enforceRateLimit("sms", accountId, SMS_RATE_LIMIT_PER_MINUTE);
@@ -282,6 +289,7 @@ async function performSmsSend(accountId, sender, data = {}) {
     from: data.from,
     message,
     mediaUrls: attachments.map((a) => a.url),
+    contactId: contact?.id || null,
   });
   const { sid, status, formattedTo, isWhatsApp } = sent;
 
@@ -327,7 +335,8 @@ async function performSmsSend(accountId, sender, data = {}) {
 }
 
 /** Callable: sends SMS / WhatsApp (to "whatsapp:+..."), optional `attachments` (MMS / WhatsApp media). */
-const sendSms = onCall(async (request) => {
+// Binds the token encryption key: a sub-account on the WhatsApp Business Platform sends through its stored Meta token.
+const sendSms = onCall({ secrets: require("./conversations/whatsapp/secrets").SECRETS }, async (request) => {
   const caller = await requireActiveUser(request);
   const accountId = await requireAccountAccess(request, request.data?.accountId);
 

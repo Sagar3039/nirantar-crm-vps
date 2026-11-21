@@ -65,6 +65,9 @@ import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal
 import ConversationBubble, { formatSessionDateHeader, BubbleAvatar } from "@/components/conversations/ConversationBubble";
 import { COMPOSER_CHANNEL_TYPE, MAX_CHANNEL_TEXT, composerChannelFor, isChatComposerChannel } from "@/lib/conversationChannels";
 import DltAssist from "@/components/sms/DltAssist";
+import WhatsAppComposerBar from "@/components/whatsapp/WhatsAppComposerBar";
+import { useWhatsAppStatus } from "@/components/whatsapp/useWhatsApp";
+import { whatsappWindow } from "@/lib/whatsappModel";
 
 function formatDayLabel(ts) {
   if (!ts) return "";
@@ -192,6 +195,11 @@ export default function ChatThread({
   const [isExpanded, setIsExpanded] = useState(false);
 
   const mailboxHook = useConnectedMailboxes({ enabled: channel === "Email" });
+  // WhatsApp provider (Twilio or the WhatsApp Business Platform) decides the sender and the 24-hour window rule.
+  const waStatus = useWhatsAppStatus(accountId).status;
+  const waMeta = waStatus?.provider === "meta";
+  // On Meta, free text outside the 24-hour window is refused (by the server too): only "Send template" works then.
+  const waFreeTextBlocked = channel === "WhatsApp" && waMeta && !whatsappWindow(messages).open;
 
   useEffect(() => {
     if (channel === "Email" && mailboxHook.selectedProvider && !mailboxProvider) {
@@ -778,6 +786,8 @@ export default function ChatThread({
                     <span className="text-ink-2">{currentUser?.displayName || currentUser?.name || "You"}</span>
                   ) : isChatChannel ? (
                     <span className="text-ink-2">{CHAT_FROM[channel]}</span>
+                  ) : channel === "WhatsApp" && waMeta ? (
+                    <span className="text-ink-2 tabular-nums">{waStatus?.connection?.display_phone_number || "WhatsApp Business"} <span className="text-ink-4">WhatsApp Business Platform</span></span>
                   ) : (channel === "SMS" || channel === "WhatsApp") && phoneNumbers && phoneNumbers.length > 0 ? (
                     <div className="relative inline-block">
                       <select
@@ -841,6 +851,11 @@ export default function ChatThread({
                   </span>
                 </div>
               </div>
+            )}
+
+            {/* WhatsApp: 24-hour reply window + approved templates */}
+            {!isMinimized && channel === "WhatsApp" && (
+              <WhatsAppComposerBar accountId={accountId} contact={contact} messages={messages} status={waStatus} />
             )}
 
             {/* Email subject */}
@@ -1040,7 +1055,8 @@ export default function ChatThread({
                   <button
                     type="button"
                     onClick={onSend}
-                    disabled={missingField || sending || uploading > 0 || (!message.trim() && !(attachments.length && !isNoteChannel))}
+                    disabled={missingField || sending || uploading > 0 || waFreeTextBlocked || (!message.trim() && !(attachments.length && !isNoteChannel))}
+                    title={waFreeTextBlocked ? "The 24-hour WhatsApp reply window is closed: send an approved template instead." : undefined}
                     className="flex items-center gap-1.5 px-3 text-[13px] font-medium transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                   >
                     {sending ? (
@@ -1063,7 +1079,7 @@ export default function ChatThread({
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className={isChatChannel ? "w-64" : "w-40"}>
-                      <DropdownMenuItem onClick={onSend}>Send Now</DropdownMenuItem>
+                      <DropdownMenuItem onClick={onSend} disabled={waFreeTextBlocked}>Send Now</DropdownMenuItem>
                       <DropdownMenuItem
                         disabled={!onSchedule || isChatChannel}
                         onClick={() => {

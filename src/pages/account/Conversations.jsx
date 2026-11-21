@@ -164,6 +164,7 @@ function activityToMessage(a) {
     rawDate: a.created_date || a.timestamp,
     status: a.status || "delivered",
     queued_until: a.queued_until || null, // promotional SMS through MSG91 waiting for 10:00 IST
+    error_message: a.error_message || "", // why WhatsApp (Meta) didn't deliver it, in plain words
     timestamp: new Date(a.created_date || a.timestamp || Date.now()).getTime(),
     visibility: a.visibility || "public",
     attachments: Array.isArray(a.attachments) ? a.attachments : [],

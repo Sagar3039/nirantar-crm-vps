@@ -1,0 +1,11 @@
+/**
+ * Secrets the WhatsApp functions bind: only the platform's token encryption key (MAILBOX_TOKEN_ENCRYPTION_KEY, the
+ * Secret Manager secret that already encrypts mailbox and calendar tokens; see store.js and DEPLOY.md "WhatsApp").
+ * No new secret is declared, so deploying these functions needs nothing that a current deploy doesn't already have.
+ */
+const { MAILBOX_SECRETS } = require("../../mailbox");
+
+const TOKEN_KEY = MAILBOX_SECRETS.find((s) => s && s.name === "MAILBOX_TOKEN_ENCRYPTION_KEY");
+const SECRETS = TOKEN_KEY ? [TOKEN_KEY] : [];
+
+module.exports = { SECRETS, TOKEN_KEY };

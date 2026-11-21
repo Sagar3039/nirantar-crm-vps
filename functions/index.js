@@ -249,6 +249,7 @@ const HOT_FUNCTIONS = [
   "ensureUserProfile", "access", "sendSms", "sendEmail", "paymentsPublic", "getPublicBookingAvailability",
   "createPublicBooking", "getPublicBookingCalendar", "automationOnActivityWrite", "automationOnContactWrite",
   "emailInbound", "sendgridEvents", "authConfig", "metaWebhook", "chatWidgetApi",
+  "whatsappWebhook", // WhatsApp Business Platform: inbound messages + delivery statuses for every connected number
 ];
 // Every onRequest function in this app is a public endpoint (Twilio/SendGrid/Stripe webhooks, OAuth callbacks,
 // public forms/sites/API). Declare the public invoker explicitly so `firebase deploy` (re)applies the IAM binding

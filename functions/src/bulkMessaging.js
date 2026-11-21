@@ -209,6 +209,10 @@ function campaignFor(action) {
 }
 
 async function sendSmsOne({ action, contact, recipientId, creator }) {
+  // WhatsApp Business Platform: an approved template, filled in for this contact (conversations/whatsapp/send.js).
+  if (action.channel === "whatsapp" && action.content?.wa_template) {
+    return require("./conversations/whatsapp/send").sendBulkTemplate({ action, contact, recipientId, creator });
+  }
   const raw = String(action.content?.message || "");
   const cache = mergeCacheFor(action);
   const ctx = raw.includes("{{")
@@ -408,7 +412,16 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
   const delivery = normalizeDelivery(d.delivery);
 
   const content = {};
-  if (isPhoneChannel(channel)) {
+  if (channel === "whatsapp") {
+    // Bulk WhatsApp also needs the person's own permission to send messages (My Staff > Conversations > "Send SMS messages").
+    const guard = require("./lib/guard");
+    guard.assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "send_sms", "send WhatsApp messages", await guard.loadSubAccount(accountId));
+  }
+  // WhatsApp on the WhatsApp Business Platform (Settings → WhatsApp): a template with its variables, not free text.
+  const waTemplate = channel === "whatsapp" ? await require("./conversations/whatsapp/send").bulkTemplateContent(accountId, d) : null;
+  if (waTemplate) {
+    Object.assign(content, waTemplate);
+  } else if (isPhoneChannel(channel)) {
     content.message = requireString(d.message, "message").trim();
     if (content.message.length > 1600) throw new HttpsError("invalid-argument", "Message is too long (max 1600 characters).");
     if (d.from_number) content.from_number = String(d.from_number);

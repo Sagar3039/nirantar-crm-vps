@@ -19,6 +19,7 @@ const webhooks = require("./webhooks");
 const ai = require("./ai");
 const commerce = require("./commerce");
 const documents = require("./documents");
+const whatsappTemplate = require("./whatsappTemplate");
 
 const T = types.EXTRA_ACTION_TYPES;
 
@@ -31,6 +32,7 @@ const HANDLERS = Object.freeze({
   custom_webhook: { run: webhooks.runWebhook, preview: webhooks.previewWebhook },
   // new types
   [T.SEND_WHATSAPP]: { run: messaging.runWhatsApp, preview: messaging.previewWhatsApp },
+  [T.SEND_WHATSAPP_TEMPLATE]: { run: whatsappTemplate.runWhatsAppTemplate, preview: whatsappTemplate.previewWhatsAppTemplate },
   [T.END_WORKFLOW]: { run: contact.runEndWorkflow, preview: contact.previewEndWorkflow },
   [T.COPY_CONTACT]: { run: contact.runCopyContact, preview: contact.previewCopyContact },
   [T.UPDATE_CUSTOM_VALUE]: { run: contact.runUpdateCustomValue, preview: contact.previewUpdateCustomValue },
@@ -47,4 +49,4 @@ const HANDLERS = Object.freeze({
 
 const handlerFor = (type) => (Object.prototype.hasOwnProperty.call(HANDLERS, type) ? HANDLERS[type] : null);
 
-module.exports = { ...types, HANDLERS, handlerFor, flow, messaging, contact, tasks, webhooks, ai, commerce, documents };
+module.exports = { ...types, HANDLERS, handlerFor, flow, messaging, contact, tasks, webhooks, ai, commerce, documents, whatsappTemplate };

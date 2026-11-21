@@ -15,6 +15,7 @@ const modules = [
   require("../conversations/channels"), // sendChannelMessage: inbox replies on website chat / Facebook / Instagram
   require("../conversations/liveChat"), // website chat widget endpoints
   require("../conversations/meta"), // Facebook + Instagram connect, webhook
+  require("../conversations/whatsapp"), // WhatsApp Business Platform (Meta Cloud API): whatsapp callable, whatsappWebhook
 ];
 
 const merged = {};

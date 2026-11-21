@@ -5,6 +5,7 @@
 
 const EXTRA_ACTION_TYPES = Object.freeze({
   SEND_WHATSAPP: "send_whatsapp",
+  SEND_WHATSAPP_TEMPLATE: "send_whatsapp_template", // approved WhatsApp Business Platform template (any time)
   END_WORKFLOW: "end_workflow",
   COPY_CONTACT: "copy_contact",
   UPDATE_CUSTOM_VALUE: "update_custom_value",

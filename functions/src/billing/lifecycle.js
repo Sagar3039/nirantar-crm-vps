@@ -38,6 +38,8 @@ const TENANT_COLLECTIONS = [
   "SitePage", "SiteSlug", "SiteVisit", "SnippetFolder", "UrlRedirect",
   // India SMS (functions/src/sms/store.js)
   "SmsProviderConfig", "DltRegistry", "DltTemplate", "SmsQueue", "SmsMessageLog",
+  // WhatsApp Business Platform (conversations/whatsapp/store.js): the encrypted token, templates, 24-hour-window markers.
+  "WhatsAppConnection", "WhatsAppTemplate", "WhatsAppThread",
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that
