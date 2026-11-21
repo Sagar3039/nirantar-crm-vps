@@ -454,7 +454,8 @@ async function actionSendEmail(cfg, run) {
         });
         result = { ...sent, provider: "sendgrid" };
       } catch (err) {
-        const step = new Error(`Email not sent: ${err?.message || "the sending service refused it"}.`);
+        // Plain words (email.js userMessage when the sending account itself can't send), not SendGrid's raw answer.
+        const step = new Error(`Email not sent: ${require("../lib/deliveryReason").emailFailureReason(err).replace(/\.$/, "")}.`);
         step.isStepFailure = true;
         step.retryable = engine.isRetryableError({ ...err, message: err?.message, isStepFailure: false });
         throw step;
@@ -462,6 +463,19 @@ async function actionSendEmail(cfg, run) {
     }
   } catch (err) {
     await recipientRef.update({ status: "failed", error: String(err?.message || "Send failed").slice(0, 500) }).catch(() => null);
+    // The contact's conversation shows the email as not delivered, with the reason - once, on the attempt that gives up
+    // (a step that will be retried records nothing yet).
+    const final = run.isTest || !engine.isRetryableError(err) || (Number(run.currentAttempt) || 1) >= MAX_SEND_ATTEMPTS;
+    if (final) {
+      await db.collection("Activity").add({
+        type: "email", title: subject, description: body, contact_id: contact.id, contact_name: contactName(contact),
+        sub_account_id: automation.sub_account_id, owner_name: fromName, sender_name: fromName,
+        sender_id: ownerOk ? automation.owner_uid : null, status: "failed",
+        error: String(err?.message || "The email couldn't be sent.").replace(/^Email not sent:\s*/, "").slice(0, 300),
+        direction: "outbound", automated: true, automation_id: automation.id, automation_name: automation.name || "",
+        automation_run_id: runId, campaign_recipient_id: recipientRef.id, created_date: new Date().toISOString(),
+      }).catch((e) => console.warn(`[automation] failed email not recorded for ${contact.id}:`, e?.message));
+    }
     throw err;
   }
   await recipientRef.update({
@@ -1181,7 +1195,7 @@ async function sendSimpleEmail(run, { to, subject, text }) {
     const r = await require("../email").sendEmailInternal({ to, subject, text, subAccountId: automation.sub_account_id, senderName: fromName });
     return { from: r.from || null, provider: "sendgrid" };
   } catch (err) {
-    const step = new Error(`Email not sent: ${err?.message || "the sending service refused it"}.`);
+    const step = new Error(`Email not sent: ${require("../lib/deliveryReason").emailFailureReason(err).replace(/\.$/, "")}.`);
     step.isStepFailure = true;
     step.retryable = engine.isRetryableError({ ...err, message: err?.message, isStepFailure: false });
     throw step;
@@ -1696,6 +1710,8 @@ async function advance({
     const aiBefore = run.aiOutput;
     run.currentNodeId = node.id;
     const attemptsBefore = pendingRetry && pendingRetry.node_id === node.id ? Number(pendingRetry.attempts) || 0 : 0;
+    // Lets a send step tell its last attempt from one that will be retried (actionSendEmail records final failures).
+    run.currentAttempt = attemptsBefore + 1;
     try {
       const message = await executeAction(node, run, ctx);
       if (singleStep) for (const s of steps) if (s.node_id === node.id && s.status === "failed") s.superseded = true;

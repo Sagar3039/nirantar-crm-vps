@@ -41,8 +41,12 @@ function createSigning(ctx) {
     return found;
   }
 
-  async function publicDoc({ token, ip = null, userAgent = null }) {
-    const found = await freshen(await ctx.findByToken(token));
+  /** `gate`: the caller's rate-limit check, run alongside the (read-only) token lookup; nothing is written unless it passes. */
+  async function publicDoc({ token, ip = null, userAgent = null, gate = null }) {
+    const [hit] = await Promise.all([ctx.findByToken(token), gate]);
+    const found = await freshen(hit);
+    // The sender's name / logo are read while the view is recorded (not after it).
+    const subPending = ctx.loadSub(found.doc.sub_account_id).catch(() => null);
     let { doc, recipient } = found;
     let viewed = false;
     if (M.OPEN_STATUSES.includes(doc.status) && recipient.status === "sent") {
@@ -64,8 +68,7 @@ function createSigning(ctx) {
       }
       viewed = res.changed;
     }
-    if (viewed) await ctx.emitDocEvent("document_viewed", found.id, doc, recipient);
-    const sub = await ctx.loadSub(doc.sub_account_id);
+    const [sub] = await Promise.all([subPending, viewed ? ctx.emitDocEvent("document_viewed", found.id, doc, recipient) : null]);
     const payUrl = doc.status === "completed" ? M.payUrlFor(doc.signing_origin, doc.payment?.invoice_token) : null;
     return M.publicView(doc, found.id, recipient, { nowMs: now(), company: ctx.companyOf(sub), payUrl });
   }
@@ -141,10 +144,12 @@ function createSigning(ctx) {
 
     const sub = await ctx.loadSub(accountId);
     const company = ctx.companyName(sub);
+    const nextUp = [];
     for (const o of outbox) {
       const recipient = doc.recipients.find((r) => r.id === o.id);
-      await ctx.deliver({ accountId, doc, recipient, url: M.signingUrl(doc.signing_origin, o.token), kind: "request", company, senderName: doc.sent_by_name || "" });
+      nextUp.push(await ctx.deliver({ accountId, doc, recipient, url: M.signingUrl(doc.signing_origin, o.token), kind: "request", company, senderName: doc.sent_by_name || "" }));
     }
+    if (nextUp.length) await ctx.recordDelivery(ref, nextUp, "request"); // the next signer's row: sent, or not delivered and why
     let payUrl = null;
     if (res.completed) {
       if (doc.payment_pending) payUrl = await ctx.settlePayment(id).catch((err) => { console.error("[documents] payment step failed:", err?.message); return null; });

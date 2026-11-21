@@ -25,7 +25,10 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { db } = require("./lib/admin");
 const { requirePermission } = require("./lib/guard");
 const appUrls = require("./lib/appUrls");
-const cal = require("./calendarSync");
+// calendarSync (Google / Outlook sync) is loaded when a booking needs it: it brings the Firestore-trigger SDK, which the
+// public calendar page never uses (cold starts).
+let calendarSync = null;
+const cal = () => (calendarSync ||= require("./calendarSync"));
 const { PROVIDERS } = require("./calendar/providers");
 const { computeSlots, pickMember, busyFromAppointments, dayKeyIn, isValidTimeZone } = require("./calendar/availability");
 const core = require("./calendar/bookingCore");
@@ -161,12 +164,15 @@ async function loadBookingCalendar(accountId, idOrSlug, { allowInactive = false 
   if (acc.length > 200 || acc.includes("/")) throw new HttpsError("not-found", NOT_FOUND_MSG);
 
   let raw = null;
-  const byId = await db.collection("BookingCalendar").doc(target).get();
+  // With the account known (booking links carry it), the id lookup, the slug lookup and the sub-account are read
+  // together: the visitor waits for these on every page load.
+  const [byId, bySlug, subPrefetch] = await Promise.all([
+    db.collection("BookingCalendar").doc(target).get(),
+    acc ? db.collection("BookingCalendar").where("sub_account_id", "==", acc).where("slug", "==", target).limit(1).get() : null,
+    acc ? loadSubAccountDoc(acc).catch(() => null) : null,
+  ]);
   if (byId.exists && (!acc || byId.data().sub_account_id === acc)) raw = { id: byId.id, ...byId.data() };
-  if (!raw && acc) {
-    const s = await db.collection("BookingCalendar").where("sub_account_id", "==", acc).where("slug", "==", target).limit(1).get();
-    if (!s.empty) raw = { id: s.docs[0].id, ...s.docs[0].data() };
-  }
+  if (!raw && bySlug && !bySlug.empty) raw = { id: bySlug.docs[0].id, ...bySlug.docs[0].data() };
   if (!raw && !acc) {
     const s = await db.collection("BookingCalendar").where("slug", "==", target).limit(2).get();
     if (s.size === 1) raw = { id: s.docs[0].id, ...s.docs[0].data() }; // ambiguous global slugs are not resolved
@@ -175,7 +181,7 @@ async function loadBookingCalendar(accountId, idOrSlug, { allowInactive = false 
   if (raw.active === false && !allowInactive) throw new HttpsError("not-found", NOT_FOUND_MSG);
 
   const resolvedAccountId = raw.sub_account_id;
-  const subAccount = await loadSubAccountDoc(resolvedAccountId);
+  const subAccount = subPrefetch && resolvedAccountId === acc ? subPrefetch : await loadSubAccountDoc(resolvedAccountId);
   if (!subAccount || subAccount.status === "deleted" || subAccount.deleted === true) throw new HttpsError("not-found", NOT_FOUND_MSG);
 
   const cfg = core.normalizeCalendar(raw, { accountTimezone: subAccount.timezone });
@@ -238,14 +244,21 @@ const belongsTo = (appt, member) =>
 
 /** Live check straight against the member's connected calendars (catches events newer than the last poll). */
 async function liveBusy(accountId, member, fromMs, toMs, ownExternalIds = new Set()) {
-  const intervals = [];
-  for (const provider of cal.OAUTH_PROVIDERS) {
-    const conn = await cal.loadConnection(cal.connectionId(member.uid, accountId, provider));
-    if (!conn || conn.status !== "connected") continue;
+  // Every connected provider and calendar is asked at once (the visitor's booking waits for the slowest, not the sum).
+  const perProvider = await Promise.all([...cal().OAUTH_PROVIDERS].map(async (provider) => {
+    const conn = await cal().loadConnection(cal().connectionId(member.uid, accountId, provider));
+    if (!conn || conn.status !== "connected") return [];
     try {
-      const token = await cal.getAccessToken(conn);
-      for (const calendarId of cal.readCalendarIds(conn)) {
-        const { events } = await PROVIDERS[provider].pull({ token, calendarId, timeMin: new Date(fromMs).toISOString(), timeMax: new Date(toMs).toISOString() });
+      const token = await cal().getAccessToken(conn);
+      const perCalendar = await Promise.all([...cal().readCalendarIds(conn)].map(async (calendarId) => {
+        let events;
+        try {
+          ({ events } = await PROVIDERS[provider].pull({ token, calendarId, timeMin: new Date(fromMs).toISOString(), timeMax: new Date(toMs).toISOString() }));
+        } catch (err) {
+          console.warn(`[booking] live busy check failed for ${member.uid}/${provider}/${calendarId}:`, err.message);
+          return []; // the member's other calendars still count
+        }
+        const intervals = [];
         for (const raw of events) {
           const m = PROVIDERS[provider].map(raw);
           if (!m || m.cancelled || m.fields.busy === false) continue;
@@ -256,12 +269,15 @@ async function liveBusy(accountId, member, fromMs, toMs, ownExternalIds = new Se
           if (m.external_id && ownExternalIds.has(String(m.external_id))) continue;
           intervals.push({ start: new Date(m.fields.start_time).getTime(), end: new Date(m.fields.end_time).getTime() });
         }
-      }
+        return intervals;
+      }));
+      return perCalendar.flat();
     } catch (err) {
       console.warn(`[booking] live busy check failed for ${member.uid}/${provider}:`, err.message);
+      return [];
     }
-  }
-  return intervals;
+  }));
+  return perProvider.flat();
 }
 
 /** busy / booked-per-day / seats taken for the engine. `excludeId` = the appointment being rescheduled. */
@@ -301,7 +317,11 @@ async function gather(accountId, cfg, members, fromMs, toMs, { live = false, exc
       const key = dayKeyIn(new Date(a.start_time).getTime(), cfg.timezone);
       booked[m.uid][key] = (booked[m.uid][key] || 0) + 1;
     }
-    if (live) busy[m.uid].push(...(await liveBusy(accountId, m, fromMs - DAY, toMs + DAY, ownExternalIds)));
+  }
+  if (live) {
+    // Every member's connected calendars at once.
+    const lives = await Promise.all(members.map((m) => liveBusy(accountId, m, fromMs - DAY, toMs + DAY, ownExternalIds)));
+    members.forEach((m, i) => busy[m.uid].push(...lives[i]));
   }
   return { busy, booked, seatsTaken };
 }
@@ -323,15 +343,19 @@ async function recentCounts(accountId, cfg) {
 
 /** Runs the engine over [from, to] (YYYY-MM-DD in the calendar zone). */
 async function slotsFor(accountId, cfg, members, from, to, { live = false, excludeId = null, counts = null } = {}) {
-  const schedules = await loadMemberSchedules(accountId, cfg, members);
   const [fy, fm, fd] = from.split("-").map(Number);
   const [ty, tm, td] = to.split("-").map(Number);
   const fromMs = Date.UTC(fy, fm - 1, fd) - DAY;
   const toMs = Date.UTC(ty, tm - 1, td) + 2 * DAY;
-  const { busy, booked, seatsTaken } = await gather(accountId, cfg, members, fromMs, toMs, { live, excludeId });
   const seated = cfg.seats_per_slot > 1;
   const rr = cfg.mode === "round_robin" && members.length > 1 && cfg.round_robin_strategy === "equal_distribution";
-  const recent = counts || (rr ? await recentCounts(accountId, cfg) : null);
+  // Schedules, existing appointments (+ live calendars) and round-robin counts are independent reads: all at once.
+  const [schedules, { busy, booked, seatsTaken }, recentRead] = await Promise.all([
+    loadMemberSchedules(accountId, cfg, members),
+    gather(accountId, cfg, members, fromMs, toMs, { live, excludeId }),
+    !counts && rr ? recentCounts(accountId, cfg) : null,
+  ]);
+  const recent = counts || (rr ? recentRead : null);
   const engineCfg = { ...cfg, memberSchedules: schedules || undefined };
   let slots;
   if (!seated) {
@@ -537,14 +561,17 @@ async function notifyAppointment(kind, { appt, apptId, cfg, owner, members, subA
 /** Creates the provider event right away (so the Meet/Teams link is in the confirmation), then hands sync back to the trigger. */
 async function pushNow(apptId, appt) {
   try {
-    await cal.pushAppointment({ data: { before: null, after: { exists: true, data: () => ({ ...appt, sync_to_google: true }) } }, params: { docId: apptId } });
+    await cal().pushAppointment({ data: { before: null, after: { exists: true, data: () => ({ ...appt, sync_to_google: true }) } }, params: { docId: apptId } });
   } catch (err) {
     console.warn("[booking] immediate calendar push failed:", err.message);
   }
-  const snap = await db.collection("Appointment").doc(apptId).get();
+  // Read what the push stored (meeting link) and re-enable normal two-way sync, together. contentHash is unchanged,
+  // so the trigger won't push a duplicate event.
+  const [snap] = await Promise.all([
+    db.collection("Appointment").doc(apptId).get(),
+    db.collection("Appointment").doc(apptId).set({ sync_to_google: true }, { merge: true }),
+  ]);
   const after = snap.data() || {};
-  // Re-enable normal two-way sync. contentHash is unchanged, so the trigger won't push a duplicate event.
-  await db.collection("Appointment").doc(apptId).set({ sync_to_google: true }, { merge: true });
   return { ...appt, ...after, sync_to_google: true };
 }
 
@@ -596,7 +623,14 @@ async function performBooking({ cfg, members, subAccount, accountId }, input) {
   if (errors.length) throw new HttpsError("invalid-argument", errors[0]);
 
   const day = dayKeyIn(start.getTime(), cfg.timezone);
-  const { slots, recent } = await slotsFor(accountId, cfg, members, day, day, { live: true });
+  const email = input.email;
+  const name = input.name;
+  // The slot check, the contact lookup and the manage-link key are independent: read them together (the visitor waits).
+  const [{ slots, recent }, found] = await Promise.all([
+    slotsFor(accountId, cfg, members, day, day, { live: true }),
+    cal().findContactByEmail(accountId, email).catch(() => null),
+    signingKey().catch(() => null), // warms the cache manageTokenFor uses below
+  ]);
   const slot = slots.find((s) => new Date(s.start).getTime() === start.getTime());
   if (!slot) throw new HttpsError("failed-precondition", "That time is no longer available. Please pick another time.");
 
@@ -604,10 +638,8 @@ async function performBooking({ cfg, members, subAccount, accountId }, input) {
   const ownerUid = cfg.mode === "collective" ? members[0].uid : pickMember(slot.members, recent, { strategy: cfg.round_robin_strategy, priorities });
   const owner = members.find((m) => m.uid === ownerUid) || members[0];
 
-  // Contact: match by email, else create.
-  const email = input.email;
-  const name = input.name;
-  let contact = await cal.findContactByEmail(accountId, email).catch(() => null);
+  // Contact: match by email, else create (only once the time is known to be free).
+  let contact = found;
   const now = new Date().toISOString();
   const fieldPatch = core.contactFieldPatch(cfg.form_fields, answers);
   if (!contact) {
@@ -678,20 +710,22 @@ async function performBooking({ cfg, members, subAccount, accountId }, input) {
     updated_at: now,
   };
   await claimSlotAndWrite({ cfg, hostUids: appt.member_uids, startIso: slot.start, apptId: apptRef.id }, (tx) => tx.set(apptRef, appt));
-  const synced = await pushNow(apptRef.id, appt);
-
-  await db.collection("Activity").add({
-    sub_account_id: accountId,
-    contact_id: contact.id,
-    contact_name: contactName,
-    type: "meeting",
-    title: `Booked: ${cfg.name || "Appointment"}`,
-    description: `${core.formatWhen(slot.start, cfg.timezone)} with ${owner.name || owner.email || "the team"}${input.source === "public_booking" ? " (booking page)" : ""}.`,
-    appointment_id: apptRef.id,
-    status: "scheduled",
-    created_at: now,
-    created_date: now,
-  }).catch((e) => console.warn("[booking] activity:", e.message));
+  // The calendar push (meeting link for the confirmation) and the timeline entry don't depend on each other.
+  const [synced] = await Promise.all([
+    pushNow(apptRef.id, appt),
+    db.collection("Activity").add({
+      sub_account_id: accountId,
+      contact_id: contact.id,
+      contact_name: contactName,
+      type: "meeting",
+      title: `Booked: ${cfg.name || "Appointment"}`,
+      description: `${core.formatWhen(slot.start, cfg.timezone)} with ${owner.name || owner.email || "the team"}${input.source === "public_booking" ? " (booking page)" : ""}.`,
+      appointment_id: apptRef.id,
+      status: "scheduled",
+      created_at: now,
+      created_date: now,
+    }).catch((e) => console.warn("[booking] activity:", e.message)),
+  ]);
 
   const manageUrl = manageUrlFor(input.baseUrl, token);
   const sent = await notifyAppointment("confirmation", { appt: synced, apptId: apptRef.id, cfg, owner, members, subAccount, contact, manageUrl });
@@ -740,19 +774,28 @@ function bookingInput(data) {
 // PUBLIC CALENDAR ENDPOINTS (unauthenticated: leads, clients & guests)
 // =========================================================================
 
+/** A booking-page "warm up" call: the page sends it on load so the booking function is started by the time it's needed. */
+const isWarmup = (request) => request.data?.warmup === true;
+
 const getPublicBookingCalendar = onCall({ timeoutSeconds: 30 }, async (request) => {
-  await hitLimit("pub_cal_meta", core.clientKey(request), 120, 10 * 60000);
-  let loaded;
-  try {
-    loaded = await loadBookingCalendar(request.data?.accountId, request.data?.calendarId || request.data?.slug);
-  } catch (err) {
+  // The rate-limit counter, the calendar and the calendar preferences are read together (each is a round trip the
+  // visitor waits for). A refused rate limit still answers "too many requests"; nothing is written by the reads.
+  const acc = String(request.data?.accountId || "").trim();
+  const prefsFor = (id) => (id && !id.includes("/") && id.length <= 200 ? db.collection("CalendarPreferences").doc(id).get().catch(() => null) : Promise.resolve(null));
+  const [, attempt, prefsGuess] = await Promise.all([
+    hitLimit("pub_cal_meta", core.clientKey(request), 120, 10 * 60000),
+    loadBookingCalendar(request.data?.accountId, request.data?.calendarId || request.data?.slug).then((v) => ({ v }), (err) => ({ err })),
+    prefsFor(acc),
+  ]);
+  if (attempt.err) {
+    const err = attempt.err;
     if (err?.code !== "not-found") throw err;
     const group = await loadPublicGroup(request.data?.accountId, request.data?.calendarId || request.data?.slug);
     if (group) return group;
     throw err;
   }
-  const { cfg, members, subAccount } = loaded;
-  const prefs = await db.collection("CalendarPreferences").doc(cfg.sub_account_id).get().catch(() => null);
+  const { cfg, members, subAccount } = attempt.v;
+  const prefs = cfg.sub_account_id === acc ? prefsGuess : await prefsFor(cfg.sub_account_id);
   const widget = prefs?.exists ? prefs.data().widget || {} : {};
   return { ...publicCalendarView(cfg, members, subAccount), widget: { time_format: widget.time_format || "1:30 PM", week_starts_on: widget.week_starts_on || "Sunday" } };
 });
@@ -770,18 +813,25 @@ const getPublicBookingAvailability = onCall({ timeoutSeconds: 60 }, async (reque
 });
 
 const createPublicBooking = onCall({ secrets: mailbox.MAILBOX_SECRETS, timeoutSeconds: 120 }, async (request) => {
+  // The booking page calls this with { warmup: true } while the visitor picks a time, so the instance is already
+  // running when they press Book (no rate limit spent, nothing read or written).
+  if (isWarmup(request)) return { ok: true };
   const ip = core.clientKey(request);
   const tooMany = "Too many booking attempts from this connection. Please wait a few minutes and try again.";
-  await hitLimit("pub_book_ip10m", ip, 5, 10 * 60000, tooMany);
-  await hitLimit("pub_book_ipday", ip, 20, DAY, tooMany);
-
   const input = bookingInput(request.data);
-  const loaded = await loadBookingCalendar(request.data?.accountId, request.data?.calendarId || request.data?.slug);
+  // Both per-connection limits and the calendar are read together; then the per-calendar limit with the open bookings.
+  const [, , loaded] = await Promise.all([
+    hitLimit("pub_book_ip10m", ip, 5, 10 * 60000, tooMany),
+    hitLimit("pub_book_ipday", ip, 20, DAY, tooMany),
+    loadBookingCalendar(request.data?.accountId, request.data?.calendarId || request.data?.slug),
+  ]);
   const accountId = loaded.resolvedAccountId;
-  await hitLimit("pub_book_acct", accountId, 300, DAY, "This calendar is receiving too many bookings right now. Please try again later.");
 
   // Cap open future bookings per contact email on one calendar.
-  const existing = await db.collection("Appointment").where("sub_account_id", "==", accountId).where("contact_email", "==", input.email).get();
+  const [, existing] = await Promise.all([
+    hitLimit("pub_book_acct", accountId, 300, DAY, "This calendar is receiving too many bookings right now. Please try again later."),
+    db.collection("Appointment").where("sub_account_id", "==", accountId).where("contact_email", "==", input.email).get(),
+  ]);
   const open = existing.docs.filter((d) => {
     const a = d.data();
     return a.booking_calendar_id === loaded.cfg.id && core.ACTIVE_STATUSES.has(a.status || "scheduled") && new Date(a.start_time).getTime() > Date.now();
@@ -916,10 +966,10 @@ const rescheduleAppointment = onCall({ secrets: mailbox.MAILBOX_SECRETS, timeout
   };
   // Host changed: the old provider event belongs to the old host's calendar; let the trigger create a fresh one.
   if (owner.uid !== appt.owner_uid) {
-    if (appt.external_id && appt.external_connection_id && cal.OAUTH_PROVIDERS.has(appt.external_provider)) {
+    if (appt.external_id && appt.external_connection_id && cal().OAUTH_PROVIDERS.has(appt.external_provider)) {
       try {
-        const conn = await cal.loadConnection(appt.external_connection_id);
-        if (conn) await PROVIDERS[conn.provider].remove({ token: await cal.getAccessToken(conn), externalId: appt.external_id, calendarId: appt.external_calendar_id || undefined });
+        const conn = await cal().loadConnection(appt.external_connection_id);
+        if (conn) await PROVIDERS[conn.provider].remove({ token: await cal().getAccessToken(conn), externalId: appt.external_id, calendarId: appt.external_calendar_id || undefined });
       } catch (err) {
         console.warn("[booking] could not remove the old host's calendar event:", err.message);
       }

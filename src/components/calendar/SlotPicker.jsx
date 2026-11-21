@@ -57,6 +57,17 @@ export function formatLongDate(iso, tz) {
 }
 
 /**
+ * The dates SlotPicker asks loadSlots for when it shows `month` (a Date in that month): the month padded by a day
+ * either side, because the server range is in the calendar's zone and the grid in the visitor's. Exported so a page
+ * can start loading the first month before the picker mounts.
+ */
+export function slotRangeForMonth(month) {
+  const y = month.getFullYear();
+  const m = month.getMonth();
+  return { from: new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10), to: new Date(Date.UTC(y, m + 1, 1)).toISOString().slice(0, 10) };
+}
+
+/**
  * loadSlots(from, to) -> Promise<{ slots: [{ start, end, seats_left? }] }>  (dates YYYY-MM-DD)
  * onPick(slot) when a time is chosen; selected = the chosen slot (or null).
  */
@@ -72,12 +83,9 @@ export default function SlotPicker({ loadSlots, timezone, onTimezoneChange, use2
   const fetchMonth = useCallback(async () => {
     setLoading(true);
     setError("");
-    const y = month.getFullYear(), m = month.getMonth();
-    // Pad a day either side: the server range is in the calendar's zone, the grid in the visitor's.
-    const from = new Date(Date.UTC(y, m, 0));
-    const to = new Date(Date.UTC(y, m + 1, 1));
+    const { from, to } = slotRangeForMonth(month);
     try {
-      const res = await loadSlots(from.toISOString().slice(0, 10), to.toISOString().slice(0, 10));
+      const res = await loadSlots(from, to);
       setSlots(Array.isArray(res?.slots) ? res.slots : []);
     } catch (err) {
       setSlots([]);

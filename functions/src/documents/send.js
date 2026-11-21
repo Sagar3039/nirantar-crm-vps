@@ -167,6 +167,8 @@ function createSending(ctx) {
       }));
     }
     const failed = ctx.failures(results);
+    // Each recipient row shows what really happened (sent, or not delivered and why), not just "Sent".
+    await ctx.recordDelivery(ref, results, "request", at);
     if (failed.length) await ref.update({ last_delivery: { at, failed } }).catch(() => null);
     await ctx.emitDocEvent("document_sent", id, sent);
     return { status: "sent", sent: results.filter((r) => r.ok).length, ...(failed.length ? { failed } : {}) };
@@ -244,28 +246,33 @@ function createSending(ctx) {
 
     const sub = await ctx.loadSub(accountId);
     const company = ctx.companyName(sub);
-    let reminded = 0;
+    const results = [];
     for (const o of outbox) {
       const recipient = after.recipients.find((r) => r.id === o.id);
-      const res = await ctx.deliver({ accountId, doc: after, recipient, url: M.signingUrl(after.signing_origin, o.token), kind: "reminder", company, senderName: after.sent_by_name || "" });
-      if (res.ok) reminded += 1;
+      results.push(await ctx.deliver({ accountId, doc: after, recipient, url: M.signingUrl(after.signing_origin, o.token), kind: "reminder", company, senderName: after.sent_by_name || "" }));
     }
-    return { reminded };
+    await ctx.recordDelivery(ref, results, "reminder");
+    const failed = ctx.failures(results);
+    return { reminded: results.filter((r) => r.ok).length, ...(failed.length ? { failed } : {}) };
   }
 
   async function signingLink({ accountId, documentId, recipientId, origin, actor = {} }) {
-    const { ref, id, doc } = await ctx.loadOwned(accountId, documentId);
-    if (doc.status === "draft") throw pre("Send the document first.");
-    if (doc.status === "voided") throw pre("This document was voided, so it has no signing links.");
-    const base = M.cleanOrigin(origin) || doc.signing_origin;
-    if (!base) throw bad("The app address is not valid. Reload the page and try again.");
+    // Checked inside the transaction from the one read it makes (no separate read first: one round trip less).
+    if (typeof documentId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(documentId)) throw bad("documentId is required.");
+    const ref = ctx.docRef(documentId);
+    const id = documentId;
     const rid = String(recipientId || "");
-    if (!(doc.recipients || []).some((r) => r.id === rid)) throw new M.DocError("not-found", "That recipient isn't on this document.", { status: 404 });
     let token = null;
+    let base = null;
     await ctx.db().runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       const cur = snap.exists ? snap.data() : null;
-      if (!cur || cur.status === "voided") throw pre("This document was voided, so it has no signing links.");
+      if (!cur || cur.sub_account_id !== accountId || !Array.isArray(cur.blocks)) throw ctx.notFound();
+      if (cur.status === "draft") throw pre("Send the document first.");
+      if (cur.status === "voided") throw pre("This document was voided, so it has no signing links.");
+      base = M.cleanOrigin(origin) || cur.signing_origin;
+      if (!base) throw bad("The app address is not valid. Reload the page and try again.");
+      if (!(cur.recipients || []).some((r) => r.id === rid)) throw new M.DocError("not-found", "That recipient isn't on this document.", { status: 404 });
       const at = ctx.iso();
       let me = null;
       const recipients = (cur.recipients || []).map((r) => {

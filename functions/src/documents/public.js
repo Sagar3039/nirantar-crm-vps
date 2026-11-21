@@ -74,11 +74,14 @@ function createPublicHandler(service, { rateLimit, salt = "nirantar-documents" }
     try {
       const ip = clientIp(req);
       const userAgent = String(req.headers?.["user-agent"] || "").slice(0, 300);
-      if (req.method === "GET" && (path === "/doc" || path === "/final")) {
-        await limit("docpub_ip", ipKey(ip), LIMITS.perIp);
+      if (req.method === "GET" && path === "/doc") {
+        // The rate-limit counter and the link lookup run together; the view is only recorded once the limit passed.
         const token = String(req.query?.t || "");
-        const out = path === "/doc" ? await service.publicDoc({ token, ip, userAgent }) : await service.publicFinal({ token });
-        return reply(res, 200, out);
+        return reply(res, 200, await service.publicDoc({ token, ip, userAgent, gate: limit("docpub_ip", ipKey(ip), LIMITS.perIp) }));
+      }
+      if (req.method === "GET" && path === "/final") {
+        await limit("docpub_ip", ipKey(ip), LIMITS.perIp);
+        return reply(res, 200, await service.publicFinal({ token: String(req.query?.t || "") }));
       }
       if (req.method === "POST" && (path === "/sign" || path === "/decline")) {
         await limit("docpub_ip", ipKey(ip), LIMITS.perIp);

@@ -11,7 +11,7 @@ import {
   ChevronRight, Calendar, FileText, DollarSign,
   Users, Clock, Edit3, Check, Pin, Trash2, Building2, Globe,
   Plus, ExternalLink, X, ArrowLeft, ChevronLeft, Star, Mail, Phone, MessageSquare, PhoneCall, PanelRight,
-  MessagesSquare, Facebook, Instagram
+  MessagesSquare, Facebook, Instagram, UserPlus
 } from "lucide-react";
 import { PageTabs, Segmented, StatusPill, EmptyState } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
@@ -141,6 +141,7 @@ const ACTIVITY_ICONS = {
   email_event: Mail,
   payment: DollarSign,
   document: FileText,
+  contact: UserPlus, // "Contact created" (written by the server for every new contact)
 };
 
 
@@ -482,6 +483,8 @@ export default function ContactDetail() {
             last_recording_sid: recordingSid,
             sub_account_id: a.sub_account_id || null,
             status: a.status || "delivered",
+            error: typeof a.error === "string" ? a.error : "",
+            error_code: a.error_code || a.delivery_error_code || "",
             from: a.type === "note" ? "team" : isIncoming ? (a.from_number || c?.phone) : (a.owner_email || num),
             to: isIncoming ? (a.to_number || num) : (c?.phone || c?.email),
             type: channelType,

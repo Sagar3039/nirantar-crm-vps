@@ -1158,6 +1158,9 @@ service cloud.firestore {
     match /RateLimits/{docId} { allow read, write: if false; }
     // Reply-To routing tokens for inbound email (reply+<token>@INBOUND_EMAIL_DOMAIN).
     match /EmailReplyRoute/{docId} { allow read, write: if false; }
+    // Report totals (contacts, calls / messages, appointments per day) kept by the Contact / Activity / Appointment
+    // triggers and read by the reportSummary function (functions/src/reporting/), which checks access itself.
+    match /ReportRollup/{docId} { allow read, write: if false; }
 
     // ---- Agency: audit trail + feature ideas -----------------------------
     // Written only by Cloud Functions (functions/src/lib/audit.js writeAudit); the UI reads it via listAuditLogs.

@@ -151,8 +151,9 @@ async function runInternalNotification(cfg, run, H) {
   }
   const delivered = () => done.email.length + done.sms.length;
   const fail = (to, channel, err) => {
+    const why = channel === "email" ? require("../../lib/deliveryReason").emailFailureReason(err) : err?.message || "send failed";
     // Some people already got it: retrying would message them twice, so this becomes a (permanent) step failure.
-    if (delivered()) H.failStep(`Notification sent to ${[...done.email, ...done.sms].join(", ")}, but not by ${channel} to ${to}: ${err?.message || "send failed"}.`);
+    if (delivered()) H.failStep(`Notification sent to ${[...done.email, ...done.sms].join(", ")}, but not by ${channel} to ${to}: ${why.replace(/\.$/, "")}.`);
     throw err;
   };
   if (channels.email) {

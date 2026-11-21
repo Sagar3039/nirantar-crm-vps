@@ -157,7 +157,8 @@ function createContext(overrides = {}) {
           await dep("sendEmail")({ accountId, to, subject: msg.subject, html: msg.html, text: msg.text, replyTo: replyTo && EMAIL_RE.test(replyTo) ? replyTo : null });
           out.email = { ok: true };
         } catch (err) {
-          out.email = { ok: false, error: String(err?.message || "Email failed.").slice(0, 200) };
+          // Plain words ("the email service isn't available right now..."), never the provider's raw answer.
+          out.email = { ok: false, error: require("../lib/deliveryReason").emailFailureReason(err) };
         }
       }
     }
@@ -170,7 +171,7 @@ function createContext(overrides = {}) {
           await dep("sendSms")({ accountId, to, message: msg.sms });
           out.sms = { ok: true };
         } catch (err) {
-          out.sms = { ok: false, error: String(err?.message || "Text message failed.").slice(0, 200) };
+          out.sms = { ok: false, error: require("../lib/deliveryReason").smsFailureReason(err) };
         }
       }
     }
@@ -180,8 +181,48 @@ function createContext(overrides = {}) {
 
   /** Short "who could not be reached" summary for logs / events. */
   const failures = (results) => results.filter((r) => !r.ok).map((r) => ({
-    recipient_id: r.recipient_id, name: r.name, error: [r.email && !r.email.ok ? `email: ${r.email.error}` : "", r.sms && !r.sms.ok ? `sms: ${r.sms.error}` : ""].filter(Boolean).join("; "),
+    recipient_id: r.recipient_id, name: r.name, error: [r.email && !r.email.ok ? `Email: ${r.email.error}` : "", r.sms && !r.sms.ok ? `Text message: ${r.sms.error}` : ""].filter(Boolean).join(" "),
   }));
+
+  /** What one deliver() result means for the recipient row: { status: sent | failed, kind, at, channels, reason }. */
+  function deliveryOf(result, kind, at) {
+    const channels = {};
+    const reasons = [];
+    for (const ch of ["email", "sms"]) {
+      if (!result[ch]) continue;
+      channels[ch] = result[ch].ok ? "sent" : "failed";
+      if (!result[ch].ok && result[ch].error) reasons.push(`${ch === "email" ? "Email" : "Text message"}: ${result[ch].error}`);
+    }
+    return { status: result.ok ? "sent" : "failed", kind, at, channels, reason: result.ok ? null : reasons.join(" ") || "It couldn't be delivered." };
+  }
+
+  /**
+   * Records the real outcome of sending a document to its recipients (send, reminder, the next signer's turn) on each
+   * recipient as `delivery`, so the detail panel says "Not delivered" with the reason instead of "Sent". Transaction:
+   * the recipients array may change meanwhile (someone signs). Never throws.
+   */
+  async function recordDelivery(ref, results, kind, at = iso()) {
+    const byId = new Map((results || []).filter((r) => r && r.recipient_id && r.recipient_id !== "sender").map((r) => [r.recipient_id, deliveryOf(r, kind, at)]));
+    if (!byId.size) return 0;
+    try {
+      return await db().runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return 0;
+        const cur = snap.data();
+        let n = 0;
+        const recipients = (cur.recipients || []).map((r) => {
+          if (!byId.has(r.id)) return r;
+          n += 1;
+          return { ...r, delivery: byId.get(r.id) };
+        });
+        if (n) tx.update(ref, { recipients });
+        return n;
+      });
+    } catch (err) {
+      console.warn("[documents] delivery outcome not recorded:", err?.message);
+      return 0;
+    }
+  }
 
   // ---- in-app bell -----------------------------------------------------------------------------------------------------
   /** The document's creator (and the person who sent it) get a bell notification. Never throws. */
@@ -333,7 +374,7 @@ function createContext(overrides = {}) {
   return {
     dep, db, nowMs, iso, docRef, notFound, pre, bad,
     loadOwned, loadDoc, loadSub, loadContact, companyName, companyOf,
-    eventRow, addEvent, deliver, failures, notifyTeam, emitDocEvent,
+    eventRow, addEvent, deliver, failures, deliveryOf, recordDelivery, notifyTeam, emitDocEvent,
     findByToken, expireIfDue, settlePayment, payer,
   };
 }

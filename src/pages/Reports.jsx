@@ -1,40 +1,27 @@
-import { useEffect, useMemo, useState } from "react";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
-import { db } from "@/lib/firebase";
 import { listScoped } from "@/lib/tenantScope";
-import { pay } from "@/lib/billingApi";
 import { useAuth } from "@/lib/AuthContext";
-import { loadDealsForAccounts, dealLoadMessage } from "@/components/pipeline/forecast/dealReads";
 import { Page, PageHeader, PageTabs, Section, NativeSelect, EmptyState } from "@/components/app/kit";
 import { REPORT_TABS, RangePicker, ReportBody, ReportSkeleton, useReportState, ExportButton, DataTable } from "@/components/marketing/reporting/ReportViews";
-import {
-  filterByRange, callReport, campaignReport, isMessageCampaign, fmtCurrency, currencyOf, sharedCurrency, wonValueInRange,
-} from "@/components/marketing/reporting/reportData";
+import { fmtCurrency } from "@/components/marketing/reporting/reportData";
+import { loadReport, reportErrorMessage } from "@/components/marketing/reporting/reportApi";
 
-const byAccount = async (coll, accountId, extra) => {
-  let q = query(collection(db, coll), where("sub_account_id", "==", accountId));
-  if (extra) q = query(q, extra);
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-};
-
-/** Loads one collection for every sub-account in scope (one equality query each, so tenant rules apply per account). */
-async function loadAll(coll, ids, extra) {
-  const parts = await Promise.all(ids.map((id) => byAccount(coll, id, extra).catch((err) => { console.warn(`Reports: ${coll} for ${id} failed:`, err?.code || err?.message); return null; })));
-  return { rows: parts.filter(Boolean).flat(), failed: parts.some((p) => p === null) };
-}
-
-const nameMap = (rows) => Object.fromEntries((rows || []).map((r) => [r.id, r.name || r.title || "Untitled"]));
-
+/**
+ * Agency Reports: the same report as a sub-account's Reporting page, over every sub-account in scope (or one chosen
+ * one), plus a per-sub-account table. The figures are worked out on the server (reportSummary), which checks that the
+ * person can reach every sub-account asked for.
+ */
 export default function Reports() {
   const { user } = useAuth();
   const uid = user?.uid || null;
   const state = useReportState();
+  const { range } = state;
   const accountFilter = state.params.get("account") || "all";
   const [subAccounts, setSubAccounts] = useState(null);
-  const [data, setData] = useState(null);
+  const [report, setReport] = useState(null);
   const [loadError, setLoadError] = useState("");
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     listScoped("SubAccount")
@@ -45,67 +32,27 @@ export default function Reports() {
   useEffect(() => {
     if (!subAccounts) return;
     let alive = true;
-    setData(null);
+    setReport(null);
+    setFailed(false);
     const ids = accountFilter === "all" ? subAccounts.map((s) => s.id) : subAccounts.some((s) => s.id === accountFilter) ? [accountFilter] : [];
-    const single = ids.length === 1 ? ids[0] : null;
-    Promise.all([
-      loadAll("Contact", ids),
-      // One read per sub-account; staff limited to "only assigned data" get their own / followed deals there.
-      loadDealsForAccounts(user, ids),
-      loadAll("Campaign", ids),
-      loadAll("Appointment", ids),
-      loadAll("Activity", ids, where("type", "in", ["call", "email", "sms", "whatsapp"])),
-      loadAll("Pipeline", ids),
-      loadAll("BookingCalendar", ids),
-      single ? pay(single, "list", { type: "transaction" }).then((r) => r?.items || []).catch(() => null) : Promise.resolve(null),
-    ]).then(([contacts, deals, campaigns, appointments, activities, pipelines, calendars, transactions]) => {
-      if (!alive) return;
-      const failed = [contacts, campaigns, appointments, activities].some((p) => p.failed);
-      setLoadError(failed ? "Some report data could not be loaded. Showing what is available." : "");
-      const inScope = subAccounts.filter((sa) => ids.includes(sa.id));
-      setData({
-        contacts: contacts.rows,
-        deals: deals.rows,
-        dealsError: deals.failedIds.length
-          ? `Opportunities of ${deals.failedIds.length} of ${ids.length} sub-account${ids.length === 1 ? "" : "s"} could not be loaded, so the opportunity figures leave them out. ${dealLoadMessage(deals.error)}`
-          : "",
-        currency: sharedCurrency(inScope),
-        pipelines: pipelines.rows,
-        campaigns: campaigns.rows,
-        appointments: appointments.rows,
-        activities: activities.rows,
-        transactions,
-        transactionsHint: single ? "No access to payments" : "Choose one sub-account",
-        pipelineNames: nameMap(pipelines.rows),
-        calendarNames: nameMap(calendars.rows),
+    loadReport({ scope: "agency", accountIds: ids, perAccount: accountFilter === "all", range, viewer: `${uid}|${user?.restrict_assigned_data === true}` })
+      .then((r) => {
+        if (!alive) return;
+        setLoadError(r.loadError || "");
+        setReport(r);
+      })
+      .catch((err) => {
+        console.warn("Reports load failed:", err);
+        if (!alive) return;
+        setLoadError(reportErrorMessage(err));
+        setFailed(true);
       });
-    });
     return () => { alive = false; };
     // Reload when the person or their access changes, not on every new profile object.
-  }, [subAccounts, accountFilter, uid, user?.restrict_assigned_data]);
+  }, [subAccounts, accountFilter, uid, user?.restrict_assigned_data, range]);
 
-  // Per-sub-account comparison (overview, all sub-accounts).
-  const perAccount = useMemo(() => {
-    if (!data || !subAccounts || accountFilter !== "all") return [];
-    const r = state.range;
-    const contacts = filterByRange(data.contacts, r);
-    const deals = filterByRange(data.deals, r); // created in the range
-    const appts = filterByRange(data.appointments, r, ["start_time", "created_at", "created_date"]);
-    const acts = filterByRange(data.activities, r, ["created_date", "created_at", "timestamp"]);
-    const camps = filterByRange(data.campaigns.filter(isMessageCampaign), r, ["last_dispatched_at", "created_at", "created_date", "updated_at"]);
-    const of = (rows, id) => rows.filter((x) => x.sub_account_id === id);
-    return subAccounts.map((s) => ({
-      id: s.id,
-      name: s.name || "Untitled",
-      contacts: of(contacts, s.id).length,
-      opportunities: of(deals, s.id).length,
-      currency: currencyOf(s),
-      won: wonValueInRange(of(data.deals, s.id), r), // by the date they were won, not created
-      appointments: of(appts, s.id).length,
-      calls: callReport(of(acts, s.id)).total,
-      campaignSent: campaignReport(of(camps, s.id)).totals.sent,
-    }));
-  }, [data, subAccounts, accountFilter, state.range]);
+  // Per-sub-account comparison (overview, all sub-accounts), worked out by the server for the same range.
+  const perAccount = report && accountFilter === "all" ? report.perAccount || [] : [];
 
   const accountCols = [
     { key: "name", label: "Sub-account" },
@@ -143,16 +90,16 @@ export default function Reports() {
         <Section>
           <EmptyState icon={Building2} title="No sub-accounts yet" body="Create a sub-account and its activity is reported here." />
         </Section>
-      ) : data ? (
+      ) : report ? (
         <>
-          <ReportBody tab={state.tab} range={state.range} data={data} prefix={accountFilter === "all" ? "agency-report" : `report-${accountFilter}`} />
+          <ReportBody tab={state.tab} report={report} prefix={accountFilter === "all" ? "agency-report" : `report-${accountFilter}`} />
           {state.tab === "overview" && accountFilter === "all" && (
             <Section title="By Sub-account" description="Each sub-account's numbers for the selected range" flush actions={<ExportButton filename={`agency-subaccounts-${new Date().toISOString().slice(0, 10)}.csv`} rows={perAccount} columns={accountCols} />}>
               <DataTable columns={accountCols} rows={perAccount} empty={null} />
             </Section>
           )}
         </>
-      ) : (
+      ) : failed ? null : (
         <ReportSkeleton />
       )}
     </Page>

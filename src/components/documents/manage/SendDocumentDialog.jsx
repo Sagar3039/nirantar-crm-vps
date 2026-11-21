@@ -117,8 +117,15 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
     try {
       const patch = await persist();
       const res = await sendDocument({ accountId, documentId: doc.id });
-      const n = Number(res?.sent) || patch.recipients.filter((r) => fieldsForRole(doc.blocks, r.role_id).length).length || patch.recipients.length;
-      toast.success(patch.signing_order === "sequential" ? "Document sent. The first signer has been notified." : `Document sent to ${n} recipient${n === 1 ? "" : "s"}.`);
+      const failed = Array.isArray(res?.failed) ? res.failed : [];
+      if (failed.length) {
+        // The links exist, but the email / text to these people didn't go out: say so (and why) instead of "sent".
+        const who = failed.map((f) => f.name || "A recipient").join(", ");
+        toast.warning(`Not delivered to ${who}. ${failed[0].error || ""} The document is open: copy the signing link from its details, or press Remind once fixed.`.replace(/\s+/g, " ").trim(), { duration: 12000 });
+      } else {
+        const n = Number.isFinite(Number(res?.sent)) ? Number(res.sent) : patch.recipients.filter((r) => fieldsForRole(doc.blocks, r.role_id).length).length || patch.recipients.length;
+        toast.success(patch.signing_order === "sequential" ? "Document sent. The first signer has been notified." : `Document sent to ${n} recipient${n === 1 ? "" : "s"}.`);
+      }
       onSent?.(res);
       onOpenChange?.(false);
     } catch (err) {

@@ -7,11 +7,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, StatCard, StatGrid, EmptyState, NativeSelect, fieldClass } from "@/components/app/kit";
-import {
-  RANGE_PRESETS, resolveRange, filterByRange, growthByMonth, campaignReport, attributionReport, appointmentReport,
-  callReport, messagingReport, salesReport, salesByMonth, wonValueInRange, toCsv, downloadCsv, formatDuration, fmtCurrency,
-  fmtCents, isMessageCampaign,
-} from "./reportData";
+import { RANGE_PRESETS, resolveRange, toCsv, downloadCsv, formatDuration, fmtCurrency, fmtCents } from "./reportData";
 
 export const REPORT_TABS = [
   { key: "overview", label: "Overview" },
@@ -114,33 +110,25 @@ export const ChartLegend = ({ items }) => (
   </ul>
 );
 
-const ACTIVITY_DATE = ["created_date", "created_at", "timestamp"];
-const APPT_DATE = ["start_time", "created_at", "created_date"];
 const pct = (v) => `${v}%`;
 
 /**
- * The report body for one tab. `data` holds raw docs; everything is filtered by the date range here.
- * Opportunities: new ones by created date, won / lost by the date they were closed (reportData.salesReport).
- * `data.currency` is the money currency (null = the sub-accounts use different currencies; amounts are added as-is),
- * `data.pipelines` the Pipeline docs (stage order), `data.dealsError` a message when some opportunities failed to load.
+ * The report body for one tab, drawn from the figures the server worked out for the date range (reportSummary,
+ * functions/src/reporting/report.js assembleReport): the browser no longer downloads the records.
+ * Opportunities: new ones by created date, won / lost by the date they were closed.
+ * `report.currency` is the money currency (null = the sub-accounts use different currencies; amounts are added as-is),
+ * `report.dealsError` a message when some opportunities failed to load, `report.paymentsAvailable` false when the
+ * person can't see payments (`report.transactionsHint` says why).
  * `prefix` names the exported files; `linkBase` (sub-account only) makes KPI tiles link to their pages.
  */
-export function ReportBody({ tab, range, data, prefix = "report", linkBase = null }) {
-  const money = (v) => fmtCurrency(v, data.currency || "USD");
-  const mixedNote = data.currency === null ? "Amounts in different currencies are added together." : "";
-  const f = useMemo(() => ({
-    contacts: filterByRange(data.contacts, range),
-    deals: filterByRange(data.deals, range),
-    campaigns: filterByRange((data.campaigns || []).filter(isMessageCampaign), range, ["last_dispatched_at", "created_at", "created_date", "updated_at"]),
-    appointments: filterByRange(data.appointments, range, APPT_DATE),
-    activities: filterByRange(data.activities, range, ACTIVITY_DATE),
-    transactions: filterByRange(data.transactions, range, ["created_at"]),
-  }), [data, range]);
+export function ReportBody({ tab, report, prefix = "report", linkBase = null }) {
+  const money = (v) => fmtCurrency(v, report.currency || "USD");
+  const mixedNote = report.currency === null ? "Amounts in different currencies are added together." : "";
   const file = (name) => `${prefix}-${name}-${new Date().toISOString().slice(0, 10)}.csv`;
   const to = (p) => (linkBase ? `${linkBase}/${p}` : undefined);
 
   if (tab === "attribution") {
-    const r = attributionReport(f.contacts);
+    const r = report.attribution;
     const cols = [{ key: "name", label: "Source" }, { key: "value", label: "Contacts", num: true }];
     const block = (title, description, rows, name) => (
       <Section title={title} description={description} flush actions={<ExportButton filename={file(name)} rows={rows} columns={cols} />}>
@@ -165,7 +153,7 @@ export function ReportBody({ tab, range, data, prefix = "report", linkBase = nul
   }
 
   if (tab === "appointments") {
-    const r = appointmentReport(f.appointments, data.calendarNames || {});
+    const r = report.appointments;
     const cols = [
       { key: "name", label: "Calendar" }, { key: "booked", label: "Booked", num: true }, { key: "showed", label: "Showed", num: true },
       { key: "noShow", label: "No-show", num: true }, { key: "cancelled", label: "Cancelled", num: true }, { key: "upcoming", label: "Upcoming / open", num: true },
@@ -186,7 +174,7 @@ export function ReportBody({ tab, range, data, prefix = "report", linkBase = nul
   }
 
   if (tab === "calls") {
-    const r = callReport(f.activities);
+    const r = report.calls;
     const rows = [
       { name: "Inbound", value: r.inbound }, { name: "Outbound", value: r.outbound }, { name: "Missed", value: r.missed },
       { name: "Completed", value: r.completed }, { name: "Total talk time (seconds)", value: r.totalSeconds }, { name: "Average call (seconds)", value: r.avgSeconds },
@@ -208,8 +196,8 @@ export function ReportBody({ tab, range, data, prefix = "report", linkBase = nul
   }
 
   if (tab === "messaging") {
-    const m = messagingReport(f.activities);
-    const c = campaignReport(f.campaigns);
+    const m = report.messaging.channels;
+    const c = report.messaging.campaigns;
     const chanRows = [["Email", m.email], ["SMS", m.sms], ["WhatsApp", m.whatsapp]].map(([name, v]) => ({ name, ...v }));
     const chanCols = [{ key: "name", label: "Channel" }, { key: "outbound", label: "Sent", num: true }, { key: "inbound", label: "Received", num: true }, { key: "failed", label: "Failed", num: true }];
     const campCols = [
@@ -236,7 +224,7 @@ export function ReportBody({ tab, range, data, prefix = "report", linkBase = nul
   }
 
   if (tab === "sales") {
-    const r = salesReport(data.deals, f.transactions, data.pipelineNames || {}, { range, pipelines: data.pipelines || [] });
+    const r = report.sales;
     const rate = (v) => (v === null || v === undefined ? "—" : pct(v));
     const stageCols = [
       { key: "pipeline", label: "Pipeline" }, { key: "stage", label: "Stage" }, { key: "count", label: "Opportunities", num: true },
@@ -250,8 +238,8 @@ export function ReportBody({ tab, range, data, prefix = "report", linkBase = nul
       { key: "lost", label: "Lost", num: true }, { key: "winRate", label: "Win rate", num: true, format: rate },
       { key: "open", label: "Open now", num: true }, { key: "openValue", label: "Open value", num: true, format: money },
     ];
-    const dealsNote = data.dealsError ? (
-      <div role="alert" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-300">{data.dealsError}</div>
+    const dealsNote = report.dealsError ? (
+      <div role="alert" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-300">{report.dealsError}</div>
     ) : null;
     return (
       <>
@@ -260,7 +248,7 @@ export function ReportBody({ tab, range, data, prefix = "report", linkBase = nul
           <StatCard label="Open Pipeline" icon={GitBranch} value={money(r.open.value)} hint={`${r.open.count} open · created in this range`} to={to("opportunities")} />
           <StatCard label="Won" icon={DollarSign} value={money(r.won.value)} hint={`${r.won.count} won in this range${mixedNote ? ` · ${mixedNote}` : ""}`} />
           <StatCard label="Win Rate" icon={Percent} value={rate(r.winRate)} hint={`${r.won.count} won · ${r.lost.count} lost${r.abandoned.count ? ` · ${r.abandoned.count} abandoned (not counted)` : ""}`} />
-          <StatCard label="Payments Collected" icon={DollarSign} value={data.transactions ? fmtCents(r.collectedCents) : "—"} hint={data.transactions ? `${r.paymentsCount} payments${r.refundedCents ? ` · ${fmtCents(r.refundedCents)} refunded` : ""}` : data.transactionsHint || "Not available"} to={to("payments")} />
+          <StatCard label="Payments Collected" icon={DollarSign} value={report.paymentsAvailable ? fmtCents(r.collectedCents) : "—"} hint={report.paymentsAvailable ? `${r.paymentsCount} payments${r.refundedCents ? ` · ${fmtCents(r.refundedCents)} refunded` : ""}` : report.transactionsHint || "Not available"} to={to("payments")} />
         </StatGrid>
         <StatGrid>
           <StatCard label="Lost" icon={XCircle} value={money(r.lost.value)} hint={`${r.lost.count} lost${r.abandoned.count ? ` · ${r.abandoned.count} abandoned (${money(r.abandoned.value)})` : ""}`} />
@@ -286,33 +274,24 @@ export function ReportBody({ tab, range, data, prefix = "report", linkBase = nul
     );
   }
 
-  // overview
-  const bounded = range?.from && range?.to ? range : null;
-  const contactMonths = growthByMonth(f.contacts, [], bounded);
-  const dealMonths = salesByMonth(data.deals, range);
-  const monthKeys = bounded
-    ? contactMonths.map((m) => m.key)
-    : [...new Set([...contactMonths.map((m) => m.key), ...dealMonths.map((m) => m.key)])].sort();
-  const monthly = monthKeys.map((k) => {
-    const c = contactMonths.find((m) => m.key === k);
-    const d = dealMonths.find((m) => m.key === k);
-    return { key: k, month: c?.month || d?.month || k, contacts: c?.contacts || 0, won: d?.won || 0, created: d?.created || 0 };
-  });
-  const statusData = ["lead", "prospect", "customer", "churned"].map((s) => ({ name: s, value: f.contacts.filter((c) => c.status === s).length })).filter((d) => d.value > 0);
-  const camp = campaignReport(f.campaigns);
-  const wonRevenue = wonValueInRange(data.deals, range);
+  // overview: new contacts, won value (by won month) and new pipeline value (by created month) per month
+  const o = report.overview;
+  const monthly = o.monthly;
+  const statusData = o.statusData;
+  const camp = { rows: o.campaignRows };
+  const wonRevenue = o.wonRevenue;
   const monthCols = [
     { key: "month", label: "Month" }, { key: "contacts", label: "New contacts" },
     { key: "won", label: "Won value" }, { key: "created", label: "New pipeline value" },
   ];
   return (
     <>
-      {data.dealsError && (
-        <div role="alert" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-300">{data.dealsError}</div>
+      {report.dealsError && (
+        <div role="alert" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-300">{report.dealsError}</div>
       )}
       <StatGrid className="lg:grid-cols-3">
-        <StatCard label="New Contacts" icon={Users} value={f.contacts.length.toLocaleString()} to={to("contacts")} />
-        <StatCard label="New Opportunities" icon={GitBranch} value={f.deals.length.toLocaleString()} to={to("opportunities")} />
+        <StatCard label="New Contacts" icon={Users} value={o.contacts.toLocaleString()} to={to("contacts")} />
+        <StatCard label="New Opportunities" icon={GitBranch} value={o.opportunities.toLocaleString()} to={to("opportunities")} />
         <StatCard label="Revenue Won" icon={DollarSign} value={money(wonRevenue)} hint={mixedNote || "Opportunities won in this range"} className="col-span-2 lg:col-span-1" />
       </StatGrid>
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">

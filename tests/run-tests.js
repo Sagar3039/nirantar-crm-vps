@@ -42,6 +42,7 @@ const waveFiles = [
   'conversations-channels.test.js',
   'sites-model.test.js',
   'growth-reporting.test.js',
+  'report-server-parity.test.js',
   'growth-email-blocks.test.js',
   'growth-automation-builder.test.js',
   'access-requests.test.js',

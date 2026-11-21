@@ -77,6 +77,8 @@ const EXCLUDED_COLLECTIONS = {
   // periods only (no customer details), cleared when applied or after 7 days.
   PayWebhookEvent: "Internal payment-webhook receipts.",
   BookingSlotLock: "Internal booking slot locks.",
+  // Daily counts only (contacts by source / status, calls, messages, appointments), recomputed from the records above.
+  ReportRollup: "Internal report totals, worked out from the exported contacts, activity and appointments.",
   AccountExport: "Records of data exports like this one.",
 };
 

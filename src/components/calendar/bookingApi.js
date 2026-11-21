@@ -11,6 +11,8 @@ export const getPublicCalendar = (accountId, slug) => call("getPublicBookingCale
 export const getPublicSlots = (accountId, slug, from, to) => call("getPublicBookingAvailability", { accountId, slug, from, to });
 /** payload: { start, timezone, consent, notes, contact: { name, email, phone, guests, answers } } */
 export const bookPublic = (accountId, slug, payload) => call("createPublicBooking", { accountId, slug, ...payload });
+/** Starts the booking function while the visitor picks a time (the server answers at once, nothing is booked). */
+export const warmUpBooking = () => call("createPublicBooking", { warmup: true }).catch(() => null);
 
 export const getAppointmentByToken = (token) => call("getAppointmentByToken", { token });
 export const getRescheduleSlots = (token, from, to) => call("getRescheduleAvailability", { token, from, to });

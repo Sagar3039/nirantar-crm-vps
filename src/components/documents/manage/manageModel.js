@@ -17,8 +17,23 @@ export const STATUS_TONE = {
 
 export const statusLabel = (s) => STATUS_LABEL[s] || STATUS_LABEL.draft;
 
-export const RECIPIENT_STATUS_LABEL = { pending: "Not sent yet", sent: "Sent", viewed: "Viewed", signed: "Signed", declined: "Declined" };
-export const RECIPIENT_STATUS_TONE = { pending: "neutral", sent: "blue", viewed: "blue", signed: "green", declined: "red" };
+export const RECIPIENT_STATUS_LABEL = { pending: "Not sent yet", sent: "Sent", viewed: "Viewed", signed: "Signed", declined: "Declined", undelivered: "Not delivered" };
+export const RECIPIENT_STATUS_TONE = { pending: "neutral", sent: "blue", viewed: "blue", signed: "green", declined: "red", undelivered: "red" };
+
+/**
+ * The server records what really happened when it emailed / texted a recipient (functions/src/documents/context.js
+ * recordDelivery): recipient.delivery = { status: "sent" | "failed", kind, at, channels, reason }. A recipient whose
+ * link went out but whose message failed (and who hasn't opened it some other way) is "Not delivered", with the reason.
+ * -> { undelivered, reason, at }
+ */
+export function recipientDelivery(r) {
+  const d = r?.delivery;
+  const undelivered = Boolean(d && d.status === "failed" && r.status === "sent");
+  return { undelivered, reason: undelivered ? String(d.reason || "The message couldn't be delivered.") : "", at: d?.at || null };
+}
+
+/** The status shown for a recipient: their signing status, or "undelivered" when the message to them failed. */
+export const recipientDisplayStatus = (r) => (recipientDelivery(r).undelivered ? "undelivered" : r?.status || "pending");
 
 const WAITING = ["sent", "viewed", "partially_signed"];
 export const statusOf = (doc) => (STATUSES.includes(doc?.status) ? doc.status : "draft");

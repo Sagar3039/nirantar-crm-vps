@@ -521,9 +521,16 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertSucceeds(ref(as('ownerA'), 'Contact', 'c1').update({ name: 'y' }));
     });
     it('function-only collections are closed to the browser', async () => {
-      for (const c of ['PaySettings', 'PayEstimate', 'PayCoupon', 'CalendarSecrets', 'RateLimits', 'EmailReplyRoute', 'Idea', 'SiteVisit', 'SendgridEvent']) {
+      for (const c of ['PaySettings', 'PayEstimate', 'PayCoupon', 'CalendarSecrets', 'RateLimits', 'EmailReplyRoute', 'Idea', 'SiteVisit', 'SendgridEvent', 'ReportRollup']) {
         await assertFails(ref(as('pa'), c, 'x').set({ sub_account_id: 'S1', agency_id: 'A' }));
         await assertFails(ref(as('ownerA'), c, 'x').get());
+      }
+      // Report totals: only the reportSummary function reads them (it checks access itself), nobody writes them.
+      await env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('ReportRollup').doc('S1_20261121').set({ sub_account_id: 'S1', agency_id: 'A', grain: 'day', key: '20261121', contacts: { n: 3 } }));
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'ReportRollup', 'S1_20261121').get());
+        await assertFails(ref(as(who), 'ReportRollup', 'S1_20261121').update({ 'contacts.n': 999 }));
+        await assertFails(as(who).collection('ReportRollup').where('sub_account_id', '==', 'S1').get());
       }
       for (const c of ['FormSubmission', 'SitePage', 'ScheduledMessage', 'AISuggestion', 'AIAgent', 'Member', 'ReviewRequest']) {
         await assertFails(ref(as('ownerA'), c, 'x').set({ sub_account_id: 'S1', agency_id: 'A' }));

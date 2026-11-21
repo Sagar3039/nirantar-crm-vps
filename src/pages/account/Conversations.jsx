@@ -162,6 +162,9 @@ function activityToMessage(a) {
     time: new Date(a.created_date || a.timestamp || Date.now()).toLocaleString(),
     rawDate: a.created_date || a.timestamp,
     status: a.status || "delivered",
+    // Why a message failed (server: plain words; Twilio status callbacks: error_code), shown under the bubble.
+    error: typeof a.error === "string" ? a.error : "",
+    error_code: a.error_code || a.delivery_error_code || "",
     timestamp: new Date(a.created_date || a.timestamp || Date.now()).getTime(),
     visibility: a.visibility || "public",
     attachments: Array.isArray(a.attachments) ? a.attachments : [],
