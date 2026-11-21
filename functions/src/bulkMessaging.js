@@ -20,7 +20,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { onDocumentUpdated } = require("firebase-functions/v2/firestore");
 const { FieldValue } = require("firebase-admin/firestore");
 const { db } = require("./lib/admin");
-const { requireAccountAccess, requirePermission, requireString } = require("./lib/guard");
+const { requireAccountAccess, requirePermission, requireString, assertCanSendMessages, loadSubAccount } = require("./lib/guard");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { getTwilioCredDoc } = require("./lib/credentialsStore");
 const { resolveSendingMailbox, MAILBOX_SECRETS } = require("./mailbox");
@@ -393,12 +393,12 @@ async function getEmailSettings(accountId) {
 // ---- starting a job -----------------------------------------------------------
 
 async function createBulkAction({ accountId, caller, data, tokenEmail }) {
-  const msgPerm = caller.profile?.permissions?.conversations;
-  if (msgPerm && msgPerm.send === false) throw new HttpsError("permission-denied", "Outbound messaging is disabled for your user account.");
-
   const d = data || {};
   const channel = ["sms", "email", "whatsapp"].includes(d.channel) ? d.channel : null;
   if (!channel) throw new HttpsError("invalid-argument", "channel must be sms, whatsapp or email.");
+  // A bulk send is many sends: the same check as one message of this channel (admins here first, then the legacy
+  // account-wide switch, viewers, and "Send SMS messages" / "Send emails to contacts").
+  assertCanSendMessages({ ...caller.profile, uid: caller.uid }, accountId, channel, await loadSubAccount(accountId));
   const ids = Array.from(new Set((Array.isArray(d.contactIds) ? d.contactIds : []).map(String).filter(Boolean)));
   if (!ids.length) throw new HttpsError("invalid-argument", "Select at least one contact.");
   if (ids.length > MAX_RECIPIENTS) throw new HttpsError("invalid-argument", `A bulk action can include at most ${MAX_RECIPIENTS} contacts. Split the list.`);

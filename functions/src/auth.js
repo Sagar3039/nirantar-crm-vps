@@ -714,25 +714,34 @@ async function assertSubAccountsInAgency(subAccountIds, agencyId) {
 }
 
 /**
- * Loads a staff member the caller is allowed to manage inside sub-account
- * accId: same agency (unless the caller is a platform admin), assigned to the
- * sub-account, and never a platform admin / agency owner.
+ * Loads a staff member the caller (from requireSubAccountAdmin, so caller.subAccount is set) is allowed to manage
+ * inside sub-account accId: assigned to the sub-account, never a platform admin, and never the owner of THIS
+ * sub-account's agency (unless the caller is that agency's owner or a platform admin).
+ * A member from another agency (an agency owner there included) is managed here like anyone else, but only their
+ * entry for this sub-account: isCrossAgencyMember tells updateSubAccountStaff to leave their profile alone.
  */
 async function loadManageableStaff(caller, accId, targetUid) {
   const target = await getUserDoc(targetUid);
   if (!target) throw new HttpsError("not-found", "Staff member not found.");
   // Platform admins are global platform superusers
-  if (target.role === ROLES.PLATFORM_ADMIN) {
+  if (isPlatformAdmin(target)) {
     throw new HttpsError("permission-denied", "Platform admins cannot be changed from here.");
   }
   if (!assignedSubaccountsOf(target).includes(accId) && !target.subaccount_access?.[accId]) {
     throw new HttpsError("permission-denied", "That user is not assigned to this sub-account.");
   }
-  // Agency owners are managed from the agency Team page, never by a sub-account admin.
-  if (target.role === ROLES.AGENCY_OWNER && !isPlatformAdmin(caller.profile) && !(isAgencyOwner(caller.profile) && caller.profile.agency_id === target.agency_id)) {
+  // The owner of this sub-account's agency is managed from the agency Team page, never by a sub-account admin.
+  if (isAgencyOwner(target) && !isCrossAgencyMember(caller, target) && !isPlatformAdmin(caller.profile)
+    && !(isAgencyOwner(caller.profile) && caller.profile.agency_id === target.agency_id)) {
     throw new HttpsError("permission-denied", "Agency owners can only be changed from the agency Team page.");
   }
   return target;
+}
+
+/** Someone whose own agency is not this sub-account's (they joined it through an invite). */
+function isCrossAgencyMember(caller, target) {
+  const subAgencyId = caller.subAccount?.agency_id || null;
+  return Boolean(subAgencyId && target.agency_id && target.agency_id !== subAgencyId);
 }
 
 const VALID_STATUSES = ["pending", "active", "suspended"];
@@ -854,7 +863,35 @@ const setUserStatus = onCall(async (request) => {
   if (assigned_subaccounts !== undefined) patch.assigned_subaccounts = assigned_subaccounts;
   if (permissions !== undefined) patch.permissions = permissions;
 
-  await db.collection("Users").doc(uid).set(patch, { merge: true });
+  // Limits left over from an earlier staff / viewer role must not follow someone who becomes an admin: the rules and
+  // some server checks read a per-sub-account role, the permissions or "only assigned data" before the new role.
+  const { FieldValue } = require("firebase-admin/firestore");
+  const clears = {};
+  if (role === ROLES.PLATFORM_ADMIN) {
+    delete patch.permissions;
+    for (const field of ["subaccount_access", "permissions", "restrict_assigned_data"]) {
+      if (target[field] !== undefined) clears[field] = FieldValue.delete();
+    }
+  } else if (role === ROLES.AGENCY_OWNER) {
+    // Only their own agency's sub-accounts: an entry for another agency's sub-account is a membership they keep.
+    const ownAgency = patch.agency_id !== undefined ? patch.agency_id : target.agency_id || null;
+    const ids = Object.keys(target.subaccount_access || {});
+    const subs = ownAgency && ids.length ? await Promise.all(ids.map((id) => loadSubAccount(id))) : [];
+    subs.forEach((sub, i) => {
+      if (sub?.agency_id === ownAgency) clears[`subaccount_access.${ids[i]}`] = FieldValue.delete();
+    });
+  }
+
+  const userRef = db.collection("Users").doc(uid);
+  if (Object.keys(clears).length) {
+    // update() with field paths really removes entries (a merge set deep-merges maps); one batch keeps it atomic.
+    const batch = db.batch();
+    batch.set(userRef, patch, { merge: true });
+    batch.update(userRef, clears);
+    await batch.commit();
+  } else {
+    await userRef.set(patch, { merge: true });
+  }
 
   const changes = [];
   if (status !== undefined && status !== target.status) changes.push(`status ${target.status || "none"} -> ${status}`);
@@ -1935,7 +1972,10 @@ const updateSubAccountStaff = onCall(async (request) => {
     const assigned = assignedSubaccountsOf(targetDoc);
     patch.assigned_subaccounts = status === "suspended" ? assigned.filter((id) => id !== accId) : Array.from(new Set([...assigned, accId]));
   }
-  if (profile && typeof profile === "object") {
+  // Name, phone, "only assigned data" etc. are account-wide: for someone from another agency they would change how
+  // that person works in their own agency too, so only their entry for this sub-account is written here.
+  const profileLocked = isCrossAgencyMember(caller, targetDoc) && !isPlatformAdmin(caller.profile);
+  if (profile && typeof profile === "object" && !profileLocked) {
     Object.assign(patch, sanitizeStaffProfile(profile));
     const rawP = patch.phone_number || patch.phone;
     if (rawP) {

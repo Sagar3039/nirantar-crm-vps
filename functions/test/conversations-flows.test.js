@@ -228,6 +228,75 @@ test("scheduled send: refused when the person who scheduled it lost access", asy
   assert.equal(sent.sms.length, 0);
 });
 
+// ---- scheduleMessage: the same send permissions as a live send; only the author or an admin changes a message ----
+
+const { scheduleMessage } = require("../src/conversations/scheduled").cloudFunctions;
+const schedule = (uid, data) => scheduleMessage.run({ auth: { uid, token: {} }, data: { accountId: "s1", ...data } });
+const later = () => new Date(Date.now() + 3600 * 1000).toISOString();
+const smsPlan = () => ({ op: "create", channel: "sms", contactId: "c1", body: "Hi", send_at: later() });
+const emailPlan = () => ({ op: "create", channel: "email", contactId: "c1", subject: "Hi", body: "Hello", send_at: later() });
+const refused = (p, re = /./) => assert.rejects(p, (e) => e.code === "permission-denied" && re.test(e.message));
+function seedTeam() {
+  seed();
+  const member = (extra) => ({ status: "active", agency_id: "ag1", assigned_subaccounts: ["s1"], email: "m@x.com", ...extra });
+  store.set("Users/viewer", member({ role: "viewer" }));
+  store.set("Users/staff", member({ role: "staff" }));
+  store.set("Users/staff2", member({ role: "staff" }));
+  store.set("Users/noSms", member({ role: "staff", subaccount_access: { s1: { role: "staff", permissions: { conversations: { enabled: true, send_sms: false } } } } }));
+  store.set("Users/noEmail", member({ role: "staff", subaccount_access: { s1: { role: "staff", permissions: { conversations: { enabled: true, send_email: false } } } } }));
+  store.set("Users/scopedViewer", member({ role: "staff", subaccount_access: { s1: { role: "viewer" } } }));
+  // An agency owner with an account-wide "send: false" left over from an earlier staff role.
+  store.set("Users/staleOwner", member({ role: "agency_owner", assigned_subaccounts: [], permissions: { conversations: { send: false } } }));
+}
+
+test("scheduleMessage: viewers and staff without the channel's checkbox can't schedule; admins pass a stale switch", async () => {
+  seedTeam();
+  await refused(schedule("viewer", smsPlan()));
+  await refused(schedule("scopedViewer", emailPlan()));
+  await refused(schedule("noSms", smsPlan()), /send messages/);
+  await refused(schedule("noSms", { ...smsPlan(), channel: "whatsapp" }));
+  await refused(schedule("noEmail", emailPlan()), /send emails/);
+  assert.equal((await schedule("noSms", emailPlan())).status, "scheduled");
+  assert.equal((await schedule("noEmail", smsPlan())).status, "scheduled");
+  assert.equal((await schedule("staleOwner", smsPlan())).status, "scheduled");
+});
+
+test("scheduleMessage: only the author or an admin of the sub-account edits or cancels a scheduled message", async () => {
+  seedTeam();
+  const { id } = await schedule("staff", smsPlan());
+  await refused(schedule("staff2", { op: "cancel", id }), /person who scheduled/);
+  await refused(schedule("staff2", { op: "update", id, body: "Changed by someone else" }), /person who scheduled/);
+  assert.equal(store.get(`ScheduledMessage/${id}`).status, "scheduled");
+  assert.equal(store.get(`ScheduledMessage/${id}`).body, "Hi");
+  assert.equal((await schedule("staff", { op: "update", id, body: "Edited by the author" })).status, "scheduled");
+  assert.equal(store.get(`ScheduledMessage/${id}`).body, "Edited by the author");
+  // The owner of the sub-account's agency may cancel anyone's.
+  assert.equal((await schedule("staleOwner", { op: "cancel", id })).status, "canceled");
+
+  const { id: id2 } = await schedule("staff", smsPlan());
+  assert.equal((await schedule("staff", { op: "cancel", id: id2 })).status, "canceled");
+  // Losing "Send SMS messages" stops the author editing (cancelling never sends, so it stays allowed).
+  const { id: id3 } = await schedule("staff", smsPlan());
+  store.set("Users/staff", { ...store.get("Users/staff"), subaccount_access: { s1: { role: "staff", permissions: { conversations: { send_sms: false } } } } });
+  await refused(schedule("staff", { op: "update", id: id3, body: "x" }));
+  assert.equal((await schedule("staff", { op: "cancel", id: id3 })).status, "canceled");
+});
+
+test("scheduled send: refused at send time when the author lost the channel's permission or was disabled here", async () => {
+  seedTeam();
+  const base = { sub_account_id: "s1", contact_id: "c1", attachments: [], status: "scheduled", send_at: "2026-01-01T10:00:00.000Z" };
+  store.set("ScheduledMessage/e1", { ...base, created_by: "noEmail", channel: "email", to: "ann@x.com", subject: "S", body: "B" });
+  store.set("ScheduledMessage/s1", { ...base, created_by: "noEmail", channel: "sms", to: "+15551112222", body: "ok" });
+  store.set("Users/gone", { status: "active", role: "staff", agency_id: "ag2", subaccount_access: { s1: { role: "staff", status: "suspended" } } });
+  store.set("ScheduledMessage/g1", { ...base, created_by: "gone", channel: "sms", to: "+15551112222", body: "x" });
+  const r = await runDueScheduledMessages({ nowIso: "2026-01-01T10:00:30.000Z" });
+  assert.deepEqual(r, { sent: 1, failed: 2, retried: 0 });
+  assert.equal(store.get("ScheduledMessage/s1").status, "sent");
+  assert.match(store.get("ScheduledMessage/e1").error, /can no longer message/);
+  assert.match(store.get("ScheduledMessage/g1").error, /can no longer message/);
+  assert.equal(sent.email.length, 0);
+});
+
 test("inbound email: stored once per Message-ID (inbound parse + mailbox poll share the id)", async () => {
   seed();
   const contact = { id: "c1", ...store.get("Contact/c1") };

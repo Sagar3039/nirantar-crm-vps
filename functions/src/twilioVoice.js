@@ -3,7 +3,7 @@ const twilio = require("twilio");
 const { db } = require("./lib/admin");
 const {
   requireAccountAccess, requireActiveUser, loadSubAccount, assertStaffCan,
-  isPlatformAdmin, isAgencyOwner, isSubAccountAdmin, isSubAccountOwnerOf,
+  isPlatformAdmin, isAgencyOwner, isSubAccountAdmin, isSubAccountOwnerOf, isAdminOf,
 } = require("./lib/guard");
 const { getTwilioCredDoc } = require("./lib/credentialsStore");
 const { enforceRateLimit } = require("./lib/rateLimit");
@@ -25,11 +25,14 @@ const getTwilioVoiceToken = onCall(async (request) => {
   // client-chosen identity would let anyone receive (or place calls as) someone else.
   const identity = request.auth.uid;
 
+  const profile = { ...caller.profile, uid: caller.uid };
+  const subAccount = await loadSubAccount(accountId);
+  // Admins here first: a stale account-wide switch from an earlier staff role must not lock them out.
   const callingPerm = caller.profile?.permissions?.calling; // legacy shape
-  if (callingPerm && callingPerm.make_calls === false) {
+  if (!isAdminOf(profile, accountId, subAccount) && callingPerm && callingPerm.make_calls === false) {
     throw new HttpsError("permission-denied", "Calling is disabled for your user account. Contact your administrator.");
   }
-  assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "make_calls", "make or take calls", await loadSubAccount(accountId));
+  assertStaffCan(profile, accountId, "conversations", "make_calls", "make or take calls", subAccount);
   const cred = await getTwilioCredDoc(accountId);
   // Locked / paused account: no calls. The wallet matters only when the platform pays Twilio for calls (whoPays.js);
   // each call is checked again (with a time limit) in the voice webhook, since this token lives for an hour.
@@ -146,10 +149,10 @@ const invoke = onCall(async (request) => {
   const isRecordingAction = RECORDING_ACTIONS.has(action);
   if (isRecordingAction) {
     caller = await requireActiveUser(request);
-    if (!recording.canControlRecording(caller.profile)) {
+    subAccount = await loadSubAccount(accountId);
+    if (!recording.canControlRecording({ ...caller.profile, uid: caller.uid }, accountId, subAccount)) {
       throw new HttpsError("permission-denied", "Your account is not allowed to record calls.");
     }
-    subAccount = await loadSubAccount(accountId);
     // Pause / resume (e.g. while a card number is read out) is open to everyone who may make calls here.
     assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "make_calls", "record calls", subAccount);
   }

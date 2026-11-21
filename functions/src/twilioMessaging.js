@@ -317,13 +317,10 @@ const sendSms = onCall(async (request) => {
   const caller = await requireActiveUser(request);
   const accountId = await requireAccountAccess(request, request.data?.accountId);
 
-  const msgPerm = caller.profile?.permissions?.conversations; // legacy shape
-  if (msgPerm && msgPerm.send === false) {
-    throw new HttpsError("permission-denied", "Outbound messaging is disabled for your user account. Contact your administrator.");
-  }
-  // Viewers are read-only; staff need Conversations > "Send SMS messages" (WhatsApp included).
-  const { assertStaffCan, loadSubAccount } = require("./lib/guard");
-  assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "send_sms", "send messages", await loadSubAccount(accountId));
+  // Admins here first; then the legacy account-wide "send: false" switch; viewers are read-only; staff need
+  // Conversations > "Send SMS messages" (WhatsApp included).
+  const { assertCanSendMessages, loadSubAccount } = require("./lib/guard");
+  assertCanSendMessages({ ...caller.profile, uid: caller.uid }, accountId, "sms", await loadSubAccount(accountId));
 
   const { scheduledMessageId, ...data } = request.data || {}; // only the scheduler may stamp a schedule id
   return performSmsSend(accountId, { uid: request.auth.uid, profile: caller.profile, token: request.auth.token }, data);

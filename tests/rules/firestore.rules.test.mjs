@@ -48,6 +48,21 @@ const USERS = {
   // "Only assigned data" switched on.
   restricted: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], restrict_assigned_data: true }),
   restrictedAdmin: user({ role: 'sub_account_admin', agency_id: 'A', assigned_subaccounts: ['S1'], restrict_assigned_data: true }),
+  // The owner of agency B invited into S1 (agency A): a member like any other there.
+  ownerBinS1: user({ role: 'agency_owner', agency_id: 'B', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'staff' } } }),
+  ownerBrestricted: user({ role: 'agency_owner', agency_id: 'B', assigned_subaccounts: ['S1'], restrict_assigned_data: true }),
+  // Agency A's owner carrying limits left over from an earlier staff role in S1.
+  staleOwnerA: user({ role: 'agency_owner', agency_id: 'A', assigned_subaccounts: ['S1'], restrict_assigned_data: true, subaccount_access: { S1: { role: 'staff', permissions: {
+    automation: { enabled: true, publish_workflows: false, publish: false }, contacts: { enabled: true, import_contacts: false, import: false },
+  } } } }),
+  // S2's stamped owner (owner_uid), with the same leftovers.
+  bossS2: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S2'], restrict_assigned_data: true, subaccount_access: { S2: { role: 'staff', permissions: {
+    automation: { enabled: true, publish_workflows: false, publish: false },
+  } } } }),
+  // Older role spellings guard.js still accepts.
+  legacyPA: user({ role: 'platformAdmin' }),
+  legacyOwner: user({ role: 'admin', agency_id: 'A' }),
+  legacySubAdmin: user({ role: 'subaccount_admin', agency_id: 'A', assigned_subaccounts: ['S1'] }),
 };
 
 async function seed() {
@@ -59,7 +74,7 @@ async function seed() {
     await put('Agency', 'A', { name: 'Agency A' });
     await put('Agency', 'B', { name: 'Agency B' });
     await put('SubAccount', 'S1', { name: 'One', agency_id: 'A' });
-    await put('SubAccount', 'S2', { name: 'Two', agency_id: 'A' });
+    await put('SubAccount', 'S2', { name: 'Two', agency_id: 'A', owner_uid: 'bossS2' });
     await put('SubAccount', 'S3', { name: 'Three', agency_id: 'B' });
     await put('SubAccount', 'S9', { name: 'Client', agency_id: 'A', owner_email: 'client@corp.com' });
     await put('Contact', 'c1', { name: 'c1', sub_account_id: 'S1', agency_id: 'A' });
@@ -775,6 +790,70 @@ describe('firestore.rules (emulator)', { skip }, () => {
       for (const c of ['Member', 'MemberAccess', 'LessonProgress']) {
         await assertFails(ref(as('ownerA'), c, 'x').set({ sub_account_id: 'S1', agency_id: 'A' }));
       }
+    });
+  });
+
+  describe('sub-account settings: staff change only the fields of the screens open to them', () => {
+    const tracking = { external_tracking: { head: '<script>steal()</script>' } };
+    it('staff edit the business profile, tags, lost reasons and calendar status', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'SubAccount', 'S1').update({ name: 'N', address: '1 Main St', timezone: 'UTC', updated_at: 'now' }));
+      await assertSucceeds(ref(as('staffS1'), 'SubAccount', 'S1').update({ tags: ['vip'], tags_meta: [{ name: 'vip' }], tag_categories: [] }));
+      await assertSucceeds(ref(as('staffS1'), 'SubAccount', 'S1').update({ lost_reasons: ['Price'], 'opportunity_settings.allow_duplicate_opportunities': true }));
+      await assertSucceeds(ref(as('staffS1'), 'SubAccount', 'S1').update({ google_calendar_connected: true, google_calendar_email: 'me@x.com' }));
+    });
+    it('staff never write the admin-only settings, alone or slipped in with allowed fields', async () => {
+      for (const patch of [tracking, { compliance: { a2p: {} } }, { scoring_rules: [] }, { integrations: { zapier: true } },
+        { 'settings.auto_missed_call_text_back': true }, { name: 'ok', ...tracking }]) {
+        await assertFails(ref(as('staffS1'), 'SubAccount', 'S1').update(patch));
+      }
+      // The owner of another agency invited into S1 as staff is staff here.
+      await assertFails(ref(as('ownerBinS1'), 'SubAccount', 'S1').update(tracking));
+      await assertSucceeds(ref(as('ownerBinS1'), 'SubAccount', 'S1').update({ name: 'From B' }));
+      await assertFails(ref(as('viewerS1'), 'SubAccount', 'S1').update({ tags: ['x'] }));
+    });
+    it('admins of the sub-account, its owner, its agency\'s owner and the platform admin still write them', async () => {
+      for (const who of ['adminS1', 'scopedAdmin', 'legacySubAdmin', 'ownerA', 'pa']) {
+        await assertSucceeds(ref(as(who), 'SubAccount', 'S1').update({ ...tracking, scoring_rules: [{ who }], 'settings.timezone': 'UTC' }));
+      }
+      await assertSucceeds(ref(as('bossS2'), 'SubAccount', 'S2').update({ compliance: { a2p: { brand: 'x' } } }));
+      await assertFails(ref(as('ownerB'), 'SubAccount', 'S1').update(tracking));
+    });
+    it('the sub-account\'s owner disabled there (My Staff > Disable) can no longer change it', async () => {
+      await env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('Users').doc('bossS2')
+        .update({ assigned_subaccounts: [], 'subaccount_access.S2.status': 'suspended' }));
+      await assertFails(ref(as('bossS2'), 'SubAccount', 'S2').update(tracking));
+      await assertFails(ref(as('bossS2'), 'SubAccount', 'S2').update({ name: 'Still mine?' }));
+    });
+  });
+
+  describe('agency owners: admins of their OWN agency only; admins pass before per-sub-account limits', () => {
+    const draft = { sub_account_id: 'S1', agency_id: 'A', status: 'draft', name: 'W' };
+    it('call recordings: the owner of another agency invited as staff needs the grant like any staff member', async () => {
+      await assertFails(ref(as('ownerBinS1'), 'CallRecording', 'rec1').get());
+      await assertSucceeds(ref(as('ownerA'), 'CallRecording', 'rec1').get());
+      await assertSucceeds(ref(as('staleOwnerA'), 'CallRecording', 'rec1').get());
+    });
+    it('a stale per-sub-account "Publish" / "Import" switch does not hold back the agency\'s owner or the sub-account owner', async () => {
+      await assertSucceeds(ref(as('staleOwnerA'), 'Automation', 'wOwner').set({ ...draft, status: 'active' }));
+      await assertSucceeds(ref(as('staleOwnerA'), 'Contact', 'impOwner').set({ name: 'i', sub_account_id: 'S1', agency_id: 'A', created_source: 'import' }));
+      await assertSucceeds(ref(as('bossS2'), 'Automation', 'wBoss').set({ ...draft, sub_account_id: 'S2', status: 'active' }));
+      // ...while staff with the same entry stay limited.
+      await assertFails(ref(as('staffNoPublish'), 'Automation', 'wStaff').set({ ...draft, status: 'active' }));
+    });
+    it('"only assigned data" never limits an admin of the sub-account; it does limit another agency\'s owner', async () => {
+      await assertSucceeds(ref(as('staleOwnerA'), 'Deal', 'dOther').get());
+      await assertSucceeds(as('staleOwnerA').collection('Deal').where('sub_account_id', '==', 'S1').get());
+      await assertFails(ref(as('ownerBrestricted'), 'Deal', 'dOther').get());
+      await env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('Deal').doc('dBoss').set({ title: 'B', sub_account_id: 'S2', agency_id: 'A', status: 'open', value: 1, owner_id: 'someoneElse', follower_ids: [] }));
+      await assertSucceeds(ref(as('bossS2'), 'Deal', 'dBoss').get());
+    });
+    it('older role spellings get the same access as on the server', async () => {
+      await assertSucceeds(ref(as('legacyPA'), 'Contact', 'c3').get());
+      await assertSucceeds(ref(as('legacyOwner'), 'Contact', 'c2').get());
+      await assertFails(ref(as('legacyOwner'), 'Contact', 'c3').get());
+      await assertSucceeds(ref(as('legacyOwner'), 'Contact', 'c2').delete());
+      await assertSucceeds(ref(as('legacySubAdmin'), 'Contact', 'c1').update({ name: 'x' }));
+      await assertSucceeds(ref(as('legacySubAdmin'), 'Contact', 'c1').delete());
     });
   });
 });

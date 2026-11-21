@@ -28,16 +28,30 @@ service cloud.firestore {
       return callerProfile().get('role', 'viewer');
     }
 
+    // Role names, with the older spellings functions/src/lib/guard.js (LEGACY_ROLE_ALIASES) and AuthContext still
+    // honour, so a profile carrying one gets the same access from the rules as from the server.
+    function platformAdminRoles() {
+      return ['platform_admin', 'platformAdmin'];
+    }
+
+    function agencyOwnerRoles() {
+      return ['agency_owner', 'agency_admin', 'admin', 'owner'];
+    }
+
+    function subAccountAdminRoles() {
+      return ['sub_account_admin', 'sub_account_owner', 'subaccount_admin'];
+    }
+
     function isPlatformAdmin() {
-      return isActiveUser() && callerRole() == 'platform_admin';
+      return isActiveUser() && callerRole() in platformAdminRoles();
     }
 
     function isAgencyOwner() {
-      return isActiveUser() && callerRole() == 'agency_owner';
+      return isActiveUser() && callerRole() in agencyOwnerRoles();
     }
 
     function isSubAccountAdmin() {
-      return isActiveUser() && (callerRole() == 'sub_account_admin' || callerRole() == 'sub_account_owner');
+      return isActiveUser() && callerRole() in subAccountAdminRoles();
     }
 
     function isStaff() {
@@ -111,28 +125,24 @@ service cloud.firestore {
         && subAccountId in assignedSubAccounts();
     }
 
+    // The caller's entry for one sub-account (subaccount_access[id]), or an empty map. Profile values are bound once
+    // (let): every callerProfile() re-evaluates the document path, and requests stop at 1,000 evaluated expressions.
+    function scopedAccess(subAccountId) {
+      let access = callerProfile().get('subaccount_access', {});
+      return subAccountId != '' && subAccountId in access ? access[subAccountId] : {};
+    }
+
     function staffModulePermission(subAccountId, moduleName, action) {
-      let hasScoped = subAccountId != ''
-        && 'subaccount_access' in callerProfile()
-        && subAccountId in callerProfile().subaccount_access
-        && 'permissions' in callerProfile().subaccount_access[subAccountId]
-        && moduleName in callerProfile().subaccount_access[subAccountId].permissions
-        && action in callerProfile().subaccount_access[subAccountId].permissions[moduleName];
-      let hasGlobal = 'permissions' in callerProfile()
-        && moduleName in callerProfile().permissions
-        && action in callerProfile().permissions[moduleName];
-      return hasScoped
-        ? callerProfile().subaccount_access[subAccountId].permissions[moduleName][action]
-        : (hasGlobal ? callerProfile().permissions[moduleName][action] : null);
+      let scopedPerms = scopedAccess(subAccountId).get('permissions', {});
+      let globalPerms = callerProfile().get('permissions', {});
+      return moduleName in scopedPerms && action in scopedPerms[moduleName]
+        ? scopedPerms[moduleName][action]
+        : (moduleName in globalPerms && action in globalPerms[moduleName] ? globalPerms[moduleName][action] : null);
     }
 
     // The caller's role INSIDE one sub-account: the per-sub-account role when there is one, otherwise their global role.
     function roleFor(subAccountId) {
-      let hasScoped = subAccountId != ''
-        && 'subaccount_access' in callerProfile()
-        && subAccountId in callerProfile().subaccount_access
-        && 'role' in callerProfile().subaccount_access[subAccountId];
-      return hasScoped ? callerProfile().subaccount_access[subAccountId].role : callerRole();
+      return scopedAccess(subAccountId).get('role', callerRole());
     }
 
     function isViewerFor(subAccountId) {
@@ -148,11 +158,26 @@ service cloud.firestore {
     // Both use the role the person has INSIDE the document's sub-account (roleFor). The global role alone used to be
     // enough, so someone who is staff elsewhere but only a Viewer of this sub-account could still write here.
     function isSubAccountAdminForDoc(data) {
-      return isActiveUser() && roleFor(docSubAccount(data)) in ['sub_account_admin', 'sub_account_owner'];
+      return isActiveUser() && roleFor(docSubAccount(data)) in subAccountAdminRoles();
     }
 
+    // An agency owner here is the owner of ANOTHER agency who joined the sub-account (their own agency's
+    // sub-accounts pass ownsDoc): a member with staff rights, like in guard.staffCan.
     function isStaffForDoc(data) {
-      return isActiveUser() && roleFor(docSubAccount(data)) in ['staff', 'agency_owner'];
+      return isActiveUser() && roleFor(docSubAccount(data)) in ['staff', 'agency_owner', 'agency_admin', 'admin', 'owner'];
+    }
+
+    // Full access to a tenant document's sub-account in guard.requirePermission's order: platform admin, the agency
+    // owner of the sub-account's agency, its owner_uid (server-stamped, never an e-mail match), then an admin role
+    // inside it. Checked before anything that reads the per-sub-account role or permissions, so stale staff limits never
+    // hold back an admin. Only ever narrows a check that already required an active user (canRead / canWriteTenantDoc).
+    function isAdminForDoc(data) {
+      let sub = docSubAccount(data);
+      return isPlatformAdmin()
+        || ownsDoc(data)
+        || (sub != '' && exists(/databases/$(database)/documents/SubAccount/$(sub))
+            && get(/databases/$(database)/documents/SubAccount/$(sub)).data.get('owner_uid', '') == request.auth.uid)
+        || roleFor(sub) in subAccountAdminRoles();
     }
 
     // Billing lock. Cloud Functions (billing/lockMarkers.js) keep marker docs in TenantLock/:
@@ -305,6 +330,19 @@ service cloud.firestore {
         let afterMap = after is map ? after : {};
         return !afterMap.diff(beforeMap).affectedKeys().hasAny(['call_recording_mode', 'call_recording_notice', 'call_recording_notice_text', 'call_recording_retention_days']);
       }
+      // What staff (assigned, neither a viewer nor an admin here) may change: the fields the screens open to them write
+      // (Business Profile, Opportunities & Pipelines, Tags, Google Calendar connection). The rest of the document is
+      // for the sub-account's admins - above all external_tracking (HTML / JS that published sites embed), compliance,
+      // scoring_rules, integrations and settings (see SETTINGS_TAB_ACCESS in src/components/access/SubAccountLocks.js).
+      function staffEditableSubAccountFields() {
+        return ['name', 'friendly_business_name', 'legal_business_name', 'logo_url', 'email', 'phone', 'branded_domain', 'website',
+          'business_niche', 'business_currency', 'business_type', 'business_industry', 'registration_id_type', 'registration_number',
+          'is_not_registered', 'regions_of_operations', 'address', 'city', 'postal_code', 'state', 'country', 'timezone',
+          'platform_language', 'outbound_language', 'rep_first_name', 'rep_last_name', 'rep_email', 'rep_job_position', 'rep_phone',
+          'general_settings', 'deduplication_settings', 'lost_reasons', 'opportunity_settings', 'tags', 'tags_meta', 'tag_categories',
+          'google_calendar_connected', 'google_calendar_email', 'google_calendar_connected_at', 'google_calendar_disconnected_at',
+          'updated_at'];
+      }
       // Plan-linked fields are server-owned: nobody can edit them from the browser
       // (e.g. to move a client onto a SaaS plan they never bought).
       allow update: if keepsRecordingSettings() && (isPlatformAdmin()
@@ -314,11 +352,15 @@ service cloud.firestore {
           && ((isAgencyOwner() && sameAgency(resource.data.get('agency_id', null))
             && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))
           // Viewers are read-only everywhere, including the sub-account's own settings document.
-          // Sub-account owners have update rights; assigned team members must not be viewers.
+          // Sub-account owners and admins have update rights; other assigned members only for staffEditableSubAccountFields.
           || (isActiveUser() && (
-              resource.data.get('owner_uid', '') == request.auth.uid
-              || (hasVerifiedEmail() && resource.data.get('owner_email', '') == request.auth.token.email)
-              || (!isViewerFor(subAccountId) && subAccountId in assignedSubAccounts())
+              ((resource.data.get('owner_uid', '') == request.auth.uid
+                || (hasVerifiedEmail() && resource.data.get('owner_email', '') == request.auth.token.email))
+                // Disabled here (My Staff > Disable) is out, the owner too (guard.isSuspendedInSubAccount).
+                && scopedAccess(subAccountId).get('status', '') != 'suspended')
+              || (subAccountId in assignedSubAccounts() && roleFor(subAccountId) in subAccountAdminRoles())
+              || (subAccountId in assignedSubAccounts() && !isViewerFor(subAccountId)
+                  && request.resource.data.diff(resource.data).affectedKeys().hasOnly(staffEditableSubAccountFields()))
             ) && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null)
             // Who owns the sub-account is decided by the agency, never by people inside it.
             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_email'])))));
@@ -384,10 +426,12 @@ service cloud.firestore {
     // Deleting goes through the deleteCallRecording callable so Twilio's copy
     // of the audio is removed too.
     match /CallRecording/{docId} {
+      // Only the owner of the recording's OWN agency counts as an admin (an agency owner who joined the sub-account
+      // from another agency is a member like any other there).
       allow read: if canReadTenantDoc(resource.data)
         && (
           isPlatformAdmin()
-          || isAgencyOwner()
+          || ownsDoc(resource.data)
           || isSubAccountAdminForDoc(resource.data)
           || (roleFor(docSubAccount(resource.data)) == 'staff'
               && staffModulePermission(docSubAccount(resource.data), 'calling', 'recordings') == true)
@@ -441,11 +485,13 @@ service cloud.firestore {
 
     // Turning a workflow on ("active") - or changing what a live workflow does - needs My Staff > Automation >
     // "Publish and activate workflows" (stored as publish_workflows; the server also writes the generic `publish` key).
-    // Only staff are limited by the checkbox (the write itself was already checked by canWriteTenantDoc).
+    // Everyone who may write here is limited by the checkbox (the write itself was already checked by
+    // canWriteTenantDoc) except the sub-account's admins, whom a stale per-sub-account staff entry never limits. The
+    // checkbox is read first only because it is cheaper (rules stop at 1,000 expressions): most people pass there.
     function canPublishWorkflow(data) {
-      return roleFor(docSubAccount(data)) != 'staff'
-        || (staffModulePermission(docSubAccount(data), 'automation', 'publish_workflows') != false
-            && staffModulePermission(docSubAccount(data), 'automation', 'publish') != false);
+      return (staffModulePermission(docSubAccount(data), 'automation', 'publish_workflows') != false
+            && staffModulePermission(docSubAccount(data), 'automation', 'publish') != false)
+        || isAdminForDoc(data);
     }
 
     // The fields that decide what a published workflow does. Staff without publish permission may save drafts and
@@ -593,11 +639,11 @@ service cloud.firestore {
 
     match /Contact/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      // CSV imports (created_source "import") also need My Staff > Contacts > "Import contacts from CSV".
+      // CSV imports (created_source "import") also need My Staff > Contacts > "Import contacts from CSV" (admins first).
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create')
         && (request.resource.data.get('created_source', '') != 'import'
-            || roleFor(docSubAccount(request.resource.data)) != 'staff'
-            || staffModulePermission(docSubAccount(request.resource.data), 'contacts', 'import') != false);
+            || staffModulePermission(docSubAccount(request.resource.data), 'contacts', 'import') != false
+            || isAdminForDoc(request.resource.data));
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
@@ -681,14 +727,14 @@ service cloud.firestore {
     // own or follow, and must own the deals they create. Their screens therefore query owner_id == uid and
     // follower_ids array-contains uid (src/lib/pipelineOps.js subscribeDeals); an unfiltered query is refused.
     function seesOnlyAssigned(data) {
-      return callerProfile().get('restrict_assigned_data', false) == true
-        && !(roleFor(docSubAccount(data)) in ['platform_admin', 'agency_owner', 'sub_account_admin', 'sub_account_owner']);
+      return callerProfile().get('restrict_assigned_data', false) == true && !isAdminForDoc(data);
     }
 
+    // Their own / followed deals first: those checks are cheap, seesOnlyAssigned may read the sub-account.
     function canSeeDeal(data) {
-      return !seesOnlyAssigned(data)
-        || data.get('owner_id', null) == request.auth.uid
-        || request.auth.uid in data.get('follower_ids', []);
+      return data.get('owner_id', null) == request.auth.uid
+        || request.auth.uid in data.get('follower_ids', [])
+        || !seesOnlyAssigned(data);
     }
 
     // The shape reports and workflows rely on, checked for the keys a write sets (create) or changes (update), so
@@ -714,7 +760,7 @@ service cloud.firestore {
     // automation_meta) are stamped only by Cloud Functions, except for a real legacy migration.
     function dealCreateOk(docId, next) {
       return dealShapeOk(next, next.keys())
-        && (!seesOnlyAssigned(next) || next.get('owner_id', null) == request.auth.uid)
+        && (next.get('owner_id', null) == request.auth.uid || !seesOnlyAssigned(next))
         && ((next.get('created_by', null) == request.auth.uid
             && !next.keys().hasAny(['migrated_from', 'created_by_automation_id', 'automation_meta']))
           || isLegacyMigration(docId, next));

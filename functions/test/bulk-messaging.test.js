@@ -89,6 +89,25 @@ test("validation: message, delivery settings, limits, nothing sendable", async (
   assert.strictEqual([...store.keys()].filter((k) => k.startsWith("BulkAction/")).length, 0); // nothing half-created
 });
 
+test("a bulk send needs the channel's send permission (admins first, then the legacy switch and the checkbox)", async () => {
+  seed(2);
+  const as = (uid, profile) => (data) => bulk.createBulkAction({ accountId: "s1", caller: { uid, profile: { status: "active", agency_id: "ag1", assigned_subaccounts: ["s1"], ...profile } }, data });
+  const sms = { channel: "sms", message: "Hi", contactIds: ids(2), delivery: NOW };
+  const email = { channel: "email", subject: "S", body: "B", contactIds: ids(2), delivery: NOW };
+  const noSms = as("st1", { role: "staff", subaccount_access: { s1: { role: "staff", permissions: { conversations: { enabled: true, send_sms: false } } } } });
+  await assert.rejects(noSms(sms), (e) => e.code === "permission-denied" && /send messages/.test(e.message));
+  await assert.rejects(noSms({ ...sms, channel: "whatsapp" }), (e) => e.code === "permission-denied");
+  const noEmail = as("st2", { role: "staff", subaccount_access: { s1: { role: "staff", permissions: { conversations: { enabled: true, send_email: false } } } } });
+  await assert.rejects(noEmail(email), (e) => e.code === "permission-denied" && /send emails/.test(e.message));
+  await assert.rejects(as("v1", { role: "staff", subaccount_access: { s1: { role: "viewer" } } })(sms), (e) => e.code === "permission-denied");
+  await assert.rejects(as("st3", { role: "staff", permissions: { conversations: { send: false } } })(sms), /Outbound messaging is disabled/);
+  assert.strictEqual([...store.keys()].filter((k) => k.startsWith("BulkAction/")).length, 0);
+  // The agency's owner is not held back by a stale account-wide switch.
+  const res = await as("owner", { role: "agency_owner", permissions: { conversations: { send: false } } })(sms);
+  assert.strictEqual(res.eligible, 2);
+  assert.strictEqual((await noEmail(sms)).eligible, 2, "sending SMS needs only Send SMS");
+});
+
 test("send now: personalised texts go out, activity + stats + status are recorded", async () => {
   seed(3);
   const { actionId } = await run({ channel: "sms", action_name: "October promo", message: "Hi {{first_name}}!", from_number: "+15550000000", contactIds: ids(3), delivery: NOW });

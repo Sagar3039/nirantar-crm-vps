@@ -35,7 +35,7 @@ const netGuard = require("./netGuard");
 const dealModel = require("../lib/dealModel");
 const { renderTemplate, loadMergeContext, resolveAssignedUser } = require("../lib/templateRender");
 const { enforceRateLimit } = require("../lib/rateLimit");
-const { isPlatformAdmin, isAgencyOwner, assignedSubaccountsOf } = require("../lib/guard");
+const { isPlatformAdmin, isAgencyOwner, isAdminOf, canReachSubAccount } = require("../lib/guard");
 const { deliverSms } = require("../twilioMessaging");
 const { resolveSendingMailbox, sendFromMailbox } = require("../mailbox");
 const actions = require("./actions");
@@ -74,16 +74,14 @@ function contactName(contact) {
   return `${contact?.first_name || ""} ${contact?.last_name || ""}`.trim() || contact?.email || contact?.phone || "Contact";
 }
 
-/** Same scope rules as guard.requireAccountAccess, for a stored uid. */
+/**
+ * Can this stored profile act in the sub-account (own a workflow, send as it, take an assignment)? guard's scope rules
+ * (canReachSubAccount), and not a viewer THERE: the role recorded for the sub-account wins, admins of it always pass.
+ */
 function userCanAccessSubAccount(profile, subAccount) {
-  // Explicit "active" only (as guard.requireActiveUser): a profile with no status was never approved.
-  if (!profile || profile.status !== "active" || !subAccount) return false;
-  if (isPlatformAdmin(profile)) return true;
-  const agencyId = subAccount.agency_id || null;
-  if (!agencyId || profile.agency_id !== agencyId) return false;
-  if (isAgencyOwner(profile)) return true;
-  if (profile.role === "viewer") return false;
-  return assignedSubaccountsOf(profile).includes(subAccount.id);
+  if (!canReachSubAccount(profile, subAccount)) return false;
+  if (isAdminOf(profile, subAccount.id, subAccount)) return true;
+  return (profile.subaccount_access?.[subAccount.id]?.role || profile.role) !== "viewer";
 }
 
 /** Contact "Do not disturb" (Contact → DND tab) blocks workflow messages, same as manual sends. */

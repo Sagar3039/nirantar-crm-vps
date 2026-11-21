@@ -121,3 +121,22 @@ test("userCanAccessSubAccount: roles, agency isolation, viewers cannot send", ()
   // A profile with no status was never approved: no access (before, a missing status counted as active).
   assert.equal(H.userCanAccessSubAccount({ role: "staff", agency_id: "ag1", assigned_subaccounts: ["s1"] }, sub, "u"), false);
 });
+
+test("userCanAccessSubAccount: a suspended entry is no access; admins pass the sending checks first", () => {
+  const sub = { id: "s1", agency_id: "ag1", owner_uid: "own" };
+  const A = (p) => ({ status: "active", ...p });
+  const suspended = { s1: { role: "staff", status: "suspended" } };
+  // My Staff > Disable used to leave an entry that still counted as access (scheduled sends, mailbox poll).
+  assert.equal(H.userCanAccessSubAccount(A({ role: "staff", agency_id: "ag2", subaccount_access: suspended }), sub, "u"), false);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "staff", agency_id: "ag1", assigned_subaccounts: ["s1"], subaccount_access: suspended }), sub, "u"), false);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "staff", agency_id: "ag1", subaccount_access: suspended }), sub, "own"), false, "its owner too");
+  assert.equal(H.userCanAccessSubAccount(A({ role: "agency_owner", agency_id: "ag1", subaccount_access: suspended }), sub, "u"), true, "not the owner of its agency");
+  assert.equal(H.userCanAccessSubAccount(A({ role: "staff", agency_id: "ag2", subaccount_access: { s1: { role: "staff" } } }), sub, "u"), true, "an active entry still counts");
+  // A stale account-wide "send: false" / viewer role does not hold back an admin of the sub-account.
+  const stale = { permissions: { conversations: { send: false } } };
+  assert.equal(H.userCanAccessSubAccount(A({ role: "agency_owner", agency_id: "ag1", ...stale }), sub, "u", { forSending: true }), true);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "staff", agency_id: "ag1", ...stale }), sub, "own", { forSending: true }), true);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "viewer", agency_id: "ag1", assigned_subaccounts: ["s1"], subaccount_access: { s1: { role: "sub_account_admin" } } }), sub, "u", { forSending: true }), true);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "sub_account_admin", agency_id: "ag1", assigned_subaccounts: ["s1"], subaccount_access: { s1: { role: "viewer" } } }), sub, "u", { forSending: true }), false, "viewer there");
+  assert.equal(H.userCanAccessSubAccount(A({ role: "agency_owner", agency_id: "ag2", subaccount_access: { s1: { role: "viewer" } } }), sub, "u", { forSending: true }), false, "owner of another agency, viewer here");
+});

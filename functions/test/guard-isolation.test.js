@@ -179,3 +179,69 @@ test("staffCan recognises the owner only by the server-supplied uid, never a sto
   assert.strictEqual(guard.staffCan({ ...viewerProfile, uid: "someoneElse", id: "realOwner" }, "a2", "contacts", "edit", sub), false);
   assert.strictEqual(guard.staffCan({ ...viewerProfile, uid: "realOwner" }, "a2", "contacts", "edit", sub), true);
 });
+
+// ---- agency owners are admins of their OWN agency's sub-accounts only --------------------------------------------
+
+test("staffCan: an agency owner passes in their own agency's sub-accounts, and is a member like any other elsewhere", () => {
+  const subA = { agency_id: "A" };
+  const subB = { agency_id: "B" };
+  const ownerA = { role: "agency_owner", status: "active", agency_id: "A", uid: "ownerA" };
+  // Own agency: everything, even with every checkbox off on a stale entry.
+  assert.strictEqual(guard.staffCan(ownerA, "a1", "contacts", "delete_contacts", subA), true);
+  assert.strictEqual(guard.staffCan({ ...ownerA, subaccount_access: { a1: { role: "viewer" } } }, "a1", "conversations", "send_sms", subA), true);
+  // Another agency's sub-account they were invited to: their role and checkboxes THERE decide.
+  const invited = (entry) => ({ ...ownerA, assigned_subaccounts: ["b1"], subaccount_access: { b1: entry } });
+  assert.strictEqual(guard.staffCan(invited({ role: "viewer" }), "b1", "contacts", "edit_contacts", subB), false);
+  assert.strictEqual(guard.staffCan(invited({ role: "staff", permissions: { conversations: { enabled: true, send_sms: false } } }), "b1", "conversations", "send_sms", subB), false);
+  assert.strictEqual(guard.staffCan(invited({ role: "staff" }), "b1", "conversations", "send_sms", subB), true);
+  assert.strictEqual(guard.staffCan(invited({ role: "sub_account_admin" }), "b1", "payments", "refund_payments", subB), true);
+  // No sub-account at hand: an agency owner is not recognised as its admin.
+  assert.strictEqual(guard.staffCan(invited({ role: "staff", permissions: { payments: { refund_payments: false } } }), "b1", "payments", "refund_payments", null), false);
+  assert.strictEqual(guard.isAgencyOwnerOf(ownerA, subB), false);
+  assert.strictEqual(guard.isAgencyOwnerOf({ ...ownerA, agency_id: null }, { agency_id: null }), false);
+});
+
+test("staffCan / isAdminOf: someone disabled in the sub-account never passes, a scoped admin role included", () => {
+  const sub = { agency_id: "A", owner_uid: "boss" };
+  const disabled = { role: "staff", status: "active", agency_id: "A", uid: "u1", subaccount_access: { a1: { role: "sub_account_admin", status: "suspended" } } };
+  assert.strictEqual(guard.isAdminOf(disabled, "a1", sub), false);
+  assert.strictEqual(guard.staffCan(disabled, "a1", "contacts", "edit_contacts", sub), false);
+  assert.strictEqual(guard.staffCan({ ...disabled, uid: "boss" }, "a1", "contacts", "edit_contacts", sub), false, "the owner too");
+  // The owner of the sub-account's agency and platform admins are not held by the flag (as requireAccountAccess).
+  assert.strictEqual(guard.staffCan({ ...disabled, role: "agency_owner" }, "a1", "contacts", "edit_contacts", sub), true);
+  assert.strictEqual(guard.staffCan({ ...disabled, role: "platform_admin" }, "a1", "contacts", "edit_contacts", sub), true);
+});
+
+test("canSendMessages: admins before the legacy account-wide switch; staff need the channel's checkbox", () => {
+  const sub = { agency_id: "A", owner_uid: "own" };
+  const stale = { permissions: { conversations: { send: false } } };
+  assert.strictEqual(guard.canSendMessages({ role: "agency_owner", agency_id: "A", ...stale }, "a1", "sms", sub), true);
+  assert.strictEqual(guard.canSendMessages({ role: "staff", uid: "own", ...stale }, "a1", "email", sub), true);
+  assert.strictEqual(guard.canSendMessages({ role: "staff", subaccount_access: { a1: { role: "sub_account_admin" } }, ...stale }, "a1", "sms", sub), true);
+  assert.strictEqual(guard.canSendMessages({ role: "staff", ...stale }, "a1", "sms", sub), false);
+  const staff = (perms) => ({ role: "staff", subaccount_access: { a1: { role: "staff", permissions: { conversations: { enabled: true, ...perms } } } } });
+  assert.strictEqual(guard.canSendMessages(staff({ send_sms: false }), "a1", "sms", sub), false);
+  assert.strictEqual(guard.canSendMessages(staff({ send_sms: false }), "a1", "whatsapp", sub), false, "WhatsApp rides on Send SMS");
+  assert.strictEqual(guard.canSendMessages(staff({ send_sms: false }), "a1", "email", sub), true);
+  assert.strictEqual(guard.canSendMessages(staff({ send_email: false }), "a1", "email", sub), false);
+  assert.strictEqual(guard.canSendMessages({ role: "viewer" }, "a1", "email", sub), false);
+  assert.strictEqual(guard.canSendMessages({ role: "agency_owner", agency_id: "B", subaccount_access: { a1: { role: "viewer" } } }, "a1", "sms", sub), false);
+  assert.throws(() => guard.assertCanSendMessages({ role: "staff", ...stale }, "a1", "sms", sub), /Outbound messaging is disabled/);
+  assert.throws(() => guard.assertCanSendMessages(staff({ send_email: false }), "a1", "email", sub), /send emails/);
+});
+
+test("canReachSubAccount mirrors requireAccountAccess for a stored profile", () => {
+  const a1 = { id: "a1", agency_id: "A", owner_uid: "own" };
+  const b1 = { id: "b1", agency_id: "B" };
+  assert.strictEqual(guard.canReachSubAccount(store.Users.ownerA, a1), true);
+  assert.strictEqual(guard.canReachSubAccount(store.Users.ownerA, b1), false);
+  assert.strictEqual(guard.canReachSubAccount(store.Users.staffA, a1), true);
+  assert.strictEqual(guard.canReachSubAccount(store.Users.forged, b1), false);
+  assert.strictEqual(guard.canReachSubAccount(store.Users.pa, b1), true);
+  assert.strictEqual(guard.canReachSubAccount(store.Users.pending, a1), false);
+  const invited = { role: "staff", status: "active", agency_id: "B", subaccount_access: { a1: { role: "staff" } } };
+  assert.strictEqual(guard.canReachSubAccount(invited, a1), true);
+  assert.strictEqual(guard.canReachSubAccount({ ...invited, subaccount_access: { a1: { role: "staff", status: "suspended" } } }, a1), false);
+  assert.strictEqual(guard.canReachSubAccount({ role: "staff", status: "active", agency_id: "A" }, a1, "own"), true, "its owner");
+  assert.strictEqual(guard.canReachSubAccount({ role: "staff", status: "active", agency_id: "A", subaccount_access: { a1: { status: "suspended" } } }, a1, "own"), false);
+});

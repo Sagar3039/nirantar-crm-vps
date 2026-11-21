@@ -170,10 +170,16 @@ export const MODULE_PERMISSIONS_CONFIG = [
 
 const MODULE_IDS = new Set(MODULE_PERMISSIONS_CONFIG.map((m) => m.id));
 
+/**
+ * An agency owner who is the owner of THIS sub-account's agency (the server's guard lets them through before any
+ * permission check). getScopedUser marks an owner of another agency, who joined the sub-account through an invite
+ * (and so has an entry for it), with agencyOwnerHere: false - there they are a member like any other.
+ */
+export const isAgencyOwnerHere = (user) => Boolean(user?.isAgencyOwner && user.agencyOwnerHere !== false);
+
 /** Roles that always bypass granular permission checks (full access). */
 function isUnrestrictedRole(user) {
-  // In a sub-account, sub_account_admin has the most power; agency owner is a normal user
-  return Boolean(user?.isPlatformAdmin || user?.isSubAccountAdmin);
+  return Boolean(user?.isPlatformAdmin || user?.isSubAccountAdmin || isAgencyOwnerHere(user));
 }
 
 /**
@@ -262,15 +268,23 @@ export const isSubAccountAdminRole = (role) => SUB_ACCOUNT_ADMIN_ROLES.includes(
  * - permissions: the sub-account's permissions object replaces the account-wide one when present. The account-wide
  *   object stays available as `globalPermissions` for checks whose server side falls back per permission
  *   (e.g. canAccessRecordings vs staffModulePermission in firestore.rules).
+ * - agencyOwnerHere: whether an agency owner owns THIS sub-account's agency. With `subAccount` (the SubAccount doc)
+ *   it is exact; without it an entry for the sub-account means they joined it from another agency (their own
+ *   agency's sub-accounts need none).
  */
-export function getScopedUser(user, accountId) {
-  if (!user || !accountId || !user.subaccount_access?.[accountId]) return user;
-  const scoped = user.subaccount_access[accountId];
+export function getScopedUser(user, accountId, subAccount = null) {
+  if (!user || !accountId) return user;
+  const scoped = user.subaccount_access?.[accountId];
+  const agencyOwnerHere = user.isAgencyOwner
+    ? (subAccount ? Boolean(subAccount.agency_id) && subAccount.agency_id === user.agency_id : !scoped)
+    : undefined;
+  if (!scoped) return agencyOwnerHere === false ? { ...user, agencyOwnerHere } : user;
   const globalPermissions = user.permissions || {};
   const permissions = scoped.permissions || globalPermissions;
-  if (!scoped.role) return { ...user, permissions, globalPermissions };
+  if (!scoped.role) return { ...user, permissions, globalPermissions, ...(user.isAgencyOwner ? { agencyOwnerHere } : {}) };
   return {
     ...user,
+    ...(user.isAgencyOwner ? { agencyOwnerHere } : {}),
     role: scoped.role,
     isSubAccountAdmin: isSubAccountAdminRole(scoped.role),
     isStaff: scoped.role === "staff",

@@ -216,7 +216,8 @@ describe('firestore.rules - opportunities', () => {
   it('a restricted person must own the deals they create, and created_by is always the caller', () => {
     assert.match(op(deal, 'create'), /dealCreateOk\(docId, request\.resource\.data\)/);
     const body = fnBody('dealCreateOk');
-    assert.match(body, /!seesOnlyAssigned\(next\)\s*\|\|\s*next\.get\('owner_id', null\) == request\.auth\.uid/);
+    // Either order of the two sides (the cheap owner check now comes first).
+    assert.match(body, /!seesOnlyAssigned\(next\)\s*\|\|\s*next\.get\('owner_id', null\) == request\.auth\.uid|next\.get\('owner_id', null\) == request\.auth\.uid\s*\|\|\s*!seesOnlyAssigned\(next\)/);
     assert.match(body, /next\.get\('created_by', null\) == request\.auth\.uid/);
   });
   it('workflow and migration markers are never set from the browser (except a real legacy migration)', () => {

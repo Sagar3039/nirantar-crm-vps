@@ -323,26 +323,33 @@ function validateSchedule(input, nowMs = Date.now()) {
 
 const PLATFORM_ROLES = new Set(["platform_admin", "platformAdmin"]);
 const AGENCY_OWNER_ROLES = new Set(["agency_owner", "agency_admin", "admin", "owner"]);
+const SUB_ACCOUNT_ADMIN_ROLES = new Set(["sub_account_admin", "sub_account_owner", "subaccount_admin"]);
 
 /**
  * Can the user (Users doc) act in this sub-account? Mirrors guard.requireAccountAccess without throwing. Used when a
  * job acts for a person later (scheduled send) or for a mailbox owner (inbox poll). `forSending` also refuses viewers
- * and people whose messaging permission was switched off.
+ * and people whose messaging permission was switched off - after the admins of the sub-account (as
+ * guard.requirePermission), so a stale account-wide switch from an earlier staff role never blocks an admin.
  */
 function userCanAccessSubAccount(profile, subAccount, uid, { forSending = false } = {}) {
   // Explicit "active" only (as guard.requireActiveUser): a profile with no status was never approved.
   if (!profile || profile.status !== "active" || !subAccount) return false;
-  if (forSending) {
-    const scopedRole = profile.subaccount_access?.[subAccount.id]?.role;
-    if ((scopedRole || profile.role) === "viewer") return false;
+  if (PLATFORM_ROLES.has(profile.role)) return true;
+  const agencyId = subAccount.agency_id || null;
+  const ownsAgency = AGENCY_OWNER_ROLES.has(profile.role) && Boolean(agencyId) && profile.agency_id === agencyId;
+  const isOwner = Boolean(subAccount.owner_uid && subAccount.owner_uid === uid);
+  const scoped = profile.subaccount_access?.[subAccount.id];
+  // Disabled in this sub-account (My Staff > Disable): nothing here, as guard.isSuspendedInSubAccount.
+  if (scoped?.status === "suspended" && !ownsAgency) return false;
+  const role = scoped?.role || profile.role;
+  if (forSending && !ownsAgency && !isOwner && !SUB_ACCOUNT_ADMIN_ROLES.has(role)) {
+    if (role === "viewer") return false;
     if (profile.permissions?.conversations?.send === false) return false;
   }
-  if (PLATFORM_ROLES.has(profile.role)) return true;
-  if (subAccount.owner_uid && subAccount.owner_uid === uid) return true;
-  if (profile.subaccount_access && profile.subaccount_access[subAccount.id]) return true;
-  const agencyId = subAccount.agency_id || null;
+  if (isOwner) return true;
+  if (scoped) return true;
   if (!agencyId || profile.agency_id !== agencyId) return false;
-  if (AGENCY_OWNER_ROLES.has(profile.role)) return true;
+  if (ownsAgency) return true;
   return Array.isArray(profile.assigned_subaccounts) && profile.assigned_subaccounts.includes(subAccount.id);
 }
 

@@ -13,7 +13,7 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { db } = require("../lib/admin");
-const { requireActiveUser, requireAccountAccess, loadSubAccount } = require("../lib/guard");
+const { requireActiveUser, requireAccountAccess, loadSubAccount, isAdminOf, canSendMessages, assertCanSendMessages } = require("../lib/guard");
 const { MAILBOX_SECRETS } = require("../mailbox");
 const { validateSchedule, cleanAttachments, isChannelDnd, dndRefusalMessage, userCanAccessSubAccount } = require("./helpers");
 
@@ -45,9 +45,8 @@ const scheduleMessage = onCall(async (request) => {
   const caller = await requireActiveUser(request);
   const data = request.data || {};
   const accountId = await requireAccountAccess(request, data.accountId);
-  if (caller.profile?.permissions?.conversations?.send === false) {
-    throw new HttpsError("permission-denied", "Outbound messaging is disabled for your user account. Contact your administrator.");
-  }
+  const sub = await loadSubAccount(accountId);
+  const profile = { ...caller.profile, uid: caller.uid };
   const op = String(data.op || "create");
   const now = new Date().toISOString();
 
@@ -56,6 +55,12 @@ const scheduleMessage = onCall(async (request) => {
     const snap = await ref.get();
     if (!snap.exists || snap.data().sub_account_id !== accountId) throw new HttpsError("not-found", "Scheduled message not found.");
     const cur = snap.data();
+    // Someone else's scheduled message goes out under their name: only they or an admin here may change or cancel it.
+    if (cur.created_by !== caller.uid && !isAdminOf(profile, accountId, sub)) {
+      throw new HttpsError("permission-denied", "Only the person who scheduled this message or an admin of this sub-account can change or cancel it.");
+    }
+    // Editing writes what will be sent, so it needs the channel's send permission too (cancelling never sends).
+    if (op === "update") assertCanSendMessages(profile, accountId, cur.channel, sub);
     if (cur.status !== "scheduled" && !(op === "cancel" && cur.status === "failed")) {
       throw new HttpsError("failed-precondition", `This message is already ${cur.status}.`);
     }
@@ -87,6 +92,8 @@ const scheduleMessage = onCall(async (request) => {
   } catch (err) {
     throw bad(err.message);
   }
+  // The same check as a live send of this channel (viewers, "Send SMS messages" / "Send emails to contacts").
+  assertCanSendMessages(profile, accountId, v.channel, sub);
 
   const contactId = String(data.contactId || "");
   const cSnap = contactId ? await db.collection("Contact").doc(contactId).get() : null;
@@ -98,7 +105,6 @@ const scheduleMessage = onCall(async (request) => {
   const pending = await db.collection(COLL).where("sub_account_id", "==", accountId).where("contact_id", "==", contactId).where("status", "==", "scheduled").get();
   if (pending.size >= MAX_PENDING_PER_CONTACT) throw new HttpsError("resource-exhausted", "This contact already has 50 scheduled messages.");
 
-  const sub = await loadSubAccount(accountId);
   const senderEmail = caller.profile?.email || request.auth.token?.email || "";
   const doc = {
     sub_account_id: accountId,
@@ -144,7 +150,9 @@ async function claim(ref) {
 async function sendOne(msg) {
   const [userSnap, sub] = await Promise.all([db.collection("Users").doc(msg.created_by).get(), loadSubAccount(msg.sub_account_id)]);
   const profile = userSnap.exists ? userSnap.data() : null;
-  if (!userCanAccessSubAccount(profile, sub, msg.created_by, { forSending: true })) {
+  // Checked again at send time: the author may have lost the permission (or been disabled here) since scheduling.
+  if (!userCanAccessSubAccount(profile, sub, msg.created_by, { forSending: true })
+    || !canSendMessages({ ...profile, uid: msg.created_by }, msg.sub_account_id, msg.channel, sub)) {
     throw new HttpsError("permission-denied", "The person who scheduled this message is inactive or can no longer message this sub-account.");
   }
   const sender = { uid: msg.created_by, profile, token: { email: profile.email || msg.created_by_email || "" } };

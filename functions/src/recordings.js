@@ -261,7 +261,7 @@ const recordingAudio = onRequest({ cors: audioOrigins(), timeoutSeconds: 120, me
     }
     const subAccount = await guard.loadSubAccount(accountId);
     await assertRecordingsUnlocked(caller.profile, subAccount, accountId);
-    if (!rec.canAccessRecordings(caller.profile, accountId)) {
+    if (!rec.canAccessRecordings({ ...caller.profile, uid: caller.uid }, accountId, subAccount)) {
       throw new HttpsError("permission-denied", "You do not have permission to access call recordings.");
     }
     await require("./billing/hooks").checkModule(accountId, "recordings", "Call recordings");
