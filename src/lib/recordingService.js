@@ -4,6 +4,7 @@ import {
   getAggregateFromServer, count, sum, average,
 } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
+import { isAgencyOwnerHere } from "@/lib/permissions";
 import {
   DEFAULT_PAGE_SIZE, EXPORT_MAX_ROWS, planRecordingQuery, degradePlan, whereClausesFor, matchesClientFilters,
   sanitizeRecording, isValidTimeZone,
@@ -28,7 +29,8 @@ export {
 
 // ---- Permissions (mirror firestore.rules + functions/src/lib/callRecording.js) ----
 
-const isAdminRole = (user) => Boolean(user?.isPlatformAdmin || user?.isAgencyOwner || user?.isSubAccountAdmin);
+// An agency owner only counts in their own agency's sub-accounts (isAgencyOwnerHere), as on the server.
+const isAdminRole = (user) => Boolean(user?.isPlatformAdmin || isAgencyOwnerHere(user) || user?.isSubAccountAdmin);
 
 /**
  * Listen / download / see the Recordings page. Pass the user from getScopedUser(user, accountId): the sub-account's
@@ -47,9 +49,11 @@ export function canAccessRecordings(user) {
 /** Delete / export recordings and change recording settings. */
 export const canManageRecordings = (user) => isAdminRole(user);
 
-/** Record during a live call. */
+/** Record during a live call. Admins here first (as canControlRecording in functions/src/lib/callRecording.js). */
 export function canControlRecording(user) {
-  if (!user || user.isViewer) return false;
+  if (!user) return false;
+  if (isAdminRole(user)) return true;
+  if (user.isViewer) return false;
   return user.permissions?.calling?.make_calls !== false;
 }
 

@@ -49,6 +49,25 @@ async function autoProvisionVoice(accountSid, authToken) {
   return { api_key_sid: key.sid, api_secret: key.secret, twiml_app_sid: app.sid };
 }
 
+/** Fetches the Twilio account with these credentials; throws failed-precondition unless they open exactly `sid`. */
+async function verifyTwilioAccount(sid, token) {
+  let account;
+  try {
+    account = await twilio(sid, token, { timeout: 15000 }).api.v2010.accounts(sid).fetch();
+  } catch (err) {
+    console.warn("[saveTwilioCredentials] Twilio refused the credentials:", err?.status, err?.code, err?.message);
+    const status = err?.status || err?.code;
+    const reason = status === 401 || status === 20003 || status === 404 || status === 20404
+      ? "Twilio did not accept this Account SID and Auth Token. Copy both again from console.twilio.com."
+      : "Could not reach Twilio to check these credentials. Try again in a moment.";
+    throw new HttpsError("failed-precondition", reason);
+  }
+  if (account?.sid !== sid) {
+    throw new HttpsError("failed-precondition", "This Auth Token does not belong to that Twilio Account SID.");
+  }
+  return account;
+}
+
 function toStatus(cred) {
   if (!cred) {
     return {
@@ -168,6 +187,11 @@ const saveTwilioCredentials = onCall(async (request) => {
   const token = auth_token?.trim() || existing?.auth_token;
   if (!sid || !token) {
     throw new HttpsError("invalid-argument", "Account SID and Auth Token are required.");
+  }
+  // Inbound webhooks and number assignment trust account_sid, so only a SID whose token really opens that Twilio
+  // account may be stored (a bare SID let anyone claim another tenant's Twilio account).
+  if (sid !== existing?.account_sid || token !== existing?.auth_token) {
+    await verifyTwilioAccount(sid, token);
   }
 
   // If the user pasted in their own API Key / TwiML App (the "advanced"

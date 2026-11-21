@@ -253,7 +253,7 @@ test("shouldAutoRecord follows the mode and direction", () => {
 
 test("permissions: staff need an explicit grant to listen; only admins delete", () => {
   const P = (o) => o;
-  assert.ok(rec.canAccessRecordings(P({ role: "agency_owner" })));
+  assert.ok(rec.canAccessRecordings(P({ role: "agency_owner", agency_id: "A" }), "s1", { agency_id: "A" }));
   assert.ok(rec.canAccessRecordings(P({ role: "sub_account_admin" })));
   assert.ok(!rec.canAccessRecordings(P({ role: "staff" })));
   assert.ok(!rec.canAccessRecordings(P({ role: "staff", permissions: { calling: { recordings: false } } })));
@@ -278,6 +278,35 @@ test("permissions: the recording's sub-account grant (what My Staff writes) wins
   assert.ok(!rec.canAccessRecordings(scoped(true, "viewer"), "s1"), "viewers never");
   assert.ok(rec.canAccessRecordings(scoped(undefined, "sub_account_admin"), "s1"), "admins of that sub-account always");
   assert.ok(!rec.canAccessRecordings({ role: "sub_account_admin", subaccount_access: { s1: { role: "staff" } } }, "s1"), "staff there, whatever the account-wide role");
+});
+
+test("permissions: an agency owner is an admin of their OWN agency's recordings only", () => {
+  const owner = { role: "agency_owner", agency_id: "A", uid: "o1" };
+  assert.ok(rec.canAccessRecordings(owner, "s1", { agency_id: "A" }));
+  assert.ok(!rec.canAccessRecordings(owner, "s9", { agency_id: "B" }), "another agency's sub-account");
+  assert.ok(!rec.canAccessRecordings({ ...owner, subaccount_access: { s9: { role: "viewer" } } }, "s9", { agency_id: "B" }), "invited there as a viewer");
+  assert.ok(rec.canAccessRecordings({ ...owner, subaccount_access: { s9: { role: "staff", permissions: { calling: { recordings: true } } } } }, "s9", { agency_id: "B" }), "granted there like any staff member");
+  assert.ok(!rec.canAccessRecordings(owner, "s1", null), "no sub-account at hand: not recognised");
+  // The sub-account's stamped owner, never a stored id.
+  assert.ok(rec.canAccessRecordings({ role: "viewer", uid: "u7" }, "s1", { agency_id: "A", owner_uid: "u7" }));
+  assert.ok(!rec.canAccessRecordings({ role: "viewer", id: "u7" }, "s1", { agency_id: "A", owner_uid: "u7" }));
+  // Disabled here: nothing, even with the grant.
+  assert.ok(!rec.canAccessRecordings({ role: "staff", subaccount_access: { s1: { role: "staff", status: "suspended", permissions: { calling: { recordings: true } } } } }, "s1", { agency_id: "A" }));
+});
+
+test("canControlRecording: admins first, then the role and calling.make_calls inside the sub-account", () => {
+  const sub = { agency_id: "A", owner_uid: "own" };
+  // A stale account-wide switch from an earlier staff role never blocks an admin.
+  assert.ok(rec.canControlRecording({ role: "agency_owner", agency_id: "A", permissions: { calling: { make_calls: false } } }, "s1", sub));
+  assert.ok(rec.canControlRecording({ role: "platform_admin", permissions: { calling: { make_calls: false } } }, "s1", sub));
+  assert.ok(rec.canControlRecording({ role: "staff", uid: "own", permissions: { calling: { make_calls: false } } }, "s1", sub));
+  assert.ok(rec.canControlRecording({ role: "viewer", subaccount_access: { s1: { role: "sub_account_admin" } } }, "s1", sub), "admin there despite a viewer account-wide role");
+  // The role inside the sub-account wins.
+  assert.ok(!rec.canControlRecording({ role: "staff", subaccount_access: { s1: { role: "viewer" } } }, "s1", sub));
+  assert.ok(!rec.canControlRecording({ role: "agency_owner", agency_id: "B", subaccount_access: { s1: { role: "viewer" } } }, "s1", sub), "owner of another agency, viewer here");
+  assert.ok(!rec.canControlRecording({ role: "staff", subaccount_access: { s1: { role: "staff", permissions: { calling: { make_calls: false } } } } }, "s1", sub));
+  assert.ok(rec.canControlRecording({ role: "staff", permissions: { calling: { make_calls: false } }, subaccount_access: { s1: { role: "staff", permissions: { calling: { make_calls: true } } } } }, "s1", sub));
+  assert.ok(!rec.canControlRecording({ role: "staff", subaccount_access: { s1: { role: "staff", status: "suspended" } } }, "s1", sub));
 });
 
 test("status only moves forward; phone keys are the last 10 digits", () => {

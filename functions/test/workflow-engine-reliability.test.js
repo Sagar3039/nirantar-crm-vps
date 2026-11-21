@@ -547,6 +547,18 @@ test("transferWorkflowOwner: sub-account admins only, the new owner must be an a
   assert.strictEqual(store.get("Automation/w1").updated_by, "owner");
 });
 
+test("transferWorkflowOwner: the owner of ANOTHER agency who joined as staff is not an admin here", async () => {
+  reset();
+  putWf(wf());
+  store.set("Users/otherOwner", { email: "b@y.com", status: "active", agency_id: "ag9", role: "agency_owner", assigned_subaccounts: ["s1"], subaccount_access: { s1: { role: "staff" } } });
+  const otherOwner = { uid: "otherOwner", profile: store.get("Users/otherOwner") };
+  await assert.rejects(callables.transferOwner(otherOwner, { accountId: "s1", automationId: "w1", newOwnerUid: "rep" }), /Only a sub-account admin/);
+  assert.notStrictEqual(store.get("Automation/w1").owner_uid, "rep");
+  // Made an admin of the sub-account, they may.
+  otherOwner.profile = { ...otherOwner.profile, subaccount_access: { s1: { role: "sub_account_admin" } } };
+  assert.strictEqual((await callables.transferOwner(otherOwner, { accountId: "s1", automationId: "w1", newOwnerUid: "rep" })).owner_uid, "rep");
+});
+
 // ---- 10. stop / wake races ----
 
 test("stopping is transactional: a run that already moved on is not stopped, and a stop counts once", async () => {

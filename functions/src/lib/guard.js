@@ -119,6 +119,11 @@ function isSubAccountOwnerOf(subAccount, uid) {
   return Boolean(subAccount?.owner_uid && uid && subAccount.owner_uid === uid);
 }
 
+/** The agency owner of THIS sub-account's agency. An owner of another agency is an ordinary member here. */
+function isAgencyOwnerOf(profile, subAccount) {
+  return Boolean(isAgencyOwner(profile) && subAccount?.agency_id && profile?.agency_id === subAccount.agency_id);
+}
+
 /** Platform Admin only - can cross agency boundaries. */
 async function requirePlatformAdmin(request) {
   const caller = await requireActiveUser(request);
@@ -285,6 +290,21 @@ async function requireAccountAccess(request, accountId) {
   }
 
   throw new HttpsError("permission-denied", "You do not have access to this sub-account.");
+}
+
+/**
+ * requireAccountAccess for a stored profile (a job acting for someone later): no throw, no reads, only active
+ * profiles. `subAccount` should carry its id (per-sub-account entries and assignments are looked up by it); `uid` is
+ * the Users document id (never a uid / id field stored on it).
+ */
+function canReachSubAccount(profile, subAccount, uid = null) {
+  if (!profile || profile.status !== "active" || !subAccount) return false;
+  if (isPlatformAdmin(profile)) return true;
+  const subAgencyId = subAccount.agency_id || null;
+  if (!profile.agency_id || isSuspendedInSubAccount(profile, subAccount.id, subAgencyId)) return false;
+  if (isSubAccountOwnerOf(subAccount, uid) || profile.subaccount_access?.[subAccount.id]) return true;
+  if (!subAgencyId || subAgencyId !== profile.agency_id) return false;
+  return isAgencyOwner(profile) || assignedSubaccountsOf(profile).includes(subAccount.id);
 }
 
 /**
@@ -475,22 +495,35 @@ async function findUserDocByPhone(rawPhone, defaultCountry = "91") {
 }
 
 /**
+ * Full access inside one sub-account, in requirePermission's order: platform admin, the sub-account's stamped owner,
+ * the agency owner of the sub-account's agency, an admin of this sub-account (its scoped role wins). Nobody disabled
+ * here is an admin here. Membership is not checked (requireAccountAccess does that). Without `subAccount` owners and
+ * agency owners are not recognised; `profile.uid` must be the server-supplied uid.
+ */
+function isAdminOf(profile, accountId, subAccount) {
+  if (!profile) return false;
+  if (isPlatformAdmin(profile)) return true;
+  if (isSuspendedInSubAccount(profile, accountId, subAccount?.agency_id || null)) return false;
+  return isSubAccountOwnerOf(subAccount, profile.uid) || isAgencyOwnerOf(profile, subAccount) || isSubAccountAdmin(profile, accountId);
+}
+
+/**
  * Granular staff check for one sub-account, using the same data the My Staff editor writes
  * (subaccount_access[accId].permissions, falling back to the account-wide permissions):
- *  - platform admins, agency owners, the sub-account's owner and its admins: always allowed
+ *  - platform admins, the sub-account's owner, the agency owner of ITS agency and its admins: always allowed
+ *  - anyone disabled in this sub-account: never
  *  - viewers: never (read-only)
- *  - staff: the module must be on and the checkbox not unticked (an unset checkbox counts as ticked,
- *    exactly like the editor shows it)
- * `subAccount` is optional; pass it to recognise the server-stamped owner.
+ *  - staff (an agency owner of another agency included): the module must be on and the checkbox not unticked
+ *    (an unset checkbox counts as ticked, exactly like the editor shows it)
+ * Pass `subAccount`: without it neither its owner nor its agency's owner is recognised.
  * `profile.uid` must be the caller's uid set by the server ({ ...profile, uid: caller.uid }); a uid / id field stored
  * on the Users document itself is never trusted.
  */
 function staffCan(profile, accountId, moduleId, subPermissionId, subAccount = null) {
   if (!profile) return false;
-  if (isPlatformAdmin(profile) || isAgencyOwner(profile)) return true;
-  if (subAccount && isSubAccountOwnerOf(subAccount, profile.uid)) return true;
-  if (isSubAccountAdmin(profile, accountId)) return true;
+  if (isAdminOf(profile, accountId, subAccount)) return true;
   const scoped = profile.subaccount_access?.[accountId];
+  if (scoped?.status === "suspended") return false;
   const role = scoped?.role || profile.role;
   if (role === ROLES.VIEWER) return false;
   const perms = (scoped && scoped.permissions) || profile.permissions || {};
@@ -506,6 +539,29 @@ function assertStaffCan(profile, accountId, moduleId, subPermissionId, what, sub
   if (!staffCan(profile, accountId, moduleId, subPermissionId, subAccount)) {
     throw new HttpsError("permission-denied", `You don't have permission to ${what} in this sub-account. Ask an admin to change your role.`);
   }
+}
+
+/** Conversations checkbox each outbound channel needs ("Send SMS messages" covers WhatsApp). */
+const SEND_PERMISSION = { sms: "send_sms", whatsapp: "send_sms", email: "send_email" };
+const MESSAGING_DISABLED = "Outbound messaging is disabled for your user account. Contact your administrator.";
+
+/**
+ * May this person send `channel` messages from this sub-account? Admins here first, so a stale account-wide
+ * "send: false" left over from an earlier staff role never blocks them; then that legacy switch; then the My Staff
+ * checkbox for the channel (staffCan: viewers and people disabled here never).
+ */
+function canSendMessages(profile, accountId, channel, subAccount) {
+  if (!profile) return false;
+  if (isAdminOf(profile, accountId, subAccount)) return true;
+  if (profile.permissions?.conversations?.send === false) return false;
+  return staffCan(profile, accountId, "conversations", SEND_PERMISSION[channel] || "send_sms", subAccount);
+}
+
+/** Throws permission-denied unless canSendMessages(...) allows it. */
+function assertCanSendMessages(profile, accountId, channel, subAccount) {
+  if (isAdminOf(profile, accountId, subAccount)) return;
+  if (profile?.permissions?.conversations?.send === false) throw new HttpsError("permission-denied", MESSAGING_DISABLED);
+  assertStaffCan(profile, accountId, "conversations", SEND_PERMISSION[channel] || "send_sms", channel === "email" ? "send emails" : "send messages", subAccount);
 }
 
 /** Payments actions -> the My Staff checkbox each needs (Payments module). Unknown actions need "record". */
@@ -535,16 +591,21 @@ module.exports = {
   requireAgencyOwner,
   requireAgencyAccess,
   requireAccountAccess,
+  canReachSubAccount,
   requireSubAccountAdmin,
   isSubAccountOwnerOf,
   requirePermission,
   isPlatformAdmin,
   isAgencyOwner,
+  isAgencyOwnerOf,
   isSubAccountAdmin,
+  isAdminOf,
   hasAcceptedRole,
   isSuspendedInSubAccount,
   staffCan,
   assertStaffCan,
+  canSendMessages,
+  assertCanSendMessages,
   assertPaymentsAction,
   loadSubAccount,
   loadCallerProfile,

@@ -18,8 +18,7 @@ const crypto = require("node:crypto");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { db } = require("../lib/admin");
 const {
-  requireActiveUser, requireAccountAccess, requireString, assertStaffCan, loadSubAccount,
-  isPlatformAdmin, isAgencyOwner, isSubAccountAdmin, isSubAccountOwnerOf,
+  requireActiveUser, requireAccountAccess, requireString, assertStaffCan, loadSubAccount, isAdminOf,
 } = require("../lib/guard");
 const { MAILBOX_SECRETS } = require("../mailbox");
 const engine = require("./engine");
@@ -41,10 +40,9 @@ async function loadWorkflow(automationId, accountId) {
 
 // ---- Owner transfer -----------------------------------------------------------------
 
-/** Platform admin, the agency's owner, the sub-account's owner or one of its admins. */
+/** Platform admin, the owner of the sub-account's agency, the sub-account's owner or one of its admins. */
 function isSubAccountAdminCaller(caller, accountId, subAccount) {
-  const p = caller.profile || {};
-  return isPlatformAdmin(p) || isAgencyOwner(p) || isSubAccountOwnerOf(subAccount, caller.uid) || isSubAccountAdmin(p, accountId);
+  return isAdminOf({ ...(caller.profile || {}), uid: caller.uid }, accountId, subAccount);
 }
 
 async function transferOwner(caller, { accountId, automationId, newOwnerUid }) {

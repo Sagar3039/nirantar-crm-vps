@@ -1,7 +1,7 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const twilio = require("twilio");
 const { requireAccountAccess, requireSubAccountAdmin, isAgencyDefaultKey } = require("./lib/guard");
-const { getTwilioCredDocExact, patchTwilioCredDoc, listTwilioCredDocs } = require("./lib/credentialsStore");
+const { getTwilioCredDocExact, patchTwilioCredDoc, listTwilioCredDocs, agencyIdForKey } = require("./lib/credentialsStore");
 const { functionsOrigin } = require("./lib/appUrls");
 
 function twilioClientFor(cred) {
@@ -148,19 +148,48 @@ async function requireExistingCred(accountId) {
   return cred;
 }
 
+/**
+ * The number as it is in the Twilio account these credentials open, or a failed-precondition: a number is only ever
+ * assigned (and taken from other sub-accounts) when that account really holds it.
+ */
+async function requireOwnedNumber(cred, phoneNumber) {
+  const client = twilioClientFor(cred);
+  if (!client) throw new HttpsError("failed-precondition", "Twilio is not configured for this account.");
+  let found;
+  try {
+    found = await client.incomingPhoneNumbers.list({ phoneNumber, limit: 1 });
+  } catch (err) {
+    throw new HttpsError("failed-precondition", friendlyTwilioAuthError(err));
+  }
+  const digits = (v) => String(v || "").replace(/\D/g, "");
+  if (!found?.length || digits(found[0].phoneNumber) !== digits(phoneNumber)) {
+    throw new HttpsError("failed-precondition", `${phoneNumber} is not a number of this sub-account's Twilio account.`);
+  }
+  return client;
+}
+
+/** Agency of a credentials doc: stamped on it, else the agency of its key (sub-account / agency default). */
+async function credAgencyId(cred) {
+  return cred.agency_id || (await agencyIdForKey(cred.sub_account_id)) || null;
+}
+
 const assignTwilioNumber = onCall(async (request) => {
   const accountId = await requireTwilioAdmin(request, request.data?.accountId);
   const phoneNumber = request.data?.phoneNumber;
   if (!phoneNumber) throw new HttpsError("invalid-argument", "phoneNumber is required.");
 
   const cred = await requireExistingCred(accountId);
+  const client = await requireOwnedNumber(cred, phoneNumber);
 
-  // Exclusivity: unassign this number from any other sub-accounts sharing this Twilio account
+  // Exclusivity: unassign this number from the agency's other sub-accounts sharing this Twilio account. Never across
+  // agencies: someone else's agency is not ours to change, whatever SID its records carry.
   try {
-    const allCreds = await listTwilioCredDocs();
+    const agencyId = await credAgencyId(cred);
+    const allCreds = agencyId ? await listTwilioCredDocs() : [];
     for (const other of allCreds) {
       const sharesTwilioAccount = Boolean(cred.account_sid && other.account_sid === cred.account_sid);
-      if (other.id !== cred.id && sharesTwilioAccount && (other.assigned_numbers || []).includes(phoneNumber)) {
+      if (other.id !== cred.id && sharesTwilioAccount && (other.assigned_numbers || []).includes(phoneNumber)
+        && (await credAgencyId(other)) === agencyId) {
         const remaining = (other.assigned_numbers || []).filter((n) => n !== phoneNumber);
         const patch = { assigned_numbers: remaining };
         if (other.default_number === phoneNumber) {
@@ -180,10 +209,7 @@ const assignTwilioNumber = onCall(async (request) => {
   }
 
   // Auto-configure Twilio incoming webhook so SMS & calls reach Nirantar CRM
-  const client = twilioClientFor(cred);
-  if (client) {
-    await configureTwilioNumber(client, phoneNumber);
-  }
+  await configureTwilioNumber(client, phoneNumber);
 
   return { success: true };
 });
@@ -208,6 +234,8 @@ const setDefaultTwilioNumber = onCall(async (request) => {
 
   const cred = await requireExistingCred(accountId);
   const assigned = Array.isArray(cred.assigned_numbers) ? cred.assigned_numbers : [];
+  // Making a number the default also assigns it: the same ownership check as assignTwilioNumber.
+  if (!assigned.includes(phoneNumber)) await requireOwnedNumber(cred, phoneNumber);
   const otherAssigned = assigned.filter((n) => n !== phoneNumber);
   const patch = {
     default_number: phoneNumber,

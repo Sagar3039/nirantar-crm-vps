@@ -30,6 +30,7 @@ const twilio = require("twilio");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { db } = require("./admin");
 const { directFunctionUrl } = require("./functionUrl");
+const { isAdminOf } = require("./guard");
 
 const COLLECTION = "CallRecording";
 const MARKERS = "CallRecordingMarker";
@@ -168,18 +169,18 @@ function isPrivilegedProfile(profile) {
 }
 
 /**
- * Listen / download. Admin roles always; staff only with calling.recordings === true. With the recording's
- * sub-account (accountId), the person's role and permission INSIDE that sub-account win: My Staff writes
- * subaccount_access[acc].permissions.calling.recordings; the account-wide permissions are the fallback (same as
- * firestore.rules CallRecording / staffModulePermission).
+ * Listen / download. Admins of the recording's sub-account always (guard.isAdminOf: the platform admin, its owner,
+ * the agency owner of ITS agency - pass `subAccount` - and its admins); staff only with calling.recordings === true.
+ * With the recording's sub-account (accountId), the person's role and permission INSIDE that sub-account win: My Staff
+ * writes subaccount_access[acc].permissions.calling.recordings; the account-wide permissions are the fallback (same as
+ * firestore.rules CallRecording / staffModulePermission). `profile.uid` must be the server-supplied uid.
  */
-const AGENCY_WIDE_ROLES = ["platform_admin", "platformAdmin", "agency_owner", "agency_admin", "admin", "owner"];
-function canAccessRecordings(profile, accountId = null) {
+function canAccessRecordings(profile, accountId = null, subAccount = null) {
   if (!profile) return false;
-  if (AGENCY_WIDE_ROLES.includes(profile.role)) return true;
+  if (isAdminOf(profile, accountId, subAccount)) return true;
   const scoped = accountId ? profile.subaccount_access?.[accountId] : null;
+  if (scoped?.status === "suspended") return false;
   const role = scoped?.role || profile.role; // the role inside that sub-account wins
-  if (role === "sub_account_admin" || role === "sub_account_owner") return true;
   if (role !== "staff") return false;
   const scopedValue = scoped?.permissions?.calling?.recordings;
   const value = typeof scopedValue === "boolean" ? scopedValue : profile.permissions?.calling?.recordings;
@@ -194,11 +195,19 @@ function canDeleteRecordings(profile) {
   return isPrivilegedProfile(profile);
 }
 
-/** Start / pause / resume / stop during a live call. */
-function canControlRecording(profile) {
+/**
+ * Start / pause / resume / stop during a live call. Admins of the sub-account first (a stale account-wide
+ * calling.make_calls: false never blocks them); otherwise the role and calling.make_calls INSIDE that sub-account win
+ * over the account-wide ones. `profile.uid` must be the server-supplied uid.
+ */
+function canControlRecording(profile, accountId = null, subAccount = null) {
   if (!profile) return false;
-  if (profile.role === "viewer") return false;
-  return profile.permissions?.calling?.make_calls !== false;
+  if (isAdminOf(profile, accountId, subAccount)) return true;
+  const scoped = accountId ? profile.subaccount_access?.[accountId] : null;
+  if (scoped?.status === "suspended") return false;
+  if ((scoped?.role || profile.role) === "viewer") return false;
+  const scopedValue = scoped?.permissions?.calling?.make_calls;
+  return (typeof scopedValue === "boolean" ? scopedValue : profile.permissions?.calling?.make_calls) !== false;
 }
 
 // ---- Twilio ----------------------------------------------------------------

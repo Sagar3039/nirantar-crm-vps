@@ -262,7 +262,8 @@ export default function SubAccountLayout() {
   // Must stay above the early returns below: hooks have to run in the same order on every render. Calling this after
   // them crashed the whole page (blank screen) the moment access finished checking for an agency owner opening one of
   // their sub-accounts, because the "checking access" render and the "ready" render ran a different number of hooks.
-  const scopedUser = useMemo(() => getScopedUser(user, accountId), [user, accountId]);
+  // With the account doc, getScopedUser knows whether an agency owner owns THIS sub-account's agency.
+  const scopedUser = useMemo(() => getScopedUser(user, accountId, docReady ? account : null), [user, accountId, docReady, account]);
   // Agency-driven shell: white-label, custom menu links, announcements, platform maintenance banner.
   const { agency, branding, platform } = useAgencyShell(docReady ? account?.agency_id : null);
   const customLinks = useMemo(() => subAccountMenuLinks(agency, accountId), [agency, accountId]);

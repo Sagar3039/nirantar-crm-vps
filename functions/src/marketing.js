@@ -12,7 +12,7 @@ const { renderTemplate, loadMergeContext, loadAccountMergeData } = require("./li
 const { deliverSms } = require("./twilioMessaging");
 const { instrumentEmail, newToken } = require("./tracking");
 const { normalizeAbTest, assignVariants, pickWinner } = require("./growth/abTest");
-const { isPlatformAdmin, isAgencyOwner, assignedSubaccountsOf } = require("./lib/guard");
+const { isAdminOf, canReachSubAccount } = require("./lib/guard");
 const crypto = require("node:crypto");
 const { emailAccountOf } = require("./billing/whoPays");
 
@@ -261,15 +261,19 @@ async function claimCampaign(campaignId, accountId) {
   });
 }
 
-function canDispatch(profile, subAccount) {
-  // Explicit "active" only (as guard.requireActiveUser): a profile with no status was never approved.
-  if (!profile || profile.status !== "active" || !subAccount) return false;
-  if (isPlatformAdmin(profile)) return true;
-  if (!subAccount.agency_id || profile.agency_id !== subAccount.agency_id) return false;
-  if (isAgencyOwner(profile)) return true;
-  if (profile.role === "viewer") return false;
-  if (!assignedSubaccountsOf(profile).includes(subAccount.id)) return false;
-  return profile.role === "sub_account_admin" || profile.permissions?.marketing?.dispatch === true;
+/**
+ * guard.requirePermission(..., "marketing", "dispatch") for the stored profile of whoever scheduled a campaign: they
+ * must still reach the sub-account; its admins pass; anyone else must not be a viewer there and needs
+ * marketing.dispatch === true (the sub-account's permissions win over the account-wide ones).
+ * `uid` is the Users document id, never a uid field stored on the profile.
+ */
+function canDispatch(profile, subAccount, uid = null) {
+  if (!canReachSubAccount(profile, subAccount, uid)) return false;
+  if (isAdminOf({ ...profile, uid }, subAccount.id, subAccount)) return true;
+  const scoped = profile.subaccount_access?.[subAccount.id];
+  if ((scoped?.role || profile.role) === "viewer") return false;
+  const perms = scoped?.permissions?.marketing || profile.permissions?.marketing;
+  return perms?.dispatch === true;
 }
 
 /**
@@ -560,7 +564,7 @@ async function campaignSchedulerHandler() {
       const subSnap = await db.collection("SubAccount").doc(c.sub_account_id).get();
       const subAccount = subSnap.exists ? { id: subSnap.id, ...subSnap.data() } : null;
       if (!owner) { await fail("Scheduled send skipped: the campaign has no sender on record. Open it and send it manually."); continue; }
-      if (!canDispatch(owner, subAccount)) { await fail("Scheduled send skipped: the user who scheduled it no longer has permission to send campaigns."); continue; }
+      if (!canDispatch(owner, subAccount, ownerSnap.id)) { await fail("Scheduled send skipped: the user who scheduled it no longer has permission to send campaigns."); continue; }
       const claimed = await claimCampaign(c.id, c.sub_account_id).catch(() => null);
       if (!claimed) continue; // someone else is already sending it
       try {

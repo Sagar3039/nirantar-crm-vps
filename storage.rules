@@ -24,17 +24,48 @@ service firebase.storage {
         && profile().get('status', '') == 'active';
     }
 
-    // Mirrors canReadTenantDoc() in firestore.rules (plus the sub-account owner, like the SubAccount read rule).
+    // Role names with their older spellings, as in firestore.rules and functions/src/lib/guard.js.
+    function isPlatformAdmin() {
+      return profile().get('role', '') in ['platform_admin', 'platformAdmin'];
+    }
+
+    // The agency owner of the sub-account's OWN agency (an owner of another agency is an ordinary member here).
+    function ownsAgencyOf(accountId) {
+      return profile().get('role', '') in ['agency_owner', 'agency_admin', 'admin', 'owner']
+        && subAccount(accountId).get('agency_id', null) != null
+        && subAccount(accountId).get('agency_id', null) == profile().get('agency_id', null);
+    }
+
+    // The owner the server stamped on the sub-account (owner_uid).
+    function ownsAccount(accountId) {
+      return subAccount(accountId).get('owner_uid', '') == request.auth.uid;
+    }
+
+    // My Staff > Disable: no access to the sub-account, its owner included (guard.isSuspendedInSubAccount).
+    function isSuspendedIn(accountId) {
+      return profile().get('subaccount_access', {}).get(accountId, {}).get('status', '') == 'suspended';
+    }
+
+    // The sub-account's own users are locked out while it is billing-locked, paused or waiting for deletion: the fields
+    // billing/lockMarkers.js derives the TenantLock/{subAccountId} marker from, read from the SubAccount doc these rules
+    // fetch anyway. Storage rules get only a few Firestore reads per request, so neither the TenantLock markers nor the
+    // agency-wide lock (it needs the Agency doc) are read here; firestore.rules and the functions enforce those.
+    function lockedForUsers(accountId) {
+      return subAccount(accountId).get('billing_locked', false) == true
+        || subAccount(accountId).get('lifecycle_status', '') in ['paused', 'pending_deletion'];
+    }
+
+    // Mirrors canReadTenantDoc() in firestore.rules and guard.requireAccountAccess (plus the sub-account owner, like
+    // the SubAccount read rule): platform admins and the owner of its agency first; everyone else must be assigned to
+    // it (or be its owner), not disabled in it, and the sub-account not locked for its users.
     function canUseAccount(accountId) {
       return isActiveUser()
         && firestore.exists(/databases/(default)/documents/SubAccount/$(accountId))
         && (
-          profile().get('role', '') == 'platform_admin'
-          || (profile().get('role', '') == 'agency_owner'
-              && subAccount(accountId).get('agency_id', null) != null
-              && subAccount(accountId).get('agency_id', null) == profile().get('agency_id', null))
-          || accountId in profile().get('assigned_subaccounts', [])
-          || subAccount(accountId).get('owner_uid', '') == request.auth.uid
+          isPlatformAdmin()
+          || ownsAgencyOf(accountId)
+          || (!isSuspendedIn(accountId) && !lockedForUsers(accountId)
+              && (accountId in profile().get('assigned_subaccounts', []) || ownsAccount(accountId)))
         );
     }
 
@@ -43,8 +74,11 @@ service firebase.storage {
       return profile().get('subaccount_access', {}).get(accountId, {}).get('role', profile().get('role', 'viewer')) == 'viewer';
     }
 
+    // Admins of the sub-account (platform admin, owner of its agency, its owner_uid) before the role check, so a stale
+    // per-sub-account viewer entry never makes them read-only.
     function canEditAccount(accountId) {
-      return canUseAccount(accountId) && !isViewerFor(accountId);
+      return canUseAccount(accountId)
+        && (isPlatformAdmin() || ownsAgencyOf(accountId) || ownsAccount(accountId) || !isViewerFor(accountId));
     }
 
     // Contact documents (Contact detail -> Documents): accounts/{a}/contacts/{contactId}/{timestamp}_{name}

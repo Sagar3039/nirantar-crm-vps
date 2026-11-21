@@ -123,6 +123,18 @@ test("userCanAccessSubAccount enforces agency and assignment boundaries", () => 
   assert.strictEqual(runner.userCanAccessSubAccount(store.Users.staffA, subB), false);
 });
 
+test("userCanAccessSubAccount: the role INSIDE the sub-account decides who may act there (guard rules)", () => {
+  const subA = { id: "sub_A", agency_id: "agency_1" };
+  const member = (extra) => ({ status: "active", role: "staff", agency_id: "agency_1", assigned_subaccounts: ["sub_A"], ...extra });
+  assert.strictEqual(runner.userCanAccessSubAccount(member({ subaccount_access: { sub_A: { role: "viewer" } } }), subA), false, "viewer there");
+  assert.strictEqual(runner.userCanAccessSubAccount(member({ role: "viewer", subaccount_access: { sub_A: { role: "staff" } } }), subA), true, "staff there despite a viewer account-wide role");
+  assert.strictEqual(runner.userCanAccessSubAccount(member({ role: "viewer", subaccount_access: { sub_A: { role: "sub_account_admin" } } }), subA), true);
+  assert.strictEqual(runner.userCanAccessSubAccount(member({ subaccount_access: { sub_A: { role: "staff", status: "suspended" } } }), subA), false, "disabled there");
+  // Invited from another agency: a member like requireAccountAccess says, unless a viewer there.
+  assert.strictEqual(runner.userCanAccessSubAccount({ status: "active", role: "staff", agency_id: "agency_2", subaccount_access: { sub_A: { role: "staff" } } }, subA), true);
+  assert.strictEqual(runner.userCanAccessSubAccount({ status: "active", role: "agency_owner", agency_id: "agency_2", subaccount_access: { sub_A: { role: "viewer" } } }, subA), false);
+});
+
 test("tenant isolation: action fails if template belongs to another sub-account", async () => {
   const run = {
     automation: { id: "auto_1", sub_account_id: "sub_A", owner_uid: "ownerA" },

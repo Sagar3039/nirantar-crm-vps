@@ -269,6 +269,24 @@ test("dispatch permission rules for scheduled sends", () => {
   assert.ok(!marketing.canDispatch(staff({ role: "viewer" }), sub));
 });
 
+test("scheduled-send dispatch follows requirePermission: admins first, then the role and grant IN the sub-account", () => {
+  const sub = { id: "s1", agency_id: "ag1", owner_uid: "boss" };
+  const staff = (extra = {}) => ({ status: "active", agency_id: "ag1", role: "staff", assigned_subaccounts: ["s1"], ...extra });
+  // The per-sub-account grant (what My Staff writes) counts, and wins over the account-wide one.
+  assert.ok(marketing.canDispatch(staff({ subaccount_access: { s1: { role: "staff", permissions: { marketing: { dispatch: true } } } } }), sub));
+  assert.ok(!marketing.canDispatch(staff({ permissions: { marketing: { dispatch: true } }, subaccount_access: { s1: { role: "staff", permissions: { marketing: { dispatch: false } } } } }), sub));
+  // A scoped viewer / a suspended entry never dispatches, whatever the account-wide grant.
+  assert.ok(!marketing.canDispatch(staff({ permissions: { marketing: { dispatch: true } }, subaccount_access: { s1: { role: "viewer" } } }), sub));
+  assert.ok(!marketing.canDispatch(staff({ permissions: { marketing: { dispatch: true } }, subaccount_access: { s1: { role: "staff", status: "suspended" } } }), sub));
+  // Admins of the sub-account: scoped admin role, its stamped owner (by Users doc id), the owner of ITS agency.
+  assert.ok(marketing.canDispatch(staff({ subaccount_access: { s1: { role: "sub_account_admin" } } }), sub));
+  assert.ok(marketing.canDispatch(staff({ role: "viewer" }), sub, "boss"));
+  assert.ok(!marketing.canDispatch(staff({ role: "viewer", id: "boss" }), sub), "a stored id is not the owner");
+  assert.ok(!marketing.canDispatch({ status: "active", agency_id: "ag2", role: "agency_owner", subaccount_access: { s1: { role: "staff" } } }, sub), "owner of another agency, plain staff here");
+  // A sub-account admin removed from the sub-account no longer dispatches there.
+  assert.ok(!marketing.canDispatch(staff({ role: "sub_account_admin", assigned_subaccounts: [] }), sub));
+});
+
 // ---- automation hooks ----
 
 const wf = (over = {}) => ({ id: "w1", sub_account_id: "s1", name: "WF", status: "active", owner_uid: "owner", triggers: [{ id: "t", type: "trigger_link_clicked", config: { link_id: "l1" } }], steps: [{ id: "a", kind: "action", type: "add_tag", config: { tag: "clicked-pricing" } }], ...over });
