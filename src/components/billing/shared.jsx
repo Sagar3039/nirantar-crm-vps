@@ -276,29 +276,3 @@ export function CardDialog({ open, onClose, onSubmit, title = "Add Payment Metho
 export const CardBrand = ({ brand }) => (
   <span className="inline-flex h-7 w-10 shrink-0 items-center justify-center rounded-md border border-line bg-surface-3 text-[9.5px] font-semibold uppercase tracking-wide text-ink-2">{brand || "card"}</span>
 );
-
-/** Opens a print-ready invoice (user can Save as PDF). */
-export function printInvoice(inv, { business = "Nirantar CRM", billTo = {}, currency = "USD" } = {}) {
-  const money = (minor) => formatMoney(minor, inv.currency || currency);
-  const w = window.open("", "_blank", "width=820,height=900");
-  if (!w) return false;
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const rows = (inv.lines || inv.items?.map((i) => ({ description: `${i.name} × ${i.qty}`, amount_cents: i.qty * i.unit_cents })) || [])
-    .map((l) => `<tr><td>${esc(l.description)}</td><td style="text-align:right">${esc(money(l.amount_cents))}</td></tr>`).join("");
-  w.document.write(`<!doctype html><html><head><title>${esc(inv.number)}</title><style>
-    body{font:14px/1.5 system-ui,sans-serif;color:#f7f8f8;padding:40px;max-width:720px;margin:auto}
-    h1{margin:0;font-size:26px}table{width:100%;border-collapse:collapse;margin-top:24px}
-    td,th{padding:10px 0;border-bottom:1px solid #e2e8f0;text-align:left}.tot td{font-weight:700;border:0}
-    .muted{color:#8a8f98;font-size:12px}.badge{display:inline-block;padding:2px 10px;border-radius:99px;background:#ecfdf5;color:#047857;font-size:12px;font-weight:700}
-  </style></head><body>
-    <div style="display:flex;justify-content:space-between"><div><h1>Invoice</h1><div class="muted">${esc(inv.number)}</div></div>
-    <div style="text-align:right"><strong>${esc(business)}</strong><br/><span class="badge">${esc(String(inv.status).toUpperCase())}</span></div></div>
-    <p class="muted" style="margin-top:20px">Issued ${esc(fmtDate(inv.created_at))}${inv.paid_at ? ` · Paid ${esc(fmtDate(inv.paid_at))}` : ""}<br/>
-    ${billTo.name ? `Bill to: ${esc(billTo.name)} ${billTo.email ? `(${esc(billTo.email)})` : ""}` : ""}${inv.payment_method ? `<br/>Paid with ${esc(inv.payment_method.label || `${inv.payment_method.brand} •••• ${inv.payment_method.last4}`)}` : ""}</p>
-    <table><thead><tr><th>Description</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rows}
-    <tr class="tot"><td>Total due</td><td style="text-align:right">${esc(money(inv.total_cents))}</td></tr></tbody></table>
-    <p class="muted" style="margin-top:32px">Prototype invoice generated in test mode - not a tax invoice.</p>
-    <script>window.onload=()=>setTimeout(()=>window.print(),200)</script></body></html>`);
-  w.document.close();
-  return true;
-}

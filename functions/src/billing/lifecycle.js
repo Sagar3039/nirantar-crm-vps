@@ -36,12 +36,13 @@ const TENANT_COLLECTIONS = [
   "LessonProgress", "MediaFolder", "Member", "MemberAccess", "Notification", "Offer", "OpportunityView", "PayCoupon",
   "PayEstimate", "PaySettings", "ReputationSettings", "ReviewRequest", "ScheduledMessage", "SendgridEvent", "SiteDomain",
   "SitePage", "SiteSlug", "SiteVisit", "SnippetFolder", "UrlRedirect",
+  "PayCreditNote",
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that
  * only matched sub_account_id left every invoice, transaction and Stripe connection of the sub-account behind.
  */
-const ACCOUNT_ID_KEYED = ["PayProduct", "PayInvoice", "PayLink", "PayTransaction", "PaySubscription", "PayEstimate", "PayCoupon", "PaySettings"];
+const ACCOUNT_ID_KEYED = ["PayProduct", "PayInvoice", "PayLink", "PayTransaction", "PaySubscription", "PayEstimate", "PayCoupon", "PaySettings", "PayCreditNote"];
 /** The fields that name the owning sub-account in a collection's documents. */
 const tenantKeys = (coll) => (ACCOUNT_ID_KEYED.includes(coll) ? ["account_id", "sub_account_id"] : ["sub_account_id"]);
 /** One-per-sub-account documents whose id IS the sub-account id (older ones carry no sub_account_id field). */

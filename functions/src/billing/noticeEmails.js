@@ -76,11 +76,31 @@ const accountRow = (ctx) => (ctx.accountName ? [["Account", ctx.accountName]] : 
 // ------------------------------------------------------------------ builders ----
 // ctx: { brand, accountName, agency (true for platform -> agency emails), now, account, link }
 
+/** GST rows of a paid tax invoice (billing/gst.js block): tax invoice number, GSTINs, place of supply, tax split. */
+function gstRows(inv) {
+  const g = inv.gst;
+  if (!g?.supply) return [];
+  const t = g.totals || {};
+  const cur = inv.currency;
+  const rows = [
+    [g.supply.doc_type === "bill_of_supply" ? "Bill of supply" : "Tax invoice", inv.tax_number || ""],
+    ["Seller GSTIN", g.seller?.gstin || ""],
+    ["Your GSTIN", g.buyer?.gstin || ""],
+    ["Place of supply", g.supply.export ? `Outside India (${g.supply.country})` : g.supply.place_of_supply?.code ? `${g.supply.place_of_supply.code}-${g.supply.place_of_supply.name}` : ""],
+    ["Taxable value", formatMoney(t.taxable_minor, cur)],
+  ];
+  if (t.cgst_minor || t.sgst_minor) rows.push(["CGST", formatMoney(t.cgst_minor, cur)], ["SGST", formatMoney(t.sgst_minor, cur)]);
+  if (t.igst_minor) rows.push(["IGST", formatMoney(t.igst_minor, cur)]);
+  if (Number(inv.credit_used_minor) > 0) rows.push(["Paid from account credit", formatMoney(inv.credit_used_minor, cur)]);
+  return rows;
+}
+
 function receipt(ctx, inv, { method }) {
   const amount = formatMoney(inv.total_minor ?? inv.total_cents, inv.currency);
   const rows = [
     ...accountRow(ctx),
     ["Invoice", inv.number || inv.id],
+    ...gstRows(inv),
     ["Amount paid", amount],
     ["Date", formatDate(inv.paid_at)],
     ["Payment method", method || "Online payment"],
@@ -91,8 +111,9 @@ function receipt(ctx, inv, { method }) {
   }
   const paras = [];
   if (inv.provider === "mock") paras.push("Payments are in test mode: this payment was simulated and no money was charged.");
+  if (inv.gst?.supply && inv.tax_number) paras.push("Download the tax invoice as a PDF from Billing → Invoices.");
   return {
-    subject: `Payment receipt: ${amount} (${inv.number || "invoice"})`,
+    subject: `Payment receipt: ${amount} (${inv.tax_number || inv.number || "invoice"})`,
     heading: "Payment received",
     intro: ctx.agency ? "Thank you, we've received your payment." : `Thank you, ${ctx.brand} has received your payment.`,
     rows, paras,

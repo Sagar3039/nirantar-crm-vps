@@ -18,9 +18,18 @@
  * flagged. Editing or voiding an invoice expires its open Stripe Checkout Session. Issued invoices are voided, never
  * deleted, and numbers come from a transactional per-account counter with a uniqueness check (P5-1).
  *
+ * GST (P6-2, P6-3; billing/gst.js): with Settings -> GST on, every invoice, estimate and payment link carries a `gst`
+ * block (seller and buyer GSTIN / state, place of supply, per-line HSN/SAC, rate, taxable value, CGST + SGST or IGST)
+ * and its totals come from it. A GST invoice gets its number only when it is issued (sent, marked sent, paid offline):
+ * <prefix>/<FY>/<seq>, a separate gap-free series per financial year (April-March, IST), so deleting a draft never
+ * leaves a gap. A paid payment link issues a paid tax invoice for the payment. Credit notes (PayCreditNote, own series)
+ * are issued by hand, by refunds and by voiding a GST invoice; GSTR-1 CSVs come from gstr1Export. Accounts without GST
+ * keep the flat tax rate and the INV-1001 numbering. Amounts are in the account's currency (Settings; INR by default
+ * for an account in India), never assumed to be USD; documents keep the currency they were made in.
+ *
  * Collections (client-locked, written only here):
- *   PayProduct, PayInvoice, PayLink, PayTransaction, PaySubscription, PayEstimate, PayCoupon,
- *   PaySettings/{accountId} (tax rates, reminders, numbering, Stripe connection; written field by field),
+ *   PayProduct, PayInvoice, PayLink, PayTransaction, PaySubscription, PayEstimate, PayCoupon, PayCreditNote,
+ *   PaySettings/{accountId} (tax rates, GST profile, currency, reminders, numbering, Stripe connection; field by field),
  *   PayWebhookEvent/{eventId} (dedupe receipts; also Stripe events parked until their subscription exists),
  *   BillingConfig/payments_tick_state (the daily job's resume cursor)
  */
@@ -28,6 +37,7 @@ const crypto = require("node:crypto");
 const core = require("./core");
 const { BillingError } = require("./service");
 const { isTestPayment } = require("./testMode");
+const gst = require("./gst");
 const appUrls = require("../lib/appUrls");
 // Workflow triggers "Subscription created / cancelled": PaySubscription has no Firestore trigger, so its writes are
 // reported here (queued runs; a no-op outside Cloud Functions, never throws).
@@ -45,8 +55,12 @@ const bad = (m) => new BillingError("invalid-argument", m);
 const pre = (m) => new BillingError("failed-precondition", m);
 const COLL = {
   product: "PayProduct", invoice: "PayInvoice", link: "PayLink", transaction: "PayTransaction", subscription: "PaySubscription",
-  estimate: "PayEstimate", coupon: "PayCoupon",
+  estimate: "PayEstimate", coupon: "PayCoupon", credit_note: "PayCreditNote",
 };
+/** Currencies an account can invoice in (Settings -> Payments). Existing documents keep theirs. */
+const CURRENCIES = ["inr", "usd", "eur", "gbp", "aud", "cad", "sgd", "aed"];
+/** Is this sub-account in India (country "IN" / "India", or an Indian time zone)? Then it invoices in INR by default. */
+const inIndia = (sub) => /^(in|ind|india)$/i.test(String(sub?.country || "").trim()) || /^Asia\/(Kolkata|Calcutta)$/.test(String(sub?.timezone || ""));
 const strip = ({ id, ...r }) => r;
 const DAY = core.DAY;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -61,8 +75,12 @@ const TICK_PAGE = 200; // documents per page in the daily job
 const PARKED_EVENT_TTL_MS = 7 * DAY; // a Stripe event waiting for its subscription is dropped after a week
 /** Invoice statuses that mean "money was taken": no edit, no delete, no void (refund instead). */
 const SETTLED = ["paid", "partially_paid", "refunded", "partially_refunded"];
-/** What is still owed on an invoice (total minus what was paid in the invoice's currency). */
-const invoiceDue = (inv) => Math.max((Number(inv?.total_cents) || 0) - (Number(inv?.amount_paid_cents) || 0), 0);
+/**
+ * What the customer owes for an invoice: its total, less credit notes issued to reduce it (not those that record a
+ * refund), less what was paid in the invoice's currency.
+ */
+const invoiceOwed = (inv) => Math.max((Number(inv?.total_cents) || 0) - (Number(inv?.credited_open_cents) || 0), 0);
+const invoiceDue = (inv) => Math.max(invoiceOwed(inv) - (Number(inv?.amount_paid_cents) || 0), 0);
 
 // ------------------------------------------------------------------ pure helpers (exported for tests) ----
 /**
@@ -129,15 +147,38 @@ function reminderDue({ due_date: due, reminders_sent: sent = [] }, offsets, nowM
 }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** Minor units in the document's currency ("₹1,23,456.00" with Indian grouping for INR, "$97.00", "€5.00"). */
 const money = (cents, currency = "usd") => {
-  try { return new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() }).format((cents || 0) / 100); } catch { return `$${((cents || 0) / 100).toFixed(2)}`; }
+  const cur = String(currency || "usd").toUpperCase();
+  try { return new Intl.NumberFormat(cur === "INR" ? "en-IN" : "en-US", { style: "currency", currency: cur }).format((cents || 0) / 100); } catch { return `${((cents || 0) / 100).toFixed(2)} ${cur}`; }
 };
+
+/** Tax rows of a document for emails and pages: CGST / SGST / IGST for GST documents, else the one flat tax. */
+function taxRows(doc) {
+  const t = doc.gst?.totals;
+  if (!t) return doc.tax_cents ? [[doc.tax_name || "Tax", doc.tax_cents]] : [];
+  const rows = [];
+  if (t.cgst_minor) rows.push(["CGST", t.cgst_minor], ["SGST", t.sgst_minor]);
+  if (t.igst_minor) rows.push(["IGST", t.igst_minor]);
+  return rows;
+}
 
 /** Branded email for an invoice / estimate / reminder. Plain, table-based HTML that renders in every client. */
 function documentEmail({ kind, business, doc, url, reminder = null }) {
-  const label = kind === "estimate" ? "Estimate" : "Invoice";
+  const label = kind === "estimate" ? "Estimate" : doc.gst ? gst.docTitle(doc.gst) : "Invoice";
   const cur = doc.currency || "usd";
-  const rows = (doc.items || []).map((i) => `<tr><td style="padding:6px 0;color:#333">${esc(i.name)} &times; ${i.qty}</td><td style="padding:6px 0;text-align:right;color:#333">${money(i.qty * i.unit_cents, cur)}</td></tr>`).join("");
+  const gstLines = doc.gst?.lines || null;
+  const rows = (doc.items || []).map((i, k) => {
+    const code = gstLines?.[k]?.hsn_sac ? ` <span style="color:#888">(HSN/SAC ${esc(gstLines[k].hsn_sac)}${doc.gst.supply.tax !== "none" ? `, GST ${gstLines[k].gst_rate}%` : ""})</span>` : "";
+    return `<tr><td style="padding:6px 0;color:#333">${esc(i.name)} &times; ${i.qty}${code}</td><td style="padding:6px 0;text-align:right;color:#333">${money(i.qty * i.unit_cents, cur)}</td></tr>`;
+  }).join("");
+  const taxes = taxRows(doc).map(([name, amount]) => `<tr><td style="padding:6px 0;color:#333">${esc(name)}</td><td style="padding:6px 0;text-align:right;color:#333">${money(amount, cur)}</td></tr>`).join("");
+  const g = doc.gst;
+  const gstInfo = g ? [
+    g.seller?.gstin ? `GSTIN ${esc(g.seller.gstin)}` : "",
+    g.buyer?.gstin ? `Your GSTIN ${esc(g.buyer.gstin)}` : "",
+    g.supply?.place_of_supply?.code ? `Place of supply ${esc(gst.posLabel(g.supply.place_of_supply.code))}` : "",
+  ].filter(Boolean).join(" &middot; ") : "";
   const due = doc.due_date ? `Due ${esc(doc.due_date)}` : doc.expires_on ? `Valid until ${esc(doc.expires_on)}` : "";
   const lead = reminder != null
     ? (reminder < 0 ? `A friendly reminder: invoice ${esc(doc.number)} is due in ${-reminder} day${reminder === -1 ? "" : "s"}.`
@@ -154,8 +195,11 @@ function documentEmail({ kind, business, doc, url, reminder = null }) {
 <tr><td style="padding-top:18px;font-size:13px;color:#666">${label} <strong style="color:#111">${esc(doc.number || "")}</strong>${due ? ` &middot; ${due}` : ""}</td></tr>
 <tr><td style="padding-top:8px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;border-top:1px solid #eee">${rows}
 ${doc.discount_cents ? `<tr><td style="padding:6px 0;color:#0a7a3d">Discount</td><td style="padding:6px 0;text-align:right;color:#0a7a3d">-${money(doc.discount_cents, cur)}</td></tr>` : ""}
-${doc.tax_cents ? `<tr><td style="padding:6px 0;color:#333">${esc(doc.tax_name || "Tax")}</td><td style="padding:6px 0;text-align:right;color:#333">${money(doc.tax_cents, cur)}</td></tr>` : ""}
+${g ? `<tr><td style="padding:6px 0;color:#333">Taxable value</td><td style="padding:6px 0;text-align:right;color:#333">${money(g.totals.taxable_minor, cur)}</td></tr>` : ""}
+${taxes}
 <tr><td style="padding:10px 0;border-top:1px solid #eee;font-weight:bold;color:#111">Total</td><td style="padding:10px 0;border-top:1px solid #eee;text-align:right;font-weight:bold;color:#111">${money(doc.total_cents, cur)}</td></tr></table></td></tr>
+${gstInfo ? `<tr><td style="padding-top:8px;font-size:12px;color:#666">${gstInfo}</td></tr>` : ""}
+${g ? `<tr><td style="padding-top:4px;font-size:12px;color:#666">${esc(gst.amountInWords(doc.total_cents, cur))}</td></tr>` : ""}
 <tr><td style="padding-top:20px"><a href="${esc(url)}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;padding:11px 20px;border-radius:8px">${cta}</a></td></tr>
 ${doc.notes ? `<tr><td style="padding-top:18px;font-size:12px;color:#666;white-space:pre-wrap">${esc(doc.notes)}</td></tr>` : ""}
 <tr><td style="padding-top:22px;font-size:11px;color:#999">Questions? Reply to this email${business.phone ? ` or call ${esc(business.phone)}` : ""}.</td></tr>
@@ -163,7 +207,8 @@ ${doc.notes ? `<tr><td style="padding-top:18px;font-size:12px;color:#666;white-s
   const subject = reminder != null
     ? (reminder > 0 ? `Overdue: invoice ${doc.number} from ${business.name}` : `Reminder: invoice ${doc.number} from ${business.name}`)
     : `${label} ${doc.number} from ${business.name}`;
-  const text = `${lead.replace(/<[^>]+>/g, "")}\n\n${label} ${doc.number || ""}: ${money(doc.total_cents, cur)}${due ? ` (${due})` : ""}\n${cta}: ${url}\n`;
+  const taxText = g ? `\n${taxRows(doc).map(([n, a]) => `${n}: ${money(a, cur)}`).join("\n")}${g.seller?.gstin ? `\nGSTIN: ${g.seller.gstin}` : ""}` : "";
+  const text = `${lead.replace(/<[^>]+>/g, "")}\n\n${label} ${doc.number || ""}: ${money(doc.total_cents, cur)}${due ? ` (${due})` : ""}${taxText}\n${cta}: ${url}\n`;
   const sms = reminder != null
     ? `${business.name}: ${reminder > 0 ? `invoice ${doc.number} is overdue` : `reminder, invoice ${doc.number} is due${reminder === 0 ? " today" : ` in ${-reminder}d`}`} (${money(doc.total_cents, cur)}). Pay here: ${url}`
     : `${business.name}: ${kind === "estimate" ? "estimate" : "invoice"} ${doc.number} for ${money(doc.total_cents, cur)}. ${kind === "estimate" ? "Review" : "Pay"} here: ${url}`;
@@ -217,20 +262,90 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     reminders: { enabled: true, offsets: [-3, 1, 7, 14], channels: { email: true, sms: false } },
     subscriptions: { retry_days: [1, 3, 5, 7], final_action: "cancel" },
     business: { name: "", email: "", phone: "", address: "" },
-    currency: "usd",
+    credit_note_prefix: "CN", next_credit_note_number: 1001,
+    // GST invoicing (Settings -> GST): null / { enabled: false } = off; on: { enabled: true, ...gst.cleanSellerProfile() }
+    gst: null,
   };
 
   async function getSettings(accountId) {
     const snap = await db.collection("PaySettings").doc(accountId).get();
     const d = snap.exists ? snap.data() : {};
+    // Currency: as chosen in Settings; until then INR for an account in India, else USD (what every older document has).
+    let currency = CURRENCIES.includes(String(d.currency || "").toLowerCase()) ? String(d.currency).toLowerCase() : null;
+    if (!currency) {
+      const sa = await db.collection("SubAccount").doc(accountId).get().catch(() => null);
+      currency = sa?.exists && inIndia(sa.data()) ? "inr" : "usd";
+    }
     return {
-      ...DEFAULT_SETTINGS, ...d,
+      ...DEFAULT_SETTINGS, ...d, currency,
       reminders: { ...DEFAULT_SETTINGS.reminders, ...(d.reminders || {}), channels: { ...DEFAULT_SETTINGS.reminders.channels, ...(d.reminders?.channels || {}) } },
       subscriptions: { ...DEFAULT_SETTINGS.subscriptions, ...(d.subscriptions || {}) },
       business: { ...DEFAULT_SETTINGS.business, ...(d.business || {}) },
       tax_rates: Array.isArray(d.tax_rates) ? d.tax_rates : [],
     };
   }
+
+  // ------------------------------------------------------------------ GST ----
+  /** The account's GST seller profile when GST invoicing is on, else null (flat tax rates, as before). */
+  const gstSeller = (settings) => (settings?.gst?.enabled && gst.isGstSeller(settings.gst) ? settings.gst : null);
+
+  /** Line items for a GST document: each keeps its HSN/SAC and rate (from the line, else the product, else the profile). */
+  async function gstItems(accountId, items, seller, raw = []) {
+    const products = new Map();
+    for (const i of items) {
+      if (i.product_id && !products.has(i.product_id)) {
+        const p = await col("product").doc(i.product_id).get().catch(() => null);
+        products.set(i.product_id, p?.exists && p.data().account_id === accountId ? p.data() : null);
+      }
+    }
+    return items.map((i, k) => {
+      const r = raw[k] || {};
+      const prod = i.product_id ? products.get(i.product_id) : null;
+      const hsn = r.hsn_sac !== undefined && r.hsn_sac !== null && r.hsn_sac !== "" ? r.hsn_sac : prod?.hsn_sac || seller.default_sac || "";
+      const rate = r.gst_rate !== undefined && r.gst_rate !== null && r.gst_rate !== "" ? r.gst_rate : prod?.gst_rate ?? seller.default_gst_rate;
+      try {
+        return { ...i, hsn_sac: gst.cleanHsnSac(hsn), gst_rate: gst.cleanRate(rate, seller.default_gst_rate) };
+      } catch (err) {
+        throw bad(`Item "${i.name}": ${err.message}`);
+      }
+    });
+  }
+
+  /** The buyer of an invoice / estimate from the form (customer GSTIN, state, country, address). */
+  function gstBuyer(input, name) {
+    try {
+      return gst.cleanBuyer({ name, gstin: input.customer_gstin, state_code: input.customer_state_code, country: input.customer_country, address: input.customer_address });
+    } catch (err) {
+      throw bad(err.message);
+    }
+  }
+
+  /**
+   * Totals of a GST document: subtotal, manual % discount and coupon as before, then GST per line on what is left.
+   * Returns the document fields ({ subtotal_cents, discount_cents, coupon_discount_cents, tax_cents, total_cents, gst }).
+   */
+  function gstTotals(items, { seller, buyer, discountPercent = 0, coupon = null, stored = null }) {
+    const base = computeTotals(items, { discountPercent, coupon, taxPercent: 0 });
+    const g = stored
+      ? gst.recompute(stored, { discountMinor: base.discount_cents, buyer })
+      : gst.buildGst({ seller, buyer, lines: items.map((i) => ({ name: i.name, hsn_sac: i.hsn_sac, qty: i.qty, unit_minor: i.unit_cents, gst_rate: i.gst_rate })), discountMinor: base.discount_cents });
+    return {
+      subtotal_cents: base.subtotal_cents, discount_cents: base.discount_cents, coupon_discount_cents: base.coupon_discount_cents,
+      tax_cents: g.totals.tax_minor, total_cents: g.totals.total_minor, gst: g, tax_rate_id: null, tax_name: "GST", tax_percent: null,
+    };
+  }
+
+  /** Totals of any document (GST or flat tax) after a coupon / discount change. */
+  const docTotals = (doc, { coupon = null, discountPercent = doc.discount_percent || 0 } = {}) => (doc.gst
+    ? gstTotals(doc.items, { discountPercent, coupon, stored: doc.gst })
+    : computeTotals(doc.items, { discountPercent, coupon, taxPercent: doc.tax_percent || 0 }));
+
+  /** What one item of a document costs including its tax (Stripe line items, subscription prices). */
+  const itemGross = (doc, k) => {
+    const item = doc.items[k];
+    if (doc.gst?.lines?.[k]) return doc.gst.lines[k].total_minor;
+    return Math.round(item.unit_cents * item.qty * (1 + (doc.tax_percent || 0) / 100));
+  };
 
   const settingsRef = (accountId) => db.collection("PaySettings").doc(accountId);
 
@@ -297,6 +412,36 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     }
     if (input.invoice_prefix !== undefined) patch.invoice_prefix = str(input.invoice_prefix, 8).toUpperCase().replace(/[^A-Z0-9-]/g, "") || "INV";
     if (input.estimate_prefix !== undefined) patch.estimate_prefix = str(input.estimate_prefix, 8).toUpperCase().replace(/[^A-Z0-9-]/g, "") || "EST";
+    if (input.credit_note_prefix !== undefined) patch.credit_note_prefix = str(input.credit_note_prefix, 8).toUpperCase().replace(/[^A-Z0-9-]/g, "") || "CN";
+    if (input.currency !== undefined) {
+      const c = String(input.currency || "").toLowerCase();
+      if (!CURRENCIES.includes(c)) throw bad(`Pick one of ${CURRENCIES.map((x) => x.toUpperCase()).join(", ")}.`);
+      patch.currency = c;
+    }
+    if (input.gst !== undefined) {
+      const g = input.gst || {};
+      if (!g.enabled) patch.gst = { ...(cur.gst || {}), enabled: false };
+      else {
+        try {
+          const profile = gst.cleanSellerProfile({ ...g, invoice_prefix: undefined, credit_note_prefix: undefined, default_sac: g.default_sac ?? "" });
+          // GST numbers use the invoice / credit note prefixes of this page: <prefix>/<FY>/<seq> must fit 16 characters.
+          gst.cleanPrefix(patch.invoice_prefix ?? cur.invoice_prefix, "INV");
+          gst.cleanPrefix(patch.credit_note_prefix ?? cur.credit_note_prefix, "CN");
+          const { invoice_prefix: _ip, credit_note_prefix: _cp, ...rest } = profile;
+          patch.gst = { enabled: true, ...rest, enabled_at: cur.gst?.enabled ? cur.gst.enabled_at || iso(clock()) : iso(clock()) };
+        } catch (err) {
+          throw bad(err.message);
+        }
+      }
+    } else if (gstSeller(cur) && (patch.invoice_prefix || patch.credit_note_prefix)) {
+      try {
+        gst.cleanPrefix(patch.invoice_prefix ?? cur.invoice_prefix, "INV");
+        gst.cleanPrefix(patch.credit_note_prefix ?? cur.credit_note_prefix, "CN");
+      } catch (err) {
+        throw bad(err.message);
+      }
+    }
+    if ((patch.invoice_prefix ?? cur.invoice_prefix) === (patch.credit_note_prefix ?? cur.credit_note_prefix)) throw bad("Invoices and credit notes need different number prefixes.");
     if (input.payment_terms_days !== undefined) {
       const d = Math.round(Number(input.payment_terms_days));
       if (!(d >= 0 && d <= 365)) throw bad("Payment terms must be 0 to 365 days.");
@@ -312,21 +457,55 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
    * A number already used by a document of the account (a counter rolled back before P5-1, a prefix switched back)
    * is skipped, so numbers stay unique per account. Only the counter field is written.
    */
-  async function reserveNumber(tx, accountId, kind) {
+  async function reserveNumber(tx, accountId, kind, { gstDate = null } = {}) {
     const ref = settingsRef(accountId);
-    const field = kind === "estimate" ? "next_estimate_number" : "next_invoice_number";
     const snap = await tx.get(ref);
     const d = snap.exists ? snap.data() : {};
-    const prefix = (kind === "estimate" ? d.estimate_prefix : d.invoice_prefix) || (kind === "estimate" ? "EST" : "INV");
-    let n = Math.max(Math.round(Number(d[field])) || 1001, 1);
-    for (let tries = 0; tries < 25; tries++, n++) {
-      const used = await tx.get(col(kind).where("account_id", "==", accountId).where("number", "==", `${prefix}-${n}`).limit(1));
-      if (used.empty) break;
+    const defaults = { estimate: ["estimate_prefix", "EST"], invoice: ["invoice_prefix", "INV"], credit_note: ["credit_note_prefix", "CN"] }[kind];
+    const prefix = d[defaults[0]] || defaults[1];
+    let field;
+    let format;
+    let n;
+    if (gstDate) {
+      // GST (Rule 46(b)): one consecutive series per financial year, <prefix>/<26-27>/<0001>, at most 16 characters.
+      const fy = gst.financialYear(gstDate);
+      field = `gst_seq_${kind}_${fy.start}`;
+      n = Math.max(Math.round(Number(d[field])) || 1, 1);
+      format = (x) => gst.formatDocNumber(prefix, fy.short, x);
+    } else {
+      field = `next_${kind}_number`;
+      n = Math.max(Math.round(Number(d[field])) || 1001, 1);
+      format = (x) => `${prefix}-${x}`;
+    }
+    let number;
+    try {
+      for (let tries = 0; tries < 25; tries++, n++) {
+        number = format(n);
+        const used = await tx.get(col(kind).where("account_id", "==", accountId).where("number", "==", number).limit(1));
+        if (used.empty) break;
+      }
+    } catch (err) {
+      if (err instanceof gst.GstError) throw pre(err.message);
+      throw err;
     }
     return {
-      number: `${prefix}-${n}`,
+      number,
       commit: () => (snap.exists ? tx.update(ref, { [field]: n + 1 }) : tx.set(ref, { account_id: accountId, created_at: iso(clock()), [field]: n + 1 })),
     };
+  }
+
+  /**
+   * Issues a GST invoice that has no number yet (a draft), inside `tx` (call before its writes): the number of the
+   * financial year it is issued in, and the issue date (IST). The payment window of the draft is kept. Returns null for
+   * an invoice that already has its number (every non-GST invoice: they are numbered when created).
+   */
+  async function issueNumber(tx, accountId, cur) {
+    if (cur.number || !cur.gst) return null;
+    const day = gst.istDate(clock());
+    const num = await reserveNumber(tx, accountId, "invoice", { gstDate: day });
+    const windowDays = cur.issue_date && cur.due_date ? Math.max(Math.round((Date.parse(`${cur.due_date}T00:00:00Z`) - Date.parse(`${cur.issue_date}T00:00:00Z`)) / DAY), 0) : 0;
+    const due = cur.due_date && cur.due_date >= day ? cur.due_date : addDays(day, windowDays);
+    return { fields: { number: num.number, issue_date: day, due_date: due, issued_at: iso(clock()) }, commit: num.commit };
   }
 
   /** Creates a numbered invoice / estimate and takes its number in ONE transaction: no gap, no duplicate. */
@@ -456,7 +635,8 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
   async function save(type, accountId, input = {}, id = null) {
     const now = iso(clock());
     let doc;
-    const settings = ["invoice", "link", "estimate"].includes(type) ? await getSettings(accountId) : null;
+    const settings = ["invoice", "link", "estimate", "product"].includes(type) ? await getSettings(accountId) : null;
+    const seller = settings ? gstSeller(settings) : null;
     if (type === "product") {
       const name = str(input.name, 120);
       if (!name) throw bad("Product name is required.");
@@ -466,20 +646,45 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       if (!(count >= 1 && count <= 52)) throw bad("Bill every 1 to 52 periods.");
       const trial = interval === "one_time" ? 0 : Math.round(Number(input.trial_days || 0));
       if (!(trial >= 0 && trial <= 365)) throw bad("Trial must be 0 to 365 days.");
-      doc = { name, description: str(input.description, 500), price_cents: cents(input.price_cents, "Price"), interval, interval_count: count, trial_days: trial, currency: "usd", is_active: input.is_active !== false };
+      // A product keeps its currency once it has one (an older USD product stays USD); new ones take the account's.
+      const prev = id ? await getOwned("product", accountId, id) : null;
+      let hsn = "";
+      let rate = null;
+      try {
+        hsn = gst.cleanHsnSac(input.hsn_sac);
+        rate = input.gst_rate === undefined || input.gst_rate === null || input.gst_rate === "" ? null : gst.cleanRate(input.gst_rate);
+      } catch (err) {
+        throw bad(err.message);
+      }
+      doc = {
+        name, description: str(input.description, 500), price_cents: cents(input.price_cents, "Price"), interval, interval_count: count, trial_days: trial,
+        currency: prev?.currency || settings.currency, is_active: input.is_active !== false, hsn_sac: hsn, gst_rate: rate,
+      };
     } else if (type === "invoice" || type === "estimate") {
-      const items = cleanItems(input.items);
+      let items = cleanItems(input.items);
       const discount = Number(input.discount_percent || 0);
       if (!(discount >= 0 && discount <= 100)) throw bad("Discount and tax must be between 0 and 100%.");
       const contact = cleanContact(input);
       if (!contact.customer_name) throw bad("Customer name is required.");
-      const tax = resolveTax(settings, input);
       const coupon = input.coupon_code ? await usableCoupon(accountId, input.coupon_code) : null;
+      // An edited document keeps the currency it was made in.
+      const prev = id ? await getOwned(type, accountId, id) : null;
+      let totals;
+      let buyerFields = { customer_address: str(input.customer_address, 300) };
+      if (seller) {
+        items = await gstItems(accountId, items, seller, input.items);
+        const buyer = gstBuyer(input, contact.customer_name);
+        buyerFields = { customer_gstin: buyer.gstin, customer_state_code: buyer.state_code, customer_country: buyer.country, customer_address: buyer.address };
+        totals = gstTotals(items, { seller: { ...seller, name: settings.business.name, email: settings.business.email, phone: settings.business.phone }, buyer, discountPercent: discount, coupon });
+      } else {
+        const tax = resolveTax(settings, input);
+        totals = { ...tax, ...computeTotals(items, { discountPercent: discount, coupon, taxPercent: tax.tax_percent }), gst: null };
+      }
       doc = {
-        ...contact, title: str(input.title, 120) || (type === "estimate" ? "Estimate" : "Invoice"), items, discount_percent: discount, ...tax,
+        ...contact, ...buyerFields, title: str(input.title, 120) || (type === "estimate" ? "Estimate" : "Invoice"), items, discount_percent: discount,
         coupon_code: coupon ? coupon.code : null, coupon_id: coupon ? coupon.id : null,
-        ...computeTotals(items, { discountPercent: discount, coupon, taxPercent: tax.tax_percent }),
-        notes: str(input.notes, 1000), currency: "usd",
+        ...totals,
+        notes: str(input.notes, 1000), currency: prev?.currency || settings.currency,
       };
       if (type === "invoice") {
         const rec = cleanRecurring(input.recurring);
@@ -509,12 +714,22 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         doc.expires_on = dateOrNull(input.expires_on, "Expiry date");
       }
     } else if (type === "link") {
-      const items = cleanItems(input.items);
-      const tax = resolveTax(settings, input);
+      let items = cleanItems(input.items);
+      const prev = id ? await getOwned("link", accountId, id) : null;
+      let totals;
+      if (seller) {
+        items = await gstItems(accountId, items, seller, input.items);
+        // The payer is not known yet: priced as a sale to a consumer in the seller's state (place of supply = supplier's
+        // location when the recipient's address is not on record). The tax invoice issued on payment uses the same.
+        const buyer = { name: "", gstin: "", state_code: seller.state_code, country: "IN", address: "" };
+        totals = gstTotals(items, { seller: { ...seller, name: settings.business.name, email: settings.business.email, phone: settings.business.phone }, buyer });
+      } else {
+        const tax = resolveTax(settings, input);
+        totals = { ...tax, ...computeTotals(items, { taxPercent: tax.tax_percent }), gst: null };
+      }
       doc = {
-        name: str(input.name, 120) || "Payment link", description: str(input.description, 500), items, ...tax,
-        ...computeTotals(items, { taxPercent: tax.tax_percent }), allow_coupons: input.allow_coupons !== false,
-        collect_phone: Boolean(input.collect_phone), is_active: input.is_active !== false, currency: "usd",
+        name: str(input.name, 120) || "Payment link", description: str(input.description, 500), items, ...totals, allow_coupons: input.allow_coupons !== false,
+        collect_phone: Boolean(input.collect_phone), is_active: input.is_active !== false, currency: prev?.currency || settings.currency,
       };
     } else if (type === "coupon") {
       const code = str(input.code, 30).toUpperCase();
@@ -533,6 +748,8 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     if (id) {
       const notEditable = (cur) => {
         if (type === "invoice" && ["void", ...SETTLED].includes(cur.status)) return pre("A paid, partially paid or void invoice cannot be edited.");
+        // A tax invoice that was issued is a filed document: it is corrected with a credit note, never rewritten.
+        if (type === "invoice" && cur.gst && cur.number) return pre("This tax invoice has been issued, so it cannot be changed. Issue a credit note for it and create a new invoice instead.");
         if (type === "estimate" && ["accepted", "invoiced", "void"].includes(cur.status)) return pre("An accepted, invoiced or void estimate cannot be edited.");
         return null;
       };
@@ -570,7 +787,13 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     if (type === "estimate") Object.assign(row, { status: "draft", public_token: token() });
     if (type === "link") row.public_token = token();
     if (type === "coupon") row.uses = 0;
-    // Invoices and estimates take their number in the same transaction that creates them (no gap, no duplicate).
+    // Invoices and estimates take their number in the same transaction that creates them (no gap, no duplicate). A GST
+    // invoice is numbered when it is issued (issueNumber), so a draft that is deleted leaves no gap in the series.
+    if (type === "invoice" && doc.gst && !doc.recurring) {
+      row.number = null;
+      const ref = await col(type).add(row);
+      return { id: ref.id, ...row };
+    }
     if (type === "estimate" || (type === "invoice" && !doc.recurring)) return createNumbered(type, accountId, row);
     if (type === "invoice") row.number = "RECURRING";
     const ref = await col(type).add(row);
@@ -578,7 +801,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
   }
 
   async function remove(type, accountId, id) {
-    if (!["product", "invoice", "link", "estimate", "coupon"].includes(type)) throw bad("This resource cannot be deleted.");
+    if (!["product", "invoice", "link", "estimate", "coupon"].includes(type)) throw bad(type === "credit_note" ? "Credit notes are part of your tax records and cannot be deleted." : "This resource cannot be deleted.");
     const cur = await getOwned(type, accountId, id);
     if (type === "invoice") {
       if (SETTLED.includes(cur.status)) throw pre("Paid invoices cannot be deleted. Refund the payment instead.");
@@ -661,13 +884,16 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         if (cur.send_lock_until && Date.parse(cur.send_lock_until) > clock()) throw pre("This invoice is being sent right now. Wait a moment, then refresh.");
         // "Send" on an invoice that is already sent (stale screen, second click) is a no-op; "Resend" sends again.
         if (action === "send" && ["sent", "partially_paid"].includes(cur.status)) return { already: true, cur };
+        // A GST draft is issued now: it takes the next number of the financial year in this same transaction.
+        const issued = await issueNumber(tx, accountId, cur);
         // A partly paid invoice stays partly paid when it is sent again (for the balance).
-        const patch = { status: cur.status === "partially_paid" ? "partially_paid" : "sent", sent_at: cur.sent_at || now, last_sent_at: now, send_lock_until: iso(clock() + SEND_LOCK_MS) };
+        const patch = { ...(issued?.fields || {}), status: cur.status === "partially_paid" ? "partially_paid" : "sent", sent_at: cur.sent_at || now, last_sent_at: now, send_lock_until: iso(clock() + SEND_LOCK_MS) };
         tx.update(ref, patch);
+        issued?.commit();
         return { cur: { ...cur, ...patch } };
       });
       const url = publicUrl("invoice", claim.cur.public_token);
-      if (claim.already) return { ok: true, already_sent: true, url, delivery: { url } };
+      if (claim.already) return { ok: true, already_sent: true, url, number: claim.cur.number, delivery: { url } };
       let delivery = null;
       try {
         delivery = (channels.email || channels.sms) ? await deliver(accountId, { kind: "invoice", doc: claim.cur, channels }) : { url };
@@ -675,7 +901,14 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         // Only the delivery result and the lock are written: status / payment fields may have changed meanwhile.
         await ref.update({ send_lock_until: null, ...(delivery ? { last_delivery: { email: delivery.email || null, sms: delivery.sms || null, at: now } } : {}) });
       }
-      return { ok: true, url: delivery.url, delivery };
+      return { ok: true, url: delivery.url, number: claim.cur.number, delivery };
+    }
+    if (action === "credit_note") {
+      // P5-1: a credit note against an issued invoice, for part of it (`amount_cents`, tax included) or all that is left.
+      const amt = payload.amount_cents === undefined || payload.amount_cents === null || payload.amount_cents === "" ? null : cents(payload.amount_cents, "Credit amount");
+      if (amt !== null && amt <= 0) throw bad("Enter an amount above zero, or leave it empty to credit everything that is left.");
+      const out = await issueCreditNote(accountId, id, { amountCents: amt, reason: str(payload.reason, 200) || "Credit note", source: "manual" });
+      return { ok: true, credit_note: out.credit_note };
     }
     /** Re-reads the invoice in a transaction, checks it, writes only `patch(cur)`'s fields. */
     const updateInvoice = (check, patch) => db.runTransaction(async (tx) => {
@@ -693,8 +926,13 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       if (inv.status === "void") return { ok: true };
       // Its Stripe Checkout Session must not stay payable (B15); a payment that completed meanwhile is applied instead.
       if (inv.checkout_session_id) await closeCheckoutSession(accountId, inv.checkout_session_id);
-      await updateInvoice(refuse, () => ({ status: "void", voided_at: now, recurring_active: false, checkout_session_id: null, checkout_session_expires_at: null }));
-      return { ok: true };
+      const voided = await updateInvoice(refuse, () => ({ status: "void", voided_at: now, recurring_active: false, checkout_session_id: null, checkout_session_expires_at: null }));
+      // An issued tax invoice cannot just disappear from the books: voiding it issues a credit note for what is left.
+      let creditNote = null;
+      if (voided.gst && voided.number && (Number(voided.total_cents) || 0) > (Number(voided.credited_cents) || 0)) {
+        creditNote = (await issueCreditNote(accountId, id, { reason: "Invoice cancelled", source: "void", id: `cn_void_${id}` })).credit_note || null;
+      }
+      return { ok: true, ...(creditNote ? { credit_note: creditNote } : {}) };
     }
     if (action === "stop_recurring" || action === "resume_recurring") {
       if (!inv.recurring) throw pre("This invoice does not repeat.");
@@ -714,14 +952,19 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         if (["void", "recurring", "refunded", "partially_refunded"].includes(cur.status)) throw pre("This invoice cannot take a payment.");
         const due = invoiceDue(cur);
         const paidIds = paymentIds(cur);
+        // A GST draft paid offline is issued now (the payment is its time of supply).
+        const issued = await issueNumber(tx, accountId, cur);
+        const number = issued?.fields.number || cur.number;
         tx.set(txRef, {
-          account_id: accountId, source: "invoice", source_id: id, description: `${cur.number} - ${cur.customer_name}`, customer_name: cur.customer_name, customer_email: cur.customer_email || "",
+          account_id: accountId, source: "invoice", source_id: id, description: `${number} - ${cur.customer_name}`, customer_name: cur.customer_name, customer_email: cur.customer_email || "",
           contact_id: cur.contact_id || null, amount_cents: due, currency: cur.currency || "usd", status: "succeeded", method, mode: "manual", created_at: now,
         });
         tx.update(ref, {
+          ...(issued?.fields || {}),
           status: "paid", paid_at: now, paid_via: method, amount_paid_cents: (Number(cur.amount_paid_cents) || 0) + due, amount_due_cents: 0,
           payment_transaction_ids: [...paidIds, txRef.id], transaction_id: cur.transaction_id || txRef.id, needs_review: false, review_reason: null, paid_test_mode: false,
         });
+        issued?.commit();
         return { first: paidIds.length === 0, couponId: cur.coupon_id || null };
       });
       if (r.first && r.couponId) await redeemCoupon(r.couponId);
@@ -757,7 +1000,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       }
       const invCurrency = String(cur.currency || "usd").toLowerCase();
       const payCurrency = String(currency || invCurrency).toLowerCase();
-      const total = Number(cur.total_cents) || 0;
+      const total = invoiceOwed(cur); // less credit notes that reduced it
       const before = Number(cur.amount_paid_cents) || 0;
       const patch = { payment_transaction_ids: [...paidIds, txId], last_payment_at: now };
       if (!cur.transaction_id) patch.transaction_id = txId;
@@ -848,7 +1091,8 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       const cycles = (tpl.recurring_cycles || 0) + 1;
       const childRef = col("invoice").doc(`${templateId}_c${cycles}`);
       const existing = await tx.get(childRef);
-      const num = existing.exists ? null : await reserveNumber(tx, tpl.account_id, "invoice");
+      // A GST child is numbered when it is sent (just below), like any GST invoice.
+      const num = existing.exists ? null : tpl.gst ? { number: null, commit: () => {} } : await reserveNumber(tx, tpl.account_id, "invoice");
       const runAt = Date.parse(tpl.recurring_next_at);
       const anchor = Date.parse(`${r.start_date}T00:00:00Z`);
       const nextAt = nthPeriod(anchor, r.interval, r.interval_count, cycles);
@@ -860,7 +1104,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
           created_at: iso(nowMs), reminders_sent: [], recurring: null, recurring_active: false, recurring_next_at: null, recurring_cycles: null,
           last_generated_id: null, last_generated_at: null, checkout_session_id: null, checkout_session_expires_at: null,
           // a coupon with duration "once" only applies to the first generated invoice
-          ...(tpl.recurring_cycles > 0 && tpl.coupon_id ? { coupon_id: null, coupon_code: null, ...computeTotals(tpl.items, { discountPercent: tpl.discount_percent, taxPercent: tpl.tax_percent }) } : {}),
+          ...(tpl.recurring_cycles > 0 && tpl.coupon_id ? { coupon_id: null, coupon_code: null, ...docTotals(tpl, { coupon: null }) } : {}),
         });
         num.commit();
       }
@@ -870,7 +1114,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     if (!made) return null;
     let delivery = null;
     try { delivery = await invoiceAction(made.accountId, made.invoiceId, "send", { channels: made.channels }); } catch (err) { delivery = { error: err.message }; }
-    return { template: templateId, invoice: made.invoiceId, number: made.number, delivery };
+    return { template: templateId, invoice: made.invoiceId, number: made.number || delivery?.number || null, delivery };
   }
 
   /** Recurring templates -> real invoices, one page at a time (the daily job). */
@@ -987,13 +1231,15 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         const cur = snap.exists ? snap.data() : null;
         if (!cur || cur.account_id !== accountId) throw bad("Estimate not found.");
         check(cur);
-        const num = await reserveNumber(tx, accountId, "invoice");
+        // A GST estimate becomes a GST draft invoice, numbered when it is sent.
+        const num = cur.gst ? { number: null, commit: () => {} } : await reserveNumber(tx, accountId, "invoice");
         tx.set(invRef, {
           account_id: accountId, customer_name: cur.customer_name, customer_email: cur.customer_email || "", customer_phone: cur.customer_phone || "", contact_id: cur.contact_id || null,
+          customer_gstin: cur.customer_gstin || "", customer_state_code: cur.customer_state_code || "", customer_country: cur.customer_country || "", customer_address: cur.customer_address || "",
           title: cur.title === "Estimate" ? "Invoice" : cur.title, items: cur.items, discount_percent: cur.discount_percent || 0,
           tax_rate_id: cur.tax_rate_id || null, tax_name: cur.tax_name || "", tax_percent: cur.tax_percent || 0, coupon_code: cur.coupon_code || null, coupon_id: cur.coupon_id || null,
           subtotal_cents: cur.subtotal_cents, discount_cents: cur.discount_cents, coupon_discount_cents: cur.coupon_discount_cents || 0, tax_cents: cur.tax_cents, total_cents: cur.total_cents,
-          notes: cur.notes || "", currency: cur.currency || "usd", issue_date: today(), due_date: addDays(today(), termsDays(settings)),
+          gst: cur.gst || null, notes: cur.notes || "", currency: cur.currency || "usd", issue_date: today(), due_date: addDays(today(), termsDays(settings)),
           status: "draft", number: num.number, public_token: token(), reminders_sent: [], estimate_id: id, created_at: now,
         });
         num.commit();
@@ -1036,9 +1282,10 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     if (amount <= 0) throw bad("Amount must be greater than zero.");
     const method = ["cash", "cheque", "bank_transfer", "other"].includes(input.method) ? input.method : "other";
     const status = input.status === "pending" ? "pending" : "succeeded";
+    const { currency } = await getSettings(accountId);
     return recordTx({
       account_id: accountId, source: "manual", source_id: null, description: str(input.description, 200) || "Manual payment",
-      customer_name: str(input.customer_name, 120), contact_id: input.contact_id ? String(input.contact_id).slice(0, 64) : null, amount_cents: amount, status, method, mode: "manual", created_at: iso(clock()),
+      customer_name: str(input.customer_name, 120), contact_id: input.contact_id ? String(input.contact_id).slice(0, 64) : null, amount_cents: amount, currency, status, method, mode: "manual", created_at: iso(clock()),
     });
   }
 
@@ -1048,7 +1295,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const already = Number(tx.refunded_cents || 0);
     const left = tx.amount_cents - already;
     const amount = amountCents == null || amountCents === "" ? left : cents(amountCents, "Refund amount");
-    if (!(amount > 0 && amount <= left)) throw bad(`You can refund up to ${money(left)}.`);
+    if (!(amount > 0 && amount <= left)) throw bad(`You can refund up to ${money(left, tx.currency)}.`);
     let refundId = null;
     if (tx.mode === "stripe") {
       if (!stripeReady()) throw pre("Stripe is not configured on the server, so this payment cannot be refunded here. Refund it in your Stripe dashboard.");
@@ -1066,7 +1313,89 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const status = refunded >= tx.amount_cents ? "refunded" : "partially_refunded";
     await col("transaction").doc(txId).update({ status, refunded_cents: refunded, refunded_at: iso(clock()), refund_reason: str(reason, 200), refund_ids: [...(tx.refund_ids || []), refundId].filter(Boolean) });
     await invoiceRefunded(tx, status, accountId);
-    return { ok: true, status, refunded_cents: refunded };
+    const cn = await creditForRefund(tx, amount, refunded, str(reason, 200));
+    return { ok: true, status, refunded_cents: refunded, ...(cn?.credit_note ? { credit_note: { id: cn.credit_note.id, number: cn.credit_note.number } } : {}) };
+  }
+
+  // ---------------------------------------------------------- credit notes ----
+  /**
+   * P5-1: issues a credit note against an issued invoice, in one transaction with its number (own series: CN-1001, or
+   * <prefix>/<FY>/<seq> for GST invoices) and the invoice's running credit total, so two notes can never credit more
+   * than the invoice. `amountCents` (tax included) null = everything not credited yet. The note's lines and tax are
+   * the invoice's own, split in proportion (gst.creditLines); for a GST invoice it carries the same supply, seller
+   * and buyer, so it lands in the right GSTR-1 table.
+   *   source "manual": staff, from the invoice (it lowers what the customer owes);
+   *   source "refund": money given back (the invoice's refund status says so; what is owed does not change);
+   *   source "void":   an issued GST invoice was voided.
+   * `id` makes it idempotent (a refund recorded twice issues one note). Returns { credit_note } | { duplicate } | { skipped }.
+   */
+  async function issueCreditNote(accountId, invoiceId, { amountCents = null, reason = "", source = "manual", id = null, refundTxId = null, testMode = false } = {}) {
+    const invRef = col("invoice").doc(invoiceId);
+    const cnRef = id ? col("credit_note").doc(id) : col("credit_note").doc();
+    const now = clock();
+    return db.runTransaction(async (tx) => {
+      if (id) {
+        const ex = await tx.get(cnRef);
+        if (ex.exists) return { duplicate: true, credit_note: { id: cnRef.id, ...ex.data() } };
+      }
+      const snap = await tx.get(invRef);
+      if (!snap.exists || snap.data().account_id !== accountId) throw bad("Invoice not found.");
+      const inv = snap.data();
+      if (!inv.number || ["draft", "recurring"].includes(inv.status) || inv.number === "RECURRING") throw pre("Only an invoice that was sent can get a credit note.");
+      const lines = inv.gst?.lines?.length ? inv.gst.lines : gst.legacyLines(inv);
+      const total = lines.reduce((a, l) => a + (Number(l.total_minor) || 0), 0);
+      const credited = Number(inv.credited_cents) || 0;
+      const room = Math.max(total - credited, 0);
+      if (room <= 0) {
+        if (source === "manual") throw pre("This invoice has already been fully credited.");
+        return { skipped: "fully_credited" };
+      }
+      if (source === "manual" && amountCents !== null && amountCents > room) throw bad(`You can credit at most ${money(room, inv.currency)} on this invoice.`);
+      const amount = amountCents === null ? room : Math.min(amountCents, room);
+      const c = gst.creditLines(lines, inv.credit_lines || [], amount);
+      const day = gst.istDate(now);
+      const num = await reserveNumber(tx, accountId, "credit_note", inv.gst ? { gstDate: day } : {});
+      const note = {
+        account_id: accountId, invoice_id: invoiceId, invoice_number: inv.number, invoice_date: inv.issue_date || String(inv.created_at || "").slice(0, 10),
+        invoice_total_minor: Number(inv.total_cents) || 0, number: num.number, date: day, status: "issued", reason: str(reason, 200) || "Credit note", source,
+        refund_transaction_id: refundTxId, customer_name: inv.customer_name || "", customer_email: inv.customer_email || "", customer_phone: inv.customer_phone || "",
+        contact_id: inv.contact_id || null, currency: inv.currency || "usd", lines: c.lines,
+        subtotal_cents: c.totals.taxable_minor, tax_cents: c.totals.tax_minor, total_cents: c.totals.total_minor, tax_name: inv.tax_name || "",
+        gst: inv.gst ? { version: inv.gst.version || 1, supply: inv.gst.supply, seller: inv.gst.seller, buyer: inv.gst.buyer, lines: c.lines, totals: c.totals } : null,
+        test_mode: Boolean(testMode || inv.paid_test_mode), public_token: token(), created_at: iso(now),
+      };
+      tx.set(cnRef, note);
+      num.commit();
+      const patch = { credited_cents: credited + c.totals.total_minor, credit_lines: c.credited, credit_note_ids: [...(inv.credit_note_ids || []), cnRef.id], last_credit_note_at: iso(now) };
+      if (source === "manual") {
+        const open = (Number(inv.credited_open_cents) || 0) + c.totals.total_minor;
+        patch.credited_open_cents = open;
+        const after = { ...inv, ...patch };
+        if (["sent", "partially_paid"].includes(inv.status)) {
+          patch.amount_due_cents = invoiceDue(after);
+          // Nothing paid and nothing left to pay: the invoice is closed by the note.
+          if (!(Number(inv.amount_paid_cents) > 0) && invoiceOwed(after) <= 0) Object.assign(patch, { status: "void", voided_at: iso(now), void_reason: "credited", checkout_session_id: null, checkout_session_expires_at: null });
+          else if (invoiceDue(after) <= 0) Object.assign(patch, { status: "paid", paid_at: inv.paid_at || iso(now), needs_review: false, review_reason: null });
+        }
+      }
+      tx.update(invRef, patch);
+      return { credit_note: { id: cnRef.id, ...note } };
+    });
+  }
+
+  /** A refund of an invoice payment (or of a payment-link payment that issued one) issues a credit note for it. */
+  async function creditForRefund(txRow, amount, refundedAfter, reason = "") {
+    const invoiceId = txRow.source === "invoice" ? txRow.source_id : txRow.invoice_id || null;
+    if (!invoiceId || txRow.duplicate_payment || !(amount > 0)) return null;
+    try {
+      return await issueCreditNote(txRow.account_id, invoiceId, {
+        amountCents: amount, reason: reason || "Refund", source: "refund", id: `cn_${txRow.id}_${refundedAfter}`, refundTxId: txRow.id, testMode: isTestPayment(txRow),
+      });
+    } catch (err) {
+      // The refund itself went through; the note can be issued by hand from the invoice.
+      console.warn(`[payments] credit note for refund of ${txRow.id} not issued:`, err.message);
+      return null;
+    }
   }
 
   /**
@@ -1124,7 +1453,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const first = trialDays > 0 ? anchor : nthPeriod(anchor, interval, count, 1);
     return {
       account_id: accountId, product_id: product.id, product_name: product.name, customer_name: customer.name, customer_email: customer.email, customer_phone: customer.phone || "",
-      contact_id: customer.contact_id || null, price_cents: item.price_cents, interval, interval_count: count, currency: "usd",
+      contact_id: customer.contact_id || null, price_cents: item.price_cents, interval, interval_count: count, currency: item.currency || product.currency || "usd",
       status: trialDays > 0 ? "trialing" : "active", mode, anchor_at: iso(anchor), cycles: trialDays > 0 ? 0 : 1,
       current_period_start: iso(nowMs), current_period_end: iso(first), next_billing_at: iso(first),
       cancel_at_period_end: false, retry_count: 0, next_retry_at: null, created_at: iso(nowMs), ...extra,
@@ -1287,7 +1616,26 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
   }
 
   function linkTotals(doc, coupon) {
-    return computeTotals(doc.items, { coupon, taxPercent: doc.tax_percent || 0 });
+    return docTotals(doc, { coupon, discountPercent: 0 });
+  }
+
+  /**
+   * What the public page shows of a document's GST: title (Tax Invoice / Bill of Supply), seller and buyer GSTIN and
+   * state, place of supply, per-line HSN/SAC, rate and tax, the CGST / SGST / IGST totals, the amount in words and
+   * the notes the law asks for. Null for a document without GST.
+   */
+  function gstView(doc, g = doc.gst, kind = "invoice") {
+    if (!g?.supply) return null;
+    const pos = g.supply.place_of_supply || {};
+    return {
+      title: gst.docTitle(g, kind), tax: g.supply.tax, b2b: Boolean(g.supply.b2b), export: Boolean(g.supply.export),
+      place_of_supply: g.supply.export ? `Outside India (${g.supply.country})` : gst.posLabel(pos.code),
+      seller: { gstin: g.seller?.gstin || "", legal_name: g.seller?.legal_name || "", state: gst.stateName(g.seller?.state_code), state_code: g.seller?.state_code || "", registration: g.seller?.registration || "" },
+      buyer: { gstin: g.buyer?.gstin || "", state: gst.stateName(g.buyer?.state_code), state_code: g.buyer?.state_code || "", country: g.buyer?.country || "IN" },
+      lines: (g.lines || []).map((l) => ({ name: l.name, hsn_sac: l.hsn_sac, qty: l.qty, unit_minor: l.unit_minor, gst_rate: l.gst_rate, taxable_minor: l.taxable_minor, tax_minor: l.tax_minor, total_minor: l.total_minor })),
+      totals: g.totals, summary: gst.rateSummary(g.lines || []), notes: gst.docNotes(g),
+      amount_in_words: gst.amountInWords(g.totals?.total_minor ?? 0, doc.currency || "inr"),
+    };
   }
 
   async function getPublic(type, tokenValue, { couponCode = null } = {}) {
@@ -1298,11 +1646,14 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const business = await businessFor(doc.account_id, settings);
     let totals = { subtotal_cents: doc.subtotal_cents, discount_cents: doc.discount_cents || 0, tax_cents: doc.tax_cents || 0, total_cents: doc.total_cents };
     let coupon = null;
+    let g = doc.gst || null;
     if (type === "link" && couponCode) {
       if (!doc.allow_coupons) throw pre("Coupons cannot be used on this payment.");
       const c = await usableCoupon(doc.account_id, couponCode);
-      totals = linkTotals(doc, c);
-      coupon = { code: c.code, name: c.name, discount_cents: totals.coupon_discount_cents };
+      const t = linkTotals(doc, c);
+      totals = { subtotal_cents: t.subtotal_cents, discount_cents: t.discount_cents, tax_cents: t.tax_cents, total_cents: t.total_cents, coupon_discount_cents: t.coupon_discount_cents };
+      if (t.gst) g = t.gst;
+      coupon = { code: c.code, name: c.name, discount_cents: t.coupon_discount_cents };
     }
     let recurring = [];
     if (type === "link") {
@@ -1317,6 +1668,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       type, business_name: business.name, business_email: business.email, business_phone: business.phone,
       title: doc.title || doc.name, description: doc.description || "", number: doc.number || null, customer_name: doc.customer_name || null,
       items: doc.items, ...totals, tax_name: doc.tax_name || "", coupon: coupon || (doc.coupon_code ? { code: doc.coupon_code, discount_cents: doc.coupon_discount_cents || 0 } : null),
+      business_address: business.address || "", customer_gstin: doc.customer_gstin || "", gst: gstView({ ...doc, ...totals }, g, type === "estimate" ? "estimate" : "invoice"),
       currency: doc.currency || "usd", status, due_date: doc.due_date || null, expires_on: doc.expires_on || null, notes: doc.notes || "",
       payments_ready: conn.connected && (conn.mode === "test" || conn.server_ready),
       mode: conn.mode, test_mode: conn.mode !== "stripe" || !conn.livemode,
@@ -1410,22 +1762,58 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       if (couponId && settled.first) await redeemCoupon(couponId);
       return { ok: true, id: tx.id, invoice_status: settled.status || null };
     }
+    let invoiceId = null;
     if (type === "link") {
-      for (const item of doc.items.filter((i) => i.product_id)) {
+      for (const [k, item] of doc.items.entries()) {
+        if (!item.product_id) continue;
         const prod = await col("product").doc(item.product_id).get();
         if (!prod.exists || prod.data().account_id !== doc.account_id || prod.data().interval === "one_time") continue;
         const product = { id: item.product_id, ...prod.data() };
-        const unit = Math.round(item.unit_cents * item.qty * (1 + (doc.tax_percent || 0) / 100));
+        const unit = itemGross(doc, k);
         const extra = { source_link_id: doc.id, first_transaction_id: tx.id };
         if (mode === "stripe") Object.assign(extra, { stripe_subscription_id: stripeSub?.id || null, stripe_customer_id: stripeSub?.customer || null, ...(typeof livemode === "boolean" ? { livemode } : {}) });
         else Object.assign(extra, { mock_behavior: mockBehavior || "ok", card_label: method });
-        const row = newSubscription({ accountId: doc.account_id, product, item: { price_cents: unit }, customer: { ...payer, contact_id: doc.contact_id || null }, mode, extra });
+        const row = newSubscription({ accountId: doc.account_id, product, item: { price_cents: unit, currency: doc.currency || "usd" }, customer: { ...payer, contact_id: doc.contact_id || null }, mode, extra });
         const subRef = await col("subscription").add(row);
         await subscriptionWritten(subRef.id, null, row);
       }
+      // GST: the payment is the time of supply, so a paid tax invoice is issued for it (and is what a refund credits).
+      if (doc.gst) {
+        invoiceId = await issueLinkInvoice(doc, { txId: tx.id, amount, couponId, payer, method, testMode: isTestPayment({ mode, livemode }) })
+          .catch((err) => { console.error(`[payments] tax invoice for payment ${tx.id} not issued:`, err.message); return null; });
+      }
     }
     if (couponId) await redeemCoupon(couponId);
-    return { ok: true, id: tx.id };
+    return { ok: true, id: tx.id, ...(invoiceId ? { invoice_id: invoiceId } : {}) };
+  }
+
+  /**
+   * The tax invoice for a payment-link payment (GST accounts): created paid, numbered in the financial year's series,
+   * with the coupon the payer used. Deterministic id per payment, so a replayed payment issues it once.
+   */
+  async function issueLinkInvoice(link, { txId, amount, couponId, payer, method, testMode }) {
+    const ref = col("invoice").doc(`pl_${txId}`);
+    const coupon = couponId ? await col("coupon").doc(couponId).get().then((s) => (s.exists ? { id: s.id, ...s.data() } : null)).catch(() => null) : null;
+    const t = linkTotals(link, coupon);
+    const nowIso = iso(clock());
+    await db.runTransaction(async (tx) => {
+      const ex = await tx.get(ref);
+      if (ex.exists) return;
+      const day = gst.istDate(clock());
+      const num = await reserveNumber(tx, link.account_id, "invoice", { gstDate: day });
+      tx.set(ref, {
+        account_id: link.account_id, customer_name: payer.name || payer.email || "Customer", customer_email: payer.email || "", customer_phone: payer.phone || "",
+        contact_id: link.contact_id || null, customer_gstin: "", customer_state_code: link.gst.buyer?.state_code || link.gst.seller?.state_code || "", customer_country: "IN", customer_address: "",
+        title: link.name || "Payment", items: link.items, discount_percent: 0, coupon_code: coupon?.code || null, coupon_id: coupon?.id || null,
+        ...t, notes: "", currency: link.currency || "usd", status: "paid", number: num.number, issue_date: day, due_date: day, issued_at: nowIso, sent_at: null,
+        paid_at: nowIso, paid_via: method, amount_paid_cents: amount, amount_due_cents: 0, transaction_id: txId, payment_transaction_ids: [txId],
+        needs_review: amount !== t.total_cents, review_reason: amount === t.total_cents ? null : amount < t.total_cents ? "underpaid" : "overpaid",
+        paid_test_mode: Boolean(testMode), public_token: token(), reminders_sent: [], source: "payment_link", link_id: link.id, created_at: nowIso,
+      });
+      num.commit();
+    });
+    await col("transaction").doc(txId).update({ invoice_id: ref.id }).catch(() => {});
+    return ref.id;
   }
 
   /** Test-mode payment (mock provider). Only Stripe's published test cards are accepted. */
@@ -1470,7 +1858,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       const out = attachFail
         ? { ok: false, failure_message: attachFail.message }
         : await provider.charge({
-          customerId: null, paymentMethodId: null, behavior: v.card.behavior, amount, currency: "usd",
+          customerId: null, paymentMethodId: null, behavior: v.card.behavior, amount, currency: doc.currency || "usd",
           description: doc.title || doc.name, idempotencyKey: payer.idempotency_key ? `${type}:${doc.id}:${str(payer.idempotency_key, 80)}` : `${type}:${doc.id}:${tokenValue}:${v.card.last4}:${clock()}`,
           connectedAccount: conn.account_id,
         });
@@ -1478,7 +1866,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       if (!out.ok) {
         await recordTx({
           account_id: doc.account_id, source: type, source_id: doc.id, description: doc.title || doc.name, customer_name: who.name, customer_email: who.email,
-          amount_cents: amount, method, status: "failed", mode: "test", failure_message: out.failure_message, created_at: iso(clock()),
+          amount_cents: amount, currency: doc.currency || "usd", method, status: "failed", mode: "test", failure_message: out.failure_message, created_at: iso(clock()),
         });
         throw pre(out.failure_message || "Your card was declined.");
       }
@@ -1536,13 +1924,13 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       }
     }
     if (recurringItems.length) {
-      const taxMul = 1 + (doc.tax_percent || 0) / 100;
       params.mode = "subscription";
-      params.line_items = doc.items.map((item) => {
+      params.line_items = doc.items.map((item, k) => {
         const rec = recurringItems.find((r) => r.item === item);
+        // The price of one unit including its tax (GST per line, or the flat rate).
         return {
           quantity: item.qty,
-          price_data: { currency: "usd", unit_amount: Math.round(item.unit_cents * taxMul), product_data: { name: item.name }, ...(rec ? { recurring: { interval: rec.product.interval, interval_count: rec.product.interval_count || 1 } } : {}) },
+          price_data: { currency: doc.currency || "usd", unit_amount: doc.gst ? Math.round(itemGross(doc, k) / Math.max(item.qty, 1)) : Math.round(item.unit_cents * (1 + (doc.tax_percent || 0) / 100)), product_data: { name: item.name }, ...(rec ? { recurring: { interval: rec.product.interval, interval_count: rec.product.interval_count || 1 } } : {}) },
         };
       });
       const trial = Math.max(...recurringItems.map((r) => Number(r.product.trial_days || 0)));
@@ -1871,6 +2259,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         const status = refunded >= tx.amount_cents ? "refunded" : "partially_refunded";
         await col("transaction").doc(tx.id).update({ status, refunded_cents: refunded, refunded_at: iso(clock()) });
         await invoiceRefunded(tx, status, tx.account_id);
+        await creditForRefund(tx, refunded - Number(tx.refunded_cents || 0), refunded, "Refund");
         return { ok: true };
       }
       case "charge.dispute.created": {
@@ -2040,11 +2429,20 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       title, items: [item], tax_rate_id: settings.default_tax_rate_id || null,
       issue_date: today(), due_date: addDays(today(), termsDays(settings)),
     });
-    await col("invoice").doc(inv.id).update({ source: "text_to_pay", status: "sent", sent_at: iso(clock()) });
+    // Marked sent (issued: a GST invoice takes its number now, in the same transaction).
+    const invRef = col("invoice").doc(inv.id);
+    const number = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(invRef);
+      const cur = snap.data();
+      const issued = await issueNumber(tx, accountId, cur);
+      tx.update(invRef, { ...(issued?.fields || {}), source: "text_to_pay", status: "sent", sent_at: iso(clock()) });
+      issued?.commit();
+      return issued?.fields.number || cur.number;
+    });
     let delivery = null;
     // already marked sent above, so this is a (first) delivery: "resend", not "send" (which never sends a sent invoice twice)
     if (send && (send.email || send.sms)) delivery = (await invoiceAction(accountId, inv.id, "resend", { channels: send })).delivery;
-    return { ok: true, type: "invoice", id: inv.id, number: inv.number, url: publicUrl("invoice", inv.public_token), amount_cents: inv.total_cents, token: inv.public_token, delivery };
+    return { ok: true, type: "invoice", id: inv.id, number, url: publicUrl("invoice", inv.public_token), amount_cents: inv.total_cents, token: inv.public_token, delivery };
   }
 
   // ------------------------------------------------------------- PDF data ----
@@ -2053,12 +2451,40 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     return { type, doc, business: await businessFor(doc.account_id, settings), footer: settings.invoice_footer || "" };
   }
   async function pdfDataOwned(accountId, type, id) {
-    if (!["invoice", "estimate"].includes(type)) throw bad("Only invoices and estimates have a PDF.");
+    if (!["invoice", "estimate", "credit_note"].includes(type)) throw bad("Only invoices, estimates and credit notes have a PDF.");
     return documentForPdf(type, await getOwned(type, accountId, id));
   }
   async function pdfDataPublic(type, tokenValue) {
     if (!["invoice", "estimate"].includes(type)) throw bad("Only invoices and estimates have a PDF.");
     return documentForPdf(type, await findByToken(type, tokenValue));
+  }
+
+  // ---------------------------------------------------------------- GSTR-1 ----
+  /** Every document of a collection for one account (paged in id order: no 1,000 cap). */
+  async function allOf(type, accountId) {
+    const out = [];
+    await pageThrough(col(type).where("account_id", "==", accountId), { pageSize: 500 }, async (d) => { out.push({ id: d.id, ...d.data() }); });
+    return out;
+  }
+
+  /**
+   * GSTR-1-style CSVs (B2B, B2CL, B2CS, CDNR, CDNUR, EXP, HSN, documents issued) of this account's GST invoices and
+   * credit notes dated `from`..`to` (YYYY-MM-DD, at most ~13 months). Test-mode documents are left out.
+   * Returns { files, summary, warnings, filename }.
+   */
+  async function gstr1Export(accountId, { from, to }) {
+    let range;
+    try { range = gst.cleanRange(from, to); } catch (err) { throw bad(err.message); }
+    const [invoices, notes] = await Promise.all([allOf("invoice", accountId), allOf("credit_note", accountId)]);
+    const docs = [
+      ...invoices.filter((i) => i.gst && i.number && i.number !== "RECURRING" && !["draft", "recurring"].includes(i.status) && !i.paid_test_mode)
+        .map((i) => ({ kind: "invoice", number: i.number, date: i.issue_date, currency: i.currency, total_minor: i.total_cents, gst: i.gst })),
+      ...notes.filter((n) => n.gst && !n.test_mode)
+        .map((n) => ({ kind: "credit_note", number: n.number, date: n.date, currency: n.currency, total_minor: n.total_cents, gst: n.gst, invoice_number: n.invoice_number, invoice_date: n.invoice_date, invoice_total_minor: n.invoice_total_minor })),
+    ];
+    const out = gst.gstr1({ docs, ...range });
+    const settings = await getSettings(accountId);
+    return { ...out, seller_gstin: settings.gst?.gstin || "", filename: `GSTR1_${settings.gst?.gstin || accountId}_${range.from}_${range.to}.zip` };
   }
 
   const TICK_STEPS = ["recurring", "reminders", "renewals", "expired_estimates", "parked_webhooks"];
@@ -2114,7 +2540,8 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     getPublic, publicPay, createCheckout, confirmCheckout, estimateRespond, handleStripeEvent, applyCheckoutSession,
     getSettings, saveSettings, settingsView, connection, stripeConnectUrl, agencyConnectUrl, stripeConnectCallback, stripeDisconnect, mockConnect,
     createPaymentLinkForContact, pdfDataOwned, pdfDataPublic, generateRecurring, sendReminders, renewSubscriptions, expireEstimates, tick, scheduledTick,
+    issueCreditNote, gstr1Export,
   };
 }
 
-module.exports = { createPaymentsService, addInterval, nthPeriod, computeTotals, couponProblem, reminderDue, monthlyValue, documentEmail };
+module.exports = { createPaymentsService, addInterval, nthPeriod, computeTotals, couponProblem, reminderDue, monthlyValue, documentEmail, invoiceDue, CURRENCIES };

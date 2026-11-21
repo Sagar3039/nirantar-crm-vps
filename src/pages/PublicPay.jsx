@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { payPublic, saveBase64Pdf } from "@/lib/billingApi";
-import { fmtUsd, fmtDate } from "@/components/billing/shared";
+import { fmtMoney, fmtDate } from "@/components/billing/shared";
 import { useNoIndex } from "@/hooks/usePageHead";
 
 const fmtNum = (v) => v.replace(/\D/g, "").slice(0, 19).replace(/(.{4})/g, "$1 ").trim();
@@ -66,6 +66,9 @@ export default function PublicPay() {
 
   const d = state.data;
   const testMode = d?.mode !== "stripe";
+  /** Amounts in the document's own currency (INR with Indian grouping). */
+  const money = (minor) => fmtMoney(minor, String(d?.currency || "usd").toUpperCase());
+  const g = d?.gst || null;
 
   const applyCoupon = async () => {
     setCoupon((c) => ({ ...c, busy: true, error: "" }));
@@ -158,7 +161,7 @@ export default function PublicPay() {
         <>
           <div className="mx-auto mb-4 grid h-11 w-11 place-items-center rounded-full border border-emerald-500/25 bg-emerald-500/10"><CheckCircle2 className="w-5 h-5 text-emerald-400" aria-hidden="true" /></div>
           <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink">Payment Received</h1>
-          <p className="mt-1.5 text-[13.5px] text-ink-2"><span className="tabular-nums">{fmtUsd(done.amount_cents)}</span> paid to {d.business_name}.</p>
+          <p className="mt-1.5 text-[13.5px] text-ink-2"><span className="tabular-nums">{money(done.amount_cents)}</span> paid to {d.business_name}.</p>
           {done.receipt && <p className="mt-4 text-[12px] text-ink-3">Reference <span className="font-mono text-ink-2">{done.receipt}</span></p>}
           {testMode && <p className="mt-3 text-[12px] text-amber-300">Test mode: no real money moved.</p>}
           {type === "invoice" && <Button variant="outline" size="sm" className="mt-5" onClick={downloadPdf}><Download aria-hidden="true" /> Download Receipt PDF</Button>}
@@ -171,6 +174,8 @@ export default function PublicPay() {
   // A partly paid invoice is paid off with its balance; one on hold (paid in another currency) waits for the business.
   const partlyPaid = d.type === "invoice" && d.status === "partially_paid";
   const payCents = d.type === "invoice" && d.amount_due_cents != null ? d.amount_due_cents : d.total_cents;
+  // Credit notes that lowered what an open invoice asks for (total - paid - still due).
+  const credited = d.type === "invoice" && ["sent", "partially_paid"].includes(d.status) && d.amount_due_cents != null ? Math.max((d.total_cents || 0) - (d.amount_paid_cents || 0) - d.amount_due_cents, 0) : 0;
   const canPay = !isEstimate && d.payments_ready && !d.on_hold && (d.type === "link" ? d.status === "open" : d.status === "sent" || (partlyPaid && payCents > 0));
   const canRespond = isEstimate && d.status === "sent";
   const bannerMsg = isEstimate
@@ -202,7 +207,7 @@ export default function PublicPay() {
         <section className="panel p-6 md:col-span-3" aria-labelledby="pay-title">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-[12.5px] text-ink-3">{isEstimate ? "Estimate" : d.type === "invoice" ? "Invoice" : "Payment"}</p>
+              <p className="text-[12.5px] text-ink-3">{g?.title && d.type === "invoice" ? g.title : isEstimate ? "Estimate" : d.type === "invoice" ? "Invoice" : "Payment"}</p>
               <h1 id="pay-title" className="mt-0.5 text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink">{d.title}</h1>
             </div>
             {d.type !== "link" && <Button variant="ghost" size="sm" onClick={downloadPdf}><Download aria-hidden="true" /> PDF</Button>}
@@ -214,25 +219,48 @@ export default function PublicPay() {
           )}
           {d.description && <p className="mt-2 text-[13px] text-ink-2">{d.description}</p>}
           {d.customer_name && <p className="mt-4 text-[13px] text-ink-3">{isEstimate ? "Prepared for" : "Billed to"} <span className="font-medium text-ink-2">{d.customer_name}</span></p>}
+          {g && (
+            <dl className="mt-3 grid gap-x-6 gap-y-1 text-[12.5px] sm:grid-cols-2">
+              {g.seller.gstin && <div><dt className="inline text-ink-3">GSTIN of {d.business_name}: </dt><dd className="inline font-mono text-ink-2">{g.seller.gstin}</dd></div>}
+              {g.buyer.gstin && <div><dt className="inline text-ink-3">Your GSTIN: </dt><dd className="inline font-mono text-ink-2">{g.buyer.gstin}</dd></div>}
+              <div><dt className="inline text-ink-3">Place of supply: </dt><dd className="inline text-ink-2">{g.place_of_supply}</dd></div>
+              {g.seller.registration === "regular" && <div><dt className="inline text-ink-3">Tax: </dt><dd className="inline text-ink-2">{{ cgst_sgst: "CGST + SGST", igst: "IGST", zero_rated: "Zero-rated export", none: "No GST" }[g.tax]}</dd></div>}
+            </dl>
+          )}
 
           <div className="mt-5 divide-y divide-line border-t border-line text-[13.5px]">
             {d.items.map((i, k) => (
               <div key={k} className="flex justify-between gap-4 py-2.5">
-                <span className="text-ink-2">{i.name} <span className="text-ink-3">× {i.qty}</span></span>
-                <span className="tabular-nums text-ink-2">{fmtUsd(i.qty * i.unit_cents)}</span>
+                <span className="text-ink-2">
+                  {i.name} <span className="text-ink-3">× {i.qty}</span>
+                  {g?.lines?.[k] && (g.lines[k].hsn_sac || g.tax !== "none") && (
+                    <span className="block text-[11.5px] text-ink-3">{[g.lines[k].hsn_sac && `HSN/SAC ${g.lines[k].hsn_sac}`, g.tax !== "none" && `GST ${g.lines[k].gst_rate}%`].filter(Boolean).join(" · ")}</span>
+                  )}
+                </span>
+                <span className="tabular-nums text-ink-2">{money(i.qty * i.unit_cents)}</span>
               </div>
             ))}
-            {d.discount_cents > 0 && <div className="flex justify-between py-2.5 text-emerald-300"><span>Discount{d.coupon?.code ? ` (${d.coupon.code})` : ""}</span><span className="tabular-nums">-{fmtUsd(d.discount_cents)}</span></div>}
-            {d.tax_cents > 0 && <div className="flex justify-between py-2.5 text-ink-2"><span>{d.tax_name || "Tax"}</span><span className="tabular-nums">{fmtUsd(d.tax_cents)}</span></div>}
-            <div className="flex justify-between py-3 text-[15px] font-semibold text-ink"><span>Total</span><span className="tabular-nums">{fmtUsd(d.total_cents)}</span></div>
-            {partlyPaid && (
+            {d.discount_cents > 0 && <div className="flex justify-between py-2.5 text-emerald-300"><span>Discount{d.coupon?.code ? ` (${d.coupon.code})` : ""}</span><span className="tabular-nums">-{money(d.discount_cents)}</span></div>}
+            {g ? (
               <>
-                <div className="flex justify-between py-2.5 text-ink-2"><span>Paid so far</span><span className="tabular-nums">-{fmtUsd(d.amount_paid_cents)}</span></div>
-                <div className="flex justify-between py-3 text-[15px] font-semibold text-ink"><span>Balance due</span><span className="tabular-nums">{fmtUsd(payCents)}</span></div>
+                <div className="flex justify-between py-2.5 text-ink-2"><span>Taxable value</span><span className="tabular-nums">{money(g.totals.taxable_minor)}</span></div>
+                {g.totals.cgst_minor > 0 && <div className="flex justify-between py-2.5 text-ink-2"><span>CGST</span><span className="tabular-nums">{money(g.totals.cgst_minor)}</span></div>}
+                {g.totals.sgst_minor > 0 && <div className="flex justify-between py-2.5 text-ink-2"><span>SGST</span><span className="tabular-nums">{money(g.totals.sgst_minor)}</span></div>}
+                {g.totals.igst_minor > 0 && <div className="flex justify-between py-2.5 text-ink-2"><span>IGST</span><span className="tabular-nums">{money(g.totals.igst_minor)}</span></div>}
+              </>
+            ) : d.tax_cents > 0 && <div className="flex justify-between py-2.5 text-ink-2"><span>{d.tax_name || "Tax"}</span><span className="tabular-nums">{money(d.tax_cents)}</span></div>}
+            <div className="flex justify-between py-3 text-[15px] font-semibold text-ink"><span>Total</span><span className="tabular-nums">{money(d.total_cents)}</span></div>
+            {g?.amount_in_words && <p className="py-2 text-[12px] text-ink-3">{g.amount_in_words}</p>}
+            {(partlyPaid || credited > 0) && (
+              <>
+                {credited > 0 && <div className="flex justify-between py-2.5 text-emerald-300"><span>Credit notes</span><span className="tabular-nums">-{money(credited)}</span></div>}
+                {d.amount_paid_cents > 0 && <div className="flex justify-between py-2.5 text-ink-2"><span>Paid so far</span><span className="tabular-nums">-{money(d.amount_paid_cents)}</span></div>}
+                <div className="flex justify-between py-3 text-[15px] font-semibold text-ink"><span>Balance due</span><span className="tabular-nums">{money(payCents)}</span></div>
               </>
             )}
           </div>
           {d.notes && <p className="mt-3 whitespace-pre-wrap text-[12.5px] text-ink-3">{d.notes}</p>}
+          {g?.notes?.length > 0 && <ul className="mt-3 space-y-0.5 text-[11.5px] text-ink-3">{g.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
           {d.recurring && (
             <div className="mt-3 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
               This purchase starts a subscription: {d.recurring_items.map((r) => `${r.name} ${every(r)}${r.trial_days ? ` after a ${r.trial_days}-day trial` : ""}`).join(", ")}. Cancel any time by contacting {d.business_name}.
@@ -257,7 +285,7 @@ export default function PublicPay() {
                   <p className="text-[12.5px] text-ink-3">Type your full name to accept. {d.business_name} will then send you an invoice.</p>
                   <div><Label htmlFor="est-name" className={fieldLabel}>Full name</Label><Input id="est-name" autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
                   {err && <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{err}</p>}
-                  <Button type="submit" disabled={busy || !f.name.trim()} className="w-full">{busy && <Loader2 className="animate-spin" aria-hidden="true" />} Accept {fmtUsd(d.total_cents)}</Button>
+                  <Button type="submit" disabled={busy || !f.name.trim()} className="w-full">{busy && <Loader2 className="animate-spin" aria-hidden="true" />} Accept {money(d.total_cents)}</Button>
                   <Button type="button" variant="ghost" onClick={() => setDecline("")} disabled={busy}><XCircle aria-hidden="true" /> Decline</Button>
                 </form>
               )
@@ -305,7 +333,7 @@ export default function PublicPay() {
               )}
               {err && <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{err}</p>}
               <Button type="submit" disabled={busy || (testMode && (!f.number || !f.expiry || !f.cvc)) || (d.type === "link" && !f.email)} className="mt-1 w-full">
-                {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />} {busy ? (testMode ? "Processing…" : "Opening Stripe…") : testMode ? `Pay ${fmtUsd(payCents)}` : `Pay ${fmtUsd(payCents)} with Stripe`}
+                {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />} {busy ? (testMode ? "Processing…" : "Opening Stripe…") : testMode ? `Pay ${money(payCents)}` : `Pay ${money(payCents)} with Stripe`}
               </Button>
               {testMode ? (
                 <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-300">

@@ -506,7 +506,7 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertSucceeds(ref(as('ownerA'), 'Contact', 'c1').update({ name: 'y' }));
     });
     it('function-only collections are closed to the browser', async () => {
-      for (const c of ['PaySettings', 'PayEstimate', 'PayCoupon', 'CalendarSecrets', 'RateLimits', 'EmailReplyRoute', 'Idea', 'SiteVisit', 'SendgridEvent']) {
+      for (const c of ['PaySettings', 'PayEstimate', 'PayCoupon', 'PayCreditNote', 'CalendarSecrets', 'RateLimits', 'EmailReplyRoute', 'Idea', 'SiteVisit', 'SendgridEvent']) {
         await assertFails(ref(as('pa'), c, 'x').set({ sub_account_id: 'S1', agency_id: 'A' }));
         await assertFails(ref(as('ownerA'), c, 'x').get());
       }
@@ -616,6 +616,29 @@ describe('firestore.rules (emulator)', { skip }, () => {
         await assertFails(ref(as(who), 'FoundingClaim', 'B').set({ agency_id: 'B' }));
       }
       await assertFails(ref(anon(), 'BillingAdjustment', 'adj_1').get());
+    });
+    // GST invoicing: credit notes and the gap-free number counters are tax records only the functions write.
+    it('GST credit notes and number counters are closed to the browser, including the owning agency and sub-account', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await db.collection('BillingCreditNote').doc('cn_1').set({ account_key: 'agency_A', agency_id: 'A', number: 'CN/26-27/0001', total_minor: 11800 });
+        await db.collection('TaxDocCounter').doc('platform_invoice_2026').set({ next: 7 });
+        await db.collection('PayCreditNote').doc('pcn_1').set({ account_id: 'S1', sub_account_id: 'S1', agency_id: 'A', number: 'CN/26-27/0001', total_cents: 500 });
+      });
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'BillingCreditNote', 'cn_1').get());
+        await assertFails(ref(as(who), 'BillingCreditNote', 'cn_1').update({ total_minor: 1 }));
+        await assertFails(ref(as(who), 'BillingCreditNote', 'cn_2').set({ account_key: 'agency_A', total_minor: 100000 }));
+        await assertFails(ref(as(who), 'BillingCreditNote', 'cn_1').delete());
+        await assertFails(ref(as(who), 'TaxDocCounter', 'platform_invoice_2026').get());
+        await assertFails(ref(as(who), 'TaxDocCounter', 'platform_invoice_2026').update({ next: 1 }));
+        await assertFails(ref(as(who), 'TaxDocCounter', 'agency_A_invoice_2026').set({ next: 1 }));
+        await assertFails(ref(as(who), 'PayCreditNote', 'pcn_1').get());
+        await assertFails(ref(as(who), 'PayCreditNote', 'pcn_1').update({ total_cents: 1 }));
+        await assertFails(ref(as(who), 'PayCreditNote', 'pcn_1').delete());
+      }
+      await assertFails(ref(anon(), 'PayCreditNote', 'pcn_1').get());
+      await assertFails(ref(anon(), 'TaxDocCounter', 'platform_invoice_2026').get());
     });
   });
 

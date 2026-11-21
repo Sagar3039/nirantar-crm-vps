@@ -34,6 +34,17 @@
  *   BillingEvent/{id}                         event log
  *   BillingConfig/prices                      prices per non-USD currency (server only), BillingConfig/razorpay
  *   SaasPlan, SaasSubscription                agency reselling (SaaS mode)
+ *   BillingConfig/tax_profile                 the platform's GST registration (platform admin, Platform Settings)
+ *   BillingCreditNote/{id}                    credit notes against paid GST invoices (refunds)
+ *   TaxDocCounter/{seller}_{kind}_{FY}        gap-free GST invoice / credit-note numbers per seller and financial year
+ *
+ * GST (billing/gst.js): the seller of an agency's invoices is the platform (BillingConfig/tax_profile); the seller of a
+ * sub-account's invoices (SaaS plan, client wallet) is its agency (the agency's billing_details.gst_seller). When the
+ * seller has a GST profile, a new invoice gets a `gst` block (place of supply from the buyer's GSTIN / state; CGST +
+ * SGST or IGST; zero-rated or IGST exports) and GST is ADDED to the price: the provider charges the total including
+ * GST. The invoice becomes a tax invoice when it is paid: `tax_number` (<prefix>/<FY>/<seq>) is reserved in the same
+ * transaction that marks it paid, so unpaid or voided attempts never use a number. Refunds of a tax invoice issue
+ * credit notes in their own series. Without a profile nothing changes.
  */
 const crypto = require("node:crypto");
 const core = require("./core");
@@ -43,6 +54,7 @@ const { asPaymentProvider } = require("./providers/legacy");
 const { providerInfo } = require("./providers/registry");
 const { createMetering, mergeUsageDocs, ROLLUP_SHARDS } = require("./metering");
 const { whoPays, mergePolicy } = require("./whoPays");
+const gst = require("./gst");
 
 class BillingError extends Error {
   constructor(code, message) {
@@ -724,13 +736,172 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     return { paymentMethod: pmView(pmId, pm) };
   }
 
+  // ---------------------------------------------------------------- GST ----
+  let taxProfileCache = { at: 0, value: undefined };
+  /** The platform's GST profile (BillingConfig/tax_profile) when it is switched on, else null. Cached briefly. */
+  async function platformTaxProfile() {
+    if (taxProfileCache.value !== undefined && clock() - taxProfileCache.at < PRICE_CACHE_MS) return taxProfileCache.value;
+    const snap = await col("BillingConfig").doc("tax_profile").get();
+    const d = snap.exists ? snap.data() : null;
+    const value = d && d.enabled && gst.isGstSeller(d) ? d : null;
+    taxProfileCache = { at: clock(), value };
+    return value;
+  }
+
+  /** Platform admin: the stored profile (enabled or not) for the settings screen. */
+  async function getTaxProfile() {
+    const snap = await col("BillingConfig").doc("tax_profile").get();
+    return { profile: snap.exists ? snap.data() : null, states: gst.STATES, rates: gst.GST_RATES, default_sac: gst.DEFAULT_SAC };
+  }
+
+  /** Platform admin: saves the platform's GST registration (validated GSTIN, legal name, address, state, prefixes). */
+  async function saveTaxProfile(input = {}, { by = null } = {}) {
+    const s = (v, n = 200) => String(v ?? "").trim().slice(0, n);
+    let profile;
+    if (input.enabled === false) {
+      const cur = (await col("BillingConfig").doc("tax_profile").get()).data() || {};
+      profile = { ...cur, enabled: false };
+    } else {
+      try {
+        profile = { enabled: true, ...gst.cleanSellerProfile(input, { requireAddress: true }) };
+      } catch (err) {
+        throw bad(err.message);
+      }
+      const email = s(input.email).toLowerCase();
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad("Enter a valid email for invoices.");
+      Object.assign(profile, { name: s(input.name, 120) || profile.trade_name || profile.legal_name, email, phone: s(input.phone, 40) });
+    }
+    profile.updated_at = iso(clock());
+    profile.updated_by = by;
+    await col("BillingConfig").doc("tax_profile").set(profile);
+    taxProfileCache = { at: 0, value: undefined };
+    return { ok: true, profile };
+  }
+
+  /**
+   * Who sells to this account, for GST: the platform for an agency, the agency for one of its sub-accounts (SaaS plan,
+   * client wallet). Null when that seller has no GST profile switched on (then invoices are as before, without GST).
+   */
+  async function sellerFor(acc) {
+    if (String(acc.id || "").startsWith("sub_")) {
+      if (!acc.agency_id) return null;
+      const ag = await getAccount(agencyKey(acc.agency_id));
+      const p = agencySellerProfile(ag?.billing_details);
+      return p ? { key: agencyKey(acc.agency_id), profile: p } : null;
+    }
+    const p = await platformTaxProfile();
+    return p ? { key: "platform", profile: p } : null;
+  }
+
+  /** An agency's seller profile from its billing details (identity + gst_seller settings), or null when off / invalid. */
+  function agencySellerProfile(bd) {
+    const gs = bd?.gst_seller;
+    if (!gs?.enabled) return null;
+    try {
+      const p = gst.cleanSellerProfile({
+        ...gs, gstin: bd.gstin || "", legal_name: bd.legal_name || bd.name || "", state_code: bd.state_code || "", pan: bd.pan || "",
+        address: { line1: bd.address?.line1 || "", city: bd.address?.city || "", postal_code: bd.address?.postal_code || "" },
+      });
+      return { ...p, name: bd.name || p.legal_name, email: bd.email || "", phone: bd.phone || "" };
+    } catch {
+      return null;
+    }
+  }
+
+  /** The buyer of an account's invoices, from its billing details: GSTIN (B2B), state, country (India unless set). */
+  function buyerOf(acc) {
+    const bd = acc.billing_details || {};
+    const gstin = bd.gstin || (gst.validateGstin(bd.tax_id).ok ? bd.tax_id : "");
+    const address = [bd.address?.line1, bd.address?.city, bd.address?.postal_code].filter(Boolean).join(", ");
+    try {
+      return gst.cleanBuyer({ name: bd.legal_name || bd.name || "", gstin, state_code: bd.state_code, country: bd.address?.country || "IN", address });
+    } catch {
+      return { name: bd.legal_name || bd.name || "", gstin: "", state_code: "", country: String(bd.address?.country || "IN").toUpperCase(), address };
+    }
+  }
+
+  /** { seller_key, profile, buyer } when the account's invoices carry GST, else null. */
+  async function taxContext(acc) {
+    const seller = await sellerFor(acc);
+    return seller ? { seller_key: seller.key, profile: seller.profile, buyer: buyerOf(acc) } : null;
+  }
+
+  /**
+   * GST on an invoice's lines (all at the seller's default SAC and rate). Lines that are all charges are taxed one by
+   * one; a mix with credits (a plan change: unused time back, new plan) is taxed on its net value as one line.
+   */
+  function gstForLines(tax, items, subtotal, description = "") {
+    const p = tax.profile;
+    const sac = p.default_sac || gst.DEFAULT_SAC;
+    const rate = p.default_gst_rate ?? gst.DEFAULT_GST_RATE;
+    const charges = items.every((l) => (Number(l.amount_cents) || 0) >= 0);
+    const lines = charges
+      ? items.filter((l) => l.amount_cents > 0).map((l) => ({ name: l.description, hsn_sac: sac, qty: 1, unit_minor: l.amount_cents, gst_rate: rate }))
+      : [{ name: String(description || items.map((l) => l.description).join("; ")).slice(0, 200), hsn_sac: sac, qty: 1, unit_minor: subtotal, gst_rate: rate }];
+    return gst.buildGst({ seller: p, buyer: tax.buyer, lines });
+  }
+
+  /** The tax lines shown under an invoice's charges: "CGST 9%", "SGST 9%" or "IGST 18%". */
+  function taxLinesOf(g) {
+    const t = g.totals;
+    const rate = g.lines[0]?.gst_rate ?? 0;
+    if (t.cgst_minor || t.sgst_minor) return [{ description: `CGST ${rate / 2}%`, amount_cents: t.cgst_minor, kind: "tax" }, { description: `SGST ${rate / 2}%`, amount_cents: t.sgst_minor, kind: "tax" }];
+    if (t.igst_minor) return [{ description: `IGST ${rate}%`, amount_cents: t.igst_minor, kind: "tax" }];
+    return [];
+  }
+
+  /** For screens that quote a price before charging: does this account pay GST on top, and at what rate? */
+  async function taxSummary(acc) {
+    const tax = await taxContext(acc).catch(() => null);
+    if (!tax) return { charges_gst: false };
+    const supply = gst.supplyFor(tax.profile, tax.buyer);
+    const rate = supply.tax === "cgst_sgst" || supply.tax === "igst" ? tax.profile.default_gst_rate ?? gst.DEFAULT_GST_RATE : 0;
+    return { charges_gst: rate > 0, rate, kind: supply.tax, doc_type: supply.doc_type, place_of_supply: supply.place_of_supply, seller: tax.seller_key };
+  }
+
+  /** What GST adds to a pre-tax amount for this account (0 without GST): quotes, top-up and mandate checks. */
+  async function gstOn(acc, amountMinor, description = "") {
+    const tax = await taxContext(acc);
+    if (!tax || !(amountMinor > 0)) return 0;
+    return gstForLines(tax, [{ description, amount_cents: amountMinor }], amountMinor, description).totals.tax_minor;
+  }
+
+  /**
+   * The next number of a seller's GST series for the financial year of `now` (IST), read in `tx` (call before its
+   * writes); `commit()` writes the counter. Returns { number, date, commit }.
+   */
+  async function reserveTaxNumber(tx, sellerKey, prefix, kind, now) {
+    const day = gst.istDate(now);
+    const fy = gst.financialYear(day);
+    const ref = col("TaxDocCounter").doc(`${sellerKey}_${kind}_${fy.start}`);
+    const snap = await tx.get(ref);
+    const n = Math.max(Math.round(Number(snap.exists ? snap.data().next : 1)) || 1, 1);
+    let number;
+    try {
+      number = gst.formatDocNumber(prefix, fy.short, n);
+    } catch {
+      number = gst.formatDocNumber(kind === "invoice" ? "INV" : "CN", fy.short, n);
+    }
+    return { number, date: day, commit: () => tx.set(ref, { seller_key: sellerKey, kind, fy: fy.label, next: n + 1, updated_at: iso(now) }) };
+  }
+
   // ------------------------------------------------------- money engine ----
-  function invoiceTotals(acc, lines) {
-    const total = lines.reduce((s, l) => s + l.amount_cents, 0);
+  /**
+   * Lines -> what the invoice charges. `tax` (taxContext) adds GST to the charges; account credit then pays part of the
+   * total (tax included). Tax and credit lines of an earlier copy are recomputed, never counted as charges.
+   */
+  function invoiceTotals(acc, lines, tax = null, description = "") {
+    const items = lines.filter((l) => !["tax", "credit"].includes(l.kind));
+    const subtotal = items.reduce((s, l) => s + l.amount_cents, 0);
+    const g = tax && subtotal > 0 ? gstForLines(tax, items, subtotal, description) : null;
+    const total = g ? g.totals.total_minor : subtotal;
     const credit = Math.max(Number(acc.credit_cents) || 0, 0);
     const creditUsed = total > 0 ? Math.min(credit, total) : 0;
-    const all = creditUsed > 0 ? [...lines.map((l) => ({ ...l })), { description: "Account credit applied", amount_cents: -creditUsed }] : lines.map((l) => ({ ...l }));
-    return { lines: all, subtotal: total, creditUsed, creditCreated: total < 0 ? -total : 0, due: Math.max(total - creditUsed, 0) };
+    const all = [
+      ...items.map((l) => ({ ...l })), ...(g ? taxLinesOf(g) : []),
+      ...(creditUsed > 0 ? [{ description: "Account credit applied", amount_cents: -creditUsed, ...(g ? { kind: "credit" } : {}) }] : []),
+    ];
+    return { lines: all, subtotal, creditUsed, creditCreated: total < 0 ? -total : 0, due: Math.max(total - creditUsed, 0), gst: g };
   }
   const invoiceNumber = (now) => `INV-${new Date(now).getUTCFullYear()}${String(new Date(now).getUTCMonth() + 1).padStart(2, "0")}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
@@ -742,6 +913,8 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
   async function beginAttempt(acc, spec, now) {
     const ref = col("BillingInvoice").doc(spec.id);
     const accRef = col("BillingAccount").doc(acc.id);
+    // GST terms of a new invoice (seller profile + buyer details), read before the transaction (cached profile).
+    const tax = await taxContext(acc);
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       const cur = snap.exists ? snap.data() : null;
@@ -764,11 +937,14 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
         // failed invoice never applies it again. A void gives it back (voidInvoice / applyPaymentOutcome).
         const a = await tx.get(accRef);
         const live = a.exists ? { ...acc, ...a.data(), id: acc.id } : acc;
-        const t = invoiceTotals(live, spec.lines);
+        const t = invoiceTotals(live, spec.lines, tax, spec.description);
         base = {
           ...(cur || {}),
           account_key: acc.id, agency_id: acc.agency_id || null, type: spec.type, description: spec.description,
           lines: t.lines, subtotal_cents: t.subtotal, total_cents: t.due, total_minor: t.due, currency: curOf(acc),
+          // GST (added to the price): the tax block, who sells, and the series the tax invoice number comes from.
+          gst: t.gst || null, gst_seller_key: t.gst ? tax.seller_key : null, tax_minor: t.gst ? t.gst.totals.tax_minor : 0,
+          gst_prefixes: t.gst ? { invoice: tax.profile.invoice_prefix || "INV", credit_note: tax.profile.credit_note_prefix || "CN" } : null,
           credit_used_minor: t.creditUsed, credit_created_minor: t.creditCreated, credit_reserved: t.creditUsed > 0 && a.exists, credit_released: false, reference: spec.id,
           on_paid: spec.on_paid || null, on_failed: spec.on_failed || null, session: spec.session || "off",
           number: cur?.number || invoiceNumber(now), created_at: cur?.created_at || iso(now),
@@ -1214,9 +1390,18 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
           provider_charge_id: paymentId || inv.provider_charge_id || null, provider_order_id: orderId || inv.provider_order_id || null,
           failure_code: null, failure_message: null, checkout: null, ...(inv.status === "void" ? { paid_after_void: true } : {}),
         };
+        // GST: a paid invoice is a tax invoice from now on, numbered in its seller's series for the financial year, in
+        // this transaction (a payment that is refunded as superseded never takes a number).
+        const issueTaxNumber = async () => {
+          if (!inv.gst || inv.tax_number || !inv.gst_seller_key) return null;
+          const r = await reserveTaxNumber(tx, inv.gst_seller_key, inv.gst_prefixes?.invoice || "INV", "invoice", now);
+          return { fields: { tax_number: r.number, tax_date: r.date }, commit: r.commit };
+        };
         if (acc) {
           const applied = applyPaid(acc, paid, now);
-          write(applied.superseded ? { ...paid, review: "superseded", superseded_reason: applied.superseded } : paid);
+          const issued = applied.superseded ? null : await issueTaxNumber();
+          write(applied.superseded ? { ...paid, review: "superseded", superseded_reason: applied.superseded } : { ...paid, ...(issued?.fields || {}) });
+          issued?.commit();
           tx.set(accRef, strip(applied.acc));
           if (applied.walletTx) tx.set(col("WalletTransaction").doc(`wtx_${inv.id}`), applied.walletTx);
           for (const [c, id, data] of applied.docs || []) tx.set(col(c).doc(id), data);
@@ -1231,7 +1416,9 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
           res.effects.push({ kind: "refund_superseded", invoice: inv.id, reason: "no_account" });
           return { ...res, applied: "superseded", superseded: "no_account" };
         } else {
-          write(paid);
+          const issued = await issueTaxNumber();
+          write({ ...paid, ...(issued?.fields || {}) });
+          issued?.commit();
           res.events.push(["invoice.paid", { invoice: inv.id }]);
         }
         return { ...res, applied: "paid" };
@@ -1460,7 +1647,12 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     const q = planChangeQuote(acc, { planId, interval }, clock(), book);
     let blocked = null;
     try { await assertFitsPlan(acc, q.plan); } catch (e) { blocked = e.message; }
-    return { mode: q.mode, lines: q.lines, net_cents: q.net_cents, currency: curOf(acc).toUpperCase(), period_end: iso(q.period_end), credit_cents: acc.credit_cents || 0, blocked_reason: blocked };
+    // GST is added on top of the net amount (what the invoice will charge before account credit).
+    const taxMinor = q.net_cents > 0 ? await gstOn(acc, q.net_cents, "Plan change") : 0;
+    return {
+      mode: q.mode, lines: q.lines, net_cents: q.net_cents, currency: curOf(acc).toUpperCase(), period_end: iso(q.period_end), credit_cents: acc.credit_cents || 0, blocked_reason: blocked,
+      tax_minor: taxMinor, tax: await taxSummary(acc),
+    };
   }
 
   /** Founding-member offer: seats left and whether it is open (BillingConfig/founding { seats, claimed, enabled }). */
@@ -1934,6 +2126,16 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
    *     overtakes the admin call consumes the open hold of the same amount.
    */
   const REFUND_RANK = { pending: 1, succeeded: 2 };
+  /**
+   * How much of a top-up refund comes out of the wallet: all of it without GST; with GST the wallet only got the
+   * pre-tax amount, so its share of the refund is in proportion (the tax part goes back through the credit note).
+   */
+  const walletShareMicros = (inv, refundMinor) => {
+    const total = Number(inv.gst?.totals?.total_minor) || 0;
+    const credited = Number(inv.on_paid?.amount_micros) || 0;
+    if (!inv.gst || !(total > 0) || !(credited > 0)) return refundMinor * MICROS_PER_MINOR;
+    return Math.round((credited * refundMinor) / total);
+  };
   async function recordRefund({ invoiceId, refundId, amountMinor = null, status = "succeeded", reason = null, source = "admin", holdKey = null }) {
     const ref = col("BillingInvoice").doc(invoiceId);
     const now = clock();
@@ -1989,7 +2191,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
           debited = holds[hk].micros || 0;
           delete holds[hk];
         } else if (isTopUp) {
-          const want = amt * MICROS_PER_MINOR;
+          const want = walletShareMicros(inv, amt);
           const balance = accSnap.exists ? accSnap.data().wallet?.balance_micros || 0 : 0;
           debited = Math.min(want, Math.max(balance, 0));
           unrecovered = want - debited;
@@ -2005,6 +2207,30 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
         ...inv, refunds, refund_holds: holds, refunded_cents: refunded, refunded_minor: refunded, status: newStatus, refund_count: Object.keys(refunds).length,
         refund_reason: reason || inv.refund_reason || null, refunded_at: iso(now),
       };
+      // GST: money given back on a tax invoice is recorded by a credit note (own series), once per refund, when the
+      // refund has gone through. Its tax is the invoice's, in proportion.
+      const nowSucceeded = status === "succeeded" && (!prev || prev.status === "pending") && refunds[refundId]?.status === "succeeded";
+      let creditNote = null;
+      if (nowSucceeded && inv.tax_number && inv.gst?.lines?.length && !refunds[refundId].credit_note_id) {
+        const gstTotal = inv.gst.totals?.total_minor || 0;
+        const amt = Math.min(refunds[refundId].amount || 0, Math.max(gstTotal - (Number(inv.credited_minor) || 0), 0));
+        if (amt > 0) {
+          const counter = await reserveTaxNumber(tx, inv.gst_seller_key, inv.gst_prefixes?.credit_note || "CN", "credit_note", now);
+          const c = gst.creditLines(inv.gst.lines, inv.credit_lines || [], amt);
+          const cnRef = col("BillingCreditNote").doc(`cn_${hashKey(invoiceId, refundId)}`);
+          creditNote = {
+            id: cnRef.id, account_key: inv.account_key, agency_id: inv.agency_id || null, seller_key: inv.gst_seller_key, invoice_id: invoiceId,
+            invoice_number: inv.tax_number, invoice_date: inv.tax_date || null, invoice_total_minor: gstTotal, number: counter.number, date: counter.date,
+            reason: reason || "Refund", source, refund_id: refundId, currency: inv.currency || "usd", total_minor: c.totals.total_minor,
+            gst: { version: inv.gst.version || 1, supply: inv.gst.supply, seller: inv.gst.seller, buyer: inv.gst.buyer, lines: c.lines, totals: c.totals },
+            test_mode: inv.provider === "mock", created_at: iso(now),
+          };
+          tx.set(cnRef, strip(creditNote));
+          counter.commit();
+          refunds[refundId] = { ...refunds[refundId], credit_note_id: cnRef.id };
+          Object.assign(next, { credited_minor: (Number(inv.credited_minor) || 0) + c.totals.total_minor, credit_lines: c.credited, credit_note_ids: [...(inv.credit_note_ids || []), cnRef.id] });
+        }
+      }
       tx.set(ref, next);
       if (walletMicros !== 0 && isTopUp && accSnap.exists) {
         const balance = (accSnap.data().wallet?.balance_micros || 0) + walletMicros;
@@ -2015,7 +2241,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
           amount_micros: walletMicros, balance_after_micros: balance, created_at: iso(now),
         });
       }
-      return { invoice: { id: invoiceId, ...next }, delta };
+      return { invoice: { id: invoiceId, ...next }, delta, credit_note: creditNote };
     });
     if (out.invoice && out.delta) {
       await emit(out.delta < 0 ? "charge.refunded" : "charge.refund_failed", { id: out.invoice.account_key, agency_id: out.invoice.agency_id }, { invoice: invoiceId, refund: refundId, amount_cents: Math.abs(out.delta), reason, source });
@@ -2042,9 +2268,13 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       const held = Object.values(holds).reduce((sum, h) => sum + (h.amount || 0), 0);
       if (amountMinor > dueOf(inv) - (inv.refunded_cents || 0) - held) throw precondition("This invoice has already been fully refunded.");
       const balance = accSnap.exists ? accSnap.data().wallet?.balance_micros || 0 : 0;
-      const available = Math.floor(Math.max(balance, 0) / MICROS_PER_MINOR);
-      if (amountMinor > available) throw precondition(`The wallet holds only ${fmtMoney(available, inv.currency || "usd")} of this top-up, so at most that can be refunded.`);
-      const micros = amountMinor * MICROS_PER_MINOR;
+      const micros = walletShareMicros(inv, amountMinor);
+      if (micros > Math.max(balance, 0)) {
+        // What the wallet still holds, as a refund amount (with GST: the wallet holds the pre-tax part).
+        const perMinor = walletShareMicros(inv, 1000000) / 1000000;
+        const available = Math.floor(Math.max(balance, 0) / (perMinor || MICROS_PER_MINOR));
+        throw precondition(`The wallet holds only ${fmtMoney(available, inv.currency || "usd")} of this top-up, so at most that can be refunded.`);
+      }
       holds[holdKey] = { amount: amountMinor, micros, at: iso(now) };
       tx.set(ref, { ...inv, refund_holds: holds });
       tx.set(accRef, { ...accSnap.data(), wallet: { ...(accSnap.data().wallet || {}), balance_micros: balance - micros }, updated_at: iso(now) });
@@ -2121,7 +2351,10 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     }
     const refundId = r.refundId || `local_${invoiceId}_${n}`;
     const out = await recordRefund({ invoiceId, refundId, amountMinor: refundAmount, status: r.status === "pending" ? "pending" : "succeeded", reason, source: "admin", holdKey });
-    return { ok: true, invoice_id: invoiceId, refunded_cents: refundAmount, refund_id: refundId, refund_status: r.status, status: out.invoice?.status || inv.status };
+    return {
+      ok: true, invoice_id: invoiceId, refunded_cents: refundAmount, refund_id: refundId, refund_status: r.status, status: out.invoice?.status || inv.status,
+      ...(out.credit_note ? { credit_note: { id: out.credit_note.id, number: out.credit_note.number } } : {}),
+    };
   }
 
   /**
@@ -2650,7 +2883,9 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       if (!(a >= w.rechargeMin && a <= w.rechargeMax)) throw bad(`Recharge amount must be between ${fmtMoney(w.rechargeMin, cur)} and ${fmtMoney(w.rechargeMax, cur)}.`);
       if (!(t >= w.thresholdMin && t <= a)) throw bad(`Recharge threshold must be at least ${fmtMoney(w.thresholdMin, cur)} and not above the recharge amount.`);
       const limit = provider.capabilities.mandateAuthLimitMinor;
-      if (limit && a > limit) throw bad(`Auto-recharge can add at most ${fmtMoney(limit, cur)} at a time: larger automatic debits need your approval each time (RBI rule).`);
+      // The debit is the recharge plus GST, and that is what the RBI limit applies to.
+      const debit = a + (limit ? await gstOn(acc, a, "Wallet auto-recharge") : 0);
+      if (limit && debit > limit) throw bad(`Auto-recharge can debit at most ${fmtMoney(limit, cur)} at a time${debit > a ? " including GST" : ""}: larger automatic debits need your approval each time (RBI rule).`);
       if (!acc.default_payment_method_id) throw precondition("Add a payment method to enable auto-recharge.");
     }
     const next = await patchAccount(key, (c) => ({
@@ -3358,7 +3593,8 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
   async function summaryOf(acc, book = null) {
     let bk = book;
     if (!bk) bk = await bookFor(acc).catch(() => null);
-    return summarize(acc, bk);
+    // `tax`: whether prices shown to this account get GST added at checkout (and the rate), for the plan / top-up screens.
+    return { ...summarize(acc, bk), tax: await taxSummary(acc) };
   }
 
   async function listInvoices(key) {
@@ -3454,9 +3690,95 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
         line1: s(details.address?.line1), city: s(details.address?.city, 80), state: s(details.address?.state, 80),
         postal_code: s(details.address?.postal_code, 20), country: s(details.address?.country, 2).toUpperCase(),
       },
+      // GST identity (printed on invoices to and from this account): GSTIN (B2B), legal name, state, PAN.
+      gstin: "", legal_name: s(details.legal_name, 120), state_code: "", pan: "",
     };
+    const country = billingDetails.address.country || "IN";
+    if (country === "IN") {
+      try {
+        const id = gst.cleanBuyer({ gstin: details.gstin, state_code: details.state_code, country: "IN" });
+        billingDetails.gstin = id.gstin;
+        billingDetails.state_code = id.state_code;
+        if (id.gstin) billingDetails.pan = id.gstin.slice(2, 12);
+        else if (details.pan) {
+          const p = gst.validatePan(details.pan);
+          if (!p.ok) throw new gst.GstError(p.error);
+          billingDetails.pan = p.pan;
+        }
+        // The GST state names the address state too, so the two never disagree on an invoice.
+        if (billingDetails.state_code && !billingDetails.address.state) billingDetails.address.state = gst.stateName(billingDetails.state_code);
+      } catch (err) {
+        throw bad(err.message);
+      }
+    }
+    // An agency selling to its own clients (SaaS plans, client wallets): its GST registration as a seller.
+    if (key.startsWith("agency_") && details.gst_seller !== undefined) {
+      const gs = details.gst_seller || {};
+      if (!gs.enabled) billingDetails.gst_seller = { enabled: false };
+      else {
+        try {
+          const p = gst.cleanSellerProfile({
+            ...gs, gstin: billingDetails.gstin, legal_name: billingDetails.legal_name || billingDetails.name, state_code: billingDetails.state_code, pan: billingDetails.pan,
+          });
+          billingDetails.gst_seller = {
+            enabled: true, registration: p.registration, invoice_prefix: p.invoice_prefix, credit_note_prefix: p.credit_note_prefix,
+            default_sac: p.default_sac, default_gst_rate: p.default_gst_rate, lut_arn: p.lut_arn, export_with_igst: p.export_with_igst,
+          };
+          if (!billingDetails.state_code) billingDetails.state_code = p.state_code;
+        } catch (err) {
+          throw bad(err.message);
+        }
+      }
+    } else if (key.startsWith("agency_")) {
+      const cur = await getAccount(key);
+      if (cur?.billing_details?.gst_seller) billingDetails.gst_seller = cur.billing_details.gst_seller;
+    }
     await patchAccount(key, { billing_details: billingDetails });
     return { ok: true, billing_details: billingDetails };
+  }
+
+  // ------------------------------------------------- GST documents ----
+  async function listCreditNotes(key) {
+    const snap = await col("BillingCreditNote").where("account_key", "==", key).limit(300).get();
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  }
+
+  /** An invoice / credit note of this account for the PDF (throws when it is not the account's). */
+  async function taxDocument(key, kind, id) {
+    const snap = await col(kind === "credit_note" ? "BillingCreditNote" : "BillingInvoice").doc(String(id || "")).get();
+    if (!snap.exists || snap.data().account_key !== key) throw bad(kind === "credit_note" ? "Credit note not found." : "Invoice not found.");
+    return { id: snap.id, ...snap.data() };
+  }
+
+  /**
+   * Every GST invoice (with its tax number) and credit note a seller issued in a date range, as gst.gstr1 documents.
+   * `sellerKey`: "platform" or "agency_<id>". Test-mode (mock provider) documents are left out.
+   */
+  async function gstr1Documents(sellerKey, { from, to }) {
+    let range;
+    try { range = gst.cleanRange(from, to); } catch (err) { throw bad(err.message); }
+    const all = async (coll, field) => {
+      const out = [];
+      let last = null;
+      for (;;) {
+        let q = col(coll).where(field, "==", sellerKey).orderBy("__name__").limit(500);
+        if (last) q = q.startAfter(last);
+        const snap = await q.get();
+        for (const d of snap.docs) out.push({ id: d.id, ...d.data() });
+        if (snap.docs.length < 500) return out;
+        last = snap.docs[snap.docs.length - 1].id;
+      }
+    };
+    const [invoices, notes] = await Promise.all([all("BillingInvoice", "gst_seller_key"), all("BillingCreditNote", "seller_key")]);
+    const docs = [
+      ...invoices.filter((i) => i.tax_number && i.gst && i.provider !== "mock")
+        .map((i) => ({ kind: "invoice", number: i.tax_number, date: i.tax_date, currency: i.currency, total_minor: i.gst.totals.total_minor, gst: i.gst })),
+      ...notes.filter((n) => n.gst && !n.test_mode)
+        .map((n) => ({ kind: "credit_note", number: n.number, date: n.date, currency: n.currency, total_minor: n.total_minor, gst: n.gst, invoice_number: n.invoice_number, invoice_date: n.invoice_date, invoice_total_minor: n.invoice_total_minor })),
+    ];
+    const out = gst.gstr1({ docs, ...range });
+    const gstin = sellerKey === "platform" ? (await platformTaxProfile())?.gstin || "" : (await getAccount(sellerKey))?.billing_details?.gstin || "";
+    return { ...out, filename: `GSTR1_${gstin || sellerKey}_${range.from}_${range.to}.zip` };
   }
 
   async function setRebilling(key, { enabled, markup_percent }) {
@@ -4050,6 +4372,8 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     processWebhookEvent,
     // lists
     listInvoices, listEvents, emit,
+    // GST: platform profile, credit notes, PDFs and GSTR-1 (billing/gst.js)
+    getTaxProfile, saveTaxProfile, taxSummary, listCreditNotes, taxDocument, gstr1Documents,
     // connect
     connectStripe, disconnectStripe,
     // saas

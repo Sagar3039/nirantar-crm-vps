@@ -45,6 +45,7 @@ const EXPORT_COLLECTIONS = [
   { name: "PayProduct", key: "account_id" }, { name: "PayInvoice", key: "account_id" }, { name: "PayLink", key: "account_id" },
   { name: "PayTransaction", key: "account_id" }, { name: "PaySubscription", key: "account_id" },
   { name: "PayEstimate", key: "account_id" }, { name: "PayCoupon", key: "account_id" },
+  { name: "PayCreditNote", key: "account_id" }, // credit notes against the workspace's invoices (GST records)
   { name: "PaySettings", key: "account_id", byId: true },
   { name: "Payment" }, { name: "SaasSubscription" },
   // History
@@ -88,6 +89,7 @@ const NOT_WORKSPACE_DATA = [
   "BillingWebhookEvent", "BillingDispute", "BillingConfig", "BillingProviderOrder", "BillingLock", "UsageEvent",
   "BillingAdjustment", "SaasSignup", "FoundingClaim",
   "BillingNotice", "BillingReconciliation", // billing e-mail idempotency records, reconciliation reports: ids and counts only
+  "BillingCreditNote", "TaxDocCounter", // platform / agency credit notes and GST document-number counters (billing/gst.js)
   "OAuthStates", "CalendarSecrets", "RateLimits", "TenantLock", "MemberClaim", "SubAccountCreateLock",
   "AccountDeletionRequest",
   "messages", // ChatSession/{id}/messages, exported with ChatSession

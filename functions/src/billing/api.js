@@ -28,6 +28,16 @@ const { billingService } = require("./hooks");
 const { writeAudit } = require("../lib/audit");
 const { createPaymentsService } = require("./payments");
 const { describePolicy } = require("./whoPays");
+const { billingDocumentPdf } = require("./taxPdf");
+const { zipEntry, zipDirectory } = require("../dataRights/zip");
+
+/** { "b2b.csv": text, ... } -> one zip (base64) for the GSTR-1 download. */
+function zipBase64(files) {
+  const entries = Object.entries(files).map(([name, text]) => zipEntry(name, Buffer.from(String(text), "utf8")));
+  return Buffer.concat([...entries.map((e) => e.bytes), zipDirectory(entries.map((e) => e.meta))]).toString("base64");
+}
+/** "INV/26-27/0001" -> "INV-26-27-0001.pdf". */
+const pdfFile = (name) => `${String(name || "document").replace(/[^A-Za-z0-9._-]+/g, "-")}.pdf`;
 
 /** The three fields Razorpay Checkout hands the browser after a payment; nothing else from the client is used. */
 const checkoutPayload = (data) => ({
@@ -57,6 +67,7 @@ const wrap = (fn) => async (request) => {
 // ------------------------------------------------------------ targeting ----
 const AGENCY_ONLY = new Set([
   "start_trial", "subscribe", "preview_plan_change", "cancel", "resume", "pause", "admin_cancel", "refund", "chargeback", "set_addon", "set_rebilling", "events", "sandbox", "update_details_agency", "api_keys_list", "api_keys_create", "api_keys_revoke", "card_expiry_alert",
+  "gstr1_export",
 ]);
 
 async function resolveTarget(request, data) {
@@ -168,6 +179,20 @@ const billing = onCall(
       return { mode: "stripe", client_secret: si.client_secret, publishable_key: String(process.env.STRIPE_PUBLISHABLE_KEY || "").trim() || null };
     }
 
+    // ---- GST: the platform's own registration and returns (platform admins; Platform Settings). ----
+    if (action === "tax_profile" || action === "tax_profile_save" || (action === "gstr1_export" && data.seller === "platform")) {
+      await guard.requirePlatformAdmin(request);
+      const caller = await guard.requireActiveUser(request);
+      if (action === "tax_profile") return svc.getTaxProfile();
+      if (action === "tax_profile_save") {
+        await enforceRateLimit("billing_tax_profile", caller.uid, 20);
+        return svc.saveTaxProfile(data.profile || {}, { by: caller.uid });
+      }
+      await enforceRateLimit("billing_gstr1", caller.uid, 10);
+      const out = await svc.gstr1Documents("platform", { from: String(data.from || ""), to: String(data.to || "") });
+      return { filename: out.filename, base64: zipBase64(out.files), summary: out.summary, warnings: out.warnings };
+    }
+
     const t = await resolveTarget(request, data);
     if (t.scope === "subaccount" && AGENCY_ONLY.has(action)) {
       throw new HttpsError("permission-denied", "This action is only available to the agency.");
@@ -262,6 +287,26 @@ const billing = onCall(
       case "retry_payment": return svc.retryOpenInvoice(key);
       case "update_details": return svc.updateBillingDetails(key, data.details || {});
       case "invoices": return { invoices: await svc.listInvoices(key) };
+      // ---- GST documents (P6-3): PDFs of invoices / credit notes, the credit-note list, the agency's GSTR-1. ----
+      case "credit_notes": return { credit_notes: await svc.listCreditNotes(key) };
+      case "invoice_pdf":
+      case "credit_note_pdf": {
+        const kind = action === "credit_note_pdf" ? "credit_note" : "invoice";
+        const doc = await svc.taxDocument(key, kind, String(data.id || ""));
+        const acc = await svc.getAccount(key);
+        // Who sold it, for invoices without GST: the agency's name for its clients, else the platform's.
+        let brand = "";
+        if (t.scope === "subaccount") brand = (await db.collection("Agency").doc(String(t.agencyId || "")).get().catch(() => null))?.data()?.name || "";
+        else brand = (await svc.getTaxProfile().catch(() => null))?.profile?.name || "Nirantar CRM";
+        const pdf = billingDocumentPdf(kind, doc, { brand, buyerName: acc?.billing_details?.legal_name || acc?.billing_details?.name || "" });
+        return { filename: pdfFile(kind === "credit_note" ? doc.number : doc.tax_number || doc.number), base64: pdf.toString("base64") };
+      }
+      case "gstr1_export": {
+        // The agency as a seller: its GST invoices and credit notes to its own clients (SaaS plans, client wallets).
+        await enforceRateLimit("billing_gstr1", key, 10);
+        const out = await svc.gstr1Documents(`agency_${t.agencyId}`, { from: String(data.from || ""), to: String(data.to || "") });
+        return { filename: out.filename, base64: zipBase64(out.files), summary: out.summary, warnings: out.warnings };
+      }
       case "top_up": {
         // Same rule as top_up_start: a sub-account whose usage the agency pays has no wallet of its own to fund.
         if (t.scope === "subaccount") await requireSubWallet(svc, t);

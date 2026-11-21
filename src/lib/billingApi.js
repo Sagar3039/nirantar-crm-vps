@@ -23,7 +23,10 @@ async function invoke(name, payload) {
 }
 
 /** Anything that can change what the user is allowed to use re-fetches entitlements app-wide. */
-const READ_ONLY = new Set(["overview", "summary", "catalog", "invoices", "transactions", "usage", "events", "preview_plan_change", "list", "status", "admin_adjustments"]);
+const READ_ONLY = new Set([
+  "overview", "summary", "catalog", "invoices", "transactions", "usage", "events", "preview_plan_change", "list", "status", "admin_adjustments",
+  "credit_notes", "invoice_pdf", "credit_note_pdf", "gstr1_export", "tax_profile",
+]);
 const notifyChanged = () => { try { window.dispatchEvent(new Event("billing:changed")); } catch (err) { console.debug("billingApi notifyChanged non-browser:", err); } };
 
 export const agencyTarget = (user) => ({ scope: "agency", agencyId: user?.agencyId || user?.agency_id || undefined });
@@ -61,15 +64,17 @@ export const payPublic = (action, data) => invoke("paymentsPublic", { action, ..
  * -> { ok, type, id, url, amount_cents, token, number?, delivery? }
  */
 export const createPaymentLinkForContact = (payload) => invoke("createPaymentLinkForContact", payload);
-/** Saves a { filename, base64 } PDF returned by the payments functions. */
-export const saveBase64Pdf = ({ filename, base64 }) => {
+/** Saves a { filename, base64 } file returned by the payments / billing functions (PDF by default). */
+export const saveBase64File = ({ filename, base64 }, type = "application/pdf") => {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
   const a = document.createElement("a");
   a.href = url;
-  a.download = filename || "document.pdf";
+  a.download = filename || (type === "application/zip" ? "download.zip" : "document.pdf");
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 };
+/** Saves a { filename, base64 } PDF returned by the payments functions. */
+export const saveBase64Pdf = (file) => saveBase64File(file, "application/pdf");
