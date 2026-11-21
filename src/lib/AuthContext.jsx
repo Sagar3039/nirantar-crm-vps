@@ -11,6 +11,7 @@ import {
   PROFILE_SYNC_KEY, readCachedAuthConfig, writeCachedAuthConfig, profileRecentlySynced, markProfileSynced,
   clearProfileSynced, canRenderFromStoredProfile,
 } from '@/lib/authBoot';
+import { forgetPushOnSignOut } from '@/lib/push/signOut';
 
 const safeSession = () => { try { return window.sessionStorage; } catch { return null; } };
 const safeLocal = () => { try { return window.localStorage; } catch { return null; } };
@@ -555,6 +556,8 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async (shouldRedirect = true) => {
     try {
+      // Push notifications for this person stop on this browser (still signed in, so the server can be told).
+      await forgetPushOnSignOut();
       setUser(null);
       setIsAuthenticated(false);
       setAuthError(null);

@@ -3,6 +3,7 @@ import { defineConfig, loadEnv } from 'vite'
 import path from 'path'
 import { execSync } from 'child_process'
 import seoPlugin from './vite-plugin-seo.js'
+import pwaPlugin from './vite-plugin-pwa.js'
 
 // Sent with browser error reports (src/lib/errorReporting.js) so an error can be tied to a deploy:
 // build time plus commit, e.g. "20261119-1432-695366c". VITE_BUILD_ID overrides it (letters, digits, . _ - only).
@@ -44,6 +45,8 @@ export default defineConfig(({ command, mode }) => {
       react(),
       // Prerendered marketing pages, the app.html shell, head tags and font preload (see vite-plugin-seo.js).
       seoPlugin({ appHosts: env.VITE_APP_HOSTS || '' }),
+      // Installable app: manifest, service worker, offline page (see vite-plugin-pwa.js).
+      pwaPlugin(),
     ],
     build: {
       chunkSizeWarningLimit: 1200,
@@ -57,6 +60,8 @@ export default defineConfig(({ command, mode }) => {
             const n = id.replace(/\\/g, '/');
             if (/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|@remix-run\/router)\//.test(n)) return 'vendor-react';
             if (/node_modules\/(@firebase\/storage|firebase\/storage)\//.test(n)) return undefined;
+            // Push (Cloud Messaging + Installations) loads only when someone switches push on for a device.
+            if (/node_modules\/(@firebase\/(messaging|installations)|firebase\/(messaging|installations))\//.test(n)) return undefined;
             if (/node_modules\/(@firebase|firebase|re2js|idb)\//.test(n)) return 'vendor-firebase';
             return undefined;
           },

@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster"
 import { Toaster as SonnerToaster } from "@/components/ui/sonner"
 import { ConfirmHost } from "@/components/app/confirm"
 import BackgroundImportPopup from "@/components/contacts/BackgroundImportPopup"
+import PwaHost from "@/components/pwa/PwaHost"
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -303,6 +304,7 @@ function App() {
       <QueryClientProvider client={queryClientInstance}>
         <Router>
           <AuthenticatedApp />
+          <PwaHost />
         </Router>
         <Toaster />
         <SonnerToaster richColors position="top-right" />

@@ -7,6 +7,7 @@ import { COUNTRIES, TIMEZONES, normalizeTimezone } from "@/utils/countries";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
+import MobileAppSettings from "@/components/settings/agency/MobileAppSettings";
 
 // Convert 2-letter country code to flag emoji
 function getCountryFlag(countryCode) {
@@ -606,6 +607,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
               </Button>
             </SaveFooter>
           </Section>
+          <MobileAppSettings agencyId={effectiveAgencyId} />
         </>
       )}
 

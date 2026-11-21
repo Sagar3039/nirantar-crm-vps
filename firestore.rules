@@ -273,6 +273,28 @@ service cloud.firestore {
         'login_deletion_started_at', 'login_deletion_started_by', 'status_before_login_deletion'];
     }
 
+    // Company > White Label > Mobile app (src/lib/pwa/mobileApp.js checks the same before saving):
+    //   mobile_app_urls { ios, android }: "" or an https link on the store's own host
+    //   mobile_app_icon { url, size } or null: an https image, square, at least 512 px (measured by the browser)
+    function validStoreUrl(v, pattern) {
+      return v == '' || (v is string && v.size() <= 500 && v.matches(pattern));
+    }
+    function validMobileAppUrls(m) {
+      return m is map && m.keys().hasOnly(['ios', 'android'])
+        && validStoreUrl(m.get('ios', ''), 'https://(apps|itunes|testflight)[.]apple[.]com/[^ ]+')
+        && validStoreUrl(m.get('android', ''), 'https://play[.]google[.]com/[^ ]+');
+    }
+    function validMobileAppIcon(m) {
+      return m == null || (m is map && m.keys().hasOnly(['url', 'size'])
+        && m.url is string && m.url.size() <= 1000 && m.url.matches('https://[^ ]+')
+        && m.size is int && m.size >= 512 && m.size <= 4096);
+    }
+    function validMobileAppChange() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['mobile_app_urls', 'mobile_app_icon'])
+        || (validMobileAppUrls(request.resource.data.get('mobile_app_urls', {}))
+          && validMobileAppIcon(request.resource.data.get('mobile_app_icon', null)));
+    }
+
     // ---- Platform-level: Agencies -----------------------------------
     match /Agency/{agencyId} {
       allow read: if isPlatformAdmin()
@@ -280,9 +302,10 @@ service cloud.firestore {
       allow create: if isPlatformAdmin();
       // An agency owner may edit their agency, but never its suspension status.
       // referral_code / referred_by_* are written by the agencyAffiliate callable and sign-up functions.
-      allow update: if isPlatformAdmin()
+      allow update: if (isPlatformAdmin()
         || (isAgencyOwner() && sameAgency(agencyId) && writesAllowed()
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'referral_code', 'referred_by_agency_id', 'referred_by_code', 'billing_locked', 'billing_locked_at']));
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'referral_code', 'referred_by_agency_id', 'referred_by_code', 'billing_locked', 'billing_locked_at'])))
+        && validMobileAppChange();
       allow delete: if isPlatformAdmin();
     }
 
@@ -1229,6 +1252,14 @@ service cloud.firestore {
       // A doc that is already gone may be "deleted" too, so a batch that clears several entries doesn't fail on one.
       allow delete: if isSignedIn() && (resource == null || resource.data.user_id == request.auth.uid);
       allow create: if false;
+    }
+
+    // Browsers that get push notifications (functions/src/push: the pushDevice callable writes them, the
+    // pushOnNotificationWrite trigger reads them). The owner may read their own (the settings switch checks this
+    // browser is still registered); nobody writes from the browser.
+    match /PushDevice/{deviceId} {
+      allow read: if isSignedIn() && resource.data.user_id == request.auth.uid;
+      allow write: if false;
     }
 
     // "Ask for access" requests (functions/src/access/requestAccess.js writes them; resolved through the

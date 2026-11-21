@@ -348,12 +348,20 @@ export function withUnreadPrefix(title, count) {
 /* ------------------------------------------------------------------ account (Users doc) preferences ------------------------------------------------------------------ */
 
 /**
- * Users/{uid}.notifications switches the server reads (functions/src/automation/staffNotify.js). Missing keys use
- * these defaults: everything on except texting replies.
+ * Users/{uid}.notifications switches the server reads (functions/src/automation/staffNotify.js, push:
+ * functions/src/push/prefs.js). Missing keys use these defaults: everything on except texting replies.
  */
 export const STAFF_PREF_DEFAULTS = Object.freeze({
   in_app: true,
   unassigned: true,
+  push: true,
+  push_leads: true,
+  push_messages: true,
+  push_appointments: true,
+  push_tasks: true,
+  push_payments: true,
+  push_deals: true,
+  push_other: true,
   email: true,
   new_lead: true,
   new_deal: true,

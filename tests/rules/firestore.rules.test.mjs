@@ -88,6 +88,8 @@ async function seed() {
     await put('CallRecording', 'rec1', { sub_account_id: 'S1', agency_id: 'A' });
     await put('Notification', 'nMine', { user_id: 'staffS1', sub_account_id: 'S1', type: 'new_lead', title: 'x', read: false });
     await put('Notification', 'nAdmin', { user_id: 'adminS1', sub_account_id: 'S1', type: 'new_lead', title: 'x', read: false });
+    await put('PushDevice', 'pdMine', { user_id: 'staffS1', token: 'tok-staff', label: 'Chrome on Android' });
+    await put('PushDevice', 'pdAdmin', { user_id: 'adminS1', token: 'tok-admin', label: 'Safari on iPhone' });
     await put('AccessRequest', 'ar1', { requester_uid: 'staffS1', recipients: ['adminS1'], sub_account_id: 'S1', agency_id: 'A', kind: 'role', key: 'payments', status: 'pending' });
     await put('BulkAction', 'bRun', { sub_account_id: 'S1', agency_id: 'A', status: 'running' });
     await put('BulkAction', 'bDone', { sub_account_id: 'S1', agency_id: 'A', status: 'completed' });
@@ -487,6 +489,41 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(anon().collection('Notification').doc('neverExisted').delete());
       await assertFails(ref(as('staffS1'), 'Notification', 'nNew').set({ user_id: 'staffS1', title: 'fake' }));
       await assertSucceeds(as('staffS1').collection('Notification').where('user_id', '==', 'staffS1').get());
+    });
+    it('push devices: a person reads only their own browsers; only the server (pushDevice callable) writes them', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'PushDevice', 'pdMine').get());
+      await assertFails(ref(as('staffS1'), 'PushDevice', 'pdAdmin').get());
+      await assertFails(ref(as('ownerA'), 'PushDevice', 'pdMine').get(), 'not even the agency owner reads someone\'s devices');
+      await assertFails(anon().collection('PushDevice').doc('pdMine').get());
+      await assertSucceeds(as('staffS1').collection('PushDevice').where('user_id', '==', 'staffS1').get());
+      await assertFails(as('staffS1').collection('PushDevice').get(), 'no listing everyone\'s tokens');
+      await assertFails(ref(as('staffS1'), 'PushDevice', 'pdMine').update({ user_id: 'adminS1' }));
+      await assertFails(ref(as('staffS1'), 'PushDevice', 'pdMine').delete());
+      await assertFails(ref(as('staffS1'), 'PushDevice', 'pdNew').set({ user_id: 'staffS1', token: 'tok-new' }));
+      await assertFails(ref(as('staffS1'), 'PushDevice', 'pdNew').set({ user_id: 'adminS1', token: 'tok-new' }), 'no pointing someone else\'s alerts at your browser');
+    });
+    it('agency mobile app settings: owners save valid store links and a big enough icon; anything else is refused', async () => {
+      const owner = ref(as('ownerA'), 'Agency', 'A');
+      await assertSucceeds(owner.update({ mobile_app_urls: { ios: 'https://apps.apple.com/us/app/acme/id123', android: 'https://play.google.com/store/apps/details?id=com.acme' } }));
+      await assertSucceeds(owner.update({ mobile_app_urls: { ios: '', android: '' }, mobile_app_icon: null }));
+      await assertSucceeds(owner.update({ mobile_app_icon: { url: 'https://cdn.acme.example/icon-512.png', size: 512 } }));
+      for (const urls of [
+        { ios: 'http://apps.apple.com/app/x', android: '' },
+        { ios: 'https://evil.example/apps.apple.com', android: '' },
+        { ios: '', android: 'https://play.google.com.evil.example/x' },
+        { ios: '', android: 'javascript:alert(1)' },
+        { ios: '', android: '', web: 'https://x.example' },
+        { ios: 42, android: '' },
+        'https://apps.apple.com/app/x',
+      ]) await assertFails(owner.update({ mobile_app_urls: urls }), JSON.stringify(urls));
+      for (const icon of [{ url: 'https://x.example/i.png', size: 192 }, { url: 'http://x.example/i.png', size: 512 }, { url: 'https://x.example/i.png', size: '512' },
+        { url: 'https://x.example/i.png', size: 512, extra: 1 }, 'https://x.example/i.png']) {
+        await assertFails(owner.update({ mobile_app_icon: icon }), JSON.stringify(icon));
+      }
+      await assertFails(ref(as('staffS1'), 'Agency', 'A').update({ mobile_app_urls: { ios: 'https://apps.apple.com/app/x', android: '' } }), 'staff cannot');
+      // Old data that would not pass today never blocks saving something else.
+      await env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('Agency').doc('A').update({ mobile_app_urls: { ios: 'http://legacy.example' } }));
+      await assertSucceeds(owner.update({ name: 'Renamed' }));
     });
     it('access requests: readable by their recipients, the requester and platform admins; written only by the server', async () => {
       await assertSucceeds(ref(as('adminS1'), 'AccessRequest', 'ar1').get());

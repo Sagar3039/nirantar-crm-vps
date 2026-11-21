@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { doc, onSnapshot, updateDoc } from "firebase/firestore";
 import { Lock } from "lucide-react";
 import { toast } from "sonner";
@@ -7,16 +7,19 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
 import { Section } from "@/components/app/kit";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { desktopPermission, desktopSupported, playChime, requestDesktopPermission, testDesktopNotification } from "./notificationAlerts";
 import { isPermissionDenied } from "./notificationsApi";
-import { staffPrefOn, useAlertPrefs } from "./notificationUtils";
+import { notificationsPathFor, staffPrefOn, useAlertPrefs } from "./notificationUtils";
+import usePushDevice from "./usePushDevice";
 
 function ToggleRow({ label, hint, checked, onChange, disabled, indent = false, locked = false, children }) {
   const id = useId();
+  const depth = indent === true ? 1 : Number(indent) || 0;
   return (
-    <div className={cn("flex items-start justify-between gap-4 py-2.5", indent && "pl-4")}>
+    <div className={cn("flex items-start justify-between gap-4 py-2.5", depth === 1 && "pl-4", depth >= 2 && "pl-8")}>
       <div className="min-w-0">
         <label htmlFor={id} className={cn("flex items-center gap-1.5 text-[13px] font-medium", disabled ? "text-ink-4" : "text-ink-2")}>
           {label}
@@ -116,8 +119,40 @@ function DeviceAlerts() {
           disabled={permission === "unsupported"}
         />
         <ToggleRow label="Sound" hint="A soft chime when a new notification arrives." checked={prefs.sound} onChange={toggleSound} />
+        <PushDeviceToggle />
       </div>
     </Section>
+  );
+}
+
+/**
+ * "Push on this device": registers this browser for push (src/lib/push/pushClient.js). The notification permission
+ * is asked only when the person switches it on. Fails closed (switched off, with the reason) when the build has no
+ * web push key, the browser can't do push, or iOS needs the app on the Home Screen first.
+ */
+function PushDeviceToggle() {
+  const { support, on, busy, toggle, sendTest } = usePushDevice();
+  const { accountId } = useParams();
+  const { pathname } = useLocation();
+  const blocked = support.state !== "ok";
+  const hint = on
+    ? "On for this browser: alerts arrive even when the app is closed. Choose which ones under Push notifications below."
+    : blocked
+      ? support.message
+      : "Alerts on this phone or computer even when the app is closed. Your browser asks for permission first.";
+  return (
+    <ToggleRow label="Push on this device" hint={hint} checked={on} onChange={toggle} disabled={busy || (blocked && !on)}>
+      {on && (
+        <Button type="button" variant="outline" size="sm" className="mt-2" disabled={busy} onClick={() => sendTest(notificationsPathFor(pathname))}>
+          Send a test notification
+        </Button>
+      )}
+      {!on && support.state === "ios-install-first" && accountId && (
+        <Link to={`/account/${accountId}/mobile-app`} className="mt-2 inline-block text-[12.5px] font-medium text-blue-300 hover:text-blue-200">
+          How to add the app to your Home Screen
+        </Link>
+      )}
+    </ToggleRow>
   );
 }
 
@@ -126,6 +161,15 @@ const ADMIN_ROLES = ["sub_account_admin", "sub_account_owner", "subaccount_admin
 const ACCOUNT_ITEMS = [
   { key: "in_app", label: "Notifications in the bell", hint: "Leads, opportunities, bookings, replies and tasks assigned to you." },
   { key: "unassigned", label: "Unassigned items", hint: "New leads, replies and bookings that nobody is assigned to yet.", adminOnly: true, parent: "in_app" },
+  // functions/src/push/prefs.js: a push for each bell entry, on the devices where push is switched on.
+  { key: "push", label: "Push notifications", hint: "Sends what lands in your bell to the phones and computers where you switched on push.", parent: "in_app" },
+  { key: "push_leads", label: "New leads and form submissions", parent: "push" },
+  { key: "push_messages", label: "New messages and missed calls", parent: "push" },
+  { key: "push_appointments", label: "Appointments booked or cancelled", parent: "push" },
+  { key: "push_tasks", label: "Tasks assigned to me", parent: "push" },
+  { key: "push_payments", label: "Payments received or failed", parent: "push" },
+  { key: "push_deals", label: "Opportunities", parent: "push" },
+  { key: "push_other", label: "Everything else", hint: "Reviews, documents, workflow alerts and access requests.", parent: "push" },
   { key: "email", label: "Email notifications", hint: "Master switch for the email alerts below." },
   { key: "new_lead", label: "New contact assigned to me", parent: "email" },
   { key: "new_deal", label: "New opportunity assigned to me", parent: "email" },
@@ -135,6 +179,17 @@ const ACCOUNT_ITEMS = [
   // functions/src/billing/notices.js: the only optional billing alert (receipts and payment problems always go out).
   { key: "low_balance", label: "Low wallet balance", hint: "Bell and email alerts when a wallet you manage runs low. Receipts and payment problems are always sent.", adminOnly: true },
 ];
+
+/** The switches an item sits under, nearest first ("push_leads" -> ["push", "in_app"]). */
+function parentsOf(key) {
+  const out = [];
+  let item = ACCOUNT_ITEMS.find((i) => i.key === key);
+  while (item?.parent && !out.includes(item.parent)) {
+    out.push(item.parent);
+    item = ACCOUNT_ITEMS.find((i) => i.key === item.parent);
+  }
+  return out;
+}
 
 /**
  * The person's own Users/{uid}.notifications switches (the same ones My Staff > Notification Settings edits).
@@ -208,15 +263,16 @@ function AccountAlerts() {
         <div className="divide-y divide-line">
           {ACCOUNT_ITEMS.filter((item) => !item.adminOnly || isAdmin).map((item) => {
             const locked = Boolean(item.adminManaged) && !isAdmin;
+            const parents = parentsOf(item.key);
             return (
               <ToggleRow
                 key={item.key}
                 label={item.label}
                 hint={locked ? "Your admin manages SMS alerts in Settings > My Staff." : item.hint}
-                indent={Boolean(item.parent)}
+                indent={parents.length}
                 locked={locked}
                 checked={staffPrefOn(prefs, item.key)}
-                disabled={locked || saving === item.key || (item.parent ? !staffPrefOn(prefs, item.parent) : false)}
+                disabled={locked || saving === item.key || parents.some((p) => !staffPrefOn(prefs, p))}
                 onChange={(v) => toggle(item.key, v)}
               >
                 {locked && (

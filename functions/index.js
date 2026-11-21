@@ -220,6 +220,11 @@ module.exports = {
   // Snapshots & Templates
   snapshots: snapshots.snapshots,
 
+  // Push notifications (src/push): this browser's registration (callable, us-west1) and a push for every new bell
+  // entry (Firestore trigger on Notification, us-central1). Browser side: VITE_FCM_VAPID_KEY (DEPLOY.md).
+  pushDevice: require("./src/push").pushDevice,
+  pushOnNotificationWrite: require("./src/push").pushOnNotificationWrite,
+
   // Observability (public HTTP, us-central1): browser error reports for Cloud Error Reporting, and the uptime check
   reportClientError: require("./src/observability").reportClientError,
   // Deployed as systemHealth, not healthz: Google's front end answers 404 for the reserved path /healthz.

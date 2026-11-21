@@ -94,6 +94,7 @@ const NOT_WORKSPACE_DATA = [
   "BillingNotice", "BillingReconciliation", // billing e-mail idempotency records, reconciliation reports: ids and counts only
   "OAuthStates", "CalendarSecrets", "RateLimits", "TenantLock", "MemberClaim", "SubAccountCreateLock",
   "AccountDeletionRequest",
+  "PushDevice", // a person's browsers that get push notifications (FCM tokens), keyed by user; removed with their login
   "messages", // ChatSession/{id}/messages, exported with ChatSession
 ];
 

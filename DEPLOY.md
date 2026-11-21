@@ -785,3 +785,59 @@ shows "Waiting for 10:00 IST") and `smsQueueDrain` sends them, checking Do Not D
 lock again first. Usage is recorded at charge 0 (the agency pays MSG91, billing rule D3). Not built: replies to an
 MSG91 long code / virtual number do not reach Conversations (MSG91 does not document its inbound forward format), and
 MMS is refused for MSG91 sub-accounts.
+
+## Installable app (PWA) and push notifications
+
+What ships with every build (`vite-plugin-pwa.js`): `dist/manifest.webmanifest`, `dist/sw.js` (service worker, stamped
+with the build id), `dist/offline.html`; icons in `public/icons/` (drawn from `public/favicon.svg` by
+`node scripts/generate-pwa-icons.mjs`, committed). The app adds the manifest link itself, only on its own pages: never on
+visitor pages (checkout, booking, forms, portal) and never on a host that is not an app host (`*.web.app`,
+`*.firebaseapp.com`, localhost, or listed in `VITE_APP_HOSTS`), because other hosts serve customers' published sites.
+People install from **Mobile App** in a sub-account (Android / computer: an Install button; iPhone: Share > Add to Home
+Screen steps).
+
+Functions: `pushDevice` (callable, us-west1: registers / removes a browser, sends a test) and `pushOnNotificationWrite`
+(Firestore trigger on `Notification`, us-central1: every new bell entry is pushed to its owner's devices, following
+their switches in Notifications > preferences). Collection `PushDevice` (server-only, the owner may read their own).
+Without the web push key below, everything else works and the "Push on this device" switch stays off with a clear
+message (fail closed).
+
+### Switching push on (owner)
+
+1. **FCM API.** Firebase console -> Project settings -> Cloud Messaging: "Firebase Cloud Messaging API (V1)" must say
+   Enabled (if not, follow its link to Google Cloud console and enable it).
+2. **Web push key.** Same page -> Web configuration -> Web Push certificates -> **Generate key pair**. Copy the
+   **Key pair** value (the public key: 87 characters, starts with `B`). The private key is never needed here.
+3. **Build** with `VITE_FCM_VAPID_KEY=<key pair>` (in `.env.production` or the deploy shell) and deploy hosting. It is
+   a public key: it is meant to be in the bundle.
+4. **Deploy** the rules (`firebase deploy --only firestore:rules`: `PushDevice`, agency mobile-app fields) and the
+   functions `pushDevice`, `pushOnNotificationWrite` and `accountDeletion` (a deleted login's push devices are removed),
+   in batches as usual (`scripts/deploy.sh --project-id nirantarcrm --functions pushDevice,pushOnNotificationWrite,accountDeletion`).
+5. **Browser API key restrictions.** If the web API key is restricted (Google Cloud console -> APIs & Services ->
+   Credentials), allow **Firebase Installations API** and **FCM Registration API**, or switching push on fails with
+   "Couldn't set up push for this browser".
+6. **Check:** open the app -> Notifications -> Alerts on this device -> **Push on this device** -> allow -> **Send a test
+   notification**.
+
+Notes:
+- iPhone / iPad: iOS 16.4 or later, and only from the app added to the Home Screen (Apple's rule); the switch says so.
+- Pushes mirror the bell: a person who switched the bell off gets no pushes. Per-event switches (`push_leads`,
+  `push_messages`, `push_appointments`, `push_tasks`, `push_payments`, `push_deals`, `push_other`) and the master `push`
+  live in `Users/{uid}.notifications`. There are no quiet hours in the app today, so none are applied.
+- While the app is open and in front, no push is shown (the bell already announces it). Clicking a push opens its page
+  in an open tab, or a new window. Notification text (titles, contact names, message excerpts) shows on lock screens
+  as the phone's settings allow.
+- Signing out removes this browser's registration; a different person signing in on the same browser clears the
+  previous person's. Devices FCM reports as gone are deleted when a push fails; registrations not refreshed for 270 days
+  are dropped (the app refreshes them every few days while in use).
+- **White label:** the app has one address for every agency (agencies have no app domain of their own: custom domains
+  serve published sites), so the manifest can't be picked by domain. After sign-in the installed app takes the agency's
+  app name and accent colour (Company > White Label) and app icon (Company > White Label > Mobile app: square image,
+  at least 512 px), also used on push notifications. Installing from the sign-in page, before signing in, uses
+  Nirantar's name and icon. Store links for an agency's own native app are set in the same Mobile app section.
+- **Updates:** every deploy is a new service-worker version. Tabs left open see "A new version of the app is available
+  - Reload"; app pages always come from the network, so nothing signed-in or stale is ever served from a cache. Only
+  content-hashed `/assets/*`, the icons and the offline page are cached; `/api`, `/__/auth`, Firestore, Cloud Functions
+  and other sites are never touched by the worker.
+- **Emergency off switch:** deploy hosting with a `dist/sw.js` whose `activate` handler calls
+  `self.registration.unregister()`; browsers drop the worker at their next visit and the app runs as a plain website.

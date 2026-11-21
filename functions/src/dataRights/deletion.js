@@ -459,6 +459,7 @@ function createDeletionService({
       mailbox_connections: await deleteWhere("OAuthConnections", "uid", uid),
       calendar_connections: await deleteWhere("CalendarConnections", "uid", uid),
       notifications: await deleteWhere("Notification", "user_id", uid),
+      push_devices: await deleteWhere("PushDevice", "user_id", uid),
     };
     await col("Users").doc(uid).delete();
 
