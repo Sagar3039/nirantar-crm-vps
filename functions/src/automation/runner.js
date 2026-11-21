@@ -1970,7 +1970,7 @@ async function handleReply(event, docs = null) {
     const channel = event.payload?.channel;
     const sentTypes = channel === "email" ? [engine.ACTION_TYPES.SEND_EMAIL]
       : engine.CHAT_CHANNELS.includes(channel) ? [engine.ACTION_TYPES.SEND_CHANNEL_MESSAGE]
-        : [engine.ACTION_TYPES.SEND_SMS, actions.EXTRA_ACTION_TYPES.SEND_WHATSAPP];
+        : [engine.ACTION_TYPES.SEND_SMS, actions.EXTRA_ACTION_TYPES.SEND_WHATSAPP, actions.EXTRA_ACTION_TYPES.SEND_WHATSAPP_TEMPLATE];
     const messaged = (run.steps || []).some((s) => sentTypes.includes(s.type) && s.status === "success");
     if (!messaged) continue;
     await stopRun(doc, run, "Contact replied - removed from the workflow (Stop on response).");

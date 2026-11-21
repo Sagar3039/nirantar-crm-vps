@@ -146,7 +146,7 @@ export function TextMessageFields({ config, setConfig, lookups, channel = "sms" 
       />
       {!whatsapp && <FromNumber value={config.from} onChange={(v) => setConfig({ from: v })} />}
       {whatsapp
-        ? <Note>Sent from the WhatsApp sender in Settings → Phone Integration. WhatsApp only delivers free-form messages within 24 hours of the contact's last message. Skipped for contacts with WhatsApp Do Not Disturb.</Note>
+        ? <Note>Sent through the WhatsApp provider in Settings → WhatsApp (Twilio or the WhatsApp Business Platform). WhatsApp only delivers free-form messages within 24 hours of the contact's last message; use “Send WhatsApp template” to reach contacts outside that window. Skipped for contacts with WhatsApp Do Not Disturb.</Note>
         : <p className="text-xs text-ink-3">Skipped for contacts with SMS Do Not Disturb turned on.</p>}
     </div>
   );

@@ -162,6 +162,7 @@ function activityToMessage(a) {
     time: new Date(a.created_date || a.timestamp || Date.now()).toLocaleString(),
     rawDate: a.created_date || a.timestamp,
     status: a.status || "delivered",
+    error_message: a.error_message || "", // why WhatsApp (Meta) didn't deliver it, in plain words
     timestamp: new Date(a.created_date || a.timestamp || Date.now()).getTime(),
     visibility: a.visibility || "public",
     attachments: Array.isArray(a.attachments) ? a.attachments : [],

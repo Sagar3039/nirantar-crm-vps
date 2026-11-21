@@ -77,8 +77,9 @@ touch them. No change needed there.
   message template (Twilio Content API) — a free-text `sendSms` call to a
   `whatsapp:` number will fail with error 63016/63018 if the customer
   hasn't messaged you in the last 24 hours and you're not using a
-  template. This rebuild sends free-text only; template sends are a
-  follow-up if you need proactive WhatsApp outreach.
+  template. Twilio WhatsApp sends free-text only; for approved templates
+  (proactive outreach, workflows, bulk) switch the sub-account to the
+  WhatsApp Business Platform - see "WhatsApp Business Platform (Meta Cloud API)" below.
 - Call hold in `twilioVoice.js` uses Twilio's standard "redirect to a hold
   TwiML" pattern since Twilio has no native hold primitive — swap the
   placeholder hold-music URL for your own if you want branded hold music.
@@ -747,3 +748,65 @@ the provider's), `resolved`, `complete` (false: a limit was hit, the next night'
 | `refund_not_recorded`, `refund_not_in_wallet`, `refund_failed_not_recorded`, `refund_unmatched` (d) | refunds not reflected in our records / the wallet | record or correct the refund (wallet adjustment) |
 | `stuck_pending` (e) | pending longer than `pending_hours`; `detail` `applied_paid` / `applied_failed` = settled from Razorpay's final state through `applyPaymentOutcome` (BillingEvent rows with `source: "reconcile"`), anything else = still open | only the unresolved ones need a look |
 | `setup_not_refunded`, `authorized_not_captured` | an INR 1 card authorisation not refunded; an authorised payment never captured | refund / capture in the Razorpay dashboard |
+
+## WhatsApp Business Platform (Meta Cloud API)
+
+Code: `functions/src/conversations/whatsapp/*` (+ `whatsapp.js`), `functions/src/automation/actions/whatsappTemplate.js`,
+front end `src/components/whatsapp/*`, `src/components/settings/subaccount/WhatsApp*.jsx`,
+`src/components/settings/integrations/WhatsAppPlatformSettings.jsx`, `src/lib/whatsapp*.js`.
+Tests: `functions/test/whatsapp-cloud.test.js`, `tests/whatsapp-model.test.js`, rules in `tests/rules/firestore.rules.test.mjs`.
+
+Each sub-account chooses in Settings → WhatsApp whether WhatsApp goes through **Twilio** (unchanged, the default) or the
+**WhatsApp Business Platform** (its own WhatsApp Business account on Meta's Cloud API). `twilioMessaging.deliverSms`
+asks `whatsapp/send.js` first for every `whatsapp:` send, so the inbox, scheduled messages, the "Send WhatsApp" workflow
+step, Conversation AI and bulk sends all follow that choice. On Meta, free-form messages are refused outside the
+24-hour customer service window (server-enforced from `WhatsAppThread.last_inbound_ms`); approved templates work any
+time (inbox "Send template", workflow step "Send WhatsApp template", bulk WhatsApp).
+
+**Billing:** the customer's own WhatsApp Business account pays Meta (the customer adds a payment method in WhatsApp
+Manager). Every WhatsApp message is metered with `account: "customer"` (whoPays D3): charge 0, `reason: own_provider`;
+wallets are never charged. Sends only wait on the account locks.
+
+### What a deploy adds
+
+- **Two functions** (us-east1, see `functionRegions.json`): `whatsapp` (one callable with ops: status, connect, templates,
+  send_template, platform settings) and `whatsappWebhook` (HTTPS, public, max 5 instances; listed in
+  `_http_outside_central`). Deploy them in one batch.
+- **Secret:** none new. Access tokens (and, for a customer's own Meta app, its App Secret) are AES-256-GCM encrypted with
+  the existing `MAILBOX_TOKEN_ENCRYPTION_KEY` secret (`lib/tokenCrypto.js`), which now is also bound to `sendSms`,
+  `whatsapp` and `whatsappWebhook` (the workflow, bulk, scheduled-send and Conversation AI functions already bind it).
+  Redeploy `sendSms` with the others. Without the key, connecting fails with "the platform's token encryption key
+  isn't set up". Rotating the key means every sub-account must reconnect WhatsApp (as for mailboxes).
+- **Firestore rules:** three deny-all collections (`WhatsAppConnection`, `WhatsAppTemplate`, `WhatsAppThread`); deploy
+  `firestore:rules`. No new index (equality queries only). Inbound message ids are claimed in `MetaSeen` (`expires_at`):
+  add a TTL policy on `MetaSeen.expires_at` if you haven't for Messenger.
+- `PlatformSecret/whatsapp` (server-only) holds the Embedded Signup configuration ID.
+
+### Meta app (owner, once) - the same Meta app as Facebook / Instagram (Platform Settings → Meta app)
+
+1. Platform Settings → Meta app: App ID, App Secret, verify token, and a current **Graph API version** (the default
+   `v21.0` stops working on 2027-01-21; `v27.0` is the newest as of November 2026).
+2. Meta app → add the **WhatsApp** product. WhatsApp → Configuration: Callback URL
+   `https://us-east1-<project>.cloudfunctions.net/whatsappWebhook` (shown in Platform Settings → WhatsApp Business
+   Platform), Verify token = the Meta app's verify token. Subscribe to the webhook fields **`messages`** and
+   **`message_template_status_update`** (optional: `message_template_quality_update`, `template_category_update`).
+3. Permissions (App Review, advanced access): **`whatsapp_business_management`**, **`whatsapp_business_messaging`**,
+   `business_management`. Complete business verification and the **Tech Provider** onboarding so customers can connect
+   their own WhatsApp Business accounts.
+4. **Embedded Signup (v4):** Facebook Login for Business → Configurations → create one from "WhatsApp Embedded Signup
+   Configuration With 60 Expiration Token" (or the WhatsApp Embedded Signup login variation); paste its **configuration
+   ID** in Platform Settings → WhatsApp Business Platform. Facebook Login for Business → Settings: turn on Client OAuth
+   login, Web OAuth login, Enforce HTTPS, Embedded Browser OAuth login, Login with the JavaScript SDK, and add every app
+   domain (https) to Allowed domains. The browser loads `https://connect.facebook.net/en_US/sdk.js` (no CSP change
+   needed today).
+5. Without a configuration ID, sub-account admins can still connect manually: phone number ID (+ WABA ID) and a
+   permanent **system user token** with `whatsapp_business_messaging` + `whatsapp_business_management`. A token from the
+   customer's own Meta app also needs that app's App Secret, and that app's WhatsApp webhook must point at the same
+   callback URL / verify token (Settings → WhatsApp shows both to the admin).
+
+### Check
+
+Settings → WhatsApp → Connect with Facebook → the number shows Connected, templates load; send yourself a WhatsApp:
+it appears in Conversations (WhatsApp channel); reply within 24 hours (free text) and later (template only); delivery
+ticks move sent → delivered → read. "STOP" turns on WhatsApp Do Not Disturb and sends the opt-out confirmation.
+

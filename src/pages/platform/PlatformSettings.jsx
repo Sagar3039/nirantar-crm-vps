@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { doc, getDoc, setDoc, deleteField } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import MetaConnectAppSettings from "@/components/settings/integrations/MetaConnectAppSettings";
+import WhatsAppPlatformSettings from "@/components/settings/integrations/WhatsAppPlatformSettings";
 
 const DEFAULTS = { allowSelfRegistration: true, maintenanceMode: false, maintenanceMessage: "" };
 
@@ -152,6 +153,9 @@ export default function PlatformSettings() {
       {/* Own form + save (callables, server-only storage): not part of the settings document above. */}
       <div className="mt-6">
         <MetaConnectAppSettings />
+      </div>
+      <div className="mt-6">
+        <WhatsAppPlatformSettings />
       </div>
     </Page>
   );

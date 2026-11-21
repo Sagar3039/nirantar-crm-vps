@@ -29,7 +29,7 @@ const EXPORT_COLLECTIONS = [
   { name: "CalendarServiceMenu" }, { name: "CalendarRoom" }, { name: "CalendarEquipment" }, { name: "Appointment" },
   // Marketing
   { name: "Campaign" }, { name: "CampaignRecipient" }, { name: "BulkAction" }, { name: "EmailTemplate" },
-  { name: "SmsTemplate" }, { name: "TriggerLink" }, { name: "TriggerLinkClick" }, { name: "CountdownTimer" },
+  { name: "SmsTemplate" }, { name: "WhatsAppTemplate" }, { name: "TriggerLink" }, { name: "TriggerLinkClick" }, { name: "CountdownTimer" },
   { name: "Affiliate" }, { name: "AdCampaign" }, { name: "BrandSettings", byId: true },
   // Automation
   { name: "Automation" }, { name: "AutomationVersion" }, { name: "AutomationRun" },
@@ -62,6 +62,7 @@ const EXCLUDED_COLLECTIONS = {
   SubAccountInvitations: "Open invitation links (each link is a way in).",
   EmailReplyRoute: "Reply-to routing tokens for inbound email (secret).",
   PayConnectState: "One-time Stripe connection tokens (secret).",
+  WhatsAppConnection: "WhatsApp Business Platform access token and number connection (secret).",
   // Private to one person.
   QuickNote: "Personal scratchpad notes, private to each team member.",
   Notification: "Each person's own bell notifications.",
@@ -77,6 +78,7 @@ const EXCLUDED_COLLECTIONS = {
   // periods only (no customer details), cleared when applied or after 7 days.
   PayWebhookEvent: "Internal payment-webhook receipts.",
   BookingSlotLock: "Internal booking slot locks.",
+  WhatsAppThread: "Internal WhatsApp 24-hour reply window markers (time of each customer's last message).",
   AccountExport: "Records of data exports like this one.",
 };
 

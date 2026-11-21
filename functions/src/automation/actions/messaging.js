@@ -121,7 +121,10 @@ async function resolveEmailContent(cfg, run, H) {
 
 // ---- Send WhatsApp ---------------------------------------------------------------------
 
-/** Twilio sends WhatsApp through the sub-account's WhatsApp sender (Settings → Phone Integration). */
+/**
+ * Free-form WhatsApp through the sub-account's provider (Settings → WhatsApp): its Twilio WhatsApp sender, or the WhatsApp
+ * Business Platform (deliverSms routes it; Meta refuses free-form text outside the 24-hour window - use a template step).
+ */
 async function runWhatsApp(cfg, run, H) {
   const { automation, contact, runId } = run;
   if (H.isDnd(contact, "whatsapp")) H.failStep("Contact has Do Not Disturb enabled for WhatsApp - not sent.");
@@ -132,7 +135,7 @@ async function runWhatsApp(cfg, run, H) {
   let res;
   try {
     res = await deps.deliverSms(automation.sub_account_id, {
-      to: `whatsapp:${phone.replace(/^whatsapp:/, "")}`, message: content.message, mediaUrls: content.mediaUrls, fallbackFrom: true,
+      to: `whatsapp:${phone.replace(/^whatsapp:/, "")}`, message: content.message, mediaUrls: content.mediaUrls, fallbackFrom: true, contactId: contact.id,
     });
   } catch (err) {
     throw H.providerError(err);
