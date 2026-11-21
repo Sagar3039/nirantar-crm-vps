@@ -238,7 +238,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
 
       <Section
         title={live ? "Change Plan" : "Choose a Plan"}
-        description={account.status === "trialing" ? `Subscribing ends your free trial and charges your ${rz ? "AutoPay method" : "default card"} today.` : "Prices exclude usage such as SMS, calls and email, which your wallet pays."}
+        description={account.status === "trialing" ? `Subscribing ends your free trial and charges your ${rz ? "AutoPay method" : "default card"} today.` : "Prices exclude usage such as AI replies, premium workflow actions and email sent through the platform, which your wallet pays. SMS and calls on your own Twilio are billed by Twilio."}
         actions={
           <Segmented
             value={interval}

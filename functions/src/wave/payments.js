@@ -85,15 +85,19 @@ async function paymentsCaller(request, accountId) {
   const accId = await guard.requireAccountAccess(request, accountId);
   const caller = await guard.requireActiveUser(request);
   const p = caller.profile;
-  // Role and permissions for THIS sub-account (subaccount_access[acc]) win over the account-wide ones, as in guard.staffCan.
-  const scoped = p.subaccount_access?.[accId];
-  const roleHere = scoped?.role || p.role;
-  const payPerm = ((scoped && scoped.permissions) || p.permissions || {}).payments;
-  if (roleHere === "viewer") throw new HttpsError("permission-denied", "Viewers cannot use Payments.");
-  if (roleHere === "staff" && (payPerm === false || payPerm?.enabled === false)) throw new HttpsError("permission-denied", "Payments is disabled for your user.");
   const sub = await guard.loadSubAccount(accId);
   if (!sub) throw new HttpsError("not-found", "Sub-account not found.");
   const admin = guard.isPlatformAdmin(p) || (guard.isAgencyOwner(p) && p.agency_id === sub.agency_id) || guard.isSubAccountAdmin(p, accId) || guard.isSubAccountOwnerOf(sub, caller.uid);
+  // Admins always have Payments, even when an old staff entry for this sub-account is still on their profile (someone
+  // promoted to platform admin or agency owner), as in guard.staffCan. For everyone else the role and permissions for
+  // THIS sub-account (subaccount_access[acc]) win over the account-wide ones.
+  if (!admin) {
+    const scoped = p.subaccount_access?.[accId];
+    const roleHere = scoped?.role || p.role;
+    const payPerm = ((scoped && scoped.permissions) || p.permissions || {}).payments;
+    if (roleHere === "viewer") throw new HttpsError("permission-denied", "Viewers cannot use Payments.");
+    if (roleHere === "staff" && (payPerm === false || payPerm?.enabled === false)) throw new HttpsError("permission-denied", "Payments is disabled for your user.");
+  }
   return { accountId: accId, caller, admin, sub };
 }
 const requireAdmin = (t) => { if (!t.admin) throw new HttpsError("permission-denied", "Only account admins can change payment settings."); };
@@ -261,4 +265,4 @@ async function agencyStripeConnectUrl(request, billingKey, { email = "", busines
   return svc().agencyConnectUrl(billingKey, { uid: request.auth?.uid || null, redirectUri: oauthRedirectUri(), returnTo: callerOrigin(request), email, businessName });
 }
 
-module.exports = { paymentsHub, paymentsPublic, createPaymentLinkForContact, paymentsStripeOAuthCallback, paymentsStripeWebhook, paymentsDailyTick, agencyStripeConnectUrl };
+module.exports = { paymentsHub, paymentsPublic, createPaymentLinkForContact, paymentsStripeOAuthCallback, paymentsStripeWebhook, paymentsDailyTick, agencyStripeConnectUrl, _paymentsCaller: paymentsCaller };

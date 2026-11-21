@@ -116,7 +116,7 @@ const RATE_CARD = {
   call_inbound: { label: "Calls (inbound)", unit: "minute", micros: 8500 },
   call_recording: { label: "Call recording", unit: "minute", micros: 2500 },
   call_transcription: { label: "Call transcription", unit: "minute", micros: 24000 },
-  email: { label: "Email (LC Email)", unit: "email", micros: 675 },
+  email: { label: "Email (platform)", unit: "email", micros: 675 },
   workflow_premium: { label: "Workflow premium action", unit: "execution", micros: 10000 },
   ai_agent: { label: "Conversation AI message", unit: "message", micros: 20000 },
 };

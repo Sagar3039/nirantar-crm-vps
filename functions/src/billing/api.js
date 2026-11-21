@@ -505,6 +505,11 @@ async function paymentsTarget(request, accountId) {
   const accId = await guard.requireAccountAccess(request, accountId);
   const caller = await guard.requireActiveUser(request);
   const p = caller.profile;
+  // Admins always have Payments, even when an old staff entry for this sub-account is still on their profile (someone
+  // promoted to platform admin or agency owner), as in guard.staffCan.
+  if (guard.isPlatformAdmin(p) || guard.isSubAccountAdmin(p, accId)) return accId;
+  const sub = await guard.loadSubAccount(accId);
+  if ((guard.isAgencyOwner(p) && sub?.agency_id && p.agency_id === sub.agency_id) || guard.isSubAccountOwnerOf(sub, caller.uid)) return accId;
   // Role and permissions for THIS sub-account (subaccount_access[acc]) win over the account-wide ones, as in guard.staffCan.
   const scoped = p.subaccount_access?.[accId];
   const roleHere = scoped?.role || p.role;
@@ -692,4 +697,4 @@ const billingLockMirror = require("firebase-functions/v2/firestore").onDocumentW
 /** Razorpay webhooks (us-central1, raw-body signature check): see razorpayWebhook.js. */
 const razorpayWebhook = require("./razorpayWebhook").createRazorpayWebhookFunction();
 
-module.exports = { billing, saas, payments, publicPayments, billingTick, billingUsageSweep, lifecycleTick, billingLockMirror, billingService, access, createSubAccount, subAccountLifecycle, stripeWebhook, razorpayWebhook, verifyWebhookSignature, needsTriggeredRecharge };
+module.exports = { billing, saas, payments, publicPayments, billingTick, billingUsageSweep, lifecycleTick, billingLockMirror, billingService, access, createSubAccount, subAccountLifecycle, stripeWebhook, razorpayWebhook, verifyWebhookSignature, needsTriggeredRecharge, _paymentsTarget: paymentsTarget };
