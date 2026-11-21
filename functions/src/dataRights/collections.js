@@ -24,6 +24,7 @@ const EXPORT_COLLECTIONS = [
   { name: "Conversation" }, { name: "Message" }, { name: "ConversationState" }, { name: "ScheduledMessage" },
   { name: "Snippet" }, { name: "SnippetFolder" }, { name: "ChatWidget" }, { name: "ChatSession", sub: ["messages"] },
   { name: "AIAgent" }, { name: "AISuggestion" }, { name: "AIUsage" }, { name: "CallRecording" },
+  { name: "DltRegistry" }, { name: "DltTemplate" }, // India SMS: DLT entity ID, sender headers, approved templates
   // Calendars
   { name: "BookingCalendar" }, { name: "CalendarGroup" }, { name: "CalendarPreferences" }, { name: "CalendarSchedule" },
   { name: "CalendarServiceMenu" }, { name: "CalendarRoom" }, { name: "CalendarEquipment" }, { name: "Appointment" },
@@ -62,6 +63,7 @@ const EXCLUDED_COLLECTIONS = {
   SubAccountInvitations: "Open invitation links (each link is a way in).",
   EmailReplyRoute: "Reply-to routing tokens for inbound email (secret).",
   PayConnectState: "One-time Stripe connection tokens (secret).",
+  SmsProviderConfig: "SMS provider choice with the MSG91 auth key and delivery-report token (secret).",
   // Private to one person.
   QuickNote: "Personal scratchpad notes, private to each team member.",
   Notification: "Each person's own bell notifications.",
@@ -77,6 +79,8 @@ const EXCLUDED_COLLECTIONS = {
   // periods only (no customer details), cleared when applied or after 7 days.
   PayWebhookEvent: "Internal payment-webhook receipts.",
   BookingSlotLock: "Internal booking slot locks.",
+  SmsQueue: "Promotional SMS waiting for the 10:00-21:00 IST window (each message is also in the Activity export).",
+  SmsMessageLog: "Internal MSG91 delivery-report receipts (template used and status of each SMS).",
   AccountExport: "Records of data exports like this one.",
 };
 

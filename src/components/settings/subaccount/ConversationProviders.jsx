@@ -3,30 +3,34 @@ import { Section, StatusPill } from "@/components/app/kit";
 import { getTwilioStatus } from "@/lib/twilioCredentialsService";
 import { getEmailStatus } from "@/lib/emailService";
 import { listMailboxConnections, MAILBOX_PROVIDERS } from "@/lib/mailboxService";
+import { getSmsSettings } from "@/lib/smsProviderApi";
 
 /**
  * Which messaging providers this sub-account has connected, and how Conversations routes sends
- * (see functions/src/email.js performEmailSend). There is no saved "default provider" setting:
- * routing is automatic, so this screen only reports it.
+ * (see functions/src/email.js performEmailSend). Only the SMS service is a saved choice (Settings → SMS Provider:
+ * Twilio or MSG91, functions/src/sms/routing.js); the rest is automatic, so this screen only reports it.
  */
 export default function ConversationProviders({ accountId }) {
   const [loading, setLoading] = useState(true);
   const [twilio, setTwilio] = useState(null);
   const [email, setEmail] = useState(null);
   const [mailboxes, setMailboxes] = useState([]);
+  const [sms, setSms] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
-      const [tw, em, mb] = await Promise.all([
+      const [tw, em, mb, sp] = await Promise.all([
         getTwilioStatus(accountId).catch(() => null),
         getEmailStatus(accountId).catch(() => null),
         listMailboxConnections().catch(() => null),
+        getSmsSettings(accountId).catch(() => null),
       ]);
       if (cancelled) return;
       setTwilio(tw);
       setEmail(em);
+      setSms(sp);
       setMailboxes((mb?.connections || []).filter((c) => c.status !== "error"));
       setLoading(false);
     })();
@@ -51,6 +55,15 @@ export default function ConversationProviders({ accountId }) {
             </div>
             <StatusPill tone={twilio?.connected ? "green" : "amber"}>{twilio?.connected ? "Connected" : "Not connected"}</StatusPill>
           </li>
+          {sms?.provider === "msg91" && (
+            <li className="flex items-center justify-between gap-4 py-3">
+              <div>
+                <p className="text-[13.5px] font-medium text-ink">MSG91 (SMS in India)</p>
+                <p className="text-[12.5px] text-ink-3">{sms.msg91?.configured ? `${sms.dlt?.active_count || 0} approved DLT templates.` : "Auth key missing in SMS Provider."}</p>
+              </div>
+              <StatusPill tone={sms.msg91?.configured ? "green" : "amber"}>{sms.msg91?.configured ? "Connected" : "Not connected"}</StatusPill>
+            </li>
+          )}
           <li className="flex items-center justify-between gap-4 py-3">
             <div>
               <p className="text-[13.5px] font-medium text-ink">SendGrid (Email)</p>
@@ -68,9 +81,13 @@ export default function ConversationProviders({ accountId }) {
         </ul>
       </Section>
 
-      <Section title="How Messages Are Sent" description="The routing Conversations uses today. It is automatic, so there is nothing to choose here yet.">
+      <Section title="How Messages Are Sent" description="The routing Conversations uses today. The SMS service is chosen in Settings → SMS Provider; the rest is automatic.">
         <ul className="list-disc space-y-1.5 pl-5 text-[13px] text-ink-2">
-          <li>SMS, MMS, WhatsApp and calls go through Twilio.</li>
+          {sms?.provider === "msg91" ? (
+            <li>SMS goes through MSG91, and only when it matches an approved DLT template (Settings → SMS Provider, Compliance). WhatsApp and calls go through Twilio.</li>
+          ) : (
+            <li>SMS, MMS, WhatsApp and calls go through Twilio.</li>
+          )}
           <li>Email goes from the sender&apos;s own connected Gmail / Outlook mailbox when they have one (they can pick which one in the composer), otherwise through SendGrid as this sub-account&apos;s sender.</li>
         </ul>
       </Section>

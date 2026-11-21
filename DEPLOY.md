@@ -747,3 +747,41 @@ the provider's), `resolved`, `complete` (false: a limit was hit, the next night'
 | `refund_not_recorded`, `refund_not_in_wallet`, `refund_failed_not_recorded`, `refund_unmatched` (d) | refunds not reflected in our records / the wallet | record or correct the refund (wallet adjustment) |
 | `stuck_pending` (e) | pending longer than `pending_hours`; `detail` `applied_paid` / `applied_failed` = settled from Razorpay's final state through `applyPaymentOutcome` (BillingEvent rows with `source: "reconcile"`), anything else = still open | only the unresolved ones need a look |
 | `setup_not_refunded`, `authorized_not_captured` | an INR 1 card authorisation not refunded; an authorised payment never captured | refund / capture in the Razorpay dashboard |
+
+## India SMS (MSG91 + TRAI DLT)
+
+Indian carriers drop business SMS that is not registered on DLT. A sub-account can now send its SMS through its own
+MSG91 account instead of Twilio (Settings → SMS Provider); every SMS then has to match one of its approved DLT
+templates (Settings → Compliance → India (DLT)), or it is refused with the reason and never sent through Twilio.
+Twilio sub-accounts are unchanged. WhatsApp, calls and login OTP (Twilio Verify) stay on Twilio. Code:
+`functions/src/sms/` (routing in `twilioMessaging.deliverSms`), browser copy of the rules `src/lib/smsDlt.js`.
+
+**Deploy:** `smsSettings` (callable), `smsQueueDrain` (every 5 min) and `msg91Webhook` (HTTPS) all go to `us-east1`
+(`functionRegions.json`); then hosting, then `firestore.rules` (five new server-only collections: `SmsProviderConfig`,
+`DltRegistry`, `DltTemplate`, `SmsQueue`, `SmsMessageLog`). No secrets or env vars: each agency's MSG91 auth key is
+saved per sub-account on the server (`SmsProviderConfig`, never readable from the browser). No new indexes.
+
+**What the agency registers, once per business (on one operator's DLT portal: Jio TrueConnect, Vi Vilpower, Airtel,
+BSNL or Tata):**
+1. The business as a principal entity → the 19-digit **entity (PE) ID**.
+2. **Sender headers**: 6 letters for transactional / service SMS (e.g. `NIRNTR`), 6 digits for promotional.
+3. Every message as a **content template**, with `{#var#}` where text changes (at most 30 characters each), the right
+   **category** (transactional, service implicit, service explicit, promotional) and the headers it may use →
+   a **DLT template ID** per template. Export the approved templates as CSV.
+
+**In MSG91:** add the entity ID and headers to the account (DLT settings); create one SMS template per DLT template
+(SMS → Templates: the DLT template ID, the sender header, the approved text with `##VAR1##`, `##VAR2##` … in place of
+each `{#var#}`, or names of your choice), and note each MSG91 template ID. Copy the **auth key**.
+
+**In Nirantar (sub-account admin):** Settings → SMS Provider → MSG91, paste the auth key, Test Connection, Save.
+Settings → Compliance → India (DLT): entity ID + headers, Import CSV (or Add Template), then add each template's MSG91
+template ID (and the MSG91 variable names if they are not VAR1, VAR2 …). For delivery status, in MSG91 → SMS → Webhook
+(New) create an "On Report Received" webhook with the URL and JSON payload shown on the SMS Provider page.
+
+**How sends behave:** the text (after merge tags) must match an active template word for word (runs of spaces / line
+breaks may differ; each `{#var#}` part up to 30 characters); the composers show the matching template or the reason
+before you send. Promotional templates only go out 10:00-21:00 IST: outside that they wait in `SmsQueue` (the message
+shows "Waiting for 10:00 IST") and `smsQueueDrain` sends them, checking Do Not Disturb, the template and the account
+lock again first. Usage is recorded at charge 0 (the agency pays MSG91, billing rule D3). Not built: replies to an
+MSG91 long code / virtual number do not reach Conversations (MSG91 does not document its inbound forward format), and
+MMS is refused for MSG91 sub-accounts.

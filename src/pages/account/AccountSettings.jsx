@@ -31,6 +31,7 @@ import ExternalTracking from "@/components/settings/subaccount/ExternalTracking"
 import ChatWidgetSettings from "@/components/settings/subaccount/ChatWidgetSettings";
 import ScoringRules from "@/components/settings/subaccount/ScoringRules";
 import ComplianceSettings from "@/components/settings/subaccount/ComplianceSettings";
+import SmsProviderSettings from "@/components/settings/subaccount/SmsProviderSettings";
 import MediaStorageUsage from "@/components/settings/subaccount/MediaStorageUsage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -431,9 +432,15 @@ export default function AccountSettings() {
               <WhatsAppSettings accountId={accountId} canEdit={isAdmin} />
             </>
           )}
+          {tab === "sms-provider" && (
+            <>
+              <PageHeader title="SMS Provider" description="Choose who sends this sub-account's text messages: Twilio, or MSG91 for India with DLT templates." />
+              <SmsProviderSettings accountId={accountId} canEdit={isAdmin} />
+            </>
+          )}
           {tab === "compliance" && (
             <>
-              <PageHeader title="Compliance" description="Business and A2P 10DLC details needed to register this sub-account's SMS with US carriers." />
+              <PageHeader title="Compliance" description="Carrier registration for this sub-account's business SMS: India DLT templates and US A2P 10DLC details." />
               <ComplianceSettings accountId={accountId} canEdit={isAdmin} />
             </>
           )}

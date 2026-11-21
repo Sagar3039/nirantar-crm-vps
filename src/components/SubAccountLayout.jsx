@@ -166,6 +166,7 @@ const settingsNavSections = [
       { id: "email-sync", label: "Email Synchronization", icon: Mail, badge: "OAuth" },
       { id: "email-services", label: "Email Services", icon: Mail },
       { id: "phone", label: "Phone System", icon: Phone },
+      { id: "sms-provider", label: "SMS Provider", icon: MessageSquare },
       { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
       { id: "chat-widget", label: "Chat Widget", icon: MessageCircle },
       { id: "compliance", label: "Compliance", icon: Scale },

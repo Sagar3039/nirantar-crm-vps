@@ -221,7 +221,8 @@ async function sendSmsOne({ action, contact, recipientId, creator }) {
   if (!message) return { ok: false, reason: "Message is empty after merge tags." };
   // WhatsApp goes through the same Twilio helper with a whatsapp: address (it picks the configured WhatsApp sender).
   const to = action.channel === "whatsapp" ? `whatsapp:${String(contact.phone).replace(/^whatsapp:/, "")}` : contact.phone;
-  const { sid, status, formattedTo, isWhatsApp } = await deliverSms(action.sub_account_id, { to, from: action.content?.from_number || undefined, message });
+  const sent = await deliverSms(action.sub_account_id, { to, from: action.content?.from_number || undefined, message });
+  const { sid, status, formattedTo, isWhatsApp } = sent;
   const creatorName = creator?.display_name || creator?.name || creator?.full_name || (creator?.email ? creator.email.split("@")[0] : "Bulk action");
   await db.collection("Activity").add({
     type: isWhatsApp ? "whatsapp" : "sms",
@@ -231,7 +232,9 @@ async function sendSmsOne({ action, contact, recipientId, creator }) {
     contact_name: `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.phone,
     sub_account_id: action.sub_account_id,
     owner_email: creator?.email || "", owner_name: creatorName, sender_id: action.created_by_uid || null, sender_name: creatorName, sender_email: creator?.email || "",
-    status: "sent", provider_sid: sid, direction: "outbound",
+    status: sent.queued ? "queued" : "sent", provider_sid: sid, direction: "outbound", // queued: promotional MSG91 SMS waiting for 10:00 IST
+    ...(sent.provider === "msg91" ? { provider: "msg91", dlt_template_id: sent.dlt?.template_id || null } : {}),
+    ...(sent.queued ? { queued_until: sent.send_after || null } : {}),
     automated: true, // a bulk send, not a person replying: it must not mark the customer's message as read
     bulk_action_id: action.id, bulk_recipient_id: recipientId, // lets the delivery webhook update this recipient
     created_date: new Date().toISOString(),
@@ -409,9 +412,16 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
     content.message = requireString(d.message, "message").trim();
     if (content.message.length > 1600) throw new HttpsError("invalid-argument", "Message is too long (max 1600 characters).");
     if (d.from_number) content.from_number = String(d.from_number);
-    const cred = await getTwilioCredDoc(accountId);
-    if (!cred?.account_sid) throw new HttpsError("failed-precondition", "Twilio is not configured. Add it in Settings → Phone Integration.");
-    if (channel === "whatsapp") {
+    // MSG91 sub-accounts (India DLT): no Twilio needed, but the text must fit an approved DLT template before the job
+    // starts (merge tags fill its variables; each message is checked again when it is sent).
+    const dltCheck = channel === "sms" ? await require("./sms/routing").checkSms(accountId, content.message, { draft: true }) : null;
+    if (dltCheck && !dltCheck.ok) throw new HttpsError("failed-precondition", `Not started: ${dltCheck.reason}`);
+    const cred = dltCheck ? null : await getTwilioCredDoc(accountId);
+    if (dltCheck) {
+      delete content.from_number; // MSG91 sends from the template's DLT sender header
+    } else if (!cred?.account_sid) {
+      throw new HttpsError("failed-precondition", "Twilio is not configured. Add it in Settings → Phone Integration.");
+    } else if (channel === "whatsapp") {
       if (!cred.whatsapp_number) throw new HttpsError("failed-precondition", "No WhatsApp sender configured. Set a WhatsApp-enabled Twilio number in Settings → WhatsApp.");
     } else if (!cred.default_number && !(cred.assigned_numbers || []).length) {
       throw new HttpsError("failed-precondition", "No phone number is assigned to this sub-account.");

@@ -146,6 +146,11 @@ module.exports = {
 
   // Twilio messaging (SMS + WhatsApp) + voice
   sendSms: twilioMessaging.sendSms, // handles "whatsapp:+..." to/from too; now owns the Activity record
+
+  // India SMS: MSG91 provider + TRAI DLT registry (src/sms/). deliverSms routes MSG91 sub-accounts there.
+  smsSettings: require("./src/sms").smsSettings, // provider choice, MSG91 key + test, DLT entity / headers / templates, CSV import
+  msg91Webhook: require("./src/sms").msg91Webhook, // MSG91 delivery reports -> message status (URL in Settings → SMS Provider)
+  smsQueueDrain: require("./src/sms").smsQueueDrain, // every 5 min: promotional SMS queued for 10:00 IST, late delivery reports
   getTwilioVoiceToken: twilioVoice.getTwilioVoiceToken,
   invoke: twilioVoice.invoke, // in-call control: endCall, blindTransfer, setCallHold, start/pause/resume/stopRecording
 

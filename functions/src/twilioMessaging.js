@@ -100,6 +100,14 @@ async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFro
 
   await enforceRateLimit("sms", accountId, SMS_RATE_LIMIT_PER_MINUTE);
 
+  // India DLT: a sub-account set to MSG91 (Settings → SMS Provider) sends every SMS there - matched to an approved DLT
+  // template, or refused - and never falls back to Twilio. null = Twilio sends, exactly as before. WhatsApp stays here.
+  // MSG91 results add { provider: "msg91", queued, send_after, dlt } (queued = a promotional SMS waiting for 10:00 IST).
+  if (!rawTo.startsWith("whatsapp:")) {
+    const routed = await require("./sms/routing").routeOutboundSms(accountId, { to: rawTo, body, mediaCount: media.length });
+    if (routed) return routed;
+  }
+
   const cred = await getTwilioCredDoc(accountId);
   const hasAuthToken = Boolean(cred?.auth_token);
   const hasApiKey = Boolean(cred?.api_key_sid && cred?.api_secret);
@@ -269,12 +277,13 @@ async function performSmsSend(accountId, sender, data = {}) {
     }))
     : rawMessage;
 
-  const { sid, status, formattedTo, isWhatsApp } = await deliverSms(accountId, {
+  const sent = await deliverSms(accountId, {
     to: data.to,
     from: data.from,
     message,
     mediaUrls: attachments.map((a) => a.url),
   });
+  const { sid, status, formattedTo, isWhatsApp } = sent;
 
   const cleanDigits = formattedTo.replace("whatsapp:", "").replace(/\D/g, "");
   if (!contact) contact = await findContactByPhone(accountId, cleanDigits);
@@ -293,10 +302,14 @@ async function performSmsSend(accountId, sender, data = {}) {
     sender_name: senderName,
     sender_email: senderEmail,
     sender_photo: senderPhoto,
-    status: "sent", // becomes "delivered" / "failed" / "undelivered" via smsStatusCallback
+    // becomes "delivered" / "failed" / "undelivered" via smsStatusCallback (Twilio) or msg91Webhook (MSG91);
+    // "queued" = a promotional MSG91 SMS waiting for 10:00 IST (sms/queue.js sends it)
+    status: sent.queued ? "queued" : "sent",
     provider_sid: sid,
     direction: "outbound",
     to_number: formattedTo,
+    ...(sent.provider === "msg91" ? { provider: "msg91", dlt_template_id: sent.dlt?.template_id || null } : {}),
+    ...(sent.queued ? { queued_until: sent.send_after || null } : {}),
     ...(attachments.length ? { attachments: attachments.map(({ path, url, name, content_type, size }) => ({ path, url, name, content_type, size })) } : {}),
     ...(data.templateId ? { template_id: String(data.templateId) } : {}),
     ...(data.scheduledMessageId ? { scheduled_message_id: String(data.scheduledMessageId) } : {}),
@@ -309,6 +322,7 @@ async function performSmsSend(accountId, sender, data = {}) {
     status,
     channel: isWhatsApp ? "whatsapp" : "sms",
     activityId: activityRef.id,
+    ...(sent.queued ? { queued: true, send_after: sent.send_after || null, notice: sent.notice || null } : {}),
   };
 }
 

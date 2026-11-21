@@ -15,6 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Field, NativeSelect, fieldClass } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
+import DltAssist from "@/components/sms/DltAssist";
+import { useSmsProvider } from "@/lib/smsProviderApi";
+import { findTemplate } from "@/lib/smsDlt";
 
 const MERGE_TAGS = [
   { label: "First Name", tag: "first_name" }, { label: "Last Name", tag: "last_name" }, { label: "Full Name", tag: "full_name" },
@@ -45,6 +48,10 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
 
   const summary = useMemo(() => summarizeRecipients("sms", selectedContacts), [selectedContacts]);
   const seg = useMemo(() => smsSegments(message), [message]);
+  // India DLT: sub-accounts that send SMS through MSG91 need no Twilio number, but the text must fit an approved template.
+  const sms = useSmsProvider(open ? accountId : null);
+  const dltCheck = useMemo(() => (sms.isMsg91 && message.trim() ? findTemplate(message, sms.templates, { draft: true }) : null), [sms.isMsg91, sms.templates, message]);
+  const dltProblem = dltCheck && !dltCheck.ok ? dltCheck.message : dltCheck?.ok && !dltCheck.template.msg91_template_id ? "The matching DLT template is not linked to an MSG91 template yet." : "";
 
   useEffect(() => {
     if (!open) return undefined;
@@ -93,7 +100,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
     message.length > MAX_LEN && `The message is over ${MAX_LEN} characters.`,
     summary.eligible.length === 0 && "None of the selected contacts can receive an SMS.",
     selectedContacts.length > MAX_RECIPIENTS && `Select at most ${MAX_RECIPIENTS} contacts per bulk action.`,
-    numbersError,
+    sms.isMsg91 ? dltProblem : numbersError,
     ...deliveryErrors,
   ].filter(Boolean);
 
@@ -111,7 +118,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
     setSending(true);
     try {
       const res = await startBulkMessage({
-        accountId, channel: "sms", action_name: actionName.trim(), message, from_number: senderNumber || undefined,
+        accountId, channel: "sms", action_name: actionName.trim(), message, from_number: (!sms.isMsg91 && senderNumber) || undefined,
         contactIds: selectedContacts.map((c) => c.id), delivery: buildDeliveryPayload(delivery),
       });
       toast.success(
@@ -149,14 +156,20 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
             <Field label="Action Name" hint="Shows in the Bulk Actions log.">
               <Input value={actionName} maxLength={100} autoComplete="off" placeholder="e.g. October promo" onChange={(e) => setActionName(e.target.value)} />
             </Field>
-            <Field label="From Phone Number">
-              <NativeSelect value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} disabled={!numbers.length}>
-                {numbers.length === 0 && <option value="">No number available</option>}
-                {numbers.map((n) => <option key={n.phone_number || n} value={n.phone_number || n}>{n.friendly_name && n.friendly_name !== n.phone_number ? `${n.friendly_name} (${n.phone_number})` : n.phone_number || n}</option>)}
-              </NativeSelect>
-            </Field>
+            {sms.isMsg91 ? (
+              <Field label="Sent Through" hint="From the DLT sender header of the matching template.">
+                <Input value="MSG91 (India, DLT templates)" readOnly />
+              </Field>
+            ) : (
+              <Field label="From Phone Number">
+                <NativeSelect value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} disabled={!numbers.length}>
+                  {numbers.length === 0 && <option value="">No number available</option>}
+                  {numbers.map((n) => <option key={n.phone_number || n} value={n.phone_number || n}>{n.friendly_name && n.friendly_name !== n.phone_number ? `${n.friendly_name} (${n.phone_number})` : n.phone_number || n}</option>)}
+                </NativeSelect>
+              </Field>
+            )}
           </div>
-          {numbersError && <p role="alert" className="flex items-center gap-1.5 text-[12px] text-amber-300"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> {numbersError}</p>}
+          {numbersError && !sms.isMsg91 && <p role="alert" className="flex items-center gap-1.5 text-[12px] text-amber-300"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> {numbersError}</p>}
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-3">
@@ -176,6 +189,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
               {seg.encoding === "Unicode" && " - an emoji or special character makes every segment hold fewer characters and costs more"}
               {summary.eligible.length > 0 && seg.segments > 0 && ` · about ${seg.segments * summary.eligible.length} segments in total (before merge tags are filled in)`}
             </p>
+            <DltAssist accountId={accountId} text={message} onUseTemplate={(v) => { setTemplateId(""); setMessage(v); }} />
           </div>
 
           <div className="overflow-hidden rounded-xl border border-line">
