@@ -328,3 +328,13 @@ describe('default workflow name', () => {
     assert.doesNotMatch(defaultWorkflowName(), /\d{10,}/);
   });
 });
+
+describe("contact form defaults", () => {
+  it("follow the viewer, not the US", () => {
+    const timezones = ["Asia/Calcutta", "America/New_York", "Europe/London"];
+    const countries = ["United States", "India", "United Kingdom"];
+    assert.deepEqual(L.contactFormDefaults({ timezones, countries, timeZone: "Asia/Kolkata", language: "en-US" }), { country: "India", timezone: "Asia/Calcutta" });
+    assert.deepEqual(L.contactFormDefaults({ timezones, countries, timeZone: "America/New_York", language: "en-US" }), { country: "United States", timezone: "America/New_York" });
+    assert.deepEqual(L.contactFormDefaults({ timezones, countries, timeZone: "Asia/Tokyo", language: "ja-JP" }), { country: "", timezone: "" });
+  });
+});

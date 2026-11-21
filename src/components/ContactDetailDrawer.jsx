@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, arrayUnion, arrayRemove } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { phoneExampleE164 } from "@/lib/localeDefaults";
+import { phoneExampleE164, contactFormDefaults } from "@/lib/localeDefaults";
 
 
 const _getDocs = async (coll, filters) => {
@@ -43,6 +43,9 @@ const TIMEZONES = [
 const COUNTRIES = [
   "United States", "India", "United Kingdom", "Canada", "Australia", "Germany", "France"
 ];
+
+// A contact with no country / time zone shows the viewer's own (India and IST for an Indian team), not the US.
+const CONTACT_DEFAULTS = contactFormDefaults({ timezones: TIMEZONES, countries: COUNTRIES });
 
 const DEFAULT_DND = {
   all: false,
@@ -143,9 +146,9 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
         city: contact.city || "",
         state: contact.state || "",
         postal_code: contact.postal_code || "",
-        country: contact.country || "United States",
+        country: contact.country || CONTACT_DEFAULTS.country,
         website: contact.website || "",
-        timezone: contact.timezone || "America/New_York",
+        timezone: contact.timezone || CONTACT_DEFAULTS.timezone,
         job_title: contact.job_title || "",
         linkedin: contact.linkedin || "",
         assigned_to: contact.assigned_to || ""
@@ -242,7 +245,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
         if (!same(v, contact[k] ?? "")) payload[k] = v;
       }
       // Fields the form defaults when the doc lacks them are not "edits".
-      for (const [k, def] of Object.entries({ source: "website", status: "lead", country: "United States", timezone: "America/New_York" })) {
+      for (const [k, def] of Object.entries({ source: "website", status: "lead", country: CONTACT_DEFAULTS.country, timezone: CONTACT_DEFAULTS.timezone })) {
         if (contact[k] == null && payload[k] === def) delete payload[k];
       }
       for (const [ch, val] of Object.entries(dnd)) {

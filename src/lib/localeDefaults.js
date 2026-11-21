@@ -182,3 +182,20 @@ export function phoneExampleE164(countryCode = guessCountryCode()) {
   const ex = PHONE_EXAMPLES[String(countryCode || "").toUpperCase()] || PHONE_EXAMPLES[PRODUCT_DEFAULT_COUNTRY];
   return `+${ex.dial} ${ex.national}`;
 }
+
+/* ------------------------------------------------------------ contact form defaults ------------------------------------------------------------ */
+
+const COUNTRY_NAME_BY_CODE = { IN: "India", US: "United States", GB: "United Kingdom", CA: "Canada", AU: "Australia", DE: "Germany", FR: "France" };
+
+/**
+ * Defaults for a contact that has no country / time zone saved: the viewer's own (an Indian team gets India and IST),
+ * picked from the form's option lists so the select shows it. The lists use "Asia/Calcutta" for IST.
+ */
+export function contactFormDefaults({ timezones = [], countries = [], timeZone, language } = {}) {
+  const code = guessCountryCode({ timeZone, language });
+  const name = COUNTRY_NAME_BY_CODE[code];
+  const country = name && countries.includes(name) ? name : "";
+  const tz = canonicalTimeZone(timeZone || browserTimeZone());
+  const timezone = timezones.find((option) => canonicalTimeZone(option) === tz) || "";
+  return { country, timezone };
+}

@@ -35,6 +35,7 @@ import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 import ContactOpportunities from "@/components/pipeline/modal/ContactOpportunities";
 import ContactContracts from "@/components/documents/manage/ContactContracts";
 import { isSignDocument } from "@/components/documents/manage/manageModel";
+import { contactFormDefaults } from "@/lib/localeDefaults";
 
 
 const _getDocs = async (coll, filters) => {
@@ -112,6 +113,9 @@ const TIMEZONES = [
 const COUNTRIES = [
   "United States", "India", "United Kingdom", "Canada", "Australia", "Germany", "France"
 ];
+
+// A contact with no country / time zone shows the viewer's own (India and IST for an Indian team), not the US.
+const CONTACT_DEFAULTS = contactFormDefaults({ timezones: TIMEZONES, countries: COUNTRIES });
 
 const DEFAULT_DND = {
   all: false,
@@ -307,9 +311,9 @@ export default function ContactDetail() {
           city: currentContact.city || "",
           state: currentContact.state || "",
           postal_code: currentContact.postal_code || "",
-          country: currentContact.country || "United States",
+          country: currentContact.country || CONTACT_DEFAULTS.country,
           website: currentContact.website || "",
-          timezone: currentContact.timezone || "America/New_York",
+          timezone: currentContact.timezone || CONTACT_DEFAULTS.timezone,
           job_title: currentContact.job_title || "",
           linkedin: currentContact.linkedin || "",
           assigned_to: currentContact.assigned_to || "",

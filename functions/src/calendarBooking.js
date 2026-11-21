@@ -68,7 +68,8 @@ const PRESET_CALENDARS = {
 
 /** Same default the Availability tab shows before a member saves a schedule (Mon–Fri 8:00 AM–5:00 PM). */
 const UI_DEFAULT_SCHEDULE = {
-  timezone: "GMT-05:00 America/New_York (EST)",
+  // India first: the product targets Indian agencies. A member who saves a schedule overrides it.
+  timezone: "GMT+05:30 Asia/Kolkata (IST)",
   weekly_hours: {
     Sun: { enabled: false, slots: [] },
     Mon: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
