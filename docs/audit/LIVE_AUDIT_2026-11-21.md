@@ -76,11 +76,20 @@ Production (`nirantarcrm.web.app`), signed in as platform admin. Write tests ran
 - **Email send errors:** SendGrid's raw error goes to the end user ("SendGrid: Maximum credits exceeded (400)"). Show a plain message, and alert the platform admin.
 - **Public forms are slow:** the `form` callable took 4.2 s to load the form and `submitForm` took 6.1 s (cold starts). Consider a warm instance for the public site and form endpoints.
 
-## Not yet tested by hand (next session)
+## Found in the second session
 
-- Payments: invoice, part payment, void, checkout. Blocked for this login until fix #1 is deployed.
-- Workflow build, publish and enrol; calendar booking from the public link; document send and sign; campaign send; membership grant.
-- Moving a deal between stages; won/lost; bulk actions.
+- **Booking:** the page said "A confirmation was sent" while both emails had failed (SendGrid credits). Fixed (`4cfd90f`): it now says so honestly.
+- **Booking speed:** `createPublicBooking` took 12.5 s. Guest email, SMS and host email now go out in parallel.
+- **Email failure logs:** written without a severity, so the error alert never fired. They now go through the functions logger at ERROR severity (`63cbeac`).
+- **Calendar hours:** the "Property Showing" calendar offers 6:30 to 11:30 PM IST, because its hours are set in US time. This is the same time-zone default issue (UI agent).
+- **Document recipients:** shown as "Sent" even though the emails failed (SendGrid credits).
+- **Workflow names:** a new workflow is named "New Workflow : 1795252635839" (a raw timestamp).
+- **Add Contact tags:** a tag typed without pressing Enter is silently dropped on save.
+
+## Not yet tested by hand
+
+- Payments (invoice, part payment, void, checkout): blocked for this login until fix #1 is deployed.
+- Campaign send, membership grant, bulk actions. Their emails can't be delivered until SendGrid is fixed.
 
 ## Checked and working
 
@@ -97,12 +106,20 @@ Production (`nirantarcrm.web.app`), signed in as platform admin. Write tests ran
   - create contact, then edit fields, add note, create deal ($50k shows on the agency dashboard);
   - wallet top-up ($25, test card): toast, ledger row and balance all correct;
   - email send on the platform key: $0.0007 charged before sending and refunded automatically when SendGrid refused it;
-  - public form `/f/<account>/<form>`: a two-step submission created contact "Audit Form Lead" (source "Form: Test").
+  - public form `/f/<account>/<form>`: a two-step submission created contact "Audit Form Lead" (source "Form: Test");
+  - public booking `/book/<account>/property-showing`: appointment created (23 Nov, 6:30 PM IST); visitor contact created;
+  - workflow "Contact tag added (workflow-audit) -> Create task": published, then tagging the contact created the task within about 20 s;
+  - document from the NDA template: sent, signing link copied, client signed ("waiting for Sagar Karmakar");
+  - deal moved to "Proposal Sent" and marked Won: dashboard shows Revenue Won $50k and Win Rate 100%.
 
 ## Test data left in the dummy agency
 
 - Contact "Audit Test Contact" (`audit-test@example.com`) with one note and one deal.
 - Contact "Audit Form Lead" (`audit-form@example.com`) from the public form test.
+- Contact "Audit Booking Lead" (`audit-booking@example.com`) and its appointment on 23 Nov.
+- Workflow "New Workflow : 1795252635839" (published), and the task it created.
+- Document "Simple NDA", signed by the client and waiting for the company signature.
+- The deal "Audit Test Contact Opportunity", now Won.
 - Wallet: +$25 top-up (test mode) and a +$5 adjustment.
 - Three starter document templates (NDA, Proposal, Service Agreement), added by a crawler click.
 - The 25 blank templates the crawler created by mistake were deleted.
