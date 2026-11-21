@@ -14,8 +14,11 @@ import { PageHeader as KitPageHeader, PageTabs, StatCard, EmptyState, StatusPill
 export const fmtMoney = (minor, currency = "USD", opts = {}) => formatMoney(minor, currency, undefined, opts);
 /** USD cents (the Payments module and older screens). */
 export const fmtUsd = (cents, { sign = false } = {}) => formatMoney(cents, "USD", "en-US", { sign });
-/** Wallet / usage amounts are micro-units of the currency: show 4 decimals so a 0.79c SMS is visible. */
-export const fmtMicros = (micros, digits = 4, currency = "USD") => formatMicros(micros, currency, undefined, { digits });
+/**
+ * Wallet / usage amounts are micro-units of the currency. Default "auto": 2 decimals ("$30.00"), more only when the
+ * amount has sub-cent precision so a 0.79c SMS stays visible ("$0.0079"). Balances pass 2.
+ */
+export const fmtMicros = (micros, digits = "auto", currency = "USD") => formatMicros(micros, currency, undefined, { digits });
 export const fmtDate = (iso, withTime = false) => {
   if (!iso) return "-";
   const d = new Date(iso);

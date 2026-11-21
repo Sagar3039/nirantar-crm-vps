@@ -1,11 +1,17 @@
 import { toast } from "sonner";
 import { db } from "@/lib/firebase";
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
+  DropdownMenuRadioItem, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { Search, RefreshCw, Filter, MoreVertical, CheckCircle2, XCircle, Loader2, Phone, AlertCircle } from "lucide-react";
+import { Search, RefreshCw, Filter, MoreVertical, CheckCircle2, XCircle, Loader2, Phone, AlertCircle, Download, ExternalLink, KeyRound } from "lucide-react";
+import { downloadCsvFile } from "@/utils/csvHelper";
+import { PHONE_STATUS_FILTERS, filterSubAccountsByPhone, subAccountPhoneCsv } from "@/lib/phoneIntegrationModel";
 import { PageHeader, PageTabs, Section, StatusPill, EmptyState, Toolbar } from "@/components/app/kit";
 import { collection, getDocs, getDoc, doc, updateDoc, query, where } from "firebase/firestore";
 import { useAuth } from "@/lib/AuthContext";
@@ -104,6 +110,12 @@ export default function AgencyPhoneIntegration() {
   const [statusByAccount, setStatusByAccount] = useState({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  // Sub-account whose Twilio form the "Account Creation" tab shows (set from a row's menu on the Sub-Accounts tab).
+  const [credentialsAccountId, setCredentialsAccountId] = useState(null);
+  const setUpTwilioFor = (account) => {
+    setCredentialsAccountId(account.id);
+    setTab("Account Creation");
+  };
 
   const reload = () => {
     setLoading(true);
@@ -166,10 +178,17 @@ export default function AgencyPhoneIntegration() {
           statusByAccount={statusByAccount}
           loading={loading}
           reload={reload}
+          onSetUpTwilio={setUpTwilioFor}
         />
       )}
       {tab === "Account Creation" && (
-        <AccountCreationTab accounts={accounts} statusByAccount={statusByAccount} reload={reload} />
+        <AccountCreationTab
+          accounts={accounts}
+          statusByAccount={statusByAccount}
+          reload={reload}
+          selectedId={credentialsAccountId}
+          onSelect={setCredentialsAccountId}
+        />
       )}
     </div>
   );
@@ -224,21 +243,31 @@ function AgencySettingsTab({ statusByAccount, loading, reload }) {
   );
 }
 
-function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload }) {
+function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload, onSetUpTwilio }) {
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
 
-  const filtered = accounts.filter((a) => !search || a.name?.toLowerCase().includes(search.toLowerCase()));
+  const filtered = filterSubAccountsByPhone(accounts, statusByAccount, { search, status: statusFilter });
+  const filterLabel = PHONE_STATUS_FILTERS.find((f) => f.key === statusFilter)?.label || "All";
+
+  const exportCsv = () => {
+    if (filtered.length === 0) {
+      toast.error("No sub-accounts to export.");
+      return;
+    }
+    downloadCsvFile(subAccountPhoneCsv(filtered, statusByAccount), "sub-account-phone-settings.csv");
+    toast.success(`Exported ${filtered.length} sub-account${filtered.length === 1 ? "" : "s"}.`);
+  };
 
   return (
     <Section
       flush
       title="Sub-account phone settings"
-      description={`${accounts.length} ${accounts.length === 1 ? "sub-account" : "sub-accounts"}`}
+      description={`${accounts.length} ${accounts.length === 1 ? "sub-account" : "sub-accounts"} · sub-accounts without their own Twilio account use the agency's`}
       actions={
-        <>
-          <Button variant="outline" size="sm">Export</Button>
-          <Button size="sm">Move Numbers</Button>
-        </>
+        <Button variant="outline" size="sm" onClick={exportCsv} disabled={loading || filtered.length === 0}>
+          <Download aria-hidden="true" /> Export CSV
+        </Button>
       }
     >
       <Toolbar className="border-y border-line px-5 py-3">
@@ -254,7 +283,22 @@ function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload }) {
           />
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <Button variant="outline" size="sm"><Filter aria-hidden="true" />Filter</Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className={cn(statusFilter !== "all" && "border-primary/40 text-blue-300")}>
+                <Filter aria-hidden="true" />
+                {statusFilter === "all" ? "Filter" : filterLabel}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuLabel>Phone provider</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={statusFilter} onValueChange={setStatusFilter}>
+                {PHONE_STATUS_FILTERS.map((f) => (
+                  <DropdownMenuRadioItem key={f.key} value={f.key} className="cursor-pointer">{f.label}</DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button aria-label="Refresh" variant="ghost" size="icon" className="h-8 w-8" onClick={reload}><RefreshCw aria-hidden="true" /></Button>
         </div>
       </Toolbar>
@@ -264,9 +308,9 @@ function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload }) {
           <thead>
             <tr className="border-b border-line">
               <th scope="col" className="px-5 py-2.5 text-[12px] font-medium text-ink-3">Sub-account</th>
-              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Number intelligence</th>
-              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Rebilling</th>
               <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Provider</th>
+              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Default number</th>
+              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Browser calling</th>
               <th scope="col" className="w-12 px-5 py-2.5"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
@@ -283,14 +327,14 @@ function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload }) {
                   <EmptyState
                     compact
                     icon={Phone}
-                    title={search ? "No sub-accounts match your search" : "No sub-accounts yet"}
-                    body={search ? "Try a different name." : "Sub-accounts you create will be listed here."}
+                    title={search || statusFilter !== "all" ? "No sub-accounts match" : "No sub-accounts yet"}
+                    body={search || statusFilter !== "all" ? "Try a different name or filter." : "Sub-accounts you create will be listed here."}
                   />
                 </td>
               </tr>
             ) : (
               filtered.map((acc) => (
-                <SubAccountRow key={acc.id} account={acc} status={statusByAccount[acc.id]} />
+                <SubAccountRow key={acc.id} account={acc} status={statusByAccount[acc.id]} onSetUpTwilio={onSetUpTwilio} />
               ))
             )}
           </tbody>
@@ -300,14 +344,14 @@ function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload }) {
   );
 }
 
-function SubAccountRow({ account, status }) {
-  // number_intelligence/rebilling toggles aren't wired to a Cloud Function
-  // yet - they were cosmetic in the original code too (nothing ever read
-  // them back on load besides this same field). Left as local UI state
-  // rather than silently writing to a collection with no rules protecting it.
-  const [numIntelligence, setNumIntelligence] = useState(status?.number_intelligence || false);
-  const [rebilling, setRebilling] = useState(status?.rebilling || false);
-
+/**
+ * One sub-account: provider, default caller ID and browser calling, read-only (usage rebilling is set per
+ * sub-account in Billing > Rebilling). The menu opens that sub-account's own phone settings or its Twilio
+ * credentials form here.
+ */
+function SubAccountRow({ account, status, onSetUpTwilio }) {
+  const navigate = useNavigate();
+  const connected = Boolean(status?.connected);
   return (
     <tr className="h-12 border-b border-line transition-colors last:border-0 hover:bg-surface-2">
       <td className="px-5 py-2">
@@ -317,22 +361,30 @@ function SubAccountRow({ account, status }) {
         )}
       </td>
       <td className="px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Switch aria-label={`Number intelligence for ${account.name}`} checked={numIntelligence} onCheckedChange={setNumIntelligence} disabled={!status?.connected} />
-          <span className="text-[12.5px] text-ink-3">{numIntelligence ? "On" : "Off"}</span>
-        </div>
+        {connected ? <StatusPill tone="green">Twilio</StatusPill> : <span className="text-[12.5px] text-ink-4">Not set</span>}
       </td>
       <td className="px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Switch aria-label={`Rebilling for ${account.name}`} checked={rebilling} onCheckedChange={setRebilling} disabled={!status?.connected} />
-          <span className="text-[12.5px] text-ink-3">{rebilling ? "On" : "Off"}</span>
-        </div>
+        {connected && status.default_number
+          ? <span className="font-mono text-[12.5px] tabular-nums text-ink-2">{status.default_number}</span>
+          : <span className="text-[12.5px] text-ink-4">—</span>}
       </td>
       <td className="px-3 py-2">
-        {status?.connected ? <StatusPill tone="green">Twilio</StatusPill> : <span className="text-[12.5px] text-ink-4">Not set</span>}
+        {connected ? <span className="text-[12.5px] text-ink-3">{status.voice_configured ? "On" : "Off"}</span> : <span className="text-[12.5px] text-ink-4">—</span>}
       </td>
       <td className="px-5 py-2 text-right">
-        <Button aria-label={`More actions for ${account.name}`} variant="ghost" size="icon" className="h-7 w-7"><MoreVertical aria-hidden="true" /></Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button aria-label={`More actions for ${account.name}`} variant="ghost" size="icon" className="h-7 w-7"><MoreVertical aria-hidden="true" /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuItem onSelect={() => navigate(`/account/${account.id}/settings-account?tab=phone`)} className="cursor-pointer gap-2">
+              <ExternalLink aria-hidden="true" className="h-4 w-4 text-ink-3" /> Open phone settings
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onSetUpTwilio?.(account)} className="cursor-pointer gap-2">
+              <KeyRound aria-hidden="true" className="h-4 w-4 text-ink-3" /> {connected ? "Edit Twilio credentials" : "Set up its own Twilio account"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </td>
     </tr>
   );
@@ -783,18 +835,11 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
   );
 }
 
-function AccountCreationTab({ accounts, statusByAccount, reload }) {
-  const [selected, setSelected] = useState(accounts[0] || null);
-
-  useEffect(() => {
-    if (selected && accounts.length > 0) {
-      const found = accounts.find((a) => a.id === selected.id);
-      if (found) setSelected(found);
-      else setSelected(accounts[0] || null);
-    } else if (!selected && accounts.length > 0) {
-      setSelected(accounts[0]);
-    }
-  }, [accounts]);
+function AccountCreationTab({ accounts, statusByAccount, reload, selectedId, onSelect }) {
+  // The chosen sub-account (kept by the parent, so a row's "Set up its own Twilio account" lands on it); the first
+  // one when nothing is chosen or the chosen one is gone.
+  const selected = accounts.find((a) => a.id === selectedId) || accounts[0] || null;
+  const setSelected = (acc) => onSelect?.(acc?.id || null);
 
   return (
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">

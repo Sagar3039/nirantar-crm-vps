@@ -7,6 +7,13 @@ import { setTenantContext } from '@/lib/tenantScope';
 import { sendOtp as sendOtpApi, verifyOtp as verifyOtpApi, linkPhoneNumber as linkPhoneNumberApi } from '@/lib/otpService';
 import { queryClientInstance } from '@/lib/query-client';
 import { clearRecordingCache } from '@/lib/recordingService';
+import {
+  PROFILE_SYNC_KEY, readCachedAuthConfig, writeCachedAuthConfig, profileRecentlySynced, markProfileSynced,
+  clearProfileSynced, canRenderFromStoredProfile,
+} from '@/lib/authBoot';
+
+const safeSession = () => { try { return window.sessionStorage; } catch { return null; } };
+const safeLocal = () => { try { return window.localStorage; } catch { return null; } };
 
 /** Set by the invite page before sign-up so the first profile joins the inviting agency instead of creating one. */
 export const PENDING_INVITE_KEY = 'nirantar_pending_invite';
@@ -33,7 +40,7 @@ const platformBlockMessage = (err) => {
 
 /** Everything the previous user left in this browser tab. */
 const USER_SCOPED_KEYS = {
-  local: ['nirantar_platform_active_agency', 'nirantar_last_active_account', 'nirantar_agency_company_profile', 'nirantar_last_caller_number'],
+  local: ['nirantar_platform_active_agency', 'nirantar_last_active_account', 'nirantar_agency_company_profile', 'nirantar_last_caller_number', PROFILE_SYNC_KEY],
   session: ['billing_preview_plan', PENDING_INVITE_KEY],
 };
 function clearUserScopedStorage() {
@@ -183,15 +190,25 @@ export const AuthProvider = ({ children }) => {
 
   // Public facts from the server: is SMS set up? does the app still need its first admin?
   // null until loaded. If it cannot be loaded we assume SMS is off so nobody gets stuck on a code
-  // that can never arrive.
-  const [authConfig, setAuthConfig] = useState(null);
+  // that can never arrive. Only the screens that use it ask for it (requestAuthConfig: sign-in, "not registered",
+  // and phone verification below), so it no longer sits on every page load; a loaded answer is cached for the tab.
+  const [authConfig, setAuthConfig] = useState(() => readCachedAuthConfig(safeSession()));
+  const [authConfigWanted, setAuthConfigWanted] = useState(false);
+  const requestAuthConfig = useCallback(() => setAuthConfigWanted(true), []);
+  const needsAuthConfig = authConfigWanted || Boolean(user?.needsPhoneVerification);
   useEffect(() => {
+    if (authConfig || !needsAuthConfig) return undefined;
     let cancelled = false;
     httpsCallable(functions, 'authConfig')({})
-      .then((r) => { if (!cancelled) setAuthConfig({ smsEnabled: Boolean(r.data?.sms_enabled), needsBootstrap: Boolean(r.data?.needs_bootstrap) }); })
+      .then((r) => {
+        if (cancelled) return;
+        const cfg = { smsEnabled: Boolean(r.data?.sms_enabled), needsBootstrap: Boolean(r.data?.needs_bootstrap) };
+        writeCachedAuthConfig(safeSession(), cfg);
+        setAuthConfig(cfg);
+      })
       .catch(() => { if (!cancelled) setAuthConfig({ smsEnabled: false, needsBootstrap: false }); });
     return () => { cancelled = true; };
-  }, []);
+  }, [authConfig, needsAuthConfig]);
 
   const [activeAgencyId, setActiveAgencyIdState] = useState(() => {
     return localStorage.getItem('nirantar_platform_active_agency') || null;
@@ -227,9 +244,11 @@ export const AuthProvider = ({ children }) => {
         data = res.data;
         if (data?.member) return null; // a member-portal customer, not a team member
         clearReferral();
+        markProfileSynced(safeLocal(), auth.currentUser?.uid);
       } catch (fnErr) {
         const blocked = platformBlockMessage(fnErr);
         if (blocked) {
+          clearProfileSynced(safeLocal());
           blockedMessageRef.current = blocked;
           await signOut(auth).catch(() => {});
           return null;
@@ -287,80 +306,8 @@ export const AuthProvider = ({ children }) => {
         return;
       }
 
-      try {
-        let data = {};
-        
-        // 1. Read existing Firestore user document first
-        try {
-          const snap = await getDoc(doc(db, 'Users', firebaseUser.uid));
-          if (snap.exists()) {
-            data = snap.data() || {};
-          }
-        } catch (snapErr) {
-          console.warn('Direct Firestore read error:', snapErr.message);
-        }
-
-        // A member signing in to the member portal (no team profile): keep the plain Firebase user and never
-        // call ensureUserProfile, which would create a staff profile and an agency for them.
-        if (onMemberPortal() && Object.keys(data).length === 0) {
-          if (stale()) return;
-          setUser(null);
-          setIsAuthenticated(false);
-          setIsLoadingAuth(false);
-          return;
-        }
-
-        // 2. Call ensureUserProfile to sync roles/agencies
-        try {
-          const res = await httpsCallable(functions, 'ensureUserProfile')(profileRequest());
-          if (res?.data?.member) {
-            // The server recognised a member-portal customer (member_of claim): no team access.
-            if (stale()) return;
-            setUser(null);
-            setIsAuthenticated(false);
-            setIsLoadingAuth(false);
-            return;
-          }
-          if (res?.data) {
-            data = { ...data, ...res.data };
-            clearReferral();
-          }
-        } catch (fnErr) {
-          if (stale()) return;
-          const blocked = platformBlockMessage(fnErr);
-          if (blocked) {
-            blockedMessageRef.current = blocked;
-            setUser(null);
-            setIsAuthenticated(false);
-            await signOut(auth).catch(() => {});
-            return;
-          }
-          // Do NOT self-assign a role or create an Agency from the browser.
-          // Roles/agencies are only ever granted by the ensureUserProfile
-          // Cloud Function; surface the failure instead.
-          console.warn('ensureUserProfile callable failed:', fnErr);
-          if (!data || Object.keys(data).length === 0) {
-            setAuthError({ type: 'profile_error', message: fnErr?.message || 'Could not load your account. Please try again.' });
-            setUser(null);
-            setIsAuthenticated(false);
-            setIsLoadingAuth(false);
-            return;
-          }
-        }
-
-        if (stale()) return; // signed out (or someone else signed in) while we were loading
-        const currentActiveAgency = localStorage.getItem('nirantar_platform_active_agency') || null;
-        const userData = buildUserObject(firebaseUser.uid, firebaseUser, data, currentActiveAgency);
-        setUser(userData);
-
-        if (data.status !== 'active') {
-          setIsAuthenticated(false);
-          setAuthError({ type: 'user_not_registered', status: data.status });
-        } else {
-          setIsAuthenticated(true);
-        }
-
-        // Listen for realtime permission/subaccount assignment updates
+      // Listen for realtime permission/subaccount assignment updates (and anything ensureUserProfile repairs).
+      const attachProfileListener = () => {
         try {
           unsubsDoc = onSnapshot(doc(db, 'Users', firebaseUser.uid), (snap) => {
             if (snap.exists()) {
@@ -388,6 +335,135 @@ export const AuthProvider = ({ children }) => {
         } catch (snapErr) {
           console.warn('Could not attach user snapshot listener:', snapErr);
         }
+      };
+
+      /** ensureUserProfile refused the session (maintenance mode / sign-ups closed): sign out and say why on /login. */
+      const endBlockedSession = async (blocked) => {
+        clearProfileSynced(safeLocal());
+        blockedMessageRef.current = blocked;
+        setUser(null);
+        setIsAuthenticated(false);
+        await signOut(auth).catch(() => {});
+      };
+
+      try {
+        const memberPortal = onMemberPortal();
+        // ensureUserProfile syncs roles/agencies. It starts together with the read of the stored profile instead
+        // of after it. On the member portal the read decides whether it may run at all, so there it waits.
+        const syncProfile = () => httpsCallable(functions, 'ensureUserProfile')(profileRequest())
+          .then((res) => ({ res, err: null }), (err) => ({ res: null, err }));
+        let profileSync = memberPortal ? null : syncProfile();
+
+        let data = {};
+        try {
+          const snap = await getDoc(doc(db, 'Users', firebaseUser.uid));
+          if (snap.exists()) {
+            data = snap.data() || {};
+          }
+        } catch (snapErr) {
+          console.warn('Direct Firestore read error:', snapErr.message);
+        }
+
+        // A member signing in to the member portal (no team profile): keep the plain Firebase user and never
+        // call ensureUserProfile, which would create a staff profile and an agency for them.
+        if (memberPortal && Object.keys(data).length === 0) {
+          if (stale()) return;
+          setUser(null);
+          setIsAuthenticated(false);
+          setIsLoadingAuth(false);
+          return;
+        }
+        if (!profileSync) profileSync = syncProfile();
+
+        // A returning, active user the server synced recently: show the app from the stored profile now and let
+        // ensureUserProfile finish in the background. Its refusals still end the session (see authBoot.js).
+        const renderNow = canRenderFromStoredProfile({
+          stored: data,
+          recentlySynced: profileRecentlySynced(safeLocal(), firebaseUser.uid),
+          pendingInvite: pendingInviteToken(),
+          pendingReferral: pendingReferral(),
+          memberPortal,
+        });
+        if (renderNow) {
+          if (stale()) return;
+          setUser(buildUserObject(firebaseUser.uid, firebaseUser, data, localStorage.getItem('nirantar_platform_active_agency') || null));
+          setIsAuthenticated(true);
+          attachProfileListener();
+          setIsLoadingAuth(false);
+          profileSync.then(async ({ res, err }) => {
+            if (stale()) return;
+            if (err) {
+              const blocked = platformBlockMessage(err);
+              if (blocked) {
+                await endBlockedSession(blocked);
+                return;
+              }
+              console.warn('ensureUserProfile callable failed (using the stored profile):', err);
+              return;
+            }
+            if (res?.data?.member) {
+              // The server recognised a member-portal customer (member_of claim): no team access.
+              clearProfileSynced(safeLocal());
+              setUser(null);
+              setIsAuthenticated(false);
+              return;
+            }
+            if (res?.data) {
+              clearReferral();
+              markProfileSynced(safeLocal(), firebaseUser.uid);
+            }
+          });
+          return;
+        }
+
+        const { res, err: fnErr } = await profileSync;
+        if (fnErr) {
+          if (stale()) return;
+          const blocked = platformBlockMessage(fnErr);
+          if (blocked) {
+            await endBlockedSession(blocked);
+            return;
+          }
+          // Do NOT self-assign a role or create an Agency from the browser.
+          // Roles/agencies are only ever granted by the ensureUserProfile
+          // Cloud Function; surface the failure instead.
+          console.warn('ensureUserProfile callable failed:', fnErr);
+          if (!data || Object.keys(data).length === 0) {
+            setAuthError({ type: 'profile_error', message: fnErr?.message || 'Could not load your account. Please try again.' });
+            setUser(null);
+            setIsAuthenticated(false);
+            setIsLoadingAuth(false);
+            return;
+          }
+        } else {
+          if (res?.data?.member) {
+            // The server recognised a member-portal customer (member_of claim): no team access.
+            if (stale()) return;
+            setUser(null);
+            setIsAuthenticated(false);
+            setIsLoadingAuth(false);
+            return;
+          }
+          if (res?.data) {
+            data = { ...data, ...res.data };
+            clearReferral();
+            markProfileSynced(safeLocal(), firebaseUser.uid);
+          }
+        }
+
+        if (stale()) return; // signed out (or someone else signed in) while we were loading
+        const currentActiveAgency = localStorage.getItem('nirantar_platform_active_agency') || null;
+        const userData = buildUserObject(firebaseUser.uid, firebaseUser, data, currentActiveAgency);
+        setUser(userData);
+
+        if (data.status !== 'active') {
+          setIsAuthenticated(false);
+          setAuthError({ type: 'user_not_registered', status: data.status });
+        } else {
+          setIsAuthenticated(true);
+        }
+
+        attachProfileListener();
       } catch (error) {
         if (stale()) return;
         console.error('Error checking account approval status:', error);
@@ -515,6 +591,12 @@ export const AuthProvider = ({ children }) => {
   const claimFirstAdmin = useCallback(async () => {
     try {
       const { data } = await httpsCallable(functions, 'bootstrapFirstAdmin')({});
+      // There is an admin now: the cached "needs bootstrap" answer is out of date.
+      setAuthConfig((prev) => {
+        const next = { smsEnabled: Boolean(prev?.smsEnabled), needsBootstrap: false };
+        writeCachedAuthConfig(safeSession(), next);
+        return next;
+      });
       await refreshUserProfile();
       return data;
     } catch (fnErr) {
@@ -606,6 +688,7 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider value={{
       user: effectiveUser,
       authConfig,
+      requestAuthConfig,
       isAuthenticated,
       isLoadingAuth,
       isLoadingPublicSettings,

@@ -1,5 +1,6 @@
 // Country list with ISO codes, names, and dial codes.
 // Used to auto-populate the sub-account phone country code based on address country.
+import { browserTimeZone, canonicalTimeZone } from "../lib/localeDefaults.js";
 
 export const COUNTRIES = [
   { code: "US", name: "United States", dialCode: "1" },
@@ -102,16 +103,21 @@ export const TIMEZONES = [
   { value: "Pacific/Auckland", label: "GMT+12:00 Pacific/Auckland (NZST)" }
 ];
 
-// Legacy, non-IANA values that older builds saved. They break Intl/date-fns-tz,
-// so map them to the real zone whenever a saved value is read.
-const LEGACY_TIMEZONE_MAP = {
-  "America/New_York_EDT": "America/New_York",
-};
-
-/** Normalise a saved time zone to a valid IANA name (falls back to `fallback`). */
-export function normalizeTimezone(tz, fallback = "America/New_York") {
+/**
+ * Normalise a saved time zone to a valid IANA name. Legacy / alias values ("America/New_York_EDT" saved by older
+ * builds, "Asia/Calcutta") map to the real zone. Nothing saved -> `fallback`, which defaults to the viewer's own
+ * zone (it used to be America/New_York, so Indian agencies saw "EDT" everywhere).
+ */
+export function normalizeTimezone(tz, fallback = browserTimeZone()) {
   if (!tz || typeof tz !== "string") return fallback;
-  return LEGACY_TIMEZONE_MAP[tz] || tz;
+  return canonicalTimeZone(tz) || fallback;
+}
+
+/** The TIMEZONES options plus `tz` when it is a zone the list doesn't have (e.g. the browser's Europe/Berlin). */
+export function timezoneOptionsWith(tz) {
+  const zone = tz ? canonicalTimeZone(tz) : "";
+  if (!zone || TIMEZONES.some((t) => t.value === zone)) return TIMEZONES;
+  return [...TIMEZONES, { value: zone, label: zone.replace(/_/g, " ") }];
 }
 
 // Returns the dial code (with +) for a given country name or ISO code.

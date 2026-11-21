@@ -17,6 +17,7 @@ import { PageTabs, Segmented, StatusPill, EmptyState } from "@/components/app/ki
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { friendlySendError } from "@/lib/errorMessage";
 import { formatCallDuration } from "@/lib/callUtils";
 import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates } from "@/utils/validation";
 import ContactDetailsPanel from "@/components/contacts/ContactDetailsPanel";
@@ -255,6 +256,7 @@ export default function ContactDetail() {
   const [taskDueDate, setTaskDueDate] = useState("");
   const [taskFilter, setTaskFilter] = useState("open"); // "all" | "open" | "completed"
   const [noteContent, setNoteContent] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState(null);
   const [editingNoteText, setEditingNoteText] = useState("");
 
@@ -901,9 +903,9 @@ export default function ContactDetail() {
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
         toast.success("SMS sent");
       } catch (err) {
-        setMsgError(err.message || "Failed to send SMS");
+        setMsgError(friendlySendError(err, "sms").message);
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "failed" } : m));
-        toast.error(err.message || "Failed to send SMS");
+        toast.error(friendlySendError(err, "sms").message);
       } finally {
         setMsgSending(false);
       }
@@ -955,9 +957,9 @@ export default function ContactDetail() {
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
         toast.success("WhatsApp message dispatched");
       } catch (err) {
-        setMsgError(err.message || "Failed to send WhatsApp message");
+        setMsgError(friendlySendError(err, "whatsapp").message);
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "failed" } : m));
-        toast.error(err.message || "Failed to send WhatsApp message");
+        toast.error(friendlySendError(err, "whatsapp").message);
       } finally {
         setMsgSending(false);
       }
@@ -994,8 +996,8 @@ export default function ContactDetail() {
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
         toast.success(`Email sent to ${form.email}!`);
       } catch (err) {
-        setMsgError(err.message || "Failed to send email");
-        toast.error(err.message || "Failed to send email");
+        setMsgError(friendlySendError(err, "email").message);
+        toast.error(friendlySendError(err, "email").message);
       } finally {
         setMsgSending(false);
       }
@@ -1117,17 +1119,20 @@ export default function ContactDetail() {
 
   // Right Panel: Notes Actions
   const handleAddNote = async () => {
-    if (!noteContent.trim()) return;
+    const text = noteContent.trim();
+    // One save at a time: a second click while the first is still on its way used to save the note twice.
+    if (!text || savingNote) return;
     const currentAuthUser = authUser || user || auth.currentUser;
     const currentUid = currentAuthUser?.uid || currentAuthUser?.id || "";
     const currentEmail = currentAuthUser?.email || "";
     const currentName = currentAuthUser?.full_name || currentAuthUser?.displayName || currentEmail || "Team Member";
 
+    setSavingNote(true);
     try {
       await _addDoc("Activity", {
         type: "note",
         title: "Note",
-        description: noteContent.trim(),
+        description: text,
         contact_id: contactId,
         sub_account_id: accountId,
         is_pinned: false,
@@ -1137,13 +1142,21 @@ export default function ContactDetail() {
         visibility: "public",
         created_date: new Date().toISOString()
       });
-      setNoteContent("");
-      const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
-      setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
-      toast.success("Note saved");
     } catch (err) {
       console.error("Failed to save note:", err);
-      toast.error("Failed to save note");
+      toast.error("The note could not be saved. Try again.");
+      setSavingNote(false);
+      return;
+    }
+    // Saved: empty the composer (unless the person already started typing the next note) and show the note.
+    setNoteContent((current) => (current.trim() === text ? "" : current));
+    setSavingNote(false);
+    toast.success("Note saved");
+    try {
+      const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+      setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
+    } catch (err) {
+      console.warn("Note saved, but the activity list could not be refreshed:", err);
     }
   };
 
@@ -1831,19 +1844,21 @@ export default function ContactDetail() {
                 <div className="panel p-4 space-y-3">
                   <p className="text-[13px] font-semibold text-ink">Add Note</p>
                   <textarea
+                    aria-label="Note"
                     placeholder="Write note content…"
                     value={noteContent}
                     onChange={e => setNoteContent(e.target.value)}
+                    readOnly={savingNote}
                     rows={3}
                     className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 resize-none"
                   />
                   <button
                     type="button"
                     onClick={handleAddNote}
-                    disabled={!noteContent.trim()}
+                    disabled={!noteContent.trim() || savingNote}
                     className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                   >
-                    Save Note
+                    {savingNote ? "Saving…" : "Save Note"}
                   </button>
                 </div>
 

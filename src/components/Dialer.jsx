@@ -202,6 +202,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Segmented, StatusPill, Field, NativeSelect, fieldClass } from "@/components/app/kit";
 import { httpsCallable } from "@/lib/callable";
+import { phoneExampleE164 } from "@/lib/localeDefaults";
 
 const KEYS = [
   ["1", ""], ["2", "ABC"], ["3", "DEF"],
@@ -611,7 +612,7 @@ function InCallView({
                 inputMode="tel"
                 value={transferNum}
                 onChange={(e) => setTransferNum(e.target.value.replace(/[^0-9+*#]/g, ""))}
-                placeholder="+1 555 000 0000"
+                placeholder={phoneExampleE164()}
                 className={cn(fieldClass, "h-9 tabular-nums")}
               />
             </Field>

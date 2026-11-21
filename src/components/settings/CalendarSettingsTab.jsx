@@ -69,7 +69,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator
 } from "@/components/ui/dropdown-menu";
-import { TIME_OPTIONS, TIMEZONES } from "./calendar/constants";
+import { TIME_OPTIONS, TIMEZONES, defaultCalendarTimezone } from "./calendar/constants";
 import {
   IconAction,
   Th,
@@ -92,13 +92,13 @@ function optionsWithCurrent(options, value, labelFor = (v) => v) {
   ));
 }
 
-/** Default availability (Mon-Fri 8-5, New York) for someone who has no saved CalendarSchedule yet. */
+/** Default availability (Mon-Fri 8-5, in the viewer's own time zone) for someone who has no saved CalendarSchedule yet. */
 function defaultSchedule() {
   const day = (enabled) => ({ enabled, slots: enabled ? [{ start: "08:00 AM", end: "05:00 PM" }] : [] });
   return {
     schedule_name: "Work Hours",
     is_default: true,
-    timezone: "GMT-05:00 America/New_York (EST)",
+    timezone: defaultCalendarTimezone(),
     active_calendars_count: 1,
     weekly_hours: { Sun: day(false), Mon: day(true), Tue: day(true), Wed: day(true), Thu: day(true), Fri: day(true), Sat: day(false) },
     date_specific_hours: []
@@ -332,7 +332,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
         setScheduleData({
           schedule_name: d.schedule_name || "Work Hours",
           is_default: d.is_default !== false,
-          timezone: d.timezone || "GMT-05:00 America/New_York (EST)",
+          timezone: d.timezone || defaultCalendarTimezone(),
           active_calendars_count: d.active_calendars_count || 1,
           weekly_hours: d.weekly_hours || defaultSchedule().weekly_hours,
           date_specific_hours: d.date_specific_hours || []

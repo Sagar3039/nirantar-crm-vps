@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { multiFactor, TotpMultiFactorGenerator } from "firebase/auth";
 import { toast } from "sonner";
 import { Copy } from "lucide-react";
@@ -7,26 +7,13 @@ import { FormDialog, Field, StatusPill } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { confirmAction } from "@/components/app/confirm";
-
-function mfaErrorMessage(err) {
-  switch (err?.code) {
-    case "auth/operation-not-allowed":
-    case "auth/admin-restricted-operation":
-      return "Authenticator apps are not turned on for this project. An admin must enable TOTP multi-factor authentication in Firebase Identity Platform.";
-    case "auth/requires-recent-login":
-      return "For your security, sign out and sign back in, then set up 2FA again.";
-    case "auth/unverified-email":
-      return "Verify your email address first, then set up 2FA.";
-    case "auth/invalid-verification-code":
-      return "That code is not right. Check the 6-digit code in your authenticator app and try again.";
-    default:
-      return err?.message || "Could not complete the 2FA setup. Try again.";
-  }
-}
+import { mfaErrorMessage, providerIdsOf, twoFactorEligibility } from "@/lib/twoFactorModel";
 
 /**
  * Firebase Auth TOTP (authenticator app) enrollment for the signed-in user.
  * Sign-in challenge for enrolled users is handled on the Login page (auth/multi-factor-auth-required).
+ * Firebase only adds a second factor to an email + password sign-in, so accounts that sign in with Google or a
+ * one-time code get an explanation instead of a button that can only fail (see twoFactorModel.js).
  */
 export default function TwoFactorSettings({ rowClassName }) {
   const user = auth.currentUser;
@@ -35,12 +22,22 @@ export default function TwoFactorSettings({ rowClassName }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // How this session signed in (ID token claim); "" until read. The linked providers are known right away.
+  const [signInProvider, setSignInProvider] = useState("");
+  useEffect(() => {
+    let alive = true;
+    user?.getIdTokenResult?.()
+      .then((r) => { if (alive) setSignInProvider(r?.claims?.firebase?.sign_in_provider || r?.signInProvider || ""); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [user]);
+  const eligibility = twoFactorEligibility({ providerIds: providerIdsOf(user), signInProvider });
 
   const totpFactors = factors.filter((f) => f.factorId === TotpMultiFactorGenerator.FACTOR_ID);
   const refresh = () => setFactors(user ? [...multiFactor(user).enrolledFactors] : []);
 
   const start = async () => {
-    if (!user) return;
+    if (!user || !eligibility.eligible) return;
     setBusy(true);
     setError("");
     try {
@@ -109,11 +106,16 @@ export default function TwoFactorSettings({ rowClassName }) {
               <Button key={f.uid} type="button" variant="outline" size="sm" onClick={() => remove(f)}>Turn Off</Button>
             ))}
           </>
-        ) : (
+        ) : eligibility.eligible ? (
           <>
             <StatusPill>Off</StatusPill>
             <Button type="button" variant="outline" size="sm" onClick={start} disabled={busy || !user}>{busy ? "Starting…" : "Set Up 2FA"}</Button>
           </>
+        ) : (
+          <div className="flex min-w-0 items-start gap-3">
+            <StatusPill>Off</StatusPill>
+            <p className="min-w-0 text-[12.5px] leading-5 text-ink-3">{eligibility.message}</p>
+          </div>
         )}
       </div>
 

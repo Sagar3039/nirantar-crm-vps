@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, NativeSelect } from "@/components/app/kit";
+import { phoneExampleE164 } from "@/lib/localeDefaults";
 
 // Helper to calculate GSM segments
 function calculateSmsSegments(text = "") {
@@ -403,7 +404,7 @@ export default function CreateTextSnippetModal({
                     autoComplete="tel"
                     value={testPhone}
                     onChange={(e) => setTestPhone(e.target.value)}
-                    placeholder="+1 555 000 0000"
+                    placeholder={phoneExampleE164()}
                     className="flex-1"
                   />
                   <Button type="button" variant="outline" disabled={sendingTest} onClick={handleSendTest}>

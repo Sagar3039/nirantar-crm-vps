@@ -18,7 +18,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import QuickNotesWidget from "./QuickNotesWidget";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
@@ -210,7 +210,8 @@ export default function PlatformLayout() {
       </aside>
 
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 font-sans text-ink">
+        <SheetContent side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 font-sans text-ink">
+          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
           <div className="flex h-14 flex-shrink-0 items-center px-4">{brand}</div>
           <nav aria-label="Platform" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
             <p className="eyebrow px-2.5 pb-1.5">Platform</p>

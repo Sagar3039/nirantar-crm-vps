@@ -126,7 +126,6 @@ export default function QuickContactModal({
           <Field label="Phone" id="quick-contact-phone">
             <PhoneInput
               id="quick-contact-phone"
-              placeholder="555 000-0000"
               value={form.phone}
               onChange={set("phone")}
             />

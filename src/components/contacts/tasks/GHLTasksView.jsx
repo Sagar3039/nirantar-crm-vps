@@ -1323,7 +1323,6 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         contactsList={contactsList}
         opportunitiesList={opportunitiesList}
         companiesList={companiesList}
-        timezone="EDT"
       />
 
       {/* Manage Fields Modal */}

@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
-import { Bot, KeyRound, Loader2, MessageSquare, Plus, RefreshCw, Send, Sparkles } from "lucide-react";
+import { Bot, KeyRound, Loader2, Lock, MessageSquare, Plus, RefreshCw, Send, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { db, functions } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/AuthContext";
+import { useEntitlements } from "@/lib/EntitlementsContext";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Page, PageHeader, PageTabs, Section, EmptyState, StatusPill, StatCard, StatGrid, FormDialog, Toolbar, NativeSelect,
@@ -38,6 +42,36 @@ function KeyMissing({ status }) {
             {status && status.keyPresent && !status.sdkInstalled ? " and installs the Anthropic SDK in Cloud Functions" : ""}.
           </p>
         </div>
+      </div>
+    </Section>
+  );
+}
+
+/**
+ * This sub-account's plan doesn't include AI agents. The server refuses creating, saving, turning on and testing
+ * agents (aiAgentSave / aiAgentTest check the plan), so say so before anyone fills in the form. Existing agents,
+ * suggestions and usage stay visible.
+ */
+function PlanLocked({ accountId, planName }) {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const canBuy = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
+  return (
+    <Section>
+      <div className="flex flex-wrap items-start gap-3">
+        <Lock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="text-[14px] font-semibold text-ink">AI Agents isn&rsquo;t included in this account&rsquo;s plan</p>
+          <p className="text-[13px] text-ink-3">
+            {planName ? <>The <span className="font-medium text-ink-2">{planName}</span> plan</> : "The current plan"} doesn&rsquo;t include AI agents, so
+            agents can&rsquo;t be created, changed, tested or turned on here. Existing agents, suggestions and usage stay visible.
+          </p>
+        </div>
+        {canBuy ? (
+          <Button size="sm" variant="outline" onClick={() => navigate("/settings?tab=billing")}>Compare Plans</Button>
+        ) : (
+          <RequestAccessButton accountId={accountId} kind="plan" requestKey="module:ai_agents" label="AI Agents" size="sm">Ask to upgrade</RequestAccessButton>
+        )}
       </div>
     </Section>
   );
@@ -112,6 +146,17 @@ function Playground({ open, onOpenChange, agent, accountId }) {
 
 export default function AccountAIAgents() {
   const { accountId } = useParams();
+  const ent = useEntitlements();
+  // Locked when the account's plan (as the server enforces it) lacks AI agents - also for platform admins.
+  const planLocked = Boolean(ent.ready && ent.accountHasModule && !ent.accountHasModule("ai_agents"));
+  const lockedTitle = "AI Agents isn't included in this account's plan";
+  const newAgentButton = (variant = "default") => (planLocked ? (
+    <LockedButton kind="plan" label="AI Agents" requestKey="module:ai_agents" accountId={accountId} icon={Plus} size="sm" variant={variant === "default" ? "outline" : variant}>
+      New Agent
+    </LockedButton>
+  ) : (
+    <Button size="sm" variant={variant} onClick={() => setEditing({})}><Plus aria-hidden="true" />New Agent</Button>
+  ));
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") || "agents";
   const [agents, setAgents] = useState(null);
@@ -224,12 +269,7 @@ export default function AccountAIAgents() {
       <PageHeader
         title="AI Agents"
         description="Conversation AI reads inbound SMS, WhatsApp and email, then drafts or sends replies from what you teach it."
-        actions={
-          <Button size="sm" onClick={() => setEditing({})}>
-            <Plus aria-hidden="true" />
-            New Agent
-          </Button>
-        }
+        actions={newAgentButton()}
       >
         <PageTabs
           value={tab}
@@ -242,7 +282,8 @@ export default function AccountAIAgents() {
         />
       </PageHeader>
 
-      {status && !status.configured ? <KeyMissing status={status} /> : null}
+      {planLocked ? <PlanLocked accountId={accountId} planName={ent.saasPlanName || ent.planName} /> : null}
+      {!planLocked && status && !status.configured ? <KeyMissing status={status} /> : null}
 
       {tab === "agents" ? (
         <Section flush title="All Agents" description={`${list.length} agent${list.length === 1 ? "" : "s"} · ${list.filter((a) => a.status === "active").length} active`}>
@@ -253,8 +294,10 @@ export default function AccountAIAgents() {
               className="border-t border-line"
               icon={Bot}
               title="No agents yet"
-              body="Create an agent, teach it your business information and pick its channels. It starts paused until you turn it on."
-              action={<Button variant="outline" size="sm" onClick={() => setEditing({})}><Plus aria-hidden="true" />New Agent</Button>}
+              body={planLocked
+                ? "AI agents need a plan that includes them. Once the plan does, create an agent here and teach it your business information."
+                : "Create an agent, teach it your business information and pick its channels. It starts paused until you turn it on."}
+              action={newAgentButton("outline")}
             />
           ) : (
             <ul className="divide-y divide-line border-t border-line">
@@ -274,16 +317,16 @@ export default function AccountAIAgents() {
                     </div>
                     <StatusPill tone={agent.status === "active" ? "green" : "neutral"}>{agent.status === "active" ? "Active" : "Paused"}</StatusPill>
                     <div className="flex flex-wrap gap-1.5">
-                      <Button variant="ghost" size="sm" onClick={() => setTesting(agent)}>
+                      <Button variant="ghost" size="sm" disabled={planLocked} title={planLocked ? lockedTitle : undefined} onClick={() => setTesting(agent)}>
                         <MessageSquare aria-hidden="true" />Test
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => setEditing(agent)}>Configure</Button>
+                      <Button variant="ghost" size="sm" disabled={planLocked} title={planLocked ? lockedTitle : undefined} onClick={() => setEditing(agent)}>Configure</Button>
                       {(agent.knowledge?.urls || []).length ? (
                         <Button variant="ghost" size="sm" disabled={busyId === agent.id} onClick={() => refreshPages(agent)}>
                           <RefreshCw aria-hidden="true" />Refresh Pages
                         </Button>
                       ) : null}
-                      <Button variant="outline" size="sm" className={cn("w-[96px]", agent.status === "active" && "hover:text-red-300")} disabled={busyId === agent.id} onClick={() => toggle(agent)}>
+                      <Button variant="outline" size="sm" className={cn("w-[96px]", agent.status === "active" && "hover:text-red-300")} disabled={busyId === agent.id || planLocked} title={planLocked ? lockedTitle : undefined} onClick={() => toggle(agent)}>
                         {busyId === agent.id ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
                         {agent.status === "active" ? "Pause" : "Activate"}
                       </Button>

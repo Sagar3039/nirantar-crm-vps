@@ -3,9 +3,13 @@
  * deployed in. functions/src/functionRegions.json lists, per region, the callables that run there (each region has
  * its own Cloud Run CPU quota); anything not listed is us-central1. Same signature as the SDK function - the first
  * argument (the Functions instance) is ignored in favour of the right regional instance.
+ *
+ * Errors keep their `code` and `details`, but their message loses the HTTP status the SDK appends
+ * ("... not included in this account's plan. [403]"), so pages can show `err.message` as is.
  */
 import { httpsCallable as sdkHttpsCallable } from "firebase/functions";
 import { functionsInRegion } from "@/lib/firebase";
+import { tidyCallableError } from "@/lib/errorMessage";
 import regions from "../../functions/src/functionRegions.json";
 
 const REGION_OF = new Map();
@@ -23,5 +27,8 @@ export function functionsFor(name) {
 }
 
 export function httpsCallable(_functions, name, options) {
-  return sdkHttpsCallable(functionsFor(name), name, options);
+  const fn = sdkHttpsCallable(functionsFor(name), name, options);
+  const call = (data) => fn(data).catch((err) => { throw tidyCallableError(err); });
+  if (typeof fn.stream === "function") call.stream = (...args) => fn.stream(...args);
+  return call;
 }

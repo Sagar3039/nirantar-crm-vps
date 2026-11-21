@@ -8,9 +8,16 @@ import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud"
 import {
   Plus, Search, Copy, Trash2, ChevronDown,
   X, Check, Edit2, Folder as FolderIcon, MoreVertical, Lock, Columns,
-  Filter, FolderPlus, ArrowUpDown, ArrowUp, ArrowDown
+  Filter, FolderPlus, ArrowUpDown, ArrowUp, ArrowDown, Download
 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { confirmAction, promptText } from "@/components/app/confirm";
+import { toCsv } from "@/lib/csv";
+import { downloadCsvFile } from "@/utils/csvHelper";
+import { browserTimeZone, timeZoneAbbr } from "@/lib/localeDefaults";
+
+// Dates below are formatted in the viewer's own time zone; name it in the column headers.
+const CREATED_LABEL = `Created (${timeZoneAbbr(browserTimeZone())})`;
 
 const OBJECT_TYPES = ["All", "Contact", "Opportunity", "Business"];
 const FIELD_TYPE_LABELS = {
@@ -120,6 +127,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   const [sortDir, setSortDir] = useState("desc");
 
   const [selected, setSelected] = useState([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
@@ -344,6 +352,49 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     }
   };
 
+  // "More options": export the fields (the selected ones, else everything the filters show) and delete the selected
+  // ones. System fields are never deleted.
+  const selectedFields = fields.filter(f => selected.includes(f.id));
+  const deletableSelected = selectedFields.filter(f => !SYSTEM_FIELDS.has(f.field_name));
+  const exportFields = () => {
+    const list = selectedFields.length > 0 ? selectedFields : sortedFields;
+    if (list.length === 0) { toast.error("No fields to export."); return; }
+    const rows = [
+      ["Field name", "Object", "Field type", "Folder", "Key", "Options", CREATED_LABEL],
+      ...list.map(f => [
+        f.field_name || "",
+        f.object_type || "Contact",
+        FIELD_TYPE_LABELS[f.field_type || "text"] || f.field_type || "",
+        f.folder || "",
+        f.unique_key || "",
+        (Array.isArray(f.options) ? f.options : []).join("; "),
+        formatDate(f.created_date || f.created_at),
+      ]),
+    ];
+    downloadCsvFile(toCsv(rows), "custom-fields.csv");
+    toast.success(`Exported ${list.length} field${list.length === 1 ? "" : "s"}.`);
+  };
+  const deleteSelectedFields = async () => {
+    const targets = deletableSelected;
+    if (targets.length === 0) return;
+    const skipped = selectedFields.length - targets.length;
+    const ok = await confirmAction({
+      title: `Delete ${targets.length} field${targets.length === 1 ? "" : "s"}?`,
+      description: `The fields are removed from forms and records. Data stored in them is no longer shown.${skipped ? ` ${skipped} system field${skipped === 1 ? " is" : "s are"} kept.` : ""}`,
+      confirmText: targets.length === 1 ? "Delete Field" : "Delete Fields",
+    });
+    if (!ok) return;
+    setBulkDeleting(true);
+    const results = await Promise.allSettled(targets.map(f => _deleteDoc("CustomField", f.id)));
+    const deletedIds = targets.filter((_, i) => results[i].status === "fulfilled").map(f => f.id);
+    setFields(p => p.filter(x => !deletedIds.includes(x.id)));
+    setSelected(p => p.filter(id => !deletedIds.includes(id)));
+    setBulkDeleting(false);
+    const failed = targets.length - deletedIds.length;
+    if (failed === 0) toast.success(`Deleted ${deletedIds.length} field${deletedIds.length === 1 ? "" : "s"}.`);
+    else toast.error(`${failed} field${failed === 1 ? "" : "s"} could not be deleted${deletedIds.length ? ` (${deletedIds.length} deleted)` : ""}. You may not have permission.`);
+  };
+
   const addOption = () => {
     if (newOption.trim()) {
       setForm(p => ({ ...p, options: [...(p.options || []), newOption.trim()] }));
@@ -443,9 +494,31 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
             ]}
           />
           <div className="flex items-center flex-wrap gap-2">
-            <button aria-label="More options" type="button" className="grid h-8 w-8 place-items-center border border-line rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink" title="More options">
-              <MoreVertical aria-hidden="true" className="w-3.5 h-3.5" />
-            </button>
+            {selectedFields.length > 0 && viewMode === "fields" && (
+              <span className="text-[12.5px] tabular-nums text-ink-3">{selectedFields.length} selected</span>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button aria-label="More options" type="button" className="grid h-8 w-8 place-items-center border border-line rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink" title="More options">
+                  <MoreVertical aria-hidden="true" className="w-3.5 h-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuItem onSelect={exportFields} disabled={sortedFields.length === 0 && selectedFields.length === 0} className="cursor-pointer gap-2">
+                  <Download aria-hidden="true" className="h-4 w-4 text-ink-3" />
+                  {selectedFields.length > 0 ? `Export ${selectedFields.length} selected fields (CSV)` : `Export ${sortedFields.length} fields (CSV)`}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={deleteSelectedFields}
+                  disabled={deletableSelected.length === 0 || bulkDeleting}
+                  className="cursor-pointer gap-2 text-red-300 focus:text-red-300"
+                >
+                  <Trash2 aria-hidden="true" className="h-4 w-4" />
+                  {deletableSelected.length > 0 ? `Delete ${deletableSelected.length} selected field${deletableSelected.length === 1 ? "" : "s"}` : "Delete selected fields"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
@@ -459,7 +532,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                   options={[{ value: "all", label: "All" }, ...FIELD_TYPES.map(t => ({ value: t, label: FIELD_TYPE_LABELS[t] }))]}
                 />
                 <FilterSelect
-                  label="Created (EDT)" value={filterCreated} onChange={setFilterCreated}
+                  label={CREATED_LABEL} value={filterCreated} onChange={setFilterCreated}
                   options={[{ value: "all", label: "All" }, { value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }]}
                 />
                 <FilterSelect
@@ -469,7 +542,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
               </>
             ) : (
               <FilterSelect
-                label="Created (EDT)" value={filterCreated} onChange={setFilterCreated}
+                label={CREATED_LABEL} value={filterCreated} onChange={setFilterCreated}
                 options={[{ value: "all", label: "All" }, { value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }]}
               />
             )}
@@ -546,7 +619,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                   {columns.fieldType && <SortHeader label="Field type" col="field_type" sortField={sortField} sortDir={sortDir} onSort={handleSort} />}
                   {columns.folder && <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Folder name</th>}
                   {columns.key && <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Key</th>}
-                  {columns.created && <SortHeader label="Created (EDT)" col="created_date" sortField={sortField} sortDir={sortDir} onSort={handleSort} />}
+                  {columns.created && <SortHeader label={CREATED_LABEL} col="created_date" sortField={sortField} sortDir={sortDir} onSort={handleSort} />}
                   <th className="text-right px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
@@ -630,7 +703,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                 <tr>
                   <th className="text-left px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Folder name</th>
                   <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Number of fields</th>
-                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Created (EDT)</th>
+                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">{CREATED_LABEL}</th>
                   <th className="text-right px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Actions</th>
                 </tr>
               </thead>

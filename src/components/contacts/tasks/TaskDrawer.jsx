@@ -5,6 +5,8 @@ import {
   Undo2, Redo2, Check, User, Briefcase, Building2, Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { browserTimeZone, defaultCurrency, timeZoneAbbr } from "@/lib/localeDefaults";
+import { formatMoney } from "@/lib/pipelineOps";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
@@ -67,7 +69,8 @@ export default function TaskDrawer({
   contactsList = [],
   opportunitiesList = [],
   companiesList = [],
-  timezone = "EDT"
+  // The date / time inputs are in the viewer's own zone, so that is the zone named in the label.
+  timezone = timeZoneAbbr(browserTimeZone())
 }) {
   const [title, setTitle] = useState("");
   const [hasDescription, setHasDescription] = useState(true);
@@ -815,7 +818,7 @@ export default function TaskDrawer({
                           <li key={o.id}>
                             <button type="button" onClick={() => handleAddAssociation("opportunity", o)} className={pickerRow}>
                               <span className="truncate text-ink">{o.name || o.title || "Deal"}</span>
-                              <span className="text-[12px] tabular-nums text-ink-3">{(o.value ?? o.monetary_value) ? `$${Number(o.value ?? o.monetary_value).toLocaleString()}` : ""}</span>
+                              <span className="text-[12px] tabular-nums text-ink-3">{(o.value ?? o.monetary_value) ? formatMoney(o.value ?? o.monetary_value, o.currency || defaultCurrency()) : ""}</span>
                             </button>
                           </li>
                         ))

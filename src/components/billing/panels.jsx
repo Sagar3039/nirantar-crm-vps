@@ -372,7 +372,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
       <div className="grid gap-3 md:grid-cols-3">
         <section className="panel flex flex-col p-5">
           <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-3"><WalletIcon aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" /> {isAgency ? "Agency wallet" : "Wallet balance"}</p>
-          <p className="mt-2 text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMicros(balance, 4, currency)}</p>
+          <p className="mt-2 text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMicros(balance, 2, currency)}</p>
           <p className="mt-1 text-[12px] text-ink-3">Pays for AI replies, premium workflow actions and email sent through the platform. SMS and calls on your own Twilio are billed by Twilio.</p>
           <div className="mt-auto pt-4">
             {lock
@@ -450,8 +450,8 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
                     <td className={cn(TD, "whitespace-nowrap tabular-nums")}>{fmtDate(t.created_at, true)}</td>
                     <td className={TD}><span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink-2">{t.amount_micros >= 0 ? <ArrowDownLeft aria-hidden="true" className="w-3 h-3 text-emerald-400" /> : <ArrowUpRight aria-hidden="true" className="w-3 h-3 text-ink-4" />}{TYPE_LABEL[t.type] || t.type}</span></td>
                     <td className={TD}>{t.description}</td>
-                    <td className={cn(TD, "text-right tabular-nums", t.amount_micros >= 0 ? "text-emerald-300" : "text-ink")}>{t.amount_micros >= 0 ? "+" : ""}{fmtMicros(t.amount_micros, 4, t.currency || currency)}</td>
-                    <td className={cn(TD, "text-right tabular-nums text-ink-3")}>{fmtMicros(t.balance_after_micros, 4, t.currency || currency)}</td>
+                    <td className={cn(TD, "text-right tabular-nums", t.amount_micros >= 0 ? "text-emerald-300" : "text-ink")}>{t.amount_micros >= 0 ? "+" : ""}{fmtMicros(t.amount_micros, "auto", t.currency || currency)}</td>
+                    <td className={cn(TD, "text-right tabular-nums text-ink-3")}>{fmtMicros(t.balance_after_micros, 2, t.currency || currency)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -541,8 +541,8 @@ export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateC
   const cats = Object.entries(p.by_category || {}).sort((a, b) => b[1].cost_micros - a[1].cost_micros);
   const accounts = Object.entries(p.by_account || {}).sort((a, b) => b[1].cost_micros - a[1].cost_micros);
   const max = Math.max(...cats.map(([, v]) => v.cost_micros), 1);
-  const micros = (v, digits = 4) => fmtMicros(v, digits, currency);
-  const rate = (v) => fmtMicros(v, 4, rateCurrency || currency);
+  const micros = (v, digits = "auto") => fmtMicros(v, digits, currency);
+  const rate = (v) => fmtMicros(v, "auto", rateCurrency || currency);
 
   return (
     <div className="flex flex-col gap-6">

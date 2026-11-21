@@ -734,6 +734,24 @@ export function defaultSettings(timezone) {
   return { allow_reenrollment: false, stop_on_response: false, time_window: { enabled: false, days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", timezone: tz } };
 }
 
+/**
+ * Name for a workflow started from scratch: "New workflow, 21 Nov 3:15 PM" (in the sub-account's time zone when
+ * known). It used to be "New Workflow : 1795252635839", the raw epoch milliseconds.
+ */
+export function defaultWorkflowName(date = new Date(), { timeZone, locale = "en-GB" } = {}) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return "New workflow";
+  const opts = { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true };
+  let text;
+  try {
+    text = d.toLocaleString(locale, timeZone && isValidTimeZone(timeZone) ? { ...opts, timeZone } : opts);
+  } catch {
+    text = d.toLocaleString(locale, opts);
+  }
+  // en-GB writes "21 Nov, 3:15 pm"; keep it compact and consistent: "21 Nov 3:15 PM".
+  return `New workflow, ${text.replace(",", "").replace(/\s*([ap])\.?m\.?$/i, (_, p) => ` ${p.toUpperCase()}M`)}`;
+}
+
 export function emptyWorkflow({ name, subAccountId, ownerUid, folderId = null, timezone }) {
   const now = new Date().toISOString();
   return {
