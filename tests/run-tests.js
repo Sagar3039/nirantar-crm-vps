@@ -67,6 +67,7 @@ const waveFiles = [
   'gst-model.test.js',
   'pwa.test.js',
   'bulk-actions.test.js',
+  'pipelines-sweep.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

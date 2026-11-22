@@ -13,6 +13,7 @@ import { subscribeDeals, normalizeStages, currencyFor, isRestrictedUser } from "
 import { getScopedUser } from "@/lib/permissions";
 import { combineDeals } from "@/lib/crmModel";
 import { listAssignees, migrateOpportunities } from "@/lib/crmApi";
+import { boardCustomFields, sortPipelines } from "./boardModel";
 
 /** Plain words for a Firestore error. */
 export function loadErrorMessage(err, what = "this pipeline") {
@@ -145,9 +146,7 @@ export function useBoardData({ accountId, user, activePipelineId }) {
     const unsub = onSnapshot(
       query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId)),
       (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => (b.is_default === true) - (a.is_default === true) || String(a.created_at || "").localeCompare(String(b.created_at || "")));
+        const list = sortPipelines(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         setPipeState({ status: "ready", list, error: null });
 
         // Only a successful server read that really returned nothing creates the defaults (never a cache miss or an error).
@@ -280,11 +279,8 @@ export function useBoardData({ accountId, user, activePipelineId }) {
     getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)))
       .then((snap) => {
         if (!alive) return;
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((f) => String(f.object_type || "").toLowerCase() === "opportunity")
-          .sort((a, b) => String(a.field_name || "").localeCompare(String(b.field_name || "")));
-        setCustomFields(list);
+        // Not the ones named like a built-in field: nothing writes those (see boardCustomFields).
+        setCustomFields(boardCustomFields(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
       })
       .catch((err) => console.warn("Opportunity custom fields could not be loaded:", err?.code || err));
     return () => { alive = false; };

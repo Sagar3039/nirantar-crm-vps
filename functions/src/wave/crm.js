@@ -12,6 +12,7 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { db } = require("../lib/admin");
 const { requireAccountAccess, requirePermission, requireSubAccountAdmin, requireString, loadSubAccount } = require("../lib/guard");
 const model = require("./crmModel");
+const { currencyFor } = require("../lib/dealModel");
 
 /** Turn the model's coded errors into HttpsErrors; let HttpsErrors through untouched. */
 async function guarded(fn) {
@@ -32,7 +33,7 @@ const migrateOpportunities = onCall({ timeoutSeconds: 300, memory: "512MiB" }, a
   const accountId = await requireAccountAccess(request, request.data?.accountId);
   await requirePermission(request, accountId, "opportunities", "edit");
   const sub = await loadSubAccount(accountId);
-  return model.runMigrateOpportunities(db, { accountId, agencyId: sub?.agency_id || null });
+  return model.runMigrateOpportunities(db, { accountId, agencyId: sub?.agency_id || null, currency: currencyFor(sub) });
 }));
 
 /** Merges duplicate contacts into one, re-pointing related records. */

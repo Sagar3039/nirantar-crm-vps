@@ -8,9 +8,16 @@ import { useAuth } from "@/lib/AuthContext";
 import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
 import { _addDoc, cleanData } from "@/lib/firestoreCrud";
 import { combineDeals } from "@/lib/crmModel";
-import { contactMatches, rankContacts, splitName, isOpportunityCustomField } from "./opportunityForm";
+import { guessCountryCode, phoneExampleE164 } from "@/lib/localeDefaults";
+import { contactMatches, rankContacts, splitName, isOpportunityCustomField, phoneLookupVariants } from "./opportunityForm";
 
 const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+/** Dial codes tried for a phone typed without one: the viewer's country, India (home market), then +1 as before. */
+function dialCodes() {
+  const viewer = /^\+(\d{1,4})/.exec(phoneExampleE164(guessCountryCode()))?.[1];
+  return [...new Set([viewer, "91", "1"].filter(Boolean))];
+}
 
 /** Docs of `coll` matching every `field == value` pair (equality only, so no composite index is needed). */
 export async function listWhere(coll, filters) {
@@ -104,10 +111,7 @@ export async function searchContacts(accountId, term, { max = 8 } = {}) {
       add("email", t.toLowerCase());
       const digits = t.replace(/\D/g, "");
       if (digits.length >= 3 && /^[\d\s()+.-]+$/.test(t)) {
-        add("phone", t);
-        add("phone", digits);
-        add("phone", `+${digits}`);
-        add("phone", `+1${digits}`);
+        for (const v of phoneLookupVariants(t, dialCodes())) add("phone", v);
       }
       const snaps = await Promise.all([...specs].map((s) => {
         const [field, v] = s.split("\u0000");
@@ -145,7 +149,13 @@ export async function findExistingContact(accountId, { email, phone } = {}) {
         || (e !== e.toLowerCase() ? (await listWhere("Contact", { sub_account_id: accountId, email: e.toLowerCase() }))[0] : null);
       if (byEmail) return byEmail;
     }
-    if (p) return (await listWhere("Contact", { sub_account_id: accountId, phone: p }))[0] || null;
+    if (p) {
+      // The number as typed, and as it is usually stored ("98765 43210" is saved as "+919876543210").
+      const variants = phoneLookupVariants(p, dialCodes());
+      const snap = await getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where("phone", "in", variants)));
+      const found = docsOf(snap);
+      return found.find((c) => c.phone === p) || found[0] || null;
+    }
   } catch {
     /* a failed lookup must not block creating the contact */
   }
@@ -205,10 +215,15 @@ export function loadOpportunityCustomFields(accountId, { refresh = false } = {})
   return customFieldCache.get(accountId);
 }
 
-/** Writes an Activity entry for a deal (same shape the board logs: type "opportunity", deal_id). Never throws. */
-export function logDealActivity({ deal, accountId, agencyId = null, user = null, title, description = "" }) {
+/**
+ * Writes an Activity entry for a deal (same shape the board logs: type "opportunity", deal_id). Never throws.
+ * `extra` carries ids for reports, e.g. { from_stage_id, to_stage_id, pipeline_id } for a stage move (the Forecast
+ * tab's time in stage and stage conversion read them).
+ */
+export function logDealActivity({ deal, accountId, agencyId = null, user = null, title, description = "", extra = null }) {
   if (!deal?.id || !accountId) return Promise.resolve(null);
   return _addDoc("Activity", cleanData({
+    ...(extra || {}),
     type: "opportunity",
     title,
     description,
