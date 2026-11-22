@@ -53,8 +53,12 @@ function defaultDeps() {
         title: String(doc.name || "Document").slice(0, 120), items: draft.items, discount_percent: draft.discount_percent, tax_percent: draft.tax_percent,
         issue_date: today, due_date: today, notes: `Payment for "${String(doc.name || "your signed document").slice(0, 200)}".`,
       });
-      await db.collection("PayInvoice").doc(inv.id).update({ status: "sent", sent_at: new Date().toISOString(), source: "document", document_id: docId });
-      return { id: inv.id, number: inv.number || "", token: inv.public_token, total_cents: inv.total_cents };
+      // Marked sent through the Payments service (no email / SMS: the signer gets the pay link from the document flow),
+      // so a GST seller's invoice takes its number now. A direct status write left GST invoices numberless for good:
+      // "Sent", then "Paid", with no number, outside the GST series and GSTR-1.
+      const sent = await svc.invoiceAction(accountId, inv.id, "send", { channels: { email: false, sms: false } });
+      await db.collection("PayInvoice").doc(inv.id).update({ source: "document", document_id: docId });
+      return { id: inv.id, number: sent?.number || inv.number || "", token: inv.public_token, total_cents: inv.total_cents };
     },
     emit: (events, eventId) => require("../automation/emit").emitEvents(events, eventId),
     mergeContext: (args) => require("../lib/templateRender").loadMergeContext(args),

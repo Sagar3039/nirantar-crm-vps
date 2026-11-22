@@ -34,6 +34,7 @@ import {
 import { listScoped } from "@/lib/tenantScope";
 import { loadAccountDeals, loadDealsForAccounts, seesEveryDeal } from "@/components/pipeline/forecast/dealReads";
 import { listAssignees } from "@/lib/crmApi";
+import { viewTask } from "@/lib/taskFields";
 import { EmptyState, StatusPill } from "@/components/app/kit";
 import TaskDrawer from "./TaskDrawer";
 import ManageFieldsModal from "./ManageFieldsModal";
@@ -275,8 +276,11 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
     return getDayBounds(d);
   }, []);
 
+  // Every list reads the normalized task: local due day / time and the assignee from whichever field was written.
+  const viewTasks = useMemo(() => tasks.map((t) => viewTask(t, teamMembers)), [tasks, teamMembers]);
+
   const filteredTasks = useMemo(() => {
-    return tasks.filter(task => {
+    return viewTasks.filter(task => {
       const isCompleted = task.status === "completed" || task.completed === true;
       const dueDate = task.due_date || "";
 
@@ -382,7 +386,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       }
       return 0;
     });
-  }, [tasks, activeListTab, customLists, assigneeFilter, statusFilter, dueDateFilter, objectTypeFilter, searchQuery, sortOption, todayStr, tomorrowStr, user]);
+  }, [viewTasks, activeListTab, customLists, assigneeFilter, statusFilter, dueDateFilter, objectTypeFilter, searchQuery, sortOption, todayStr, tomorrowStr, user]);
 
   // Paginated tasks
   const totalTasks = filteredTasks.length;
@@ -556,7 +560,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
   const handleExportCsv = () => {
     if (tasks.length === 0) return toast.info("No tasks to export");
     const headers = ["Title", "Status", "Due Date", "Due Time", "Assignee", "Associated Objects", "Description"];
-    const rows = tasks.map(t => [
+    const rows = viewTasks.map(t => [
       `"${(t.title || "").replace(/"/g, '""')}"`,
       `"${t.status || "pending"}"`,
       `"${t.due_date || ""}"`,

@@ -12,9 +12,18 @@
  *
  * Read times are MESSAGE timestamps (never the wall clock), so a wrong computer clock cannot hide new messages.
  * Unread for the team = a customer message newer than last_read_at (see conversationReadModel.conversationReadState,
- * which takes this value as its `receipt`). Opening a conversation that the page auto-opened does NOT write here until
- * the person clicks it (same rule as before).
+ * which takes this value as its `receipt`). Opening a conversation never writes here: only "Mark as read", a reply
+ * from the composer, or the personal "mark read when I open them" preference do.
+ *
+ * Personal inbox preference (Users/{uid}.conversation_prefs, next to Users/{uid}.notifications):
+ *   mark_read_on_open: true   clicking a conversation in the inbox marks it read (off unless the person switches it on)
  */
+
+/** The person's inbox preferences from their Users doc (missing / malformed -> the defaults: everything off). */
+export function conversationPrefsFrom(userDoc) {
+  const p = userDoc?.conversation_prefs;
+  return { mark_read_on_open: Boolean(p && typeof p === "object" && p.mark_read_on_open === true) };
+}
 
 export const conversationStateId = (accountId, contactId) => `${accountId}_${contactId}`;
 

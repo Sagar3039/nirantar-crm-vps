@@ -146,4 +146,4 @@ function dealWriteFields(prev, patch, pipeline, { now = new Date().toISOString()
   return out;
 }
 
-module.exports = { DEAL_STATUSES, newStageId, defaultStageProbability, normalizeStages, findStage, currencyFor, dealWriteFields };
+module.exports = { DEAL_STATUSES, newStageId, defaultStageProbability, normalizeStages, findStage, currencyFor, currencyForCountry, dealWriteFields };

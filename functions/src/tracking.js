@@ -120,11 +120,17 @@ const BULK_FIELD = {
   delivered_count: "stats.delivered", bounce_count: "stats.bounced", spam_count: "stats.spam", // from sendgridEvents
 };
 
-/** Campaign recipients bump the Campaign's counters; Bulk Action recipients bump the BulkAction's stats. */
+/**
+ * Campaign recipients bump the Campaign's counters; Bulk Action recipients bump the BulkAction's stats, and a drip
+ * recipient (batch > 0) its batch's too (BulkActionBatch/<actionId>_b<n>).
+ */
 async function bumpCampaign(campaignId, field, recipient) {
   if (!campaignId) return;
   const bulk = recipient?.parent_collection === "BulkAction";
   await db.collection(bulk ? "BulkAction" : "Campaign").doc(campaignId).update({ [bulk ? BULK_FIELD[field] : field]: FieldValue.increment(1) }).catch(() => null);
+  if (bulk && Number(recipient?.batch) > 0 && BULK_FIELD[field]) {
+    await db.collection("BulkActionBatch").doc(`${campaignId}_b${Number(recipient.batch)}`).update({ [BULK_FIELD[field].replace("stats.", "")]: FieldValue.increment(1) }).catch(() => null);
+  }
 }
 
 async function trackOpenHandler(req, res) {

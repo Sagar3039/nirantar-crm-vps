@@ -36,7 +36,9 @@ const contactName = (c = {}) => firstOf(
   [c.first_name, c.last_name].filter(Boolean).join(" "), c.full_name, c.name, c.email, c.phone, c.company_name,
 ) || "Unnamed contact";
 
-const CONTACT_IGNORE = new Set(["full_name_lower", "merged_contact_ids", "unread", "unread_count", "conversation_id", "lead_score_breakdown"]);
+// opportunity_value / opportunity_stage / pipeline: copies of the contact's deals the Deal trigger keeps in step
+// (automation/opportunityJobs.syncDealToContact) - the deal change itself is logged on the opportunity.
+const CONTACT_IGNORE = new Set(["full_name_lower", "merged_contact_ids", "unread", "unread_count", "conversation_id", "lead_score_breakdown", "opportunity_value", "opportunity_stage", "pipeline"]);
 const OWNER_KEYS = ["assigned_to", "assigned_user", "owner_id"];
 const DND_KEYS = ["dnd", "dnd_settings"];
 
@@ -93,7 +95,8 @@ function contactEntries(id, before, after) {
 // ------------------------------------------------------------------------------------------------- opportunities --
 
 const dealName = (d = {}) => firstOf(d.title, d.name, d.opportunity_name, d.contact_name) || "Untitled opportunity";
-const DEAL_IGNORE = new Set(["stage_entered_at", "stage_changed_at", "status_changed_at", "days_in_stage", "won_at", "lost_at", "closed_at", "position", "sort_order", "order", "rank", "board_order"]);
+// contact_* copies and contact_deleted are kept in step from the contact by the server (opportunityJobs.syncContactToDeals).
+const DEAL_IGNORE = new Set(["stage_entered_at", "stage_changed_at", "status_changed_at", "days_in_stage", "won_at", "lost_at", "closed_at", "position", "sort_order", "order", "rank", "board_order", "contact_name", "contact_email", "contact_phone", "contact_company", "contact_deleted"]);
 const STAGE_KEYS = ["stage_id", "pipeline_stage_id", "stage", "stage_name", "pipeline_id"];
 const VALUE_KEYS = ["value", "monetary_value", "amount", "currency"];
 const DEAL_OWNER_KEYS = ["owner_id", "assigned_to"];

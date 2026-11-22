@@ -125,21 +125,42 @@ service firebase.storage {
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
 
-    // Media Storage library: accounts/{a}/media/{folder}/{timestamp}_{name}
+    // Media Storage types: pictures, videos and sound of every kind, documents, zips. Same list as
+    // src/components/marketing/media/mediaModel.js (DOCUMENT_TYPES / OTHER_TYPES) and functions/src/media/model.js.
+    function mediaTypeOk() {
+      return request.resource.contentType.matches('(image|video|audio)/[a-z0-9.+-]+')
+        || request.resource.contentType in [
+          'application/pdf', 'text/plain', 'text/csv', 'text/markdown', 'application/rtf',
+          'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          'application/vnd.oasis.opendocument.text', 'application/vnd.oasis.opendocument.spreadsheet',
+          'application/vnd.oasis.opendocument.presentation', 'application/zip', 'application/x-zip-compressed'
+        ];
+    }
+
+    // Per-type upload limits (mediaModel.js SIZE_LIMITS): videos 500 MB, audio 100 MB, everything else 50 MB.
+    function mediaSizeOk() {
+      return request.resource.size > 0
+        && (request.resource.size <= 50 * 1024 * 1024
+            || (request.resource.contentType.matches('video/.*') && request.resource.size <= 500 * 1024 * 1024)
+            || (request.resource.contentType.matches('audio/.*') && request.resource.size <= 100 * 1024 * 1024));
+    }
+
+    // Media Storage library: accounts/{a}/media/{folderId}/{timestamp}_{name}. Two reserved folders:
+    //   _posters/   the still frame shown for a video (an image, at most 5 MB), written with the video
+    //   _replace/   a new version waiting for the mediaLibrary "replace" function to copy it over the original (so the
+    //               original's link keeps working); the function deletes it right after
+    // Objects are never overwritten from the browser (an upload to an existing path counts as a create, so it needs
+    // `resource == null`); the server (Admin SDK) does replacements and imports.
     match /accounts/{accountId}/media/{folder}/{fileName} {
       allow read: if canUseAccount(accountId);
-      allow create: if canEditAccount(accountId)
-        && request.resource.size > 0
-        && request.resource.size < 50 * 1024 * 1024
-        && (request.resource.contentType.matches('image/.*')
-            || request.resource.contentType.matches('video/.*')
-            || request.resource.contentType.matches('audio/.*')
-            || request.resource.contentType in [
-              'application/pdf', 'text/plain', 'text/csv', 'application/zip',
-              'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-              'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-            ]);
+      allow create: if resource == null
+        && canEditAccount(accountId)
+        && mediaSizeOk()
+        && mediaTypeOk()
+        && (folder != '_posters'
+            || (request.resource.contentType.matches('image/.*') && request.resource.size <= 5 * 1024 * 1024));
       allow update: if false;
       allow delete: if canEditAccount(accountId);
     }
@@ -154,7 +175,8 @@ service firebase.storage {
     }
 
     // Workspace export zips (functions/src/accountExport.js): written and read only by Cloud Functions. The browser gets
-    // a short-lived signed link from the exportAccountData callable; the files are deleted after 24 hours.
+    // a short-lived signed link from the exportAccountData callable; the files are deleted after 24 hours. Media Storage
+    // "Download" zips (exports/{a}/media-zips/..., functions/src/media/service.js) work the same way (mediaZip).
     match /exports/{allPaths=**} {
       allow read, write: if false;
     }

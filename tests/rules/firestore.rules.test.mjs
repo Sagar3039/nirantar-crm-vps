@@ -105,6 +105,8 @@ async function seed() {
     await put('BulkAction', 'bServer', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'server', type: 'contacts_delete', status: 'in_progress', created_by_uid: 'staffS1', stats: { processed: 0 } });
     await put('BulkAction', 'bBrowser', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', type: 'contacts_import', status: 'in_progress', created_by_uid: 'staffS1', total: 10, stats: { processed: 0 }, audit_ids: [] });
     await put('BulkAction', 'bOppDone', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', module: 'opportunities', type: 'opportunities_update', status: 'completed_with_errors' });
+    await put('BulkActionBatch', 'bDrip_b1', { sub_account_id: 'S1', bulk_action_id: 'bDrip', n: 1, sent: 5, delivered: 4 });
+    await put('BulkActionBatch', 'bOther_b1', { sub_account_id: 'S2', bulk_action_id: 'bOther', n: 1, sent: 5 });
     await put('BrandSettings', 'S2', { sub_account_id: 'S2', agency_id: 'A', brandVoice: 'original' });
     await put('QuickNote', 'n1', { owner_uid: 'staffS1', text: 'mine' });
     await put('TwilioCredentials', 'S1', { sub_account_id: 'S1', auth_token: 'secret' });
@@ -344,6 +346,26 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('adminS1'), 'BulkAction', 'bRun').delete());
       await assertSucceeds(ref(as('adminS1'), 'BulkAction', 'bDone').delete());
     });
+    it('drip batch counters (BulkActionBatch): readable by the sub-account team only, written only by the server', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'BulkActionBatch', 'bDrip_b1').get());
+      await assertFails(ref(as('staffS1'), 'BulkActionBatch', 'bOther_b1').get());
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'BulkActionBatch', 'bDrip_b1').update({ sent: 99 }));
+        await assertFails(ref(as(who), 'BulkActionBatch', 'new_b1').set({ sub_account_id: 'S1', bulk_action_id: 'x', n: 1 }));
+        await assertFails(ref(as(who), 'BulkActionBatch', 'bDrip_b1').delete());
+      }
+    });
+    it('a browser cannot record consent, a schedule or batch progress on a bulk action (server-only fields)', async () => {
+      const rec = (extra) => ({
+        sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', type: 'contacts_import', module: 'contacts', title: 'x',
+        status: 'in_progress', total: 1, stats: { processed: 0 }, errors: [], error_count: 0, created_by: { uid: 'staffS1' }, created_by_uid: 'staffS1',
+        created_at: '2026-11-22T10:00:00.000Z', updated_at: '2026-11-22T10:00:00.000Z', cancellable: true, needs_audit: true, ...extra,
+      });
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'c1').set(rec({ consent: { confirmed: true, by: { uid: 'staffS1' }, at: '2026-11-22T10:00:00.000Z' } })));
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'c2').set(rec({ schedule: { mode: 'drip' }, next_run_at: '2026-11-22T10:00:00.000Z' })));
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'c3').set(rec({ runner: 'messaging', type: 'send_sms', channel: 'sms' })));
+      await assertFails(ref(as('adminS1'), 'BulkAction', 'bServer').update({ status: 'paused', schedule: { mode: 'drip' } }));
+    });
     it('a browser-run operation registers itself before it starts, as its caller, for a type the caller may perform', async () => {
       const rec = (uid, extra = {}) => ({
         sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', type: 'contacts_import', module: 'contacts',
@@ -534,6 +556,56 @@ describe('firestore.rules (emulator)', { skip }, () => {
       }
       await assertFails(ref(anon(), 'WhatsAppConnection', 'S1').get());
     });
+    it('Social Planner: members with Marketing read accounts / posts / categories / feeds; nobody writes them; sign-ins, invites and OAuth states are server-only', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const fs = ctx.firestore();
+        await fs.collection('Users').doc('staffNoMktS1').set({ email: 'nomkt@example.com', status: 'active', role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'staff', permissions: { marketing: { enabled: false } } } } });
+        await fs.collection('SocialAccount').doc('S1_bluesky_1').set({ sub_account_id: 'S1', agency_id: 'A', network: 'bluesky', name: 'Chai', credential_id: 'S1_bluesky_c1', status: 'connected' });
+        await fs.collection('SocialAccount').doc('S3_facebook_1').set({ sub_account_id: 'S3', agency_id: 'B', network: 'facebook', name: 'Other', status: 'connected' });
+        await fs.collection('SocialPost').doc('p1').set({ sub_account_id: 'S1', agency_id: 'A', status: 'scheduled', text: 'hi', due_ms: 1, targets: {} });
+        await fs.collection('SocialPost').doc('p3').set({ sub_account_id: 'S3', agency_id: 'B', status: 'draft', text: 'theirs' });
+        await fs.collection('SocialCategory').doc('cat1').set({ sub_account_id: 'S1', agency_id: 'A', name: 'Tips', slots: [] });
+        await fs.collection('SocialRssFeed').doc('f1').set({ sub_account_id: 'S1', agency_id: 'A', url: 'https://blog.example.com/feed' });
+        await fs.collection('SocialCredential').doc('S1_bluesky_c1').set({ sub_account_id: 'S1', agency_id: 'A', access_token_enc: 'v1:secret' });
+        await fs.collection('SocialInvite').doc('inv1').set({ sub_account_id: 'S1', agency_id: 'A', expires_ms: Date.now() + 1e9 });
+        await fs.collection('SocialOAuthState').doc('st1').set({ sub_account_id: 'S1', network: 'facebook' });
+        await fs.collection('SocialPending').doc('pd1').set({ sub_account_id: 'S1', uid: 'staffS1' });
+        await fs.collection('SocialRssItem').doc('f1_x').set({ sub_account_id: 'S1', feed_id: 'f1' });
+      });
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1', 'viewerS1', 'teamNoMarketing']) {
+        await assertSucceeds(ref(as(who), 'SocialAccount', 'S1_bluesky_1').get());
+        await assertSucceeds(ref(as(who), 'SocialPost', 'p1').get());
+        await assertSucceeds(as(who).collection('SocialPost').where('sub_account_id', '==', 'S1').get());
+        await assertSucceeds(as(who).collection('SocialAccount').where('sub_account_id', '==', 'S1').get());
+        await assertSucceeds(ref(as(who), 'SocialCategory', 'cat1').get());
+        await assertSucceeds(ref(as(who), 'SocialRssFeed', 'f1').get());
+      }
+      // another agency's sub-account, the Marketing module switched off, no profile, signed out: no
+      for (const who of ['staffS1', 'adminS1', 'ownerA']) {
+        await assertFails(ref(as(who), 'SocialPost', 'p3').get());
+        await assertFails(as(who).collection('SocialAccount').where('sub_account_id', '==', 'S3').get());
+      }
+      await assertFails(ref(as('staffNoMktS1'), 'SocialPost', 'p1').get());
+      await assertFails(as('staffNoMktS1').collection('SocialAccount').where('sub_account_id', '==', 'S1').get());
+      await assertFails(ref(anon(), 'SocialPost', 'p1').get());
+      // nobody writes from the browser: not the engine's lease / results, not a new post, not an account
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'SocialPost', 'p1').update({ status: 'published', due_ms: null }));
+        await assertFails(ref(as(who), 'SocialPost', 'p2').set({ sub_account_id: 'S1', agency_id: 'A', status: 'scheduled', due_ms: 1 }));
+        await assertFails(ref(as(who), 'SocialPost', 'p1').delete());
+        await assertFails(ref(as(who), 'SocialAccount', 'S1_bluesky_1').update({ credential_id: 'S3_x' }));
+        await assertFails(ref(as(who), 'SocialAccount', 'S1_new').set({ sub_account_id: 'S1', agency_id: 'A', network: 'facebook' }));
+        await assertFails(ref(as(who), 'SocialCategory', 'cat1').update({ next_slot_ms: 1 }));
+        await assertFails(ref(as(who), 'SocialRssFeed', 'f1').update({ url: 'http://169.254.169.254/' }));
+        for (const [c, id] of [['SocialCredential', 'S1_bluesky_c1'], ['SocialInvite', 'inv1'], ['SocialOAuthState', 'st1'], ['SocialPending', 'pd1'], ['SocialRssItem', 'f1_x']]) {
+          await assertFails(ref(as(who), c, id).get());
+          await assertFails(ref(as(who), c, id).set({ sub_account_id: 'S1' }));
+        }
+        await assertFails(as(who).collection('SocialCredential').where('sub_account_id', '==', 'S1').get());
+        await assertFails(as(who).collection('SocialInvite').where('sub_account_id', '==', 'S1').get());
+      }
+      await assertFails(ref(anon(), 'SocialInvite', 'inv1').get());
+    });
     it('the call-recording helper markers are server-only', async () => {
       for (const who of ['pa', 'ownerA', 'adminS1']) {
         await assertFails(ref(as(who), 'CallRecordingMarker', 'm1').get());
@@ -713,6 +785,35 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('staffS1'), 'Appointment', 'ap').update({ manage_nonce: 'n' }));
       await assertFails(ref(as('ownerA'), 'SubAccount', 'S1').update({ stripe_connect: { id: 'acct_x' } }));
       await assertSucceeds(ref(as('ownerA'), 'SubAccount', 'S1').update({ name: 'Renamed' }));
+    });
+    it('Media Storage: files and nested folders follow tenancy; a file may only point at its OWN library objects', async () => {
+      const file = (extra = {}) => ({ sub_account_id: 'S1', agency_id: 'A', name: 'a.png', folder: 'root', storage_path: 'accounts/S1/media/root/1_a.png', url: 'https://x', content_type: 'image/png', size: 10, ...extra });
+      await assertSucceeds(ref(as('staffS1'), 'MediaFile', 'm1').set(file()));
+      await assertSucceeds(ref(as('staffS1'), 'MediaFile', 'm2').set(file({ storage_path: 'accounts/S1/media/f1/1_v.mp4', poster_path: 'accounts/S1/media/_posters/1_v.jpg' })));
+      await assertSucceeds(ref(as('staffS1'), 'MediaFile', 'm3').set(file({ storage_path: null })));
+      // another account's object, a path outside media, a path that climbs out
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'x1').set(file({ storage_path: 'accounts/S3/media/root/1_secret.pdf' })));
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'x2').set(file({ storage_path: 'accounts/S1/conversations/c1/1_a.png' })));
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'x3').set(file({ storage_path: 'accounts/S1/media/../../S3/media/x' })));
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'x4').set(file({ poster_path: 'exports/S1/media-zips/1.zip' })));
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'm1').update({ storage_path: 'accounts/S3/media/root/1_secret.pdf' }));
+      await assertSucceeds(ref(as('staffS1'), 'MediaFile', 'm1').update({ name: 'renamed.png', folder: 'f1', tags: ['hero'], updated_at: 'now' }));
+      await assertFails(ref(as('viewerS1'), 'MediaFile', 'm4').set(file()));
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'm5').set(file({ sub_account_id: 'S3', agency_id: 'B', storage_path: 'accounts/S3/media/root/1_a.png' })));
+      // folders: nested (parent), moved, renamed by the team; not by viewers or other agencies
+      await assertSucceeds(ref(as('staffS1'), 'MediaFolder', 'f1').set({ sub_account_id: 'S1', agency_id: 'A', name: 'Brand', parent: 'root' }));
+      await assertSucceeds(ref(as('staffS1'), 'MediaFolder', 'f2').set({ sub_account_id: 'S1', agency_id: 'A', name: 'Logos', parent: 'f1' }));
+      await assertSucceeds(ref(as('staffS1'), 'MediaFolder', 'f2').update({ parent: 'root', name: 'Logos 2026' }));
+      await assertFails(ref(as('viewerS1'), 'MediaFolder', 'f3').set({ sub_account_id: 'S1', agency_id: 'A', name: 'x', parent: 'root' }));
+      await assertFails(ref(as('ownerB'), 'MediaFolder', 'f1').get());
+    });
+    it('Media Storage connections (Google Drive / Canva tokens) are server-only', async () => {
+      await env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('MediaConnection').doc('staffS1_S1_drive').set({ uid: 'staffS1', sub_account_id: 'S1', agency_id: 'A', refresh_token_enc: 'enc' }));
+      for (const who of ['pa', 'ownerA', 'staffS1']) {
+        await assertFails(ref(as(who), 'MediaConnection', 'staffS1_S1_drive').get());
+        await assertFails(ref(as(who), 'MediaConnection', 'staffS1_S1_drive').update({ status: 'connected' }));
+        await assertFails(ref(as(who), 'MediaConnection', 'new').set({ uid: who, sub_account_id: 'S1', agency_id: 'A' }));
+      }
     });
     it('legacy Opportunity / Payment: no new docs from the browser', async () => {
       await assertFails(ref(as('ownerA'), 'Opportunity', 'o1').set({ sub_account_id: 'S1', agency_id: 'A' }));

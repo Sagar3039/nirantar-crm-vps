@@ -36,7 +36,9 @@ const USERS = {
 };
 const png = { contentType: 'image/png' };
 const bytes = () => new Uint8Array([137, 80, 78, 71]);
-const media = (acc, name = 'f.png') => `accounts/${acc}/media/general/1_${name}`;
+// Each upload gets its own name: an upload to a path that already exists is an overwrite, which the media rules refuse.
+let uploads = 0;
+const media = (acc, name = `f${++uploads}.png`) => `accounts/${acc}/media/general/1_${name}`;
 
 async function seed() {
   await env.clearFirestore();
@@ -102,5 +104,50 @@ describe('storage.rules (emulator)', { skip }, () => {
     await assertSucceeds(upload('legacyOwner', media('S1')));
     await assertFails(read('legacyOwner', media('S3', 'seed.png')));
     await assertSucceeds(read('legacyPA', media('S3', 'seed.png')));
+  });
+
+  // Media Storage rebuild: per-type limits (videos 500 MB, audio 100 MB, the rest 50 MB), the reserved _posters /
+  // _replace folders, no overwrites from the browser, download zips server-only.
+  const put = (uid, p, size, contentType) => store(uid).ref(p).put(new Uint8Array(size), { contentType });
+  const MB = 1024 * 1024;
+
+  it('media types: documents and zips (also the Windows zip type) yes, web pages and scripts no', async () => {
+    await assertSucceeds(put('staffS1', media('S1', 'a.pdf'), 10, 'application/pdf'));
+    await assertSucceeds(put('staffS1', media('S1', 'a.zip'), 10, 'application/x-zip-compressed'));
+    await assertSucceeds(put('staffS1', media('S1', 'a.md'), 10, 'text/markdown'));
+    await assertSucceeds(put('staffS1', media('S1', 'a.webm'), 10, 'video/webm'));
+    await assertFails(put('staffS1', media('S1', 'a.html'), 10, 'text/html'));
+    await assertFails(put('staffS1', media('S1', 'a.js'), 10, 'application/javascript'));
+    await assertFails(put('staffS1', media('S1', 'empty.png'), 0, 'image/png'));
+  });
+
+  it('media sizes: a 51 MB video or sound file fits, a 51 MB picture or PDF does not', async () => {
+    const big = 51 * MB;
+    await assertSucceeds(put('staffS1', media('S1', 'v.mp4'), big, 'video/mp4'));
+    await assertSucceeds(put('staffS1', media('S1', 's.mp3'), big, 'audio/mpeg'));
+    await assertFails(put('staffS1', media('S1', 'i.png'), big, 'image/png'));
+    await assertFails(put('staffS1', media('S1', 'd.pdf'), big, 'application/pdf'));
+  });
+
+  it('video posters: only small images in media/_posters; a replacement waits in media/_replace', async () => {
+    await assertSucceeds(put('staffS1', 'accounts/S1/media/_posters/1_v.jpg', 1000, 'image/jpeg'));
+    await assertFails(put('staffS1', 'accounts/S1/media/_posters/1_v.mp4', 1000, 'video/mp4'));
+    await assertFails(put('staffS1', 'accounts/S1/media/_posters/1_big.jpg', 6 * MB, 'image/jpeg'));
+    await assertSucceeds(put('staffS1', 'accounts/S1/media/_replace/1_new.png', 1000, 'image/png'));
+    await assertFails(put('viewerS1', 'accounts/S1/media/_replace/1_new.png', 1000, 'image/png'));
+    await assertFails(put('ownerB', 'accounts/S1/media/_posters/1_v.jpg', 1000, 'image/jpeg'));
+  });
+
+  it('a stored file is never overwritten from the browser (replace goes through the server, keeping the link)', async () => {
+    await assertFails(upload('staffS1', media('S1', 'seed.png')));
+    await assertFails(upload('ownerA', media('S1', 'seed.png')));
+  });
+
+  it('media download zips (exports/{a}/media-zips) are server-only', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref('exports/S1/media-zips/1_x.zip').put(bytes(), { contentType: 'application/zip' });
+    });
+    await assertFails(store('ownerA').ref('exports/S1/media-zips/1_x.zip').getMetadata());
+    await assertFails(put('ownerA', 'exports/S1/media-zips/2_x.zip', 10, 'application/zip'));
   });
 });

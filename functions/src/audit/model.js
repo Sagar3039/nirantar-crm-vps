@@ -275,7 +275,7 @@ function userActor(uid, profile = null, { source = "web", tenantAgencyId = null,
   return normalizeActor({
     type: isPlatform ? "platform_admin" : "user",
     id: uid,
-    name: nameOfProfile(p, email || uid),
+    name: nameOfProfile(p, email), // never the raw uid: "Team member" when nothing better is known
     email: p.email || email || null,
     role: p.role || null,
     source,

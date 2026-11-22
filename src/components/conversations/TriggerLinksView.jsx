@@ -11,6 +11,7 @@ import {
   Page, PageHeader, PageTabs, Section, Toolbar, SearchInput, EmptyState, Pagination, StatGrid, StatCard, Field, FormDialog,
 } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
+import { localDayKey } from "@/lib/localeDefaults";
 
 const PAGE_SIZE = 20;
 const scoped = (coll, accountId, ...extra) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })));
@@ -272,11 +273,13 @@ function Analyze({ links, clicks, loading }) {
     const out = [];
     for (let i = 29; i >= 0; i--) {
       const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i);
-      out.push({ key: d.toISOString().slice(0, 10), label: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }), n: 0 });
+      // Local day keys on both sides: the bars were keyed by the UTC day of local midnight (the day before, east of
+      // UTC) while clicks used the local day, so in IST every click landed a bar late and today's were dropped.
+      out.push({ key: localDayKey(d), label: d.toLocaleDateString(undefined, { month: "short", day: "numeric" }), n: 0 });
     }
     const byKey = Object.fromEntries(out.map((d) => [d.key, d]));
     for (const c of clicks) {
-      const k = new Date(c.clicked_at).toLocaleDateString("en-CA"); // local yyyy-mm-dd
+      const k = localDayKey(c.clicked_at);
       if (byKey[k]) byKey[k].n += 1;
     }
     return out;

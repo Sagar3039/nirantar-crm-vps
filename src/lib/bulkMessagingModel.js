@@ -1,8 +1,11 @@
 /**
- * Bulk SMS / email - pure logic shared by the Contacts bulk dialogs and the Bulk Actions log.
- * (No Firebase imports, so it is unit-tested in tests/bulk-messaging.test.js.)
- * The eligibility rules mirror functions/src/bulkMessaging.js - the server re-checks every contact at send time.
+ * Bulk SMS / WhatsApp / email dialogs (GoHighLevel "Bulk SMS"): pure logic - who will receive it, SMS length, the
+ * avatars line, validation, the merge-tag preview for the first contact and the payload sent to startBulkMessage.
+ * No Firebase imports: unit tested in tests/bulk-messaging.test.js. The rules mirror functions/src/bulkMessaging.js,
+ * which re-checks every contact at send time and every field when the job is created.
  */
+import { renderTemplate, slugKey } from "./templateRender.js";
+import { buildSchedulePayload, validateScheduleForm } from "./bulkScheduleModel.js";
 
 // ---- SMS length ----------------------------------------------------------------
 // Texts made only of GSM-7 characters fit 160 per message (153 when split in several); anything else (emoji, most
@@ -33,6 +36,7 @@ export function smsSegments(text) {
 // ---- who can receive it ----------------------------------------------------------
 export const SKIP_LABELS = {
   no_phone: "No valid phone number",
+  invalid_phone: "Invalid phone number",
   dnd_sms: "SMS Do Not Disturb",
   dnd_whatsapp: "WhatsApp Do Not Disturb",
   no_valid_email: "No valid email",
@@ -49,6 +53,7 @@ export function classifyContact(channel, contact) {
   if (channel === "sms" || channel === "whatsapp") {
     const digits = String(contact.phone || "").replace(/\D/g, "");
     if (digits.length < 7) return { ok: false, reason: "no_phone" };
+    if (digits.length > 15) return { ok: false, reason: "invalid_phone" };
     if (isDnd(contact, channel)) return { ok: false, reason: channel === "whatsapp" ? "dnd_whatsapp" : "dnd_sms" };
     return { ok: true, address: digits, key: digits.slice(-10) }; // same number written with / without country code = one contact
   }
@@ -72,58 +77,123 @@ export function summarizeRecipients(channel, contacts) {
   return { eligible, skipped, counts };
 }
 
-// ---- delivery options --------------------------------------------------------------
-export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-export const REPEAT_UNITS = ["minutes", "hours", "days"];
+/** "2 × SMS Do Not Disturb, 1 × Duplicate address" */
+export function skipSummary(counts) {
+  return Object.entries(counts || {}).map(([k, n]) => `${n} × ${SKIP_LABELS[k] || k}`).join(", ");
+}
+
+// ---- the dialog --------------------------------------------------------------------
 export const MAX_RECIPIENTS = 5000;
+export const MAX_ACTION_NAME = 256;
+export const MAX_SMS_LENGTH = 1600;
+export const MAX_ATTACHMENTS = 5;
+export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+export const CONSENT_TEXT = "I confirm all in this list have consented to hear from us. I've previously contacted them within the past year, and this list is not from a third party.";
 
-export function defaultDelivery() {
-  let timezone = "UTC";
-  try { timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch (err) { console.debug("bulkMessagingModel timezone fallback to UTC:", err); }
-  return { mode: "now", scheduledAt: "", batchQuantity: 50, repeatAfter: 1, repeatUnit: "hours", limitDays: false, sendOnDays: [1, 2, 3, 4, 5], limitHours: false, windowStart: "09:00", windowEnd: "18:00", timezone };
+const AVATAR_TONES = ["bg-sky-500/20 text-sky-200", "bg-amber-500/20 text-amber-200", "bg-rose-500/20 text-rose-200", "bg-violet-500/20 text-violet-200", "bg-emerald-500/20 text-emerald-200", "bg-indigo-500/20 text-indigo-200"];
+
+export function initialsOf(c) {
+  const name = `${c?.first_name || ""} ${c?.last_name || ""}`.trim() || c?.full_name || c?.name || (c?.email ? String(c.email).split("@")[0] : "") || c?.phone || "";
+  const parts = String(name).replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : parts[0].slice(0, 2)).toUpperCase();
 }
 
-/** Problems with the delivery form, as a list of messages (empty = fine). */
-export function validateDelivery(d, now = Date.now()) {
-  const errors = [];
-  if (d.mode === "scheduled") {
-    const t = new Date(d.scheduledAt).getTime();
-    if (!d.scheduledAt || Number.isNaN(t)) errors.push("Choose the date and time to send.");
-    else if (t < now + 60000) errors.push("The send time must be at least a minute in the future.");
-  }
-  if (d.mode === "drip") {
-    const q = Number(d.batchQuantity);
-    if (!Number.isInteger(q) || q < 1 || q > 10000) errors.push("Batch quantity must be a whole number from 1 to 10,000.");
-    const r = Number(d.repeatAfter);
-    if (!Number.isInteger(r) || r < 1) errors.push("Repeat after must be a whole number of at least 1.");
-    if (!REPEAT_UNITS.includes(d.repeatUnit)) errors.push("Choose minutes, hours or days.");
-  }
-  if (d.mode !== "scheduled") {
-    if (d.limitDays && !(d.sendOnDays || []).length) errors.push("Choose at least one day to send on.");
-    if (d.limitHours && !(d.windowStart < d.windowEnd)) errors.push("The sending window must end after it starts.");
-  }
-  return errors;
+/** The first `max` selected contacts as avatars and how many more there are ("+10"). */
+export function avatarsOf(contacts, max = 10) {
+  const list = Array.isArray(contacts) ? contacts : [];
+  return {
+    shown: list.slice(0, max).map((c, i) => ({ id: c?.id || String(i), initials: initialsOf(c), tone: AVATAR_TONES[i % AVATAR_TONES.length], name: `${c?.first_name || ""} ${c?.last_name || ""}`.trim() || c?.email || c?.phone || "" })),
+    more: Math.max(0, list.length - max),
+  };
 }
 
-/** Form state -> the payload fields the server expects. */
-export function buildDeliveryPayload(d) {
-  const out = { mode: d.mode };
-  if (d.mode === "scheduled") out.scheduled_at = new Date(d.scheduledAt).toISOString();
-  if (d.mode === "drip") Object.assign(out, { batch_quantity: Number(d.batchQuantity), repeat_after: Number(d.repeatAfter), repeat_unit: d.repeatUnit });
-  if (d.mode !== "scheduled") {
-    if (d.limitDays) out.send_on_days = [...d.sendOnDays].sort();
-    if (d.limitHours) Object.assign(out, { window_start: d.windowStart, window_end: d.windowEnd });
-    if (d.limitDays || d.limitHours) out.timezone = d.timezone;
-  }
+/** CustomValue documents -> [{ id, name, key, value }] (key: the {{custom_values.<key>}} tag, as the server reads it). */
+export function toCustomValues(docs) {
+  return (docs || []).map((v) => {
+    const raw = String(v?.unique_key || v?.key || v?.name || "").trim().replace(/^\{\{\s*/, "").replace(/\s*\}\}$/, "").toLowerCase();
+    return { id: v.id, name: v.name || v.key || v.id, key: slugKey(raw.startsWith("custom_values.") ? raw.slice("custom_values.".length) : raw), value: v.value ?? "" };
+  }).filter((v) => v.key);
+}
+
+/** Custom values as the renderer wants them ({ key: value }). */
+export function customValueMap(values) {
+  const out = {};
+  for (const v of values || []) if (v?.key) out[v.key] = v.value ?? "";
   return out;
 }
 
-/** Number of drip rounds for a list: 780 contacts in batches of 100 -> 8 (as in HighLevel's own example). */
-export function dripRounds(total, batchQuantity) {
-  const q = Math.max(1, Number(batchQuantity) || 1);
-  return Math.ceil(Math.max(0, total) / q);
+/** The text as the first recipient will get it (merge tags and custom values filled in). */
+export function previewText(text, contact, customValues = []) {
+  return renderTemplate(String(text || ""), { contact: contact || {}, customValues: customValueMap(customValues) });
 }
 
+/**
+ * Everything that stops the dialog from sending, first problem first ([] = ready). d:
+ *   channel, actionName, consent, schedule (form), tz, now, selectedCount, eligibleCount,
+ *   sms / whatsapp text: message, attachments; email: subject, body; WhatsApp template: waReady,
+ *   providerProblem (no number / DLT mismatch / no mailbox ...)
+ */
+export function validateBulkMessage(d) {
+  const p = [];
+  const name = String(d.actionName || "").trim();
+  if (!name) p.push("Give the action a name.");
+  else if (name.length > MAX_ACTION_NAME) p.push(`The action name is too long (max ${MAX_ACTION_NAME} characters).`);
+  if (d.channel === "email") {
+    if (!String(d.subject || "").trim()) p.push("Add a subject.");
+    if (!String(d.body || "").trim()) p.push("Write the email.");
+  } else if (d.channel === "whatsapp" && d.waTemplate) {
+    if (!d.waReady) p.push("Pick an approved template and fill in its variables.");
+  } else {
+    if (!String(d.message || "").trim()) p.push("Write the message.");
+    else if (String(d.message).length > MAX_SMS_LENGTH) p.push(`The message is over ${MAX_SMS_LENGTH} characters.`);
+  }
+  const files = d.attachments || [];
+  if (files.length > MAX_ATTACHMENTS) p.push(`Attach at most ${MAX_ATTACHMENTS} files.`);
+  if (files.some((f) => Number(f.size) > MAX_ATTACHMENT_BYTES)) p.push("Each attached file must be 5 MB or smaller.");
+  if (d.providerProblem) p.push(d.providerProblem);
+  if ((d.selectedCount || 0) > MAX_RECIPIENTS) p.push(`Select at most ${MAX_RECIPIENTS.toLocaleString("en-US")} contacts per bulk action.`);
+  if ((d.eligibleCount ?? 1) === 0) p.push(`None of the selected contacts can receive this ${d.channel === "email" ? "email" : d.channel === "whatsapp" ? "WhatsApp message" : "SMS"}.`);
+  p.push(...validateScheduleForm(d.schedule, { tz: d.tz, now: d.now ?? Date.now() }));
+  if (d.consent !== true) p.push("Tick the consent confirmation to send.");
+  return p;
+}
+
+/** What startBulkMessage gets. */
+export function buildBulkMessagePayload(d) {
+  const base = {
+    accountId: d.accountId, channel: d.channel, action_name: String(d.actionName || "").trim(),
+    contactIds: (d.contactIds || []).map(String), consent: d.consent === true,
+    schedule: buildSchedulePayload(d.schedule, d.tz),
+  };
+  if (d.channel === "email") {
+    return {
+      ...base, subject: d.subject, body: d.body, format: d.format === "plain" ? "plain" : "html", preview_text: d.previewText || "", from_name: d.fromName || "",
+      ...(d.mailboxProvider ? { mailbox_provider: d.mailboxProvider } : {}), ...(d.templateId ? { template_id: d.templateId } : {}),
+    };
+  }
+  if (d.channel === "whatsapp" && d.waTemplate) return { ...base, wa_template: d.waTemplate };
+  return {
+    ...base, message: String(d.message || "").trim(),
+    ...(d.fromNumber ? { from_number: d.fromNumber } : {}),
+    ...(d.senderHeader ? { sender_header: d.senderHeader } : {}),
+    ...(d.templateId ? { template_id: d.templateId } : {}),
+    ...((d.attachments || []).length ? { attachments: d.attachments.map((a) => (a.media_id ? { media_id: a.media_id } : { path: a.path, url: a.url, name: a.name, content_type: a.content_type, size: a.size })) } : {}),
+  };
+}
+
+/** The toast after a start: "Sending to 18 contacts (2 skipped)" / "Scheduled ..." / "Drip started ...". */
+export function startedMessage(res, channelLabel = "message") {
+  const n = Number(res?.eligible) || 0;
+  const who = `${n.toLocaleString("en-US")} contact${n === 1 ? "" : "s"}`;
+  const skipped = res?.skipped ? ` (${res.skipped} skipped)` : "";
+  if (res?.batches > 1) return `${channelLabel} will go to ${who}${skipped} in ${res.batches} batches. Track it on the Bulk Actions page.`;
+  if (res?.status === "scheduled") return `${channelLabel} scheduled for ${who}${skipped}. It sends on the server - no need to keep this page open.`;
+  return `Sending ${channelLabel} to ${who}${skipped}. Track it on the Bulk Actions page.`;
+}
+
+// ---- Bulk Actions log (older records) ----------------------------------------------------
+/** "Drip: 100 every 2 hours" for records written before `schedule` existed. */
 export function describeDelivery(action) {
   if (!action) return "";
   if (action.mode === "scheduled") return `Scheduled for ${new Date(action.scheduled_at).toLocaleString()}`;
@@ -134,7 +204,6 @@ export function describeDelivery(action) {
   return "Sent all at once";
 }
 
-// ---- Bulk Actions log ------------------------------------------------------------------
 export const ACTIVE_STATUSES = ["preparing", "scheduled", "in_progress", "paused"];
 export const isPending = (a) => ACTIVE_STATUSES.includes(a?.status);
 
@@ -150,7 +219,12 @@ export function progressOf(action) {
   return { eligible, done, percent: eligible > 0 ? Math.min(100, Math.round((done / eligible) * 100)) : 0 };
 }
 
-export const canPause = (a) => ["scheduled", "in_progress"].includes(a?.status);
-export const canResume = (a) => a?.status === "paused";
+const scheduled = (a) => (a?.schedule?.mode || a?.mode) === "scheduled" || (a?.schedule?.mode || a?.mode) === "drip";
+/** Messages: pause / resume any time; contacts jobs only when they run on a schedule. */
+const pausable = (a) => a?.runner !== "browser" && (a?.runner !== "server" || scheduled(a));
+export const canPause = (a) => ["scheduled", "in_progress", ...(a?.runner === "server" ? ["queued"] : [])].includes(a?.status) && pausable(a);
+export const canResume = (a) => a?.status === "paused" && pausable(a);
 export const canCancel = (a) => ["scheduled", "in_progress", "paused", "preparing"].includes(a?.status);
-export const canRunNow = (a) => ["scheduled", "in_progress"].includes(a?.status) && (a?.mode === "scheduled" || a?.mode === "drip");
+export const canRunNow = (a) => ["scheduled", "in_progress"].includes(a?.status) && scheduled(a) && a?.runner !== "browser";
+/** The schedule of a paused job can be edited (messages: mode too; contacts jobs: timing only). */
+export const canEditSchedule = (a) => a?.status === "paused" && a?.runner !== "browser" && Boolean(a?.schedule) && (a?.runner !== "server" || scheduled(a));

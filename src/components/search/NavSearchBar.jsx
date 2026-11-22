@@ -43,7 +43,7 @@ import { listScopedAsSnap } from "@/lib/tenantScope";
 import { db, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { cn } from "@/lib/utils";
-import { digitsOf, isEmailLike, isPhoneLike, mergeById, rankItems } from "./searchUtils";
+import { dealSearchParts, digitsOf, isEmailLike, isPhoneLike, mergeById, rankItems } from "./searchUtils";
 import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { defaultCurrency } from "@/lib/localeDefaults";
 
@@ -675,7 +675,7 @@ export default function NavSearchBar({
     const stillCurrent = () => currentKeyRef.current === key;
     try {
       if (scope === "subaccount" && accountId) {
-        const [contactsSnap, oppsSnap, dealsSnap, apptsSnap, staffList] = await Promise.all([
+        const [contactsSnap, oppsSnap, dealsSnap, apptsSnap, staffList, pipelinesSnap] = await Promise.all([
           soft(getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId)))),
           // Staff limited to "only assigned data" may only read deals they own or follow (firestore.rules).
           isRestrictedUser(user, accountId)
@@ -687,9 +687,13 @@ export default function NavSearchBar({
           // The team list is admin-only on the server, so staff / viewers skip the call and get no Team results.
           ["staff", "viewer"].includes(user?.subaccount_access?.[accountId]?.role || user?.role) && !user?.isPlatformAdmin
             ? Promise.resolve([])
-            : httpsCallable(functions, "listSubAccountStaff")({ accountId }).then((r) => r.data?.staff || []).catch(() => [])
+            : httpsCallable(functions, "listSubAccountStaff")({ accountId }).then((r) => r.data?.staff || []).catch(() => []),
+          // Only for pipeline names on deal results: not a search source, so a failure is not reported as one.
+          getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] }))
         ]);
         if (!stillCurrent()) return;
+        // Deals store pipeline_id only: names for the result subtitles.
+        const pipelineNames = Object.fromEntries((pipelinesSnap?.docs || []).map((p) => [p.id, p.data().name || ""]));
 
         const contacts = (contactsSnap.docs || []).map((d) => contactItem(d.id, d.data(), accountId));
 
@@ -699,19 +703,20 @@ export default function NavSearchBar({
           const data = d.data();
           seenDealIds.add(d.id);
           const name = data.name || data.title || "Unnamed Opportunity";
-          const val = data.monetary_value ? formatMoney(data.monetary_value, data.currency || defaultCurrency()) : "";
-          const stage = data.stage_name || data.status || "";
+          const parts = dealSearchParts(data, pipelineNames);
+          const val = parts.value ? formatMoney(parts.value, data.currency || defaultCurrency()) : "";
+          const stage = parts.stage;
           deals.push({
             id: `opp_${d.id}`,
             docId: d.id,
             title: name,
-            subtitle: [val, stage, data.pipeline_name, data.contact_name].filter(Boolean).join(" • ") || "Opportunity",
+            subtitle: [val, stage, parts.pipeline, data.contact_name].filter(Boolean).join(" • ") || "Opportunity",
             path: `/account/${accountId}/opportunities`,
             category: "Opportunities",
             categoryKey: "opportunities",
             type: "opportunity",
             icon: GitBranch,
-            keywords: [name, val, stage, data.pipeline_name, data.contact_name, data.contact_email].filter(Boolean)
+            keywords: [name, val, stage, parts.pipeline, data.contact_name, data.contact_email].filter(Boolean)
           });
         });
 
@@ -719,19 +724,20 @@ export default function NavSearchBar({
           if (seenDealIds.has(d.id)) return;
           const data = d.data();
           const name = data.name || data.title || "Unnamed Deal";
-          const val = data.monetary_value ? formatMoney(data.monetary_value, data.currency || defaultCurrency()) : "";
-          const stage = data.stage_name || data.status || "";
+          const parts = dealSearchParts(data, pipelineNames);
+          const val = parts.value ? formatMoney(parts.value, data.currency || defaultCurrency()) : "";
+          const stage = parts.stage;
           deals.push({
             id: `deal_${d.id}`,
             docId: d.id,
             title: name,
-            subtitle: [val, stage, data.pipeline_name, data.contact_name].filter(Boolean).join(" • ") || "Deal",
+            subtitle: [val, stage, parts.pipeline, data.contact_name].filter(Boolean).join(" • ") || "Deal",
             path: `/account/${accountId}/opportunities`,
             category: "Opportunities",
             categoryKey: "opportunities",
             type: "opportunity",
             icon: GitBranch,
-            keywords: [name, val, stage, data.pipeline_name, data.contact_name, data.contact_email].filter(Boolean)
+            keywords: [name, val, stage, parts.pipeline, data.contact_name, data.contact_email].filter(Boolean)
           });
         });
 

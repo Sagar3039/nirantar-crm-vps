@@ -17,8 +17,14 @@
  *     browser-run operations (CSV imports, opportunity edits) call it when they start and finish, so the audit entry is
  *     written by the server, not the browser. The scheduler writes any entry such a tab could not (closed, offline).
  *
- * BulkActionChunk   { bulk_action_id, sub_account_id, seq, ids, status: pending | done | failed | cancelled, attempts }
- *                   server-only work lists, deleted with the sub-account (billing/lifecycle.js).
+ * BulkActionChunk   { bulk_action_id, sub_account_id, seq, ids, status: pending | done | failed | cancelled, attempts,
+ *                   batch? } server-only work lists, deleted with the sub-account (billing/lifecycle.js).
+ *
+ * Schedule (GoHighLevel offers it for these too): add / remove tags and add to workflow may run at a scheduled time or
+ * in drip mode (BulkAction.schedule, lib/bulkSchedule.js - batch quantity, repeat after, weekdays, daily window, all in
+ * the sub-account's time zone). A drip job's chunks carry their batch number (a batch is split into chunks of
+ * CHUNK_SIZE); each run does the chunks of one batch, then waits for the next slot. Such jobs can be paused, resumed,
+ * run early and have their timing edited while paused (controlScheduledJob). Delete and field updates run at once.
  */
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { FieldValue } = require("firebase-admin/firestore");
@@ -28,6 +34,7 @@ const rec = require("./lib/bulkActionRecord");
 const { addAuditToBatch } = require("./lib/audit");
 const { stampFields } = require("./audit/model");
 const auditEvents = require("./audit/events");
+const schedule = require("./lib/bulkSchedule");
 
 const MAX_JOB_ITEMS = 25000;
 const CHUNK_SIZE = 200; // contacts per write batch: 200 changes + snapshot + chunk + counters stays well under 500
@@ -40,6 +47,9 @@ const MAX_CHUNK_ATTEMPTS = 3;
 const SNAPSHOT_MAX_BYTES = 900 * 1000; // a Firestore document holds 1 MiB
 
 const MISSING = "Contact no longer exists (deleted, or not in this sub-account)";
+/** Contacts jobs that may wait for a time or drip in batches (as in HighLevel). */
+const SCHEDULABLE = ["add_tags", "remove_tags", "add_to_workflow"];
+const iso = (ms) => new Date(ms).toISOString();
 
 const FIELDS = {
   company: {
@@ -145,6 +155,18 @@ function splitForSnapshot(contacts, maxBytes = SNAPSHOT_MAX_BYTES) {
 
 // ---- starting a job -------------------------------------------------------------------------------------------
 
+/** The schedule asked for (null = at once), in the sub-account's time zone. */
+function scheduleOfRequest(op, raw, sub, { now = Date.now(), editing = false } = {}) {
+  if (!raw || !raw.mode || raw.mode === "now") return null;
+  if (!SCHEDULABLE.includes(op)) throw new HttpsError("invalid-argument", "Only adding or removing tags and adding to a workflow can be scheduled or sent in drip mode.");
+  try {
+    return schedule.normalizeSchedule(raw, { tz: schedule.resolveTimeZone(sub?.timezone, sub?.time_zone, raw.tz), now, editing });
+  } catch (err) {
+    if (err instanceof schedule.ScheduleError) throw new HttpsError("invalid-argument", err.message);
+    throw err;
+  }
+}
+
 async function startJob({ accountId, caller, data, tokenEmail = "", subAccount = null }) {
   const d = data || {};
   const op = OPS[d.op] ? d.op : null;
@@ -154,32 +176,55 @@ async function startJob({ accountId, caller, data, tokenEmail = "", subAccount =
   if (ids.length > MAX_JOB_ITEMS) throw new HttpsError("invalid-argument", `A bulk action can include at most ${MAX_JOB_ITEMS.toLocaleString("en-US")} contacts. Split the list.`);
   const { params, title } = await prepareParams(op, d.params, accountId, ids.length);
   const sub = subAccount || (await guard.loadSubAccount(accountId));
+  const sched = scheduleOfRequest(op, d.schedule, sub);
   const actor = rec.actorOf(caller, tokenEmail);
   const now = new Date().toISOString();
 
+  // The work list: CHUNK_SIZE ids per document; a drip job's batches are split into chunks that carry the batch number.
+  const groups = [];
+  if (sched?.mode === "drip") {
+    for (let i = 0, b = 1; i < ids.length; i += sched.batch_size, b++) {
+      const part = ids.slice(i, i + sched.batch_size);
+      for (let j = 0; j < part.length; j += CHUNK_SIZE) groups.push({ ids: part.slice(j, j + CHUNK_SIZE), batch: b });
+    }
+  } else {
+    for (let j = 0; j < ids.length; j += CHUNK_SIZE) groups.push({ ids: ids.slice(j, j + CHUNK_SIZE) });
+  }
+
   const ref = db.collection("BulkAction").doc();
-  const chunkCount = Math.ceil(ids.length / CHUNK_SIZE);
   const record = rec.newRecord({
     accountId, agencyId: sub?.agency_id || null, type: OPS[op].type, title, runner: "server", total: ids.length, actor,
-    params: { op, ...(params || {}) }, status: "preparing", module: d.origin === "opportunities" ? "opportunities" : "contacts",
-    extraStats: OPS[op].extra, now,
+    params: { op, ...(params || {}), ...(sched ? { schedule: schedule.describeSchedule(sched) } : {}) }, status: "preparing",
+    module: d.origin === "opportunities" ? "opportunities" : "contacts", extraStats: OPS[op].extra, now,
   });
-  await ref.set({ ...record, chunk_count: chunkCount, next_run_at: null, lease_until: null });
+  await ref.set({
+    ...record, chunk_count: groups.length, next_run_at: null, lease_until: null,
+    ...(sched ? { schedule: sched, mode: sched.mode } : {}),
+    ...(sched?.mode === "drip" ? { batch_progress: { current: 0, total: schedule.batchCount(ids.length, sched.batch_size), open: false } } : {}),
+  });
 
-  // The work list, CHUNK_SIZE ids per document (written before the job goes live, so the worker sees all of it).
-  for (let i = 0, seq = 0; i < ids.length; i += CHUNK_SIZE * 400) {
+  // Written before the job goes live, so the worker sees all of it.
+  for (let i = 0, seq = 0; i < groups.length; i += 400) {
     const batch = db.batch();
-    for (let j = i; j < Math.min(ids.length, i + CHUNK_SIZE * 400); j += CHUNK_SIZE, seq++) {
+    for (const g of groups.slice(i, i + 400)) {
       batch.set(db.collection("BulkActionChunk").doc(`${ref.id}_${String(seq).padStart(5, "0")}`), {
-        bulk_action_id: ref.id, sub_account_id: accountId, seq, ids: ids.slice(j, j + CHUNK_SIZE), status: "pending", attempts: 0, created_at: now,
+        bulk_action_id: ref.id, sub_account_id: accountId, seq, ids: g.ids, status: "pending", attempts: 0, created_at: now,
+        ...(g.batch ? { batch: g.batch } : {}),
       });
+      seq++;
     }
     await batch.commit();
   }
-  // Going live (preparing -> queued) starts it at once (bulkActionOnReady); the scheduler is the fallback.
-  await ref.update({ status: "queued", next_run_at: now, updated_at: new Date().toISOString() });
+  // Going live (preparing -> queued) starts it at once (bulkActionOnReady); a schedule that is not due yet waits as
+  // "scheduled" for the minute scheduler.
+  const firstAt = sched ? schedule.firstRunAt(sched) : Date.now();
+  const status = sched && firstAt > Date.now() + 5000 ? "scheduled" : "queued";
+  await ref.update({ status, next_run_at: iso(firstAt), updated_at: new Date().toISOString() });
   await rec.recordAudit(ref.id, { actor: { uid: caller.uid, email: actor.email || null } });
-  return { success: true, actionId: ref.id, total: ids.length, status: "queued", title };
+  return {
+    success: true, actionId: ref.id, total: ids.length, status, title, next_run_at: iso(firstAt),
+    ...(sched ? { timezone: sched.tz, batches: sched.mode === "drip" ? schedule.batchCount(ids.length, sched.batch_size) : 1 } : {}),
+  };
 }
 
 // ---- processing -----------------------------------------------------------------------------------------------
@@ -190,7 +235,7 @@ async function claim(actionId, now = Date.now()) {
     const snap = await tx.get(ref);
     if (!snap.exists) return null;
     const a = snap.data();
-    if (a.runner !== "server" || !["queued", "in_progress"].includes(a.status)) return null;
+    if (a.runner !== "server" || !["queued", "in_progress", "scheduled"].includes(a.status)) return null;
     if (a.lease_until && Date.parse(a.lease_until) > now) return null; // another worker has it
     if (a.next_run_at && Date.parse(a.next_run_at) > now) return null;
     const nowIso = new Date(now).toISOString();
@@ -402,7 +447,10 @@ async function processJob(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
   const ref = db.collection("BulkAction").doc(actionId);
   const started = Date.now();
   const ctx = { errors: Array.isArray(job.errors) ? job.errors : [] };
+  const sched = job.schedule?.mode === "drip" ? job.schedule : null;
   let chunks = 0;
+  let batchNo = null;
+  let slotAt = null;
   try {
     for (;;) {
       const cur = (await ref.get()).data();
@@ -410,10 +458,40 @@ async function processJob(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
         const status = await finalize(actionId, { cancelled: true });
         return { processed: true, status, chunks };
       }
+      if (cur.status === "paused") {
+        await ref.update({ lease_until: null });
+        return { processed: true, stopped: "paused", chunks };
+      }
       const next = await pendingChunks(actionId);
       if (next.empty) {
         const status = await finalize(actionId);
         return { processed: true, status, chunks };
+      }
+      if (sched) {
+        // Drip: only the chunks of one batch per run, only on the allowed days / hours.
+        if (!schedule.isAllowed(sched, Date.now())) {
+          const when = iso(schedule.nextAllowedAt(sched, Date.now()));
+          await ref.update({ lease_until: null, next_run_at: when });
+          return { processed: true, deferredUntil: when, chunks };
+        }
+        const b = Number(next.docs[0].data().batch) || 0;
+        if (batchNo === null) {
+          batchNo = b;
+          const bp = cur.batch_progress || {};
+          if (bp.open && bp.current === b) {
+            slotAt = bp.slot_at;
+          } else {
+            const nowIso = new Date().toISOString();
+            slotAt = job.next_run_at && Date.parse(job.next_run_at) <= Date.now() ? job.next_run_at : nowIso;
+            await ref.update({ batch_progress: { ...bp, current: b, open: true, slot_at: slotAt, started_at: nowIso, finished_at: null } });
+          }
+        } else if (b !== batchNo) {
+          // this batch is done: the next one waits for its slot (moved to the next allowed day / hour)
+          const finishedAt = new Date().toISOString();
+          const when = iso(schedule.nextBatchAt(sched, Date.parse(slotAt), Date.now()));
+          await ref.update({ lease_until: null, next_run_at: when, "batch_progress.open": false, "batch_progress.finished_at": finishedAt, "batch_progress.last_finished_at": finishedAt });
+          return { processed: true, completed: false, batch: batchNo, nextRunAt: when, chunks };
+        }
       }
       try {
         await runChunk(job, next.docs[0], ctx);
@@ -490,6 +568,54 @@ async function closeBrowserJob(actionId, { cancelled = false, now = Date.now(), 
   return closed;
 }
 
+// ---- pause / resume / edit (scheduled and drip jobs) ------------------------------------------------------------
+
+/**
+ * Pause / resume / run_now / update_schedule for a contacts job that runs on a schedule (cancel: cancelJob). A job that
+ * runs at once can only be cancelled. Editing (while paused) may change the start, interval, weekdays and window, not
+ * the mode or the batch quantity (its batches are already planned). Returns { result, audit }.
+ */
+async function controlScheduledJob(actionId, op, { data = {}, subAccount = null, now = Date.now() } = {}) {
+  const ref = db.collection("BulkAction").doc(actionId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError("not-found", "Bulk action not found.");
+  const a = snap.data();
+  const sched = a.schedule && a.schedule.mode !== "now" ? a.schedule : null;
+  if (!sched) throw new HttpsError("failed-precondition", "This bulk action can only be cancelled.");
+  const nowIso = iso(now);
+  if (op === "pause") {
+    if (!["scheduled", "queued", "in_progress"].includes(a.status)) throw new HttpsError("failed-precondition", `A ${String(a.status).replace(/_/g, " ")} action cannot be paused.`);
+    await ref.update({ status: "paused", paused_from: a.status, paused_at: nowIso, updated_at: nowIso });
+    return { result: { status: "paused" } };
+  }
+  if (op === "resume") {
+    if (a.status !== "paused") throw new HttpsError("failed-precondition", "Only paused actions can be resumed.");
+    const first = schedule.firstRunAt(sched, now);
+    const bp = a.batch_progress || {};
+    let plan;
+    if (!(a.stats?.processed > 0) && !(bp.current > 0) && first > now + 5000) plan = { status: "scheduled", next_run_at: iso(first) };
+    else if (sched.mode === "drip" && bp.current > 0 && !bp.open && bp.slot_at) plan = { status: "in_progress", next_run_at: iso(schedule.nextBatchAt(sched, Date.parse(bp.slot_at), now)) };
+    else plan = { status: "in_progress", next_run_at: iso(schedule.nextAllowedAt(sched, now)) };
+    await ref.update({ ...plan, updated_at: nowIso });
+    return { result: plan };
+  }
+  if (op === "run_now") {
+    if (!["scheduled", "queued", "in_progress"].includes(a.status)) throw new HttpsError("failed-precondition", "Only waiting scheduled or drip actions can be run early.");
+    await ref.update({ next_run_at: iso(now - 1000), updated_at: nowIso });
+    return { result: {} };
+  }
+  if (op === "update_schedule") {
+    if (a.status !== "paused") throw new HttpsError("failed-precondition", "Pause the action before changing its schedule.");
+    const next = scheduleOfRequest(String(a.params?.op || "add_tags"), data.schedule || {}, subAccount, { now, editing: true });
+    if (!next || next.mode !== sched.mode) throw new HttpsError("failed-precondition", "The mode of a contacts action can't change after it was created. Cancel it and start a new one.");
+    if (next.mode === "drip" && next.batch_size !== sched.batch_size) throw new HttpsError("failed-precondition", "The batch quantity of a contacts action can't change after it was created (its batches are already planned).");
+    const words = schedule.describeSchedule(next);
+    await ref.update({ schedule: next, "params.schedule": words, schedule_updated_at: nowIso, updated_at: nowIso });
+    return { result: { schedule: next }, audit: { schedule: words } };
+  }
+  throw new HttpsError("invalid-argument", "op must be pause, resume, update_schedule, run_now or cancel.");
+}
+
 // ---- scheduler ------------------------------------------------------------------------------------------------
 
 /**
@@ -498,7 +624,7 @@ async function closeBrowserJob(actionId, { cancelled = false, now = Date.now(), 
  */
 async function schedulerTick({ records = [], deadline = Date.now() + 8 * 60 * 1000, now = Date.now() } = {}) {
   const out = { jobs: 0, closed: 0, audited: 0 };
-  const due = records.filter((a) => a.runner === "server" && ["queued", "in_progress"].includes(a.status)
+  const due = records.filter((a) => a.runner === "server" && ["queued", "in_progress", "scheduled"].includes(a.status)
     && (!a.lease_until || Date.parse(a.lease_until) <= now) && (!a.next_run_at || Date.parse(a.next_run_at) <= now));
   for (const a of due.slice(0, 5)) {
     const left = deadline - Date.now() - 20000;
@@ -553,5 +679,5 @@ const bulkJobs = onCall({ timeoutSeconds: 120, memory: "512MiB" }, handleBulkJob
 module.exports = {
   bulkJobs,
   handleBulkJobs, startJob, processJob, cancelJob, closeBrowserJob, schedulerTick, splitForSnapshot, planContact, prepareParams,
-  OPS, FIELDS, MAX_JOB_ITEMS, CHUNK_SIZE, STALE_BROWSER_MS, BROWSER_CANCEL_AFTER_MS,
+  controlScheduledJob, OPS, FIELDS, SCHEDULABLE, MAX_JOB_ITEMS, CHUNK_SIZE, STALE_BROWSER_MS, BROWSER_CANCEL_AFTER_MS,
 };

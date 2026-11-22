@@ -237,6 +237,13 @@ module.exports = {
   // Facebook & Instagram Lead Ads (src/leadAds). Leads arrive through metaWebhook (Page field `leadgen`).
   leadAds: require("./src/leadAds/api").leadAds, // settings, lead forms + field mapping, status, import, retry
   leadAdsSweep: require("./src/leadAds/api").leadAdsSweep, // every 10 minutes: retries, unfinished leads and imports
+  // Social Planner (src/social): publishing to Facebook, Instagram, LinkedIn, TikTok, YouTube, Pinterest, Threads,
+  // Bluesky and Google Business Profile from the customer's own accounts (DEPLOY.md "Social Planner").
+  socialPlanner: require("./src/social/api").socialPlanner, // accounts, posts, CSV, evergreen, RSS, invites, AI captions, app setup
+  socialInvite: require("./src/social/api").socialInvite, // PUBLIC: the client's "connect your accounts" invite link
+  socialOAuthCallback: require("./src/social/api").socialOAuthCallback, // every network's OAuth redirect URI
+  socialPublishSweep: require("./src/social/api").socialPublishSweep, // every minute: due posts, retries, upload polling
+  socialFeedSweep: require("./src/social/api").socialFeedSweep, // every 15 minutes: RSS feeds to posts
   // Push notifications (src/push): this browser's registration (callable, us-west1) and a push for every new bell
   // entry (Firestore trigger on Notification, us-central1). Browser side: VITE_FCM_VAPID_KEY (DEPLOY.md).
   pushDevice: require("./src/push").pushDevice,
@@ -244,6 +251,12 @@ module.exports = {
   // Reporting: figures for the sub-account Reporting page and the agency Reports page, from roll-ups the Contact /
   // Activity / Appointment triggers keep (src/reporting/), instead of every record downloaded to the browser.
   reportSummary: require("./src/reporting/api").reportSummary,
+
+  // Media Storage (src/media, GHL-style library): stock images (Pexels), import from link / Google Drive / Canva, AI
+  // images, replace under the same link, zip downloads. Keys are optional and fail closed (DEPLOY.md "Media Storage").
+  mediaLibrary: require("./src/media/api").mediaLibrary,
+  mediaZip: require("./src/media/api").mediaZip,
+  mediaOAuthCallback: require("./src/media/api").mediaOAuthCallback, // Google Drive + Canva redirect URI (us-central1)
 
   // Observability (public HTTP, us-central1): browser error reports for Cloud Error Reporting, and the uptime check
   reportClientError: require("./src/observability").reportClientError,

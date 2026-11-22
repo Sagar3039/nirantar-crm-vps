@@ -6,11 +6,14 @@ import { auth } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, Toolbar, NativeSelect, EmptyState, StatusPill, Pagination, FormDialog, Field, SearchInput, fieldClass } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
+import { listAssignees } from "@/lib/crmApi";
+import { resolveAssignee } from "@/lib/assignees";
+import { taskAssignee } from "@/lib/taskFields";
 
 const contactLabel = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || c.email || "Unnamed contact";
 
 /** "New Manual Action": a pending task Activity (type "task") for a person to call or text a contact. */
-function NewManualActionDialog({ open, onOpenChange, accountId, assignees, onCreated }) {
+function NewManualActionDialog({ open, onOpenChange, accountId, assignees, members = [], onCreated }) {
   const [contacts, setContacts] = useState([]);
   const [loadingContacts, setLoadingContacts] = useState(false);
   const [search, setSearch] = useState("");
@@ -39,7 +42,7 @@ function NewManualActionDialog({ open, onOpenChange, accountId, assignees, onCre
     return list.slice(0, 200);
   }, [contacts, search]);
 
-  const assigneeOptions = useMemo(() => Array.from(new Set([me?.email, ...assignees].filter(Boolean))), [assignees, me?.email]);
+  const assigneeOptions = useMemo(() => Array.from(new Set([me?.email, ...members.map((m) => m.email), ...assignees].filter(Boolean))), [assignees, members, me?.email]);
 
   const submit = async () => {
     const contact = contacts.find((c) => c.id === contactId);
@@ -50,6 +53,10 @@ function NewManualActionDialog({ open, onOpenChange, accountId, assignees, onCre
     try {
       const now = new Date().toISOString();
       const name = contactLabel(contact);
+      // Same assignee fields as the Tasks page / workflow step (lib/taskFields.js), so the task shows as assigned there too.
+      const ownerEmail = assignee || me?.email || "";
+      const member = resolveAssignee(ownerEmail, members);
+      const ownerUid = member?.id || member?.uid || (ownerEmail && ownerEmail === me?.email ? me?.uid : "") || "";
       const created = await _addDoc("Activity", {
         type: "task",
         task_type: kind,
@@ -58,7 +65,8 @@ function NewManualActionDialog({ open, onOpenChange, accountId, assignees, onCre
         contact_id: contact.id,
         contact_name: name,
         sub_account_id: accountId,
-        owner_email: assignee || me?.email || "",
+        owner_email: ownerEmail,
+        ...(ownerUid ? { assigned_to: ownerUid, assignee_id: ownerUid, assignee_name: member?.name || member?.email || ownerEmail } : {}),
         created_by: me?.uid || "",
         created_by_email: me?.email || "",
         status: "pending",
@@ -126,6 +134,13 @@ export default function ManualActionsView({ accountId }) {
   // Filters
   const [workflowFilter, setWorkflowFilter] = useState("all");
   const [assigneeFilter, setAssigneeFilter] = useState("all");
+  const [members, setMembers] = useState([]);
+  useEffect(() => {
+    if (!accountId) return undefined;
+    let alive = true;
+    listAssignees(accountId).then((list) => { if (alive) setMembers(Array.isArray(list) ? list : []); }).catch(() => {});
+    return () => { alive = false; };
+  }, [accountId]);
 
   const load = async () => {
     setLoading(true);
@@ -136,6 +151,17 @@ export default function ManualActionsView({ accountId }) {
 
   useEffect(() => { load(); }, [accountId]);
 
+  // Tasks from the Tasks page / contact page carry assignee_id / assigned_to (uid) and no owner_email: resolve every form.
+  const assigneeOf = (t) => taskAssignee(t, members);
+  const assigneeChoices = useMemo(() => {
+    const byId = new Map();
+    for (const t of tasks) {
+      const a = taskAssignee(t, members);
+      if (a.id && !byId.has(a.id)) byId.set(a.id, a.name);
+    }
+    return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [tasks, members]);
+  // Emails offered in the New Manual Action dialog.
   const assignees = useMemo(
     () => Array.from(new Set(tasks.map(t => t.owner_email).filter(Boolean))),
     [tasks]
@@ -149,10 +175,10 @@ export default function ManualActionsView({ accountId }) {
   const filtered = useMemo(() => {
     return tasks.filter(t => {
       if (workflowFilter !== "all" && workflowOf(t) !== workflowFilter) return false;
-      if (assigneeFilter !== "all" && t.owner_email !== assigneeFilter) return false;
+      if (assigneeFilter !== "all" && taskAssignee(t, members).id !== assigneeFilter) return false;
       return true;
     });
-  }, [tasks, workflowFilter, assigneeFilter]);
+  }, [tasks, workflowFilter, assigneeFilter, members]);
 
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -201,7 +227,7 @@ export default function ManualActionsView({ accountId }) {
             onChange={e => { setAssigneeFilter(e.target.value); setPage(1); }}
           >
             <option value="all">All Assignees</option>
-            {assignees.map(a => <option key={a} value={a}>{a}</option>)}
+            {assigneeChoices.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
           </NativeSelect>
         </Toolbar>
 
@@ -234,7 +260,7 @@ export default function ManualActionsView({ accountId }) {
                   <tr key={t.id} className="transition-colors hover:bg-surface-2">
                     <td className={`${td} font-medium text-ink`}>{t.contact_name || "—"}</td>
                     <td className={`${td} text-ink-2`}>{workflowOf(t)}</td>
-                    <td className={`${td} text-ink-2`}>{t.owner_email || "Unassigned"}</td>
+                    <td className={`${td} text-ink-2`}>{assigneeOf(t).name}</td>
                     <td className={td}>
                       <StatusPill tone="neutral" dot={false}>{typeOf(t)}</StatusPill>
                     </td>
@@ -269,6 +295,7 @@ export default function ManualActionsView({ accountId }) {
         onOpenChange={setShowNew}
         accountId={accountId}
         assignees={assignees}
+        members={members}
         onCreated={() => load()}
       />
     </Page>

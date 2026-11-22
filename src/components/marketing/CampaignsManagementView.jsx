@@ -22,6 +22,7 @@ import {
   BarChart3,
 } from "lucide-react";
 import CampaignStatsDialog from "./CampaignStatsDialog";
+import { campaignRowMetrics } from "./marketingConstants";
 import {
   collection,
   query,
@@ -240,11 +241,9 @@ export default function CampaignsManagementView({
 
   // Summary Metrics
   const totalSent = displayCampaigns.reduce((s, c) => s + (c.sent_count || 0), 0);
-  // delivered_count is real (SendGrid event webhook / mailbox acceptance); older campaigns fall back to sent
-  const totalDelivered = displayCampaigns.reduce(
-    (s, c) => s + (c.delivered_count ?? c.sent_count ?? 0),
-    0
-  );
+  // delivered_count is real (SendGrid event webhook / mailbox acceptance). Without delivery events it stays 0 while
+  // opens come in, so fall back to sent - bounced (campaignRowMetrics) instead of a 0 / over-100% rate.
+  const totalDelivered = displayCampaigns.reduce((s, c) => s + campaignRowMetrics(c).delivered, 0);
   const totalOpened = displayCampaigns.reduce((s, c) => s + (c.open_count || 0), 0);
   const totalClicked = displayCampaigns.reduce((s, c) => s + (c.click_count || 0), 0);
   const avgOpenRate = totalDelivered > 0 ? ((totalOpened / totalDelivered) * 100).toFixed(1) : "0.0";

@@ -1596,6 +1596,44 @@
       "collectionGroup": "AuditLog",
       "fieldPath": "summary",
       "indexes": []
+    },
+    {
+      "collectionGroup": "SocialOAuthState",
+      "fieldPath": "expires_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "SocialPending",
+      "fieldPath": "expires_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "SocialInvite",
+      "fieldPath": "expires_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "SocialPost",
+      "fieldPath": "targets",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "SocialPost",
+      "fieldPath": "media",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "SocialPost",
+      "fieldPath": "overrides",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "SocialPost",
+      "fieldPath": "text",
+      "indexes": []
     }
   ]
 }

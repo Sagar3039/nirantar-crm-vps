@@ -241,7 +241,7 @@
         ]
       },
       {
-        "source": "/@(account|platform|sub-accounts|contacts|custom|v2|pay|sign|appointment|portal|f|join|invite)/**",
+        "source": "/@(account|platform|sub-accounts|contacts|custom|v2|pay|sign|appointment|portal|f|join|invite|social-connect)/**",
         "headers": [
           {
             "key": "X-Robots-Tag",

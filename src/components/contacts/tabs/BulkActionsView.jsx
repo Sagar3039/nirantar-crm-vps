@@ -1,23 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  Ban, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Layers, Loader2, MoreHorizontal, Pause, Play, ScrollText, Trash2,
+  Ban, CalendarClock, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Layers, Loader2, MoreHorizontal, Pause, Play, ScrollText, Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { collection, deleteDoc, doc, getDocs, limit as fsLimit, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { controlBulkAction } from "@/lib/bulkMessagingApi";
-import { canPause, canResume, canRunNow, describeDelivery } from "@/lib/bulkMessagingModel";
-import { useBulkActions, isLocalBulkAction, requestLocalCancel } from "@/lib/bulkActions";
+import { canEditSchedule, canPause, canResume, canRunNow, describeDelivery } from "@/lib/bulkMessagingModel";
+import { buildSchedulePayload, describeSchedule, scheduleToForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
+import { useBulkActions, useBulkActionBatches, isLocalBulkAction, requestLocalCancel } from "@/lib/bulkActions";
 import {
-  CATEGORY_FILTERS, STATUS_FILTERS, auditLogUrl, canCancel, csvFileName, failuresCsv, filterActions, formatDuration, isMessaging,
-  progressOf, statTiles, statusMeta, summaryLine, usersOf,
+  CATEGORY_FILTERS, STATUS_FILTERS, auditLogUrl, canCancel, csvFileName, failuresCsv, filterActions, formatDuration, formatInZone, isMessaging,
+  progressOf, scheduleLine, statTiles, statusMeta, summaryLine, usersOf,
 } from "@/lib/bulkActionModel";
 import { downloadCsvFile } from "@/utils/csvHelper";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { EmptyState, NativeSelect, SearchInput, Section, StatusPill, Toolbar, fieldClass } from "@/components/app/kit";
+import { EmptyState, FormDialog, NativeSelect, SearchInput, Section, StatusPill, Toolbar, fieldClass } from "@/components/app/kit";
+import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { confirmAction } from "@/components/app/confirm";
 import { browserTimeZone, timeZoneAbbr } from "@/lib/localeDefaults";
 import { cn } from "@/lib/utils";
@@ -84,6 +86,7 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState(() => new URLSearchParams(window.location.search).get("bulkAction"));
   const [busyId, setBusyId] = useState(null);
+  const [editing, setEditing] = useState(null); // the paused action whose schedule is being changed
   const [, setTick] = useState(0);
 
   // Elapsed times of running actions move on their own.
@@ -109,6 +112,10 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
   };
 
   const control = async (view, op) => {
+    if (op === "edit_schedule") {
+      setEditing(view);
+      return;
+    }
     setBusyId(view.id);
     try {
       if (op === "cancel") {
@@ -128,7 +135,7 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
         }
       }
       const res = await controlBulkAction(accountId, view.id, op);
-      toast.success({ cancel: res?.stopping ? "Stopping after the current batch…" : "Cancelled.", pause: "Paused.", resume: "Resumed.", run_now: "Starting within a minute." }[op]);
+      toast.success({ cancel: res?.stopping ? "Stopping after the current batch…" : "Cancelled.", pause: "Paused.", resume: "Resumed.", run_now: "The next batch starts within a minute." }[op]);
     } catch (err) {
       toast.error(err?.message || "That did not work. Try again.");
     } finally {
@@ -244,6 +251,7 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
                         <p className="mt-1 text-[11.5px] tabular-nums text-ink-3">
                           {v.running ? `${p.done.toLocaleString("en-US")} of ${v.total.toLocaleString("en-US")} · ${p.percent}%` : summaryLine(v)}
                         </p>
+                        {v.running && scheduleLine(v) && <p className={cn("text-[11.5px] tabular-nums", v.pausedReason === "wallet" ? "text-amber-300" : "text-blue-300")}>{scheduleLine(v)}</p>}
                       </td>
                       <td className="border-b border-line px-4">
                         <div className="flex items-center gap-2">
@@ -263,9 +271,10 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
                           <DropdownMenuContent align="end" className="w-52">
                             <DropdownMenuItem onSelect={() => setSelectedId(v.id)}><FileText aria-hidden="true" className="mr-2 h-3.5 w-3.5" />View Details</DropdownMenuItem>
                             {v.errors.length > 0 && <DropdownMenuItem onSelect={() => downloadProblems(v)}><Download aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Download Problems (CSV)</DropdownMenuItem>}
-                            {isMessaging(v) && canRunNow(v.raw) && <DropdownMenuItem onSelect={() => control(v, "run_now")}><Play aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Run Next Batch Now</DropdownMenuItem>}
-                            {isMessaging(v) && canPause(v.raw) && <DropdownMenuItem onSelect={() => control(v, "pause")}><Pause aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Pause</DropdownMenuItem>}
-                            {isMessaging(v) && canResume(v.raw) && <DropdownMenuItem onSelect={() => control(v, "resume")}><Play aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Resume</DropdownMenuItem>}
+                            {canRunNow(v.raw) && <DropdownMenuItem onSelect={() => control(v, "run_now")}><Play aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Run Next Batch Now</DropdownMenuItem>}
+                            {canPause(v.raw) && <DropdownMenuItem onSelect={() => control(v, "pause")}><Pause aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Pause</DropdownMenuItem>}
+                            {canResume(v.raw) && <DropdownMenuItem onSelect={() => control(v, "resume")}><Play aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Resume</DropdownMenuItem>}
+                            {canEditSchedule(v.raw) && <DropdownMenuItem onSelect={() => control(v, "edit_schedule")}><CalendarClock aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Edit Schedule</DropdownMenuItem>}
                             {cancelable && <DropdownMenuItem className="text-red-300" onSelect={() => control(v, "cancel")}><Ban aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Cancel</DropdownMenuItem>}
                             {v.final && (
                               <>
@@ -311,7 +320,92 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
         onDownload={downloadProblems}
         onAudit={(v) => navigate(auditLogUrl(accountId, v.id))}
       />
+
+      {editing && <EditScheduleDialog view={editing} accountId={accountId} onClose={() => setEditing(null)} />}
     </div>
+  );
+}
+
+/**
+ * Change the schedule of a paused action (start, batch quantity, repeat after, weekdays, window; messages may also
+ * switch mode). It stays paused; Resume follows the new schedule. Contacts jobs keep their mode and batch quantity.
+ */
+export function EditScheduleDialog({ view, accountId, onClose }) {
+  const tz = view.schedule?.tz;
+  const [form, setForm] = useState(() => scheduleToForm(view.schedule));
+  const [saving, setSaving] = useState(false);
+  const contactsJob = view.runner === "server";
+  const errors = validateScheduleForm(form, { tz, editing: true });
+  const remaining = Math.max(0, (view.total || 0) - (view.stats?.processed || 0));
+  const save = async () => {
+    if (errors.length) return toast.error(errors[0]);
+    setSaving(true);
+    try {
+      await controlBulkAction(accountId, view.id, "update_schedule", { schedule: buildSchedulePayload(form, tz) });
+      toast.success("Schedule saved. Resume the action to continue on the new schedule.");
+      onClose();
+    } catch (err) {
+      toast.error(err?.message || "Could not change the schedule.");
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      open
+      onOpenChange={(v) => { if (!v && !saving) onClose(); }}
+      title="Edit Schedule"
+      description={`"${view.title}" is paused. Change when the rest (${remaining.toLocaleString("en-US")} left) goes out; it stays paused until you resume it.`}
+      onSubmit={save}
+      submitText="Save Schedule"
+      submitting={saving}
+      submitDisabled={errors.length > 0}
+      size="lg"
+    >
+      <BulkScheduleFields value={form} onChange={setForm} timeZone={tz} recipientCount={remaining} disabled={saving} modes={contactsJob ? [form.mode] : ["now", "scheduled", "drip"]} idPrefix="edit-schedule" showNote={false} />
+      {contactsJob && form.mode === "drip" && <p className="mt-3 text-[12px] text-ink-3">The batch quantity of a contacts action can't change once it started; the timing can.</p>}
+      {errors[0] && <p role="alert" className="mt-3 text-[12px] text-red-400">{errors[0]}</p>}
+    </FormDialog>
+  );
+}
+
+/** Per-batch results of a drip message (BulkActionBatch records), newest batch last. */
+function Batches({ view, accountId }) {
+  const { items, loading } = useBulkActionBatches(accountId, view.id, view.batch?.current || 0);
+  const tz = view.schedule?.tz;
+  const email = view.type === "send_email";
+  if (loading || !items.length) return null;
+  return (
+    <section className="space-y-2">
+      <h3 className="text-[13px] font-semibold text-ink">Batches <span className="font-normal tabular-nums text-ink-3">({items.length} of {view.batch?.total || items.length})</span></h3>
+      <div className="max-h-56 overflow-y-auto rounded-lg border border-line">
+        <table className="w-full text-left text-[12px] tabular-nums">
+          <thead className="sticky top-0 bg-surface-2 text-ink-3">
+            <tr>
+              <th scope="col" className="px-3 py-1.5 font-medium">#</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">Sent at</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">Sent</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">Delivered</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">{email ? "Clicked" : "Replied"}</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">Failed</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">Skipped</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {items.map((b) => (
+              <tr key={b.id}>
+                <td className="px-3 py-1.5 text-ink">{b.n}</td>
+                <td className="whitespace-nowrap px-3 py-1.5 text-ink-2">{formatInZone(Date.parse(b.started_at || b.slot_at), tz)}{!b.finished_at && <span className="ml-1 text-blue-300">sending…</span>}</td>
+                <td className="px-3 py-1.5 text-ink">{(b.sent || 0).toLocaleString("en-US")}<span className="text-ink-4"> / {(b.size || 0).toLocaleString("en-US")}</span></td>
+                <td className="px-3 py-1.5 text-emerald-300">{(b.delivered || 0).toLocaleString("en-US")}</td>
+                <td className="px-3 py-1.5 text-blue-300">{((email ? b.clicked : b.replied) || 0).toLocaleString("en-US")}</td>
+                <td className="px-3 py-1.5 text-red-300">{((b.failed || 0) + (b.undelivered || 0)).toLocaleString("en-US")}</td>
+                <td className="px-3 py-1.5 text-amber-300">{(b.skipped || 0).toLocaleString("en-US")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -335,10 +429,16 @@ function ParamRows({ view }) {
   if (p.smart_list) rows.push(["Smart list", p.smart_list]);
   if (view.details) rows.push(["Details", view.details]);
   if (raw.pipeline_name) rows.push(["Pipeline", raw.pipeline_name]);
+  if (view.schedule) rows.push(["Mode", describeSchedule(view.schedule)]);
+  else if (isMessaging(view)) rows.push(["Delivery", describeDelivery(raw)]);
+  if (view.schedule?.dlt_window) rows.push(["DLT hours", "Promotional DLT SMS: sent only 10:00-21:00 IST (outside them it waits)"]);
   if (isMessaging(view)) {
-    rows.push(["Delivery", describeDelivery(raw)]);
+    if (raw.content?.from_number) rows.push(["From", raw.content.from_number]);
+    if (raw.content?.sender_header) rows.push(["Sender header", `${raw.content.sender_header} (DLT)`]);
     if (raw.content?.subject) rows.push(["Subject", raw.content.subject]);
+    if (Array.isArray(raw.content?.attachments) && raw.content.attachments.length) rows.push(["Files", raw.content.attachments.map((a) => a.name).join(", ")]);
   }
+  if (view.consent) rows.push(["Consent", `Confirmed by ${view.consent.by}${view.consent.at ? ` · ${when(view.consent.at)}` : ""}`]);
   if (!rows.length) return null;
   return (
     <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-[12.5px]">
@@ -443,10 +543,13 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
             <span className="font-medium tabular-nums text-ink">{p.percent}%</span>
           </div>
           <BulkProgressBar view={view} />
+          {scheduleLine(view) && <p className={cn("text-[12px] tabular-nums", view.pausedReason === "wallet" ? "text-amber-300" : "text-blue-300")}>{scheduleLine(view)}</p>}
           {(view.running || view.cancelRequested) && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              {isMessaging(view) && canPause(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "pause")}><Pause aria-hidden="true" /> Pause</Button>}
-              {isMessaging(view) && canResume(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "resume")}><Play aria-hidden="true" /> Resume</Button>}
+              {canPause(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "pause")}><Pause aria-hidden="true" /> Pause</Button>}
+              {canResume(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "resume")}><Play aria-hidden="true" /> Resume</Button>}
+              {canEditSchedule(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "edit_schedule")}><CalendarClock aria-hidden="true" /> Edit Schedule</Button>}
+              {canRunNow(view.raw) && view.status !== "paused" && <Button variant="ghost" size="sm" disabled={busy} onClick={() => onControl(view, "run_now")}><Play aria-hidden="true" /> Run Next Batch Now</Button>}
               {cancelable && <Button variant="outline" size="sm" disabled={busy} className="text-red-300" onClick={() => onControl(view, "cancel")}><Ban aria-hidden="true" /> Cancel</Button>}
               {view.cancelRequested && <span className="text-[12px] text-amber-300">Stopping after the current batch…</span>}
               {view.runner === "browser" && !cancelable && !view.cancelRequested && <span className="text-[12px] text-ink-3">Running in the browser tab that started it. Keep that tab open until it finishes.</span>}
@@ -466,7 +569,10 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
         <section>
           <dl className="grid grid-cols-2 gap-3 text-[12.5px]">
             <div><dt className="text-ink-3">Created</dt><dd className="tabular-nums text-ink">{when(view.createdAt)}</dd></div>
-            <div><dt className="text-ink-3">Started</dt><dd className="tabular-nums text-ink">{view.status === "scheduled" ? "Not yet" : when(view.startedAt)}</dd></div>
+            <div><dt className="text-ink-3">Started</dt><dd className="tabular-nums text-ink">{view.status === "scheduled" ? (view.nextRunAt ? `Not yet · starts ${formatInZone(view.nextRunAt, view.schedule?.tz)}` : "Not yet") : when(view.startedAt)}</dd></div>
+            {view.running && view.mode === "drip" && view.nextRunAt && view.status !== "scheduled" && (
+              <div className="col-span-2"><dt className="text-ink-3">Next batch at</dt><dd className="tabular-nums text-ink">{view.status === "paused" ? "Paused" : formatInZone(view.nextRunAt, view.schedule?.tz)}{view.batch?.total ? ` · batch ${Math.min(view.batch.total, view.batch.current + (view.batch.open ? 0 : 1))} of ${view.batch.total}` : ""}</dd></div>
+            )}
             <div><dt className="text-ink-3">Finished</dt><dd className="tabular-nums text-ink">{view.completedAt ? when(view.completedAt) : "—"}</dd></div>
             <div><dt className="text-ink-3">{view.running ? "Running for" : "Took"}</dt><dd className="tabular-nums text-ink">{view.status === "scheduled" ? "—" : formatDuration(elapsed)}</dd></div>
           </dl>
@@ -519,6 +625,7 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
           )}
         </section>
 
+        {isMessaging(view) && view.mode === "drip" && view.schedule && <Batches view={view} accountId={accountId} />}
         {isMessaging(view) && !view.legacy && <Recipients view={view} accountId={accountId} />}
         {isMessaging(view) && view.raw.content?.message && (
           <section className="space-y-1">

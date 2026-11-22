@@ -56,7 +56,7 @@ const PLANS = [
     tagline: "Everything you need to run one business",
     price_monthly: 9700,
     price_yearly: 97000,
-    limits: { sub_accounts: 3, users: -1, contacts: -1 }, // GHL: Starter = up to 3 sub-accounts; users & contacts unlimited on every plan
+    limits: { sub_accounts: 3, users: -1, contacts: -1, media_storage_gb: -1 }, // GHL: Starter = up to 3 sub-accounts; users & contacts unlimited on every plan
     modules: STARTER_MODULES,
     features: {
       white_label: false, api_access: false, saas_mode: false, snapshots: false,
@@ -69,7 +69,7 @@ const PLANS = [
     tagline: "Unlimited sub-accounts for growing agencies",
     price_monthly: 29700,
     price_yearly: 297000,
-    limits: { sub_accounts: -1, users: -1, contacts: -1 }, // -1 = unlimited
+    limits: { sub_accounts: -1, users: -1, contacts: -1, media_storage_gb: -1 }, // -1 = unlimited. media_storage_gb: per sub-account (media/api.js)
     modules: UNLIMITED_MODULES,
     features: {
       white_label: true, api_access: true, saas_mode: false, snapshots: true,
@@ -82,7 +82,7 @@ const PLANS = [
     tagline: "SaaS mode, rebilling and full white-label",
     price_monthly: 49700,
     price_yearly: 497000,
-    limits: { sub_accounts: -1, users: -1, contacts: -1 },
+    limits: { sub_accounts: -1, users: -1, contacts: -1, media_storage_gb: -1 },
     modules: PRO_MODULES,
     features: {
       white_label: true, api_access: true, saas_mode: true, rebilling_markup: true, snapshots: true,
@@ -119,6 +119,7 @@ const RATE_CARD = {
   email: { label: "Email (platform)", unit: "email", micros: 675 },
   workflow_premium: { label: "Workflow premium action", unit: "execution", micros: 10000 },
   ai_agent: { label: "Conversation AI message", unit: "message", micros: 20000 },
+  ai_image: { label: "AI image (Media Storage)", unit: "image", micros: 40000 }, // OpenAI image, 1024px, placeholder like ai_agent
 };
 
 /** Modules an agency can switch on/off for a SaaS plan. */

@@ -739,6 +739,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // One drip batch of a bulk message ("<actionId>_b<n>": slot, start / finish, sent / failed / skipped / delivered /
+    // replied / clicked counts) - shown per batch in Bulk Actions; written only by Cloud Functions (bulkMessaging.js).
+    match /BulkActionBatch/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
     match /Campaign/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create')
@@ -1024,11 +1031,33 @@ service cloud.firestore {
         || canFullyWriteTenantDoc(resource.data);
     }
 
+    // A Media Storage file's object paths (storage_path, poster_path) must be in ITS OWN sub-account's library
+    // (accounts/{sub_account_id}/media/...): the media functions (zip, replace, download links) and workflow email
+    // attachments read objects by these paths with server rights, so a record must never point at another account's file.
+    function mediaPathOk(data, field) {
+      return data.get(field, null) == null
+        || (data[field] is string
+            && data[field].split('/').size() >= 4
+            && data[field].split('/')[0] == 'accounts'
+            && data[field].split('/')[1] == data.get('sub_account_id', '')
+            && data[field].split('/')[2] == 'media'
+            && !data[field].matches('.*[.][.].*'));
+    }
+
+    function mediaFileOk(data) {
+      return mediaPathOk(data, 'storage_path') && mediaPathOk(data, 'poster_path');
+    }
+
     match /MediaFile/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create') && actorStampCreateOk(request.resource.data);
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general') && actorStampUpdateOk(resource.data, request.resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create') && mediaFileOk(request.resource.data) && actorStampCreateOk(request.resource.data);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general') && mediaFileOk(request.resource.data) && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    // Each person's Google Drive / Canva connection for Media Storage imports (encrypted tokens): Cloud Functions only.
+    match /MediaConnection/{docId} {
+      allow read, write: if false;
     }
 
     match /Membership/{docId} {
@@ -1463,6 +1492,34 @@ service cloud.firestore {
     match /WhatsAppConnection/{docId} { allow read, write: if false; }
     match /WhatsAppTemplate/{docId} { allow read, write: if false; }
     match /WhatsAppThread/{docId} { allow read, write: if false; }
+
+    // Social Planner (functions/src/social; schema in store.js and posts.js). Members of the sub-account whose
+    // Marketing module is on read its connected accounts (names / pictures / status, never a token), its posts with
+    // per-account results, Evergreen categories and RSS feeds, so the planner updates live. Every write goes through
+    // the socialPlanner / socialInvite callables, the OAuth callback and the sweeps (the engine's lease and result
+    // fields must never come from a browser). The encrypted sign-ins, OAuth states, sign-ins waiting for a choice of
+    // pages, client invite links and RSS dedupe records are server-only.
+    match /SocialAccount/{docId} {
+      allow read: if canReadTenantDoc(resource.data) && staffBoxAllows(resource.data, 'marketing', 'view', false);
+      allow write: if false;
+    }
+    match /SocialPost/{docId} {
+      allow read: if canReadTenantDoc(resource.data) && staffBoxAllows(resource.data, 'marketing', 'view', false);
+      allow write: if false;
+    }
+    match /SocialCategory/{docId} {
+      allow read: if canReadTenantDoc(resource.data) && staffBoxAllows(resource.data, 'marketing', 'view', false);
+      allow write: if false;
+    }
+    match /SocialRssFeed/{docId} {
+      allow read: if canReadTenantDoc(resource.data) && staffBoxAllows(resource.data, 'marketing', 'view', false);
+      allow write: if false;
+    }
+    match /SocialCredential/{docId} { allow read, write: if false; }
+    match /SocialOAuthState/{docId} { allow read, write: if false; }
+    match /SocialPending/{docId} { allow read, write: if false; }
+    match /SocialInvite/{docId} { allow read, write: if false; }
+    match /SocialRssItem/{docId} { allow read, write: if false; }
 
     match /{document=**} {
       allow read, write: if false;

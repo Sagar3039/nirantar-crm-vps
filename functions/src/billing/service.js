@@ -1097,7 +1097,9 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       result = { status: "failed", paymentId: null, orderId: null, failureCode: check.code, failureMessage: check.message };
     } else {
       const pm = check.pm;
-      pmDisplay = { brand: pm.brand || null, last4: pm.last4 || "" };
+      // What the invoice list shows (billingProviderModel.describePaymentMethod reads method / vpa / bank / label):
+      // with brand + last4 only, UPI AutoPay invoices said "Payment method" and eMandates looked like cards.
+      pmDisplay = { method: pm.method || "card", brand: pm.brand || null, last4: pm.last4 || "", vpa: pm.vpa || null, bank: pm.bank || null, label: pm.label || null };
       try {
         result = await provider.chargeOffSession({
           customerId: pm.customer_id || customerIdFor(acc),

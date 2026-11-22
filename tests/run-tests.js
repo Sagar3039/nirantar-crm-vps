@@ -69,6 +69,9 @@ const waveFiles = [
   'gst-model.test.js',
   'pwa.test.js',
   'bulk-actions.test.js',
+  'field-sweep.test.js',
+  // Bulk SMS / email / WhatsApp dialogs: the Mode section (now / scheduled / drip) must plan what the server plans.
+  'bulk-schedule-model.test.js',
   // Workflows list helpers (counters, folders, import / export) - existed but was never run by `npm test`.
   'workflow-list.test.js',
   'workflow-sweep.test.js',
@@ -77,6 +80,10 @@ const waveFiles = [
   'last-activity.test.js',
   // Settings > Audit Logs: filter model, time formatting, before / after rows, record links, the browser write stamp.
   'audit-logs.test.js',
+  // Media Storage rebuild (GoHighLevel layout): sorting, filters, folders / breadcrumbs, duplicate names, uploads.
+  'media-library.test.js',
+  // Social Planner: composer checks per network (parity with the server), IST schedules, CSV, calendar model
+  'social-planner.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

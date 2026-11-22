@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import {
   Page, PageHeader, Section, Toolbar, SearchInput, EmptyState, StatusPill, StatGrid, StatCard, Field, FormDialog,
 } from "@/components/app/kit";
+import { conversationReadState } from "@/lib/conversationReadModel";
 
 const th = "h-9 px-4 text-left text-[12px] font-medium text-ink-3";
 const td = "px-4 py-2.5 align-top";
@@ -29,6 +30,8 @@ export default function ConversationsBusinessView({
   accountId,
   contacts = [],
   messages = {},
+  // (contactId) => unread messages, from the inbox (same receipts as its badge); else the shared read model.
+  unreadOf = null,
   onSelectContact,
   onContactUpdated,
   onRefresh,
@@ -94,8 +97,9 @@ export default function ConversationsBusinessView({
       const thread = messages[c.id] || [];
       existing.totalMessages += thread.length;
 
-      const unreadMsgs = thread.filter((m) => (m.from === "contact" || m.direction === "inbound") && m.type !== "note" && !m.read);
-      existing.unreadCount += unreadMsgs.length;
+      // Same rule as the inbox badge (lib/conversationReadModel.js). Counting every inbound message without read: true
+      // kept answered calls and anything older than the last mark-read window unread here for ever.
+      existing.unreadCount += unreadOf ? unreadOf(c.id) : conversationReadState(thread).unreadMessages;
 
       const lastMsg = thread[thread.length - 1];
       if (lastMsg) {
@@ -113,7 +117,7 @@ export default function ConversationsBusinessView({
       if (timeB !== timeA) return timeB - timeA;
       return b.contacts.length - a.contacts.length;
     });
-  }, [contacts, messages]);
+  }, [contacts, messages, unreadOf]);
 
   // Filter businesses
   const filteredBusinesses = useMemo(() => {

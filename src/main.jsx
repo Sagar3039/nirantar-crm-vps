@@ -71,9 +71,12 @@ const AppointmentManage = lazy(() => import('@/pages/public/AppointmentManage'))
 const PublicForm = lazy(() => import('@/pages/public/sites/PublicForm'));
 const PublicSitePage = lazy(() => import('@/pages/public/sites/PublicSitePage'));
 const SignDocument = lazy(() => import('@/pages/public/SignDocument'));
+const SocialConnectInvite = lazy(() => import('@/pages/public/SocialConnectInvite'));
 const MemberPortal = lazy(() => import('@/pages/portal/MemberPortal'));
 // Toasts for visitor pages (the full app mounts its own). Fetched only on a visitor path, never on marketing pages.
 const SonnerToaster = lazy(() => import('@/components/ui/sonner').then((m) => ({ default: m.Toaster })));
+// In-app confirmation dialogs (confirmAction) for visitor pages that ask before acting (the social connect invite page).
+const VisitorConfirmHost = lazy(() => import('@/components/app/confirm').then((m) => ({ default: m.ConfirmHost })));
 
 const startsOnLanding = isMarketingPath(path) && !onUnknownHost;
 const startsOnVisitorPage = isVisitorPath(path);
@@ -112,6 +115,7 @@ function VisitorToaster() {
   return (
     <Suspense fallback={null}>
       <SonnerToaster richColors position="top-right" />
+      <VisitorConfirmHost />
     </Suspense>
   );
 }
@@ -126,6 +130,7 @@ function LightRoutes({ onLeave }) {
           {MARKETING_PATHS.map((p) => <Route key={p} path={p} element={<Marketing key={p} path={p} />} />)}
           <Route path="/pay/:type/:token" element={<PublicPay />} />
           <Route path="/sign/:token" element={<SignDocument />} />
+          <Route path="/social-connect/:token" element={<SocialConnectInvite />} />
           <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
           <Route path="/book/:slug" element={<PublicBooking />} />
           <Route path="/booking/:accountId/:slug" element={<PublicBooking />} />

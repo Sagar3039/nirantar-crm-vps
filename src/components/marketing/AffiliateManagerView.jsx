@@ -21,10 +21,11 @@ import {
   deleteDoc,
   updateDoc,
   doc,
+  getDoc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
-import { isRestrictedUser } from "@/lib/pipelineOps";
+import { currencyFor, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { loadAccountDeals } from "@/components/pipeline/forecast/dealReads";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
@@ -69,6 +70,17 @@ export default function AffiliateManagerView({ accountId }) {
   const [affiliates, setAffiliates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  // Sales and commissions come from opportunity values, which are in the sub-account's currency (was a hard-coded "$").
+  const [currency, setCurrency] = useState(() => currencyFor(null));
+  useEffect(() => {
+    if (!accountId) return undefined;
+    let alive = true;
+    getDoc(doc(db, "SubAccount", accountId))
+      .then((snap) => { if (alive) setCurrency(currencyFor(snap.exists() ? snap.data() : null)); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [accountId]);
+  const money = (v) => formatMoney(Number(v) || 0, currency);
   const [copiedCode, setCopiedCode] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
 
@@ -213,8 +225,8 @@ export default function AffiliateManagerView({ accountId }) {
       <StatGrid>
         <StatCard label="Active Affiliates" icon={Users} value={totalAffiliates} />
         <StatCard label="Total Referrals" icon={Handshake} value={totalReferrals} />
-        <StatCard label="Sales Generated" icon={DollarSign} value={`${totalSales.toLocaleString()}`} hint={affiliates.some((a) => a.partialSales) ? "From opportunities you own or follow" : undefined} />
-        <StatCard label="Commission Payouts" icon={DollarSign} value={`$${totalEarnings.toLocaleString()}`} />
+        <StatCard label="Sales Generated" icon={DollarSign} value={money(totalSales)} hint={affiliates.some((a) => a.partialSales) ? "From opportunities you own or follow" : undefined} />
+        <StatCard label="Commission Payouts" icon={DollarSign} value={money(totalEarnings)} />
       </StatGrid>
 
       {/* Affiliates List */}
@@ -290,10 +302,10 @@ export default function AffiliateManagerView({ accountId }) {
                       {aff.referrals || 0}
                     </td>
                     <td className="px-3 py-2.5 text-right font-semibold text-emerald-400 whitespace-nowrap">
-                      ${Number(aff.salesGenerated || 0).toLocaleString()}
+                      {money(aff.salesGenerated)}
                     </td>
                     <td className="px-3 py-2.5 text-right font-semibold text-ink whitespace-nowrap">
-                      ${Number(aff.earnings || 0).toLocaleString()}
+                      {money(aff.earnings)}
                     </td>
                     <td className="px-3 py-2.5 text-ink-3">
                       {aff.commissionRate || "20%"}

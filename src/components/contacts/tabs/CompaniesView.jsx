@@ -36,6 +36,7 @@ import {
   downloadCsvFile
 } from "@/utils/csvHelper";
 import { confirmAction } from "@/components/app/confirm";
+import { topIndustry } from "@/lib/contactListModel";
 
 export default function CompaniesView({
   accountId,
@@ -198,9 +199,8 @@ export default function CompaniesView({
     const totalBiz = businessList.length;
     const totalContactsLinked = businessList.reduce((acc, b) => acc + b.contacts.length, 0);
     const avgContacts = totalBiz > 0 ? (totalContactsLinked / totalBiz).toFixed(1) : 0;
-    const topIndustry = industries.length > 0 ? industries[0] : "General";
-    return { totalBiz, totalContactsLinked, avgContacts, topIndustry };
-  }, [businessList, industries]);
+    return { totalBiz, totalContactsLinked, avgContacts, topIndustry: topIndustry(businessList) };
+  }, [businessList]);
 
   // Contacts without any company
   const unlinkedContacts = useMemo(() => {

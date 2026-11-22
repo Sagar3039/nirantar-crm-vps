@@ -383,7 +383,7 @@ test("bulk SMS stats end to end: 5 contacts, 1 DND -> skipped 1; sends; delivery
   seed(5);
   store.set("Contact/c5", { ...store.get("Contact/c5"), dnd_settings: { sms: true } });
   const owner = { uid: "owner", profile: PROFILES.owner };
-  const res = await bulk.createBulkAction({ accountId: "s1", caller: owner, data: { channel: "sms", message: "Hi {{first_name}}", contactIds: ids(5), delivery: { mode: "now" } } });
+  const res = await bulk.createBulkAction({ accountId: "s1", caller: owner, data: { action_name: "Stats run", consent: true, channel: "sms", message: "Hi {{first_name}}", contactIds: ids(5), delivery: { mode: "now" } } });
   let a = action(res.actionId);
   assert.strictEqual(a.status, "in_progress");
   assert.strictEqual(a.runner, "messaging");
@@ -424,7 +424,7 @@ test("bulk SMS stats end to end: 5 contacts, 1 DND -> skipped 1; sends; delivery
 test("bulk email through a mailbox counts as delivered when accepted; a failed send is completed_with_errors", async () => {
   seed(3);
   const owner = { uid: "owner", profile: PROFILES.owner };
-  const res = await bulk.createBulkAction({ accountId: "s1", caller: owner, data: { channel: "email", subject: "Hello", body: "<p>Hi</p>", contactIds: ids(3), delivery: { mode: "now" } } });
+  const res = await bulk.createBulkAction({ accountId: "s1", caller: owner, data: { action_name: "Mailbox run", consent: true, channel: "email", subject: "Hello", body: "<p>Hi</p>", contactIds: ids(3), delivery: { mode: "now" } } });
   await bulk.processBulkAction(res.actionId);
   const a = action(res.actionId);
   assert.strictEqual(a.stats.sent, 3);

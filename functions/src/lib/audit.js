@@ -84,6 +84,10 @@ function resolveActor(actor, agencyId) {
       email: actor.email || actor.token?.email || actor.profile?.email || null,
     });
   }
+  // Someone without a login, named by the caller (a client using a Social Planner connect invite link).
+  if (actor && typeof actor === "object" && (actor.email || actor.name)) {
+    return model.normalizeActor({ type: "public", id: "public", name: actor.name || actor.email, email: actor.email || null, source: "public" });
+  }
   return auditContext.currentActor() || model.systemActor();
 }
 

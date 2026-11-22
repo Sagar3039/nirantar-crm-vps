@@ -11,6 +11,8 @@ import {
   statusOf, dealCreatedAt, dealClosedAt, prepareStages, findStage, defaultPipelineOf, outcomeTotals, createdInRange,
   closedInRange, averageDaysToClose, lostReasonBreakdown, sourceBreakdown, ownerLeaderboard,
 } from "../../pipeline/forecast/forecastMath.js";
+import { currencyForCountry } from "../../../lib/localeDefaults.js";
+import { formatMoney } from "../../../lib/money.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY = 86400000;
@@ -368,8 +370,10 @@ export function salesReport(deals, transactions = [], pipelineNames = {}, { rang
 
   // Test-mode payments (mock test cards, Stripe test keys) are not revenue (functions/src/billing/testMode.js).
   const real = (transactions || []).filter((t) => t.mode !== "test" && t.livemode !== false);
-  const paid = real.filter((t) => t.status === "succeeded");
-  const refunded = real.filter((t) => t.status === "refunded");
+  // A partly refunded payment (billing/payments.js: status partially_refunded + refunded_cents) is still a payment;
+  // refunds count what was actually given back. Both used to drop partly refunded payments from every figure.
+  const paid = real.filter((t) => t.status === "succeeded" || t.status === "partially_refunded");
+  const refundedOf = (t) => (t.status === "refunded" ? num(t.refunded_cents) || num(t.amount_cents) : t.status === "partially_refunded" ? num(t.refunded_cents) : 0);
   return {
     total: created.length,
     created: created.length,
@@ -386,7 +390,7 @@ export function salesReport(deals, transactions = [], pipelineNames = {}, { rang
     byOwner: ownerLeaderboard(list, range).filter((r) => r.won || r.lost || r.open),
     paymentsCount: paid.length,
     collectedCents: paid.reduce((s, t) => s + num(t.amount_cents), 0),
-    refundedCents: refunded.reduce((s, t) => s + num(t.amount_cents), 0),
+    refundedCents: real.reduce((s, t) => s + refundedOf(t), 0),
   };
 }
 
@@ -464,8 +468,6 @@ export function downloadCsv(filename, csv) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const fmtMoney = (v) => `$${num(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
-
 /** Whole-unit money in a currency (ISO code); the code + number when the browser does not know the code. */
 export function fmtCurrency(v, currency = "USD") {
   try {
@@ -475,15 +477,24 @@ export function fmtCurrency(v, currency = "USD") {
   }
 }
 
-/** A sub-account's currency code (same rule as pipelineOps.currencyFor): business_currency, "USD" when unset. */
+/**
+ * A sub-account's currency code: business_currency, else its country's currency, else INR. Same rule as the server
+ * (functions/src/lib/accountCurrency.js, reporting/math.js); it used to fall back to USD, so the agency Dashboard and
+ * Reports showed "$" for sub-accounts whose own dashboard showed "₹".
+ */
 export function currencyOf(subAccount) {
   const c = String(subAccount?.business_currency || subAccount?.currency || "").trim().toUpperCase();
-  return /^[A-Z]{3}$/.test(c) ? c : "USD";
+  return /^[A-Z]{3}$/.test(c) ? c : currencyForCountry(subAccount?.country) || "INR";
 }
 
 /** The one currency these sub-accounts share, else null (mixed currencies). */
 export function sharedCurrency(subAccounts = []) {
   const codes = new Set((subAccounts || []).map(currencyOf));
-  return codes.size <= 1 ? [...codes][0] || "USD" : null;
+  return codes.size <= 1 ? [...codes][0] || "INR" : null;
 }
-export const fmtCents = (c) => `$${(num(c) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** Minor units (paise / cents) in the report's currency; plain numbers when currencies are mixed (null). */
+export function fmtCents(c, currency) {
+  if (!currency) return (num(c) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return formatMoney(Math.round(num(c)), currency);
+}

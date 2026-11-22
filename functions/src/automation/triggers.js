@@ -9,6 +9,7 @@
  *   Deal         written -> opportunity_created / opportunity_stage_changed /
  *                           opportunity_status_changed / opportunity_changed /
  *                           opportunity_assigned / opportunity_deleted
+ *                           + keeps the contact's opportunity_value / opportunity_stage / pipeline in step
  *                           (Deal is the pipeline board's source of truth;
  *                           the Opportunity collection is only a mirror, so
  *                           it is NOT watched - that would double-fire.)
@@ -144,8 +145,11 @@ const writeHandlers = {
     bookkeeping: contactBookkeeping,
   }),
   // Deals created / moved / won / lost by a person count as the contact's activity (bulk moves, the API and imports
-  // write no Activity of their own).
-  Deal: writtenHandler(engine.detectDealEvents, { afterWrite: logDealHopLimit, bookkeeping: withLastActivity("applyDealWrite") }),
+  // write no Activity of their own); the contact's opportunity_value / opportunity_stage / pipeline follow its deals.
+  Deal: writtenHandler(engine.detectDealEvents, {
+    afterWrite: logDealHopLimit,
+    bookkeeping: withLastActivity("applyDealWrite", (id, before, after) => require("./opportunityJobs").syncDealToContact(id, before, after)),
+  }),
 };
 
 const automationOnContactWrite = onDocumentWritten(options("Contact/{docId}"), writeHandlers.Contact);

@@ -191,6 +191,7 @@ test("Messenger message from a new sender: contact created from the profile, inb
   assert.equal(c.agency_id, "ag1");
   assert.equal(c.facebook_psid, PSID);
   assert.equal(c.facebook_page_id, PAGE);
+  assert.equal(c.facebook_page_name, "Acme Page", "the Page the contact wrote to, for the conversation panel");
 
   const [a] = activities();
   assert.equal(a.type, "facebook");
@@ -271,6 +272,7 @@ test("Instagram DM: connection found by Instagram account id, contact with igsid
   assert.equal(c.last_name, "Diaz");
   assert.equal(c.instagram_igsid, IGSID);
   assert.equal(c.instagram_account_id, IG);
+  assert.equal(c.instagram_account_username, "acme", "our Instagram account, for the conversation panel");
   assert.equal(c.instagram_username, "bo.d");
   const [a] = activities();
   assert.equal(a.type, "instagram");

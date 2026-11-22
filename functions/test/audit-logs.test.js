@@ -448,6 +448,28 @@ test("integrations: sub-account, agency and platform credential keys land in the
   assert.strictEqual(buildAuditDoc({ subAccountId: "S1", action: "integration.disconnected" }, T0).module, "integrations");
 });
 
+test("merged modules: Social Planner / bulk drip actions are catalogued; invite-link clients, media imports and deal copies", async () => {
+  for (const a of ["social.account_connected", "social.account_disconnected", "social.csv_import", "social.invite_created", "social.invite_revoked"]) {
+    assert.strictEqual(model.moduleForAction(a), "social", a);
+    assert.notStrictEqual(model.actionLabel(a), model.titleCase(a.split(".")[1]), `${a} has a catalog label`);
+  }
+  assert.deepStrictEqual(["bulk_action.paused", "bulk_action.resumed", "bulk_action.schedule_updated", "bulk_action.run_now"].map(model.moduleForAction), ["bulk_actions", "bulk_actions", "bulk_actions", "bulk_actions"]);
+  assert.strictEqual(model.actionLabel("platform.social_app_saved"), "Social App Settings Saved");
+  // a client using a connect invite link (no login): a public actor named by the invite, not "System" or a uid
+  const inv = buildAuditDoc({ agencyId: "A", subAccountId: "S1", actor: { uid: null, email: "client@x.com (invite)" }, action: "social.account_connected" }, T0);
+  assert.deepStrictEqual([inv.actor.type, inv.actor.name, inv.actor_key, inv.module], ["public", "client@x.com (invite)", "public:public", "social"]);
+  assert.strictEqual(buildAuditDoc({ agencyId: "A", actor: { uid: "u9" }, action: "team.invite" }, T0).actor.name, "Team member", "never the raw uid");
+  // Media Storage imports (server writes carrying uploaded_by) name the person who imported
+  const attrib = createAttribution({ db: attributionDb() });
+  const media = await attrib.resolve({ authType: "service_account", before: null, after: { name: "logo.png", uploaded_by: "u1", source: "drive" } });
+  assert.deepStrictEqual([media.actor.type, media.actor.name], ["user", "Tuhin Das"]);
+  // the opportunity columns / contact copies the deal sync keeps in step are not changes anyone made
+  const c = { first_name: "A", sub_account_id: "S1" };
+  assert.deepStrictEqual(records.contactEntries("c1", c, { ...c, opportunity_value: 500, opportunity_stage: "Won", pipeline: "Sales" }), []);
+  const d = { title: "D", sub_account_id: "S1", contact_id: "c1" };
+  assert.deepStrictEqual(records.dealEntries("d1", d, { ...d, contact_name: "New Name", contact_email: "n@x.com", contact_deleted: true }), []);
+});
+
 test("backfill script: older entries get module, label, document id, actor key and a TTL; new ones are left alone", () => {
   const { upgradeFields } = require("../scripts/backfillAuditLog");
   const up = upgradeFields({ action: "team.invite", actor_uid: "u1", actor_email: "jo@x.com", target_id: "uX", created_at: new Date(T0).toISOString() });

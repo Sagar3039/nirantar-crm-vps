@@ -9,7 +9,7 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell
 } from "recharts";
-import { format, subDays, subMonths } from "date-fns";
+import { endOfDay, format, startOfDay, subDays, subMonths } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill, NativeSelect } from "@/components/app/kit";
 import { useAuth } from "@/lib/AuthContext";
@@ -19,7 +19,11 @@ import { prepareStages, dealsOfPipeline, defaultPipelineOf, stageFunnel, dealClo
 import { WidgetNote, stageColor, share } from "@/components/pipeline/forecast/ForecastWidgets";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, getAggregateFromServer, count, sum } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
 import { CREATED_FIELDS, DEAL_CLOSED_FIELDS, recordDate, periodTotals, trendOf } from "@/components/marketing/reporting/reportData";
+
+/** Activity types shown under "Calls & SMS" in the activity stream (every messaging channel; "message" is legacy). */
+const MESSAGE_ACTIVITY_TYPES = new Set([...CONVERSATION_ACTIVITY_TYPES.filter((t) => t !== "call"), "message"]);
 
 const dealValue = (d) => Number(d?.value) || 0;
 const isoOf = (rec, fields) => recordDate(rec, fields)?.toISOString() || "";
@@ -136,7 +140,8 @@ export default function AccountDashboard() {
       setDeals(Array.isArray(d) ? [...d].sort(byNewest(["updated_at", "updated_date", ...CREATED_FIELDS])) : []);
       setActivities(Array.isArray(a) ? [...a].sort(byNewest(CREATED_FIELDS)) : []);
       setPipelines(Array.isArray(p) && p.length > 0 ? p : []);
-      setCampaigns(Array.isArray(camp) ? camp : []);
+      // Social Planner posts share the Campaign collection (type "social"): not counted as campaigns.
+      setCampaigns(Array.isArray(camp) ? camp.filter((x) => x && x.type !== "social" && !x.deleted_at) : []);
       setLoading(false);
     });
   };
@@ -218,8 +223,10 @@ export default function AccountDashboard() {
 
     if (timeframe === "30d") {
       return Array.from({ length: 6 }).map((_, i) => {
-        const endDay = subDays(now, (5 - i) * 5);
-        const startDay = subDays(endDay, 4);
+        // Whole calendar days: five days per bar, back to back. The bars used to run from "now minus 4 days" to "now",
+        // 5 days apart, which left a day uncharted between every two bars.
+        const endDay = endOfDay(subDays(now, (5 - i) * 5));
+        const startDay = startOfDay(subDays(endDay, 4));
         const label = `${format(startDay, "MMM d")} - ${format(endDay, "d")}`;
         const matchingDeals = wonDeals.filter(d => {
           const dDate = getDealDate(d);
@@ -325,7 +332,8 @@ export default function AccountDashboard() {
         icon = Phone;
         tone = "blue";
         category = "calls_sms";
-      } else if (act.type === "sms" || act.type === "message") {
+      } else if (MESSAGE_ACTIVITY_TYPES.has(act.type)) {
+        // WhatsApp, email, website chat, Facebook, Instagram and voicemail are conversations too (they fell under Tasks).
         icon = MessageSquare;
         tone = "blue";
         category = "calls_sms";

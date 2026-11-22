@@ -57,3 +57,19 @@ export function mergeById(...lists) {
   for (const list of lists) for (const item of list || []) if (item && !seen.has(item.id)) seen.set(item.id, item);
   return [...seen.values()];
 }
+
+/**
+ * Value / stage / pipeline of an opportunity for a search result. Deals (the pipeline board's records) store
+ * `value`, `stage` and `pipeline_id`; only legacy Opportunity docs have `monetary_value`, `stage_name` and
+ * `pipeline_name`. Search read the legacy names only, so deal results never showed a value or pipeline and showed the
+ * status ("open") as the stage. `pipelineNames` maps pipeline id -> name.
+ */
+export function dealSearchParts(data, pipelineNames = {}) {
+  const d = data || {};
+  const n = Number(d.value ?? d.monetary_value);
+  return {
+    value: Number.isFinite(n) && n > 0 ? n : null,
+    stage: String(d.stage || d.stage_name || d.status || ""),
+    pipeline: String(d.pipeline_name || (d.pipeline_id && pipelineNames[d.pipeline_id]) || ""),
+  };
+}

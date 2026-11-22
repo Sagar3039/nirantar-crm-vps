@@ -29,7 +29,14 @@
  *   cancellable   true when Cancel works for it; cancel_requested_at once someone pressed Cancel
  *   params        what it was asked to do (tags, field and value, workflow, file name, ...)
  *   audit_ids     AuditLog entries written for it ("<id>_started", "<id>_finished"); needs_audit until the last one exists
- *   lease_until, next_run_at   worker bookkeeping (server runners)
+ *   lease_until, next_run_at   worker bookkeeping (server runners); next_run_at is also "Next batch at" on screen
+ *   schedule      { mode: now | scheduled | drip, tz, start_at, batch_size, interval { value, unit }, days, window,
+ *                 dlt_window? } (lib/bulkSchedule.js) - messages, and tag / workflow jobs that wait or drip
+ *   batch_progress { current, total, open, slot_at, started_at, finished_at, stamped?, size? } drip bookkeeping
+ *                 (per-batch counters of messages: BulkActionBatch/<id>_b<n>)
+ *   consent       { confirmed, statement, by { uid, name, email }, at } - bulk messages: who confirmed the contacts
+ *                 agreed to hear from the sender, and when (also in the "started" audit entry)
+ *   paused_reason "user" | "wallet" (an empty wallet pauses a send instead of failing it)
  *
  * Records written before this schema (no schema_version) are still read by the tabs: see normalizeAction in
  * src/lib/bulkActionModel.js.
@@ -149,6 +156,8 @@ function statsSentence(a) {
   } else if (/^send_/.test(a.type || "")) {
     parts.push(`${s.sent || 0} sent`);
     if (s.delivered) parts.push(`${s.delivered} delivered`);
+    if (s.replied) parts.push(`${s.replied} replied`);
+    if (s.clicked) parts.push(`${s.clicked} clicked`);
   } else {
     parts.push(`${s.succeeded || 0} done`);
   }
@@ -177,12 +186,18 @@ function dueAuditEntries(a, id) {
   const startId = `${id}_started`;
   const finishId = `${id}_finished`;
   if (!have.has(startId)) {
+    // Bulk messages: the consent confirmation (who ticked it, when) and the schedule are part of the record.
+    const consent = a.consent?.confirmed ? { confirmed_by: a.consent.by?.email || a.consent.by?.name || a.consent.by?.uid || null, confirmed_by_uid: a.consent.by?.uid || null, confirmed_at: a.consent.at || null } : null;
+    const when = a.params?.schedule && a.schedule?.mode && a.schedule.mode !== "now" ? ` - ${a.params.schedule}` : "";
     out.push({
       phase: "started", id: startId,
       entry: {
         ...base, action: "bulk_action.started",
-        summary: `${who} ${a.status === "scheduled" ? "scheduled" : "started"} "${a.title || label}" (${plural(a.total, noun)})`,
-        metadata: { bulk_action_id: id, type: a.type, module: a.module || null, title: a.title || label, total: a.total || 0, runner: a.runner || null, params: a.params || null },
+        summary: `${who} ${a.status === "scheduled" ? "scheduled" : "started"} "${a.title || label}" (${plural(a.total, noun)})${when}${consent ? "; consent to contact confirmed" : ""}`,
+        metadata: {
+          bulk_action_id: id, type: a.type, module: a.module || null, title: a.title || label, total: a.total || 0, runner: a.runner || null, params: a.params || null,
+          ...(consent ? { consent } : {}),
+        },
       },
     });
   }

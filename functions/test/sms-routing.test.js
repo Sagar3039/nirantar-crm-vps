@@ -332,12 +332,25 @@ test("a report that arrives before its Activity is kept and copied over by the d
 test("bulk SMS start: MSG91 sub-accounts need no Twilio number but a template the text (with merge tags) fits", async () => {
   seed();
   const caller = { uid: "owner", profile: sender.profile };
-  await assert.rejects(bulk.createBulkAction({ accountId: "s1", caller, data: { channel: "sms", message: "Big sale today!", contactIds: ["c1"] } }),
+  const base = { action_name: "DLT run", consent: true, channel: "sms", contactIds: ["c1"] };
+  await assert.rejects(bulk.createBulkAction({ accountId: "s1", caller, data: { ...base, message: "Big sale today!" } }),
     (e) => e.code === "failed-precondition" && /^Not started: This text does not match any approved DLT template/.test(e.message));
-  const ok = await bulk.createBulkAction({ accountId: "s1", caller, data: { channel: "sms", message: "Dear {{first_name}}, your order {{custom_values.order_no}} is ready for pickup.", from_number: "+15550000000", contactIds: ["c1"] } });
+  const ok = await bulk.createBulkAction({ accountId: "s1", caller, data: { ...base, message: "Dear {{first_name}}, your order {{custom_values.order_no}} is ready for pickup.", from_number: "+15550000000" } });
   assert.ok(ok);
   const [job] = docs("BulkAction");
   assert.equal(job.content.from_number, undefined, "MSG91 sends from the DLT header, not a Twilio number");
+  assert.ok(job.content.sender_header, "the template's DLT header is recorded");
+  assert.equal(job.schedule.dlt_window, undefined, "service messages may go out at any hour");
+  // MSG91 carries text only: attached files are refused up front
+  await assert.rejects(bulk.createBulkAction({ accountId: "s1", caller, data: { ...base, message: "Dear {{first_name}}, your order 7 is ready for pickup.", attachments: [{ path: "accounts/s1/conversations/bulk/x.png", url: "https://firebasestorage.googleapis.com/v0/b/b/o/accounts%2Fs1%2Fconversations%2Fbulk%2Fx.png", size: 10 }] } }),
+    (e) => e.code === "invalid-argument" && /text only/.test(e.message));
+  // promotional DLT text: the job keeps to 10:00-21:00 IST (queued until then, not failed)
+  const promo = await bulk.createBulkAction({ accountId: "s1", caller, data: { ...base, message: "Flat 20% off this weekend at Acme. T&C apply." } });
+  const promoJob = db.store.get(`BulkAction/${promo.actionId}`);
+  assert.deepStrictEqual(promoJob.schedule.dlt_window, { start: "10:00", end: "21:00", tz: "Asia/Kolkata" });
+  const ist = (ms) => { const d = new Date(ms + 5.5 * 3600000); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+  const firstAt = Date.parse(promoJob.next_run_at);
+  assert.ok(ist(firstAt) >= 600 && ist(firstAt) < 1260, `first run inside 10:00-21:00 IST (${promoJob.next_run_at})`);
   const check = await routing.checkSms("s1", "Flat 20% off this weekend at Acme. T&C apply.");
   assert.equal(check.ok, true);
   assert.equal(check.template.template_name, "Weekend offer");

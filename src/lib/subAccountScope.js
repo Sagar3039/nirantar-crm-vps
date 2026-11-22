@@ -24,3 +24,18 @@ export function subAccountScopeHint({ isPlatformAdmin = false, agencyFilter = nu
   if (!selectedAgencyId(agencyFilter)) return "Across all agencies";
   return agencyName ? `In ${agencyName}` : "In the selected agency";
 }
+
+/**
+ * A sub-account's effective state. Pause / delete write `lifecycle_status` (functions/src/billing/lifecycle.js:
+ * "paused", "pending_deletion"), and resume / undo write it back to "active"; `status` is the older informational
+ * field ("active", "trial", "suspended"). Reading lifecycle_status first (as Platform > Sub-Accounts did) showed a
+ * suspended or trial account as "Active" after any pause / resume.
+ */
+export function subAccountLifecycle(account) {
+  const l = account?.lifecycle_status;
+  if (l === "paused" || l === "pending_deletion") return l;
+  return account?.status || "active";
+}
+
+/** Counts as an active sub-account: not suspended, paused or scheduled for deletion. */
+export const isActiveSubAccount = (account) => !["suspended", "paused", "pending_deletion"].includes(subAccountLifecycle(account));

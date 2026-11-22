@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { cardSetup } from "@/lib/billingApi";
 import { formatMicros, formatMoney } from "@/lib/money";
+import { parseCalendarDay } from "@/lib/localeDefaults";
 import { Loader2, CreditCard, ShieldCheck, Info, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,10 +20,12 @@ export const fmtUsd = (cents, { sign = false } = {}) => formatMoney(cents, "USD"
  * amount has sub-cent precision so a 0.79c SMS stays visible ("$0.0079"). Balances pass 2.
  */
 export const fmtMicros = (micros, digits = "auto", currency = "USD") => formatMicros(micros, currency, undefined, { digits });
+// Date-only values (due dates, expiry dates: "2026-11-22") are that calendar day; new Date("2026-11-22") is UTC midnight,
+// which printed the day before for viewers west of UTC.
 export const fmtDate = (iso, withTime = false) => {
   if (!iso) return "-";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "-";
+  const d = parseCalendarDay(iso);
+  if (!d) return "-";
   return d.toLocaleString("en-US", withTime
     ? { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }
     : { month: "short", day: "numeric", year: "numeric" });

@@ -8,11 +8,14 @@ import { addTagsCaseInsensitive } from "@/utils/validation";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import TagBadge from "@/components/common/TagBadge";
-import { startContactsJob } from "@/lib/bulkActions";
+import { startContactsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
+import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
+import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
 
 /**
- * Add tags to the selected contacts. Runs as a server bulk job; `onApplied(contactIds, tags, merge)` lets a page show
- * the new tags right away (merge(currentTags) -> tags after the change).
+ * Add tags to the selected contacts. Runs as a server bulk job - at once, at a scheduled time or in drip mode (as in
+ * HighLevel, in the sub-account's time zone); `onApplied(contactIds, tags, merge)` lets a page show the new tags right
+ * away when they are added at once (merge(currentTags) -> tags after the change).
  */
 export default function BulkTagModal({
   open,
@@ -23,7 +26,10 @@ export default function BulkTagModal({
   tagsMeta: initialTagsMeta = [],
   onComplete,
   onApplied,
+  timeZone: knownTz = null,
 }) {
+  const tz = useSubAccountTimeZone(open ? accountId : null, knownTz);
+  const [schedule, setSchedule] = useState(defaultScheduleForm);
   const [selectedTagsToAdd, setSelectedTagsToAdd] = useState([]);
   const [customTagInput, setCustomTagInput] = useState("");
   const [availableTags, setAvailableTags] = useState(initialTagsMeta);
@@ -58,6 +64,7 @@ export default function BulkTagModal({
     setSelectedTagsToAdd([]);
     setCustomTagInput("");
     setSearchTag("");
+    setSchedule(defaultScheduleForm());
   }, [open, accountId, initialTagsMeta]);
 
 
@@ -120,14 +127,21 @@ export default function BulkTagModal({
       return;
     }
 
+    const scheduleProblem = validateScheduleForm(schedule, { tz })[0];
+    if (scheduleProblem) {
+      toast.error(scheduleProblem);
+      return;
+    }
+
     setSaving(true);
     try {
       // A server bulk job (functions/src/bulkJobs.js): a version-history snapshot first, tracked in Bulk Actions and
       // the floating tray from the start, keeps going if this tab is closed.
       const ids = selectedContacts.map((c) => c.id);
-      const res = await startContactsJob({ accountId, op: "add_tags", contactIds: ids, params: { tags: finalTags } });
-      onApplied?.(ids, finalTags, (tags) => addTagsCaseInsensitive(finalTags.join(", "), tags || []));
-      toast.success(`Adding ${finalTags.length} tag${finalTags.length === 1 ? "" : "s"} to ${res.total} contact${res.total === 1 ? "" : "s"} in the background.`, { id: "bulk-tag" });
+      const res = await startContactsJob({ accountId, op: "add_tags", contactIds: ids, params: { tags: finalTags }, schedule: buildSchedulePayload(schedule, tz) });
+      if (schedule.mode === "now") onApplied?.(ids, finalTags, (tags) => addTagsCaseInsensitive(finalTags.join(", "), tags || []));
+      const when = res.batches > 1 ? ` in ${res.batches} batches` : res.status === "scheduled" ? " at the scheduled time" : " in the background";
+      toast.success(`Adding ${finalTags.length} tag${finalTags.length === 1 ? "" : "s"} to ${res.total} contact${res.total === 1 ? "" : "s"}${when}.`, { id: "bulk-tag" });
       setSelectedTagsToAdd([]);
       setCustomTagInput("");
       onComplete?.();
@@ -276,6 +290,10 @@ export default function BulkTagModal({
               </div>
             )}
           </div>
+        </div>
+
+        <div className="border-t border-line pt-4">
+          <BulkScheduleFields value={schedule} onChange={setSchedule} timeZone={tz} recipientCount={selectedCount} disabled={saving} idPrefix="bulk-tag" />
         </div>
       </div>
     </FormDialog>

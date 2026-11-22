@@ -114,6 +114,9 @@ function createAttribution({ db, cacheMs = CACHE_MS, clock = () => Date.now() })
     if (stamp) return fromStamp(stamp, tenantAgencyId);
     if (!after) return null;
     if (!before) {
+      // A record the server created for a signed-in person (Media Storage imports carry uploaded_by).
+      const owner = typeof after.uploaded_by === "string" ? after.uploaded_by : typeof after.created_by_uid === "string" ? after.created_by_uid : null;
+      if (owner) return { actor: model.userActor(owner, await profileOf(owner), { tenantAgencyId }), links: {} };
       const origin = originActor(after);
       if (origin) return { actor: origin, links: {} };
     }
