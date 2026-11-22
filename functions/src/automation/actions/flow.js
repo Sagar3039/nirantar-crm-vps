@@ -146,7 +146,9 @@ function waitEventOf(node) {
     event,
     tag: String(c.tag || "").trim(),
     scope: c.scope === "any" ? "any" : "this_workflow",
-    channel: ["sms", "whatsapp", "email"].includes(c.channel) ? c.channel : "",
+    // Every channel the builder offers (website chat, Facebook, Instagram too): a channel dropped here would let a
+    // reply on ANY channel end the wait.
+    channel: engine.REPLY_CHANNELS.includes(c.channel) ? c.channel : "",
     conditions: event === "condition" ? usableConditions(c.conditions) : [],
     match: c.match === "any" ? "any" : "all",
     on_timeout: ["goto", "end"].includes(c.on_timeout) ? c.on_timeout : "continue",

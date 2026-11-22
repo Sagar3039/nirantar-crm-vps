@@ -25,6 +25,26 @@ export function stepStatus(step) {
   return STEP_STATUS[step?.status] || { label: cap(step?.status || "—"), tone: "skipped" };
 }
 
+const STEP_KIND_NAMES = { wait: "Wait", if_else: "If / Else", go_to: "Go to", info: "Note", error: "Error" };
+
+/**
+ * The name of a step-log entry, for people. The runner stores `name` = the step's own name, else its type code
+ * ("send_sms", "wait"), so: the step's current name in the workflow (stepNames, by node id) first, then a real stored
+ * name, then the catalog label (`typeLabel(type)`), then a readable form of the code - never the raw code.
+ */
+export function runStepName(step, stepNames = {}, typeLabel = () => "") {
+  if (!step) return "Step";
+  const current = step.node_id ? stepNames?.[step.node_id] : "";
+  if (current) return current;
+  const raw = String(step.name || "");
+  if (raw && raw !== step.type && raw !== step.kind) return raw;
+  const code = step.type || step.kind || "";
+  return typeLabel(code) || STEP_KIND_NAMES[code] || STEP_KIND_NAMES[step.kind] || (code ? cap(code) : "Step");
+}
+
+/** Runs that can be retried from the enrollment history (workflowCallables.retryRun: a failed step, also in a partial run). */
+export const canRetryRun = (run) => Boolean(run) && !run.is_test && (run.status === "failed" || run.status === "partial");
+
 /** Statuses offered in the Execution logs filter. */
 export const STEP_STATUS_FILTERS = ["success", "failed", "retrying", "waiting", "skipped", "stopped", "info"];
 export const stepStatusFilterLabel = (s) => STEP_STATUS[s]?.label || cap(s);

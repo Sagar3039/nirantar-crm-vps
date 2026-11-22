@@ -136,7 +136,7 @@ function TimeOfDay({ config, setConfig, tz }) {
 }
 
 const HELP = {
-  reply: "The contact continues as soon as they send a text, WhatsApp or email reply, or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)” to treat the two cases differently.",
+  reply: "The contact continues as soon as they reply (text, WhatsApp, email, website chat, Facebook or Instagram), or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)” to treat the two cases differently.",
   click: "The contact continues as soon as they click the trigger link (sent to them personally), or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)”.",
   event_time: "Uses the appointment that started the workflow (else the contact's next appointment), or the chosen date field. If that time has already passed, or there is no appointment / date, the contact continues immediately. Date-only fields count from midnight in the account's time zone.",
   event: "The contact continues the moment it happens. An If / Else on “Result of last Wait” sees “timeout” when the time ran out. A Goal step further down is also checked the moment something happens.",

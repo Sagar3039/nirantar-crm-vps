@@ -67,6 +67,9 @@ const waveFiles = [
   'gst-model.test.js',
   'pwa.test.js',
   'bulk-actions.test.js',
+  // Workflows list helpers (counters, folders, import / export) - existed but was never run by `npm test`.
+  'workflow-list.test.js',
+  'workflow-sweep.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

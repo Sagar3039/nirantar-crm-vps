@@ -638,7 +638,7 @@ export default function AccountAutomation() {
                     <SortTh label="Active" k="active" sort={sort} onSort={toggleSort} align="right" title="Contacts in the workflow right now" />
                     <SortTh label="Completed" k="completed" sort={sort} onSort={toggleSort} align="right" title="Runs that reached the end" />
                     <SortTh label="Goal" k="goal" sort={sort} onSort={toggleSort} align="right" title="Contacts that reached a Goal step" />
-                    <SortTh label="Failed" k="failed" sort={sort} onSort={toggleSort} align="right" title="Runs with a failed step (last 30 days)" />
+                    <SortTh label="Failed" k="failed" sort={sort} onSort={toggleSort} align="right" title="Runs with a failed step" />
                     <SortTh label="Last Updated" k="updated_at" sort={sort} onSort={toggleSort} />
                     <SortTh label="Created By" k="owner" sort={sort} onSort={toggleSort} />
                     {showFolderColumn && <SortTh label="Folder" k="folder" sort={sort} onSort={toggleSort} />}

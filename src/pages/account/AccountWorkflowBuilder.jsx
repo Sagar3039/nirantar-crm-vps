@@ -21,7 +21,7 @@ import { Field, StatusPill, TextArea, TextInput, NativeSelect } from "@/componen
 import { useWorkflowLookups } from "@/components/automation/useWorkflowLookups";
 import { validationContext } from "@/components/automation/validationContext";
 import { isCanvasKeyTarget } from "@/components/automation/useCanvasViewport";
-import { dryRunOutcome } from "@/components/automation/runLabels";
+import { dryRunOutcome, runStepName } from "@/components/automation/runLabels";
 import {
   STEP_BY_TYPE, TRIGGER_BY_TYPE, applyDraft, cloneStep, countSteps, createStep, createTrigger, findStep, flattenSteps, hasSavedDraft, insertStep,
   isPublished, keepWebhookSecrets, locateStep, moveStep, newId, removeStep, resolveStaffMember, sameContent, statusLabel, stepLabel,
@@ -1083,7 +1083,7 @@ function SettingsTab({ workflow, commit, issues, readOnly, lookups, isAdmin, acc
           />
           <ToggleRow
             title="Stop on response"
-            desc="If this workflow has messaged a contact and they send a text, WhatsApp or email reply while they are waiting, remove them from the workflow - so a follow-up sequence stops once someone answers."
+            desc="If this workflow has messaged a contact and they reply on that channel (text, WhatsApp, email, website chat, Facebook or Instagram) while they are waiting, remove them from the workflow - so a follow-up sequence stops once someone answers."
             checked={Boolean(settings.stop_on_response)}
             disabled={readOnly}
             onChange={(v) => setSetting({ stop_on_response: v })}
@@ -1164,7 +1164,7 @@ function TestDialog({ accountId, workflow, testsLive, onClose, onDone }) {
 
   const items = !result ? [] : Array.isArray(result.plan)
     ? result.plan.map((p, i) => ({ key: `${p.stepId || "p"}_${i}`, name: stepNames[p.stepId] || STEP_BY_TYPE[p.type]?.label || p.type || "Step", status: outcomeStatus(p.outcome), outcome: p.outcome ? dryRunOutcome(p.outcome).label : "", detail: p.detail || "" }))
-    : (result.steps || []).map((s, i) => ({ key: `${s.index ?? i}`, name: s.name || stepNames[s.node_id] || s.type || "Step", status: s.status, outcome: "", detail: s.message || "" }));
+    : (result.steps || []).map((s, i) => ({ key: `${s.index ?? i}`, name: runStepName(s, stepNames, (t) => STEP_BY_TYPE[t]?.label || ""), status: s.status, outcome: "", detail: s.message || "" }));
 
   return (
     <Dialog open onOpenChange={(v) => { if (!v && !running) onClose(); }}>

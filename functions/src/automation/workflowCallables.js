@@ -125,7 +125,7 @@ async function retryRun({ runId, accountId, by = "a team member" }) {
     const log = [...(cur.data().steps || [])];
     runner.logStep(log, { kind: "info", status: "info", message: single ? `Retrying "${stepName}" (requested by ${by}).` : `Continuing from "${stepName}" (requested by ${by}).` });
     tx.update(ref, {
-      status: "waiting", current_node_id: restartAt, resume_at: nowIso, queued: true, retry: null, retry_mode: single ? "single" : null,
+      status: "waiting", current_node_id: restartAt, wait_node_id: null, resume_at: nowIso, queued: true, retry: null, retry_mode: single ? "single" : null,
       claimed_at: null, finished_at: null, expires_at: null, wait_for_reply: false, wait_for_link: null, lock_id: lockId, steps: runner.trimSteps(log),
     });
     return true;

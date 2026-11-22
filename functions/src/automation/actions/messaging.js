@@ -142,7 +142,8 @@ async function runWhatsApp(cfg, run, H) {
   }
   const to = String(res.formattedTo || phone).replace("whatsapp:", "");
   const label = `Automation: ${automation.name || "Workflow"}`;
-  await H.db.collection("Activity").add({
+  // The message is out: failing to record it must not make the step retry (that would send it twice).
+  const record = H.db.collection("Activity").add({
     type: "whatsapp", title: `WhatsApp Sent to ${to}`, description: content.message,
     ...(content.files.length ? { attachments: content.files.map(({ url, name, content_type, size }) => ({ url, name, content_type, size })) } : {}),
     contact_id: contact.id, contact_name: H.contactName(contact), sub_account_id: automation.sub_account_id,
@@ -151,7 +152,8 @@ async function runWhatsApp(cfg, run, H) {
     template_id: content.templateId, automation_id: automation.id, automation_name: automation.name || "", automation_run_id: runId,
     created_date: new Date().toISOString(),
   });
-  return `WhatsApp message sent to ${to}.`;
+  const recorded = H.recordAfterSend ? await H.recordAfterSend(record, `Workflow WhatsApp to ${contact.id}`) : (await record, true);
+  return `WhatsApp message sent to ${to}.${recorded ? "" : H.NOT_RECORDED || ""}`;
 }
 
 async function previewWhatsApp(cfg, run, H) {
