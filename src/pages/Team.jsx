@@ -45,8 +45,9 @@ const PERMISSION_CATEGORIES = [
     icon: PhoneCall,
     color: "text-emerald-300 bg-emerald-500/10 border-emerald-500/30",
     permissions: [
-      { key: "make_calls", label: "Make Outbound Calls", description: "Allow user to place browser calls via Twilio dialer" },
-      { key: "receive_calls", label: "Receive Inbound Calls", description: "Ring browser device on incoming customer calls" },
+      // One switch for both directions: the server checks the same permission to place a call and to ring this
+      // person's browser (twilioVoice / voiceWebhooks). "Receive Inbound Calls" was never read and was removed.
+      { key: "make_calls", label: "Make & Receive Calls", description: "Place browser calls via the dialer and ring this person's browser on incoming calls" },
       { key: "recordings", label: "Access Call Recordings", description: "Open the Call Recordings page to listen to and download recordings and voicemails (only admins can delete)" },
     ],
   },
@@ -102,20 +103,20 @@ const PERMISSION_CATEGORIES = [
   },
   {
     id: "marketing",
-    title: "Automations & Marketing",
-    description: "Workflows, triggers, and automated marketing campaigns",
+    title: "Marketing",
+    description: "Campaigns, email templates, and other marketing tools (workflows are set per sub-account in My Staff)",
     icon: Zap,
     color: "text-rose-300 bg-rose-500/10 border-rose-500/30",
     permissions: [
-      { key: "view", label: "View Automations", description: "View active workflow triggers and campaigns" },
-      { key: "edit", label: "Edit & Trigger Campaigns", description: "Publish or modify workflows and campaigns" },
+      { key: "view", label: "View Marketing", description: "Open the Marketing pages" },
+      { key: "edit", label: "Edit & Send Campaigns", description: "Create, change and send campaigns" },
     ],
   },
 ];
 
 const DEFAULT_PERMISSIONS_BY_ROLE = {
   platform_admin: {
-    calling: { make_calls: true, receive_calls: true, recordings: true },
+    calling: { make_calls: true, recordings: true },
     conversations: { view: true, send: true, delete: true },
     contacts: { view: true, create: true, edit: true, delete: true, export_import: true },
     calendars: { view: true, book: true, delete: true },
@@ -123,7 +124,7 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     marketing: { view: true, edit: true },
   },
   agency_owner: {
-    calling: { make_calls: true, receive_calls: true, recordings: true },
+    calling: { make_calls: true, recordings: true },
     conversations: { view: true, send: true, delete: true },
     contacts: { view: true, create: true, edit: true, delete: true, export_import: true },
     calendars: { view: true, book: true, delete: true },
@@ -131,7 +132,7 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     marketing: { view: true, edit: true },
   },
   sub_account_admin: {
-    calling: { make_calls: true, receive_calls: true, recordings: true },
+    calling: { make_calls: true, recordings: true },
     conversations: { view: true, send: true, delete: true },
     contacts: { view: true, create: true, edit: true, delete: true, export_import: true },
     calendars: { view: true, book: true, delete: true },
@@ -139,7 +140,7 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     marketing: { view: true, edit: true },
   },
   staff: {
-    calling: { make_calls: true, receive_calls: true, recordings: false },
+    calling: { make_calls: true, recordings: false },
     conversations: { view: true, send: true, delete: false },
     contacts: { view: true, create: true, edit: true, delete: false, export_import: true },
     calendars: { view: true, book: true, delete: false },
@@ -147,7 +148,7 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
     marketing: { view: true, edit: false },
   },
   viewer: {
-    calling: { make_calls: false, receive_calls: false, recordings: false },
+    calling: { make_calls: false, recordings: false },
     conversations: { view: true, send: false, delete: false },
     contacts: { view: true, create: false, edit: false, delete: false, export_import: false },
     calendars: { view: true, book: false, delete: false },
@@ -1630,6 +1631,8 @@ export default function Team({ inSettings = false }) {
             <DialogDescription>
               Choose what <span className="font-medium text-ink-2">{permModalUser?.display_name || permModalUser?.email}</span>
               {" "}({ROLE_META[permModalUser?.role]?.label || permModalUser?.role}) can do in their sub-accounts.
+              {" "}Admins and owners always have full access. Where a sub-account sets this person's permissions in
+              {" "}Settings &gt; My Staff, those settings win for that area.
             </DialogDescription>
             <div className="flex flex-wrap items-center gap-2 pt-3">
               <span className="text-[12px] text-ink-3">Apply preset</span>

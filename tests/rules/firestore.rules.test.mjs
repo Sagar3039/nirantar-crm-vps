@@ -59,6 +59,15 @@ const USERS = {
   bossS2: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S2'], restrict_assigned_data: true, subaccount_access: { S2: { role: 'staff', permissions: {
     automation: { enabled: true, publish_workflows: false, publish: false },
   } } } }),
+  // Team page (account-wide, legacy keys) and My Staff documents with only granular boxes (TEAM_PERMISSIONS_2026-11-22).
+  teamNoBook: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], permissions: { calendars: { view: true, book: false, delete: false } } }),
+  teamNoMarketing: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], permissions: { marketing: { view: true, edit: false } } }),
+  teamOppEdit: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], permissions: { opportunities: { view: true, edit: false, delete: false } } }),
+  granularDel: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'staff', permissions: { contacts: { enabled: true, delete_contacts: true } } } } }),
+  contactsOff: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'staff', permissions: { contacts: { enabled: false, edit_contacts: true, create: true, edit: true } } } } }),
+  toolsCustom: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'staff', permissions: { account_tools: { enabled: true, custom_fields: true, domains: false, create: true, edit: true, delete: true } } } } }),
+  toolsNoCustom: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'staff', permissions: { account_tools: { enabled: true, custom_fields: false, domains: true, create: true, edit: true, delete: true } } } } }),
+  suspendedS1: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'staff', status: 'suspended', permissions: { contacts: { enabled: true, delete_contacts: true } } } } }),
   // Older role spellings guard.js still accepts.
   legacyPA: user({ role: 'platformAdmin' }),
   legacyOwner: user({ role: 'admin', agency_id: 'A' }),
@@ -816,6 +825,40 @@ describe('firestore.rules (emulator)', { skip }, () => {
     it('a CSV-imported contact needs "Import contacts from CSV"', () => assertFails(ref(as('staffNoPublish'), 'Contact', 'imp1').set({ name: 'i', sub_account_id: 'S1', agency_id: 'A', created_source: 'import' })));
     it('the same person can still add a contact by hand', () => assertSucceeds(ref(as('staffNoPublish'), 'Contact', 'man1').set({ name: 'm', sub_account_id: 'S1', agency_id: 'A' })));
     it('staff with default permissions can import', () => assertSucceeds(ref(as('staffS1'), 'Contact', 'imp2').set({ name: 'i', sub_account_id: 'S1', agency_id: 'A', created_source: 'import' })));
+  });
+
+  describe('Team page and My Staff toggles (legacy keys, module switch, Account Tools boxes)', () => {
+    const appt = { sub_account_id: 'S1', agency_id: 'A', title: 'A' };
+    it('Team page "Book Appointments" off blocks booking; on by default', async () => {
+      await assertFails(ref(as('teamNoBook'), 'Appointment', 'ap1').set(appt));
+      await assertSucceeds(ref(as('staffS1'), 'Appointment', 'ap2').set(appt));
+    });
+    it('Team page "Edit & Send Campaigns" off blocks creating campaign assets too', async () => {
+      await assertFails(ref(as('teamNoMarketing'), 'CountdownTimer', 't1').set({ sub_account_id: 'S1', agency_id: 'A' }));
+      await assertSucceeds(ref(as('staffS1'), 'CountdownTimer', 't2').set({ sub_account_id: 'S1', agency_id: 'A' }));
+    });
+    it('Team page "Create & Update Deals" off blocks creating deals', () =>
+      assertFails(ref(as('teamOppEdit'), 'Opportunity', 'o1').set({ name: 'n', sub_account_id: 'S1', agency_id: 'A', created_by: 'teamOppEdit' })));
+    it('a granular-only "Delete contacts" box lets staff delete; never stored still does not', async () => {
+      await assertSucceeds(ref(as('granularDel'), 'Contact', 'c1').delete());
+      await assertFails(ref(as('staffS1'), 'Contact', 'c1').delete());
+    });
+    it('a module switched off blocks writes even when stale generic keys say yes', () =>
+      assertFails(ref(as('contactsOff'), 'Contact', 'c1').update({ name: 'x' })));
+    it('a suspended sub-account entry never passes', () => assertFails(ref(as('suspendedS1'), 'Contact', 'c1').delete()));
+    it('Account Tools "custom fields": explicit grant opens custom field definitions; unticked closes values', async () => {
+      const cf = { sub_account_id: 'S1', agency_id: 'A', name: 'F' };
+      await assertSucceeds(ref(as('toolsCustom'), 'CustomField', 'f1').set(cf));
+      await assertFails(ref(as('toolsNoCustom'), 'CustomField', 'f2').set(cf));
+      await assertFails(ref(as('staffS1'), 'CustomField', 'f3').set(cf));
+      await assertSucceeds(ref(as('adminS1'), 'CustomField', 'f4').set(cf));
+      await assertFails(ref(as('toolsNoCustom'), 'CustomValue', 'v1').set(cf));
+      await assertSucceeds(ref(as('staffS1'), 'CustomValue', 'v2').set(cf));
+    });
+    it('Account Tools "URL redirects" unticked blocks redirects', async () => {
+      await assertFails(ref(as('toolsCustom'), 'UrlRedirect', 'r1').set({ sub_account_id: 'S1', agency_id: 'A', path: '/a' }));
+      await assertSucceeds(ref(as('toolsNoCustom'), 'UrlRedirect', 'r2').set({ sub_account_id: 'S1', agency_id: 'A', path: '/a' }));
+    });
   });
 
   describe('the role inside the sub-account decides, not the global role', () => {

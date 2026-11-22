@@ -370,6 +370,76 @@ async function requireSubAccountAdmin(request, accountId) {
 }
 
 /**
+ * Permission key aliases (docs/audit/TEAM_PERMISSIONS_2026-11-22.md). Two editors write staff permissions:
+ *  - Settings > My Staff (per sub-account, subaccount_access[acc].permissions): granular checkboxes such as
+ *    contacts.delete_contacts, plus the generic keys auth.normalizeStaffPermissions derives from them;
+ *  - the agency Team page (account-wide `permissions`): generic / legacy keys such as contacts.delete,
+ *    contacts.export_import, calendars.book, conversations.send, calling.make_calls.
+ * Every check reads its own key first, then these fallbacks (first one that is stored wins), so both editors and
+ * documents saved before either existed are honoured.
+ *
+ * ACTION_ALIASES: generic action (requirePermission, firestore.rules) -> fallback keys. Mirrored by permAliases()
+ * in firestore.rules.
+ */
+const ACTION_ALIASES = Object.freeze({
+  contacts: { view: ["view_contacts"], create: ["edit_contacts"], edit: ["edit_contacts"], delete: ["delete_contacts"], import: ["import_contacts"] },
+  opportunities: { view: ["view_deals"], create: ["create_deals", "edit"], edit: ["edit_deals"], delete: ["delete_deals"] },
+  automation: { view: ["view_workflows"], create: ["edit_workflows"], edit: ["edit_workflows"], delete: ["delete_workflows"], publish: ["publish_workflows"] },
+  calendars: { view: ["view_appointments"], create: ["book_appointments", "book"], edit: ["book_appointments", "book"], delete: ["cancel_appointments"] },
+  conversations: { view: ["view_conversations"], delete: ["delete_messages"] },
+  // Team page "Edit & Trigger Campaigns" covers creating and sending campaigns.
+  marketing: { create: ["edit"], dispatch: ["edit"] },
+});
+
+/** SUB_ALIASES: granular checkbox (staffCan, src/lib/permissions.js hasSubPermission) -> legacy fallback keys. */
+const SUB_ALIASES = Object.freeze({
+  contacts: { view_contacts: ["view"], edit_contacts: ["edit"], delete_contacts: ["delete"], export_contacts: ["export_import", "export"], import_contacts: ["import"], bulk_actions: ["export_import", "bulk"] },
+  opportunities: { view_deals: ["view"], create_deals: ["create", "edit"], edit_deals: ["edit"], delete_deals: ["delete"] },
+  automation: { view_workflows: ["view"], edit_workflows: ["edit"], delete_workflows: ["delete"], publish_workflows: ["publish"] },
+  calendars: { view_appointments: ["view"], book_appointments: ["book", "create"], cancel_appointments: ["delete"], edit_availability: ["edit"] },
+  conversations: { view_conversations: ["view"], send_sms: ["send"], send_email: ["send"], delete_messages: ["delete"] },
+  payments: { view_payments: ["view"], record_payments: ["edit"] },
+});
+
+/** Destructive checkboxes: never stored anywhere means NOT allowed (the rules always required an explicit grant). */
+const EXPLICIT_GRANT_SUBS = Object.freeze(new Set(["delete_contacts", "delete_deals", "delete_workflows", "delete_messages", "cancel_appointments"]));
+
+const isPlainObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
+/** The module's permission map for this sub-account: the per-sub-account one when it has the module, else account-wide. */
+function moduleMapFor(profile, accountId, moduleId) {
+  const scoped = profile?.subaccount_access?.[accountId]?.permissions;
+  if (isPlainObject(scoped) && Object.prototype.hasOwnProperty.call(scoped, moduleId)) return scoped[moduleId];
+  return profile?.permissions?.[moduleId];
+}
+
+/** Module switched off: stored as false or { enabled: false }. */
+const isModuleOff = (mod) => mod === false || (isPlainObject(mod) && mod.enabled === false);
+
+/** First of `keys` stored as a boolean in the module map, else undefined. */
+function firstSet(mod, keys) {
+  if (!isPlainObject(mod)) return undefined;
+  for (const k of keys) if (typeof mod[k] === "boolean") return mod[k];
+  return undefined;
+}
+
+/**
+ * The staff value of one granular checkbox (true / false), after the module switch and legacy aliases.
+ * conversations.make_calls also reads the Team page's calling.make_calls.
+ */
+function staffSubValue(profile, accountId, moduleId, subPermissionId) {
+  const mod = moduleMapFor(profile, accountId, moduleId);
+  if (isModuleOff(mod)) return false;
+  if (!subPermissionId) return true;
+  let v = firstSet(mod, [subPermissionId, ...(SUB_ALIASES[moduleId]?.[subPermissionId] || [])]);
+  if (v === undefined && moduleId === "conversations" && subPermissionId === "make_calls") {
+    v = firstSet(moduleMapFor(profile, accountId, "calling"), ["make_calls"]);
+  }
+  if (v === undefined) return !EXPLICIT_GRANT_SUBS.has(subPermissionId);
+  return v;
+}
+
+/**
  * Checks a granular staff permission for a given module/action, e.g.
  * requirePermission(request, accountId, 'contacts', 'delete').
  * platform_admin, agency_owner, and sub_account_admin/owner pass with full access.
@@ -396,16 +466,20 @@ async function requirePermission(request, accountId, moduleName, action) {
     throw new HttpsError("permission-denied", "Viewers have read-only access.");
   }
 
-  // staff
-  const perms = caller.profile?.subaccount_access?.[accId]?.permissions?.[moduleName] || caller.profile.permissions?.[moduleName];
+  // staff: the module map this sub-account stores (My Staff), else the account-wide one (Team page)
+  if (caller.profile?.subaccount_access?.[accId]?.status === "suspended") {
+    throw new HttpsError("permission-denied", "Your access to this sub-account has been disabled.");
+  }
+  const mod = moduleMapFor(caller.profile, accId, moduleName);
+  const denied = () => new HttpsError("permission-denied", `You do not have permission to ${action} ${moduleName}.`);
+  if (isModuleOff(mod)) throw denied();
+  const value = firstSet(mod, [action, ...(ACTION_ALIASES[moduleName]?.[action] || [])]);
+  // delete / dispatch need an explicit grant; create / edit / view default to allowed unless revoked
   if (action === "delete" || action === "dispatch") {
-    if (perms?.[action] === true) return caller;
-    throw new HttpsError("permission-denied", `You do not have permission to ${action} ${moduleName}.`);
+    if (value === true) return caller;
+    throw denied();
   }
-  // create / edit default to allowed for staff unless explicitly revoked
-  if (perms && perms[action] === false) {
-    throw new HttpsError("permission-denied", `You do not have permission to ${action} ${moduleName}.`);
-  }
+  if (value === false) throw denied();
   return caller;
 }
 
@@ -554,12 +628,7 @@ function staffCan(profile, accountId, moduleId, subPermissionId, subAccount = nu
   if (scoped?.status === "suspended") return false;
   const role = scoped?.role || profile.role;
   if (role === ROLES.VIEWER) return false;
-  const perms = (scoped && scoped.permissions) || profile.permissions || {};
-  const mod = perms[moduleId];
-  if (mod === false) return false;
-  if (!mod || typeof mod !== "object") return true;
-  if (mod.enabled === false) return false;
-  return subPermissionId ? mod[subPermissionId] !== false : true;
+  return staffSubValue(profile, accountId, moduleId, subPermissionId);
 }
 
 /** Throws permission-denied unless staffCan(...) allows it. `what` completes "You don't have permission to ...". */
@@ -631,6 +700,10 @@ module.exports = {
   hasAcceptedRole,
   isSuspendedInSubAccount,
   staffCan,
+  staffSubValue,
+  ACTION_ALIASES,
+  SUB_ALIASES,
+  EXPLICIT_GRANT_SUBS,
   assertStaffCan,
   canSendMessages,
   assertCanSendMessages,
