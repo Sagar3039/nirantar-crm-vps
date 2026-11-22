@@ -21,6 +21,9 @@ cd "$ROOT" || exit 1
 
 FIREBASE_TOOLS_VERSION="${FIREBASE_TOOLS_VERSION:-14.27.0}"
 FIREBASE=(npx --yes "firebase-tools@${FIREBASE_TOOLS_VERSION}")
+# firebase-tools gives itself 10 s to load functions/index.js before each batch; on a busy machine that times out
+# ("User code failed to load ... Timeout after 10000"). Seconds; override by exporting it before running.
+export FUNCTIONS_DISCOVERY_TIMEOUT="${FUNCTIONS_DISCOVERY_TIMEOUT:-60}"
 ALL_STEPS=(indexes functions hosting rules)
 
 usage() {
