@@ -29,6 +29,18 @@ export function toDate(v) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/**
+ * A calendar day such as a deal's close_date ("YYYY-MM-DD") as a local Date, so it shows the day that was picked.
+ * `new Date("2026-11-22")` is UTC midnight, which is the 21st anywhere west of UTC. Other values go through toDate.
+ */
+export function calendarDate(v) {
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) {
+    const [y, m, d] = v.trim().split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+  return toDate(v);
+}
+
 const firstDate = (rec, fields) => {
   if (!rec) return null;
   for (const f of fields) {

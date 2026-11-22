@@ -36,7 +36,9 @@ import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 import ContactOpportunities from "@/components/pipeline/modal/ContactOpportunities";
 import ContactContracts from "@/components/documents/manage/ContactContracts";
 import { isSignDocument } from "@/components/documents/manage/manageModel";
-import { contactFormDefaults } from "@/lib/localeDefaults";
+import { contactFormDefaults, currencyForAccount } from "@/lib/localeDefaults";
+import { formatMoney as formatMinor, toMinor } from "@/lib/money";
+import { paymentRecordView } from "@/lib/paymentDisplay";
 
 
 const _getDocs = async (coll, filters) => {
@@ -1252,6 +1254,8 @@ export default function ContactDetail() {
         contact_name: `${form.first_name || ""} ${form.last_name || ""}`.trim() || "Contact",
         contact_email: form.email || "",
         contact_phone: form.phone || "",
+        // Owner column on the Calendars page (it has no other owner for this appointment).
+        assigned_to: auth.currentUser?.email || "",
         sub_account_id: accountId,
         created_date: new Date().toISOString()
       };
@@ -2445,7 +2449,7 @@ export default function ContactDetail() {
                                 </p>
                               </div>
                               <StatusPill tone={inv.status === "paid" ? "green" : inv.status === "void" ? "neutral" : inv.status === "draft" ? "neutral" : "amber"} className="capitalize">{inv.status}</StatusPill>
-                              <span className="w-24 text-right text-[13px] font-medium text-ink tabular-nums">${(inv.total_cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              <span className="w-24 text-right text-[13px] font-medium text-ink tabular-nums">{formatMinor(inv.total_cents, inv.currency || currencyForAccount(subAccountData))}</span>
                               {inv.public_token ? (
                                 <a href={`/pay/invoice/${inv.public_token}`} target="_blank" rel="noreferrer" aria-label={`Open invoice ${inv.number || inv.title}`} title="Open invoice" className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
                                   <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2475,7 +2479,7 @@ export default function ContactDetail() {
                                 </p>
                               </div>
                               <StatusPill tone={tx.status === "succeeded" ? "green" : tx.status === "failed" ? "red" : tx.status === "refunded" ? "neutral" : "amber"} className="capitalize">{tx.status}</StatusPill>
-                              <span className="w-24 text-right text-[13px] font-medium text-ink tabular-nums">${(tx.amount_cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              <span className="w-24 text-right text-[13px] font-medium text-ink tabular-nums">{formatMinor(tx.amount_cents, tx.currency || currencyForAccount(subAccountData))}</span>
                             </li>
                           ))}
                         </ul>
@@ -2486,16 +2490,21 @@ export default function ContactDetail() {
                       <section className="panel overflow-hidden" aria-label="Earlier payment records">
                         <h3 className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-3">Earlier Records <span className="text-ink-4">(read-only)</span></h3>
                         <ul className="divide-y divide-line">
-                          {payments.map(p => (
+                          {payments.map(p => {
+                            // Legacy Payment docs: method / payment_method, paid / completed, Timestamp or ISO dates (lib/paymentDisplay.js).
+                            const v = paymentRecordView(p);
+                            const cur = p.currency || currencyForAccount(subAccountData);
+                            return (
                             <li key={p.id} className="flex items-center gap-3 px-4 py-2.5">
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-[13px] font-medium text-ink">{p.description || "Payment"}</p>
-                                <p className="text-[12px] text-ink-3 tabular-nums">{p.method || ""}{p.created_date ? ` · ${new Date(p.created_date).toLocaleDateString()}` : ""}</p>
+                                <p className="text-[12px] text-ink-3 tabular-nums">{v.method}{v.date ? ` · ${v.date.toLocaleDateString()}` : ""}</p>
                               </div>
-                              <StatusPill tone={p.status === "paid" ? "green" : "amber"} className="capitalize">{p.status || "recorded"}</StatusPill>
-                              <span className="w-24 text-right text-[13px] font-medium text-ink tabular-nums">${Number(p.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              <StatusPill tone={v.paid ? "green" : "amber"} className="capitalize">{v.status}</StatusPill>
+                              <span className="w-24 text-right text-[13px] font-medium text-ink tabular-nums">{formatMinor(toMinor(Number(p.amount) || 0, cur), cur)}</span>
                             </li>
-                          ))}
+                            );
+                          })}
                         </ul>
                       </section>
                     )}

@@ -25,7 +25,7 @@ import { StatCard, StatGrid, Section, EmptyState, StatusPill, NativeSelect, Tool
 import { ChartLegend, DataTable, tick, tooltipProps } from "@/components/marketing/reporting/ReportViews";
 import {
   FORECAST_RANGES, resolveForecastRange, prepareStages, forecastReport, stageMovesByDeal, findStage, defaultPipelineOf,
-  dealValue, statusOf,
+  dealValue, statusOf, calendarDate,
 } from "./forecast/forecastMath";
 import { loadAccountDeals, dealLoadMessage } from "./forecast/dealReads";
 import { BarRows, WidgetNote, stageColor, share } from "./forecast/ForecastWidgets";
@@ -502,7 +502,7 @@ export default function ForecastTab({
                     <span className="shrink-0 text-right tabular-nums">
                       <span className="block text-[13px] font-medium text-ink">{money(dealValue(deal))}</span>
                       <span className="block text-[12px] text-ink-3">
-                        {new Date(deal.close_date).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}
+                        {calendarDate(deal.close_date)?.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}
                       </span>
                     </span>
                   </button>

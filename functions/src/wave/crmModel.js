@@ -309,11 +309,12 @@ async function runListContactPayments(db, { accountId, contactId }) {
 
   const pickInvoice = (i) => ({
     id: i.id, number: i.number || null, title: i.title || "Invoice", status: i.status || "draft",
-    total_cents: Number(i.total_cents) || 0, due_date: i.due_date || null, created_at: i.created_at || null,
+    // currency: the contact page printed every amount as "$" because it was dropped here (billing/payments.js stores it).
+    total_cents: Number(i.total_cents) || 0, currency: String(i.currency || "").toUpperCase() || null, due_date: i.due_date || null, created_at: i.created_at || null,
     paid_at: i.paid_at || null, public_token: i.status && i.status !== "draft" ? i.public_token || null : null,
   });
   const pickTx = (t) => ({
-    id: t.id, description: t.description || "Payment", status: t.status || "succeeded", amount_cents: Number(t.amount_cents) || 0,
+    id: t.id, description: t.description || "Payment", status: t.status || "succeeded", amount_cents: Number(t.amount_cents) || 0, currency: String(t.currency || "").toUpperCase() || null,
     method: t.method || null, source: t.source || null, source_id: t.source_id || null, created_at: t.created_at || null,
   });
   const byDate = (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""));

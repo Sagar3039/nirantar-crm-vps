@@ -69,13 +69,13 @@ async function assignee(value, subAccountId, subAccount) {
   return member ? doc : null;
 }
 
-function message(kind, record, contact, link) {
+function message(kind, record, contact, link, timeZone = null) {
   const name = (r) => `${r?.first_name || ""} ${r?.last_name || ""}`.trim() || r?.name || r?.email || r?.phone || "a contact";
   if (kind === "new_lead") return { subject: `New contact: ${name(record)}`, text: `${name(record)} was added and assigned to you.\n\n${link}` };
   if (kind === "new_deal") return { subject: `New opportunity: ${record.title || record.name || "Untitled"}`, text: `${record.title || record.name || "A new opportunity"} was assigned to you${contact ? ` (${name(contact)})` : ""}.\n\n${link}` };
   if (kind === "deal_assigned") return { subject: `Opportunity assigned to you: ${record.title || record.name || "Untitled"}`, text: `${record.title || record.name || "An opportunity"} is now yours${contact ? ` (${name(contact)})` : ""}.\n\n${link}` };
   if (kind === "appointment_booked") {
-    const when = record.start_time ? new Date(record.start_time).toUTCString() : "";
+    const when = whenText(record.start_time, timeZone);
     return { subject: `Appointment booked: ${record.title || "Appointment"}`, text: `${record.title || "An appointment"}${when ? ` on ${when}` : ""} was booked for you.\n\n${link}` };
   }
   return { sms: `${name(contact)} replied ${REPLIED_ON[record.type] || "by SMS"}: "${String(record.description || "").slice(0, 120)}" ${link}` };
@@ -100,16 +100,40 @@ const CHANNEL_NAME = {
 
 const contactName = (r) => `${r?.first_name || ""} ${r?.last_name || ""}`.trim() || r?.name || r?.email || r?.phone || "a contact";
 const channelName = (type) => CHANNEL_NAME[type] || "SMS";
-const whenText = (iso) => {
-  const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toUTCString().replace(/:\d\d GMT$/, " UTC") : "";
-};
+/**
+ * "Dec 1, 2026, 3:30 PM GMT+5:30" in the sub-account's time zone (else the product's, IST); a date-only value
+ * ("2026-12-01", task due dates) as just that date. These used to be UTC ("Tue, 01 Dec 2026 10:00 UTC"), and a
+ * date-only due date showed as midnight UTC.
+ */
+function whenText(value, timeZone = null) {
+  if (!value) return "";
+  // An older settings form saved "America/New_York_EDT" (not an IANA name).
+  const zone = timeZone === "America/New_York_EDT" ? "America/New_York" : timeZone;
+  const tz = validZone(zone) ? zone : "Asia/Kolkata";
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    const [y, m, d] = value.trim().split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+  }
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-US", { timeZone: tz, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+}
+
+function validZone(tz) {
+  if (!tz || typeof tz !== "string") return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Title / body / in-app path of the bell entry for one notification. `unassigned`: the entry goes to the sub-account's
  * admins because nobody is assigned, so it never says "assigned to you".
  */
-function inAppEntry(kind, record, contact, subAccountId, contactId, { unassigned = false } = {}) {
+function inAppEntry(kind, record, contact, subAccountId, contactId, { unassigned = false, timeZone = null } = {}) {
   const base = `/account/${subAccountId}`;
   const who = contact ? contactName(contact) : record.contact_name || "";
   if (kind === "new_lead") {
@@ -126,7 +150,7 @@ function inAppEntry(kind, record, contact, subAccountId, contactId, { unassigned
   }
   if (kind === "appointment_booked" || kind === "appointment_cancelled") {
     const verb = kind === "appointment_booked" ? "booked" : "cancelled";
-    const when = whenText(record.start_time);
+    const when = whenText(record.start_time, timeZone);
     return {
       title: `Appointment ${verb}: ${record.title || "Appointment"}`,
       body: [who, when, unassigned && "no host assigned"].filter(Boolean).join(" · ") || `An appointment with you was ${verb}.`,
@@ -137,12 +161,12 @@ function inAppEntry(kind, record, contact, subAccountId, contactId, { unassigned
     const from = contact ? contactName(contact) : record.contact_name || record.from_number || "an unknown caller";
     return {
       title: `Missed call from ${from}`,
-      body: [record.from_number && record.from_number !== from ? record.from_number : "", whenText(record.created_date || record.created_at)].filter(Boolean).join(" · ") || "Nobody answered this call.",
+      body: [record.from_number && record.from_number !== from ? record.from_number : "", whenText(record.created_date || record.created_at, timeZone)].filter(Boolean).join(" · ") || "Nobody answered this call.",
       link: contactId ? `${base}/contacts/${contactId}` : `${base}/conversations`,
     };
   }
   if (kind === "task_assigned") {
-    const due = whenText(record.due_date || record.due_at);
+    const due = whenText(record.due_date || record.due_at, timeZone);
     return {
       title: `Task assigned: ${record.title || "Untitled task"}`,
       body: [who, due && `Due ${due}`].filter(Boolean).join(" · ") || "A task was assigned to you.",
@@ -159,7 +183,7 @@ function inAppEntry(kind, record, contact, subAccountId, contactId, { unassigned
 
 /** The bell entry's shared fields for one event (lib/notify.js writes it). */
 function bellEntry(kind, event, record, contact, subAccount, opts) {
-  const entry = inAppEntry(kind, record, contact, event.subAccountId, event.contactId || null, opts);
+  const entry = inAppEntry(kind, record, contact, event.subAccountId, event.contactId || null, { timeZone: subAccount?.timezone || null, ...(opts || {}) });
   return {
     ...entry,
     type: kind,
@@ -255,7 +279,7 @@ async function notifyOne(event) {
 
   const path = kind === "new_deal" || kind === "deal_assigned" ? "opportunities" : kind === "appointment_booked" ? "calendars" : `contacts/${event.contactId || record.id}`;
   const link = `${appUrl()}/account/${event.subAccountId}/${path}`;
-  const msg = message(kind, record, contact, link);
+  const msg = message(kind, record, contact, link, subAccount?.timezone || null);
 
   if (kind === "client_reply") {
     if (prefs.sms !== true) return "off";
@@ -285,4 +309,4 @@ async function notifyStaff(events) {
   return out;
 }
 
-module.exports = { notifyStaff, prefsOf, DEFAULTS, inAppEntry, assignee };
+module.exports = { notifyStaff, prefsOf, DEFAULTS, inAppEntry, assignee, whenText };

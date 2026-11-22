@@ -55,7 +55,8 @@ const COMPONENTS = [
   },
   {
     key: "workflows", coll: "Automation", label: "Workflows", cap: 200,
-    strip: ["enrolled_total", "enrolled_active", "run_count", "last_run_at", "last_enrolled_at", "published_at", "published_by", "current_version_id", "version"],
+    // Run counters belong to the source workflow (the list showed its Completed / Goal / Failed numbers on the copy).
+    strip: ["enrolled_total", "enrolled_active", "run_count", "completed_count", "failed_count", "stopped_count", "goal_count", "last_run_at", "last_run_status", "last_enrolled_at", "published_at", "published_by", "current_version_id", "version"],
   },
 ];
 const COMPONENT_BY_KEY = Object.fromEntries(COMPONENTS.map((c) => [c.key, c]));
@@ -694,6 +695,9 @@ function createSnapshotsService({ db, billingService: bSvc = billingService(), c
           data.enrolled_total = 0;
           data.enrolled_active = 0;
           data.run_count = 0;
+          // Snapshots captured before these were stripped still carry the source's counters.
+          for (const k of ["completed_count", "failed_count", "stopped_count", "goal_count"]) delete data[k];
+          delete data.last_run_status;
           data.owner_uid = callerUid || null;
         }
         data.triggers = (data.triggers || []).map((t) => (t?.type === "inbound_webhook" ? { ...t, config: { ...(t.config || {}), webhook_secret: randomHex(16) } } : t));

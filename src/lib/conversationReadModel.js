@@ -28,6 +28,18 @@
  *   conversation unread ("held"), in which case it stays unread until they open it again.
  */
 
+/**
+ * Did the customer send this Activity? Its stored direction decides; only records without one fall back to the old
+ * title guess ("SMS Received", "Inbound call"). The guess used to win over an explicit direction, so an outbound or
+ * workflow email whose subject said "Order Received" was shown as the customer's message and made the thread unread.
+ */
+export function activityIsInbound(a) {
+  if (!a) return false;
+  if (a.direction) return a.direction === "inbound";
+  const title = String(a.title || "");
+  return title.includes("Received") || title.includes("Inbound");
+}
+
 export const isInboundMessage = (m) => Boolean(m && (m.isIncoming || m.from === "contact" || m.direction === "inbound"));
 
 /** Messages that count for read state: everything except internal notes. */

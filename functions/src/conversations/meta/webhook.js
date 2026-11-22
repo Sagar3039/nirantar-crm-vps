@@ -163,6 +163,16 @@ async function loadContactIn(contactId, accountId) {
   return data?.sub_account_id === accountId ? { id: snap.id, ...data } : null;
 }
 
+/**
+ * Which of our Pages / Instagram accounts the contact talks to, for the conversation panel (lib/conversationChannels.js
+ * socialIdentity reads facebook_page_name / instagram_account_username; nothing wrote them, so it always said "Your
+ * connected page"). From the connection doc (meta/store.js: page_name, ig_username).
+ */
+function connectionLabel(channel, conn) {
+  if (channel === "facebook") return conn?.page_name ? { facebook_page_name: String(conn.page_name).slice(0, 200) } : {};
+  return conn?.ig_username ? { instagram_account_username: String(conn.ig_username).replace(/^@/, "").slice(0, 100) } : {};
+}
+
 /** Contact for this sender in the connection's sub-account: thread link, then the psid / igsid field, else a new one. */
 async function resolveContact({ channel, conn, ownerId, userId, cfg, threadSnap }) {
   const accountId = conn.sub_account_id;
@@ -177,12 +187,15 @@ async function resolveContact({ channel, conn, ownerId, userId, cfg, threadSnap 
   if (contact) {
     // Fill in the channel fields the contact is missing (e.g. a contact linked by hand).
     const patch = {};
+    const label = connectionLabel(channel, conn);
     if (channel === "facebook") {
       if (contact.facebook_psid !== userId) patch.facebook_psid = userId;
       if (contact.facebook_page_id !== ownerId) patch.facebook_page_id = ownerId;
+      if (label.facebook_page_name && contact.facebook_page_name !== label.facebook_page_name) patch.facebook_page_name = label.facebook_page_name;
     } else {
       if (contact.instagram_igsid !== userId) patch.instagram_igsid = userId;
       if (contact.instagram_account_id !== ownerId) patch.instagram_account_id = ownerId;
+      if (label.instagram_account_username && contact.instagram_account_username !== label.instagram_account_username) patch.instagram_account_username = label.instagram_account_username;
     }
     if (Object.keys(patch).length) {
       patch.updated_date = new Date().toISOString();
@@ -214,6 +227,7 @@ async function resolveContact({ channel, conn, ownerId, userId, cfg, threadSnap 
       ...(channel === "facebook"
         ? { facebook_psid: userId, facebook_page_id: ownerId }
         : { instagram_igsid: userId, instagram_account_id: ownerId, ...(profile?.username ? { instagram_username: String(profile.username).slice(0, 100) } : {}) }),
+      ...connectionLabel(channel, conn),
       created_date: now,
       updated_date: now,
     };
@@ -384,6 +398,7 @@ module.exports = {
   parseEvent,
   mapAttachments,
   nameFromProfile,
+  connectionLabel,
   handleEvent,
   processPayload,
   handleWebhookRequest,

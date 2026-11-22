@@ -16,6 +16,12 @@ export const CHAT_CHANNELS = ["live_chat", "facebook", "instagram"];
 /** Activity types the inbox shows as conversation messages. */
 export const INBOX_MESSAGE_TYPES = ["sms", "whatsapp", "email", "call", "note", ...CHAT_CHANNELS];
 
+/**
+ * Activity types that are conversations with a customer (no internal notes), for counts such as the Launchpad's.
+ * voicemail: the fallback type voiceWebhooks writes when a recording has no call to attach to.
+ */
+export const CONVERSATION_ACTIVITY_TYPES = [...INBOX_MESSAGE_TYPES.filter((t) => t !== "note"), "voicemail"];
+
 export const CHANNEL_LABELS = {
   sms: "SMS",
   whatsapp: "WhatsApp",

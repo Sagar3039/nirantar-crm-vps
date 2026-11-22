@@ -252,7 +252,8 @@ export default function AccountAIAgents() {
     const sum = (k) => recent.reduce((s, u) => s + (Number(u[k]) || 0), 0);
     const byAgent = {};
     for (const u of recent) {
-      const k = u.agent_id || "none";
+      // Workflow "AI" steps log usage with agent_id null and kind "workflow" (automation/actions/ai.js).
+      const k = u.agent_id || (u.kind === "workflow" ? "__workflow" : "none");
       byAgent[k] = byAgent[k] || { calls: 0, input: 0, output: 0, auto: 0, suggest: 0, test: 0 };
       byAgent[k].calls += 1;
       byAgent[k].input += Number(u.input_tokens) || 0;
@@ -401,7 +402,7 @@ export default function AccountAIAgents() {
                   <tbody className="divide-y divide-line">
                     {Object.entries(usageStats.byAgent).map(([id, u]) => (
                       <tr key={id} className="tabular-nums text-ink-2">
-                        <td className="px-5 py-2.5 text-ink">{agentName[id] || "Deleted agent"}</td>
+                        <td className="px-5 py-2.5 text-ink">{id === "__workflow" ? "Workflow AI steps" : agentName[id] || (id === "none" ? "No agent" : "Deleted agent")}</td>
                         <td className="px-3 py-2.5 text-right">{u.calls}</td>
                         <td className="px-3 py-2.5 text-right">{u.auto || 0}</td>
                         <td className="px-3 py-2.5 text-right">{u.suggest || 0}</td>

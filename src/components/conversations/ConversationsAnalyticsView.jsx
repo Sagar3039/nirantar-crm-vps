@@ -1,14 +1,17 @@
 import { useMemo } from "react";
 import { MessagesSquare } from "lucide-react";
 import { Page, PageHeader, StatCard, Section, EmptyState } from "@/components/app/kit";
+import { lastVisibleMessage, messageRole } from "@/lib/conversationReadModel";
 
 export default function ConversationsAnalyticsView({ contacts = [], messages = {} }) {
   const stats = useMemo(() => {
     const all = Object.values(messages).flat();
     const sent = all.filter(m => m.from === "me").length;
-    const received = all.length - sent;
+    // Internal notes (from "team") are neither sent nor received.
+    const received = all.filter(m => m.from === "contact").length;
     const active = Object.values(messages).filter(t => t.length > 0).length;
-    const awaiting = Object.values(messages).filter(t => t.slice(-1)[0]?.from === "contact").length;
+    // Same rule as the inbox "Unanswered" filter: the customer had the last word (notes and answered calls do not count).
+    const awaiting = Object.values(messages).filter(t => messageRole(lastVisibleMessage(t)) === "customer").length;
     const last7 = all.filter(m => new Date(m.timestamp).getTime() > Date.now() - 7 * 86400000).length;
     return { sent, received, active, awaiting, last7, contacts: contacts.length };
   }, [messages, contacts]);

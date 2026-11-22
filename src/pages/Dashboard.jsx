@@ -14,6 +14,7 @@ import OnboardingWizard from "@/components/onboarding/OnboardingWizard";
 import { _listDocs } from "@/lib/firestoreCrud";
 import { collection, query, where, getAggregateFromServer, count, sum } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
 import { CREATED_FIELDS, DEAL_CLOSED_FIELDS, recordDate, periodTotals, trendOf } from "@/components/marketing/reporting/reportData";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
@@ -23,6 +24,9 @@ import { prepareStages, defaultPipelineOf, dealProbability, dealClosedAt, status
 import { WidgetNote } from "@/components/pipeline/forecast/ForecastWidgets";
 import { DataTable } from "@/components/marketing/reporting/ReportViews";
 import { currencyOf, sharedCurrency } from "@/components/marketing/reporting/reportData";
+
+/** Activity types shown under "Calls & SMS" in the activity stream (every messaging channel; "message" is legacy). */
+const MESSAGE_ACTIVITY_TYPES = new Set([...CONVERSATION_ACTIVITY_TYPES.filter((t) => t !== "call"), "message"]);
 
 const DONUT_COLORS = {
   lead: "#3b82f6",       // Blue
@@ -353,7 +357,8 @@ export default function Dashboard() {
         icon = Phone;
         badgeClass = "bg-blue-500/10 text-blue-300 dark:bg-blue-900/30 dark:text-blue-300";
         category = "calls_sms";
-      } else if (act.type === "sms" || act.type === "message") {
+      } else if (MESSAGE_ACTIVITY_TYPES.has(act.type)) {
+        // WhatsApp, email, website chat, Facebook, Instagram and voicemail are conversations too (they fell under Tasks).
         icon = MessageSquare;
         badgeClass = "bg-blue-500/10 text-blue-300 dark:bg-blue-900/30 dark:text-blue-300";
         category = "calls_sms";
@@ -845,10 +850,10 @@ export default function Dashboard() {
 
         {/* Today: reminder + time tracker */}
         <div className="flex flex-col gap-3">
+          {/* No meeting is stored anywhere: the card used to show a made-up "Today, 2:00 – 4:00 PM" slot. */}
           <Section
             title="Pipeline Review"
-            description="Today, 2:00 – 4:00 PM"
-            actions={<StatusPill tone="blue">Today</StatusPill>}
+            description="Open opportunities across your sub-accounts"
           >
             <p className="text-[13px] text-ink-2">
               Review {metrics.openOpportunitiesCount} open {metrics.openOpportunitiesCount === 1 ? "deal" : "deals"} across {subAccounts.length || 1} {subAccounts.length === 1 ? "account" : "accounts"}.

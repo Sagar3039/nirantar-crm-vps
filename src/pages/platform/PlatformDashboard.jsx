@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
+import { isActiveSubAccount } from "@/lib/subAccountScope";
 
 export default function PlatformDashboard() {
   const navigate = useNavigate();
@@ -51,7 +52,8 @@ export default function PlatformDashboard() {
 
   const activeAgenciesCount = agencies.filter((a) => a.status !== "suspended").length;
   const suspendedAgenciesCount = agencies.filter((a) => a.status === "suspended").length;
-  const activeSubAccountsCount = subAccounts.filter((s) => s.status !== "suspended").length;
+  // Paused and scheduled-for-deletion accounts (lifecycle_status) are not active either.
+  const activeSubAccountsCount = subAccounts.filter(isActiveSubAccount).length;
   const activeUsersCount = usersList.filter((u) => u.status === "active").length;
   const pendingUsersCount = usersList.filter((u) => u.status === "pending").length;
 
