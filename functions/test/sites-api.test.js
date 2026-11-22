@@ -67,6 +67,9 @@ test("submitForm creates a contact in the form's sub-account, a submission and a
   assert.deepEqual(c.custom_fields, { cf1: "High" });
   assert.deepEqual(c.tags, ["website lead"]);
   assert.equal(c.attribution.utm_source, "google");
+  assert.equal(c.last_activity_type, "form", "a form submission is the contact's last activity");
+  assert.equal(c.last_activity_at, c.last_activity, "canonical field and the legacy one agree");
+  assert.ok(Date.parse(c.last_activity_at) > 0);
   const [sub] = docs("FormSubmission");
   assert.equal(sub.form_id, "f1");
   assert.equal(sub.contact_id, c.id);
@@ -91,6 +94,13 @@ test("submitForm updates an existing contact by email and merges tags case-insen
   const c = store.get("Contact/c1");
   assert.equal(c.first_name, "Known");
   assert.deepEqual(c.tags, ["Website Lead"]);
+  assert.equal(c.last_activity_type, "form");
+  assert.ok(Date.parse(c.last_activity_at) > 0);
+
+  // A contact whose last activity is already later (clock skew, a newer message) is not moved back.
+  store.set("Contact/c1", { ...store.get("Contact/c1"), last_activity_at: "2099-01-01T00:00:00.000Z", last_activity_type: "sms_inbound" });
+  await api.submitFormHandler({ accountId: "s1", formId: "f1", answers: { name: "Known Person", email: "known@x.com" } }, { ip: "1.1.1.2" });
+  assert.deepEqual([store.get("Contact/c1").last_activity_at, store.get("Contact/c1").last_activity_type], ["2099-01-01T00:00:00.000Z", "sms_inbound"]);
   assert.equal(docs("Contact").length, 2, "no duplicate contact");
 });
 

@@ -3,9 +3,12 @@
  * audience. Same rules as the browser's src/lib/smartListFilter.js (keep them in step):
  *   SmartList.filters = { match: "all" | "any", groups: [{ match, conditions: [{ field, operator, value }] }] }
  *   fields: standard contact fields, custom.<customFieldId>, tags, created, last_activity, lead_score
+ *   (last_activity = Contact.last_activity_at, kept by the server; older contacts: their legacy fields, lib/lastActivity.js)
  * Older lists (status / tag / source / hasPhone / hasEmail / contact_ids) still work. `assigned_to` compares the
  * stored value as text (uid / email / name), without resolving team members.
  */
+
+const { lastActivityOf } = require("../lib/lastActivity");
 
 const DAY = 86400000;
 
@@ -34,7 +37,7 @@ const toTime = (v) => {
 function contactValue(c = {}, key) {
   if (key === "full_name") return `${c.first_name || ""} ${c.last_name || ""}`.trim();
   if (key === "created") return c.created_date || c.created_at || c.createdAt || null;
-  if (key === "last_activity") return c.last_contacted || c.last_activity_at || c.updated_at || null;
+  if (key === "last_activity") return lastActivityOf(c);
   if (key === "tags") return Array.isArray(c.tags) ? c.tags : [];
   if (key === "lead_score") return c.lead_score ?? c.score;
   if (key.startsWith("custom.")) return (c.custom_fields || {})[key.slice(7)];

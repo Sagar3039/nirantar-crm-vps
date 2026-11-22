@@ -257,6 +257,8 @@ test("webhook: a new lead becomes a contact with mapped fields, form tag, attrib
   assert.equal(contact.city, "Mumbai");
   assert.equal(contact.source, "Facebook Lead Ad");
   assert.equal(contact.created_source, "facebook_lead_ads");
+  assert.equal(contact.last_activity_type, "lead_ad");
+  assert.ok(Date.parse(contact.last_activity_at) > 0);
   assert.deepStrictEqual(contact.tags, ["Diwali enquiry"], "tagged with the form name by default");
   assert.deepStrictEqual(
     [contact.attribution.form_id, contact.attribution.ad_id, contact.attribution.campaign_id, contact.attribution.campaign_name, contact.attribution.leadgen_id],
@@ -330,7 +332,9 @@ test("dedupe: an existing contact with the same email (any case) or phone (any s
   assert.equal(c.phone, "+91 11111 11111", "identity fields are never overwritten");
   assert.deepStrictEqual(c.tags, ["VIP", "Diwali enquiry"]);
   assert.deepStrictEqual(c.attribution, { source: "website" }, "first-touch attribution kept");
+  assert.equal(c.last_activity_type, "lead_ad", "an existing contact's last activity moves to the lead");
   assert.equal(get("Contact/other").first_name, "Same email elsewhere", "other sub-accounts untouched");
+  assert.equal(get("Contact/other").last_activity_at, undefined);
   assert.equal(get(`LeadAdsLead/${LEAD}`).contact_created, false);
 
   // matched by phone: stored as a 10-digit national number, or exactly as the lead typed it

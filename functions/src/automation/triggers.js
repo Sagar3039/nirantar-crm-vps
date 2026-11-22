@@ -16,6 +16,7 @@
  *   Activity     written -> inbound_message_received (SMS / WhatsApp / email), note_added / note_changed,
  *                           task_added / task_completed (+ keeps the task's due reminders in step, sweeps.js)
  *   Appointment  (afterWrite) re-checks Waits anchored to a rescheduled / cancelled appointment
+ *   Activity / Appointment / Deal (bookkeeping) also move the contact's last_activity_at forward (lib/lastActivity.js)
  *   Schedule     every minute -> scheduler / task_due_reminder / legacy Task task_completed / review_received
  *                                (sweeps.runMinuteSweeps), then wakes contacts whose Wait / retry / queue time has
  *                                come (batches for ~8 min)
@@ -105,15 +106,29 @@ function writtenHandler(detect, { afterWrite = null, bookkeeping = null } = {}) 
  */
 const rollup = (kind) => (docId, before, after, eventId = null) => require("../reporting/report").applyWrite(require("../lib/admin").db, kind, before, after, { eventId });
 
-/** New contacts: roll-ups plus a "Contact created" entry on their timeline (lib/contactCreated.js), whoever made them. */
-async function contactBookkeeping(docId, before, after, eventId = null) {
-  const { db: adminDb } = require("../lib/admin");
-  const jobs = [rollup("Contact")(docId, before, after, eventId)];
-  if (!before && after) jobs.push(require("../lib/contactCreated").logContactCreated(adminDb, docId, before, after));
-  const results = await Promise.allSettled(jobs);
+/** Runs bookkeeping jobs side by side: one failing never stops the others (the first failure is rethrown, logged). */
+async function allJobs(jobs) {
+  const results = await Promise.allSettled(jobs.map((job) => Promise.resolve().then(job)));
   const failed = results.find((r) => r.status === "rejected");
   if (failed) throw failed.reason;
 }
+
+/** New contacts: roll-ups plus a "Contact created" entry on their timeline (lib/contactCreated.js), whoever made them. */
+async function contactBookkeeping(docId, before, after, eventId = null) {
+  const { db: adminDb } = require("../lib/admin");
+  const jobs = [() => rollup("Contact")(docId, before, after, eventId)];
+  if (!before && after) jobs.push(() => require("../lib/contactCreated").logContactCreated(adminDb, docId, before, after));
+  await allJobs(jobs);
+}
+
+/**
+ * The contact's "Last Activity" (lib/lastActivity.js: last_activity_at / last_activity_type), next to the roll-ups.
+ * `apply` is applyActivityWrite / applyAppointmentWrite / applyDealWrite; writes that are not activity return at once.
+ */
+const withLastActivity = (apply, books = null) => (docId, before, after, eventId = null) => allJobs([
+  ...(books ? [() => books(docId, before, after, eventId)] : []),
+  () => require("../lib/lastActivity")[apply](require("../lib/admin").db, before, after),
+]);
 
 /** Deals: say so when the loop guard stops a chain of workflow-made changes. */
 function logDealHopLimit(docId, before, after) {
@@ -128,7 +143,9 @@ const writeHandlers = {
     afterWrite: (id, before, after) => require("./opportunityJobs").syncContactToDeals(id, before, after),
     bookkeeping: contactBookkeeping,
   }),
-  Deal: writtenHandler(engine.detectDealEvents, { afterWrite: logDealHopLimit }),
+  // Deals created / moved / won / lost by a person count as the contact's activity (bulk moves, the API and imports
+  // write no Activity of their own).
+  Deal: writtenHandler(engine.detectDealEvents, { afterWrite: logDealHopLimit, bookkeeping: withLastActivity("applyDealWrite") }),
 };
 
 const automationOnContactWrite = onDocumentWritten(options("Contact/{docId}"), writeHandlers.Contact);
@@ -138,7 +155,10 @@ function retargetAppointmentWaits(docId, before, after) {
   return require("./runner").retargetAppointmentWaits(docId, before, after);
 }
 
-writeHandlers.Appointment = writtenHandler(engine.detectAppointmentEvents, { afterWrite: retargetAppointmentWaits, bookkeeping: rollup("Appointment") });
+writeHandlers.Appointment = writtenHandler(engine.detectAppointmentEvents, {
+  afterWrite: retargetAppointmentWaits,
+  bookkeeping: withLastActivity("applyAppointmentWrite", rollup("Appointment")),
+});
 const automationOnAppointmentWrite = onDocumentWritten(options("Appointment/{docId}"), writeHandlers.Appointment);
 
 // Clicks recorded by the trackLink endpoint ("Trigger Link Clicked").
@@ -146,9 +166,10 @@ const automationOnLinkClick = onDocumentWritten(options("TriggerLinkClick/{docId
 
 // Activity covers inbound messages, notes and tasks (created / completed), so it is watched on every write. A task's
 // "Task due reminder" docs follow its due date / status (sweeps.syncTaskReminders; returns at once for non-tasks).
+// New messages, calls, notes, tasks, bookings, forms... also move their contact's last_activity_at forward.
 writeHandlers.Activity = writtenHandler(engine.detectActivityEvents, {
   afterWrite: (id, before, after) => require("./sweeps").syncTaskReminders(id, before, after),
-  bookkeeping: rollup("Activity"),
+  bookkeeping: withLastActivity("applyActivityWrite", rollup("Activity")),
 });
 const automationOnActivityWrite = onDocumentWritten(options("Activity/{docId}"), writeHandlers.Activity);
 

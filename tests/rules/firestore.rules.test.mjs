@@ -235,6 +235,19 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('ownerA'), 'Contact', 'c1').update({ agency_id: 'B' }));
     });
     it('a disabled user cannot write even with the right assignment', () => assertFails(ref(as('disabled'), 'Contact', 'c1').update({ name: 'x' })));
+    it('last activity is server-only: never set on create, never changed, but edits that leave it alone pass', async () => {
+      const at = '2026-11-20T10:00:00.000Z';
+      await env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('Contact').doc('c1').update({ last_activity_at: at, last_activity_type: 'sms_inbound' }));
+      for (const who of ['staffS1', 'adminS1', 'ownerA']) {
+        await assertFails(ref(as(who), 'Contact', `la_${who}`).set({ ...newContact('S1'), last_activity_at: '2099-01-01T00:00:00.000Z' }));
+        await assertFails(ref(as(who), 'Contact', `lt_${who}`).set({ ...newContact('S1'), last_activity_type: 'note' }));
+        await assertFails(ref(as(who), 'Contact', 'c1').update({ last_activity_at: '2099-01-01T00:00:00.000Z' }));
+        await assertFails(ref(as(who), 'Contact', 'c1').update({ last_activity_type: 'note' }));
+      }
+      // Writing the stored values back unchanged (a whole-contact save) and other fields still work.
+      await assertSucceeds(ref(as('staffS1'), 'Contact', 'c1').update({ name: 'edited', last_activity_at: at, last_activity_type: 'sms_inbound' }));
+      await assertSucceeds(ref(as('staffS1'), 'Contact', 'c1').update({ last_activity: at }));
+    });
   });
 
   describe('sub-account settings document', () => {

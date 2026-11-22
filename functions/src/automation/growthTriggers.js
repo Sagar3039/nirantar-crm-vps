@@ -9,7 +9,8 @@
  *   PayInvoice        status sent      -> invoice_sent;  status paid -> invoice_paid
  * (invoice_overdue, subscriptions and memberships: see ./sweeps.js and ./emit.js)
  *
- * The same watchers put form submissions and payments (received / failed) in the team's bell (lib/notifyEvents.js).
+ * The same watchers put form submissions and payments (received / failed) in the team's bell (lib/notifyEvents.js),
+ * and a payment received / invoice paid becomes the contact's last activity (lib/lastActivity.js).
  *
  * Calls (call_missed / call_completed) and inbound email ("Customer replied") come from Activity and are
  * detected by the existing automationOnActivityWrite watcher (engine.detectActivityEvents).
@@ -47,6 +48,24 @@ async function resolveContactId(event) {
 }
 
 /**
+ * A payment received / invoice paid is the contact's latest activity (lib/lastActivity.js), once per contact. Never
+ * throws: a failure here must not hold up the workflows.
+ */
+async function touchPayments(events, record) {
+  const LA = require("../lib/lastActivity");
+  const seen = new Set();
+  for (const e of events) {
+    if (!LA.PAYMENT_EVENT_TYPES.has(e.type) || seen.has(e.contactId)) continue;
+    seen.add(e.contactId);
+    try {
+      await LA.touchLastActivity(db, { contactId: e.contactId, subAccountId: e.subAccountId, type: "payment", at: record?.paid_at || record?.updated_at || record?.created_at || null });
+    } catch (err) {
+      console.error(`[automation] last activity (payment) failed for contact ${e.contactId}:`, err);
+    }
+  }
+}
+
+/**
  * Shared handler: detect events, resolve contacts, run workflows. Exported for tests.
  * `notify(docId, before, after)`: the bell entry for the team (lib/notifyEvents.js), run after the workflows and
  * independently of them (one failing never skips the other).
@@ -66,7 +85,11 @@ function growthHandler(detect, { notify = null } = {}) {
         const { contactEmail, ...rest } = e; // eslint-disable-line no-unused-vars
         events.push({ ...rest, contactId, record: after ? { id: docId, ...after } : null });
       }
-      if (events.length) await processEvents(events, event.id, { deadline });
+      if (events.length) {
+        // Side by side: the last-activity stamp never waits behind a long workflow run.
+        const [workflows] = await Promise.allSettled([processEvents(events, event.id, { deadline }), touchPayments(events, after)]);
+        if (workflows.status === "rejected") throw workflows.reason;
+      }
     } catch (err) {
       console.error(`[automation] growth trigger failed for ${event.document || docId}:`, err);
     }

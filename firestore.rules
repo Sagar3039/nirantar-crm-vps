@@ -704,14 +704,23 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
+    // "Last Activity" (last_activity_at / last_activity_type) is kept by Cloud Functions only (functions/src/lib/
+    // lastActivity.js: it only ever moves forward). A browser can neither set it on a new contact nor change it, so
+    // nobody can pin a contact to the top (or bottom) of the "Recent activity" sort; edits that leave it alone pass.
+    function contactServerKeys() {
+      return ['last_activity_at', 'last_activity_type'];
+    }
+
     match /Contact/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       // CSV imports (created_source "import") also need My Staff > Contacts > "Import contacts from CSV" (admins first).
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create')
+        && !request.resource.data.keys().hasAny(contactServerKeys())
         && (request.resource.data.get('created_source', '') != 'import'
             || staffModulePermission(docSubAccount(request.resource.data), 'contacts', 'import') != false
             || isAdminForDoc(request.resource.data));
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts')
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(contactServerKeys());
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
