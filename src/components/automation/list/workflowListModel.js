@@ -35,6 +35,17 @@ export function editableConfig(w) {
 const num = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Math.max(0, Number(v)));
 
 /**
+ * Runs that reached the end of the workflow. The engine counts them in `completed_count` (runner.finishCounters:
+ * success, partial, skipped). `run_count` counts EVERY finished run - failed ones too - so it is only an estimate for
+ * workflows from before completed_count existed, minus the failures counted since.
+ */
+function completedCount(w) {
+  const completed = num(w?.completed_count);
+  if (completed !== null) return completed;
+  return Math.max(0, (num(w?.run_count) ?? 0) - (num(w?.failed_count) ?? 0));
+}
+
+/**
  * Counters shown in the list. enrolled / active / completed / goal come from the counters the engine keeps on the
  * workflow; failed uses a `failed_count` counter when the engine keeps one, else the failed runs found in the recent
  * runs the page loaded (failedRecent: { [workflowId]: n }).
@@ -43,7 +54,7 @@ export function workflowCounts(w, failedRecent = {}) {
   return {
     enrolled: totalEnrolled(w),
     active: activeEnrolled(w),
-    completed: num(w?.run_count) ?? 0,
+    completed: completedCount(w),
     goal: num(w?.goal_count) ?? 0,
     failed: num(w?.failed_count) ?? num(w?.stats?.failed) ?? (failedRecent[w?.id] || 0),
   };
