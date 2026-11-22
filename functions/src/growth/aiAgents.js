@@ -20,7 +20,7 @@ const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const dns = require("node:dns").promises;
 const net = require("node:net");
 const { db } = require("../lib/admin");
-const { requireAccountAccess, requirePermission, requireString } = require("../lib/guard");
+const { requireAccountAccess, requirePermission, requireString, assertStaffCan, loadSubAccount } = require("../lib/guard");
 const engine = require("../automation/engine");
 const { isChannelDnd, parseOptKeyword } = require("../conversations/helpers");
 
@@ -451,6 +451,16 @@ const aiAgentStatus = onCall({}, async (request) => {
   return { configured: Boolean(deps.apiKey()) && sdk, keyPresent: Boolean(deps.apiKey()), sdkInstalled: sdk, model: MODEL };
 });
 
+/**
+ * Creating, changing, testing or deleting an agent: the generic settings permission (admins pass first) plus
+ * My Staff > AI Agents > "View & manage AI agents" (ai_agents.manage_agents, module switch included).
+ */
+async function requireAgentManager(request, accountId, action) {
+  const caller = await requirePermission(request, accountId, "settings", action);
+  assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "ai_agents", "manage_agents", "manage AI agents", await loadSubAccount(accountId));
+  return caller;
+}
+
 async function loadOwnAgent(accountId, agentId) {
   const agent = await loadDoc("AIAgent", requireString(agentId, "agentId"));
   if (!agent || agent.sub_account_id !== accountId || agent.deleted_at) throw new HttpsError("not-found", "Agent not found.");
@@ -459,7 +469,7 @@ async function loadOwnAgent(accountId, agentId) {
 
 const aiAgentSave = onCall(async (request) => {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
-  const caller = await requirePermission(request, accountId, "settings", "edit");
+  const caller = await requireAgentManager(request, accountId, "edit");
   await deps.checkModule(accountId);
   const clean = sanitizeAgent(request.data?.agent);
   const now = new Date().toISOString();
@@ -480,7 +490,7 @@ const aiAgentSave = onCall(async (request) => {
 
 const aiAgentDelete = onCall(async (request) => {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
-  await requirePermission(request, accountId, "settings", "delete");
+  await requireAgentManager(request, accountId, "delete");
   const agent = await loadOwnAgent(accountId, request.data?.agentId);
   await db.collection("AIAgent").doc(agent.id).delete();
   return { success: true };
@@ -488,7 +498,7 @@ const aiAgentDelete = onCall(async (request) => {
 
 const aiAgentRefreshKnowledge = onCall({ timeoutSeconds: 120 }, async (request) => {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
-  await requirePermission(request, accountId, "settings", "edit");
+  await requireAgentManager(request, accountId, "edit");
   const agent = await loadOwnAgent(accountId, request.data?.agentId);
   const urls = (agent.knowledge?.urls || []).slice(0, MAX_URLS);
   const url_snapshots = [];
@@ -507,7 +517,7 @@ const aiAgentRefreshKnowledge = onCall({ timeoutSeconds: 120 }, async (request) 
 
 const aiAgentTest = onCall({ timeoutSeconds: 120 }, async (request) => {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
-  await requirePermission(request, accountId, "settings", "edit");
+  await requireAgentManager(request, accountId, "edit");
   await deps.checkModule(accountId);
   const agent = await loadOwnAgent(accountId, request.data?.agentId);
   const message = str(request.data?.message, 4000);

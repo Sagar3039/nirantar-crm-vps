@@ -40,7 +40,7 @@ import {
   DialogDescription,
   DialogFooter
 } from "@/components/ui/dialog";
-import { MODULE_PERMISSIONS_CONFIG } from "@/lib/permissions";
+import { MODULE_PERMISSIONS_CONFIG, storedBoxValue } from "@/lib/permissions";
 import { confirmAction } from "@/components/app/confirm";
 import { uploadFile, resizeImageToBlob } from "@/lib/storageUpload";
 import { COUNTRIES } from "@/utils/countries";
@@ -461,10 +461,12 @@ export default function SubAccountStaffManager({ accountId }) {
     const fullPerms = {};
     MODULE_PERMISSIONS_CONFIG.forEach(m => {
       fullPerms[m.id] = {
-        enabled: existingPerms[m.id]?.enabled !== false,
+        enabled: existingPerms[m.id] !== false && existingPerms[m.id]?.enabled !== false,
       };
+      // Through the legacy keys the Team page writes (contacts.delete, calendars.book, ...), so saving here never
+      // turns on something that was off there; destructive boxes never stored show unticked, as enforced.
       m.subPermissions.forEach(sp => {
-        fullPerms[m.id][sp.id] = existingPerms[m.id]?.[sp.id] !== false;
+        fullPerms[m.id][sp.id] = storedBoxValue(existingPerms[m.id], m.id, sp.id);
       });
     });
     // Calling (incl. "Access Call Recordings") isn't a module above: carry it over, or saving would drop it.

@@ -58,6 +58,7 @@ const waveFiles = [
   'data-rights.test.js',
   'security-hardening.test.js',
   'subaccount-admin-scope.test.js',
+  'team-permissions.test.js',
   'error-reporting.test.js',
   'browser-compat.test.js',
   'razorpay-billing.test.js',
