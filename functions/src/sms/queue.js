@@ -14,6 +14,7 @@ const dlt = require("./dlt");
 const store = require("./store");
 const routing = require("./routing");
 const { STATUS_RANK, isTerminal } = require("./msg91");
+const { statusTimestamps } = require("../lib/messageStatus");
 
 const LEASE_MS = 5 * 60 * 1000;
 const RETRY_MS = 10 * 60 * 1000;
@@ -30,17 +31,20 @@ async function activitiesFor(accountId, providerSid) {
  * Applies a delivery status to the message's Activity (never moving it backwards) and to its bulk-send recipient row.
  * Returns true when an Activity was found.
  */
-async function applyStatusToActivity(accountId, providerSid, status, { code = null, reason = null } = {}) {
+async function applyStatusToActivity(accountId, providerSid, status, { code = null, reason = null, at = null } = {}) {
   const docs = await activitiesFor(accountId, providerSid);
   if (!docs.length) return false;
+  const nowIso = new Date().toISOString();
   for (const doc of docs) {
     const cur = doc.data();
     if (isTerminal(cur.status) || (STATUS_RANK[cur.status] ?? 0) > (STATUS_RANK[status] ?? 0)) continue;
     await doc.ref.set({
       status,
+      // delivered_at / failed_at (first report only): when the report reached us, for Conversations "Message info"
+      ...statusTimestamps(cur, status, at || nowIso),
       ...(code !== null && code !== undefined ? { error_code: String(code) } : {}),
       ...(reason ? { error_message: String(reason).slice(0, 300) } : {}),
-      updated_date: new Date().toISOString(),
+      updated_date: nowIso,
     }, { merge: true });
     await require("../smsWebhooks").recordBulkDelivery(cur, status, code);
   }
@@ -115,7 +119,8 @@ async function processQueued(ref, now = routing.deps.now()) {
     const res = await routing.sendPlannedNow(accountId, config, plan, q.to, { agencyId: config.agency_id || null });
     await ref.update({ status: "sent", send_after: null, lease_until: null, request_id: res.sid, sent_at: new Date().toISOString(), error: null, updated_at: new Date().toISOString() });
     const docs = await activitiesFor(accountId, placeholder);
-    for (const doc of docs) await doc.ref.set({ provider_sid: res.sid, status: "sent", queued_until: null, updated_date: new Date().toISOString() }, { merge: true });
+    const sentIso = new Date().toISOString();
+    for (const doc of docs) await doc.ref.set({ provider_sid: res.sid, status: "sent", sent_at: sentIso, queued_until: null, updated_date: sentIso }, { merge: true });
     return "sent";
   } catch (err) {
     const retry = err?.code === "unavailable" && q.attempts < MAX_ATTEMPTS;
@@ -133,7 +138,7 @@ async function reconcileReports(now = new Date(), limit = 100) {
   let synced = 0;
   for (const doc of snap.docs) {
     const log = doc.data();
-    const found = await applyStatusToActivity(log.sub_account_id, log.request_id, log.status, { code: log.status_code ?? null, reason: log.failure_reason || null });
+    const found = await applyStatusToActivity(log.sub_account_id, log.request_id, log.status, { code: log.status_code ?? null, reason: log.failure_reason || null, at: log.updated_at || null });
     const tooOld = now.getTime() - new Date(log.updated_at || log.created_at || 0).getTime() > RECONCILE_GIVE_UP_MS;
     if (found || tooOld) {
       await doc.ref.update({ needs_activity_sync: false });

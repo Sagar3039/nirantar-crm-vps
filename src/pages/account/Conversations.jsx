@@ -33,6 +33,7 @@ import { conversationReadState, shouldAutoMarkRead, buildMarkReadWrites, countUn
 import usePageAttention from "@/lib/usePageAttention";
 import { formatCallDuration } from "@/lib/callUtils";
 import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
+import { pickMessageMeta } from "@/lib/messageInfoModel";
 import ManualActionsView from "@/components/conversations/ManualActionsView";
 import SnippetsView from "@/components/conversations/SnippetsView";
 import TriggerLinksView from "@/components/conversations/TriggerLinksView";
@@ -174,6 +175,7 @@ function activityToMessage(a) {
     from_email: a.from_email || "",
     scheduled_message_id: a.scheduled_message_id || null,
     channel_thread_id: a.channel_thread_id || null, // website chat session / Facebook / Instagram thread
+    meta: pickMessageMeta(a), // the stored fields as they are, for the "⋮" menu's Message Info (read-only)
   };
 }
 
@@ -1778,6 +1780,11 @@ export default function Conversations() {
                     isUnread={activeIsUnread}
                     onToggleRead={() => activeSelected && toggleConversationRead(activeSelected.id)}
                     onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
+                    // The contact page opens on its Activity timeline; a merged duplicate's message opens that contact.
+                    onViewActivity={(m) => {
+                      const cid = (typeof m?.contact_id === "string" && m.contact_id) || activeSelected?.id;
+                      if (cid) navigate(`/account/${accountId}/contacts/${cid}`);
+                    }}
                     onCall={() => {
                       if (activeSelected?.phone) {
                         requestDialer(activeSelected.phone, true);

@@ -19,6 +19,7 @@ export default function ConversationPanel({
   onSend,
   onCall,
   onRetry,
+  onViewActivity,
   user,
   staffList = [],
   starred = false,
@@ -54,6 +55,7 @@ export default function ConversationPanel({
       error={msgError}
       onCall={onCall}
       onRetry={onRetry}
+      onViewActivity={onViewActivity}
       currentUser={user}
       staffList={staffList}
       starred={starred}

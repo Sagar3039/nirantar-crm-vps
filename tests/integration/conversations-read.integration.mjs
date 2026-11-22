@@ -16,6 +16,8 @@ globalThis.localStorage = w.localStorage;
 globalThis.sessionStorage = w.sessionStorage;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.AbortController = w.AbortController; globalThis.AbortSignal = w.AbortSignal;
+// Node has its own Event / CustomEvent; menus and dialogs dispatch them on jsdom elements, which only accept jsdom's.
+globalThis.Event = w.Event; globalThis.CustomEvent = w.CustomEvent;
 w.matchMedia = w.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
 globalThis.matchMedia ??= w.matchMedia;
 class RO { observe() {} unobserve() {} disconnect() {} } w.ResizeObserver = RO; w.IntersectionObserver = RO; globalThis.ResizeObserver = RO; globalThis.IntersectionObserver = RO;
@@ -314,6 +316,56 @@ await addActivity({ contact_id: 'c3', type: 'sms', direction: 'outbound', automa
 check('S18 an automated reply leaves Carol\'s message unread', rowState('Carol').unread === true, JSON.stringify(rowState('Carol')));
 await addActivity({ contact_id: 'c3', type: 'sms', direction: 'outbound', title: 'SMS Sent', description: 'Hi Carol, we open at 9.', from_number: '+1555', to_number: '+9198' }); await settle(6);
 check('S18 a real reply from a person marks it read', rowState('Carol').unread === false, JSON.stringify(rowState('Carol')));
+await unmount();
+
+// ---------- S19: the "⋮" message menu and Message Info ----------
+const SID = 'SM' + 'a'.repeat(32);
+const copied = [];
+const clip = { writeText: async (t) => { copied.push(t); } };
+for (const nav of [globalThis.navigator, window.navigator]) { try { Object.defineProperty(nav, 'clipboard', { value: clip, configurable: true }); } catch {} }
+const sentSms = [];
+mock.callables.sendSms = (payload) => { sentSms.push(payload); return { success: true, sid: 'SMnew' }; };
+const menuFor = (text) => [...document.querySelectorAll('[data-message-menu]')].find((b) => b.closest('.group\\/msg')?.textContent.includes(text));
+const openMenu = async (btn) => { await act(async () => { btn.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }); await settle(3); };
+const menuLabels = () => [...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent.trim());
+const pick = async (label) => { const it = [...document.querySelectorAll('[role="menuitem"]')].find((i) => i.textContent.trim() === label); if (it) await click(it); return Boolean(it); };
+const infoSheet = () => document.querySelector('[data-message-info]');
+const closeInfo = async () => { const b = [...(infoSheet()?.querySelectorAll('button') || [])].find((x) => x.textContent.trim() === 'Close'); if (b) await click(b); };
+
+seed();
+store.set('Activity/a2', { sub_account_id: 'acc1', contact_id: 'c1', type: 'sms', direction: 'outbound', title: 'SMS Sent', description: 'Our hours are 9-5', created_date: iso(t0 + 3500), status: 'undelivered', error_code: '30007', provider_sid: SID, to_number: '+919800000001', from_number: '+15550001111', sender_name: 'Agent', sender_id: 'u1', failed_at: iso(t0 + 3600) });
+await mount();
+check('S19 every message bubble has a "Message options" button', Boolean(menuFor('What is the franchise?')) && Boolean(menuFor('Our hours are 9-5')) && [...document.querySelectorAll('[data-message-menu]')].every((b) => b.getAttribute('aria-label') === 'Message options'), String(document.querySelectorAll('[data-message-menu]').length));
+await openMenu(menuFor('What is the franchise?'));
+check('S19 an incoming text offers Message Info, Copy Text, Reply, View in Activity', JSON.stringify(menuLabels()) === JSON.stringify(['Message Info', 'Copy Text', 'Reply', 'View in Activity']), JSON.stringify(menuLabels()));
+await pick('Message Info'); await settle(4);
+const inText = infoSheet()?.textContent || '';
+check('S19 Message Info opens with what the message is, when it came and from where', /Message Info/.test(inText) && /Incoming SMS message/.test(inText) && /Received/.test(inText) && /\+9198/.test(inText) && /Your number/.test(inText), inText.slice(0, 400));
+await closeInfo(); await settle(3);
+check('S19 ...and closes', !infoSheet());
+
+await openMenu(menuFor('Our hours are 9-5'));
+check('S19 a failed outgoing text offers Resend (and no Reply)', menuLabels().includes('Resend') && !menuLabels().includes('Reply'), JSON.stringify(menuLabels()));
+await pick('Message Info'); await settle(4);
+const outText = infoSheet()?.textContent || '';
+check('S19 failed message info: not delivered, the reason in words, the error code, Twilio and the SID',
+  /Not delivered/.test(outText) && /The carrier filtered it as spam\./.test(outText) && /Error code\s*30007/.test(outText) && /Twilio/.test(outText) && outText.includes(SID) && /\+15550001111/.test(outText), outText.slice(0, 600));
+await closeInfo(); await settle(3);
+
+await openMenu(menuFor('Our hours are 9-5'));
+await pick('Copy Text'); await settle(2);
+check('S19 Copy Text copies the message', copied.at(-1) === 'Our hours are 9-5', JSON.stringify(copied));
+await openMenu(menuFor('Our hours are 9-5'));
+await pick('Resend'); await settle(4);
+check('S19 Resend sends it again through sendSms to the contact (the server writes the new message)', sentSms.length === 1 && sentSms[0].to === '+919800000001' && sentSms[0].message === 'Our hours are 9-5' && sentSms[0].contactId === 'c1' && sentSms[0].accountId === 'acc1', JSON.stringify(sentSms));
+check('S19 the failed bubble\'s own Retry works the same way', Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Retry')));
+
+const radio = (label) => [...document.querySelectorAll('[role="radiogroup"][aria-label="Send as"] [role="radio"]')].find((b) => b.textContent.trim() === label);
+await click(radio('Email'));
+check('S19 (setup) composer switched to Email', radio('Email')?.getAttribute('aria-checked') === 'true');
+await openMenu(menuFor('What is the franchise?'));
+await pick('Reply'); await settle(4);
+check('S19 Reply puts the composer back on SMS and in the message box', radio('SMS')?.getAttribute('aria-checked') === 'true' && document.activeElement?.getAttribute('aria-label') === 'Message', `${radio('SMS')?.getAttribute('aria-checked')} ${document.activeElement?.tagName} ${document.activeElement?.getAttribute('aria-label')}`);
 await unmount();
 
 const fails = results.filter((r) => r[0] === 'FAIL');

@@ -26,6 +26,7 @@ import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/
 import { canAccessRecordings } from "@/lib/recordingService";
 import { getScopedUser } from "@/lib/permissions";
 import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
+import { pickMessageMeta } from "@/lib/messageInfoModel";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot, arrayUnion, arrayRemove } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
@@ -497,6 +498,7 @@ export default function ContactDetail() {
             type: channelType,
             timestamp: new Date(a.created_date || a.timestamp || Date.now()).getTime(),
             visibility: a.visibility || "public",
+            meta: pickMessageMeta(a), // the stored fields as they are, for the "⋮" menu's Message Info (read-only)
           };
         });
 
@@ -1620,6 +1622,7 @@ export default function ContactDetail() {
           msgError={msgError}
           onSend={sendMsg}
           onRetry={handleRetryMessage}
+          onViewActivity={() => openPanel("Activity")}
           onCall={() => {
             const ph = mergedContact?.phone || contact?.phone;
             if (ph) {
