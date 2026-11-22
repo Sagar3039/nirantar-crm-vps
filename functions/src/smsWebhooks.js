@@ -4,6 +4,7 @@ const { FieldValue } = require("firebase-admin/firestore");
 const { isValidTwilioRequest } = require("./lib/twilioSignature");
 const { getTwilioCredDocForInbound } = require("./lib/credentialsStore");
 const { getPhoneSearchCandidates } = require("./lib/guard");
+const { twilioStatusPatch } = require("./lib/messageStatus");
 const { parseOptKeyword, optKeywordToken, customOptOutWords, applyOptKeyword, optConfirmationText, twimlMessage, twilioMediaAttachments } = require("./conversations/helpers");
 
 /**
@@ -283,6 +284,27 @@ async function recordBulkReply({ accountId, contactId, channel, now = Date.now()
   }
 }
 
+/**
+ * Applies one Twilio status report to the Activity that sendSms (or a workflow / bulk / campaign send) wrote, matched
+ * by provider_sid and only within `accountId`. The status only moves forward (queued -> sent -> delivered -> read, or
+ * failed / undelivered), each status's time is stored once (sent_at / delivered_at / read_at / failed_at, for
+ * Conversations "Message info"), and the sender number fills in from the report. Returns the Activity data as it was
+ * before the report, or null when no Activity of this sub-account has that sid.
+ */
+async function applyTwilioStatus({ accountId, messageSid, status, errorCode = null, from = null, now = Date.now() }) {
+  const snap = await db.collection("Activity").where("provider_sid", "==", messageSid).limit(1).get();
+  const activity = snap.empty ? null : snap.docs[0];
+  if (!activity || activity.data().sub_account_id !== accountId) return null;
+  const atIso = new Date(now).toISOString();
+  return db.runTransaction(async (tx) => {
+    const cur = await tx.get(activity.ref);
+    if (!cur.exists) return null;
+    const patch = twilioStatusPatch(cur.data(), { status, errorCode, from }, atIso);
+    if (patch) tx.set(activity.ref, patch, { merge: true });
+    return cur.data();
+  });
+}
+
 const smsStatusCallback = onRequest(async (req, res) => {
   const messageSid = req.body.MessageSid;
   const messageStatus = req.body.MessageStatus;
@@ -298,26 +320,15 @@ const smsStatusCallback = onRequest(async (req, res) => {
 
   if (messageSid && messageStatus) {
     try {
-      const snap = await db.collection("Activity")
-        .where("provider_sid", "==", messageSid)
-        .limit(1)
-        .get();
-      const activity = snap.empty ? null : snap.docs[0];
-      if (activity && activity.data().sub_account_id === cred.sub_account_id) {
-        await activity.ref.set(
-          {
-            status: messageStatus, // queued | sent | delivered | undelivered | failed
-            ...(errorCode ? { error_code: errorCode } : {}),
-            updated_date: new Date().toISOString(),
-          },
-          { merge: true }
-        );
-        await recordBulkDelivery(activity.data(), messageStatus, errorCode);
-      }
-      // Twilio charges nothing for a message it could not deliver: when the platform paid for it, the wallet gets
-      // the charge back (once); a message on the customer's own Twilio just leaves the usage totals.
-      if ((messageStatus === "failed" || messageStatus === "undelivered") && activity && activity.data().sub_account_id === cred.sub_account_id) {
-        await require("./billing/hooks").refundFailedMessage(cred.sub_account_id, messageSid, messageStatus);
+      // queued | sent | delivered | undelivered | failed | read (WhatsApp)
+      const activity = await applyTwilioStatus({ accountId: cred.sub_account_id, messageSid, status: messageStatus, errorCode, from: req.body.From || null });
+      if (activity) {
+        await recordBulkDelivery(activity, messageStatus, errorCode);
+        // Twilio charges nothing for a message it could not deliver: when the platform paid for it, the wallet gets
+        // the charge back (once); a message on the customer's own Twilio just leaves the usage totals.
+        if (messageStatus === "failed" || messageStatus === "undelivered") {
+          await require("./billing/hooks").refundFailedMessage(cred.sub_account_id, messageSid, messageStatus);
+        }
       }
     } catch (err) {
       console.error("Failed to update message status:", err);
@@ -327,4 +338,4 @@ const smsStatusCallback = onRequest(async (req, res) => {
   res.status(200).send("OK");
 });
 
-module.exports = { smsInbound, smsStatusCallback, recordBulkDelivery, recordBulkReply, handleOptKeyword, resolveOptKeyword };
+module.exports = { smsInbound, smsStatusCallback, applyTwilioStatus, recordBulkDelivery, recordBulkReply, handleOptKeyword, resolveOptKeyword };

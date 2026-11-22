@@ -18,6 +18,9 @@ import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser } from "@/lib/permissions";
 import { canAccessRecordings } from "@/lib/recordingService";
 import { activityRecordingSid } from "@/lib/recordingPlayback";
+import { deliveryFailureText } from "@/lib/messageInfoModel";
+
+export { deliveryFailureText };
 
 const IMAGE_TYPE = /^image\/(png|jpe?g|gif|webp|bmp|heic|heif)/i;
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp)(\?|$)/i;
@@ -310,7 +313,7 @@ function getCallStatusConfig(status, direction) {
   return { label: status || "Call", color: "bg-surface-3 text-ink-2 border-line", accent: "border-l-line-2", bg: "bg-surface-2/50" };
 }
 
-function CallBubble({ message, time, currentUser, accountId }) {
+function CallBubble({ message, time, currentUser, accountId, menu = null }) {
   const params = useParams();
   const { user: authUser } = useAuth();
   const effectiveAccountId = accountId || message.sub_account_id || params?.accountId || "";
@@ -465,8 +468,10 @@ function CallBubble({ message, time, currentUser, accountId }) {
   ]);
 
   return (
-    <div className="flex justify-center w-full my-1">
-      <div className="w-full max-w-[85%] sm:max-w-[68%] overflow-hidden rounded-xl border border-line bg-surface-1">
+    <div className="group/msg flex justify-center w-full my-1">
+      <div className="relative w-full max-w-[85%] sm:max-w-[68%]">
+      {menu && <div className="absolute left-full top-1 ml-1">{menu}</div>}
+      <div className="w-full overflow-hidden rounded-xl border border-line bg-surface-1">
         {/* Main card content */}
         <div className="px-3.5 py-2.5">
           {/* Top row: Icon + label + status badge */}
@@ -559,6 +564,7 @@ function CallBubble({ message, time, currentUser, accountId }) {
           )}
         </div>
       </div>
+      </div>
     </div>
   );
 }
@@ -574,7 +580,9 @@ export default function ConversationBubble({
   currentUser,
   staffList,
   onRetry,
+  canRetry = true, // false: nothing can send this failed message again from here, so no "Retry" button
   accountId,
+  menu = null, // the "⋮" message menu (ChatThread), shown beside the bubble
 }) {
   const isNote = message.type === "note" || message.type === "Internal Comment";
   const isEmail = message.type === "email" || message.type === "Email";
@@ -611,14 +619,15 @@ export default function ConversationBubble({
 
   // Render Call Card
   if (isCall) {
-    return <CallBubble message={message} time={time} currentUser={currentUser} accountId={accountId} />;
+    return <CallBubble message={message} time={time} currentUser={currentUser} accountId={accountId} menu={menu} />;
   }
 
   // Render Internal Note
   if (isNote) {
     return (
-      <div className="flex flex-col items-center my-2 w-full">
-        <div className="w-full max-w-[85%] sm:max-w-[72%] rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3.5 py-2.5">
+      <div className="group/msg flex flex-col items-center my-2 w-full">
+        <div className="relative w-full max-w-[85%] sm:max-w-[72%] rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3.5 py-2.5">
+          {menu && <div className="absolute left-full top-1 ml-1">{menu}</div>}
           <div className="flex items-center justify-between gap-3 mb-1 text-[12px] text-amber-300 font-medium">
             <span className="flex items-center gap-1.5">
               <Lock aria-hidden="true" className="w-3 h-3" />
@@ -635,7 +644,7 @@ export default function ConversationBubble({
   // LEFT: Incoming Message from Contact (e.g. Dianne Russell)
   if (isIncoming) {
     return (
-      <div className="flex flex-col items-start w-full group">
+      <div className="flex flex-col items-start w-full group group/msg">
         {/* Header: [Avatar] Name Time */}
         <div className="flex items-center gap-2 mb-1">
           <BubbleAvatar name={contactName} photoUrl={contactPhoto} isMe={false} size="w-6 h-6" />
@@ -644,8 +653,9 @@ export default function ConversationBubble({
           {time && <span className="text-[11.5px] text-ink-4 tabular-nums">{time}</span>}
         </div>
 
-        {/* Message Bubble indented beneath name */}
-        <div className="ml-8 max-w-[85%] sm:max-w-[68%]">
+        {/* Message Bubble indented beneath name; the "⋮" menu sits just right of it */}
+        <div className="relative ml-8 max-w-[85%] sm:max-w-[68%]">
+          {menu && <div className="absolute left-full top-0.5 ml-1">{menu}</div>}
           <div className="rounded-xl rounded-tl-md bg-surface-2 border border-line px-3.5 py-2 text-ink text-[13.5px] leading-relaxed select-text">
             {isEmail && message.title && (
               <div className="text-[12.5px] font-medium text-ink pb-1.5 mb-1.5 border-b border-line flex items-center gap-1.5">
@@ -665,7 +675,7 @@ export default function ConversationBubble({
 
   // RIGHT: Outgoing Message from Agent / Me (e.g. Devon Lane (Me) or John Doe)
   return (
-    <div className="flex flex-col items-end w-full group">
+    <div className="flex flex-col items-end w-full group group/msg">
       {/* Header: Name Time [Avatar] */}
       <div className="flex items-center gap-2 mb-1.5">
         <span className="text-[12.5px] font-medium text-ink-2">{displayName}</span>
@@ -692,7 +702,7 @@ export default function ConversationBubble({
         {status === "read" && message.direction === "outbound" && (
           <CheckCheck aria-label="Read" className="w-3.5 h-3.5 text-emerald-400" />
         )}
-        {(status === "failed" || status === "undelivered") && (
+        {(status === "failed" || status === "undelivered") && canRetry && (
           <button
             type="button"
             onClick={() => onRetry?.(message)}
@@ -707,8 +717,9 @@ export default function ConversationBubble({
         <BubbleAvatar name={effectiveSenderName} photoUrl={effectiveSenderPhoto} isMe={effectiveIsMe} size="w-6 h-6" />
       </div>
 
-      {/* Message Bubble aligned to right */}
-      <div className="mr-8 max-w-[85%] sm:max-w-[68%]">
+      {/* Message Bubble aligned to right; the "⋮" menu sits just left of it (mirrored) */}
+      <div className="relative mr-8 max-w-[85%] sm:max-w-[68%]">
+        {menu && <div className="absolute right-full top-0.5 mr-1">{menu}</div>}
         <div className="rounded-xl rounded-tr-md bg-primary/[0.12] border border-primary/25 px-3.5 py-2 text-ink text-[13.5px] leading-relaxed select-text">
           {isEmail && message.title && (
             <div className="text-[12.5px] font-medium text-ink pb-1.5 mb-1.5 border-b border-primary/20 flex items-center gap-1.5">
@@ -730,26 +741,3 @@ export default function ConversationBubble({
     </div>
   );
 }
-
-/** Carrier error codes Twilio reports on status callbacks, in words (the server stores the code as error_code). */
-const SMS_ERROR_TEXT = {
-  21610: "the person replied STOP, so they can't be texted.",
-  21614: "the number isn't a mobile number.",
-  30003: "the phone was switched off or out of reach.",
-  30004: "the number has blocked messages.",
-  30005: "the number doesn't exist or is no longer in service.",
-  30006: "the number is a landline or can't receive texts.",
-  30007: "the carrier filtered it as spam.",
-  30008: "the carrier couldn't deliver it.",
-  63016: "WhatsApp only allows a template message outside the 24-hour reply window.",
-};
-
-/** Why an outgoing message failed: the server's plain reason (message.error), else the carrier's code in words. */
-export function deliveryFailureText(message) {
-  const reason = String(message?.error || "").trim();
-  if (reason) return reason;
-  const code = Number(message?.error_code);
-  if (SMS_ERROR_TEXT[code]) return SMS_ERROR_TEXT[code];
-  return Number.isFinite(code) && code > 0 ? `the carrier couldn't deliver it (error ${code}).` : "";
-}
-
