@@ -40,7 +40,11 @@ async function mediaFor(attachments, run, H) {
     if (!doc || doc.sub_account_id !== run.automation.sub_account_id || !/^https:\/\//.test(String(doc.url || ""))) {
       return { error: `The attachment "${a.name || "file"}" is no longer in this sub-account's Media Storage - choose it again.` };
     }
-    files.push({ id: doc.id, url: doc.url, name: doc.name || a.name || "file", content_type: doc.content_type || "application/octet-stream", size: Number(doc.size ?? doc.size_bytes) || 0, storage_path: doc.storage_path || "" });
+    // Only objects of this sub-account's own library are ever downloaded (firestore.rules mediaPathOk; older records too).
+    const own = `accounts/${run.automation.sub_account_id}/media/`;
+    const storagePath = String(doc.storage_path || "");
+    const safePath = storagePath.startsWith(own) && !storagePath.includes("..") ? storagePath : "";
+    files.push({ id: doc.id, url: doc.url, name: doc.name || a.name || "file", content_type: doc.content_type || "application/octet-stream", size: Number(doc.size ?? doc.size_bytes) || 0, storage_path: safePath });
   }
   return { files };
 }

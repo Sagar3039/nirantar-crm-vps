@@ -2,7 +2,8 @@
  * Inspector controls shared by the form builder and the site editor (signed-in app, dark UI).
  */
 import { useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ImageUp, Loader2, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ImageUp, Images, Loader2, Plus, Trash2, X } from "lucide-react";
+import MediaPicker from "@/components/marketing/MediaPicker";
 import { toast } from "sonner";
 import { getStorageInstance } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
@@ -60,10 +61,14 @@ export function ColorInput({ id, value, onChange, allowEmpty = false, placeholde
   );
 }
 
-/** Image URL with an upload button (Firebase Storage under accounts/{accountId}/sites/...). */
+/**
+ * Image URL with an upload button (Firebase Storage under accounts/{accountId}/sites/...) and "Media", which opens the
+ * account's Media Storage library (same browser, search and imports as the Media Storage page).
+ */
 export function ImageInput({ id, value, onChange, accountId, folder = "general" }) {
   const fileRef = useRef(null);
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
   const upload = async (file) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) return toast.error("Choose an image file (PNG, JPG, WebP or GIF).");
@@ -89,6 +94,12 @@ export function ImageInput({ id, value, onChange, accountId, folder = "general" 
     <div className="space-y-2">
       <div className="flex items-center gap-2">
         <input id={id} type="url" spellCheck={false} autoComplete="off" className={inputCls} placeholder="https://…" value={value || ""} onChange={(e) => onChange(e.target.value.trim())} />
+        {accountId ? (
+          <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" onClick={() => setPicking(true)}>
+            <Images aria-hidden="true" />
+            Media
+          </Button>
+        ) : null}
         <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" disabled={busy} onClick={() => fileRef.current?.click()}>
           {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : <ImageUp aria-hidden="true" />}
           {busy ? "Uploading…" : "Upload"}
@@ -96,6 +107,7 @@ export function ImageInput({ id, value, onChange, accountId, folder = "general" 
         <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => upload(e.target.files?.[0])} />
       </div>
       {value ? <img src={value} alt="" className="max-h-28 rounded-lg border border-line object-cover" /> : null}
+      {picking ? <MediaPicker open={picking} onOpenChange={setPicking} accountId={accountId} accept="image" onSelect={(f) => onChange(f.url)} /> : null}
     </div>
   );
 }

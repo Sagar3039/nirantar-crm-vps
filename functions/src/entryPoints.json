@@ -468,6 +468,18 @@
     "src/mailbox.js",
     "mailboxOAuthCallback"
   ],
+  "mediaLibrary": [
+    "src/media/api.js",
+    "mediaLibrary"
+  ],
+  "mediaOAuthCallback": [
+    "src/media/api.js",
+    "mediaOAuthCallback"
+  ],
+  "mediaZip": [
+    "src/media/api.js",
+    "mediaZip"
+  ],
   "memberClaimFreeOffer": [
     "src/growth/memberships.js",
     "cloudFunctions.memberClaimFreeOffer"

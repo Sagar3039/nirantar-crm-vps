@@ -56,6 +56,7 @@ import {
 } from "@/components/ui/popover";
 import { auth, db } from "@/lib/firebase";
 import { uploadConversationAttachment, formatBytes, MAX_ATTACHMENT_BYTES } from "@/lib/conversationMessaging";
+import MediaPicker from "@/components/marketing/MediaPicker";
 import ScheduledMessages, { ScheduleDialog } from "@/components/conversations/ScheduledMessages";
 import PaymentLinkPicker from "@/components/conversations/PaymentLinkPicker";
 import AiSuggestions from "@/components/conversations/AiSuggestions";
@@ -397,6 +398,26 @@ export default function ChatThread({
         setUploading((n) => n - 1);
       }
     }
+  };
+
+  // Files chosen from Media Storage are sent as they are (the server accepts this sub-account's library paths).
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
+  const attachFromMedia = (picked) => {
+    const list = Array.isArray(picked) ? picked : [picked];
+    let used = attachments.reduce((n, a) => n + (Number(a.size) || 0), 0);
+    let count = attachments.length;
+    const add = [];
+    for (const f of list) {
+      if (!f?.storage_path) { toast.error(`${f?.name || "This file"} can't be attached: upload it again in Media Storage.`); continue; }
+      if (attachments.some((a) => a.path === f.storage_path)) continue;
+      if (count >= 10) { toast.error("Attach at most 10 files."); break; }
+      if (used + (Number(f.size) || 0) > MAX_ATTACHMENT_BYTES) { toast.error(`${f.name} is too large - attachments are limited to 10 MB in total.`); continue; }
+      used += Number(f.size) || 0;
+      count += 1;
+      const ct = f.content_type || "application/octet-stream";
+      add.push({ tempId: `media_${f.id}_${Date.now()}`, path: f.storage_path, url: f.url, name: f.name, size: Number(f.size) || 0, content_type: ct, preview: ct.startsWith("image/") ? f.url : null });
+    }
+    if (add.length) setAttachments((prev) => [...prev, ...add]);
   };
 
   const removeAttachment = (tempId) => setAttachments((prev) => prev.filter((a) => a.tempId !== tempId));
@@ -1026,16 +1047,26 @@ export default function ChatThread({
                   </PopoverContent>
                 </Popover>
 
-                <button
-                  aria-label="Attach file"
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isNoteChannel}
-                  className={cn(composerIcon, "disabled:opacity-40")}
-                  title="Attach file"
-                >
-                  <Paperclip aria-hidden="true" className="h-4 w-4" />
-                </button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      aria-label="Attach file"
+                      type="button"
+                      disabled={isNoteChannel}
+                      className={cn(composerIcon, "disabled:opacity-40")}
+                      title="Attach file"
+                    >
+                      <Paperclip aria-hidden="true" className="h-4 w-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>Upload from Computer</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setMediaPickerOpen(true)} disabled={!accountId}>Choose from Media Storage</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                {mediaPickerOpen ? (
+                  <MediaPicker open={mediaPickerOpen} onOpenChange={setMediaPickerOpen} accountId={accountId} accept="any" multiple onSelect={attachFromMedia} />
+                ) : null}
 
                 <button aria-label="Insert snippet" type="button" onClick={handleOpenSnippetModal} className={composerIcon} title="Insert snippet">
                   <FileText aria-hidden="true" className="h-4 w-4" />

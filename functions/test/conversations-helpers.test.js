@@ -48,6 +48,17 @@ test("cleanAttachments: only this sub-account's conversation files in our bucket
   assert.throws(() => H.cleanAttachments(Array.from({ length: 11 }, () => ({ path, url })), "acc1"), /at most 10/);
 });
 
+test("cleanAttachments: Media Storage files of the same sub-account may be attached (composer's media picker)", () => {
+  const link = (p) => `https://firebasestorage.googleapis.com/v0/b/proj.appspot.com/o/${encodeURIComponent(p)}?alt=media&token=t`;
+  const lib = "accounts/acc1/media/f1/1_flyer.pdf";
+  assert.equal(H.cleanAttachments([{ path: lib, url: link(lib), name: "flyer.pdf", size: 2000 }], "acc1")[0].path, lib);
+  assert.throws(() => H.cleanAttachments([{ path: lib, url: link(lib) }], "acc2"), /not in this sub-account/);
+  const pending = "accounts/acc1/media/_replace/1_new.png";
+  assert.throws(() => H.cleanAttachments([{ path: pending, url: link(pending) }], "acc1"), /not in this sub-account/);
+  const sneaky = "accounts/acc1/media/../../acc2/media/x.pdf";
+  assert.throws(() => H.cleanAttachments([{ path: sneaky, url: link(sneaky) }], "acc1"), /not in this sub-account/);
+});
+
 test("reply routing: lowercase token round-trips through the Reply-To address", () => {
   const token = H.replyRouteToken("AbC123", "XyZ789", "secret");
   assert.match(token, /^[a-z2-7]{24}$/);

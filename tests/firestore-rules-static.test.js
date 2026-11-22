@@ -104,7 +104,7 @@ describe('firestore.rules - an email address alone never grants access', () => {
 });
 
 describe('firestore.rules - secrets and server-owned data are closed to the browser', () => {
-  const CLOSED = ['SubAccountInvitations', 'TwilioCredentials', 'EmailSettings', 'OAuthConnections', 'OAuthStates', 'CalendarConnections', 'WhatsAppConnection', 'WhatsAppTemplate', 'WhatsAppThread'];
+  const CLOSED = ['SubAccountInvitations', 'TwilioCredentials', 'EmailSettings', 'OAuthConnections', 'OAuthStates', 'CalendarConnections', 'WhatsAppConnection', 'WhatsAppTemplate', 'WhatsAppThread', 'MediaConnection'];
   for (const c of CLOSED) {
     it(`${c} is unreadable and unwritable from the browser`, () => {
       assert.ok(blocks[c], `${c} has no block`);

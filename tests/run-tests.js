@@ -75,6 +75,8 @@ const waveFiles = [
   'pipelines-sweep.test.js',
   'calendars-sweep.test.js',
   'last-activity.test.js',
+  // Media Storage rebuild (GoHighLevel layout): sorting, filters, folders / breadcrumbs, duplicate names, uploads.
+  'media-library.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

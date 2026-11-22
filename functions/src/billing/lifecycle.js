@@ -46,6 +46,8 @@ const TENANT_COLLECTIONS = [
   "ReportRollup", // report totals (functions/src/reporting/rollup.js)
   // Server bulk jobs' work lists (functions/src/bulkJobs.js)
   "BulkActionChunk",
+  // Media Storage: each person's Google Drive / Canva connection (functions/src/media/service.js)
+  "MediaConnection",
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that
