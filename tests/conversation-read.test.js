@@ -34,14 +34,47 @@ describe('conversationReadState - customer messages', () => {
   });
 });
 
-describe('conversationReadState - the open conversation', () => {
-  it('is being read, so it shows as read', () => {
-    assert.equal(state([inbound('a', 100)], { isOpen: true }).unread, false);
+describe('opening a conversation never reads it (the owner: "stay unread until I click read")', () => {
+  it('the model has no notion of "open": an unread conversation is unread whether or not it is on screen', () => {
+    // Old callers passed isOpen / held; they are ignored now, so nothing can sneak an auto-read back in.
+    assert.equal(state([inbound('a', 100)], { isOpen: true }).unread, true);
+    assert.equal(state([inbound('a', 100)], { isOpen: true, held: false }).unread, true);
+    assert.equal(state([outbound('b', 200, { manual_unread_at: 500 })], { isOpen: true }).unread, true, 'a manual flag too');
   });
-  it('stays unread when the person deliberately marked it unread ("held")', () => {
-    const t = [inbound('a', 100, { manual_unread_at: 500 })];
-    assert.equal(state(t, { isOpen: true, held: true }).unread, true);
-    assert.equal(state(t, { isOpen: true, held: false }).unread, false);
+  it('the auto-read helpers are gone from the model', () => {
+    for (const name of ['shouldAutoMarkRead', 'needsMarkRead', 'hasRepliedSince']) assert.equal(R[name], undefined, name);
+  });
+  it('only marking it read (the receipt and the shared writes) makes it read', () => {
+    const t = [inbound('a', 100), inbound('b', 200)];
+    assert.equal(state(t, { receipt: R.receiptAfterReading(t) }).unread, false, 'this device / ConversationState receipt');
+    const apply = (thread, writes) => thread.map((m) => ({ ...m, ...(writes.find((w) => w.id === m.id)?.patch || {}) }));
+    assert.equal(state(apply(t, R.buildMarkReadWrites(t, 'T'))).unread, false, 'the shared read:true flags');
+  });
+});
+
+describe('replying marks it read (GoHighLevel); nothing else a person does not choose does', () => {
+  it('a reply a person sent handles every customer message before it, and a manual flag on an older message', () => {
+    assert.equal(state([inbound('a', 1), inbound('b', 2), outbound('r', 3)]).unread, false);
+    assert.equal(state([inbound('a', 1, { manual_unread_at: 9 }), outbound('r', 3)]).unread, false);
+  });
+  it('a workflow / bulk message is not a reply', () => {
+    assert.equal(state([inbound('a', 1), outbound('w', 2, { automated: true })]).unread, true);
+  });
+  it('a reply that is still sending or failed to send (only on this screen, no saved document) is not a reply yet', () => {
+    assert.equal(R.messageRole(outbound(1700, 2, { id: 1700, status: 'sending' })), 'neutral');
+    assert.equal(state([inbound('a', 1), outbound(1700, 2, { id: 1700, status: 'sending' })]).unread, true);
+    assert.equal(state([inbound('a', 1), outbound(1700, 2, { id: 1700, status: 'failed' })]).unread, true);
+  });
+  it('a saved reply counts whatever its delivery status (the person did reply)', () => {
+    assert.equal(R.messageRole(outbound('r', 2, { status: 'failed' })), 'team');
+    assert.equal(state([inbound('a', 1), outbound('r', 2, { status: 'undelivered' })]).unread, false);
+  });
+  it('an internal note is not a reply', () => {
+    assert.equal(state([inbound('a', 1), note('n', 2)]).unread, true);
+  });
+  it('a new customer message after the reply / after marking read is unread again', () => {
+    assert.equal(state([inbound('a', 1), outbound('r', 2), inbound('c', 3)]).unread, true);
+    assert.equal(state([inbound('a', 1), inbound('c', 3)], { receipt: 1 }).unread, true);
   });
 });
 
@@ -80,25 +113,22 @@ describe('conversationReadState - manual unread', () => {
   });
 });
 
-describe('shouldAutoMarkRead', () => {
-  const unreadThread = [inbound('a', 100)];
-  it('marks the open conversation read when it has something unread and the page is visible', () => {
-    assert.equal(R.shouldAutoMarkRead({ activeId: 'c1', thread: unreadThread, visible: true }), true);
+describe('readShortcut (Shift+I = mark read, Shift+U = mark unread, for the open conversation)', () => {
+  const key = (k, extra = {}) => ({ key: k, shiftKey: true, ctrlKey: false, metaKey: false, altKey: false, target: { tagName: 'BODY' }, ...extra });
+  it('Shift+I reads, Shift+U unreads (either letter case)', () => {
+    assert.equal(R.readShortcut(key('I')), 'read');
+    assert.equal(R.readShortcut(key('i')), 'read');
+    assert.equal(R.readShortcut(key('U')), 'unread');
   });
-  it('does NOT mark read while the tab is in the background', () => {
-    assert.equal(R.shouldAutoMarkRead({ activeId: 'c1', thread: unreadThread, visible: false }), false);
+  it('never while typing: inputs, text areas, selects and editable content', () => {
+    for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT', 'input']) assert.equal(R.readShortcut(key('I', { target: { tagName } })), null, tagName);
+    assert.equal(R.readShortcut(key('I', { target: { tagName: 'DIV', isContentEditable: true } })), null);
   });
-  it('does NOT mark read while the conversation is held unread', () => {
-    assert.equal(R.shouldAutoMarkRead({ activeId: 'c1', thread: unreadThread, visible: true, held: true }), false);
-  });
-  it('does nothing without an open conversation or when there is nothing to clear', () => {
-    assert.equal(R.shouldAutoMarkRead({ activeId: null, thread: unreadThread }), false);
-    assert.equal(R.shouldAutoMarkRead({ activeId: 'c1', thread: [inbound('a', 100, { read: true })] }), false);
-    assert.equal(R.shouldAutoMarkRead({ activeId: 'c1', thread: [outbound('b', 100)] }), false);
-  });
-  it('also clears a manual unread flag when the conversation is opened', () => {
-    assert.equal(R.shouldAutoMarkRead({ activeId: 'c1', thread: [outbound('b', 100, { manual_unread_at: 500 })] }), true);
-    assert.equal(R.shouldAutoMarkRead({ activeId: 'c1', thread: [outbound('b', 100)], localManualAt: 500 }), true);
+  it('needs Shift and nothing else: plain letters, Ctrl / Cmd / Alt combinations, key repeat and IME input do nothing', () => {
+    assert.equal(R.readShortcut(key('i', { shiftKey: false })), null);
+    for (const mod of ['ctrlKey', 'metaKey', 'altKey', 'repeat', 'isComposing']) assert.equal(R.readShortcut(key('I', { [mod]: true })), null, mod);
+    assert.equal(R.readShortcut(key('K')), null);
+    assert.equal(R.readShortcut(null), null);
   });
 });
 
@@ -123,29 +153,6 @@ describe('write builders', () => {
   it('buildMarkUnreadWrites cannot flag an empty conversation or an unsaved message', () => {
     assert.deepEqual(R.buildMarkUnreadWrites([], 1), []);
     assert.deepEqual(R.buildMarkUnreadWrites([outbound('x', 1, { id: 42 })], 1), []);
-  });
-});
-
-describe('hasRepliedSince (an auto-opened conversation counts as engaged once we reply)', () => {
-  it('true when our message is newer than the baseline', () => {
-    assert.equal(R.hasRepliedSince([inbound('a', 100), outbound('b', 200)], 150), true);
-  });
-  it('false when the newest message is still the customer\'s, or the last reply is older than the baseline', () => {
-    assert.equal(R.hasRepliedSince([inbound('a', 100)], 50), false);
-    assert.equal(R.hasRepliedSince([inbound('a', 100), outbound('b', 120), inbound('c', 300)], 150), false);
-    assert.equal(R.hasRepliedSince([inbound('a', 100), outbound('b', 120)], 120), false);
-  });
-  it('ignores internal notes and empty threads', () => {
-    assert.equal(R.hasRepliedSince([inbound('a', 100), note('n', 900)], 150), false);
-    assert.equal(R.hasRepliedSince([], 0), false);
-    assert.equal(R.hasRepliedSince(undefined), false);
-  });
-  it('an auto-opened conversation is shown with its real unread state (held), a clicked one as read', () => {
-    const t = [inbound('a', 100)];
-    assert.equal(state(t, { isOpen: true, held: true }).unread, true);
-    assert.equal(state(t, { isOpen: true, held: false }).unread, false);
-    assert.equal(R.shouldAutoMarkRead({ activeId: 'c1', held: true, visible: true, thread: t }), false);
-    assert.equal(R.shouldAutoMarkRead({ activeId: 'c1', held: false, visible: true, thread: t }), true);
   });
 });
 
@@ -196,7 +203,7 @@ describe('planMarkUnread (bulk and single)', () => {
 });
 
 // ---- end to end: apply the writes to a thread the way Firestore + the mapper would, then read the state back ----
-describe('lifecycle: unread -> open -> mark unread -> open -> reply', () => {
+describe('lifecycle: unread -> mark read -> mark unread -> mark read -> reply', () => {
   const apply = (thread, writes) => thread.map((m) => {
     const w = writes.find((x) => x.id === m.id);
     if (!w) return m;
@@ -206,19 +213,18 @@ describe('lifecycle: unread -> open -> mark unread -> open -> reply', () => {
 
   it('behaves correctly at every step, also for another device that still holds an old receipt', () => {
     let thread = [inbound('m1', 100)];
-    const otherDeviceReceipt = 150; // another browser opened it once, after the message arrived
+    const otherDeviceReceipt = 150; // another browser marked it read once, after the message arrived
 
     assert.equal(state(thread).unread, true, '1. new customer message -> unread');
 
-    thread = apply(thread, R.buildMarkReadWrites(thread, 'now')); // opening it
-    assert.equal(state(thread).unread, false, '2. opened -> read');
+    thread = apply(thread, R.buildMarkReadWrites(thread, 'now')); // "Mark as read"
+    assert.equal(state(thread).unread, false, '2. marked read -> read');
 
     thread = apply(thread, R.buildMarkUnreadWrites(thread, 1000)); // "Mark as unread"
     assert.equal(state(thread).unread, true, '3. marked unread -> unread');
     assert.equal(state(thread, { receipt: otherDeviceReceipt }).unread, true, '3b. ...also on a device with an older receipt');
-    assert.equal(state(thread, { isOpen: true, held: true }).unread, true, '3c. ...and it stays unread while open (held)');
 
-    thread = apply(thread, R.buildMarkReadWrites(thread, 'now')); // opened again / "Mark as read"
+    thread = apply(thread, R.buildMarkReadWrites(thread, 'now')); // "Mark as read" again
     assert.equal(state(thread).unread, false, '4. read again');
     assert.equal(state(thread, { receipt: otherDeviceReceipt }).unread, false, '4b. ...on every device');
     assert.deepEqual(R.buildMarkReadWrites(thread, 'now'), [], '4c. nothing left to clear');
@@ -279,10 +285,6 @@ describe('automated messages (workflows, bulk campaigns) do not mark a customer 
     assert.equal(state(t).unreadMessages, 2);
     assert.deepEqual(R.buildMarkReadWrites(t, 'T').map((w) => w.id), ['a', 'b']);
   });
-  it('an automated message as last message does not count as the team engaging with an auto-opened conversation', () => {
-    assert.equal(R.hasRepliedSince([inbound('a', 1), auto('w', 5)], 1), false);
-    assert.equal(R.hasRepliedSince([inbound('a', 1), outbound('h', 5)], 1), true);
-  });
   it('marking such a conversation unread flags the automated last message without touching read', () => {
     assert.deepEqual(R.buildMarkUnreadWrites([inbound('a', 1, { read: true }), auto('w', 2)], 9), [{ id: 'w', patch: { manual_unread_at: 9 } }]);
   });
@@ -334,17 +336,16 @@ describe('receipts are message times, never the wall clock (a wrong computer clo
   });
 });
 
-describe('opening a long, already-handled thread is cheap', () => {
+describe('marking a long, already-handled thread read is cheap', () => {
   it('only the waiting messages and the ones the latest reply answered are written - never the whole history', () => {
     const old = Array.from({ length: 200 }, (_, i) => (i % 2 ? outbound(`o${i}`, i + 1) : inbound(`i${i}`, i + 1)));
     const t = [...old, inbound('new1', 1000), inbound('new2', 1001)];
     assert.deepEqual(R.buildMarkReadWrites(t, 'T').map((w) => w.id), ['i198', 'new1', 'new2']);
     assert.equal(R.buildMarkReadWrites(old, 'T').length, 1, 'a handled 200-message thread writes at most the last exchange');
   });
-  it('a reply leaves the customer messages it answered stamped read, and the conversation reads as read', () => {
+  it('a reply from the composer leaves the customer messages it answered stamped read, and the conversation reads as read', () => {
     const t = [inbound('a', 1), inbound('b', 2), outbound('r', 3)];
     assert.equal(state(t).unread, false);
-    assert.equal(R.needsMarkRead(t), true);
     assert.deepEqual(R.buildMarkReadWrites(t, 'T').map((w) => w.id), ['a', 'b']);
   });
 });

@@ -3,13 +3,21 @@
  * tests/conversation-read.test.js). The inbox list, the open conversation, the header toggle, the bulk bar, the
  * per-conversation count and the "Unread" badge all go through these functions so they can never disagree.
  *
- * Shared by the whole team, like GoHighLevel: when anyone opens a conversation it is read for everyone.
+ * Shared by the whole team, like GoHighLevel: when anyone marks a conversation read it is read for everyone.
+ *
+ * Opening a conversation NEVER marks it read (the owner: "I want it to stay unread until I click read"). It stays
+ * unread - bold, dot / count, in the Unread tab, in the badges and the tab title - until someone:
+ *   - presses "Mark as read" (chat header, row hover action, bulk bar, "Mark all as read", Shift+I), or
+ *   - replies to it (like GoHighLevel: a message a person sends handles everything the customer said before it), or
+ *   - has switched on the personal preference "Mark conversations as read when I open them" (off by default) and
+ *     clicks the conversation in the inbox.
+ * A new customer message after that makes it unread again.
  *
  * How state is stored
  *  - Shared (Firestore, Activity docs):
  *      read: true            the customer's message has been read by someone on the team
  *      manual_unread_at: ms  someone explicitly marked the conversation unread; set on the LAST message of the thread
- *                            and cleared (null) the moment the conversation is opened or marked read
+ *                            and cleared (null) when the conversation is marked read
  *      automated: true       sent by a workflow / bulk campaign, not typed by a person
  *  - This browser only (localStorage), for instant feedback and for people who cannot write Activity docs:
  *      read receipts   { conversationId: ms }  "I have seen everything up to the message with this timestamp".
@@ -23,9 +31,8 @@
  *   call that was answered. Notes, workflow/bulk messages and ringing calls do not count as engagement. Every customer
  *   message after that point (texts, WhatsApp, emails, website chat, Facebook and Instagram messages and MISSED calls)
  *   that has not been read is an unread message. Messages the team sends on any channel never make a thread unread.
- *   Also unread: it was manually marked unread and not opened / marked read since.
- *   Exception: while it is open and being looked at it is being read - unless the person deliberately marked the open
- *   conversation unread ("held"), in which case it stays unread until they open it again.
+ *   Also unread: it was manually marked unread and not marked read (or replied to) since.
+ *   Whether it is open on screen does not matter.
  */
 
 /**
@@ -62,7 +69,9 @@ export const isMissedCall = (m) => Boolean(m && m.type === "call" && isInboundMe
  *   "customer"  a customer message that can be unread (text, WhatsApp, email, website chat / Facebook / Instagram
  *               message - Activity types sms, whatsapp, email, live_chat, facebook, instagram - or a missed call)
  *   "team"      a person on the team handled it: a message they sent, or an inbound call they answered
- *   "neutral"   changes nothing: workflow / bulk messages, a call that is still ringing
+ *   "neutral"   changes nothing: workflow / bulk messages, a call that is still ringing, and a reply that is only on
+ *               this screen so far (still sending, or failed to send - it has no saved document): a reply that never
+ *               went out has not answered the customer
  */
 export function messageRole(m) {
   if (!m) return "neutral";
@@ -71,6 +80,7 @@ export function messageRole(m) {
     if (isMissedCall(m)) return "customer";
     return ANSWERED_CALL.has(callStatus(m)) ? "team" : "neutral";
   }
+  if (typeof m.id !== "string" && (m.status === "sending" || m.status === "failed")) return "neutral";
   return m.automated === true ? "neutral" : "team";
 }
 
@@ -106,43 +116,41 @@ const isMessageUnread = (m, rcpt) => !(m.read === true || (rcpt > 0 && rcpt >= (
  * @param opts.receipt           local "seen up to" message time for this conversation (ms, 0 = never)
  * @param opts.localManualAt     local manual-unread time (ms, 0 = none)
  * @param opts.dismissedManualAt the manual_unread_at value this person already dismissed (ms, 0 = none)
- * @param opts.isOpen            the conversation is currently open on screen and being looked at
- * @param opts.held              the open conversation was deliberately marked unread and must stay unread
  * @returns {{unread, inboundUnread, manualUnread, manualAt, unreadMessages}}
  *          unreadMessages = how many customer messages are waiting (the number GHL shows on the conversation)
+ * Being open on screen changes nothing: only marking it read (or replying) does.
  */
-export function conversationReadState(thread, { receipt = 0, localManualAt = 0, dismissedManualAt = 0, isOpen = false, held = false } = {}) {
+export function conversationReadState(thread, { receipt = 0, localManualAt = 0, dismissedManualAt = 0 } = {}) {
   const last = lastVisibleMessage(thread);
   if (!last) return { unread: false, inboundUnread: false, manualUnread: false, manualAt: 0, unreadMessages: 0 };
 
   const rcpt = Number(receipt) || 0;
   const manualAt = Math.max(Number(last.manual_unread_at) || 0, Number(localManualAt) || 0);
 
-  // The flag is a specific value; this person dismissing THAT value (opening the conversation) clears it for them even
-  // if the shared write failed, while a teammate flagging it again later creates a new value that shows again.
+  // The flag is a specific value; this person dismissing THAT value (marking the conversation read) clears it for them
+  // even if the shared write failed, while a teammate flagging it again later creates a new value that shows again.
   const manualUnread = manualAt > 0 && manualAt !== (Number(dismissedManualAt) || 0);
   const unreadMessages = unreadTail(thread).filter((m) => isMessageUnread(m, rcpt)).length;
   const inboundUnread = unreadMessages > 0;
 
-  const beingRead = Boolean(isOpen) && !held;
-  return { unread: !beingRead && (inboundUnread || manualUnread), inboundUnread, manualUnread, manualAt, unreadMessages };
-}
-
-/** Does opening this conversation have anything to clear? */
-export function needsMarkRead(thread, { localManualAt = 0 } = {}) {
-  if (Number(localManualAt) > 0) return true;
-  if (visibleThread(thread).some((m) => Number(m.manual_unread_at) > 0)) return true;
-  return recentCustomerMessages(thread).some((m) => !m.read);
+  return { unread: inboundUnread || manualUnread, inboundUnread, manualUnread, manualAt, unreadMessages };
 }
 
 /**
- * Should the open conversation be marked read automatically right now?
- * Not while nobody is looking (tab hidden or window not focused: it is not "reading"), and not while the person has
- * deliberately held the conversation unread.
+ * Keyboard shortcut for the open conversation, Gmail style: Shift+I marks it read, Shift+U marks it unread.
+ * Never while typing (inputs, text areas, editable content, selects) and never with Ctrl / Cmd / Alt held, so it cannot
+ * clash with typing a capital letter or with browser shortcuts. Takes a keydown event (or a plain object like one).
+ * @returns {"read" | "unread" | null}
  */
-export function shouldAutoMarkRead({ activeId, held = false, visible = true, thread = [], localManualAt = 0 } = {}) {
-  if (!activeId || held || !visible) return false;
-  return needsMarkRead(thread, { localManualAt });
+export function readShortcut(e) {
+  if (!e || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing) return null;
+  const t = e.target;
+  const tag = String(t?.tagName || "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t?.isContentEditable) return null;
+  const key = String(e.key || "").toLowerCase();
+  if (key === "i") return "read";
+  if (key === "u") return "unread";
+  return null;
 }
 
 /**
@@ -187,15 +195,6 @@ export function buildMarkUnreadWrites(thread, nowMs = Date.now()) {
   const patch = { manual_unread_at: nowMs };
   if (messageRole(last) === "customer") { patch.read = false; patch.read_at = null; }
   return [{ id: last.id, patch }];
-}
-
-/**
- * The page opened this conversation by itself (page load). Once the team has sent a message in it that is newer than
- * `baselineTs` (the newest message when it was auto-opened) the person has clearly engaged with it.
- */
-export function hasRepliedSince(thread, baselineTs = 0) {
-  const last = lastVisibleMessage(thread);
-  return Boolean(last && !isInboundMessage(last) && last.automated !== true && (Number(last.timestamp) || 0) > (Number(baselineTs) || 0));
 }
 
 /** Number of distinct conversations that are unread. Pass ALL rows, never the filtered/searched list. */

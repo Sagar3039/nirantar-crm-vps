@@ -29,8 +29,7 @@ import SimilarMessagesModal from "@/components/conversations/SimilarMessagesModa
 import BulkSmsModal from "@/components/contacts/BulkSmsModal";
 import BulkEmailModal from "@/components/contacts/BulkEmailModal";
 import { selectionToContacts, planMarkUnread, groupSimilarMessages } from "@/lib/conversationBulkModel";
-import { activityIsInbound, messageRole, conversationReadState, shouldAutoMarkRead, buildMarkReadWrites, countUnreadConversations, hasRepliedSince, receiptAfterReading, manualFlagSeen, withKeys, withoutKeys } from "@/lib/conversationReadModel";
-import usePageAttention from "@/lib/usePageAttention";
+import { activityIsInbound, messageRole, conversationReadState, buildMarkReadWrites, countUnreadConversations, receiptAfterReading, manualFlagSeen, readShortcut, withKeys, withoutKeys } from "@/lib/conversationReadModel";
 import { formatCallDuration } from "@/lib/callUtils";
 import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
 import { pickMessageMeta } from "@/lib/messageInfoModel";
@@ -49,7 +48,7 @@ import {
   isChatComposerChannel, reachableChatChannels, defaultComposerChannel, channelContactId, isChannelDnd,
   channelSendErrorMessage, threadMatchesChannelFilter, mergeChannelFields,
 } from "@/lib/conversationChannels";
-import { useConversationStates, writeConversationRead, writeConversationUnread, writeConversationStar } from "@/lib/useConversationState";
+import { useConversationStates, useConversationPrefs, saveConversationPrefs, writeConversationRead, writeConversationUnread, writeConversationStar } from "@/lib/useConversationState";
 import { effectiveReceipt, starredIds } from "@/lib/conversationStateModel";
 import { renderTemplate } from "@/lib/templateRender";
 import BulkTagModal from "@/components/contacts/BulkTagModal";
@@ -398,14 +397,9 @@ export default function Conversations() {
   const [readReceipts, setReadReceipts] = useState(() => loadReadReceipts(accountId));
   const [manualUnreadLocal, setManualUnreadLocal] = useState(() => loadManualUnread(accountId));
   const [manualSeen, setManualSeen] = useState(() => loadManualSeen(accountId));
-  // The open conversation the person deliberately marked unread: it stays unread until they open it again.
-  const [heldUnreadId, setHeldUnreadId] = useState(null);
-  // True while the open conversation was opened BY THE PAGE (page load), not by the person. It is shown with its real
-  // read state and is not marked read until the person clicks it, presses "Mark as read" or replies.
-  const [autoOpened, setAutoOpened] = useState(false);
-  const autoOpenBaseline = useRef(0); // newest message time when the page auto-opened it
-  // true only while someone can really be looking: tab visible AND window focused (see usePageAttention)
-  const pageVisible = usePageAttention();
+  // Opening a conversation does not mark it read, unless this person switched on "Mark conversations as read when I
+  // open them" (Settings tab; off by default).
+  const conversationPrefs = useConversationPrefs(myUid);
   const [railFilter, setRailFilter] = useState("all");
   const [channelFilter, setChannelFilter] = useState("all"); // inbox list: all channels / sms / whatsapp / email / live_chat / facebook / instagram
   const [search, setSearch] = useState("");
@@ -647,10 +641,7 @@ export default function Conversations() {
     if (targetCid && canonicalContacts.length > 0) {
       const canonId = aliasToCanonicalMap.get(targetCid) || targetCid;
       const match = canonicalContacts.find((c) => c.id === canonId || (Array.isArray(c._allIds) && c._allIds.includes(targetCid)));
-      if (match) {
-        setAutoOpened(false);
-        setSelected(match);
-      }
+      if (match) setSelected(match);
     }
   }, [location.search, canonicalContacts, aliasToCanonicalMap]);
 
@@ -679,8 +670,6 @@ export default function Conversations() {
     setReadReceipts(loadReadReceipts(accountId));
     setManualUnreadLocal(loadManualUnread(accountId));
     setManualSeen(loadManualSeen(accountId));
-    setHeldUnreadId(null);
-    setAutoOpened(false);
   }, [accountId]);
 
   // Two tabs / windows of the same browser stay in step: read here -> read there, straight away.
@@ -981,6 +970,7 @@ export default function Conversations() {
         text,
         attachments: files.map(({ url, name, content_type, size }) => ({ url, name, content_type, size })),
       });
+      markConversationAsRead(targetContact.id); // replying handles the conversation, like GoHighLevel
       dropOptimistic(targetContact.id, optimisticId);
       toast.success(`${label} message sent`);
     } catch (err) {
@@ -1088,6 +1078,8 @@ export default function Conversations() {
           ...(files.length ? { attachments: files } : {}),
         });
       }
+      // Replying marks the conversation read, like GoHighLevel (an internal note above does not: it is not a reply).
+      markConversationAsRead(targetContact.id);
       // The listener shows the stored Activity (written by the server) - drop the stand-in.
       dropOptimistic(targetContact.id, optimisticId);
       // A promotional SMS through MSG91 outside 10:00-21:00 IST is queued, not sent (India DLT rules).
@@ -1181,6 +1173,8 @@ export default function Conversations() {
   /* ── Read / Unread ───────────────────────────── */
   // Rules live in lib/conversationReadModel.js. Shared state is saved on the Activity docs (read, manual_unread_at);
   // this browser also keeps receipts / a manual-unread fallback for instant feedback and for read-only users.
+  // Opening a conversation never marks it read: "Mark as read" (header, row, bulk bar, "Mark all as read", Shift+I)
+  // and replying from the composer do - plus clicking it when the person turned on "mark read when I open them".
 
   // Every id one conversation is known by (merged contact docs, phone aliases).
   const idsForConversation = useCallback((contactId) => {
@@ -1219,7 +1213,6 @@ export default function Conversations() {
       if (next !== prev) saveManualUnread(accountId, next);
       return next;
     });
-    setHeldUnreadId((cur) => (cur === canonId ? null : cur));
 
     if (seenUpTo > 0) writeConversationRead(accountId, canonId, convStates[canonId], seenUpTo);
     const failed = await writeActivityPatches(buildMarkReadWrites(thread, new Date(now).toISOString()));
@@ -1235,9 +1228,7 @@ export default function Conversations() {
       if (next !== prev) saveReadReceipts(accountId, next);
       return next;
     });
-    // 2. an open conversation is held unread, otherwise it would be marked read again straight away
-    if (activeSelected && plan.done.includes(activeSelected.id)) setHeldUnreadId(activeSelected.id);
-    // the team's shared read receipt is cleared too (ConversationState)
+    // 2. the team's shared read receipt is cleared too (ConversationState)
     plan.done.forEach((cid) => writeConversationUnread(accountId, cid, convStates[cid]));
     // 3. the shared flag, so teammates and other devices see it
     const failed = await writeActivityPatches(plan.writes);
@@ -1265,36 +1256,16 @@ export default function Conversations() {
     else toast.success("Marked as unread");
   };
 
-  // Automatically mark the open conversation as read - but only while someone can actually be reading it: not while
-  // the tab is in the background, and not when the person deliberately marked it unread.
-  useEffect(() => {
-    if (!activeSelected?.id) return;
-    if (shouldAutoMarkRead({
-      activeId: activeSelected.id,
-      held: heldUnreadId === activeSelected.id || autoOpened,
-      visible: pageVisible,
-      thread: canonicalMessages[activeSelected.id],
-      localManualAt: manualUnreadLocal[activeSelected.id],
-    })) {
-      markConversationAsRead(activeSelected.id);
-    }
-  }, [activeSelected?.id, canonicalMessages, markConversationAsRead, heldUnreadId, autoOpened, pageVisible, manualUnreadLocal]);
-
-  // Replying to an auto-opened conversation counts as engaging with it.
-  useEffect(() => {
-    if (autoOpened && activeSelected && hasRepliedSince(canonicalMessages[activeSelected.id], autoOpenBaseline.current)) {
-      setAutoOpened(false);
-    }
-  }, [autoOpened, activeSelected, canonicalMessages]);
+  /** Opens a conversation the person picked. It stays unread unless they turned on "mark read when I open them". */
+  const openConversation = (c) => {
+    if (!c) return;
+    setSelected(c);
+    if (conversationPrefs.mark_read_on_open && c.id) markConversationAsRead(c.id);
+  };
 
   // Files picked for one conversation are never sent to the next one.
   useEffect(() => {
     setAttachments([]);
-  }, [activeSelected?.id]);
-
-  // Leaving a held conversation releases the hold: opening it again will mark it read.
-  useEffect(() => {
-    setHeldUnreadId((cur) => (cur && cur !== activeSelected?.id ? null : cur));
   }, [activeSelected?.id]);
 
   /* ── BULK HANDLERS ───────────────────────────── */
@@ -1302,7 +1273,6 @@ export default function Conversations() {
   const handleBulkMarkRead = async () => {
     if (checked.length === 0) return;
     const ids = [...checked];
-    if (activeSelected && ids.includes(activeSelected.id)) setAutoOpened(false);
     const failed = (await Promise.all(ids.map((cid) => markConversationAsRead(cid)))).reduce((a, n) => a + n, 0);
     const label = `${ids.length} conversation${ids.length === 1 ? "" : "s"}`;
     if (failed) toast.warning(`Marked ${label} as read on this device. ${failed} update${failed === 1 ? "" : "s"} could not be shared with the team.`);
@@ -1446,12 +1416,11 @@ export default function Conversations() {
       const thread = (canonicalMessages[c.id] || []).filter((m) => m.type !== "note");
       const lastMsg = thread[thread.length - 1] || null;
 
+      // Being open on screen does not make it read (the open conversation is no exception).
       const { unread: isUnread, unreadMessages } = conversationReadState(canonicalMessages[c.id], {
         receipt: effectiveReceipt(readReceipts[c.id], convStates[c.id], myUid),
         localManualAt: manualUnreadLocal[c.id],
         dismissedManualAt: manualSeen[c.id],
-        isOpen: pageVisible && activeSelected?.id === c.id, // nobody is reading it while the tab is hidden
-        held: heldUnreadId === c.id || autoOpened,
       });
 
       rows.push({
@@ -1507,8 +1476,6 @@ export default function Conversations() {
         receipt: effectiveReceipt(readReceipts[cid], convStates[cid], myUid),
         localManualAt: manualUnreadLocal[cid],
         dismissedManualAt: manualSeen[cid],
-        isOpen: pageVisible && activeSelected?.id === cid, // nobody is reading it while the tab is hidden
-        held: heldUnreadId === cid || autoOpened,
       });
 
       rows.push({
@@ -1521,7 +1488,7 @@ export default function Conversations() {
     });
 
     return rows;
-  }, [canonicalContacts, canonicalMessages, accountId, readReceipts, convStates, myUid, manualUnreadLocal, manualSeen, heldUnreadId, autoOpened, activeSelected?.id, pageVisible]);
+  }, [canonicalContacts, canonicalMessages, accountId, readReceipts, convStates, myUid, manualUnreadLocal, manualSeen, phoneToCanonicalMap, emailToCanonicalMap]);
 
   const items = useMemo(() => {
     const filtered = allRows.filter((r) => {
@@ -1542,8 +1509,8 @@ export default function Conversations() {
         if (!corpus.includes(q)) return false;
       }
 
-      // Unread means unread: a conversation leaves this list the moment it is read (the owner expects that), while its
-      // chat stays open on the right. One that only opened by itself on page load is not read yet, so it stays listed.
+      // Unread means unread: opening a conversation keeps it here; it leaves this list when it is marked read (or
+      // replied to), while its chat stays open on the right.
       if (inboxTab === "Unread") return r.isUnread;
       if (inboxTab === "Recent") return r.count > 0;
       if (inboxTab === "Starred") return starred.includes(r.contact.id);
@@ -1551,7 +1518,7 @@ export default function Conversations() {
     });
 
     return filtered.sort((a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0));
-  }, [allRows, inboxTab, starred, railFilter, channelFilter, search, myself, teamMembers, canonicalMessages, activeSelected?.id]);
+  }, [allRows, inboxTab, starred, railFilter, channelFilter, search, myself, teamMembers, canonicalMessages]);
 
   const unreadCount = useMemo(() => countUnreadConversations(allRows), [allRows]);
 
@@ -1567,29 +1534,53 @@ export default function Conversations() {
   const handleMarkAllRead = async () => {
     const ids = allRows.filter((r) => r.isUnread).map((r) => r.contact.id);
     if (ids.length === 0) return;
-    if (activeSelected && ids.includes(activeSelected.id)) setAutoOpened(false);
     const failed = (await Promise.all(ids.map((cid) => markConversationAsRead(cid)))).reduce((a, n) => a + n, 0);
     const label = `${ids.length} conversation${ids.length === 1 ? "" : "s"}`;
     if (failed) toast.warning(`Marked ${label} as read on this device. ${failed} update${failed === 1 ? "" : "s"} could not be shared with the team.`);
     else toast.success(`Marked ${label} as read`);
   };
 
-  // Is the conversation open right now unread (it can be: the person marked it unread on purpose)?
+  // Is the conversation open right now unread? Opening it does not change that; the header offers "Mark as read".
   const activeIsUnread = Boolean(activeSelected && allRows.find((r) => r.contact.id === activeSelected.id)?.isUnread);
 
-  /** The manual choice: read -> unread or unread -> read, for one conversation. */
-  const toggleConversationRead = async (contactId) => {
+  /** Sets one conversation read or unread (does nothing when it already is). */
+  const setConversationRead = async (contactId, read) => {
     const { canonId } = idsForConversation(contactId);
-    const row = allRows.find((r) => r.contact.id === canonId);
-    if (row?.isUnread) {
-      if (activeSelected?.id === canonId) setAutoOpened(false);
+    const isUnread = Boolean(allRows.find((r) => r.contact.id === canonId)?.isUnread);
+    if (read && isUnread) {
       const failed = await markConversationAsRead(canonId);
       if (failed) toast.warning("Marked as read on this device. The update could not be shared with the team.");
       else toast.success("Marked as read");
-    } else {
+    } else if (!read && !isUnread) {
       await markConversationAsUnread(canonId);
     }
   };
+
+  /** The manual choice: read -> unread or unread -> read, for one conversation. */
+  const toggleConversationRead = (contactId) => {
+    const { canonId } = idsForConversation(contactId);
+    return setConversationRead(canonId, Boolean(allRows.find((r) => r.contact.id === canonId)?.isUnread));
+  };
+
+  // Keyboard: Shift+I marks the open conversation read, Shift+U unread (Gmail style; never while typing, see
+  // readShortcut). Only on the inbox, not from inside a popover / menu, and not while a modal dialog covers the page.
+  const readShortcutHandler = useRef(null);
+  readShortcutHandler.current = (action) => {
+    if (activeSelected) setConversationRead(activeSelected.id, action === "read");
+  };
+  useEffect(() => {
+    if (currentView !== "Conversations") return undefined;
+    const onKeyDown = (e) => {
+      const action = readShortcut(e);
+      if (!action) return;
+      if (e.target?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      if (document.querySelector('[aria-modal="true"], [role="alertdialog"], [data-confirm-host]') || document.body?.style?.pointerEvents === "none") return;
+      e.preventDefault();
+      readShortcutHandler.current?.(action);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [currentView]);
 
   // Real Contact records behind the ticked rows (a number that texted in but was never saved has no record).
   const bulkSelection = useMemo(
@@ -1634,13 +1625,11 @@ export default function Conversations() {
     }
   }, [activeSelected]);
 
-  // Auto-select the first recent conversation on initial load if none selected
+  // Auto-select the first recent conversation on initial load if none selected (it stays unread, like any opened one)
   const hasAutoSelected = useRef(false);
   useEffect(() => {
     if (!hasAutoSelected.current && !selected && items.length > 0) {
       hasAutoSelected.current = true;
-      autoOpenBaseline.current = items[0].last?.timestamp || 0;
-      setAutoOpened(true);
       setSelected(items[0].contact);
     }
   }, [items, selected]);
@@ -1722,11 +1711,7 @@ export default function Conversations() {
                     setSearch={setSearch}
                     items={items}
                     selectedId={activeSelected?.id}
-                    onSelect={(c) => {
-                      setAutoOpened(false);
-                      setSelected(c);
-                      markConversationAsRead(c.id);
-                    }}
+                    onSelect={openConversation}
                     tab={inboxTab}
                     setTab={setInboxTab}
                     channelFilter={channelFilter}
@@ -1837,7 +1822,7 @@ export default function Conversations() {
                         currentUser={user || auth.currentUser}
                         onDelete={deleteConversation}
                         onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
-                        onSelectContact={(c) => { setAutoOpened(false); setSelected(c); }}
+                        onSelectContact={openConversation}
                         activeTab={contextPanelTab}
                         onTabChange={setContextPanelTab}
                         onCall={() => {
@@ -1875,8 +1860,7 @@ export default function Conversations() {
                   dismissedManualAt: manualSeen[cid],
                 }).unreadMessages}
                 onSelectContact={(c) => {
-                  setAutoOpened(false);
-                  setSelected(c);
+                  openConversation(c);
                   setCurrentView("Conversations");
                 }}
                 onContactUpdated={handleContactUpdated}
@@ -1901,7 +1885,12 @@ export default function Conversations() {
             </div>
           ) : (
             <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
-              <ConversationSettingsView accountId={accountId} numbers={phoneNumbers} />
+              <ConversationSettingsView
+                accountId={accountId}
+                numbers={phoneNumbers}
+                markReadOnOpen={conversationPrefs.mark_read_on_open}
+                onMarkReadOnOpenChange={(on) => saveConversationPrefs(myUid, { ...conversationPrefs, mark_read_on_open: on })}
+              />
             </div>
           )}
         </div>
@@ -1910,7 +1899,7 @@ export default function Conversations() {
         {showNew && (
           <NewConversationModal
             contacts={canonicalContacts}
-            onPick={(c) => { setAutoOpened(false); setSelected(c); }}
+            onPick={openConversation}
             onClose={() => setShowNew(false)}
           />
         )}

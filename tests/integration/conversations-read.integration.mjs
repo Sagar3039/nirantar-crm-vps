@@ -1,8 +1,9 @@
 /**
  * Integration test for Conversations read / unread: mounts the REAL Conversations page in jsdom against an in-memory
- * fake of the Firebase SDK (firebase-mock.js) and drives it like a person would - opening conversations, the manual
- * read/unread toggle (list row + chat header + bulk bar), a hidden browser tab, a read-only user, another device
- * marking unread, search and the unread badge.
+ * fake of the Firebase SDK (firebase-mock.js) and drives it like a person would - opening conversations (which never
+ * marks them read), the "Mark as read" button in the chat header, replying, the manual read/unread toggle (list row +
+ * chat header + bulk bar + Shift+I / Shift+U), the Unread tab, a hidden browser tab, a read-only user, another device
+ * marking unread, search, the unread badge / tab title and the "mark read when I open them" preference.
  *
  * Part of `npm run test:pages` (jsdom is a dev dependency). Run from the project root:
  *     node tests/integration/conversations-read.integration.mjs
@@ -50,6 +51,8 @@ const t0 = Date.now() - 3600_000;
 const iso = (ms) => new Date(ms).toISOString();
 const seed = () => {
   store.clear(); log.length = 0; control.denyUpdates = false; localStorage.clear();
+  // The signed-in person's profile (the mock's auth user is u1): where the inbox preference is stored.
+  store.set('Users/u1', { display_name: 'Agent', email: 'agent@example.com' });
   const contact = (id, first, phone) => store.set(`Contact/${id}`, { sub_account_id: 'acc1', first_name: first, last_name: 'T', phone, email: `${first.toLowerCase()}@x.com`, created_date: iso(t0) });
   contact('c1', 'Alice', '+919800000001'); contact('c2', 'Bob', '+919800000002'); contact('c3', 'Carol', '+919800000003');
   const act_ = (id, cid, dir, text, ms, extra = {}) => store.set(`Activity/${id}`, { sub_account_id: 'acc1', contact_id: cid, type: 'sms', direction: dir, title: dir === 'inbound' ? 'SMS Received' : 'SMS Sent', description: text, created_date: iso(ms), from_number: dir === 'inbound' ? '+9198' : '+1555', to_number: dir === 'inbound' ? '+1555' : '+9198', ...extra });
@@ -61,14 +64,12 @@ const seed = () => {
 const settle = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 15)); }); };
 const click = async (el) => { await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); }); await settle(3); };
 let root;
-// engage: true (default) clicks the conversation the page opened by itself, like a person who has started using the
-// inbox; engage: false leaves it exactly as the page opened it.
-const mount = async ({ engage = true } = {}) => {
+// The page opens the newest conversation by itself; nothing is clicked here (opening never marks anything read anyway).
+const mount = async () => {
   document.body.innerHTML = '<div id="root"></div>';
   root = createRoot(document.getElementById('root'));
   await act(async () => { root.render(h(MemoryRouter, { initialEntries: ['/account/acc1/conversations'] }, h(Routes, null, h(Route, { path: '/account/:accountId/conversations', element: h(Page) })))); });
   await settle(8);
-  if (engage) { const open = rows().find((r) => r.dataset.selected === 'true'); if (open) await click(open); }
 };
 // Stable hooks (data-*) so restyles do not break this test.
 const rows = () => [...document.querySelectorAll('[data-conversation-row]')].filter((el) => /Alice|Bob|Carol/.test(el.textContent));
@@ -89,168 +90,183 @@ const headerBtn = (label) => [...document.querySelectorAll(`button[aria-label="$
 const bulkBtn = (label) => [...document.querySelectorAll(`button[aria-label="${label}"]`)].find((b) => b.closest('[data-bulk-bar]'));
 const act_flag = (id) => store.get(`Activity/${id}`);
 const writesTo = (id) => log.filter((l) => l.key === `Activity/${id}`);
+const receipts = () => JSON.parse(localStorage.getItem('nirantar_read_receipts_acc1') || '{}');
 const setInput = async (input, value) => { const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set; await act(async () => { set.call(input, value); input.dispatchEvent(new window.Event('input', { bubbles: true })); }); await settle(3); };
+const setText = async (ta, value) => { const set = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set; await act(async () => { set.call(ta, value); ta.dispatchEvent(new window.Event('input', { bubbles: true })); }); await settle(2); };
 const setVisible = async (v) => { Object.defineProperty(document, 'visibilityState', { value: v ? 'visible' : 'hidden', configurable: true }); await act(async () => { document.dispatchEvent(new window.Event('visibilitychange')); }); await settle(4); };
-
-// ---------- S1: page load - the auto-opened conversation stays unread until the person clicks ----------
+const setFocus = async (f) => { await act(async () => { window.dispatchEvent(new window.Event(f ? 'focus' : 'blur')); }); await settle(4); };
+// Composer: channel switch ("Send as" radios), message box, Send / Add Note.
+const radio = (label) => [...document.querySelectorAll('[role="radiogroup"][aria-label="Send as"] [role="radio"]')].find((b) => b.textContent.trim() === label);
+const composerBox = () => document.querySelector('textarea[aria-label="Message"], textarea[aria-label="Internal note"]');
+const sendBtn = () => [...document.querySelectorAll('button')].find((b) => ['Send', 'Add Note'].includes(b.textContent.trim()));
+const typeAndSend = async (text) => { await setText(composerBox(), text); await click(sendBtn()); await settle(6); };
+// Page sections (Inbox / Settings ...) and the inbox filter switch (Recent / All / Unread / Starred, a radiogroup).
+const pageTab = (label) => [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent.trim().startsWith(label));
+const tabBtn = (label) => [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')].find((b) => b.textContent.trim().startsWith(label));
+const chatName = () => ([...document.querySelectorAll('h2')].map((x) => x.textContent).join(' ').match(/Alice|Bob|Carol/) || [null])[0];
+const pressKey = async (el, key, extra = {}) => { await act(async () => { el.dispatchEvent(new window.KeyboardEvent('keydown', { key, shiftKey: true, bubbles: true, cancelable: true, ...extra })); }); await settle(4); };
 const newInbound = (cid, text) => act(async () => { await mock.addDoc(mock.collection({}, 'Activity'), { sub_account_id: 'acc1', contact_id: cid, type: 'sms', direction: 'inbound', title: 'SMS Received', description: text, created_date: iso(Date.now()), from_number: '+9198', to_number: '+1555' }); });
 const newOutbound = (cid, text) => act(async () => { await mock.addDoc(mock.collection({}, 'Activity'), { sub_account_id: 'acc1', contact_id: cid, type: 'sms', direction: 'outbound', title: 'SMS Sent', description: text, created_date: iso(Date.now()), from_number: '+1555', to_number: '+9198' }); });
-seed(); await mount({ engage: false });
+
+// ---------- S1: opening a conversation never marks it read ----------
+seed(); await mount();
 check('S1 page lists 3 conversations', rows().length === 3, String(rows().length));
-check('S1 newest conversation is auto-opened', openName() === 'Alice', String(openName()));
-check('S1 ...but it stays UNREAD (nobody clicked it)', rowState('Alice').unread === true && rowState('Alice').toggle === 'Mark as read', JSON.stringify(rowState('Alice')));
-check('S1 ...and nothing is written to the database on load', writesTo('a1').length === 0 && act_flag('a1').read !== true, JSON.stringify(log));
+check('S1 newest conversation is opened by the page', openName() === 'Alice', String(openName()));
+check('S1 ...and it stays UNREAD', rowState('Alice').unread === true && rowState('Alice').toggle === 'Mark as read', JSON.stringify(rowState('Alice')));
+check('S1 ...and nothing is written to the database on load', log.length === 0 && act_flag('a1').read !== true && !store.has('ConversationState/acc1_c1'), JSON.stringify(log));
 check('S1 badge counts Alice and Carol', JSON.stringify(badge()) === '["2"]', JSON.stringify(badge()));
 await settle(8);
 check('S1 still unread a moment later (no late auto-read)', rowState('Alice').unread === true && writesTo('a1').length === 0);
-await newInbound('c1', 'Hello?? anyone?'); await settle(6);
-check('S1 a new message in the auto-opened conversation also stays unread', rowState('Alice').unread === true && log.length === 0, JSON.stringify(log));
 await click(rowOf('Alice')); await settle(4);
-const aliceDocs = [...store.keys()].filter((k) => k.startsWith('Activity/') && store.get(k).contact_id === 'c1' && store.get(k).direction === 'inbound');
-check('S1 clicking it marks it read (every message)', rowState('Alice').unread === false && aliceDocs.every((k) => store.get(k).read === true), JSON.stringify(aliceDocs.map((k) => store.get(k).read)));
-check('S1 badge drops to 1', JSON.stringify(badge()) === '["1"]', JSON.stringify(badge()));
+check('S1 CLICKING the conversation does not mark it read either (no shared flag, no team receipt, no device receipt)',
+  rowState('Alice').unread === true && writesTo('a1').length === 0 && act_flag('a1').read !== true && !store.has('ConversationState/acc1_c1') && !receipts().c1,
+  JSON.stringify([rowState('Alice'), log, receipts()]));
+await click(rowOf('Carol')); await settle(4);
+check('S1 clicking another unread conversation opens it and leaves both unread', openName() === 'Carol' && rowState('Carol').unread === true && rowState('Alice').unread === true && log.length === 0 && !store.has('ConversationState/acc1_c3'), JSON.stringify([openName(), summary(), log]));
+check('S1 the badge is unchanged by opening conversations (2)', JSON.stringify(badge()) === '["2"]', JSON.stringify(badge()));
+await newInbound('c3', 'Hello?? anyone?'); await settle(6);
+check('S1 a new message in the open conversation stays unread too', rowState('Carol').unread === true && log.length === 0, JSON.stringify([rowState('Carol'), log]));
 await unmount();
 
-// S1b: clicking ANOTHER conversation does not mark the auto-opened one read
-seed(); await mount({ engage: false });
-await click(rowOf('Bob')); await settle(4);
-check('S1b opening Bob leaves the page-opened Alice unread', openName() === 'Bob' && rowState('Alice').unread === true && act_flag('a1').read !== true, JSON.stringify([openName(), rowState('Alice'), act_flag('a1')]));
+// S1b: a conversation that is already read stays quietly read when opened
+seed(); store.set('Activity/a1', { ...store.get('Activity/a1'), read: true }); await mount();
+check('S1b already-read opened conversation: read, no writes', openName() === 'Alice' && rowState('Alice').unread === false && log.length === 0, JSON.stringify(log));
 await unmount();
 
-// S1c: header "Mark as read" on the auto-opened conversation
-seed(); await mount({ engage: false });
-check('S1c header offers "Mark as read" for the unread auto-opened conversation', Boolean(headerBtn('Mark as read')));
-await click(headerBtn('Mark as read')); await settle(4);
-check('S1c ...and pressing it marks it read', rowState('Alice').unread === false && act_flag('a1').read === true, JSON.stringify([rowState('Alice'), act_flag('a1')]));
+// ---------- S2: the prominent "Mark as read" button in the chat header ----------
+seed(); await mount();
+const markReadHeader = headerBtn('Mark as read');
+check('S2 the open unread conversation shows a labelled "Mark as read" button in the chat header (Shift+I)', Boolean(markReadHeader) && markReadHeader.textContent.trim() === 'Mark as read' && markReadHeader.getAttribute('aria-keyshortcuts') === 'Shift+I', markReadHeader?.outerHTML?.slice(0, 200));
+check('S2 ...and no "Mark as unread" while it is unread', !headerBtn('Mark as unread'));
+await click(markReadHeader); await settle(4);
+check('S2 pressing it marks it read: shared flag, team receipt and this device', rowState('Alice').unread === false && act_flag('a1').read === true && store.get('ConversationState/acc1_c1')?.last_read_at > 0 && receipts().c1 > 0, JSON.stringify([rowState('Alice'), act_flag('a1'), store.get('ConversationState/acc1_c1'), receipts()]));
+check('S2 badge drops to 1 and the header now offers "Mark as unread"', JSON.stringify(badge()) === '["1"]' && Boolean(headerBtn('Mark as unread')) && !headerBtn('Mark as read'), JSON.stringify(badge()));
+await newInbound('c1', 'One more question'); await settle(6);
+check('S2 a new customer message makes it unread again (badge 2, header back to "Mark as read")', rowState('Alice').unread === true && Boolean(headerBtn('Mark as read')) && JSON.stringify(badge()) === '["2"]', JSON.stringify([rowState('Alice'), badge()]));
 await unmount();
 
-// S1d: replying counts as engaging
-seed(); await mount({ engage: false });
-await newOutbound('c1', 'Franchise details sent'); await settle(8);
-check('S1d replying to the auto-opened conversation marks its customer messages read', rowState('Alice').unread === false && act_flag('a1').read === true, JSON.stringify([rowState('Alice'), act_flag('a1')]));
+// ---------- S3: replying from the composer marks it read (GoHighLevel); a note or a failed send does not ----------
+seed(); const sentSmsS3 = []; mock.callables.sendSms = (p) => { sentSmsS3.push(p); return { success: true, sid: 'SMreply' }; };
+await mount();
+await typeAndSend('Here are the franchise details');
+check('S3 (setup) the reply went out through sendSms to Alice', sentSmsS3.length === 1 && sentSmsS3[0].contactId === 'c1' && sentSmsS3[0].message === 'Here are the franchise details', JSON.stringify(sentSmsS3));
+check('S3 sending a reply marks the conversation read (shared flag saved)', rowState('Alice').unread === false && act_flag('a1').read === true, JSON.stringify([rowState('Alice'), act_flag('a1')]));
+await newOutbound('c1', 'Here are the franchise details'); await settle(4); // the server writes the stored reply
+check('S3 ...and it stays read once the stored reply arrives', rowState('Alice').unread === false && JSON.stringify(badge()) === '["1"]', JSON.stringify([rowState('Alice'), badge()]));
+await click(rowOf('Carol')); await settle(4);
+await click(radio('Internal Note')); await typeAndSend('Ask Ravi about the hours');
+const noteSaved = [...store.values()].some((d) => d.type === 'note' && d.description === 'Ask Ravi about the hours');
+check('S3 an internal note is not a reply: Carol stays unread', noteSaved && rowState('Carol').unread === true && act_flag('c1m').read !== true, JSON.stringify([noteSaved, rowState('Carol')]));
+mock.callables.sendSms = () => { const e = new Error('The carrier rejected the message.'); e.code = 'internal'; throw e; };
+await click(radio('SMS')); await typeAndSend('We open at 9');
+const retryShown = [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Retry');
+check('S3 a reply that failed to send (its bubble offers Retry) does not mark it read', retryShown && rowState('Carol').unread === true && act_flag('c1m').read !== true && !receipts().c3, JSON.stringify([retryShown, rowState('Carol'), receipts()]));
 await unmount();
+delete mock.callables.sendSms;
 
-// S1e: a conversation that is already read stays quietly read when auto-opened
-seed(); store.set('Activity/a1', { ...store.get('Activity/a1'), read: true }); await mount({ engage: false });
-check('S1e already-read auto-opened conversation: read, no writes', openName() === 'Alice' && rowState('Alice').unread === false && log.length === 0, JSON.stringify(log));
-await unmount();
-
-// ---------- S2: manual toggle from the list: unread conversation ----------
+// ---------- S4: manual toggle from the list ----------
 seed(); await mount();
 await click(rowBtn('Carol', 'Mark as read'));
-check('S2 Carol -> read in the UI', rowState('Carol').unread === false && rowState('Carol').toggle === 'Mark as unread', JSON.stringify(rowState('Carol')));
-check('S2 shared read flag saved', act_flag('c1m').read === true);
-check('S2 badge is 0', badge().length === 0, JSON.stringify(badge()));
+check('S4 Carol -> read in the UI', rowState('Carol').unread === false && rowState('Carol').toggle === 'Mark as unread', JSON.stringify(rowState('Carol')));
+check('S4 shared read flag saved', act_flag('c1m').read === true);
+check('S4 badge is 1 (Alice, opened but not read)', JSON.stringify(badge()) === '["1"]', JSON.stringify(badge()));
 await click(rowBtn('Carol', 'Mark as unread'));
-check('S2 Carol -> unread again', rowState('Carol').unread === true && rowState('Carol').toggle === 'Mark as read', JSON.stringify(rowState('Carol')));
-check('S2 shared flag saved on the message (read:false + manual_unread_at)', act_flag('c1m').read === false && act_flag('c1m').manual_unread_at > 0, JSON.stringify(act_flag('c1m')));
-check('S2 badge is 1 again', JSON.stringify(badge()) === '["1"]', JSON.stringify(badge()));
+check('S4 Carol -> unread again', rowState('Carol').unread === true && rowState('Carol').toggle === 'Mark as read', JSON.stringify(rowState('Carol')));
+check('S4 shared flag saved on the message (read:false + manual_unread_at)', act_flag('c1m').read === false && act_flag('c1m').manual_unread_at > 0, JSON.stringify(act_flag('c1m')));
+check('S4 badge is 2 again', JSON.stringify(badge()) === '["2"]', JSON.stringify(badge()));
 await settle(6);
-check('S2 Carol is not silently re-marked read', rowState('Carol').unread === true);
-
-// ---------- S3: conversation where WE replied last ----------
-check('S3 Bob starts read', rowState('Bob').unread === false);
+check('S4 Carol is not silently re-marked read', rowState('Carol').unread === true);
+// a conversation where WE replied last
+check('S4 Bob starts read', rowState('Bob').unread === false);
 await click(rowBtn('Bob', 'Mark as unread'));
-check('S3 Bob -> unread although we sent the last message', rowState('Bob').unread === true, JSON.stringify(rowState('Bob')));
-check('S3 flag stored on our last message (b2), customer message untouched', act_flag('b2').manual_unread_at > 0 && act_flag('b1').read === true, JSON.stringify([act_flag('b2'), act_flag('b1')]));
-check('S3 badge is 2', JSON.stringify(badge()) === '["2"]', JSON.stringify(badge()));
+check('S4 Bob -> unread although we sent the last message', rowState('Bob').unread === true, JSON.stringify(rowState('Bob')));
+check('S4 flag stored on our last message (b2), customer message untouched', act_flag('b2').manual_unread_at > 0 && act_flag('b1').read === true, JSON.stringify([act_flag('b2'), act_flag('b1')]));
+check('S4 badge is 3', JSON.stringify(badge()) === '["3"]', JSON.stringify(badge()));
 await click(rowBtn('Bob', 'Mark as read'));
-check('S3 Bob -> read, flag cleared in shared data', rowState('Bob').unread === false && !act_flag('b2').manual_unread_at, JSON.stringify(act_flag('b2')));
+check('S4 Bob -> read, flag cleared in shared data', rowState('Bob').unread === false && !act_flag('b2').manual_unread_at, JSON.stringify(act_flag('b2')));
 await unmount();
 
-// ---------- S4: the OPEN conversation marked unread stays unread ----------
+// ---------- S5: the OPEN conversation marked unread stays unread, also when opened again ----------
 seed(); await mount();
-check('S4 Alice is open and read', openName() === 'Alice' && rowState('Alice').unread === false);
+await click(headerBtn('Mark as read')); await settle(4);
+check('S5 (setup) Alice is open and read', openName() === 'Alice' && rowState('Alice').unread === false);
 const before = log.length;
 await click(headerBtn('Mark as unread'));
 await settle(8);
-check('S4 header toggle marks the open conversation unread', rowState('Alice').unread === true && rowState('Alice').toggle === 'Mark as read', JSON.stringify(rowState('Alice')));
-check('S4 it is NOT marked read again while still open', act_flag('a1').read === false && act_flag('a1').manual_unread_at > 0, JSON.stringify(act_flag('a1')));
-check('S4 header now offers "Mark as read"', Boolean(headerBtn('Mark as read')));
-check('S4 only one extra write (no loop)', log.length - before === 1, `extra writes=${log.length - before}`);
+check('S5 header toggle marks the open conversation unread', rowState('Alice').unread === true && rowState('Alice').toggle === 'Mark as read', JSON.stringify(rowState('Alice')));
+check('S5 it is NOT marked read again while still open', act_flag('a1').read === false && act_flag('a1').manual_unread_at > 0, JSON.stringify(act_flag('a1')));
+check('S5 header now offers "Mark as read"', Boolean(headerBtn('Mark as read')));
+check('S5 only one extra write (no loop)', log.length - before === 1, `extra writes=${log.length - before}`);
 await click(rowOf('Bob'));
-check('S4 opening another conversation: Alice stays unread in the list', openName() === 'Bob' && rowState('Alice').unread === true, JSON.stringify([openName(), rowState('Alice')]));
-await click(rowOf('Alice'));
-await settle(4);
-check('S4 opening Alice again marks it read and clears the flag', rowState('Alice').unread === false && act_flag('a1').read === true && !act_flag('a1').manual_unread_at, JSON.stringify([rowState('Alice'), act_flag('a1')]));
-// header toggle back to unread then "Mark as read" via header
-await click(headerBtn('Mark as unread')); await settle(4);
+check('S5 opening another conversation: Alice stays unread in the list', openName() === 'Bob' && rowState('Alice').unread === true, JSON.stringify([openName(), rowState('Alice')]));
+await click(rowOf('Alice')); await settle(4);
+check('S5 opening Alice again keeps her unread (the flag stays)', rowState('Alice').unread === true && act_flag('a1').manual_unread_at > 0, JSON.stringify([rowState('Alice'), act_flag('a1')]));
 await click(headerBtn('Mark as read')); await settle(4);
-check('S4 header "Mark as read" releases the hold', rowState('Alice').unread === false && !act_flag('a1').manual_unread_at, JSON.stringify([rowState('Alice'), act_flag('a1')]));
+check('S5 header "Mark as read" reads it and clears the flag', rowState('Alice').unread === false && act_flag('a1').read === true && !act_flag('a1').manual_unread_at, JSON.stringify([rowState('Alice'), act_flag('a1')]));
 await unmount();
 
-// ---------- S5: badge ignores search / tabs ----------
+// ---------- S6: badge ignores search / tabs ----------
 seed(); await mount();
 const search = document.querySelector('input[placeholder*="earch"]');
-check('S5 search box found', Boolean(search));
+check('S6 search box found', Boolean(search));
 if (search) {
   await setInput(search, 'Bob');
-  check('S5 while searching "Bob" the badge still shows the real total (1)', JSON.stringify(badge()) === '["1"]', JSON.stringify(badge()) + ' rows=' + rows().length);
+  check('S6 while searching "Bob" the badge still shows the real total (2)', JSON.stringify(badge()) === '["2"]', JSON.stringify(badge()) + ' rows=' + rows().length);
   await setInput(search, '');
 }
 await unmount();
 
-// ---------- S6: tab in the background ----------
+// ---------- S7: a background tab or an unfocused window never reads anything either ----------
 seed(); await mount();
+await click(headerBtn('Mark as read')); await settle(4); // Alice open and read
+const beforeHidden = log.length;
 await setVisible(false);
-await act(async () => { await mock.addDoc(mock.collection({}, 'Activity'), { sub_account_id: 'acc1', contact_id: 'c1', type: 'sms', direction: 'inbound', title: 'SMS Received', description: 'Are you there?', created_date: iso(Date.now()), from_number: '+9198', to_number: '+1555' }); });
-await settle(6);
-check('S6 new message while the tab is hidden stays unread', openName() === 'Alice' && rowState('Alice').unread === false ? false : true, JSON.stringify(rowState('Alice')));
+await newInbound('c1', 'Are you there?'); await settle(6);
 const newDoc = [...store.keys()].find((k) => store.get(k).description === 'Are you there?');
-check('S6 ...and is not marked read in the database', store.get(newDoc).read !== true, JSON.stringify(store.get(newDoc)));
+check('S7 a new message while the tab is hidden is unread', rowState('Alice').unread === true && store.get(newDoc).read !== true, JSON.stringify(rowState('Alice')));
 await setVisible(true);
-check('S6 when the tab becomes visible it is marked read', store.get(newDoc).read === true && rowState('Alice').unread === false, JSON.stringify(store.get(newDoc)));
+check('S7 ...and stays unread when the tab comes back (no auto-read on return)', rowState('Alice').unread === true && store.get(newDoc).read !== true && log.length === beforeHidden, JSON.stringify([rowState('Alice'), store.get(newDoc)]));
+await setFocus(false); await setFocus(true);
+check('S7 ...nor when the window is focused again', rowState('Alice').unread === true && log.length === beforeHidden, JSON.stringify(rowState('Alice')));
 await unmount();
 
-// ---------- S7: read-only user (shared writes are rejected) ----------
+// ---------- S8: read-only user (shared writes are rejected) ----------
 seed(); control.denyUpdates = true; await mount();
-check('S7 read-only: Carol unread', rowState('Carol').unread === true);
+check('S8 read-only: Carol unread', rowState('Carol').unread === true);
 await click(rowBtn('Bob', 'Mark as unread'));
-check('S7 read-only: Bob still becomes unread on this device', rowState('Bob').unread === true, JSON.stringify(rowState('Bob')));
-check('S7 ...and it is remembered locally', Boolean(JSON.parse(localStorage.getItem('nirantar_manual_unread_acc1') || '{}').c2), localStorage.getItem('nirantar_manual_unread_acc1'));
+check('S8 read-only: Bob still becomes unread on this device', rowState('Bob').unread === true, JSON.stringify(rowState('Bob')));
+check('S8 ...and it is remembered locally', Boolean(JSON.parse(localStorage.getItem('nirantar_manual_unread_acc1') || '{}').c2), localStorage.getItem('nirantar_manual_unread_acc1'));
 await unmount(); await mount();
-check('S7 ...and survives a reload', rowState('Bob').unread === true, JSON.stringify(rowState('Bob')));
+check('S8 ...and survives a reload', rowState('Bob').unread === true, JSON.stringify(rowState('Bob')));
 await click(rowBtn('Bob', 'Mark as read'));
-check('S7 read-only: marking read works locally and clears the fallback', rowState('Bob').unread === false && !JSON.parse(localStorage.getItem('nirantar_manual_unread_acc1') || '{}').c2, localStorage.getItem('nirantar_manual_unread_acc1'));
+check('S8 read-only: marking read works locally and clears the fallback', rowState('Bob').unread === false && !JSON.parse(localStorage.getItem('nirantar_manual_unread_acc1') || '{}').c2, localStorage.getItem('nirantar_manual_unread_acc1'));
 await unmount();
 
-// ---------- S8: teammate/other device marks unread while this device holds an old receipt ----------
+// ---------- S9: teammate/other device marks unread while this device holds an old receipt ----------
 seed(); await mount();
-await click(rowOf('Carol')); await settle(4);
-check('S8 opening Carol reads it (receipt stored)', rowState('Carol').unread === false && JSON.parse(localStorage.getItem('nirantar_read_receipts_acc1') || '{}').c3 > 0);
+await click(rowBtn('Carol', 'Mark as read')); await settle(4);
+check('S9 marking Carol read stores a receipt', rowState('Carol').unread === false && receipts().c3 > 0);
 await click(rowOf('Bob')); await settle(4);
 await act(async () => { await mock.setDoc(mock.doc({}, 'Activity', 'c1m'), { read: false, manual_unread_at: Date.now() + 5000 }, { merge: true }); });
 await settle(6);
-check('S8 a teammate marking Carol unread shows here despite the old local receipt', rowState('Carol').unread === true, JSON.stringify(rowState('Carol')));
+check('S9 a teammate marking Carol unread shows here despite the old local receipt', rowState('Carol').unread === true, JSON.stringify(rowState('Carol')));
 await unmount();
 
-// ---------- S9: bulk ----------
+// ---------- S10: bulk ----------
 seed(); await mount();
 const boxes = (n) => rowOf(n).querySelector('input[type=checkbox]');
 await click(boxes('Alice')); await click(boxes('Bob'));
-check('S9 bulk bar appears with 2 selected', /2 selected/i.test(document.body.textContent));
+check('S10 bulk bar appears with 2 selected', /2 selected/i.test(document.body.textContent));
 await click(bulkBtn('Mark as Unread')); await settle(4);
-check('S9 bulk mark unread: Alice and Bob both unread', rowState('Alice').unread && rowState('Bob').unread, JSON.stringify(summary()));
-check('S9 selection cleared afterwards', !/Selected/.test(document.body.textContent));
+check('S10 bulk mark unread: Alice and Bob both unread', rowState('Alice').unread && rowState('Bob').unread, JSON.stringify(summary()));
+check('S10 selection cleared afterwards', !/Selected/.test(document.body.textContent));
 await click(boxes('Alice')); await click(boxes('Bob')); await click(bulkBtn('Mark as Read')); await settle(4);
-check('S9 bulk mark read: both read, flags cleared', !rowState('Alice').unread && !rowState('Bob').unread && !act_flag('a1').manual_unread_at && !act_flag('b2').manual_unread_at, JSON.stringify([summary(), act_flag('a1'), act_flag('b2')]));
+check('S10 bulk mark read: both read, flags cleared', !rowState('Alice').unread && !rowState('Bob').unread && !act_flag('a1').manual_unread_at && !act_flag('b2').manual_unread_at, JSON.stringify([summary(), act_flag('a1'), act_flag('b2')]));
 await unmount();
 
-// ---------- S10..S18: GoHighLevel-style behaviour ----------
+// ---------- S11..S18: GoHighLevel-style behaviour ----------
 const addActivity = (doc) => act(async () => { await mock.addDoc(mock.collection({}, 'Activity'), { sub_account_id: 'acc1', created_date: iso(Date.now()), ...doc }); });
-// Inbox filter switch (Recent / All / Unread / Starred) is a radiogroup.
-const tabBtn = (label) => [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')].find((b) => b.textContent.trim().startsWith(label));
-const setFocus = async (f) => { await act(async () => { window.dispatchEvent(new window.Event(f ? 'focus' : 'blur')); }); await settle(4); };
 const countLabel = (name) => rowOf(name)?.querySelector('span[aria-label$="unread messages"]')?.textContent.trim() || null;
-
-// S10: a message that arrives while the window is NOT focused must not be silently marked read
-seed(); await mount(); // Alice open + read
-await setFocus(false);
-await newInbound('c1', 'Are you there?'); await settle(6);
-check('S10 a message arriving while the window is unfocused stays unread (and is not written as read)', rowState('Alice').unread === true && writesTo('a1').length <= 1 && !log.some((l) => /Activity\/.*/.test(l.key) && l.data?.read === true && l.at > 0), JSON.stringify([rowState('Alice'), log.length]));
-await setFocus(true);
-check('S10 ...and is read as soon as the window is focused again', rowState('Alice').unread === false, JSON.stringify(rowState('Alice')));
-await unmount();
 
 // S11: calls - only a missed inbound call leaves the conversation unread
 seed(); await mount();
@@ -261,20 +277,21 @@ check('S11 a MISSED inbound call makes Bob unread', rowState('Bob').unread === t
 await unmount();
 
 // S12: the number of waiting messages is shown on the conversation
-seed(); await mount({ engage: false });
+seed(); await mount();
 await newInbound('c3', 'Hello?'); await newInbound('c3', 'Anyone??'); await settle(6);
 check('S12 Carol shows how many messages are waiting (3)', countLabel('Carol') === '3', String(countLabel('Carol')));
 check('S12 a single waiting message shows a plain dot, not a number', countLabel('Alice') === null && rowState('Alice').unread === true);
 await unmount();
 
-// S13 + S14: a conversation leaves the Unread tab once read (its chat stays open); "Mark all as read"
-seed(); await mount({ engage: false });
+// S13 + S14: the Unread tab keeps an opened conversation until it is marked read; "Mark all as read"
+seed(); await mount();
 await click(tabBtn('Unread')); await settle(4);
 check('S13 Unread tab lists the two unread conversations', rows().length === 2 && !!rowOf('Alice') && !!rowOf('Carol'), String(rows().map((r) => r.textContent.slice(0, 10))));
 await click(rowOf('Carol')); await settle(4);
-check('S13 opening Carol marks it read and she leaves the Unread list', !rowOf('Carol') && rows().length === 1 && !!rowOf('Alice'), String(rows().map((r) => r.textContent.slice(0, 10))));
-const chatName = () => ([...document.querySelectorAll('h2')].map((h) => h.textContent).join(' ').match(/Alice|Bob|Carol/) || [null])[0];
-check('S13 ...while her chat stays open', chatName() === 'Carol', String(chatName()));
+check('S13 opening Carol keeps her in the Unread list, still unread', !!rowOf('Carol') && rowState('Carol').unread === true && rows().length === 2, JSON.stringify(summary()));
+check('S13 ...with her chat open', chatName() === 'Carol' && openName() === 'Carol', String(chatName()));
+await click(headerBtn('Mark as read')); await settle(4);
+check('S13 "Mark as read" takes her off the Unread list while her chat stays open', !rowOf('Carol') && rows().length === 1 && !!rowOf('Alice') && chatName() === 'Carol', String(rows().map((r) => r.textContent.slice(0, 10))) + ' chat=' + chatName());
 const markAll = [...document.querySelectorAll('button')].find((b) => /mark all as read/i.test(b.textContent));
 check('S14 the Unread tab offers "Mark all as read"', !!markAll);
 await click(markAll); await settle(6);
@@ -283,17 +300,19 @@ await unmount();
 
 // S15: unread total in the browser tab title
 document.title = 'Conversations';
-seed(); await mount({ engage: false });
+seed(); await mount();
 check('S15 tab title shows the unread total', document.title === '(2) Conversations', document.title);
-await click(rowOf('Alice')); await settle(4);
-check('S15 ...and updates as conversations are read', document.title === '(1) Conversations', document.title);
+await click(rowOf('Alice')); await click(rowOf('Carol')); await settle(4);
+check('S15 ...opening conversations does not change it', document.title === '(2) Conversations', document.title);
+await click(headerBtn('Mark as read')); await settle(4);
+check('S15 ...marking one read does', document.title === '(1) Conversations', document.title);
 await unmount();
 check('S15 the title is restored when leaving the page', document.title === 'Conversations', document.title);
 
 // S16: a computer with a clock far in the FUTURE must not hide new messages (receipts are message times)
-seed(); control.denyUpdates = true; await mount({ engage: false }); // read-only person: only this device remembers
+seed(); control.denyUpdates = true; await mount(); // read-only person: only this device remembers
 const realNow = Date.now; Date.now = () => realNow() + 10 * 365 * 86400_000;
-await click(rowOf('Alice')); await settle(4);
+await click(headerBtn('Mark as read')); await settle(4);
 Date.now = realNow;
 await click(rowOf('Bob')); await settle(4);
 check('S16 (setup) Alice was read on this device', rowState('Alice').unread === false, JSON.stringify(rowState('Alice')));
@@ -303,19 +322,50 @@ control.denyUpdates = false;
 await unmount();
 
 // S17: two tabs of the same browser stay in step
-seed(); await mount({ engage: false });
-const rcpt = JSON.parse(localStorage.getItem('nirantar_read_receipts_acc1') || '{}'); rcpt.c3 = t0 + 5000;
+seed(); await mount();
+const rcpt = receipts(); rcpt.c3 = t0 + 5000;
 localStorage.setItem('nirantar_read_receipts_acc1', JSON.stringify(rcpt));
 await act(async () => { window.dispatchEvent(new window.StorageEvent('storage', { key: 'nirantar_read_receipts_acc1' })); }); await settle(4);
 check('S17 reading Carol in another tab marks her read here too', rowState('Carol').unread === false, JSON.stringify(rowState('Carol')));
 await unmount();
 
 // S18: a workflow / bulk auto-reply is not a person reading the message
-seed(); await mount({ engage: false });
+seed(); await mount();
 await addActivity({ contact_id: 'c3', type: 'sms', direction: 'outbound', automated: true, title: 'SMS Sent', description: 'Thanks! We will reply shortly.', from_number: '+1555', to_number: '+9198' }); await settle(6);
 check('S18 an automated reply leaves Carol\'s message unread', rowState('Carol').unread === true, JSON.stringify(rowState('Carol')));
 await addActivity({ contact_id: 'c3', type: 'sms', direction: 'outbound', title: 'SMS Sent', description: 'Hi Carol, we open at 9.', from_number: '+1555', to_number: '+9198' }); await settle(6);
-check('S18 a real reply from a person marks it read', rowState('Carol').unread === false, JSON.stringify(rowState('Carol')));
+check('S18 a real reply from a person (e.g. a teammate) marks it read', rowState('Carol').unread === false, JSON.stringify(rowState('Carol')));
+await unmount();
+
+// ---------- S20: the personal preference "Mark conversations as read when I open them" (off by default) ----------
+seed(); await mount();
+await click(pageTab('Settings')); await settle(4);
+const prefSwitch = () => document.getElementById('conv-mark-read-on-open');
+check('S20 Settings offers "Mark conversations as read when I open them", OFF by default', Boolean(prefSwitch()) && prefSwitch().getAttribute('aria-checked') === 'false' && /Mark conversations as read when I open them/.test(document.body.textContent), prefSwitch()?.outerHTML);
+await click(prefSwitch()); await settle(4);
+check('S20 switching it on saves it to the person\'s own profile (Users/u1.conversation_prefs)', store.get('Users/u1').conversation_prefs?.mark_read_on_open === true && prefSwitch()?.getAttribute('aria-checked') === 'true', JSON.stringify(store.get('Users/u1')));
+await click(pageTab('Inbox')); await settle(4);
+check('S20 with it on, the conversation the page opened by itself is still unread (nobody clicked it)', openName() === 'Alice' && rowState('Alice').unread === true && act_flag('a1').read !== true, JSON.stringify(rowState('Alice')));
+await click(rowOf('Carol')); await settle(4);
+check('S20 ...and clicking a conversation marks it read', rowState('Carol').unread === false && act_flag('c1m').read === true, JSON.stringify([rowState('Carol'), act_flag('c1m')]));
+await click(pageTab('Settings')); await settle(4);
+await click(prefSwitch()); await settle(4);
+check('S20 switching it off again is saved', store.get('Users/u1').conversation_prefs?.mark_read_on_open === false && prefSwitch()?.getAttribute('aria-checked') === 'false', JSON.stringify(store.get('Users/u1')));
+await click(pageTab('Inbox')); await settle(4);
+await click(rowOf('Alice')); await settle(4);
+check('S20 off: clicking leaves the conversation unread', rowState('Alice').unread === true && act_flag('a1').read !== true, JSON.stringify(rowState('Alice')));
+await unmount();
+
+// ---------- S21: keyboard - Shift+I reads, Shift+U unreads the open conversation; never while typing ----------
+seed(); await mount();
+await pressKey(document.body, 'I');
+check('S21 Shift+I marks the open conversation read', rowState('Alice').unread === false && act_flag('a1').read === true, JSON.stringify(rowState('Alice')));
+await pressKey(document.body, 'U');
+check('S21 Shift+U marks it unread again', rowState('Alice').unread === true && act_flag('a1').manual_unread_at > 0, JSON.stringify([rowState('Alice'), act_flag('a1')]));
+await pressKey(composerBox(), 'I');
+check('S21 typing a capital I in the composer does nothing', rowState('Alice').unread === true, JSON.stringify(rowState('Alice')));
+await pressKey(document.body, 'I', { ctrlKey: true });
+check('S21 Ctrl+Shift+I (browser developer tools) does nothing', rowState('Alice').unread === true, JSON.stringify(rowState('Alice')));
 await unmount();
 
 // ---------- S19: the "⋮" message menu and Message Info ----------
@@ -360,7 +410,6 @@ await pick('Resend'); await settle(4);
 check('S19 Resend sends it again through sendSms to the contact (the server writes the new message)', sentSms.length === 1 && sentSms[0].to === '+919800000001' && sentSms[0].message === 'Our hours are 9-5' && sentSms[0].contactId === 'c1' && sentSms[0].accountId === 'acc1', JSON.stringify(sentSms));
 check('S19 the failed bubble\'s own Retry works the same way', Boolean([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Retry')));
 
-const radio = (label) => [...document.querySelectorAll('[role="radiogroup"][aria-label="Send as"] [role="radio"]')].find((b) => b.textContent.trim() === label);
 await click(radio('Email'));
 check('S19 (setup) composer switched to Email', radio('Email')?.getAttribute('aria-checked') === 'true');
 await openMenu(menuFor('What is the franchise?'));

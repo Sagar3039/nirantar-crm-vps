@@ -295,7 +295,7 @@ export default function InboxList({
               const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || "Unnamed Contact";
               const isSelected = selectedId === c.id || (Array.isArray(c._allIds) && c._allIds.includes(selectedId));
               const initials = name.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
-              // The read state comes from the shared model (it already handles the open conversation and "held unread").
+              // The read state comes from the shared model. The open conversation is no exception: opening it does not read it.
               const isUnread = itemIsUnread !== undefined ? itemIsUnread : Boolean(last && (last.isIncoming || last.from === "contact") && !last.read);
               const channelType = last?.type || "sms";
               const isChecked = checked.includes(c.id);

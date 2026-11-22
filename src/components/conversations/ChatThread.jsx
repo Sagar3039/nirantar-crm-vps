@@ -618,24 +618,42 @@ export default function ChatThread({
 
           {/* Header actions */}
           <div className="flex items-center gap-0.5 text-ink-3">
+            {/* Opening a conversation does not read it: while it is unread this is the main action here. */}
+            {onToggleRead && isUnread && (
+              <Button
+                size="sm"
+                onClick={onToggleRead}
+                aria-label="Mark as read"
+                aria-keyshortcuts="Shift+I"
+                title="Mark as read (Shift+I)"
+                data-read-toggle="read"
+                className="mr-1"
+              >
+                <MailOpen aria-hidden="true" />
+                Mark as read
+              </Button>
+            )}
+
             <Button size="sm" variant="outline" onClick={onCall} className="mr-1">
               <Phone aria-hidden="true" />
               Call
             </Button>
 
-            {onToggleRead && (
+            {onToggleRead && !isUnread && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
                     type="button"
                     onClick={onToggleRead}
-                    aria-label={isUnread ? "Mark as read" : "Mark as unread"}
+                    aria-label="Mark as unread"
+                    aria-keyshortcuts="Shift+U"
+                    data-read-toggle="unread"
                     className="grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink"
                   >
-                    {isUnread ? <MailOpen aria-hidden="true" className="h-4 w-4" /> : <Mail aria-hidden="true" className="h-4 w-4" />}
+                    <Mail aria-hidden="true" className="h-4 w-4" />
                   </button>
                 </TooltipTrigger>
-                <TooltipContent className="text-xs">{isUnread ? "Mark as Read" : "Mark as Unread"}</TooltipContent>
+                <TooltipContent className="text-xs">Mark as Unread (Shift+U)</TooltipContent>
               </Tooltip>
             )}
 
