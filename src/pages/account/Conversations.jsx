@@ -1539,9 +1539,9 @@ export default function Conversations() {
         if (!corpus.includes(q)) return false;
       }
 
-      // The conversation you are looking at stays in the Unread list until you leave it (it would otherwise vanish the
-      // moment it is read, taking the open chat out of the list). It drops out the next time the list is built.
-      if (inboxTab === "Unread") return r.isUnread || r.contact.id === activeSelected?.id;
+      // Unread means unread: a conversation leaves this list the moment it is read (the owner expects that), while its
+      // chat stays open on the right. One that only opened by itself on page load is not read yet, so it stays listed.
+      if (inboxTab === "Unread") return r.isUnread;
       if (inboxTab === "Recent") return r.count > 0;
       if (inboxTab === "Starred") return starred.includes(r.contact.id);
       return true;

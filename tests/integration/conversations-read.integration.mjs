@@ -265,12 +265,14 @@ check('S12 Carol shows how many messages are waiting (3)', countLabel('Carol') =
 check('S12 a single waiting message shows a plain dot, not a number', countLabel('Alice') === null && rowState('Alice').unread === true);
 await unmount();
 
-// S13 + S14: Unread tab keeps the open conversation; "Mark all as read"
+// S13 + S14: a conversation leaves the Unread tab once read (its chat stays open); "Mark all as read"
 seed(); await mount({ engage: false });
 await click(tabBtn('Unread')); await settle(4);
 check('S13 Unread tab lists the two unread conversations', rows().length === 2 && !!rowOf('Alice') && !!rowOf('Carol'), String(rows().map((r) => r.textContent.slice(0, 10))));
 await click(rowOf('Carol')); await settle(4);
-check('S13 opening Carol marks it read but she stays in the Unread list while open', rowState('Carol').unread === false && !!rowOf('Carol'));
+check('S13 opening Carol marks it read and she leaves the Unread list', !rowOf('Carol') && rows().length === 1 && !!rowOf('Alice'), String(rows().map((r) => r.textContent.slice(0, 10))));
+const chatName = () => ([...document.querySelectorAll('h2')].map((h) => h.textContent).join(' ').match(/Alice|Bob|Carol/) || [null])[0];
+check('S13 ...while her chat stays open', chatName() === 'Carol', String(chatName()));
 const markAll = [...document.querySelectorAll('button')].find((b) => /mark all as read/i.test(b.textContent));
 check('S14 the Unread tab offers "Mark all as read"', !!markAll);
 await click(markAll); await settle(6);
