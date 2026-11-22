@@ -1,61 +1,81 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useParams } from "react-router-dom";
-import { Send, Loader2, Eye, EyeOff, AlertTriangle, Link2 } from "lucide-react";
+import { Eye, EyeOff, Info, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
 import { functions, db } from "@/lib/firebase";
-import { renderTemplate } from "@/lib/templateRender";
-import { startBulkMessage } from "@/lib/bulkMessagingApi";
-import { SKIP_LABELS, buildDeliveryPayload, defaultDelivery, smsSegments, summarizeRecipients, validateDelivery, MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
-import BulkDeliveryOptions, { RecipientSummary } from "./BulkDeliveryOptions";
+import { startBulkMessage, uploadBulkAttachment } from "@/lib/bulkMessagingApi";
+import { useSubAccountTimeZone } from "@/lib/bulkActions";
+import {
+  MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_SMS_LENGTH, buildBulkMessagePayload, previewText, smsSegments, startedMessage,
+  summarizeRecipients, toCustomValues, validateBulkMessage,
+} from "@/lib/bulkMessagingModel";
+import { defaultScheduleForm } from "@/lib/bulkScheduleModel";
+import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
+import { ActionNameField, AttachFiles, ConsentCheckbox, MessageToolbar, SelectedAvatars } from "@/components/bulk/BulkDialogParts";
+import MediaPicker from "@/components/marketing/MediaPicker";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field, NativeSelect, fieldClass } from "@/components/app/kit";
-import { confirmAction } from "@/components/app/confirm";
-import { cn } from "@/lib/utils";
+import { NativeSelect } from "@/components/app/kit";
 import DltAssist from "@/components/sms/DltAssist";
 import { useSmsProvider } from "@/lib/smsProviderApi";
 import { findTemplate } from "@/lib/smsDlt";
+import { cn } from "@/lib/utils";
 
-const MERGE_TAGS = [
-  { label: "First Name", tag: "first_name" }, { label: "Last Name", tag: "last_name" }, { label: "Full Name", tag: "full_name" },
-  { label: "Email", tag: "email" }, { label: "Phone", tag: "phone" }, { label: "Company", tag: "company" }, { label: "Job Title", tag: "job_title" },
-];
-const MAX_LEN = 1600;
+const LABEL = "block text-[12.5px] font-medium text-ink-2";
 
 /**
- * Contacts → select → Send SMS. Creates a bulk job that the SERVER runs (so closing this window or the tab is safe):
- * all at once, scheduled, or drip. Contacts with SMS Do Not Disturb, no phone, or duplicate numbers are skipped.
+ * Contacts → select → Send SMS: the GoHighLevel "Bulk SMS" dialog. Action name, from number (the sub-account's Twilio
+ * numbers, or its DLT sender headers on MSG91), SMS template, the message with media / emoji / merge tags / trigger
+ * links, files (max 5 MB each), a preview for the first contact, the mode (all at once, scheduled, drip - in the
+ * sub-account's time zone) and the consent confirmation. The SERVER runs the job (closing this window is safe) and
+ * skips Do Not Disturb, invalid and duplicate numbers.
  */
-export default function BulkSmsModal({ open, onClose, selectedContacts = [], accountId: propAccountId, onComplete, onViewActions }) {
+export default function BulkSmsModal({ open, onClose, selectedContacts = [], accountId: propAccountId, onComplete, onViewActions, timeZone: knownTz = null }) {
   const { accountId: urlAccountId } = useParams();
   const accountId = useMemo(() => propAccountId || urlAccountId || selectedContacts.find((c) => c?.sub_account_id)?.sub_account_id || localStorage.getItem("currentAccountId") || "", [propAccountId, urlAccountId, selectedContacts]);
+  const tz = useSubAccountTimeZone(open ? accountId : null, knownTz);
 
   const [actionName, setActionName] = useState("");
   const [message, setMessage] = useState("");
   const [templates, setTemplates] = useState([]);
   const [triggerLinks, setTriggerLinks] = useState([]);
+  const [customValues, setCustomValues] = useState([]);
   const [templateId, setTemplateId] = useState("");
   const [senderNumber, setSenderNumber] = useState("");
+  const [senderHeader, setSenderHeader] = useState("");
   const [numbers, setNumbers] = useState([]);
   const [numbersError, setNumbersError] = useState("");
-  const [delivery, setDelivery] = useState(defaultDelivery);
+  const [attachments, setAttachments] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [mediaOpen, setMediaOpen] = useState(false);
+  const [schedule, setSchedule] = useState(defaultScheduleForm);
+  const [consent, setConsent] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
   const [sending, setSending] = useState(false);
+  const [tried, setTried] = useState(false);
   const textareaRef = useRef(null);
+  const fileRef = useRef(null);
 
   const summary = useMemo(() => summarizeRecipients("sms", selectedContacts), [selectedContacts]);
   const seg = useMemo(() => smsSegments(message), [message]);
   // India DLT: sub-accounts that send SMS through MSG91 need no Twilio number, but the text must fit an approved template.
   const sms = useSmsProvider(open ? accountId : null);
+  const headers = sms.dlt?.headers || [];
   const dltCheck = useMemo(() => (sms.isMsg91 && message.trim() ? findTemplate(message, sms.templates, { draft: true }) : null), [sms.isMsg91, sms.templates, message]);
-  const dltProblem = dltCheck && !dltCheck.ok ? dltCheck.message : dltCheck?.ok && !dltCheck.template.msg91_template_id ? "The matching DLT template is not linked to an MSG91 template yet." : "";
+  const dltProblem = (() => {
+    if (!dltCheck) return "";
+    if (!dltCheck.ok) return dltCheck.message;
+    if (!dltCheck.template.msg91_template_id) return "The matching DLT template is not linked to an MSG91 template yet.";
+    const own = dltCheck.template.headers || [];
+    if (senderHeader && own.length && !own.includes(senderHeader)) return `This text matches DLT template "${dltCheck.template.name || dltCheck.template.template_id}", which is sent from ${own.join(", ")}, not ${senderHeader}.`;
+    return "";
+  })();
 
   useEffect(() => {
     if (!open) return undefined;
-    setActionName(""); setMessage(""); setTemplateId(""); setDelivery(defaultDelivery()); setSending(false);
+    setActionName(""); setMessage(""); setTemplateId(""); setAttachments([]); setSchedule(defaultScheduleForm()); setConsent(false); setSending(false); setTried(false);
     let alive = true;
     if (accountId) {
       httpsCallable(functions, "getTwilioNumbers")({ accountId })
@@ -69,63 +89,58 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
         })
         .catch(() => { if (alive) setNumbersError("Could not load your phone numbers. Twilio may not be set up."); });
       const scoped = (c) => getDocs(query(collection(db, c), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
-      Promise.all([scoped("Snippet"), scoped("SmsTemplate"), scoped("TriggerLink")]).then(([snips, sms, links]) => {
+      Promise.all([scoped("Snippet"), scoped("SmsTemplate"), scoped("TriggerLink"), scoped("CustomValue")]).then(([snips, smsT, links, values]) => {
         if (!alive) return;
         const map = new Map();
-        sms.filter((t) => !t.migrated_to_snippet).forEach((t) => map.set(t.id, t));
+        smsT.filter((t) => !t.migrated_to_snippet).forEach((t) => map.set(t.id, t));
         snips.filter((s) => s.type !== "email").forEach((t) => map.set(t.id, t));
         setTemplates(Array.from(map.values()).sort((a, b) => (a.name || "").localeCompare(b.name || "")));
         setTriggerLinks(links);
+        setCustomValues(toCustomValues(values));
       });
     }
     return () => { alive = false; };
   }, [open, accountId]);
 
-  const insertTag = (tag) => {
-    const el = textareaRef.current;
-    const text = `{{${tag}}}`;
-    if (!el) return setMessage((m) => m + text);
-    const start = el.selectionStart ?? message.length;
-    const end = el.selectionEnd ?? message.length;
-    setMessage(message.slice(0, start) + text + message.slice(end));
-    setTimeout(() => { el.focus(); el.setSelectionRange(start + text.length, start + text.length); }, 0);
+  useEffect(() => { if (sms.isMsg91 && !senderHeader && headers.length) setSenderHeader(headers[0]); }, [sms.isMsg91, headers, senderHeader]);
+
+  const addFiles = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    if (attachments.length + files.length > MAX_ATTACHMENTS) return toast.error(`Attach at most ${MAX_ATTACHMENTS} files.`);
+    const big = files.find((f) => f.size > MAX_ATTACHMENT_BYTES);
+    if (big) return toast.error(`"${big.name}" is larger than 5 MB.`);
+    setUploading(true);
+    try {
+      const done = [];
+      for (const f of files) done.push(await uploadBulkAttachment(accountId, f));
+      setAttachments((a) => [...a, ...done]);
+    } catch (err) {
+      toast.error(err?.message || "Could not upload the file.");
+    } finally {
+      setUploading(false);
+    }
   };
 
   const sample = summary.eligible[0] || selectedContacts[0] || {};
-  const preview = renderTemplate(message, sample) || "(empty message)";
-
-  const deliveryErrors = validateDelivery(delivery);
-  const problems = [
-    !message.trim() && "Write the message.",
-    message.length > MAX_LEN && `The message is over ${MAX_LEN} characters.`,
-    summary.eligible.length === 0 && "None of the selected contacts can receive an SMS.",
-    selectedContacts.length > MAX_RECIPIENTS && `Select at most ${MAX_RECIPIENTS} contacts per bulk action.`,
-    sms.isMsg91 ? dltProblem : numbersError,
-    ...deliveryErrors,
-  ].filter(Boolean);
+  const preview = previewText(message, sample, customValues) || "(empty message)";
+  const providerProblem = sms.isMsg91 ? (dltProblem || (attachments.length ? "MSG91 (India DLT) carries text only. Remove the attached files." : "")) : numbersError;
+  const problems = validateBulkMessage({
+    channel: "sms", actionName, message, attachments, consent, schedule, tz, providerProblem,
+    selectedCount: selectedContacts.length, eligibleCount: summary.eligible.length,
+  });
 
   const handleSend = async () => {
+    setTried(true);
     if (problems.length) return toast.error(problems[0]);
-    const n = summary.eligible.length;
-    const when = delivery.mode === "scheduled" ? `on ${new Date(delivery.scheduledAt).toLocaleString()}` : delivery.mode === "drip" ? `in batches of ${delivery.batchQuantity}` : "now";
-    const ok = await confirmAction({
-      title: `Send SMS to ${n} Contact${n === 1 ? "" : "s"}?`,
-      description: `The SMS goes out ${when}.${summary.skipped.length ? `\n${summary.skipped.length} will be skipped (Do Not Disturb, no number or duplicates).` : ""}`,
-      confirmText: "Send SMS",
-      tone: "default",
-    });
-    if (!ok) return;
     setSending(true);
     try {
-      const res = await startBulkMessage({
-        accountId, channel: "sms", action_name: actionName.trim(), message, from_number: (!sms.isMsg91 && senderNumber) || undefined,
-        contactIds: selectedContacts.map((c) => c.id), delivery: buildDeliveryPayload(delivery),
-      });
-      toast.success(
-        res.status === "scheduled" ? `Scheduled for ${res.eligible} contact${res.eligible === 1 ? "" : "s"}. It sends on the server - no need to keep this page open.`
-          : `Sending to ${res.eligible} contact${res.eligible === 1 ? "" : "s"}${res.skipped ? ` (${res.skipped} skipped)` : ""}. Follow progress under Bulk Actions.`,
-        { duration: 8000, ...(onViewActions ? { action: { label: "View", onClick: onViewActions } } : {}) }
-      );
+      const res = await startBulkMessage(buildBulkMessagePayload({
+        accountId, channel: "sms", actionName, message, consent, schedule, tz, templateId, attachments,
+        fromNumber: !sms.isMsg91 ? senderNumber : "", senderHeader: sms.isMsg91 ? senderHeader : "",
+        contactIds: selectedContacts.map((c) => c.id),
+      }));
+      toast.success(startedMessage(res, "SMS"), { duration: 8000, ...(onViewActions ? { action: { label: "View", onClick: onViewActions } } : {}) });
       onComplete?.(res);
       onClose();
     } catch (err) {
@@ -136,84 +151,107 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
   };
 
   const close = () => { if (!sending) onClose(); };
-  const sendLabel = `${delivery.mode === "scheduled" ? "Schedule SMS" : delivery.mode === "drip" ? "Start Drip" : "Send SMS"}${summary.eligible.length ? ` to ${summary.eligible.length}` : ""}`;
-  const tagChip = "inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[12px] transition-colors";
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) close(); }}>
-      <DialogContent className="flex max-h-[88vh] max-w-2xl flex-col gap-0 p-0">
-        <div className="border-b border-line px-5 py-4 pr-12">
-          <DialogTitle className="text-[15px] font-semibold text-ink">Send Bulk SMS</DialogTitle>
-          <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
-            Text {selectedContacts.length} selected contact{selectedContacts.length === 1 ? "" : "s"}. The server sends it, so you can close this window.
-          </DialogDescription>
+      <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col gap-0 p-0">
+        <div className="px-6 pb-2 pt-5 pr-12">
+          <DialogTitle className="text-[18px] font-semibold text-ink">Bulk SMS</DialogTitle>
+          <DialogDescription className="mt-1 text-[13px] text-ink-3">Send messages to multiple contacts</DialogDescription>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          <RecipientSummary selected={selectedContacts.length} eligible={summary.eligible.length} counts={summary.counts} labels={SKIP_LABELS} channelLabel="SMS" />
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
+          <SelectedAvatars contacts={selectedContacts} title="Send SMS to selected contacts" summary={{ eligible: summary.eligible.length, skipped: summary.skipped.length, counts: summary.counts }} />
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Action Name" hint="Shows in the Bulk Actions log.">
-              <Input value={actionName} maxLength={100} autoComplete="off" placeholder="e.g. October promo" onChange={(e) => setActionName(e.target.value)} />
-            </Field>
-            {sms.isMsg91 ? (
-              <Field label="Sent Through" hint="From the DLT sender header of the matching template.">
-                <Input value="MSG91 (India, DLT templates)" readOnly />
-              </Field>
-            ) : (
-              <Field label="From Phone Number">
-                <NativeSelect value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} disabled={!numbers.length}>
-                  {numbers.length === 0 && <option value="">No number available</option>}
-                  {numbers.map((n) => <option key={n.phone_number || n} value={n.phone_number || n}>{n.friendly_name && n.friendly_name !== n.phone_number ? `${n.friendly_name} (${n.phone_number})` : n.phone_number || n}</option>)}
-                </NativeSelect>
-              </Field>
-            )}
-          </div>
-          {numbersError && !sms.isMsg91 && <p role="alert" className="flex items-center gap-1.5 text-[12px] text-amber-300"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> {numbersError}</p>}
+          <ActionNameField id="bulk-sms-name" value={actionName} onChange={setActionName} disabled={sending} />
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-3">
-              <label htmlFor="bulk-sms-message" className="text-[12.5px] font-medium text-ink-2">Message<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
-              <NativeSelect size="sm" aria-label="Insert a snippet" className="w-[200px]" value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) setMessage(t.body || ""); }}>
-                <option value="">Use a snippet…</option>
-                {templates.map((t) => <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>)}
+            <label htmlFor="bulk-sms-from" className={cn(LABEL, "flex items-center gap-1.5")}>
+              From phone number
+              <span title={sms.isMsg91 ? "MSG91 (India DLT) sends from the sender header of the DLT template the text matches." : "The number your contacts see and reply to. Only numbers assigned to this sub-account are listed."} className="text-ink-3">
+                <Info aria-hidden="true" className="h-3.5 w-3.5" />
+                <span className="sr-only">{sms.isMsg91 ? "Sent from the DLT sender header of the matching template" : "Only numbers assigned to this sub-account are listed"}</span>
+              </span>
+            </label>
+            {sms.isMsg91 ? (
+              <NativeSelect id="bulk-sms-from" value={senderHeader} onChange={(e) => setSenderHeader(e.target.value)} disabled={!headers.length}>
+                {headers.length === 0 && <option value="">No DLT sender header registered</option>}
+                {headers.map((h) => <option key={h} value={h}>{h} (DLT sender header, MSG91)</option>)}
               </NativeSelect>
+            ) : (
+              <NativeSelect id="bulk-sms-from" value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} disabled={!numbers.length}>
+                {numbers.length === 0 && <option value="">Enter a valid phone number</option>}
+                {numbers.map((n) => <option key={n.phone_number || n} value={n.phone_number || n}>{n.friendly_name && n.friendly_name !== n.phone_number ? `${n.friendly_name} (${n.phone_number})` : n.phone_number || n}</option>)}
+              </NativeSelect>
+            )}
+            {numbersError && !sms.isMsg91 && <p role="alert" className="text-[12px] text-amber-300">{numbersError}</p>}
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="bulk-sms-template" className={LABEL}>Pick an SMS template</label>
+            <NativeSelect id="bulk-sms-template" value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) setMessage(t.body || t.content || ""); }}>
+              <option value="">{templates.length ? "Choose a template or snippet…" : "No SMS templates yet"}</option>
+              {templates.map((t) => <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>)}
+            </NativeSelect>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="bulk-sms-message" className={LABEL}>SMS Message<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
+            <div className="overflow-hidden rounded-lg border border-line-2 bg-surface-1 focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
+              <textarea
+                id="bulk-sms-message" ref={textareaRef} rows={7} aria-describedby="bulk-sms-count" aria-invalid={message.length > MAX_SMS_LENGTH || undefined}
+                className="block w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
+                value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Type your message here"
+              />
+              <MessageToolbar
+                targetRef={textareaRef} value={message} onChange={setMessage} customValues={customValues} triggerLinks={triggerLinks}
+                onPickMedia={() => setMediaOpen(true)} onAttach={() => fileRef.current?.click()} allowMedia={!sms.isMsg91} disabled={sending}
+              />
             </div>
-            <textarea id="bulk-sms-message" ref={textareaRef} rows={5} aria-describedby="bulk-sms-count" aria-invalid={message.length > MAX_LEN || undefined} className={cn(fieldClass, "resize-y py-2")} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Hi {{first_name}}, …" />
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Insert merge tag">
-              {MERGE_TAGS.map((t) => <button key={t.tag} type="button" onClick={() => insertTag(t.tag)} className={cn(tagChip, "border-line bg-surface-2 text-ink-2 hover:bg-surface-3 hover:text-ink")}>+ {t.label}</button>)}
-              {triggerLinks.map((l) => <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className={cn(tagChip, "border-primary/30 bg-primary/10 text-blue-300 hover:bg-primary/15")}><Link2 aria-hidden="true" className="h-3 w-3" />{l.name}</button>)}
-            </div>
-            <p id="bulk-sms-count" className={cn("text-[12px] tabular-nums", message.length > MAX_LEN ? "text-red-400" : "text-ink-3")} aria-live="polite">
-              {seg.characters} character{seg.characters === 1 ? "" : "s"} · {seg.segments} message segment{seg.segments === 1 ? "" : "s"} ({seg.encoding}, {seg.perSegment} per segment)
-              {seg.encoding === "Unicode" && " - an emoji or special character makes every segment hold fewer characters and costs more"}
-              {summary.eligible.length > 0 && seg.segments > 0 && ` · about ${seg.segments * summary.eligible.length} segments in total (before merge tags are filled in)`}
+            <p id="bulk-sms-count" className={cn("text-[12px] tabular-nums", message.length > MAX_SMS_LENGTH ? "text-red-400" : "text-ink-3")} aria-live="polite">
+              {seg.characters} character{seg.characters === 1 ? "" : "s"} · {seg.segments} segment{seg.segments === 1 ? "" : "s"} ({seg.encoding}, {seg.perSegment} per segment)
+              {summary.eligible.length > 0 && seg.segments > 0 && ` · about ${(seg.segments * summary.eligible.length).toLocaleString("en-US")} segments in total`}
             </p>
             <DltAssist accountId={accountId} text={message} onUseTemplate={(v) => { setTemplateId(""); setMessage(v); }} />
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-line">
-            <button type="button" aria-expanded={showPreview} onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-[13px] font-medium text-ink transition-colors hover:bg-surface-2">
+          {!sms.isMsg91 && (
+            <div>
+              <input ref={fileRef} type="file" multiple className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+              <AttachFiles files={attachments} onFiles={addFiles} uploading={uploading} disabled={sending} onRemove={(i) => setAttachments((a) => a.filter((_, k) => k !== i))} />
+            </div>
+          )}
+
+          <div className="overflow-hidden rounded-lg border border-line">
+            <button type="button" aria-expanded={showPreview} onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3.5 py-2 text-left text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-2">
               <span>Preview for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.phone || "the first contact"}</span>
               {showPreview ? <EyeOff aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />}
             </button>
-            {showPreview && <p className="whitespace-pre-wrap break-words border-t border-line bg-surface-2 px-3.5 py-2.5 text-[13.5px] text-ink-2">{preview}</p>}
+            {showPreview && <p data-testid="bulk-sms-preview" className="whitespace-pre-wrap break-words border-t border-line bg-surface-2 px-3.5 py-2.5 text-[13.5px] text-ink-2">{preview}</p>}
           </div>
 
-          <div className="border-t border-line pt-4">
-            <BulkDeliveryOptions value={delivery} onChange={setDelivery} recipientCount={summary.eligible.length} disabled={sending} />
-          </div>
+          <BulkScheduleFields value={schedule} onChange={setSchedule} timeZone={tz} recipientCount={summary.eligible.length} disabled={sending} idPrefix="bulk-sms" />
+
+          <ConsentCheckbox id="bulk-sms-consent" checked={consent} onChange={setConsent} disabled={sending} />
         </div>
 
-        <div className="flex items-center gap-2 border-t border-line px-5 py-3">
-          <p role="status" className="mr-auto min-w-0 truncate text-[12px] text-red-400">{problems[0] && message.trim() ? problems[0] : ""}</p>
+        <div className="flex items-center gap-2 border-t border-line px-6 py-3">
+          <p role="status" className="mr-auto min-w-0 truncate text-[12px] text-red-400">{tried || (message.trim() && actionName.trim()) ? problems[0] || "" : ""}</p>
           <Button type="button" variant="outline" onClick={close} disabled={sending} className="shrink-0">Cancel</Button>
-          <Button type="button" onClick={handleSend} disabled={sending || problems.length > 0} className="shrink-0">
-            {sending ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
-            {sendLabel}
+          <Button type="button" onClick={handleSend} disabled={sending || uploading || problems.length > 0} className="shrink-0">
+            {sending && <Loader2 aria-hidden="true" className="animate-spin" />}
+            Send SMS
           </Button>
         </div>
       </DialogContent>
+      <MediaPicker
+        open={mediaOpen} onOpenChange={setMediaOpen} accountId={accountId} accept="any"
+        onSelect={(f) => {
+          if (attachments.length >= MAX_ATTACHMENTS) return toast.error(`Attach at most ${MAX_ATTACHMENTS} files.`);
+          if (Number(f.size) > MAX_ATTACHMENT_BYTES) return toast.error(`"${f.name}" is larger than 5 MB.`);
+          setAttachments((a) => [...a, { media_id: f.id, url: f.url, name: f.name, content_type: f.content_type, size: f.size }]);
+        }}
+      />
     </Dialog>
   );
 }

@@ -15,18 +15,63 @@
  * The record's schema: functions/src/lib/bulkActionRecord.js. Pure helpers: src/lib/bulkActionModel.js.
  */
 import { useEffect, useMemo, useState } from "react";
-import { addDoc, collection, doc, updateDoc, onSnapshot, query, where, orderBy, limit as fsLimit } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, updateDoc, onSnapshot, query, where, orderBy, limit as fsLimit } from "firebase/firestore";
 import { db, auth, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import {
   ERROR_SAMPLE_MAX, RUNNING_STATUSES, TYPES, normalizeAction, shouldWriteProgress,
 } from "@/lib/bulkActionModel";
+import { resolveTimeZone } from "@/lib/localeDefaults";
 
 const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
 
-/** Server contacts job. op: delete | add_tags | remove_tags | set_field | add_to_workflow. */
-export const startContactsJob = ({ accountId, op, contactIds, params = null, origin = "contacts" }) =>
-  call("bulkJobs", { action: "start", accountId, op, contactIds, params, origin });
+/**
+ * Server contacts job. op: delete | add_tags | remove_tags | set_field | add_to_workflow. `schedule` (add / remove tags,
+ * add to workflow): buildSchedulePayload() of src/lib/bulkScheduleModel.js - at a time or in drip mode.
+ */
+export const startContactsJob = ({ accountId, op, contactIds, params = null, origin = "contacts", schedule = null }) =>
+  call("bulkJobs", { action: "start", accountId, op, contactIds, params, origin, ...(schedule && schedule.mode !== "now" ? { schedule } : {}) });
+
+const zoneCache = new Map(); // accountId -> SubAccount.timezone ("" when unset)
+
+/**
+ * The sub-account's time zone, as the bulk dialogs label and send it (the server uses the same one): its saved
+ * `timezone`, else this browser's zone. `known`: a zone the page already has (skips the read).
+ */
+export function useSubAccountTimeZone(accountId, known = null) {
+  const [tz, setTz] = useState(() => resolveTimeZone(known || zoneCache.get(accountId) || ""));
+  useEffect(() => {
+    if (known) { setTz(resolveTimeZone(known)); return undefined; }
+    if (!accountId) return undefined;
+    if (zoneCache.has(accountId)) { setTz(resolveTimeZone(zoneCache.get(accountId))); return undefined; }
+    let alive = true;
+    getDoc(doc(db, "SubAccount", accountId))
+      .then((s) => {
+        const d = typeof s.data === "function" ? s.data() || {} : {};
+        const v = d.timezone || d.time_zone || "";
+        zoneCache.set(accountId, v);
+        if (alive) setTz(resolveTimeZone(v));
+      })
+      .catch(() => { /* not readable: the browser's zone (the server falls back the same way) */ });
+    return () => { alive = false; };
+  }, [accountId, known]);
+  return tz;
+}
+
+/** Per-batch counters of a drip bulk message (BulkActionBatch), batch 1 first. Re-read when `version` changes. */
+export function useBulkActionBatches(accountId, actionId, version = 0) {
+  const [state, setState] = useState({ items: [], loading: true });
+  useEffect(() => {
+    if (!accountId || !actionId) { setState({ items: [], loading: false }); return undefined; }
+    let alive = true;
+    const q = query(collection(db, "BulkActionBatch"), where("sub_account_id", "==", accountId), where("bulk_action_id", "==", actionId));
+    const unsub = onSnapshot(q, (snap) => {
+      if (alive) setState({ items: snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.n || 0) - (b.n || 0)), loading: false });
+    }, () => { if (alive) setState({ items: [], loading: false }); });
+    return () => { alive = false; unsub(); };
+  }, [accountId, actionId, version]);
+  return state;
+}
 
 /** Asks the server to write the audit-log entries this record is due (idempotent; failures are ignored). */
 export function requestAudit(accountId, actionId) {

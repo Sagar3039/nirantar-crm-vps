@@ -183,8 +183,62 @@ export function normalizeAction(raw) {
     auditIds: Array.isArray(a.audit_ids) ? a.audit_ids : [],
     lastError: a.last_error || null,
     interrupted: Boolean(a.interrupted),
-    mode: a.mode || null,
+    mode: a.schedule?.mode || a.mode || null,
+    schedule: a.schedule && typeof a.schedule === "object" ? a.schedule : null,
+    nextRunAt: timeOf(a.next_run_at),
+    batch: a.batch_progress && typeof a.batch_progress === "object"
+      ? { current: num(a.batch_progress.current), total: num(a.batch_progress.total), open: Boolean(a.batch_progress.open) }
+      : null,
+    pausedReason: status === "paused" ? a.paused_reason || null : null,
+    consent: a.consent?.confirmed ? { by: a.consent.by?.name || a.consent.by?.email || "", email: a.consent.by?.email || "", at: timeOf(a.consent.at) } : null,
   };
+}
+
+/** "IST" for India, else the short zone name. */
+function zoneShort(tz) {
+  if (tz === "Asia/Kolkata" || tz === "Asia/Calcutta") return "IST";
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value || tz;
+  } catch {
+    return "";
+  }
+}
+
+/** "Nov 25, 10:00 AM IST" in the action's own (sub-account) time zone. */
+export function formatInZone(ms, tz) {
+  if (!Number.isFinite(ms)) return "";
+  const opts = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+  try {
+    return `${new Date(ms).toLocaleString("en-US", tz ? { ...opts, timeZone: tz } : opts)}${tz ? ` ${zoneShort(tz)}` : ""}`;
+  } catch {
+    return new Date(ms).toLocaleString("en-US", opts);
+  }
+}
+
+/**
+ * Where a scheduled / drip action stands, in one line (Bulk Actions and the tray), or "" when there is nothing to say:
+ *   "Starts Nov 25, 10:00 AM IST" · "Batch 3 of 10 · next batch Nov 25, 2:00 PM IST" · "Batch 3 of 10 sending…"
+ *   "Waiting until Nov 25, 10:00 AM IST" (DLT hours / rate limit) · "Paused: wallet balance too low"
+ */
+export function scheduleLine(view, { now = Date.now() } = {}) {
+  if (!view) return "";
+  const tz = view.schedule?.tz || null;
+  const next = view.nextRunAt;
+  const drip = view.mode === "drip";
+  const batch = view.batch && view.batch.total > 0 ? `Batch ${Math.max(view.batch.current, 1).toLocaleString("en-US")} of ${view.batch.total.toLocaleString("en-US")}` : "";
+  if (view.status === "paused") {
+    if (view.pausedReason === "wallet") return "Paused: wallet balance too low. Add funds, then resume.";
+    return drip && view.batch?.current ? `Paused after batch ${view.batch.current} of ${view.batch.total}` : "Paused";
+  }
+  if (!view.running) return drip && view.batch?.total ? `${view.batch.total.toLocaleString("en-US")} batch${view.batch.total === 1 ? "" : "es"}` : "";
+  if (view.status === "scheduled") return next ? `Starts ${formatInZone(next, tz)}` : "Scheduled";
+  if (drip && view.batch) {
+    if (view.batch.open || !view.batch.current) return `${batch || "Batch 1"} sending…`;
+    if (next && next > now + 30000) return `${batch} done · next batch ${formatInZone(next, tz)}`;
+    return `${batch} done · next batch starting`;
+  }
+  if (next && next > now + 90000) return `Waiting until ${formatInZone(next, tz)}`;
+  return "";
 }
 
 /** { done, total, percent } for a progress bar. Final records are 100%; nothing known yet is 0. */

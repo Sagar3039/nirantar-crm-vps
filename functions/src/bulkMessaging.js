@@ -1,21 +1,27 @@
 /**
- * Bulk SMS / bulk email from the Contacts page ("Bulk Actions"), run on the server.
+ * Bulk SMS / WhatsApp / email from the Contacts page (and Conversations), run on the server - the GoHighLevel "Bulk
+ * SMS" dialog: action name, from number, template, message with merge tags / media, a mode (all at once, at a
+ * scheduled time, or drip) and the consent confirmation.
  *
- * Why on the server: the old version looped in the browser, so closing the tab stopped a send, and scheduled /
- * drip sends only ran while someone had the Bulk Actions tab open.
+ * Why on the server: closing the tab must not stop a send, and scheduled / drip sends must run with nobody watching.
  *
  * Data
- *   BulkAction          one job (the shared record of every bulk operation, see lib/bulkActionRecord.js; runner
- *                       "messaging"): type, title, mode (now | scheduled | drip), status, content, drip settings, stats
- *   CampaignRecipient   one row per contact of the job (bulk: true) - the same collection the open / click /
- *                       unsubscribe endpoints use, so bulk emails are tracked exactly like campaigns
+ *   BulkAction          one job (the shared record of every bulk operation, lib/bulkActionRecord.js; runner "messaging"):
+ *                       title = action name, channel, content, schedule (lib/bulkSchedule.js), consent { by, at },
+ *                       stats, batch_progress { current, total, open, stamped, size, slot_at, started_at }, next_run_at
+ *   CampaignRecipient   one row per selected contact (bulk: true; batch: 0 until a drip batch takes it, then its number)
+ *                       - the collection the open / click / unsubscribe / delivery / reply hooks update
+ *   BulkActionBatch     "<actionId>_b<n>": one drip batch - slot, start / finish, sent / failed / skipped and the
+ *                       delivered / undelivered / replied / opened / clicked counts the webhooks add later
  *
- * Status:  preparing -> scheduled | in_progress -> completed | completed_with_errors | failed   (paused / cancelled
- *          at any time). Counters: stats.processed = sent + failed + skipped, stats.succeeded = sent; delivered /
- *          undelivered / opened / clicked / replied / unsubscribed come in later from the delivery and tracking webhooks.
- * Delivery modes (as in HighLevel): "now" = all at once, "scheduled" = all at one future time,
- *   "drip" = N contacts every X minutes / hours / days, optionally only on chosen weekdays / hours.
- * Contacts who are Do-Not-Disturb / unsubscribed, have no usable address or are duplicates are skipped and counted.
+ * Status:  preparing -> scheduled | in_progress -> completed | completed_with_errors | failed   (paused / cancelled at
+ *          any time; an empty wallet pauses it with paused_reason "wallet"). stats.processed = sent + failed + skipped.
+ * Running: the minute scheduler (and bulkActionOnReady for "now" jobs) calls processBulkAction, which takes a lease
+ *          (one worker per job), sends what is due - everything for now / scheduled, ONE batch for drip - and sets
+ *          next_run_at. A recipient goes pending -> sending -> sent | failed | skipped; a row left in "sending" by a
+ *          worker that died is failed, never resent; the wallet prepay key is per recipient, so a retry is not charged
+ *          twice. A drip batch is stamped on its rows before they are sent, so a crash continues the same batch.
+ * Skipped (counted, with reasons): Do Not Disturb / unsubscribed, no or invalid number / email, duplicate address.
  */
 
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
@@ -30,36 +36,40 @@ const { resolveSendingMailbox, MAILBOX_SECRETS } = require("./mailbox");
 const { deliverSms } = require("./twilioMessaging");
 const { newToken } = require("./tracking");
 const { renderTemplate, loadMergeContext } = require("./lib/templateRender");
-const engine = require("./automation/engine");
 const marketing = require("./marketing");
 const rec = require("./lib/bulkActionRecord");
+const schedule = require("./lib/bulkSchedule");
 
 const MAX_RECIPIENTS = 5000;
+const MAX_ACTION_NAME = 256;
 const RUN_BUDGET_MS = 6.5 * 60 * 1000; // one worker run; the scheduler continues what is left
 const LEASE_MS = 9 * 60 * 1000;
 const CONCURRENCY = 5;
 const SMS_PER_MINUTE = 45; // keeps headroom under the 60/min chat limit so agents can still text
 const EMAIL_PER_MINUTE = 100;
-const MAX_BATCH = 10000;
-const DAY_MS = 86400000;
-const UNIT_MS = { minutes: 60000, hours: 3600000, days: DAY_MS };
+const STAMP_CHUNK = 400; // recipient rows stamped with their batch number per write batch
+const MAX_ATTACHMENTS = 5;
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // "Attach files (max 5 MB each)"
+const CONSENT_STATEMENT = "Everyone in this list has consented to hear from us, we have contacted them within the past year, and the list is not from a third party.";
 
 const TYPES = { sms: "send_sms", email: "send_email", whatsapp: "send_whatsapp" };
-/** Channels that go through Twilio messaging (phone number + text). */
+/** Channels that go through the SMS / WhatsApp senders (phone number + text). */
 const isPhoneChannel = (channel) => channel === "sms" || channel === "whatsapp";
 const CHANNEL_LABEL = { sms: "SMS", email: "Email", whatsapp: "WhatsApp" };
+const iso = (ms) => new Date(ms).toISOString();
 
 // ---- eligibility ------------------------------------------------------------
 
 const isDnd = (contact, channel) => Boolean(contact?.dnd_settings?.all || contact?.dnd_settings?.[channel]);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Can this contact receive the message on this channel right now? */
+/** Can this contact receive the message on this channel right now? (src/lib/bulkMessagingModel.js mirrors it) */
 function classify(channel, contact) {
   if (!contact) return { ok: false, reason: "contact_not_found" };
   if (isPhoneChannel(channel)) {
     const digits = String(contact.phone || "").replace(/\D/g, "");
     if (digits.length < 7) return { ok: false, reason: "no_phone" };
+    if (digits.length > 15) return { ok: false, reason: "invalid_phone" }; // longer than any E.164 number
     if (isDnd(contact, channel)) return { ok: false, reason: channel === "whatsapp" ? "dnd_whatsapp" : "dnd_sms" };
     // "+1 555 000 1001" and "(555) 000-1001" are one number: duplicates are found by the last 10 digits
     return { ok: true, address: digits, key: digits.slice(-10) };
@@ -72,6 +82,7 @@ function classify(channel, contact) {
 
 const SKIP_LABELS = {
   no_phone: "No valid phone number",
+  invalid_phone: "Invalid phone number",
   dnd_sms: "SMS Do Not Disturb",
   dnd_whatsapp: "WhatsApp Do Not Disturb",
   no_valid_email: "No valid email",
@@ -80,49 +91,33 @@ const SKIP_LABELS = {
   contact_not_found: "Contact no longer exists",
 };
 
-// ---- delivery settings --------------------------------------------------------
+// ---- schedule ---------------------------------------------------------------------------------------------------
 
-function normalizeDelivery(input, now = Date.now()) {
-  const mode = ["now", "scheduled", "drip"].includes(input?.mode) ? input.mode : "now";
-  const out = { mode };
-  if (mode === "scheduled") {
-    const t = Date.parse(input.scheduled_at);
-    if (!Number.isFinite(t) || t < now + 30000) throw new HttpsError("invalid-argument", "Pick a send time in the future.");
-    if (t > now + 366 * DAY_MS) throw new HttpsError("invalid-argument", "Scheduled time is more than a year away.");
-    out.scheduled_at = new Date(t).toISOString();
+/** The schedule asked for, checked, in the sub-account's time zone. HttpsError on a problem. */
+function scheduleFromRequest(d, subAccount, { now = Date.now(), editing = false } = {}) {
+  const input = d?.schedule || d?.delivery || { mode: "now" };
+  const tz = schedule.resolveTimeZone(subAccount?.timezone, subAccount?.time_zone, input.tz, input.timezone);
+  try {
+    return schedule.normalizeSchedule(input, { tz, now, editing });
+  } catch (err) {
+    if (err instanceof schedule.ScheduleError) throw new HttpsError("invalid-argument", err.message);
+    throw err;
   }
-  const sendOnDays = Array.isArray(input?.send_on_days) ? Array.from(new Set(input.send_on_days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))).sort() : [];
-  const timezone = input?.timezone && engine.validTimeZone(input.timezone) ? input.timezone : "UTC";
-  const windowStart = /^\d{1,2}:\d{2}$/.test(input?.window_start || "") ? input.window_start : "00:00";
-  const windowEnd = /^\d{1,2}:\d{2}$/.test(input?.window_end || "") ? input.window_end : "24:00";
-  if (windowStart >= windowEnd && windowEnd !== "24:00") throw new HttpsError("invalid-argument", "The sending window must end after it starts.");
-  out.send_on_days = sendOnDays;
-  out.window = { start: windowStart, end: windowEnd, timezone };
-  if (mode === "drip") {
-    const batchQuantity = Math.round(Number(input.batch_quantity));
-    const repeatAfter = Math.round(Number(input.repeat_after));
-    const repeatUnit = input.repeat_unit;
-    if (!(batchQuantity >= 1 && batchQuantity <= MAX_BATCH)) throw new HttpsError("invalid-argument", `Batch quantity must be between 1 and ${MAX_BATCH}.`);
-    if (!(repeatAfter >= 1 && repeatAfter <= 999)) throw new HttpsError("invalid-argument", "Repeat after must be at least 1.");
-    if (!UNIT_MS[repeatUnit]) throw new HttpsError("invalid-argument", "Repeat unit must be minutes, hours or days.");
-    out.drip = { batchQuantity, repeatAfter, repeatUnit };
-  }
-  return out;
 }
 
-/** Sending window as an engine time-window (days + hours + time zone). */
-function windowOf(action) {
-  const days = action.send_on_days?.length ? action.send_on_days : [0, 1, 2, 3, 4, 5, 6];
-  const w = action.window || {};
-  const restricted = action.send_on_days?.length || (w.start && w.start !== "00:00") || (w.end && w.end !== "24:00");
-  return { enabled: Boolean(restricted), days, start: w.start || "00:00", end: w.end || "24:00", timezone: w.timezone || "UTC" };
+/** Fields older screens read (mode / scheduled_at / drip / window), written next to `schedule`. */
+function legacyDeliveryFields(s, firstAt) {
+  return {
+    mode: s.mode,
+    scheduled_at: s.mode === "now" ? null : iso(firstAt),
+    send_on_days: s.mode === "drip" && s.days.length < 7 ? s.days : [],
+    window: { start: s.mode === "drip" && s.window ? s.window.start : "00:00", end: s.mode === "drip" && s.window ? s.window.end : "24:00", timezone: s.tz },
+    drip: s.mode === "drip" ? { batchQuantity: s.batch_size, repeatAfter: s.interval.value, repeatUnit: s.interval.unit } : null,
+    drip_config: s.mode === "drip" ? { batchQuantity: s.batch_size, repeatAfter: s.interval.value, repeatUnit: s.interval.unit } : null,
+  };
 }
 
-function nextAllowed(action, fromMs) {
-  return engine.nextWindowOpen(windowOf(action), fromMs);
-}
-
-// ---- processing ---------------------------------------------------------------
+// ---- processing ---------------------------------------------------------------------------------------------------
 
 /**
  * Jobs made by the old browser-driven version keep their contacts inside the document (target_contacts).
@@ -153,6 +148,7 @@ async function adoptLegacyAction(ref, a) {
   return { ...a, ...patch, target_contacts: undefined };
 }
 
+/** Takes the job's lease when it is due and nobody holds it. Returns the record, or null. */
 async function claim(actionId) {
   const ref = db.collection("BulkAction").doc(actionId);
   const now = Date.now();
@@ -162,9 +158,9 @@ async function claim(actionId) {
     const a = { id: snap.id, ...snap.data() };
     if (a.status !== "scheduled" && a.status !== "in_progress") return null;
     if (a.lease_until && Date.parse(a.lease_until) > now) return null; // someone is processing it
-    if (a.status === "scheduled" && !(Date.parse(a.scheduled_at) <= now)) return null;
+    if (a.status === "scheduled" && !(Date.parse(a.next_run_at || a.scheduled_at) <= now)) return null;
     if (a.status === "in_progress" && a.next_run_at && Date.parse(a.next_run_at) > now) return null;
-    tx.update(ref, { status: "in_progress", lease_until: new Date(now + LEASE_MS).toISOString(), started_at: a.started_at || new Date(now).toISOString() });
+    tx.update(ref, { status: "in_progress", lease_until: iso(now + LEASE_MS), started_at: a.started_at || iso(now) });
     return a;
   });
 }
@@ -176,7 +172,7 @@ async function claimAndAdopt(actionId) {
     try {
       return await adoptLegacyAction(db.collection("BulkAction").doc(actionId), a);
     } catch (err) {
-      await db.collection("BulkAction").doc(actionId).update({ lease_until: null, next_run_at: new Date(Date.now() + 120000).toISOString(), last_error: err?.message || "Could not convert the action" }).catch(() => null);
+      await db.collection("BulkAction").doc(actionId).update({ lease_until: null, next_run_at: iso(Date.now() + 120000), last_error: err?.message || "Could not convert the action" }).catch(() => null);
       return null;
     }
   }
@@ -226,16 +222,22 @@ async function sendSmsOne({ action, contact, recipientId, creator }) {
     })
     : contact;
   const message = renderTemplate(raw, ctx).trim();
-  if (!message) return { ok: false, reason: "Message is empty after merge tags." };
-  // WhatsApp goes through the same Twilio helper with a whatsapp: address (it picks the configured WhatsApp sender).
+  const media = (action.content?.attachments || []).map((a) => a.url).filter(Boolean);
+  if (!message && !media.length) return { ok: false, reason: "Message is empty after merge tags." };
+  // WhatsApp goes through the same helper with a whatsapp: address (it picks the configured WhatsApp sender).
   const to = action.channel === "whatsapp" ? `whatsapp:${String(contact.phone).replace(/^whatsapp:/, "")}` : contact.phone;
-  const sent = await deliverSms(action.sub_account_id, { to, from: action.content?.from_number || undefined, message });
+  const sent = await deliverSms(action.sub_account_id, {
+    to, from: action.content?.from_number || undefined, message, contactId: contact.id,
+    ...(media.length ? { mediaUrls: media } : {}),
+    originKey: `bulk:${action.id}:${recipientId}`, // one wallet prepay per recipient, however often it is retried
+  });
   const { sid, status, formattedTo, isWhatsApp } = sent;
   const creatorName = creator?.display_name || creator?.name || creator?.full_name || (creator?.email ? creator.email.split("@")[0] : "Bulk action");
   await db.collection("Activity").add({
     type: isWhatsApp ? "whatsapp" : "sms",
-    title: `${isWhatsApp ? "WhatsApp" : "SMS"} Sent to ${String(formattedTo).replace("whatsapp:", "")}`,
+    title: `${isWhatsApp ? "WhatsApp" : media.length ? "MMS" : "SMS"} Sent to ${String(formattedTo).replace("whatsapp:", "")}`,
     description: message,
+    ...(media.length ? { attachments: action.content.attachments.map((a) => ({ url: a.url, name: a.name || "", content_type: a.content_type || "", size: a.size || 0 })) } : {}),
     contact_id: contact.id,
     contact_name: `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.phone,
     sub_account_id: action.sub_account_id,
@@ -250,7 +252,10 @@ async function sendSmsOne({ action, contact, recipientId, creator }) {
   return { ok: true, messageId: sid, providerStatus: status };
 }
 
-/** Sends to one recipient. Returns { outcome: sent | failed | skipped | deferred, reason? }. */
+/** An empty wallet (billing prepay) - the job pauses instead of failing everyone. */
+const isWalletError = (err) => err?.code === "resource-exhausted" && /wallet|balance/i.test(String(err?.message || ""));
+
+/** Sends to one recipient. Returns { outcome: sent | failed | skipped | deferred | wallet, reason? }. */
 async function sendToRecipient({ action, recipient, creator, settings }) {
   const ref = db.collection("CampaignRecipient").doc(recipient.id);
   const cs = await db.collection("Contact").doc(recipient.contact_id).get();
@@ -283,7 +288,7 @@ async function sendToRecipient({ action, recipient, creator, settings }) {
   } catch (err) {
     if (err?.code === "resource-exhausted") {
       await ref.update({ status: "pending", updated_at: new Date().toISOString() });
-      return { outcome: "deferred" };
+      return isWalletError(err) ? { outcome: "wallet", reason: err.message } : { outcome: "deferred" };
     }
     result = { ok: false, reason: err?.message || "Send failed" };
   }
@@ -302,9 +307,63 @@ async function sendToRecipient({ action, recipient, creator, settings }) {
   return { outcome: "failed", reason: result.reason };
 }
 
+const batchRef = (actionId, n) => db.collection("BulkActionBatch").doc(`${actionId}_b${n}`);
+const pendingRows = (actionId) => db.collection("CampaignRecipient").where("campaign_id", "==", actionId).where("status", "==", "pending");
+
 /**
- * Work on one BulkAction: send what is due (everything for now / scheduled jobs, one batch for drip jobs),
- * honouring pause / cancel, the weekday + hour window, the rate limit and the time budget.
+ * Drip: the batch this run works on. Opens the next one (number, slot, a BulkActionBatch record) when none is open,
+ * then stamps up to batch_size unassigned pending rows with its number - each write batch stamps rows and counts them
+ * together, so a crash at any point leaves rows and counter in step and the next run continues the same batch.
+ * Returns the batch progress, or null when no unassigned rows are left.
+ */
+async function openBatch(ref, action, sched) {
+  const nowIso = new Date().toISOString();
+  let p = { current: 0, open: false, stamped: 0, ...(action.batch_progress || {}) };
+  if (!p.open) {
+    const any = await pendingRows(action.id).where("batch", "==", 0).limit(1).get();
+    if (any.empty) return null;
+    const n = (Number(p.current) || 0) + 1;
+    const due = Date.parse(action.next_run_at);
+    const slotAt = Number.isFinite(due) && due <= Date.now() ? action.next_run_at : nowIso;
+    p = { ...p, current: n, open: true, stamped: 0, size: sched.batch_size, slot_at: slotAt, started_at: nowIso, finished_at: null };
+    const b = db.batch();
+    b.update(ref, { batch_progress: p, updated_at: nowIso });
+    b.set(batchRef(action.id, n), {
+      bulk_action_id: action.id, sub_account_id: action.sub_account_id, n, slot_at: slotAt, started_at: nowIso, finished_at: null,
+      size: 0, sent: 0, failed: 0, skipped: 0, delivered: 0, undelivered: 0, replied: 0, opened: 0, clicked: 0, unsubscribed: 0,
+    });
+    await b.commit();
+  }
+  const size = Number(p.size) || sched.batch_size;
+  while (p.stamped < size) {
+    const want = Math.min(STAMP_CHUNK, size - p.stamped);
+    const snap = await pendingRows(action.id).where("batch", "==", 0).limit(want).get();
+    if (snap.empty) break;
+    const b = db.batch();
+    snap.docs.forEach((d) => b.update(d.ref, { batch: p.current }));
+    b.update(ref, { "batch_progress.stamped": FieldValue.increment(snap.size) });
+    b.update(batchRef(action.id, p.current), { size: FieldValue.increment(snap.size) });
+    await b.commit();
+    p.stamped += snap.size;
+    if (snap.size < want) break;
+  }
+  return p;
+}
+
+/** Counter updates for the job (and its open drip batch) in one write. */
+async function writeCounts(ref, actionId, batchNo, inc, extra = {}) {
+  const entries = Object.entries(inc).filter(([, v]) => v);
+  if (!entries.length && !Object.keys(extra).length) return;
+  const b = db.batch();
+  b.update(ref, { ...Object.fromEntries(entries.map(([k, v]) => [`stats.${k}`, FieldValue.increment(v)])), ...extra, updated_at: new Date().toISOString() });
+  const forBatch = entries.filter(([k]) => ["sent", "failed", "skipped", "delivered"].includes(k));
+  if (batchNo && forBatch.length) b.update(batchRef(actionId, batchNo), Object.fromEntries(forBatch.map(([k, v]) => [k, FieldValue.increment(v)])));
+  await b.commit();
+}
+
+/**
+ * Work on one BulkAction: send what is due (everything for now / scheduled jobs, one batch for drip jobs), honouring
+ * pause / cancel, the weekday + hour window, the DLT promotional hours, the rate limit, the wallet and the time budget.
  * Returns a small summary (used by tests and logs).
  */
 async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
@@ -313,11 +372,12 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
   const ref = db.collection("BulkAction").doc(actionId);
   const started = Date.now();
   const release = (patch) => ref.update({ lease_until: null, ...patch });
+  const sched = schedule.scheduleOf(action);
 
   try {
-    // Outside the allowed weekdays / hours: wait for the next opening.
-    if (!engine.inTimeWindow(windowOf(action), Date.now())) {
-      const when = nextAllowed(action, Date.now());
+    // Outside the allowed weekdays / hours (or DLT hours): wait for the next opening.
+    if (!schedule.isAllowed(sched, Date.now())) {
+      const when = iso(schedule.nextAllowedAt(sched, Date.now()));
       await release({ next_run_at: when });
       return { processed: true, deferredUntil: when };
     }
@@ -332,36 +392,49 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
     for (const d of stale.docs) {
       const reason = "Interrupted (server restart) - not retried to avoid a duplicate message.";
       await d.ref.update({ status: "failed", error: reason });
-      const merged = rec.capErrors(errors, [{ contact_id: d.data().contact_id, label: d.data().contact_name, reason, outcome: "failed" }]);
-      errors.splice(0, errors.length, ...merged);
-      await ref.update({ "stats.failed": FieldValue.increment(1), "stats.processed": FieldValue.increment(1), errors, error_count: FieldValue.increment(1), updated_at: new Date().toISOString() });
+      errors.splice(0, errors.length, ...rec.capErrors(errors, [{ contact_id: d.data().contact_id, label: d.data().contact_name, reason, outcome: "failed" }]));
+      await writeCounts(ref, actionId, Number(d.data().batch) || 0, { failed: 1, processed: 1 }, { errors, error_count: FieldValue.increment(1) });
     }
 
-    const limit = action.mode === "drip" ? Math.max(1, Number(action.drip?.batchQuantity) || 10) : Infinity;
+    // Drip (new records): this run's batch, stamped on its rows. Older drip records batch by counting (legacy).
+    let batched = sched.mode === "drip" && !sched.legacy;
+    let progress = null;
+    if (batched) {
+      progress = await openBatch(ref, action, sched);
+      if (!progress) batched = false; // nothing unassigned is left: send whatever is still pending
+    }
+    const batchNo = batched ? progress.current : 0;
+    const rowsQuery = batched ? pendingRows(actionId).where("batch", "==", batchNo) : pendingRows(actionId);
+    const limit = sched.mode === "drip" && sched.legacy ? Math.max(1, Number(sched.batch_size) || 10) : Infinity;
+
     let done = 0;
     let deferred = false;
+    let windowClosed = false;
+    let walletStop = null;
     let stopped = null; // "paused" | "cancelled"
     const totals = { sent: 0, failed: 0, skipped: 0 };
 
-    while (done < limit && Date.now() - started < budgetMs && !deferred && !stopped) {
+    while (done < limit && Date.now() - started < budgetMs && !deferred && !stopped && !walletStop && !windowClosed) {
       const want = Math.min(limit - done, 40);
-      const snap = await db.collection("CampaignRecipient").where("campaign_id", "==", actionId).where("status", "==", "pending").limit(want).get();
+      const snap = await rowsQuery.limit(want).get();
       if (snap.empty) break;
       const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
-      for (let i = 0; i < rows.length && !deferred && !stopped; i += CONCURRENCY) {
+      for (let i = 0; i < rows.length && !deferred && !stopped && !walletStop; i += CONCURRENCY) {
         const status = await readStatus(actionId);
         if (status === "paused" || status === "cancelled") { stopped = status; break; }
+        if (!schedule.isAllowed(sched, Date.now())) { windowClosed = true; break; } // the window closed mid-batch
         const chunk = rows.slice(i, i + CONCURRENCY);
         const results = await Promise.all(chunk.map((r) => sendToRecipient({ action, recipient: r, creator, settings }).catch((err) => {
           console.error(`[bulk] ${actionId} recipient ${r.id} crashed:`, err);
           return { outcome: "failed", reason: err?.message || "Unexpected error" };
         })));
         const inc = {};
-        const bump = (k) => { inc[`stats.${k}`] = (inc[`stats.${k}`] || 0) + 1; };
+        const bump = (k) => { inc[k] = (inc[k] || 0) + 1; };
         const problems = [];
         results.forEach((r, k) => {
           if (r.outcome === "deferred") { deferred = true; return; }
+          if (r.outcome === "wallet") { walletStop = r.reason; return; }
           done++;
           totals[r.outcome] += 1;
           bump(r.outcome);
@@ -374,24 +447,37 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
           }
         });
         if (problems.length) errors.splice(0, errors.length, ...rec.capErrors(errors, problems));
-        if (Object.keys(inc).length) {
-          await ref.update({
-            ...Object.fromEntries(Object.entries(inc).map(([k, v]) => [k, FieldValue.increment(v)])),
-            ...(problems.length ? { errors, error_count: FieldValue.increment(problems.length) } : {}),
-            updated_at: new Date().toISOString(),
-          });
-        }
+        await writeCounts(ref, actionId, batchNo, inc, problems.length ? { errors, error_count: FieldValue.increment(problems.length) } : {});
       }
     }
 
     // wrap up
-    const latest = await ref.get();
-    const cur = latest.data();
+    const cur = (await ref.get()).data();
     if (cur.status === "paused" || cur.status === "cancelled") {
       await release({});
       return { processed: true, stopped: cur.status, ...totals };
     }
-    const left = await db.collection("CampaignRecipient").where("campaign_id", "==", actionId).where("status", "==", "pending").limit(1).get();
+    if (walletStop) {
+      // Top up, then Resume: the rest is sent from where it stopped (nothing was charged for the unsent ones).
+      const nowIso = new Date().toISOString();
+      await release({ status: "paused", paused_from: "in_progress", paused_reason: "wallet", paused_at: nowIso, last_error: walletStop, updated_at: nowIso });
+      return { processed: true, stopped: "paused", wallet: true, ...totals };
+    }
+    if (batched) {
+      const leftInBatch = await rowsQuery.limit(1).get();
+      if (!leftInBatch.empty) {
+        // the same batch continues: after the rate-limit minute, at the next opening, or right after this run
+        const next = windowClosed ? schedule.nextAllowedAt(sched, Date.now()) : Date.now() + (deferred ? 60000 : 5000);
+        await release({ next_run_at: iso(next), updated_at: new Date().toISOString() });
+        return { processed: true, completed: false, batch: batchNo, nextRunAt: iso(next), ...totals };
+      }
+      const finishedAt = new Date().toISOString();
+      const b = db.batch();
+      b.update(ref, { "batch_progress.open": false, "batch_progress.finished_at": finishedAt, "batch_progress.last_finished_at": finishedAt });
+      b.update(batchRef(actionId, batchNo), { finished_at: finishedAt });
+      await b.commit();
+    }
+    const left = await pendingRows(actionId).limit(1).get();
     if (left.empty) {
       const completedAt = new Date().toISOString();
       await release({
@@ -399,21 +485,19 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
         duration_ms: rec.durationMs(cur.started_at || cur.created_at, completedAt),
       });
       await rec.recordAudit(actionId);
-      return { processed: true, completed: true, ...totals };
+      return { processed: true, completed: true, ...(batched ? { batch: batchNo } : {}), ...totals };
     }
-    // more to do: drip waits one interval (inside the allowed window), otherwise continue next minute
+    // more to do: the next drip batch at its slot (inside the allowed days / hours), otherwise continue shortly
     let next;
-    if (action.mode === "drip" && !deferred) {
-      const interval = (Number(action.drip.repeatAfter) || 1) * (UNIT_MS[action.drip.repeatUnit] || 60000);
-      next = nextAllowed(action, Date.now() + interval);
-    } else {
-      next = new Date(Date.now() + (deferred ? 60000 : 5000)).toISOString();
-    }
-    await release({ next_run_at: next, ...(action.mode === "drip" && !deferred ? { "drip_config.currentBatch": FieldValue.increment(1) } : {}) });
-    return { processed: true, completed: false, nextRunAt: next, ...totals };
+    if (batched) next = schedule.nextBatchAt(sched, Date.parse(progress.slot_at), Date.now());
+    else if (windowClosed) next = schedule.nextAllowedAt(sched, Date.now());
+    else if (sched.mode === "drip" && !deferred) next = schedule.nextAllowedAt(sched, Date.now() + sched.interval.value * schedule.UNIT_MS[sched.interval.unit]);
+    else next = Date.now() + (deferred ? 60000 : 5000);
+    await release({ next_run_at: iso(next), updated_at: new Date().toISOString() });
+    return { processed: true, completed: false, ...(batched ? { batch: batchNo } : {}), nextRunAt: iso(next), ...totals };
   } catch (err) {
     console.error(`[bulk] ${actionId} failed:`, err);
-    await release({ next_run_at: new Date(Date.now() + 120000).toISOString(), last_error: err?.message || "Unexpected error" }).catch(() => null);
+    await release({ next_run_at: iso(Date.now() + 120000), last_error: err?.message || "Unexpected error" }).catch(() => null);
     return { processed: true, error: err?.message };
   }
 }
@@ -428,6 +512,43 @@ async function getEmailSettings(accountId) {
 
 // ---- starting a job -----------------------------------------------------------
 
+/**
+ * Files to send with an SMS (MMS) / Twilio WhatsApp: a Media Storage file ({ media_id }) of this sub-account, or a
+ * file the dialog uploaded to this sub-account's conversation files ({ path, url, ... }). At most 5, 5 MB each.
+ */
+async function resolveAttachments(raw, accountId) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new HttpsError("invalid-argument", "attachments must be a list.");
+  if (raw.length > MAX_ATTACHMENTS) throw new HttpsError("invalid-argument", `Attach at most ${MAX_ATTACHMENTS} files.`);
+  const out = [];
+  for (const a of raw) {
+    let file;
+    if (a?.media_id) {
+      const snap = await db.collection("MediaFile").doc(String(a.media_id)).get();
+      const m = snap.exists ? snap.data() : null;
+      if (!m || m.sub_account_id !== accountId || !/^https:\/\//.test(String(m.url || ""))) throw new HttpsError("invalid-argument", "That file is not in this sub-account's Media Storage.");
+      file = { url: m.url, name: String(m.name || "file").slice(0, 200), content_type: String(m.content_type || "").slice(0, 100), size: Number(m.size ?? m.size_bytes) || 0, media_id: snap.id };
+    } else {
+      try {
+        const [c] = require("./conversations/helpers").cleanAttachments([a], accountId);
+        file = { url: c.url, path: c.path, name: c.name, content_type: c.content_type, size: c.size };
+      } catch (err) {
+        throw new HttpsError("invalid-argument", err.message);
+      }
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) throw new HttpsError("invalid-argument", `"${file.name}" is larger than 5 MB.`);
+    out.push(file);
+  }
+  return out;
+}
+
+function cleanActionName(raw) {
+  const name = String(raw ?? "").replace(/\s+/g, " ").trim();
+  if (!name) throw new HttpsError("invalid-argument", "Give the action a name (it is shown in Bulk Actions and the tracking report).");
+  if (name.length > MAX_ACTION_NAME) throw new HttpsError("invalid-argument", `The action name is too long (max ${MAX_ACTION_NAME} characters).`);
+  return name;
+}
+
 async function createBulkAction({ accountId, caller, data, tokenEmail }) {
   const d = data || {};
   const channel = ["sms", "email", "whatsapp"].includes(d.channel) ? d.channel : null;
@@ -436,16 +557,19 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
   // account-wide switch, viewers, and "Send SMS messages" / "Send emails to contacts").
   const subAccount = await loadSubAccount(accountId);
   assertCanSendMessages({ ...caller.profile, uid: caller.uid }, accountId, channel, subAccount);
+  const name = cleanActionName(d.action_name);
+  // "I confirm all in this list have consented to hear from us..." - required to send, recorded with who and when.
+  if (d.consent !== true) throw new HttpsError("failed-precondition", "Confirm that everyone in this list has consented to hear from you before sending.");
   const ids = Array.from(new Set((Array.isArray(d.contactIds) ? d.contactIds : []).map(String).filter(Boolean)));
   if (!ids.length) throw new HttpsError("invalid-argument", "Select at least one contact.");
   if (ids.length > MAX_RECIPIENTS) throw new HttpsError("invalid-argument", `A bulk action can include at most ${MAX_RECIPIENTS} contacts. Split the list.`);
-  const delivery = normalizeDelivery(d.delivery);
+  const sched = scheduleFromRequest(d, subAccount);
 
   const content = {};
   if (channel === "whatsapp") {
     // Bulk WhatsApp also needs the person's own permission to send messages (My Staff > Conversations > "Send SMS messages").
     const guard = require("./lib/guard");
-    guard.assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "send_sms", "send WhatsApp messages", await guard.loadSubAccount(accountId));
+    guard.assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "send_sms", "send WhatsApp messages", subAccount);
   }
   // WhatsApp on the WhatsApp Business Platform (Settings → WhatsApp): a template with its variables, not free text.
   const waTemplate = channel === "whatsapp" ? await require("./conversations/whatsapp/send").bulkTemplateContent(accountId, d) : null;
@@ -454,27 +578,48 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
   } else if (isPhoneChannel(channel)) {
     content.message = requireString(d.message, "message").trim();
     if (content.message.length > 1600) throw new HttpsError("invalid-argument", "Message is too long (max 1600 characters).");
-    if (d.from_number) content.from_number = String(d.from_number);
+    const attachments = await resolveAttachments(d.attachments, accountId);
+    if (attachments.length) content.attachments = attachments;
+    if (d.template_id) content.template_id = String(d.template_id).slice(0, 128);
     // MSG91 sub-accounts (India DLT): no Twilio needed, but the text must fit an approved DLT template before the job
     // starts (merge tags fill its variables; each message is checked again when it is sent).
     const dltCheck = channel === "sms" ? await require("./sms/routing").checkSms(accountId, content.message, { draft: true }) : null;
     if (dltCheck && !dltCheck.ok) throw new HttpsError("failed-precondition", `Not started: ${dltCheck.reason}`);
-    const cred = dltCheck ? null : await getTwilioCredDoc(accountId);
     if (dltCheck) {
-      delete content.from_number; // MSG91 sends from the template's DLT sender header
-    } else if (!cred?.account_sid) {
-      throw new HttpsError("failed-precondition", "Twilio is not configured. Add it in Settings → Phone Integration.");
-    } else if (channel === "whatsapp") {
-      if (!cred.whatsapp_number) throw new HttpsError("failed-precondition", "No WhatsApp sender configured. Set a WhatsApp-enabled Twilio number in Settings → WhatsApp.");
-    } else if (!cred.default_number && !(cred.assigned_numbers || []).length) {
-      throw new HttpsError("failed-precondition", "No phone number is assigned to this sub-account.");
+      if (attachments.length) throw new HttpsError("invalid-argument", "This sub-account sends SMS through MSG91, which carries text only. Remove the attached files.");
+      const header = dltCheck.template?.header || null;
+      if (d.sender_header && header && String(d.sender_header).toUpperCase() !== header) {
+        throw new HttpsError("failed-precondition", `The message matches DLT template "${dltCheck.template.template_name || dltCheck.template.template_id}", which is sent from header ${header}, not ${String(d.sender_header).toUpperCase()}.`);
+      }
+      content.sender_header = header; // MSG91 sends from the template's DLT sender header
+      content.dlt = { template_id: dltCheck.template?.template_id || null, category: dltCheck.category || null };
+      // Promotional DLT SMS may only go out 10:00-21:00 IST: batches wait for those hours instead of failing.
+      if (dltCheck.category === "promotional") {
+        sched.dlt_window = { ...schedule.DLT_WINDOW };
+        if (!schedule.windowsOverlap(sched)) throw new HttpsError("invalid-argument", "Promotional DLT SMS can only go out between 10:00 and 21:00 IST, and this time window never overlaps those hours.");
+      }
+    } else {
+      const cred = await getTwilioCredDoc(accountId);
+      if (!cred?.account_sid) throw new HttpsError("failed-precondition", "Twilio is not configured. Add it in Settings → Phone Integration.");
+      const assigned = [...(Array.isArray(cred.assigned_numbers) ? cred.assigned_numbers : []), cred.default_number].filter(Boolean).map((n) => String(n).replace(/\D/g, ""));
+      if (channel === "whatsapp") {
+        if (!cred.whatsapp_number) throw new HttpsError("failed-precondition", "No WhatsApp sender configured. Set a WhatsApp-enabled Twilio number in Settings → WhatsApp.");
+      } else if (!assigned.length) {
+        throw new HttpsError("failed-precondition", "No phone number is assigned to this sub-account.");
+      }
+      if (d.from_number && channel === "sms") {
+        if (!assigned.includes(String(d.from_number).replace(/\D/g, ""))) throw new HttpsError("permission-denied", "That number is not assigned to this sub-account. Pick one of its numbers.");
+        content.from_number = String(d.from_number);
+      }
     }
   } else {
     content.subject = requireString(d.subject, "subject").trim().slice(0, 300);
     content.body = requireString(d.body, "body");
     if (content.body.length > 200000) throw new HttpsError("invalid-argument", "Email body is too large.");
+    content.format = d.format === "plain" ? "plain" : "html";
     content.preview_text = String(d.preview_text || "").trim().slice(0, 200);
     content.from_name = String(d.from_name || "").trim().slice(0, 100);
+    if (d.template_id) content.template_id = String(d.template_id).slice(0, 128);
     const provider = ["google", "microsoft"].includes(d.mailbox_provider) ? d.mailbox_provider : null;
     if (provider) content.mailbox_provider = provider;
     const mailbox = await resolveSendingMailbox(caller.uid, provider);
@@ -507,9 +652,11 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
   }
 
   const now = new Date();
-  const name = String(d.action_name || "").trim().slice(0, 100) || `Bulk ${CHANNEL_LABEL[channel]} - ${now.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+  const nowIso = now.toISOString();
+  const actor = rec.actorOf(caller, tokenEmail);
   const actionRef = db.collection("BulkAction").doc();
   const skipped = ids.length - eligible;
+  const firstAt = schedule.firstRunAt(sched, now.getTime());
   // Contacts that cannot receive it are already "processed" (skipped, with the reason) when the job is created.
   const skipSamples = rows.filter((r) => !r.check.ok).map((r) => ({
     contact_id: r.contactId, label: r.contact ? `${r.contact.first_name || ""} ${r.contact.last_name || ""}`.trim() || r.contact.email || r.contact.phone || "" : "",
@@ -518,23 +665,24 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
   const base = {
     ...rec.newRecord({
       accountId, agencyId: subAccount?.agency_id || null, type: TYPES[channel], title: name, runner: "messaging", total: ids.length,
-      actor: rec.actorOf(caller, tokenEmail), status: "preparing", now: now.toISOString(), params: { channel, mode: delivery.mode },
+      actor, status: "preparing", now: nowIso, params: { channel, mode: sched.mode, schedule: schedule.describeSchedule(sched) },
     }),
     channel, action_name: name, name,
-    mode: delivery.mode, scheduled_at: delivery.scheduled_at || null, send_on_days: delivery.send_on_days, window: delivery.window,
-    drip: delivery.drip || null, drip_config: delivery.drip ? { batchQuantity: delivery.drip.batchQuantity, repeatAfter: delivery.drip.repeatAfter, repeatUnit: delivery.drip.repeatUnit, currentBatch: 1 } : null,
+    schedule: sched,
+    ...legacyDeliveryFields(sched, firstAt),
+    consent: { confirmed: true, statement: CONSENT_STATEMENT, by: actor, at: nowIso },
     content,
     stats: {
       total: ids.length, eligible, processed: skipped, succeeded: 0, sent: 0, delivered: 0, failed: 0, skipped, undelivered: 0,
       opened: 0, clicked: 0, replied: 0, unsubscribed: 0,
     },
+    batch_progress: { current: 0, total: sched.mode === "drip" ? schedule.batchCount(eligible, sched.batch_size) : 1, open: false, stamped: 0 },
     skip_reasons: skipCounts,
     errors: rec.capErrors([], skipSamples), error_count: skipped,
     next_run_at: null, lease_until: null,
   };
   await actionRef.set(base);
 
-  const createdAt = now.toISOString();
   for (let i = 0; i < rows.length; i += 25) {
     await Promise.all(rows.slice(i, i + 25).map((r) => {
       const ref = db.collection("CampaignRecipient").doc();
@@ -542,17 +690,21 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
         campaign_id: actionRef.id, parent_collection: "BulkAction", bulk: true, sub_account_id: accountId, contact_id: r.contactId, channel,
         contact_name: r.contact ? `${r.contact.first_name || ""} ${r.contact.last_name || ""}`.trim() || r.contact.email || r.contact.phone || "" : "",
         email: channel === "email" ? r.contact?.email || null : null, phone: isPhoneChannel(channel) ? r.contact?.phone || null : null,
-        opened: false, clicked: false, delivered: false, bounced: false, unsubscribed: false, open_count: 0, click_count: 0, created_at: createdAt,
+        opened: false, clicked: false, delivered: false, bounced: false, unsubscribed: false, open_count: 0, click_count: 0, created_at: nowIso, batch: 0,
       };
       return ref.set(r.check.ok ? { ...common, status: "pending", unsub_token: newToken() } : { ...common, status: "skipped", error: r.check.reason });
     }));
   }
 
-  // go live
-  const live = { scheduled: { status: "scheduled", next_run_at: delivery.scheduled_at } }[delivery.mode] || { status: "in_progress", next_run_at: nextAllowed({ send_on_days: delivery.send_on_days, window: delivery.window }, Date.now() - 1) };
+  // go live: "scheduled" until the first send (or batch) is due; "now" jobs start at once (bulkActionOnReady)
+  const waiting = sched.mode !== "now" && firstAt > Date.now() + 5000;
+  const live = { status: waiting ? "scheduled" : "in_progress", next_run_at: iso(firstAt) };
   await actionRef.update({ ...live, updated_at: new Date().toISOString() });
   await rec.recordAudit(actionRef.id, { actor: { uid: caller.uid, email: caller.profile?.email || tokenEmail || null } });
-  return { success: true, actionId: actionRef.id, total: ids.length, eligible, skipped: ids.length - eligible, skippedBy: skipCounts, status: live.status };
+  return {
+    success: true, actionId: actionRef.id, total: ids.length, eligible, skipped: ids.length - eligible, skippedBy: skipCounts, status: live.status,
+    next_run_at: live.next_run_at, batches: base.batch_progress.total, timezone: sched.tz,
+  };
 }
 
 const startBulkMessage = onCall({ timeoutSeconds: 300, memory: "512MiB", secrets: MAILBOX_SECRETS }, async (request) => {
@@ -580,18 +732,45 @@ const sendBulkTestEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) =
   });
 });
 
-// ---- pause / resume / cancel -------------------------------------------------
+// ---- pause / resume / cancel / edit schedule ---------------------------------------------------------------------
 
-async function applyControl(actionId, accountId, op) {
+/** Where a job picks up after Resume (or after its schedule was edited): status + next_run_at. */
+function resumePlan(a, sched, now = Date.now()) {
+  const first = schedule.firstRunAt(sched, now);
+  const notStarted = !a.started_at || ((a.stats?.sent || 0) + (a.stats?.failed || 0) === 0 && !(a.batch_progress?.current > 0));
+  if (sched.mode !== "now" && notStarted && first > now + 5000) return { status: "scheduled", next_run_at: iso(first) };
+  // A drip job between batches keeps its rhythm: the next slot after the last batch (never in the past).
+  if (sched.mode === "drip" && !sched.legacy && a.batch_progress?.current > 0 && !a.batch_progress.open && a.batch_progress.slot_at) {
+    return { status: "in_progress", next_run_at: iso(schedule.nextBatchAt(sched, Date.parse(a.batch_progress.slot_at), now)) };
+  }
+  return { status: "in_progress", next_run_at: iso(schedule.nextAllowedAt(sched, Math.max(first, now))) };
+}
+
+async function auditControl(actionId, a, op, actor, extra = {}) {
+  const words = { pause: "paused", resume: "resumed", update_schedule: "changed the schedule of", run_now: "ran the next batch of" };
+  if (!words[op]) return;
+  const at = Date.now();
+  await require("./lib/audit").writeAudit({
+    agencyId: a.agency_id || null, subAccountId: a.sub_account_id, actor, action: `bulk_action.${op === "update_schedule" ? "schedule_updated" : op === "run_now" ? "run_now" : `${op}d`}`,
+    targetType: "bulk_action", targetId: actionId,
+    summary: `${actor?.email || "Someone"} ${words[op]} "${a.title || a.action_name || "Bulk action"}"${extra.schedule ? `: ${extra.schedule}` : ""}`,
+    metadata: { bulk_action_id: actionId, type: a.type || null, ...extra },
+  }, { id: `${actionId}_${op}_${at}` });
+}
+
+async function applyControl(actionId, accountId, op, { data = {}, actor = null } = {}) {
   const ref = db.collection("BulkAction").doc(actionId);
   const snap = await ref.get();
   if (!snap.exists || snap.data().sub_account_id !== accountId) throw new HttpsError("not-found", "Bulk action not found.");
   const a = snap.data();
   const now = new Date().toISOString();
-  // Contacts jobs run by bulkJobs.js: cancel only (a worker that is on a chunk stops after it).
+  // Contacts jobs run by bulkJobs.js: cancel, and pause / resume / edit for the ones that run on a schedule.
   if (a.runner === "server") {
-    if (op !== "cancel") throw new HttpsError("failed-precondition", "This bulk action can only be cancelled.");
-    return require("./bulkJobs").cancelJob(actionId);
+    const jobs = require("./bulkJobs");
+    if (op === "cancel") return jobs.cancelJob(actionId);
+    const res = await jobs.controlScheduledJob(actionId, op, { data, subAccount: await loadSubAccount(accountId) });
+    await auditControl(actionId, a, op, actor, res.audit || {});
+    return { success: true, ...(res.result || {}) };
   }
   // Run by a browser tab: only that tab can stop it while it works. Once it has gone quiet (the tab was closed or lost
   // its connection) it can be closed from here.
@@ -604,16 +783,34 @@ async function applyControl(actionId, accountId, op) {
     }
     return { success: true };
   }
+  const sched = schedule.scheduleOf(a);
   if (op === "pause") {
     if (!["scheduled", "in_progress"].includes(a.status)) throw new HttpsError("failed-precondition", `A ${a.status} action cannot be paused.`);
-    await ref.update({ status: "paused", paused_from: a.status, updated_at: now });
+    await ref.update({ status: "paused", paused_from: a.status, paused_reason: "user", paused_at: now, updated_at: now });
   } else if (op === "resume") {
     if (a.status !== "paused") throw new HttpsError("failed-precondition", "Only paused actions can be resumed.");
-    const backToScheduled = a.paused_from === "scheduled" && Date.parse(a.scheduled_at) > Date.now() && !a.started_at;
-    await ref.update(backToScheduled ? { status: "scheduled", next_run_at: a.scheduled_at, updated_at: now } : { status: "in_progress", next_run_at: now, updated_at: now });
+    const plan = resumePlan(a, sched);
+    await ref.update({ ...plan, scheduled_at: plan.status === "scheduled" ? plan.next_run_at : a.scheduled_at || null, paused_reason: null, last_error: null, updated_at: now });
+  } else if (op === "update_schedule") {
+    // Editing the schedule of a paused job: it stays paused; Resume follows the new schedule.
+    if (a.status !== "paused") throw new HttpsError("failed-precondition", "Pause the action before changing its schedule.");
+    const next = scheduleFromRequest(data, await loadSubAccount(accountId), { editing: true });
+    if (sched.dlt_window) next.dlt_window = sched.dlt_window;
+    if (sched.legacy) next.legacy = true; // its rows were never given batch numbers: it keeps counting batches the old way
+    // Batches so far (an open one finishes with the rows it already took) + the rest at the new batch size.
+    const unassigned = sched.legacy ? (await pendingRows(actionId).count().get()).data().count
+      : (await pendingRows(actionId).where("batch", "==", 0).count().get()).data().count;
+    const doneBatches = Number(a.batch_progress?.current) || 0;
+    const total = doneBatches + (next.mode === "drip" ? schedule.batchCount(unassigned, next.batch_size) : unassigned ? 1 : 0);
+    await ref.update({
+      schedule: next, ...legacyDeliveryFields(next, schedule.firstRunAt(next)), "batch_progress.total": total,
+      "params.mode": next.mode, "params.schedule": schedule.describeSchedule(next), schedule_updated_at: now, updated_at: now,
+    });
+    await auditControl(actionId, { ...a, sub_account_id: accountId }, op, actor, { schedule: schedule.describeSchedule(next) });
+    return { success: true, schedule: next };
   } else if (op === "run_now") {
     // Do the next scheduled / drip run as soon as the scheduler looks (within a minute) instead of waiting.
-    if (!["scheduled", "in_progress"].includes(a.status) || a.mode === "now") throw new HttpsError("failed-precondition", "Only scheduled or drip actions can be run early.");
+    if (!["scheduled", "in_progress"].includes(a.status) || sched.mode === "now") throw new HttpsError("failed-precondition", "Only scheduled or drip actions can be run early.");
     const due = new Date(Date.now() - 1000).toISOString();
     await ref.update(a.status === "scheduled" ? { scheduled_at: due, next_run_at: due, updated_at: now } : { next_run_at: due, updated_at: now });
   } else if (op === "cancel") {
@@ -622,21 +819,25 @@ async function applyControl(actionId, accountId, op) {
       status: "cancelled", completed_at: now, next_run_at: null, updated_at: now, cancel_requested_at: now, cancellable: false,
       duration_ms: rec.durationMs(a.started_at || a.created_at, now),
     });
-    const pending = await db.collection("CampaignRecipient").where("campaign_id", "==", actionId).where("status", "==", "pending").get();
+    const pending = await pendingRows(actionId).get();
     for (let i = 0; i < pending.docs.length; i += 25) {
       await Promise.all(pending.docs.slice(i, i + 25).map((p) => p.ref.update({ status: "cancelled" })));
     }
     await rec.recordAudit(actionId);
+    return { success: true };
   } else {
-    throw new HttpsError("invalid-argument", "op must be pause, resume, run_now or cancel.");
+    throw new HttpsError("invalid-argument", "op must be pause, resume, update_schedule, run_now or cancel.");
   }
+  await auditControl(actionId, a, op, actor);
   return { success: true };
 }
 
 const controlBulkAction = onCall(async (request) => {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
-  await requirePermission(request, accountId, "contacts", "edit");
-  return applyControl(requireString(request.data?.actionId, "actionId"), accountId, String(request.data?.op || ""));
+  const caller = await requirePermission(request, accountId, "contacts", "edit");
+  return applyControl(requireString(request.data?.actionId, "actionId"), accountId, String(request.data?.op || ""), {
+    data: request.data || {}, actor: { uid: caller.uid, email: caller.profile?.email || request.auth?.token?.email || null },
+  });
 });
 
 // ---- schedulers / triggers ---------------------------------------------------
@@ -646,8 +847,9 @@ const isMessagingRecord = (a) => a.runner === "messaging"
   || (!a.runner && (["sms", "email", "whatsapp"].includes(a.channel) || (!a.channel && Array.isArray(a.target_contacts))));
 
 /**
- * Every minute: start scheduled message jobs that are due and continue drip / long ones whose next run has arrived;
- * then the contacts jobs (bulkJobs.js: continue / resume, close browser-run jobs whose tab is gone, missing audit entries).
+ * Every minute: start scheduled message jobs that are due and continue drip / long ones whose next run has arrived
+ * (one drip batch per job per run); then the contacts jobs (bulkJobs.js: continue / resume / scheduled batches, close
+ * browser-run jobs whose tab is gone, missing audit entries).
  */
 async function bulkSchedulerHandler() {
   const deadline = Date.now() + 8 * 60 * 1000;
@@ -656,17 +858,25 @@ async function bulkSchedulerHandler() {
   const records = [...scheduled.docs, ...running.docs, ...queued.docs].map((d) => ({ id: d.id, ...d.data() }));
   const due = records
     .filter((a) => isMessagingRecord(a) && a.status !== "queued")
-    .filter((a) => (a.status === "scheduled" ? a.scheduled_at <= nowIso : !a.next_run_at || a.next_run_at <= nowIso))
-    .slice(0, 5);
-  for (const a of due) await processBulkAction(a.id);
+    .filter((a) => (a.status === "scheduled" ? (a.next_run_at || a.scheduled_at) <= nowIso : !a.next_run_at || a.next_run_at <= nowIso))
+    .filter((a) => !a.lease_until || a.lease_until <= nowIso)
+    .sort((x, y) => String(x.next_run_at || x.scheduled_at || "").localeCompare(String(y.next_run_at || y.scheduled_at || "")))
+    .slice(0, 10);
+  let ran = 0;
+  for (const a of due) {
+    const left = deadline - Date.now() - 60000;
+    if (left < 30000) break;
+    const r = await processBulkAction(a.id, { budgetMs: Math.min(RUN_BUDGET_MS, left) });
+    if (r.processed) ran++;
+  }
   await require("./bulkJobs").schedulerTick({ records, deadline }).catch((err) => console.error("[bulk] jobs tick failed:", err));
-  return due.length;
+  return ran;
 }
 const bulkActionScheduler = onSchedule({ schedule: "every 1 minutes", timeoutSeconds: 540, memory: "512MiB", secrets: MAILBOX_SECRETS, retryCount: 0 }, bulkSchedulerHandler);
 
 /**
  * Jobs start immediately when they go live (the scheduler would only pick them up within a minute): "send now"
- * message jobs, and contacts jobs (bulkJobs.js: preparing -> queued).
+ * message jobs and drip jobs whose first batch is due, and contacts jobs (bulkJobs.js: preparing -> queued).
  */
 async function onReadyHandler(event) {
   const before = event.data?.before?.data();
@@ -676,12 +886,13 @@ async function onReadyHandler(event) {
     await require("./bulkJobs").processJob(event.params.docId);
     return;
   }
-  if (after?.status === "in_progress" && after.mode !== "scheduled" && isMessagingRecord(after)) await processBulkAction(event.params.docId);
+  if (after?.status === "in_progress" && isMessagingRecord(after)) await processBulkAction(event.params.docId);
 }
 const bulkActionOnReady = onDocumentUpdated({ document: "BulkAction/{docId}", timeoutSeconds: 540, memory: "512MiB", secrets: MAILBOX_SECRETS }, onReadyHandler);
 
 module.exports = {
   startBulkMessage, sendBulkTestEmail, controlBulkAction, bulkActionScheduler, bulkActionOnReady,
   handlers: { scheduler: bulkSchedulerHandler, onReady: onReadyHandler },
-  createBulkAction, processBulkAction, applyControl, classify, normalizeDelivery, windowOf, nextAllowed, isMessagingRecord, SKIP_LABELS, MAX_RECIPIENTS,
+  createBulkAction, processBulkAction, applyControl, resumePlan, classify, isMessagingRecord, resolveAttachments, cleanActionName,
+  SKIP_LABELS, MAX_RECIPIENTS, MAX_ACTION_NAME, CONSENT_STATEMENT,
 };

@@ -1,100 +1,96 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Mail, Send, Loader2, Eye, EyeOff, AlertTriangle, Link2, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, Loader2, Send, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { renderTemplate } from "@/lib/templateRender";
 import { getEmailStatus } from "@/lib/emailService";
 import { useConnectedMailboxes } from "@/hooks/useConnectedMailboxes";
 import { sendBulkTestEmail, startBulkMessage } from "@/lib/bulkMessagingApi";
-import { SKIP_LABELS, buildDeliveryPayload, defaultDelivery, summarizeRecipients, validateDelivery, MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
-import BulkDeliveryOptions, { RecipientSummary } from "./BulkDeliveryOptions";
+import { useSubAccountTimeZone } from "@/lib/bulkActions";
+import { buildBulkMessagePayload, previewText, startedMessage, summarizeRecipients, toCustomValues, validateBulkMessage } from "@/lib/bulkMessagingModel";
+import { defaultScheduleForm } from "@/lib/bulkScheduleModel";
+import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
+import { ActionNameField, ConsentCheckbox, MessageToolbar, SelectedAvatars } from "@/components/bulk/BulkDialogParts";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field, NativeSelect, fieldClass } from "@/components/app/kit";
-import { confirmAction } from "@/components/app/confirm";
+import { Field, NativeSelect } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 
-const MERGE_TAGS = [
-  { label: "First Name", tag: "first_name" }, { label: "Last Name", tag: "last_name" }, { label: "Full Name", tag: "full_name" },
-  { label: "Email", tag: "email" }, { label: "Phone", tag: "phone" }, { label: "Company", tag: "company" }, { label: "Job Title", tag: "job_title" },
-];
+const LABEL = "block text-[12.5px] font-medium text-ink-2";
 const looksLikeHtml = (s) => /<\/?(?:p|div|br|a|b|i|u|strong|em|ul|ol|li|table|tr|td|span|h[1-6]|img|html|body)\b[^>]*>/i.test(s || "");
 
 /**
- * Contacts → select → Send Email. A bulk job run by the server (all at once, scheduled or drip). Every email gets an
- * unsubscribe link and open / click tracking; unsubscribed or email-DND contacts are skipped.
+ * Contacts → select → Send Email: the same dialog as Bulk SMS for email - action name, from (the connected Gmail /
+ * Outlook mailbox or the SendGrid sender) and from name, an email template, subject, preview text, the body as HTML
+ * or plain text with merge tags, a preview for the first contact, the mode (all at once, scheduled, drip) and the
+ * consent confirmation. Every email gets an unsubscribe link and open / click tracking; unsubscribed or email-DND
+ * contacts are skipped. The server runs it.
  */
-export default function BulkEmailModal({ open, onClose, selectedContacts = [], accountId, onComplete, onViewActions }) {
+export default function BulkEmailModal({ open, onClose, selectedContacts = [], accountId, onComplete, onViewActions, timeZone: knownTz = null }) {
+  const tz = useSubAccountTimeZone(open ? accountId : null, knownTz);
   const [actionName, setActionName] = useState("");
   const [subject, setSubject] = useState("");
-  const [previewText, setPreviewText] = useState("");
+  const [previewLine, setPreviewLine] = useState("");
   const [fromName, setFromName] = useState("");
   const [body, setBody] = useState("");
+  const [format, setFormat] = useState("html");
   const [templates, setTemplates] = useState([]);
   const [triggerLinks, setTriggerLinks] = useState([]);
+  const [customValues, setCustomValues] = useState([]);
   const [templateId, setTemplateId] = useState("");
   const [emailStatus, setEmailStatus] = useState(null);
-  const [delivery, setDelivery] = useState(defaultDelivery);
+  const [schedule, setSchedule] = useState(defaultScheduleForm);
+  const [consent, setConsent] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
   const [sending, setSending] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [activeField, setActiveField] = useState("body");
+  const [tried, setTried] = useState(false);
   const mailboxes = useConnectedMailboxes({ enabled: open });
-  const subjectRef = useRef(null);
   const bodyRef = useRef(null);
 
   const summary = useMemo(() => summarizeRecipients("email", selectedContacts), [selectedContacts]);
 
   useEffect(() => {
     if (!open || !accountId) return undefined;
-    setActionName(""); setSubject(""); setPreviewText(""); setFromName(""); setBody(""); setTemplateId(""); setDelivery(defaultDelivery()); setSending(false);
+    setActionName(""); setSubject(""); setPreviewLine(""); setFromName(""); setBody(""); setFormat("html"); setTemplateId("");
+    setSchedule(defaultScheduleForm()); setConsent(false); setSending(false); setTried(false);
     let alive = true;
     getEmailStatus(accountId).then((s) => alive && setEmailStatus(s)).catch(() => {});
     const scoped = (c) => getDocs(query(collection(db, c), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
-    Promise.all([scoped("EmailTemplate"), scoped("TriggerLink")]).then(([t, links]) => {
+    Promise.all([scoped("EmailTemplate"), scoped("TriggerLink"), scoped("CustomValue")]).then(([t, links, values]) => {
       if (!alive) return;
       setTemplates(t.sort((a, b) => (a.name || "").localeCompare(b.name || "")));
       setTriggerLinks(links);
+      setCustomValues(toCustomValues(values));
     });
     return () => { alive = false; };
   }, [open, accountId]);
 
-  const insertTag = (tag) => {
-    const isSubject = activeField === "subject";
-    const el = isSubject ? subjectRef.current : bodyRef.current;
-    const value = isSubject ? subject : body;
-    const text = `{{${tag}}}`;
-    const start = el?.selectionStart ?? value.length;
-    const end = el?.selectionEnd ?? value.length;
-    (isSubject ? setSubject : setBody)(value.slice(0, start) + text + value.slice(end));
-    setTimeout(() => { el?.focus(); el?.setSelectionRange(start + text.length, start + text.length); }, 0);
-  };
-
   const sample = summary.eligible[0] || selectedContacts[0] || {};
-  const renderedSubject = renderTemplate(subject, sample) || "(no subject)";
-  const renderedBody = renderTemplate(body, sample);
+  const renderedSubject = previewText(subject, sample, customValues) || "(no subject)";
+  const renderedBody = previewText(body, sample, customValues);
   const hasMailbox = mailboxes.connections.length > 0;
   const hasSendGrid = Boolean(emailStatus?.from_email);
   const senderLine = hasMailbox ? `${mailboxes.selectedMailbox?.email || mailboxes.connections[0].email}` : hasSendGrid ? `${emailStatus.sender_name ? `${emailStatus.sender_name} <${emailStatus.from_email}>` : emailStatus.from_email}` : "";
+  const providerProblem = !mailboxes.loading && !hasMailbox && emailStatus && !hasSendGrid ? "No sending mailbox. Connect Gmail or Outlook in Settings → Email Synchronization." : "";
 
-  const problems = [
-    !subject.trim() && "Add a subject.",
-    !body.trim() && "Write the email.",
-    summary.eligible.length === 0 && "None of the selected contacts can receive an email.",
-    selectedContacts.length > MAX_RECIPIENTS && `Select at most ${MAX_RECIPIENTS} contacts per bulk action.`,
-    !mailboxes.loading && !hasMailbox && emailStatus && !hasSendGrid && "No sending mailbox. Connect Gmail or Outlook in Settings → Email Synchronization.",
-    ...validateDelivery(delivery),
-  ].filter(Boolean);
+  const problems = validateBulkMessage({
+    channel: "email", actionName, subject, body, consent, schedule, tz, providerProblem,
+    selectedCount: selectedContacts.length, eligibleCount: summary.eligible.length,
+  });
 
-  const payloadBase = () => ({ accountId, subject, body, preview_text: previewText, from_name: fromName, ...(hasMailbox && mailboxes.selectedProvider ? { mailbox_provider: mailboxes.selectedProvider } : {}) });
+  const payload = () => buildBulkMessagePayload({
+    accountId, channel: "email", actionName, subject, body, format, previewText: previewLine, fromName, templateId, consent, schedule, tz,
+    mailboxProvider: hasMailbox ? mailboxes.selectedProvider : null, contactIds: selectedContacts.map((c) => c.id),
+  });
 
   const handleTest = async () => {
     if (!subject.trim() || !body.trim()) return toast.error("Add a subject and the email first.");
     setTesting(true);
     try {
-      const res = await sendBulkTestEmail(payloadBase());
+      const p = payload();
+      const res = await sendBulkTestEmail({ accountId, subject: p.subject, body: p.body, preview_text: p.preview_text, from_name: p.from_name, ...(p.mailbox_provider ? { mailbox_provider: p.mailbox_provider } : {}) });
       toast.success(`Test email sent to ${res.to}`);
     } catch (err) {
       toast.error(err?.message || "Could not send the test email.");
@@ -104,24 +100,12 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
   };
 
   const handleSend = async () => {
+    setTried(true);
     if (problems.length) return toast.error(problems[0]);
-    const n = summary.eligible.length;
-    const when = delivery.mode === "scheduled" ? `on ${new Date(delivery.scheduledAt).toLocaleString()}` : delivery.mode === "drip" ? `in batches of ${delivery.batchQuantity}` : "now";
-    const ok = await confirmAction({
-      title: `Send Email to ${n} Contact${n === 1 ? "" : "s"}?`,
-      description: `The email goes out ${when}.${summary.skipped.length ? `\n${summary.skipped.length} will be skipped (unsubscribed, no email or duplicates).` : ""}`,
-      confirmText: "Send Email",
-      tone: "default",
-    });
-    if (!ok) return;
     setSending(true);
     try {
-      const res = await startBulkMessage({ ...payloadBase(), channel: "email", action_name: actionName.trim(), contactIds: selectedContacts.map((c) => c.id), delivery: buildDeliveryPayload(delivery) });
-      toast.success(
-        res.status === "scheduled" ? `Scheduled for ${res.eligible} contact${res.eligible === 1 ? "" : "s"}. It sends on the server - no need to keep this page open.`
-          : `Sending to ${res.eligible} contact${res.eligible === 1 ? "" : "s"}${res.skipped ? ` (${res.skipped} skipped)` : ""}. Follow progress under Bulk Actions.`,
-        { duration: 8000, ...(onViewActions ? { action: { label: "View", onClick: onViewActions } } : {}) }
-      );
+      const res = await startBulkMessage(payload());
+      toast.success(startedMessage(res, "Email"), { duration: 8000, ...(onViewActions ? { action: { label: "View", onClick: onViewActions } } : {}) });
       onComplete?.(res);
       onClose();
     } catch (err) {
@@ -132,99 +116,104 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
   };
 
   const close = () => { if (!sending) onClose(); };
-  const sendLabel = `${delivery.mode === "scheduled" ? "Schedule Email" : delivery.mode === "drip" ? "Start Drip" : "Send Email"}${summary.eligible.length ? ` to ${summary.eligible.length}` : ""}`;
-  const tagChip = "inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[12px] transition-colors";
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) close(); }}>
-      <DialogContent className="flex max-h-[88vh] max-w-3xl flex-col gap-0 p-0">
-        <div className="border-b border-line px-5 py-4 pr-12">
-          <DialogTitle className="text-[15px] font-semibold text-ink">Send Bulk Email</DialogTitle>
-          <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
-            Email {selectedContacts.length} selected contact{selectedContacts.length === 1 ? "" : "s"}. Unsubscribed and email-DND contacts are skipped.
-          </DialogDescription>
+      <DialogContent className="flex max-h-[92vh] max-w-3xl flex-col gap-0 p-0">
+        <div className="px-6 pb-2 pt-5 pr-12">
+          <DialogTitle className="text-[18px] font-semibold text-ink">Bulk Email</DialogTitle>
+          <DialogDescription className="mt-1 text-[13px] text-ink-3">Send emails to multiple contacts</DialogDescription>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          <RecipientSummary selected={selectedContacts.length} eligible={summary.eligible.length} counts={summary.counts} labels={SKIP_LABELS} channelLabel="email" />
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
+          <SelectedAvatars contacts={selectedContacts} title="Send email to selected contacts" summary={{ eligible: summary.eligible.length, skipped: summary.skipped.length, counts: summary.counts }} />
+
+          <ActionNameField id="bulk-email-name" value={actionName} onChange={setActionName} disabled={sending} />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Action Name" hint="Shows in the Bulk Actions log.">
-              <Input value={actionName} maxLength={100} autoComplete="off" placeholder="e.g. October newsletter" onChange={(e) => setActionName(e.target.value)} />
-            </Field>
             {mailboxes.connections.length > 1 ? (
-              <Field label="Send From">
+              <Field label="From address">
                 <NativeSelect value={mailboxes.selectedProvider || ""} onChange={(e) => mailboxes.setSelectedProvider(e.target.value)}>
                   {mailboxes.connections.map((c) => <option key={c.provider} value={c.provider}>{c.email} ({c.label || c.provider})</option>)}
                 </NativeSelect>
               </Field>
             ) : (
               <div className="space-y-1.5">
-                <p className="text-[12.5px] font-medium text-ink-2">Send From</p>
+                <p className={LABEL}>From address</p>
                 <p className="flex h-9 items-center gap-1.5 truncate rounded-lg border border-line bg-surface-2 px-3 text-[13px] text-ink-3">
                   {mailboxes.loading ? "Loading…" : senderLine ? <><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-400" /><span className="truncate">{senderLine}</span></> : <span className="text-amber-300">No mailbox connected</span>}
                 </p>
               </div>
             )}
-            <Field label="From Name" hint="Optional.">
+            <Field label="From name" hint="Optional.">
               <Input value={fromName} maxLength={100} autoComplete="organization" placeholder="Your name or company" onChange={(e) => setFromName(e.target.value)} />
-            </Field>
-            <Field label="Template">
-              <NativeSelect value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) { setSubject(t.subject || ""); setBody(t.body || ""); } }}>
-                <option value="">Start from scratch…</option>
-                {templates.map((t) => <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>)}
-              </NativeSelect>
             </Field>
           </div>
 
-          <Field label="Subject" required>
-            <Input ref={subjectRef} value={subject} maxLength={300} autoComplete="off" onFocus={() => setActiveField("subject")} onChange={(e) => setSubject(e.target.value)} placeholder="Hello {{first_name}}" />
+          <Field label="Pick an email template">
+            <NativeSelect value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) { setSubject(t.subject || ""); setBody(t.body || t.html || ""); setFormat(looksLikeHtml(t.body || t.html) ? "html" : "plain"); } }}>
+              <option value="">{templates.length ? "Start from scratch…" : "No email templates yet"}</option>
+              {templates.map((t) => <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>)}
+            </NativeSelect>
           </Field>
-          <Field label="Preview Text" hint="Optional. The grey line after the subject in the inbox.">
-            <Input value={previewText} maxLength={200} autoComplete="off" onChange={(e) => setPreviewText(e.target.value)} />
+
+          <Field label="Subject" required>
+            <Input value={subject} maxLength={300} autoComplete="off" onChange={(e) => setSubject(e.target.value)} placeholder="Hello {{first_name}}" />
+          </Field>
+          <Field label="Preview text" hint="Optional. The grey line after the subject in the inbox.">
+            <Input value={previewLine} maxLength={200} autoComplete="off" onChange={(e) => setPreviewLine(e.target.value)} />
           </Field>
 
           <div className="space-y-1.5">
-            <Field label="Email" required id="bulk-email-body">
-              <textarea ref={bodyRef} rows={9} className={cn(fieldClass, "resize-y py-2 font-mono text-[13px]")} value={body} onFocus={() => setActiveField("body")} onChange={(e) => setBody(e.target.value)} placeholder="Write plain text, or paste HTML." />
-            </Field>
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Insert merge tag">
-              {MERGE_TAGS.map((t) => <button key={t.tag} type="button" onClick={() => insertTag(t.tag)} className={cn(tagChip, "border-line bg-surface-2 text-ink-2 hover:bg-surface-3 hover:text-ink")}>+ {t.label}</button>)}
-              {triggerLinks.map((l) => <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className={cn(tagChip, "border-primary/30 bg-primary/10 text-blue-300 hover:bg-primary/15")}><Link2 aria-hidden="true" className="h-3 w-3" />{l.name}</button>)}
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="bulk-email-body" className={LABEL}>Email<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
+              <div role="radiogroup" aria-label="Editor" className="flex rounded-md border border-line p-0.5 text-[12px]">
+                {[["html", "HTML editor"], ["plain", "Plain text"]].map(([v, l]) => (
+                  <button key={v} type="button" role="radio" aria-checked={format === v} onClick={() => setFormat(v)} className={cn("rounded px-2 py-0.5", format === v ? "bg-surface-4 text-ink" : "text-ink-3 hover:text-ink")}>{l}</button>
+                ))}
+              </div>
             </div>
-            <p className="text-[12px] text-ink-3">An unsubscribe link is added to every email (or use {"{{unsubscribe_link}}"} where you want it), and opens and clicks are tracked.</p>
+            <div className="overflow-hidden rounded-lg border border-line-2 bg-surface-1 focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
+              <textarea
+                id="bulk-email-body" ref={bodyRef} rows={10} value={body} onChange={(e) => setBody(e.target.value)}
+                className={cn("block w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none", format === "html" && "font-mono text-[12.5px]")}
+                placeholder={format === "html" ? "<p>Hi {{first_name}},</p>" : "Hi {{first_name}},"}
+              />
+              <MessageToolbar targetRef={bodyRef} value={body} onChange={setBody} customValues={customValues} triggerLinks={triggerLinks} allowMedia={false} disabled={sending} />
+            </div>
+            <p className="text-[12px] text-ink-3">An unsubscribe link is added to every email (or put {"{{unsubscribe_link}}"} where you want it); opens and clicks are tracked.</p>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-line">
-            <button type="button" aria-expanded={showPreview} onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-[13px] font-medium text-ink transition-colors hover:bg-surface-2">
+          <div className="overflow-hidden rounded-lg border border-line">
+            <button type="button" aria-expanded={showPreview} onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3.5 py-2 text-left text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-2">
               <span>Preview for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.email || "the first contact"}</span>
               {showPreview ? <EyeOff aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />}
             </button>
             {showPreview && (
               <div className="border-t border-line">
                 <p className="border-b border-line bg-surface-2 px-3.5 py-2 text-[12.5px]"><span className="text-ink-3">Subject: </span><span className="font-medium text-ink">{renderedSubject}</span></p>
-                {looksLikeHtml(renderedBody)
-                  ? <iframe title="Email preview" sandbox="" srcDoc={renderedBody} className="h-56 w-full bg-surface-1" />
+                {format === "html" && looksLikeHtml(renderedBody)
+                  ? <iframe title="Email preview" sandbox="" srcDoc={renderedBody} className="h-56 w-full bg-white" />
                   : <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words px-3.5 py-2.5 text-[13.5px] text-ink-2">{renderedBody || "(empty email)"}</p>}
               </div>
             )}
           </div>
 
-          <div className="border-t border-line pt-4">
-            <BulkDeliveryOptions value={delivery} onChange={setDelivery} recipientCount={summary.eligible.length} disabled={sending} />
-          </div>
-          {problems[0] && subject.trim() && body.trim() && <p role="alert" className="flex items-center gap-1.5 text-[12px] text-amber-300"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />{problems[0]}</p>}
+          <BulkScheduleFields value={schedule} onChange={setSchedule} timeZone={tz} recipientCount={summary.eligible.length} disabled={sending} idPrefix="bulk-email" />
+
+          <ConsentCheckbox id="bulk-email-consent" checked={consent} onChange={setConsent} disabled={sending} />
         </div>
 
-        <div className="flex items-center gap-2 border-t border-line px-5 py-3">
-          <Button type="button" variant="ghost" onClick={handleTest} disabled={testing || sending} className="mr-auto">
+        <div className="flex items-center gap-2 border-t border-line px-6 py-3">
+          <Button type="button" variant="ghost" onClick={handleTest} disabled={testing || sending} className="shrink-0">
             {testing ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
             {testing ? "Sending Test…" : "Send Test to Me"}
           </Button>
-          <Button type="button" variant="outline" onClick={close} disabled={sending}>Cancel</Button>
-          <Button type="button" onClick={handleSend} disabled={sending || problems.length > 0}>
-            {sending ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Mail aria-hidden="true" />}
-            {sendLabel}
+          <p role="status" className="mr-auto min-w-0 truncate text-[12px] text-red-400">{tried || (subject.trim() && body.trim() && actionName.trim()) ? problems[0] || "" : ""}</p>
+          <Button type="button" variant="outline" onClick={close} disabled={sending} className="shrink-0">Cancel</Button>
+          <Button type="button" onClick={handleSend} disabled={sending || problems.length > 0} className="shrink-0">
+            {sending && <Loader2 aria-hidden="true" className="animate-spin" />}
+            Send Email
           </Button>
         </div>
       </DialogContent>

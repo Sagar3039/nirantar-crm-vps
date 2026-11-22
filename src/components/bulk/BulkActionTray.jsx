@@ -4,7 +4,8 @@ import { AlertCircle, Ban, CheckCircle2, ChevronDown, ChevronUp, Layers, Loader2
 import { toast } from "sonner";
 import { controlBulkAction } from "@/lib/bulkMessagingApi";
 import { isLocalBulkAction, requestLocalCancel, useBulkActionTray } from "@/lib/bulkActions";
-import { bulkActionUrl, canCancel, isMessaging, progressOf, statusMeta, summaryLine, trayItems } from "@/lib/bulkActionModel";
+import { bulkActionUrl, canCancel, isMessaging, progressOf, scheduleLine, statusMeta, summaryLine, trayItems } from "@/lib/bulkActionModel";
+import { canPause, canResume } from "@/lib/bulkMessagingModel";
 import { confirmAction } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
 
@@ -105,6 +106,15 @@ export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
     }
   };
 
+  const pauseResume = async (v, op) => {
+    try {
+      await controlBulkAction(accountId, v.id, op);
+      toast.success(op === "pause" ? "Paused." : "Resumed.");
+    } catch (err) {
+      toast.error(err?.message || "That did not work. Try again.");
+    }
+  };
+
   const overall = running.length
     ? Math.floor(running.reduce((n, v) => n + progressOf(v).percent, 0) / running.length)
     : 100;
@@ -153,6 +163,7 @@ export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
         {shown.map((v) => {
           const p = progressOf(v);
           const cancelable = canCancel(v, { local: isLocalBulkAction(v.id), now });
+          const plan = v.running ? scheduleLine(v, { now }) : "";
           return (
             <li key={v.id} className="px-3.5 py-2.5">
               <div className="flex items-start gap-2">
@@ -165,6 +176,7 @@ export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
                       : `${statusMeta(v.status).label} · ${summaryLine(v)}`}
                     {showAll && v.createdBy?.uid !== uid ? ` · ${v.createdBy.name}` : ""}
                   </p>
+                  {plan && <p className={cn("truncate text-[11.5px] tabular-nums", v.pausedReason === "wallet" ? "text-amber-300" : "text-blue-300")} title={plan}>{plan}</p>}
                 </div>
                 {v.final && (
                   <button type="button" aria-label={`Dismiss ${v.title}`} onClick={() => dismiss(v.id)} className="grid h-5 w-5 shrink-0 place-items-center rounded text-ink-4 hover:bg-surface-3 hover:text-ink">
@@ -182,6 +194,8 @@ export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
               )}
               <div className="mt-1.5 flex items-center gap-3 text-[11.5px]">
                 <button type="button" onClick={() => navigate(bulkActionUrl(accountId, v))} className="font-medium text-blue-400 hover:text-blue-300 hover:underline">View details</button>
+                {v.running && canPause(v.raw) && <button type="button" onClick={() => pauseResume(v, "pause")} className="text-ink-2 hover:underline">Pause</button>}
+                {canResume(v.raw) && <button type="button" onClick={() => pauseResume(v, "resume")} className="text-ink-2 hover:underline">Resume</button>}
                 {cancelable && <button type="button" onClick={() => cancel(v)} className="text-red-300 hover:underline">Cancel</button>}
                 {v.running && v.runner === "browser" && isLocalBulkAction(v.id) && <span className="text-ink-4">Keep this tab open</span>}
               </div>
