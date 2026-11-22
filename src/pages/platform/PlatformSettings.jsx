@@ -10,6 +10,7 @@ import { db } from "@/lib/firebase";
 import MetaConnectAppSettings from "@/components/settings/integrations/MetaConnectAppSettings";
 import WhatsAppPlatformSettings from "@/components/settings/integrations/WhatsAppPlatformSettings";
 import LeadAdsAppSettings from "@/components/settings/integrations/LeadAdsAppSettings";
+import SocialAppsSettings from "@/components/settings/integrations/SocialAppsSettings";
 import PlatformTaxProfile from "@/components/billing/PlatformTaxProfile";
 
 const DEFAULTS = { allowSelfRegistration: true, maintenanceMode: false, maintenanceMessage: "" };
@@ -81,7 +82,7 @@ export default function PlatformSettings() {
 
   return (
     <Page width="narrow">
-      <PageHeader title="Platform Settings" description="Sign-up policy, maintenance mode, the Facebook & Instagram app and the platform's GST invoicing." />
+      <PageHeader title="Platform Settings" description="Sign-up policy, maintenance mode, the Facebook & Instagram app, the Social Planner apps and the platform's GST invoicing." />
 
       <form onSubmit={handleSave} className="flex flex-col gap-6" aria-busy={loading}>
         <Section title="Policies" flush>
@@ -159,6 +160,8 @@ export default function PlatformSettings() {
       <div className="mt-6 space-y-6">
         <WhatsAppPlatformSettings />
         <LeadAdsAppSettings />
+        {/* Social Planner: LinkedIn, Google (YouTube / Business Profile), Threads, Pinterest, TikTok apps + Meta publishing switch */}
+        <SocialAppsSettings />
         {/* The platform's GST registration (billing callable, BillingConfig/tax_profile): its own save button. */}
         <PlatformTaxProfile />
       </div>

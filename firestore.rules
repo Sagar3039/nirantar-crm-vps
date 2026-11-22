@@ -1422,6 +1422,34 @@ service cloud.firestore {
     match /WhatsAppTemplate/{docId} { allow read, write: if false; }
     match /WhatsAppThread/{docId} { allow read, write: if false; }
 
+    // Social Planner (functions/src/social; schema in store.js and posts.js). Members of the sub-account whose
+    // Marketing module is on read its connected accounts (names / pictures / status, never a token), its posts with
+    // per-account results, Evergreen categories and RSS feeds, so the planner updates live. Every write goes through
+    // the socialPlanner / socialInvite callables, the OAuth callback and the sweeps (the engine's lease and result
+    // fields must never come from a browser). The encrypted sign-ins, OAuth states, sign-ins waiting for a choice of
+    // pages, client invite links and RSS dedupe records are server-only.
+    match /SocialAccount/{docId} {
+      allow read: if canReadTenantDoc(resource.data) && staffBoxAllows(resource.data, 'marketing', 'view', false);
+      allow write: if false;
+    }
+    match /SocialPost/{docId} {
+      allow read: if canReadTenantDoc(resource.data) && staffBoxAllows(resource.data, 'marketing', 'view', false);
+      allow write: if false;
+    }
+    match /SocialCategory/{docId} {
+      allow read: if canReadTenantDoc(resource.data) && staffBoxAllows(resource.data, 'marketing', 'view', false);
+      allow write: if false;
+    }
+    match /SocialRssFeed/{docId} {
+      allow read: if canReadTenantDoc(resource.data) && staffBoxAllows(resource.data, 'marketing', 'view', false);
+      allow write: if false;
+    }
+    match /SocialCredential/{docId} { allow read, write: if false; }
+    match /SocialOAuthState/{docId} { allow read, write: if false; }
+    match /SocialPending/{docId} { allow read, write: if false; }
+    match /SocialInvite/{docId} { allow read, write: if false; }
+    match /SocialRssItem/{docId} { allow read, write: if false; }
+
     match /{document=**} {
       allow read, write: if false;
     }

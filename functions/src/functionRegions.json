@@ -125,7 +125,11 @@
     "whatsapp",
     "whatsappWebhook",
     "leadAds",
-    "leadAdsSweep"
+    "leadAdsSweep",
+    "socialPlanner",
+    "socialOAuthCallback",
+    "socialPublishSweep",
+    "socialFeedSweep"
   ],
   "_transition": false,
   "_transition_comment": "Set to a list of regions (or true) while moving functions so clients on the previous site build keep working; those functions are then ALSO kept in us-central1. Set back to false after the new hosting build is live and redeploy them to delete the us-central1 copies.",
@@ -174,7 +178,8 @@
     "sendOtp",
     "sendSms",
     "startBulkMessage",
-    "verifyOtp"
+    "verifyOtp",
+    "socialInvite"
   ],
   "_http_outside_central": [
     "metaOAuthCallback",
@@ -182,7 +187,8 @@
     "chatWidgetApi",
     "documentsPublic",
     "msg91Webhook",
-    "whatsappWebhook"
+    "whatsappWebhook",
+    "socialOAuthCallback"
   ],
   "_http_outside_central_comment": "New HTTPS endpoints that were never in us-central1 (nothing external points at an old URL), so they may live in another region. Existing webhooks must stay in us-central1."
 }

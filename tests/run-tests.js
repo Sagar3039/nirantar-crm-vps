@@ -75,6 +75,8 @@ const waveFiles = [
   'pipelines-sweep.test.js',
   'calendars-sweep.test.js',
   'last-activity.test.js',
+  // Social Planner: composer checks per network (parity with the server), IST schedules, CSV, calendar model
+  'social-planner.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

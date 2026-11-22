@@ -788,6 +788,26 @@
     "src/snapshots.js",
     "snapshots"
   ],
+  "socialFeedSweep": [
+    "src/social/api.js",
+    "socialFeedSweep"
+  ],
+  "socialInvite": [
+    "src/social/api.js",
+    "socialInvite"
+  ],
+  "socialOAuthCallback": [
+    "src/social/api.js",
+    "socialOAuthCallback"
+  ],
+  "socialPlanner": [
+    "src/social/api.js",
+    "socialPlanner"
+  ],
+  "socialPublishSweep": [
+    "src/social/api.js",
+    "socialPublishSweep"
+  ],
   "startBulkMessage": [
     "src/bulkMessaging.js",
     "startBulkMessage"

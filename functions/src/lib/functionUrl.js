@@ -45,6 +45,7 @@ const OAUTH_CALLBACKS = Object.freeze({
   calendar: ["CALENDAR_OAUTH_REDIRECT_URI", "calendarOAuthCallback"], // Google and Microsoft calendars
   stripeConnect: ["STRIPE_CONNECT_REDIRECT_URI", "paymentsStripeOAuthCallback"], // Stripe Connect (Standard)
   meta: ["META_OAUTH_REDIRECT_URI", "metaOAuthCallback"], // Facebook / Instagram
+  social: ["SOCIAL_OAUTH_REDIRECT_URI", "socialOAuthCallback"], // Social Planner: every network's sign-in (functions/src/social)
 });
 
 function oauthRedirectUri(kind) {
