@@ -69,9 +69,12 @@ const PRESET_CALENDARS = {
   },
 };
 
-/** Same default the Availability tab shows before a member saves a schedule (Mon–Fri 8:00 AM–5:00 PM). */
+/**
+ * Same default the Availability tab shows before a member saves a schedule (Mon–Fri 8:00 AM–5:00 PM). Its zone is
+ * the sub-account's own (loadMemberSchedules), and IST only when the sub-account has none: India first, the product
+ * targets Indian agencies. A member who saves a schedule overrides all of it.
+ */
 const UI_DEFAULT_SCHEDULE = {
-  // India first: the product targets Indian agencies. A member who saves a schedule overrides it.
   timezone: "GMT+05:30 Asia/Kolkata (IST)",
   weekly_hours: {
     Sun: { enabled: false, slots: [] },
@@ -205,7 +208,11 @@ async function loadMemberSchedules(accountId, cfg, members) {
   if (cfg.availability_source === "custom") return null;
   const refs = [...members.map((m) => db.collection("CalendarSchedule").doc(`${accountId}_${m.uid}`)), db.collection("CalendarSchedule").doc(`${accountId}_default`)];
   const snaps = await db.getAll(...refs);
-  const fallbackDoc = snaps[snaps.length - 1].exists ? snaps[snaps.length - 1].data() : UI_DEFAULT_SCHEDULE;
+  // Nobody saved hours for this member (nor an account default): Mon-Fri 8-5 in the sub-account's zone. It was IST
+  // for everyone (and US Eastern before that), whatever zone the sub-account is in.
+  const fallbackDoc = snaps[snaps.length - 1].exists
+    ? snaps[snaps.length - 1].data()
+    : { ...UI_DEFAULT_SCHEDULE, timezone: cfg.account_timezone || UI_DEFAULT_SCHEDULE.timezone };
   const out = {};
   members.forEach((m, i) => {
     const docData = snaps[i].exists ? snaps[i].data() : fallbackDoc;
@@ -253,15 +260,16 @@ async function liveBusy(accountId, member, fromMs, toMs, ownExternalIds = new Se
       const token = await cal().getAccessToken(conn);
       const perCalendar = await Promise.all([...cal().readCalendarIds(conn)].map(async (calendarId) => {
         let events;
+        let timeZone;
         try {
-          ({ events } = await PROVIDERS[provider].pull({ token, calendarId, timeMin: new Date(fromMs).toISOString(), timeMax: new Date(toMs).toISOString() }));
+          ({ events, timeZone } = await PROVIDERS[provider].pull({ token, calendarId, timeMin: new Date(fromMs).toISOString(), timeMax: new Date(toMs).toISOString() }));
         } catch (err) {
           console.warn(`[booking] live busy check failed for ${member.uid}/${provider}/${calendarId}:`, err.message);
           return []; // the member's other calendars still count
         }
         const intervals = [];
         for (const raw of events) {
-          const m = PROVIDERS[provider].map(raw);
+          const m = PROVIDERS[provider].map(raw, { timeZone }); // all-day events = that day in the calendar's zone
           if (!m || m.cancelled || m.fields.busy === false) continue;
           if (m.fields.all_day && conn.all_day_blocks === false) continue;
           // Our own pushed events are already counted as CRM appointments (or are the one being rescheduled).
@@ -911,14 +919,23 @@ function publicAppointmentView(appt, apptId, loaded) {
     cancel_reason: appt.cancel_reason || "",
     can_reschedule: Boolean(loaded && upcoming && noticeOk && cfg.allow_reschedule && loaded.cfg.active !== false),
     can_cancel: Boolean(upcoming && (!cfg || cfg.allow_cancel)),
-    widget_time_format: "1:30 PM",
+    // The reschedule picker offers the same booking window as the booking page (it was always 60 days).
+    max_days_ahead: cfg?.max_days_ahead || 60,
   };
+}
+
+/** Booking widget formats (Settings > Calendars > Preferences) for the self-service page, as on the booking page. */
+async function widgetPrefs(accountId) {
+  const snap = accountId ? await db.collection("CalendarPreferences").doc(accountId).get().catch(() => null) : null;
+  const widget = snap?.exists ? snap.data().widget || {} : {};
+  return { time_format: widget.time_format || "1:30 PM", week_starts_on: widget.week_starts_on || "Sunday" };
 }
 
 const getAppointmentByToken = onCall({ timeoutSeconds: 30 }, async (request) => {
   await hitLimit("pub_appt_get", core.clientKey(request), 60, 10 * 60000);
   const { appt, apptId } = await loadByToken(request.data?.token);
-  return publicAppointmentView(appt, apptId, await calendarForAppointment(appt));
+  const [loaded, widget] = await Promise.all([calendarForAppointment(appt), widgetPrefs(appt.sub_account_id)]);
+  return { ...publicAppointmentView(appt, apptId, loaded), widget };
 });
 
 const getRescheduleAvailability = onCall({ timeoutSeconds: 60 }, async (request) => {
@@ -996,8 +1013,9 @@ const rescheduleAppointment = onCall({ secrets: mailbox.MAILBOX_SECRETS, timeout
 
   const contact = appt.contact_id ? (await db.collection("Contact").doc(appt.contact_id).get()).data() : null;
   const token = await manageTokenFor(apptId, appt.manage_nonce);
-  await notifyAppointment("rescheduled", { appt: updated, apptId, cfg, owner, members, subAccount, contact, manageUrl: manageUrlFor(appt.manage_base_url || appBaseUrl(request), token) });
-  return { success: true, ...publicAppointmentView(updated, apptId, loaded) };
+  const sent = await notifyAppointment("rescheduled", { appt: updated, apptId, cfg, owner, members, subAccount, contact, manageUrl: manageUrlFor(appt.manage_base_url || appBaseUrl(request), token) });
+  // The page only says "we sent you an updated confirmation" when the email really went out.
+  return { success: true, ...publicAppointmentView(updated, apptId, loaded), confirmation_email_sent: Boolean(sent?.email) };
 });
 
 const cancelAppointment = onCall({ secrets: mailbox.MAILBOX_SECRETS, timeoutSeconds: 60 }, async (request) => {

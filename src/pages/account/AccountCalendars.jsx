@@ -31,11 +31,11 @@ import { cn } from "@/lib/utils";
 import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
 import { Page, PageHeader, PageTabs, Segmented, Section, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
 import { confirmAction, promptText } from "@/components/app/confirm";
-import { createBooking, getBookingAvailability } from "@/lib/calendarSyncApi";
+import { createBooking, getBookingAvailability, listCalendarConnections } from "@/lib/calendarSyncApi";
 import { bookingErrorMessage } from "@/components/calendar/bookingApi";
-
 // Calendly / Cal.com bookings are imported read-only (edits would not sync back and would be overwritten).
-const isReadOnlySource = (src) => src === "calendly" || src === "calcom";
+import { isReadOnlySource, upcomingAppointments, movedFields, canDragAppointment, dropTimes } from "@/components/calendar/calendarModel";
+
 const SOURCE_LABELS = { google: "Google", calendly: "Calendly", calcom: "Cal.com" };
 
 // ISO (UTC) -> value for <input type="datetime-local"> in the viewer's local time.
@@ -87,7 +87,8 @@ import {
   setDoc,
   deleteDoc,
   updateDoc,
-  addDoc
+  addDoc,
+  onSnapshot
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 
@@ -214,22 +215,52 @@ export default function AccountCalendars() {
     fetchData();
   }, [accountId]);
 
+  // Appointments are live: a booking made on the public page, a contact's reschedule / cancel, a synced Google or
+  // Outlook change and a teammate's edit show up without reloading (the page used to read them once).
+  useEffect(() => {
+    if (!accountId) return undefined;
+    const unsubscribe = onSnapshot(
+      query(collection(db, "Appointment"), where("sub_account_id", "==", accountId)),
+      (snap) => setAppointments(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      (err) => {
+        console.error("Appointments listener failed:", err);
+        toast.error("Failed to load appointments");
+      }
+    );
+    return unsubscribe;
+  }, [accountId]);
+
+  // The open appointment's details follow live changes too.
+  useEffect(() => {
+    setSelectedEvent((cur) => (cur ? appointments.find((a) => a.id === cur.id) || cur : cur));
+  }, [appointments]);
+
+  // "Write this appointment to your connected calendar" is offered when the signed-in user has one connected.
+  useEffect(() => {
+    if (!accountId) return undefined;
+    let alive = true;
+    listCalendarConnections(accountId)
+      .then((d) => alive && setGcalConnected((d?.connections || []).some((c) => c.status === "connected" && (c.provider === "google" || c.provider === "outlook"))))
+      .catch(() => alive && setGcalConnected(false));
+    return () => {
+      alive = false;
+    };
+  }, [accountId]);
+
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [apptsRes, contactsRes, customCalsRes, prefSnap] = await Promise.all([
-        _getDocs("Appointment", { sub_account_id: accountId }),
+      const [contactsRes, customCalsRes, prefSnap] = await Promise.all([
         _getDocs("Contact", { sub_account_id: accountId }),
         _getDocs("BookingCalendar", { sub_account_id: accountId }).catch(() => []),
         getDoc(doc(db, "CalendarPreferences", accountId)).catch(() => null)
       ]);
-      setAppointments(apptsRes || []);
       setContacts(contactsRes || []);
       setCustomCalendars(customCalsRes || []);
       setCalPrefs(prefSnap?.exists?.() ? prefSnap.data() : {});
     } catch (err) {
       console.error("Failed to load calendar data:", err);
-      toast.error("Failed to load appointments");
+      toast.error("Failed to load contacts and calendars");
     } finally {
       setLoading(false);
     }
@@ -491,7 +522,9 @@ export default function AccountCalendars() {
       if (!isEditMode) eventPayload.owner_uid = auth.currentUser?.uid || null;
 
       if (isEditMode && form.id) {
-        await _updateDoc("Appointment", form.id, eventPayload);
+        // Moved to another time: reminders start over for the new time (movedFields).
+        const before = appointments.find((a) => a.id === form.id);
+        await _updateDoc("Appointment", form.id, { ...eventPayload, ...movedFields(before, eventPayload.start_time) });
         toast.success("Appointment updated successfully");
       } else {
         await _addDoc("Appointment", {
@@ -538,10 +571,58 @@ export default function AccountCalendars() {
     }
   };
 
+  // Drag to reschedule (week / day grids: to that hour; month grid: same time on that day). Same write as the edit
+  // dialog, so the "rescheduled" workflow trigger fires and reminders start over for the new time.
+  const [dragId, setDragId] = useState(null);
+  const moveAppointment = async (apptId, day, hour) => {
+    setDragId(null);
+    const appt = appointments.find((a) => a.id === apptId);
+    if (!canDragAppointment(appt)) return;
+    const next = dropTimes(appt, day, hour);
+    if (!next) return;
+    const patch = { ...next, ...movedFields(appt, next.start_time), updated_at: new Date().toISOString() };
+    setAppointments((prev) => prev.map((a) => (a.id === apptId ? { ...a, ...patch } : a)));
+    try {
+      await _updateDoc("Appointment", apptId, patch);
+      toast.success(`Moved to ${new Date(next.start_time).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`);
+    } catch (err) {
+      console.error("Failed to move appointment:", err);
+      setAppointments((prev) => prev.map((a) => (a.id === apptId ? appt : a)));
+      toast.error("Could not move the appointment. Check that you have permission to edit calendars.");
+    }
+  };
+  // Props for a calendar cell that accepts a dragged appointment.
+  const dropProps = (day, hour) => ({
+    onDragOver: (e) => {
+      if (!dragId) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+    },
+    onDrop: (e) => {
+      e.preventDefault();
+      const id = e.dataTransfer.getData("text/x-appointment-id") || dragId;
+      if (id) moveAppointment(id, day, hour);
+    },
+  });
+  // Props for an appointment chip that can be dragged.
+  const dragProps = (ev) =>
+    canDragAppointment(ev)
+      ? {
+          draggable: true,
+          onDragStart: (e) => {
+            e.dataTransfer.setData("text/x-appointment-id", ev.id);
+            e.dataTransfer.effectAllowed = "move";
+            setDragId(ev.id);
+          },
+          onDragEnd: () => setDragId(null),
+          title: "Drag to another time to reschedule",
+        }
+      : {};
+
   // Update Status
   const handleUpdateStatus = async (id, newStatus) => {
     try {
-      await _updateDoc("Appointment", id, { status: newStatus });
+      await _updateDoc("Appointment", id, { status: newStatus, updated_at: new Date().toISOString() });
       setAppointments((prev) =>
         prev.map((a) => (a.id === id ? { ...a, status: newStatus } : a))
       );
@@ -560,14 +641,6 @@ export default function AccountCalendars() {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstDayOfWeek = (new Date(year, month, 1).getDay() - weekStart + 7) % 7; // offset from the configured week start
   const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
-
-  // Month grid day events
-  const getEventsForMonthDay = (day) => {
-    return allEvents.filter((ev) => {
-      const d = new Date(ev.start_time);
-      return d.getDate() === day && d.getMonth() === month && d.getFullYear() === year;
-    });
-  };
 
   // Week View helpers (7 days of current week)
   const currentWeekDays = useMemo(() => {
@@ -593,13 +666,8 @@ export default function AccountCalendars() {
     el.scrollTop = Math.max(0, row.offsetTop - (header?.offsetHeight || 0));
   }, [viewMode, ghlTab, loading]);
 
-  // Upcoming sorted events
-  const upcomingEvents = useMemo(() => {
-    const now = new Date();
-    return allEvents
-      .filter((a) => new Date(a.start_time) >= now)
-      .sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
-  }, [allEvents]);
+  // Upcoming sorted events (cancelled ones were counted as "N scheduled")
+  const upcomingEvents = useMemo(() => upcomingAppointments(allEvents), [allEvents]);
 
   // Filtered appointments for Appointment List View (Screenshot 2)
   const filteredAppts = useMemo(() => {
@@ -661,6 +729,8 @@ export default function AccountCalendars() {
     }
   };
   const fmtTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  // All-day events (Google / Outlook) have no meaningful clock time: "All day", not "5:30 AM".
+  const whenLabel = (ev) => (ev.all_day ? "All day" : fmtTime(ev.start_time));
   const calendarSettingsPath = `/account/${accountId}/settings-account?tab=calendars`;
   const goPrev = () => {
     if (viewMode === "week") setCurrentDate(new Date(currentDate.getTime() - 7 * 86400000));
@@ -687,6 +757,7 @@ export default function AccountCalendars() {
       <button
         key={ev.id}
         type="button"
+        {...dragProps(ev)}
         onClick={(e) => {
           e.stopPropagation();
           openEvent(ev);
@@ -694,11 +765,12 @@ export default function AccountCalendars() {
         className={cn(
           "flex w-full items-center gap-1.5 rounded-md border px-1.5 py-[3px] text-left text-[11.5px] leading-4 transition-colors",
           muted ? "border-line bg-surface-2 text-ink-3 hover:bg-surface-3" : "border-line-2 bg-surface-3 text-ink-2 hover:bg-surface-4 hover:text-ink",
-          ev?.busy === false && "border-dashed"
+          ev?.busy === false && "border-dashed",
+          dragId === ev.id && "opacity-50"
         )}
       >
         <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", muted ? "bg-ink-4" : ev.status === "cancelled" ? "bg-red-400" : "bg-blue-400")} />
-        {ev.start_time && <span className="shrink-0 tabular-nums text-ink-3">{fmtTime(ev.start_time)}</span>}
+        {ev.start_time && <span className="shrink-0 tabular-nums text-ink-3">{whenLabel(ev)}</span>}
         <span className="truncate">{ev.title}</span>
       </button>
     );
@@ -824,6 +896,7 @@ export default function AccountCalendars() {
                             aria-label={`Add appointment on ${dateObj.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}`}
                             onKeyDown={keyActivate}
                             onClick={() => handleOpenNewEvent(new Date(dateObj))}
+                            {...dropProps(dateObj)}
                             className={cn(
                               "group flex min-h-[112px] cursor-pointer flex-col gap-1 p-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60",
                               (idx + 1) % 7 !== 0 && "border-r border-line",
@@ -916,6 +989,7 @@ export default function AccountCalendars() {
                                 target.setHours(hour, 0, 0, 0);
                                 handleOpenNewEvent(target);
                               }}
+                              {...dropProps(dateObj, hour)}
                               className="flex min-h-[52px] cursor-pointer flex-col gap-0.5 border-l border-line p-1 transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
                             >
                               {cellEvents.map((ev) => (
@@ -940,7 +1014,7 @@ export default function AccountCalendars() {
                       return sameDay(d, currentDate) && d.getHours() === hour;
                     });
                     return (
-                      <li key={hour} data-hour={hour} className="flex items-start gap-4 px-4 py-2">
+                      <li key={hour} data-hour={hour} className="flex items-start gap-4 px-4 py-2" {...dropProps(currentDate, hour)}>
                         <span className="w-14 shrink-0 pt-1.5 text-right text-[12px] tabular-nums text-ink-4">{hourLabel(hour)}</span>
                         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                           {hourEvents.length === 0 ? (
@@ -965,10 +1039,12 @@ export default function AccountCalendars() {
                                 <button
                                   type="button"
                                   key={ev.id}
+                                  {...dragProps(ev)}
                                   onClick={() => openEvent(ev)}
                                   className={cn(
                                     "flex items-center justify-between gap-4 rounded-lg border border-line-2 bg-surface-2 px-3 py-2.5 text-left transition-colors hover:bg-surface-3",
-                                    ev?.busy === false && "border-dashed"
+                                    ev?.busy === false && "border-dashed",
+                                    dragId === ev.id && "opacity-50"
                                   )}
                                 >
                                   <div className="min-w-0">
@@ -979,8 +1055,8 @@ export default function AccountCalendars() {
                                       )}
                                     </p>
                                     <p className="mt-0.5 text-[12px] tabular-nums text-ink-3">
-                                      {fmtTime(ev.start_time)}
-                                      {ev.end_time ? ` – ${fmtTime(ev.end_time)}` : ""}
+                                      {whenLabel(ev)}
+                                      {ev.end_time && !ev.all_day ? ` – ${fmtTime(ev.end_time)}` : ""}
                                       {ev.contact_name ? ` · ${ev.contact_name}` : ""}
                                     </p>
                                   </div>
@@ -1432,9 +1508,12 @@ export default function AccountCalendars() {
                           )}
                           <td className="px-4 py-2.5 text-right">
                             <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
-                              <Button variant="ghost" size="icon" className="h-7 w-7 text-ink-3" aria-label={`Edit ${appt.title}`} onClick={() => handleEditEvent(appt)}>
-                                <Edit2 aria-hidden="true" className="!size-3.5" />
-                              </Button>
+                              {/* Calendly / Cal.com imports are read-only here, as in the details dialog (edits were overwritten by the next sync). */}
+                              {!isReadOnlySource(appt.source) && (
+                                <Button variant="ghost" size="icon" className="h-7 w-7 text-ink-3" aria-label={`Edit ${appt.title}`} onClick={() => handleEditEvent(appt)}>
+                                  <Edit2 aria-hidden="true" className="!size-3.5" />
+                                </Button>
+                              )}
                               {!isReadOnlySource(appt.source) && (
                                 <Button
                                   variant="ghost"

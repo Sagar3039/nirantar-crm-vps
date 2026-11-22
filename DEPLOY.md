@@ -338,6 +338,31 @@ stamp the Twilio account a sub-account uses now, which is wrong for one that swi
 would then ask the wrong account and treat its 404 as "gone"). Only use it if no sub-account ever changed its Twilio
 account.
 
+### Calendar time zones left on the old New York default (once, after the calendars sweep is live)
+
+Schedules saved before 2026-11-21 (Settings > Calendars > Availability) and calendars' custom hours saved before the
+2026-11-22 calendars sweep could carry `GMT-05:00 America/New_York (EST)` only because it was the pre-filled default
+(the calendar editor even fell back to it for browsers reporting `Asia/Calcutta`). For an Indian business that offers
+8 AM-5 PM as 6:30 PM-3:30 AM IST. New schedules no longer get it; the existing ones need this one-off repair.
+Deploy functions + hosting from the sweep first (the app shows a notice on every repaired schedule and calendar),
+then dry run, read the list, and apply:
+
+```bash
+cd functions
+gcloud auth application-default login
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/repairCalendarTimezones.js            # dry run: what would change and why not
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/repairCalendarTimezones.js --apply    # repair
+```
+
+It only changes a schedule / calendar whose zone is **exactly** that old default label, in a sub-account that is in
+India (time zone IST, or no time zone and country India / dialling code +91; a sub-account set to any other zone is
+never touched), that nobody confirmed in the app (`timezone_confirmed`) and that was last saved before the default
+changed (`--schedules-before=<ISO>`, default 2026-11-21T09:54:26Z; `--calendars-before=<ISO>`, default now). Each
+repair sets the zone to IST and stamps `timezone_repair { from, to, at, by }`; the app then tells the account "we
+changed this time zone ... because New York was an old default" (Availability: with a one-click Switch Back;
+calendar custom hours: next to the zone picker), and saving records the choice. To undo the whole run for schedules nobody touched since: `--revert` (dry run) then `--revert --apply`.
+Safe to re-run. No new index or rules change is needed.
+
 ### Error reports and uptime check
 
 Two new public HTTP functions in us-central1 (`functions/src/observability.js`). Deploy them before hosting, because
