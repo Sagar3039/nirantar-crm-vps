@@ -1093,3 +1093,85 @@ server imports beyond it are refused.
   readable from the browser, removed after 24 hours, purged with the sub-account); the link is signed (or a download
   token when the functions' service account may not sign).
 - Conversation composer -> paperclip -> "Choose from Media Storage" sends library files as attachments (10 MB total).
+
+## Social Planner (Marketing > Social Planner)
+
+Code: `functions/src/social/*` (networks in `functions/src/social/networks/*`), front end
+`src/components/marketing/SocialPlannerView.jsx` + `src/components/marketing/social/*`, the client's invite page
+`src/pages/public/SocialConnectInvite.jsx`, Platform Settings section
+`src/components/settings/integrations/SocialAppsSettings.jsx`. Per-network rules (caption length, media counts / types /
+sizes, video length, aspect ratios) live in one file read by both sides: `functions/src/social/networkRules.json`.
+Tests: `functions/test/social-*.test.js`, `tests/social-planner.test.js`, `tests/integration/social-planner.integration.mjs`,
+rules in `tests/rules/firestore.rules.test.mjs`.
+
+Posts are published from the customer's **own** accounts, connected per sub-account. Nothing is charged to the wallet
+(AI captions only, metered as one AI message like every other AI feature). Accounts connect with OAuth on each network's
+own page (Bluesky: an app password); tokens are AES-256-GCM encrypted with the existing `MAILBOX_TOKEN_ENCRYPTION_KEY`
+and never reach a browser.
+
+### What a deploy adds
+
+- **Five functions** (`functionRegions.json`): `socialPlanner` (callable, us-east1: accounts, posts, CSV, Evergreen,
+  RSS, invites, AI captions, platform app setup), `socialInvite` (callable, us-west1, **public**: the client's invite
+  link), `socialOAuthCallback` (HTTPS, us-east1, in `_http_outside_central`: the OAuth redirect URI of every network),
+  `socialPublishSweep` (every minute, us-east1: Recurring / Evergreen posts coming up, then every due post, retries
+  and upload polling) and `socialFeedSweep` (every 15 minutes: RSS feeds). Deploy them in one batch.
+- **Secret:** none new. All five bind `MAILBOX_TOKEN_ENCRYPTION_KEY`. Without it every network card says "Not set up by
+  the platform admin" (Bluesky included). Rotating the key means every social account must be reconnected.
+- **Firestore rules:** `SocialAccount`, `SocialPost`, `SocialCategory`, `SocialRssFeed` readable by sub-account members
+  whose Marketing module is on (never written by a browser); `SocialCredential`, `SocialOAuthState`, `SocialPending`,
+  `SocialInvite`, `SocialRssItem` server-only. Deploy `firestore:rules`.
+- **Indexes / TTL** (`firestore.indexes.json`, deploy `firestore:indexes`): no composite index is needed (single-field
+  range queries only). Field overrides exempt the big `SocialPost` fields (`targets`, `media`, `overrides`, `text`) from
+  indexing and add TTL policies on `SocialOAuthState.expires_at`, `SocialPending.expires_at` and
+  `SocialInvite.expires_at` (expired sign-in attempts and invite links are deleted by Firestore).
+- **Hosting:** the client's invite page is `/social-connect/<token>` (a visitor page: no login, token redacted from
+  error reports). No rewrite needed.
+- Optional env: `SOCIAL_OAUTH_REDIRECT_URI` pins the redirect URI (default
+  `https://us-east1-<project>.cloudfunctions.net/socialOAuthCallback`); `LINKEDIN_API_VERSION` (YYYYMM, default
+  `202609`; LinkedIn retires versions after about a year).
+
+### Per network: what works now and what the owner sets up
+
+Platform Settings → **Social Planner apps** shows the OAuth redirect URI to register everywhere and takes each app's id /
+secret (secrets are stored encrypted, never shown again). A network without its app shows "Not set up by the platform
+admin" on its card instead of a Connect button.
+
+| Network | Works now | Owner sets up (developer portal) | Review / approval needed |
+|---|---|---|---|
+| **Bluesky** | Yes: connect with handle + app password | Nothing | None |
+| **Facebook Pages** | After the switch below | The existing Meta app (Platform Settings → Meta app). Facebook Login for Business → Settings: add the redirect URI. Then switch on "Use the Meta app for publishing" in Social Planner apps | App Review (Advanced Access): `pages_manage_posts`, `pages_read_engagement`, `pages_show_list`, `business_management`. Until then only people with a role on the app can connect |
+| **Instagram (Business / Creator)** | Same switch as Facebook | Same Meta app; the Instagram account must be a professional account linked to a Facebook Page | App Review: `instagram_basic`, `instagram_content_publish` (+ the Page permissions above) |
+| **Threads** | After its app is saved | Meta app → use case "Access the Threads API": Threads app ID + secret, add the redirect URI | App Review: `threads_basic`, `threads_content_publish` |
+| **LinkedIn** | Personal profiles once the app is saved | linkedin.com/developers app: products "Sign In with LinkedIn using OpenID Connect" + "Share on LinkedIn"; Auth tab: redirect URI, Client ID / secret | Company pages need the **Community Management API** product (LinkedIn approval); then switch "Company pages" on |
+| **YouTube** | After the Google client is saved with YouTube on | Google Cloud: enable YouTube Data API v3; OAuth consent screen with `youtube.upload`, `youtube.readonly`; Web client with the redirect URI | Google OAuth verification (sensitive scopes). Until YouTube's **API audit** is passed, uploads stay private (the planner says so on the post) |
+| **Google Business Profile** | After Google access is granted and the switch is on | Same Google client; enable the Business Profile APIs (My Business Account Management, Business Information, the v4 localPosts API) | Request Business Profile API access from Google (quota is 0 until approved) |
+| **Pinterest** | After its app is saved | developers.pinterest.com app: redirect URI, App ID / secret | Standard access for `pins:write` (trial access posts to sandbox only) |
+| **TikTok** | After its app is saved | developers.tiktok.com app: Login Kit + Content Posting API (Direct Post), scopes `user.info.basic`, `user.info.profile`, `video.publish`, redirect URI | TikTok audit; until then posts can only be "Only me" (the composer and the error say so). Videos are uploaded from Media Storage (FILE_UPLOAD) |
+| **Community** | Not offered | This CRM has no community feature to post to, so the card is left out | - |
+
+### How it works (for support)
+
+- **Publishing:** `socialPublishSweep` takes a lease on each due post (no double publishing when runs overlap or the
+  "Post now" callable races the sweep), writes each account "publishing" before calling the network, and records
+  published (with the permalink), processing (YouTube / TikTok / Instagram / Threads / LinkedIn / Pinterest uploads are
+  polled every minute, up to 3 hours) or failed with the reason in plain words. Rate limits and the network's own errors
+  are retried after 1, 5, 15 and 60 minutes, then fail. A request that timed out, or a run that died mid-call, is failed
+  with "check before retrying" instead of being sent twice. A revoked sign-in marks the account "Reconnect needed".
+- **Tokens:** refreshed before they expire (Google / Pinterest / TikTok / Bluesky / Threads / LinkedIn where LinkedIn
+  gives refresh tokens); a refused refresh marks every account on that sign-in "Reconnect needed".
+- **Time zone:** scheduled times, CSV dates, Evergreen slots and Recurring times are wall-clock times in the
+  sub-account's time zone (`SubAccount.timezone`, IST when unset).
+- **Client invite:** Social Planner → "Send social connect invite" makes a link valid 1-30 days (default 7). It only
+  lets the client connect / disconnect this sub-account's social accounts; every connect / disconnect / invite is in the
+  audit log (`social.*`). Cancel a link from the same dialog.
+- **RSS:** feeds are read every 15 minutes (public addresses only); on the first read only the newest item becomes a
+  post, later new items become drafts or scheduled posts, each item at most once (`SocialRssItem`).
+
+### Check
+
+1. Platform Settings → Social Planner apps: the redirect URI shows; save one app (e.g. LinkedIn) and see "Set up".
+2. A sub-account → Marketing → Social Planner: connect Bluesky with an app password; create a post, Post now; the post
+   shows Published with a "View on Bluesky" link.
+3. Schedule a post 5 minutes ahead; it publishes within a minute of the time.
+4. Send a social connect invite, open it in a private window, connect / disconnect an account; check the audit log.

@@ -80,6 +80,8 @@ const waveFiles = [
   'last-activity.test.js',
   // Media Storage rebuild (GoHighLevel layout): sorting, filters, folders / breadcrumbs, duplicate names, uploads.
   'media-library.test.js',
+  // Social Planner: composer checks per network (parity with the server), IST schedules, CSV, calendar model
+  'social-planner.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

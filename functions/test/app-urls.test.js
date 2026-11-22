@@ -67,7 +67,8 @@ test("OAuth redirect URIs: defaults are byte-identical to the URIs registered to
   assert.strictEqual(oauthRedirectUri("stripeConnect"), "https://us-central1-nirantarcrm.cloudfunctions.net/paymentsStripeOAuthCallback");
   assert.strictEqual(metaConfig.oauthRedirectUri(), "https://us-east1-nirantarcrm.cloudfunctions.net/metaOAuthCallback");
   assert.strictEqual(oauthRedirectUri("meta"), "https://us-east1-nirantarcrm.cloudfunctions.net/metaOAuthCallback");
-  assert.deepStrictEqual(Object.keys(OAUTH_CALLBACKS).sort(), ["calendar", "mailbox", "meta", "stripeConnect"]);
+  assert.strictEqual(oauthRedirectUri("social"), "https://us-east1-nirantarcrm.cloudfunctions.net/socialOAuthCallback");
+  assert.deepStrictEqual(Object.keys(OAUTH_CALLBACKS).sort(), ["calendar", "mailbox", "meta", "social", "stripeConnect"]);
   assert.throws(() => oauthRedirectUri("nope"), /Unknown OAuth callback/);
 });
 

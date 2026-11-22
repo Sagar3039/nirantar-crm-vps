@@ -47,6 +47,7 @@ const PublicPay = lazyWithRetry(() => import('./pages/PublicPay'));
 const PublicBooking = lazyWithRetry(() => import('./pages/PublicBooking'));
 const AppointmentManage = lazyWithRetry(() => import('./pages/public/AppointmentManage'));
 const SignDocument = lazyWithRetry(() => import('./pages/public/SignDocument'));
+const SocialConnectInvite = lazyWithRetry(() => import('./pages/public/SocialConnectInvite'));
 const PublicForm = lazyWithRetry(() => import('./pages/public/sites/PublicForm'));
 const PublicSitePage = lazyWithRetry(() => import('./pages/public/sites/PublicSitePage'));
 const MemberPortal = lazyWithRetry(() => import('./pages/portal/MemberPortal'));
@@ -194,6 +195,7 @@ const AuthenticatedApp = () => {
       <Route path="/invite/:token" element={<AcceptInvitation />} />
       <Route path="/pay/:type/:token" element={<PublicPay />} />
       <Route path="/sign/:token" element={<SignDocument />} />
+      <Route path="/social-connect/:token" element={<SocialConnectInvite />} />
       <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
       <Route path="/book/:slug" element={<PublicBooking />} />
       <Route path="/booking/:accountId/:slug" element={<PublicBooking />} />

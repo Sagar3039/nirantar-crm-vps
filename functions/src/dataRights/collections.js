@@ -32,6 +32,9 @@ const EXPORT_COLLECTIONS = [
   { name: "Campaign" }, { name: "CampaignRecipient" }, { name: "BulkAction" }, { name: "BulkActionBatch" }, { name: "EmailTemplate" },
   { name: "SmsTemplate" }, { name: "WhatsAppTemplate" }, { name: "TriggerLink" }, { name: "TriggerLinkClick" }, { name: "CountdownTimer" },
   { name: "Affiliate" }, { name: "AdCampaign" }, { name: "BrandSettings", byId: true },
+  // Social Planner (functions/src/social): connected accounts (names / status, no tokens), posts with their results,
+  // Evergreen categories, RSS feeds. The encrypted sign-ins are in SocialCredential and are never exported.
+  { name: "SocialAccount" }, { name: "SocialPost" }, { name: "SocialCategory" }, { name: "SocialRssFeed" },
   // Automation
   { name: "Automation" }, { name: "AutomationVersion" }, { name: "AutomationRun" },
   // Sites, forms, media library
@@ -70,6 +73,10 @@ const EXCLUDED_COLLECTIONS = {
   PayConnectState: "One-time Stripe connection tokens (secret).",
   SmsProviderConfig: "SMS provider choice with the MSG91 auth key and delivery-report token (secret).",
   WhatsAppConnection: "WhatsApp Business Platform access token and number connection (secret).",
+  SocialCredential: "Encrypted sign-ins (access / refresh tokens, Bluesky app passwords) of the connected social accounts (secret).",
+  SocialOAuthState: "One-time social account sign-in states (secret, 15 minutes).",
+  SocialPending: "Social sign-ins waiting for a choice of pages (encrypted tokens, 30 minutes).",
+  SocialInvite: "Client invite links for connecting social accounts (each link is a way in).",
   // Private to one person.
   QuickNote: "Personal scratchpad notes, private to each team member.",
   Notification: "Each person's own bell notifications.",
@@ -88,6 +95,7 @@ const EXCLUDED_COLLECTIONS = {
   SmsQueue: "Promotional SMS waiting for the 10:00-21:00 IST window (each message is also in the Activity export).",
   SmsMessageLog: "Internal MSG91 delivery-report receipts (template used and status of each SMS).",
   WhatsAppThread: "Internal WhatsApp 24-hour reply window markers (time of each customer's last message).",
+  SocialRssItem: "Internal RSS feed markers (which feed items already became posts; the posts are in the SocialPost export).",
   // Daily counts only (contacts by source / status, calls, messages, appointments), recomputed from the records above.
   ReportRollup: "Internal report totals, worked out from the exported contacts, activity and appointments.",
   BulkActionChunk: "Internal work lists of server bulk jobs (the contact ids still to process); the job itself is in BulkAction.",

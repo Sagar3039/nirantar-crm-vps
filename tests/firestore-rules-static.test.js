@@ -104,7 +104,9 @@ describe('firestore.rules - an email address alone never grants access', () => {
 });
 
 describe('firestore.rules - secrets and server-owned data are closed to the browser', () => {
-  const CLOSED = ['SubAccountInvitations', 'TwilioCredentials', 'EmailSettings', 'OAuthConnections', 'OAuthStates', 'CalendarConnections', 'WhatsAppConnection', 'WhatsAppTemplate', 'WhatsAppThread', 'MediaConnection'];
+  const CLOSED = ['SubAccountInvitations', 'TwilioCredentials', 'EmailSettings', 'OAuthConnections', 'OAuthStates', 'CalendarConnections', 'WhatsAppConnection', 'WhatsAppTemplate', 'WhatsAppThread', 'MediaConnection',
+    // Social Planner: encrypted sign-ins, OAuth states, pending sign-ins, client invite links, RSS dedupe
+    'SocialCredential', 'SocialOAuthState', 'SocialPending', 'SocialInvite', 'SocialRssItem'];
   for (const c of CLOSED) {
     it(`${c} is unreadable and unwritable from the browser`, () => {
       assert.ok(blocks[c], `${c} has no block`);
@@ -112,7 +114,7 @@ describe('firestore.rules - secrets and server-owned data are closed to the brow
       assert.ok(a.length > 0 && a.every((x) => x.cond === 'false'), `${c} allows something: ${JSON.stringify(a)}`);
     });
   }
-  const SERVER_WRITES = ['CallRecording', 'AutomationRun', 'CampaignRecipient', 'TriggerLinkClick'];
+  const SERVER_WRITES = ['CallRecording', 'AutomationRun', 'CampaignRecipient', 'TriggerLinkClick', 'SocialAccount', 'SocialPost', 'SocialCategory', 'SocialRssFeed'];
   for (const c of SERVER_WRITES) {
     it(`${c} can be read by the team but is only ever written by Cloud Functions`, () => {
       const a = allows(blocks[c]);

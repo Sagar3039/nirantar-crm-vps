@@ -61,7 +61,7 @@ const CANCELLED = /^(?:the user aborted a request|the operation was aborted|sign
 /** In these links the path itself is the secret (checkout, signing, appointment, invitation). */
 export function redactPath(pathname) {
   return String(pathname || "/")
-    .replace(/^\/(sign|appointment|join|invite)\/[^/]+/i, "/$1/[redacted]")
+    .replace(/^\/(sign|appointment|join|invite|social-connect)\/[^/]+/i, "/$1/[redacted]")
     .replace(/^\/pay\/([^/]+)\/[^/]+/i, "/pay/$1/[redacted]")
     .split("/")
     .map((segment) => (/^[A-Za-z0-9_~-]{32,}$/.test(segment) ? "[redacted]" : segment))

@@ -556,6 +556,56 @@ describe('firestore.rules (emulator)', { skip }, () => {
       }
       await assertFails(ref(anon(), 'WhatsAppConnection', 'S1').get());
     });
+    it('Social Planner: members with Marketing read accounts / posts / categories / feeds; nobody writes them; sign-ins, invites and OAuth states are server-only', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const fs = ctx.firestore();
+        await fs.collection('Users').doc('staffNoMktS1').set({ email: 'nomkt@example.com', status: 'active', role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'staff', permissions: { marketing: { enabled: false } } } } });
+        await fs.collection('SocialAccount').doc('S1_bluesky_1').set({ sub_account_id: 'S1', agency_id: 'A', network: 'bluesky', name: 'Chai', credential_id: 'S1_bluesky_c1', status: 'connected' });
+        await fs.collection('SocialAccount').doc('S3_facebook_1').set({ sub_account_id: 'S3', agency_id: 'B', network: 'facebook', name: 'Other', status: 'connected' });
+        await fs.collection('SocialPost').doc('p1').set({ sub_account_id: 'S1', agency_id: 'A', status: 'scheduled', text: 'hi', due_ms: 1, targets: {} });
+        await fs.collection('SocialPost').doc('p3').set({ sub_account_id: 'S3', agency_id: 'B', status: 'draft', text: 'theirs' });
+        await fs.collection('SocialCategory').doc('cat1').set({ sub_account_id: 'S1', agency_id: 'A', name: 'Tips', slots: [] });
+        await fs.collection('SocialRssFeed').doc('f1').set({ sub_account_id: 'S1', agency_id: 'A', url: 'https://blog.example.com/feed' });
+        await fs.collection('SocialCredential').doc('S1_bluesky_c1').set({ sub_account_id: 'S1', agency_id: 'A', access_token_enc: 'v1:secret' });
+        await fs.collection('SocialInvite').doc('inv1').set({ sub_account_id: 'S1', agency_id: 'A', expires_ms: Date.now() + 1e9 });
+        await fs.collection('SocialOAuthState').doc('st1').set({ sub_account_id: 'S1', network: 'facebook' });
+        await fs.collection('SocialPending').doc('pd1').set({ sub_account_id: 'S1', uid: 'staffS1' });
+        await fs.collection('SocialRssItem').doc('f1_x').set({ sub_account_id: 'S1', feed_id: 'f1' });
+      });
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1', 'viewerS1', 'teamNoMarketing']) {
+        await assertSucceeds(ref(as(who), 'SocialAccount', 'S1_bluesky_1').get());
+        await assertSucceeds(ref(as(who), 'SocialPost', 'p1').get());
+        await assertSucceeds(as(who).collection('SocialPost').where('sub_account_id', '==', 'S1').get());
+        await assertSucceeds(as(who).collection('SocialAccount').where('sub_account_id', '==', 'S1').get());
+        await assertSucceeds(ref(as(who), 'SocialCategory', 'cat1').get());
+        await assertSucceeds(ref(as(who), 'SocialRssFeed', 'f1').get());
+      }
+      // another agency's sub-account, the Marketing module switched off, no profile, signed out: no
+      for (const who of ['staffS1', 'adminS1', 'ownerA']) {
+        await assertFails(ref(as(who), 'SocialPost', 'p3').get());
+        await assertFails(as(who).collection('SocialAccount').where('sub_account_id', '==', 'S3').get());
+      }
+      await assertFails(ref(as('staffNoMktS1'), 'SocialPost', 'p1').get());
+      await assertFails(as('staffNoMktS1').collection('SocialAccount').where('sub_account_id', '==', 'S1').get());
+      await assertFails(ref(anon(), 'SocialPost', 'p1').get());
+      // nobody writes from the browser: not the engine's lease / results, not a new post, not an account
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'SocialPost', 'p1').update({ status: 'published', due_ms: null }));
+        await assertFails(ref(as(who), 'SocialPost', 'p2').set({ sub_account_id: 'S1', agency_id: 'A', status: 'scheduled', due_ms: 1 }));
+        await assertFails(ref(as(who), 'SocialPost', 'p1').delete());
+        await assertFails(ref(as(who), 'SocialAccount', 'S1_bluesky_1').update({ credential_id: 'S3_x' }));
+        await assertFails(ref(as(who), 'SocialAccount', 'S1_new').set({ sub_account_id: 'S1', agency_id: 'A', network: 'facebook' }));
+        await assertFails(ref(as(who), 'SocialCategory', 'cat1').update({ next_slot_ms: 1 }));
+        await assertFails(ref(as(who), 'SocialRssFeed', 'f1').update({ url: 'http://169.254.169.254/' }));
+        for (const [c, id] of [['SocialCredential', 'S1_bluesky_c1'], ['SocialInvite', 'inv1'], ['SocialOAuthState', 'st1'], ['SocialPending', 'pd1'], ['SocialRssItem', 'f1_x']]) {
+          await assertFails(ref(as(who), c, id).get());
+          await assertFails(ref(as(who), c, id).set({ sub_account_id: 'S1' }));
+        }
+        await assertFails(as(who).collection('SocialCredential').where('sub_account_id', '==', 'S1').get());
+        await assertFails(as(who).collection('SocialInvite').where('sub_account_id', '==', 'S1').get());
+      }
+      await assertFails(ref(anon(), 'SocialInvite', 'inv1').get());
+    });
     it('the call-recording helper markers are server-only', async () => {
       for (const who of ['pa', 'ownerA', 'adminS1']) {
         await assertFails(ref(as(who), 'CallRecordingMarker', 'm1').get());

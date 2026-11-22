@@ -50,6 +50,11 @@ registerHooks({
   },
   load(url, context, nextLoad) {
     if (url.startsWith('stub:')) return { format: 'module', source: STUBS[url.slice(5)], shortCircuit: true };
+    // Vite imports JSON without `with { type: "json" }` (src/lib/callable.js, the Social Planner's networkRules.json).
+    // Only for ESM `import` (a CommonJS require() of the same file, e.g. by functions/src code under test, stays JSON).
+    if (url.startsWith('file:') && url.endsWith('.json') && !context.importAttributes?.type && context.conditions?.includes('import')) {
+      return { format: 'module', source: `export default ${fs.readFileSync(fileURLToPath(url), 'utf8')};`, shortCircuit: true };
+    }
     return nextLoad(url, context);
   },
 });

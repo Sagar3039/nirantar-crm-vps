@@ -50,6 +50,9 @@ const TENANT_COLLECTIONS = [
   "BulkActionBatch",
   // Media Storage: each person's Google Drive / Canva connection (functions/src/media/service.js)
   "MediaConnection",
+  // Social Planner (functions/src/social/store.js): accounts, encrypted sign-ins, posts, categories, feeds, invites
+  "SocialAccount", "SocialCredential", "SocialPost", "SocialCategory", "SocialRssFeed", "SocialRssItem",
+  "SocialOAuthState", "SocialPending", "SocialInvite",
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that
