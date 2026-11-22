@@ -3,6 +3,7 @@
  * No React and no Firestore here, so the rules are easy to read and to test.
  */
 import { daysInStage, isDealStale, dealProbability, findStage, DEAL_STATUSES } from "@/lib/pipelineOps";
+import { isOpportunityCustomField } from "../modal/opportunityForm";
 
 export const ME = "__me";
 export const UNASSIGNED = "__unassigned";
@@ -60,7 +61,34 @@ export function normalizeFilters(raw) {
   };
 }
 
+/* ── pipelines ─────────────────────────────────────────────────────────────────────────────────── */
+
+const createdKey = (p) => String(p?.created_at || p?.created_date || "");
+
+/**
+ * Pipelines in the board's order: the default first, then oldest first. Pipelines made in Settings > Opportunities &
+ * Pipelines used to carry only `created_date`, so sorting on created_at alone put every one of them first.
+ */
+export function sortPipelines(list = []) {
+  return [...(list || [])].sort((a, b) =>
+    (b?.is_default === true) - (a?.is_default === true)
+    || createdKey(a).localeCompare(createdKey(b))
+    || String(a?.name || "").localeCompare(String(b?.name || "")));
+}
+
 /* ── custom fields (CustomField docs with object_type "Opportunity") ─────────────────────────── */
+
+/**
+ * The custom fields the board can filter on: the sub-account's opportunity fields, without the ones named like a
+ * built-in field ("Deal Value", "Close Date", "Stage", "Source", ... which Settings > Custom Fields creates by default).
+ * The opportunity window never shows or saves those (isOpportunityCustomField), so filtering on them always emptied
+ * the board.
+ */
+export function boardCustomFields(docs = []) {
+  return (docs || [])
+    .filter(isOpportunityCustomField)
+    .sort((a, b) => String(a.field_name || "").localeCompare(String(b.field_name || "")));
+}
 
 /** The key part of a field's merge tag ({{opportunity.deal_value}} -> deal_value), else a slug of its name. */
 export function customFieldSlug(field) {
@@ -414,11 +442,12 @@ export const CSV_HEADERS = [
 
 /**
  * CSV text (UTF-8 BOM, CRLF) for the given deals. ctx: { pipelinesById: Map(id -> pipeline with stages),
- * assigneesById: Map, currency (sub-account default) }.
+ * assigneesById: Map, currency (sub-account default), fallbackPipeline (the pipeline the board shows deals without a
+ * pipeline in: the default one; their Pipeline, Stage and Probability come from it) }.
  */
-export function buildDealsCsv(deals, { pipelinesById = new Map(), assigneesById = new Map(), currency = "USD" } = {}) {
+export function buildDealsCsv(deals, { pipelinesById = new Map(), assigneesById = new Map(), currency = "USD", fallbackPipeline = null } = {}) {
   const rows = deals.map((d) => {
-    const pipeline = pipelinesById.get(d.pipeline_id) || null;
+    const pipeline = pipelinesById.get(d.pipeline_id) || (d.pipeline_id ? null : fallbackPipeline);
     const stages = pipeline?.stages || [];
     const stage = findStage(d, stages);
     const status = String(d.status || "open").toLowerCase();

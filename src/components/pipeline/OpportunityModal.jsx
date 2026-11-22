@@ -30,6 +30,8 @@ import {
   DEAL_STATUS_TONE,
   allowsDuplicateOpportunities,
   buildDealPayload,
+  changedDealFields,
+  isEmptyDealChange,
   contactDisplayName,
   contactFromDeal,
   currencySymbol,
@@ -53,6 +55,16 @@ const TAB_LABELS = { details: "Details", notes: "Notes", tasks: "Tasks", appoint
 const stageNameOf = (s) => (typeof s === "string" ? s : s?.name || "");
 const sortedStages = (pipeline) =>
   Array.isArray(pipeline?.stages) ? [...pipeline.stages].filter(Boolean).sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0)) : [];
+
+/** The form as it was when the window loaded the deal (the "unchanged" snapshot), or null. */
+const loadedForm = (snapshot) => {
+  try {
+    const f = snapshot ? JSON.parse(snapshot) : null;
+    return f && typeof f === "object" ? { ...emptyForm(), ...f } : null;
+  } catch {
+    return null;
+  }
+};
 
 const fieldLabel = "block text-[12.5px] font-medium text-ink-2";
 const groupTitle = "eyebrow mb-3";
@@ -402,17 +414,30 @@ export default function OpportunityModal({
         businessName: form.businessName || c?.company || "",
         ...(!isEditing && access.restricted && access.uid ? { ownerId: access.uid } : {}),
       };
+      const ctx = { deal: current, people, accountId, currency, customFieldDefs: customDefs, ownerFallback: access.restricted ? access.uid : "" };
       const payload = buildDealPayload(formNow, {
-        deal: current,
+        ...ctx,
         contact: c,
-        people,
-        accountId,
-        currency,
         stageFields: stageWriteFields(form.stage || stageNameOf(stages[0]) || "", stages),
-        customFieldDefs: customDefs,
-        ownerFallback: access.restricted ? access.uid : "",
       });
-      await onSave?.(payload);
+      let toSave = payload;
+      const loaded = isEditing ? loadedForm(baseline) : null;
+      if (loaded) {
+        // Only what was changed here is written: the rest may have been changed meanwhile by a teammate or a workflow.
+        // The contact counts as changed only when another one was picked here (not when it was replaced meanwhile).
+        const beforeContact = (c?.id || "") === (loaded.contactId || "") ? c : contactFromDeal(current);
+        const loadedStages = sortedStages(pipelines.find((p) => p.id === loaded.pipelineId));
+        const before = buildDealPayload(
+          { ...loaded, businessName: loaded.businessName || beforeContact?.company || "" },
+          { ...ctx, contact: beforeContact, stageFields: stageWriteFields(loaded.stage || stageNameOf(loadedStages[0]) || "", loadedStages) }
+        );
+        toSave = changedDealFields(before, payload);
+        if (isEmptyDealChange(toSave)) {
+          onOpenChange(false);
+          return;
+        }
+      }
+      await onSave?.(toSave);
       onOpenChange(false);
     } catch (err) {
       // The caller explains failed saves (toast); keep the window open so nothing typed is lost.

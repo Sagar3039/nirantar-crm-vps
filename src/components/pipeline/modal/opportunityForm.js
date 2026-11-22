@@ -307,6 +307,61 @@ export function buildDealPayload(form, ctx = {}) {
   return payload;
 }
 
+/** Stable JSON (object keys sorted) so equal values compare equal whatever their key order. */
+function stableJson(v) {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(",")}}`;
+  return JSON.stringify(v === undefined ? null : v);
+}
+
+/**
+ * What an edit really changes: the fields of `after` (buildDealPayload of the form as saved) that differ from `before`
+ * (buildDealPayload of the form as it was loaded). `id` and `pipeline_id` always stay (the writers need them).
+ *
+ * The window loads a copy of the deal when it opens. Saving the whole payload wrote that copy back, so a stage move,
+ * status change or tag a teammate or a workflow made while the window was open was silently undone. Only what the
+ * person changed is written now.
+ */
+export function changedDealFields(before, after) {
+  const out = {};
+  for (const [k, v] of Object.entries(after || {})) {
+    if (k === "id" || k === "pipeline_id" || stableJson(v) !== stableJson(before?.[k])) out[k] = v;
+  }
+  return out;
+}
+
+/** True when `changedDealFields` found nothing to write (only the id / pipeline_id it always keeps). */
+export function isEmptyDealChange(fields) {
+  return Object.keys(fields || {}).every((k) => k === "id" || k === "pipeline_id");
+}
+
+/**
+ * The text of a stage-move Activity entry, the form Forecast reads back (forecastMath.parseStageMove):
+ * 'Stage changed from "A" to "B"' (or 'Stage changed to "B"' when the old stage is unknown).
+ */
+export function stageMoveText(fromName, toName) {
+  return `Stage changed${fromName ? ` from "${fromName}"` : ""} to "${toName || ""}"`;
+}
+
+/**
+ * Ways a typed phone number may be stored on a contact, for lookups and prefix search: as typed, digits only,
+ * "+digits", and with each dial code in front of the national number ("98765 43210" -> "+919876543210").
+ * Searching only added "+1", so an Indian mobile typed without +91 never found its contact (and a second contact was
+ * created for the same person). At most 10 values (Firestore `in` takes 30).
+ */
+export function phoneLookupVariants(raw, dialCodes = ["91", "1"]) {
+  const typed = String(raw || "").trim();
+  const digits = typed.replace(/\D/g, "");
+  if (digits.length < 3) return typed ? [typed] : [];
+  const national = digits.replace(/^0+/, "");
+  const out = [typed, digits, `+${digits}`];
+  for (const dial of dialCodes) {
+    const d = String(dial || "").replace(/\D/g, "");
+    if (d && national && !(digits.startsWith(d) && digits.length > 10)) out.push(`+${d}${national}`);
+  }
+  return [...new Set(out.filter(Boolean))].slice(0, 10);
+}
+
 /* ------------------------------------------------------------------ duplicates ------------------------------------------------------------------ */
 
 export const allowsDuplicateOpportunities = (subAccount) => subAccount?.opportunity_settings?.allow_duplicate_opportunities === true;

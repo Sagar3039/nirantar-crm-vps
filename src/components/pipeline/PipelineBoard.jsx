@@ -870,7 +870,8 @@ export default function PipelineBoard({
       toast.info(narrowed ? "No opportunity matches your search and filters, so there is nothing to export." : "There are no opportunities in this pipeline to export.");
       return;
     }
-    const csv = buildDealsCsv(list, { pipelinesById: pipelineById, assigneesById, currency });
+    // Deals saved without a pipeline show on the default pipeline: export them with it, not with an empty Pipeline.
+    const csv = buildDealsCsv(list, { pipelinesById: pipelineById, assigneesById, currency, fallbackPipeline: defaultPipeline });
     const day = new Date().toISOString().slice(0, 10);
     downloadTextFile(`${slugForFile(activePipeline?.name)}_${what}_${day}.csv`, csv);
     toast.success(`Exported ${plural(list.length)}`);
@@ -1442,11 +1443,11 @@ export default function PipelineBoard({
         />
       )}
 
-      {/* Opportunity modal (create / edit) */}
+      {/* Opportunity modal (create / edit). The live copy of the deal, so changes made meanwhile by others show. */}
       <OpportunityModal
         open={showOpportunityModal}
         onOpenChange={setShowOpportunityModal}
-        deal={editingDeal}
+        deal={editingDeal ? rawById.get(editingDeal.id) || editingDeal : null}
         pipelines={pipelines}
         activePipelineId={activePipeline?.id || null}
         accountId={accountId}

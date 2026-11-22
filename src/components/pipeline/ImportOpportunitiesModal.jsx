@@ -28,6 +28,7 @@ import {
   buildTemplateCsv
 } from "./manage/importModel";
 import { runOpportunityImport, loadDealsForImport, newImportBatchId } from "./manage/importRunner";
+import { isOpportunityCustomField } from "./modal/opportunityForm";
 
 const STEPS = [
   { key: "upload", label: "Upload" },
@@ -149,7 +150,8 @@ export default function ImportOpportunitiesModal({
     const set = (patch) => { if (!cancelled) setLookups((prev) => ({ ...prev, ...patch })); };
     if (!assigneesProp) listAssignees(accountId).then((list) => set({ assignees: list || [] })).catch(() => set({ assignees: [] }));
     getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)))
-      .then((snap) => set({ customFields: snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((f) => /^opportunit/i.test(String(f.object_type || ""))) }))
+      // Same fields as the opportunity window (not the ones named like a built-in field, which it never shows).
+      .then((snap) => set({ customFields: snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(isOpportunityCustomField) }))
       .catch(() => set({ customFields: [] }));
     if (!pipelinesProp) {
       getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId)))
