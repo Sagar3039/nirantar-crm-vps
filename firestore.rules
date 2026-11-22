@@ -132,12 +132,68 @@ service cloud.firestore {
       return subAccountId != '' && subAccountId in access ? access[subAccountId] : {};
     }
 
+    // Fallback keys for a permission key that was never stored (first stored one wins), mirroring ACTION_ALIASES in
+    // functions/src/lib/guard.js: My Staff writes granular boxes (contacts.delete_contacts, ...) plus derived generic
+    // keys; the agency Team page writes generic / legacy keys (calendars.book, opportunities.edit, marketing.edit).
+    // See docs/audit/TEAM_PERMISSIONS_2026-11-22.md.
+    // Only reached when the key itself is not stored (rules stop at 1,000 evaluated expressions, so no map literal).
+    function permAliases(moduleName, action) {
+      return action == 'create'
+          ? (moduleName == 'contacts' ? ['edit_contacts'] : moduleName == 'automation' ? ['edit_workflows']
+            : moduleName == 'opportunities' ? ['create_deals', 'edit'] : moduleName == 'calendars' ? ['book_appointments', 'book']
+            : moduleName == 'marketing' ? ['edit'] : [])
+        : action == 'edit'
+          ? (moduleName == 'contacts' ? ['edit_contacts'] : moduleName == 'automation' ? ['edit_workflows']
+            : moduleName == 'opportunities' ? ['edit_deals'] : moduleName == 'calendars' ? ['book_appointments', 'book'] : [])
+        : action == 'delete'
+          ? (moduleName == 'contacts' ? ['delete_contacts'] : moduleName == 'automation' ? ['delete_workflows']
+            : moduleName == 'opportunities' ? ['delete_deals'] : moduleName == 'calendars' ? ['cancel_appointments']
+            : moduleName == 'conversations' ? ['delete_messages'] : [])
+        : action == 'import' && moduleName == 'contacts' ? ['import_contacts']
+        : action == 'publish' && moduleName == 'automation' ? ['publish_workflows']
+        : [];
+    }
+
+    function permAliasIn(mod, keys) {
+      return keys.size() > 0 && keys[0] in mod ? mod[keys[0]]
+        : keys.size() > 1 && keys[1] in mod ? mod[keys[1]]
+        : null;
+    }
+
+    // A key's value for staff in one sub-account, or null when it is not stored (callers decide the default):
+    //  - the module map: the per-sub-account one (My Staff) when it stores the module, else the account-wide one
+    //    (Team page) - same as guard.moduleMapFor and getScopedUser in src/lib/permissions.js;
+    //  - false when that module is switched off (or stored as plain false), or the person is disabled in this
+    //    sub-account (My Staff > Disable): such an entry never passes a staff check;
+    //  - else the key itself, else its first stored alias (permAliases).
+    // One function on purpose: rules stop at 1,000 evaluated expressions and every call counts.
     function staffModulePermission(subAccountId, moduleName, action) {
+      let access = scopedAccess(subAccountId);
+      let scopedPerms = access.get('permissions', {});
+      let mod = moduleName in scopedPerms ? scopedPerms[moduleName] : callerProfile().get('permissions', {}).get(moduleName, null);
+      return !(mod is map) ? (mod == false || access.get('status', '') == 'suspended' ? false : null)
+        : mod.get('enabled', true) == false || access.get('status', '') == 'suspended' ? false
+        : action in mod ? mod[action]
+        : permAliasIn(mod, permAliases(moduleName, action));
+    }
+
+    // Call recordings keep the per-key fallback (sub-account entry first, then account-wide) the recordings player
+    // and canAccessRecordings (src/lib/recordingService.js) use.
+    function staffRecordingsPermission(subAccountId) {
       let scopedPerms = scopedAccess(subAccountId).get('permissions', {});
       let globalPerms = callerProfile().get('permissions', {});
-      return moduleName in scopedPerms && action in scopedPerms[moduleName]
-        ? scopedPerms[moduleName][action]
-        : (moduleName in globalPerms && action in globalPerms[moduleName] ? globalPerms[moduleName][action] : null);
+      return 'calling' in scopedPerms && scopedPerms['calling'] is map && 'recordings' in scopedPerms['calling']
+        ? scopedPerms['calling']['recordings']
+        : ('calling' in globalPerms && globalPerms['calling'] is map && 'recordings' in globalPerms['calling'] ? globalPerms['calling']['recordings'] : null);
+    }
+
+    // A single Staff checkbox on top of a write canWriteTenantDoc already allowed: admins of the sub-account always
+    // pass, staff need the box (never stored = allowed, unless `explicit`). The box is read first only because it is
+    // cheaper (rules stop at 1,000 expressions); the result is the same.
+    function staffBoxAllows(data, moduleName, box, explicit) {
+      return (explicit ? staffModulePermission(docSubAccount(data), moduleName, box) == true
+                       : staffModulePermission(docSubAccount(data), moduleName, box) != false)
+        || isAdminForDoc(data);
     }
 
     // The caller's role INSIDE one sub-account: the per-sub-account role when there is one, otherwise their global role.
@@ -457,7 +513,7 @@ service cloud.firestore {
           || ownsDoc(resource.data)
           || isSubAccountAdminForDoc(resource.data)
           || (roleFor(docSubAccount(resource.data)) == 'staff'
-              && staffModulePermission(docSubAccount(resource.data), 'calling', 'recordings') == true)
+              && staffRecordingsPermission(docSubAccount(resource.data)) == true)
         );
       allow write: if false;
     }
@@ -507,13 +563,13 @@ service cloud.firestore {
     }
 
     // Turning a workflow on ("active") - or changing what a live workflow does - needs My Staff > Automation >
-    // "Publish and activate workflows" (stored as publish_workflows; the server also writes the generic `publish` key).
+    // "Publish and activate workflows" (stored as publish_workflows; the server also writes the generic `publish` key,
+    // read first, with publish_workflows as its alias for documents that only have the box).
     // Everyone who may write here is limited by the checkbox (the write itself was already checked by
     // canWriteTenantDoc) except the sub-account's admins, whom a stale per-sub-account staff entry never limits. The
     // checkbox is read first only because it is cheaper (rules stop at 1,000 expressions): most people pass there.
     function canPublishWorkflow(data) {
-      return (staffModulePermission(docSubAccount(data), 'automation', 'publish_workflows') != false
-            && staffModulePermission(docSubAccount(data), 'automation', 'publish') != false)
+      return staffModulePermission(docSubAccount(data), 'automation', 'publish') != false
         || isAdminForDoc(data);
     }
 
@@ -704,14 +760,23 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
+    // "Last Activity" (last_activity_at / last_activity_type) is kept by Cloud Functions only (functions/src/lib/
+    // lastActivity.js: it only ever moves forward). A browser can neither set it on a new contact nor change it, so
+    // nobody can pin a contact to the top (or bottom) of the "Recent activity" sort; edits that leave it alone pass.
+    function contactServerKeys() {
+      return ['last_activity_at', 'last_activity_type'];
+    }
+
     match /Contact/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       // CSV imports (created_source "import") also need My Staff > Contacts > "Import contacts from CSV" (admins first).
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create')
+        && !request.resource.data.keys().hasAny(contactServerKeys())
         && (request.resource.data.get('created_source', '') != 'import'
             || staffModulePermission(docSubAccount(request.resource.data), 'contacts', 'import') != false
             || isAdminForDoc(request.resource.data));
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts')
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(contactServerKeys());
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
@@ -774,18 +839,27 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Custom field definitions: admins, or staff explicitly granted My Staff > Account Tools > "Manage custom fields
+    // and custom values" (an unset box does not open a schema change; it used to be admins only).
     match /CustomField/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canFullyWriteTenantDoc(request.resource.data);
-      allow update: if canFullyUpdateTenantDoc(resource.data, request.resource.data);
-      allow delete: if canFullyWriteTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'account_tools', 'create')
+        && staffBoxAllows(request.resource.data, 'account_tools', 'custom_fields', true);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'account_tools')
+        && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', true);
+      allow delete: if canWriteTenantDoc(resource.data, 'account_tools', 'delete')
+        && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', true);
     }
 
+    // Custom values: the Contacts permissions, and Account Tools > "Manage custom fields and custom values" not unticked.
     match /CustomValue/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
-      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create')
+        && staffBoxAllows(request.resource.data, 'account_tools', 'custom_fields', false);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts')
+        && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', false);
+      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete')
+        && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', false);
     }
 
     // ---- Opportunities (Deal) ------------------------------------------------------------------------------
@@ -1007,9 +1081,13 @@ service cloud.firestore {
     // Sub-account URL redirects (Settings -> Domains & URL Redirects). Served by the sites renderer (Admin SDK).
     match /UrlRedirect/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'account_tools', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'account_tools');
-      allow delete: if canWriteTenantDoc(resource.data, 'account_tools', 'delete');
+      // ... and My Staff > Account Tools > "Manage URL redirects" not unticked.
+      allow create: if canWriteTenantDoc(request.resource.data, 'account_tools', 'create')
+        && staffBoxAllows(request.resource.data, 'account_tools', 'domains', false);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'account_tools')
+        && staffBoxAllows(resource.data, 'account_tools', 'domains', false);
+      allow delete: if canWriteTenantDoc(resource.data, 'account_tools', 'delete')
+        && staffBoxAllows(resource.data, 'account_tools', 'domains', false);
     }
 
     // ---- Media storage ------------------------------------------------------------------------------------

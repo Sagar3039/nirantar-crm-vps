@@ -20,6 +20,7 @@ const { db } = require("../lib/admin");
 const F = require("./fields");
 const M = require("./meta");
 const S = require("./store");
+const { lastActivityPatch } = require("../lib/lastActivity");
 
 const LEASE_MS = 5 * 60 * 1000;
 const RETRY_DELAYS_MS = [2, 10, 30, 120, 360].map((m) => m * 60 * 1000);
@@ -178,13 +179,16 @@ const nameOf = (c) => [c?.first_name, c?.last_name].filter(Boolean).join(" ").tr
  * Creates or updates the contact. Returns { contact, created }. `checkpoint(contactId)` is called right after a new
  * contact is written, so a retry of this lead finds it even when the lead has no email or phone.
  */
-async function upsertContact({ accountId, agencyId, patch, tags, attribution, platform, priorContactId, isImport, runWorkflows, nowMs, checkpoint }) {
+async function upsertContact({ accountId, agencyId, patch, tags, attribution, platform, priorContactId, isImport, runWorkflows, nowMs, checkpoint, leadAt = null }) {
   const now = iso(nowMs);
+  // The contact's last activity: when the lead came in. An imported past lead never moves a newer one back.
+  const activityAt = isImport && leadAt ? leadAt : now;
   let existing = priorContactId ? await loadContactIn(priorContactId, accountId) : null;
   if (!existing) existing = await findContact(accountId, patch.email, patch.phone, patch.phoneRaw, patch.emailRaw);
 
   if (existing) {
-    const upd = { updated_date: now, last_activity: now, tags: F.addTags(existing.tags, tags) };
+    const activity = lastActivityPatch(existing, activityAt, "lead_ad");
+    const upd = { updated_date: now, ...(activity.last_activity_at ? { last_activity: activityAt, ...activity } : {}), tags: F.addTags(existing.tags, tags) };
     for (const [k, v] of Object.entries(patch.fields)) if (v) upd[k] = v;
     if (patch.email && !existing.email) upd.email = patch.email;
     if (patch.phone && !existing.phone) upd.phone = patch.phone;
@@ -215,7 +219,8 @@ async function upsertContact({ accountId, agencyId, patch, tags, attribution, pl
     ...(agencyId ? { agency_id: agencyId } : {}),
     created_date: now,
     updated_date: now,
-    last_activity: now,
+    last_activity: activityAt,
+    ...lastActivityPatch(null, activityAt, "lead_ad"),
   };
   const ref = db.collection("Contact").doc();
   await ref.set(doc);
@@ -368,7 +373,7 @@ async function processLead({ conn, cfg, leadgenId, lead = null, hint = {}, sourc
 
     const { contact, created } = await upsertContact({
       accountId, agencyId: conn.agency_id || null, patch, tags, attribution, platform, priorContactId: claim.doc.contact_id,
-      isImport, runWorkflows: workflows, nowMs,
+      isImport, runWorkflows: workflows, nowMs, leadAt: leadMeta.lead_created_at || null,
       checkpoint: (contactId) => markLead(id, { contact_id: contactId, contact_created: true }),
     });
     const contactName = nameOf(contact);

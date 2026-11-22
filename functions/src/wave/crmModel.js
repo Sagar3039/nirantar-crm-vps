@@ -4,6 +4,8 @@
  * try to deploy the helpers (only crm.js is loaded by the wave loop).
  */
 
+const dealModel = require("../lib/dealModel");
+
 const VALID_STATUSES = ["open", "won", "lost", "abandoned"];
 
 /** Collections whose `contact_id` is re-pointed to the surviving contact when contacts are merged. */
@@ -41,8 +43,11 @@ function belongsTo(data, accountId) {
 /**
  * Maps a legacy `Opportunity` doc onto the `Deal` shape the board, dashboards and the automation
  * trigger use: name -> title, stage_name -> stage, pipeline_name -> pipeline_id, monetary_value -> value.
+ * `currency` is the sub-account's (dealModel.currencyFor); a doc without its own currency gets it (it used to get
+ * "USD", so migrated deals of Indian accounts showed "$"). No probability of its own stays null, meaning "the stage's"
+ * (it used to become a flat 50% for open deals, which skewed the weighted forecast), and the stage id is linked.
  */
-function legacyOpportunityToDeal(opp, { pipelines = [], agencyId = null, now = nowIso() } = {}) {
+function legacyOpportunityToDeal(opp, { pipelines = [], agencyId = null, now = nowIso(), currency = null } = {}) {
   const o = opp || {};
   const byId = pipelines.find((p) => p.id && p.id === o.pipeline_id);
   const byName = !byId && o.pipeline_name
@@ -56,15 +61,17 @@ function legacyOpportunityToDeal(opp, { pipelines = [], agencyId = null, now = n
   const rawValue = o.value !== undefined && o.value !== null && o.value !== "" ? o.value : o.monetary_value;
   const value = Number(rawValue);
   const status = VALID_STATUSES.includes(String(o.status || "").toLowerCase()) ? String(o.status).toLowerCase() : "open";
+  const stageDoc = dealModel.findStage({ stage_id: o.stage_id || null, stage }, (pipeline?.stages || []).filter((s) => s && typeof s === "object"));
 
   const deal = {
     title: String(o.title || o.name || "Untitled opportunity").slice(0, 300),
-    stage,
+    stage: stageDoc?.name || stage,
+    stage_id: stageDoc?.id || null,
     pipeline_id: pipeline?.id || o.pipeline_id || "",
     value: Number.isFinite(value) ? value : 0,
-    currency: o.currency || "USD",
+    currency: o.currency || currency || dealModel.currencyFor(null),
     status,
-    probability: typeof o.probability === "number" ? o.probability : status === "won" ? 100 : status === "open" ? 50 : 0,
+    probability: typeof o.probability === "number" && Number.isFinite(o.probability) ? o.probability : null,
     close_date: o.close_date || o.expected_close_date || null,
     source: o.source || null,
     tags: Array.isArray(o.tags) ? o.tags : [],
@@ -117,7 +124,7 @@ const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
  * working) and deletes the original. Opportunity docs that only mirror an existing Deal (same id)
  * are just deleted.
  */
-async function runMigrateOpportunities(db, { accountId, agencyId = null }) {
+async function runMigrateOpportunities(db, { accountId, agencyId = null, currency = null }) {
   const legacy = docsOf(await db.collection("Opportunity").where("sub_account_id", "==", accountId).get());
   if (!legacy.length) return { migrated: 0, mirrorsRemoved: 0, total: 0 };
   const pipelines = docsOf(await db.collection("Pipeline").where("sub_account_id", "==", accountId).get());
@@ -131,7 +138,7 @@ async function runMigrateOpportunities(db, { accountId, agencyId = null }) {
     if (existing.exists) {
       mirrorsRemoved++;
     } else {
-      await writer.set(dealRef, legacyOpportunityToDeal(opp, { pipelines, agencyId, now }));
+      await writer.set(dealRef, legacyOpportunityToDeal(opp, { pipelines, agencyId, now, currency }));
       migrated++;
     }
     await writer.delete(db.collection("Opportunity").doc(opp.id));

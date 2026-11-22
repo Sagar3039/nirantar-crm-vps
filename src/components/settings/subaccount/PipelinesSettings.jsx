@@ -65,19 +65,23 @@ export default function PipelinesSettings({ accountId, canEdit }) {
   useEffect(() => { setLoading(true); load(); }, [accountId]);
 
   // The modal shows its own success / error toasts; these handlers only persist.
+  // Timestamps are created_at / updated_at like every other Pipeline writer (the board orders pipelines by created_at;
+  // pipelines made here used to carry only created_date and jumped to the top of the board's list).
   const savePipeline = async ({ id, name, stages, lost_reasons }) => {
-    const patch = { name, stages, updated_date: new Date().toISOString() };
+    const patch = { name, stages, updated_at: new Date().toISOString() };
     if (Array.isArray(lost_reasons)) patch.lost_reasons = lost_reasons;
     await updateDoc(doc(db, "Pipeline", id), patch);
     await load();
   };
   const createPipeline = async (data) => {
+    const now = new Date().toISOString();
     await addDoc(collection(db, "Pipeline"), {
       ...data,
       is_default: pipelines.length === 0,
       sub_account_id: accountId,
       agency_id: account?.agency_id || null,
-      created_date: new Date().toISOString(),
+      created_at: now,
+      updated_at: now,
     });
     await load();
   };
@@ -86,6 +90,7 @@ export default function PipelinesSettings({ accountId, canEdit }) {
       const base = `${p.name || "Pipeline"} (Copy)`;
       let name = base;
       for (let i = 2; pipelines.some((x) => x.name === name); i += 1) name = `${base} ${i}`;
+      const now = new Date().toISOString();
       await addDoc(collection(db, "Pipeline"), {
         name,
         // Fresh stage ids: the copy never shares stage ids with the original.
@@ -94,7 +99,8 @@ export default function PipelinesSettings({ accountId, canEdit }) {
         is_default: false,
         sub_account_id: accountId,
         agency_id: account?.agency_id || null,
-        created_date: new Date().toISOString(),
+        created_at: now,
+        updated_at: now,
       });
       toast.success(`Created “${name}”`);
       await load();

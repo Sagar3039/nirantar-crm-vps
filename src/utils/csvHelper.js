@@ -1,5 +1,6 @@
 import { collection, addDoc, updateDoc, doc, arrayUnion } from "firebase/firestore";
 import { db } from "../lib/firebase.js";
+import { stripServerContactFields } from "../lib/lastActivity.js";
 const _addDoc = async (coll, data) => { const ref = await addDoc(collection(db, coll), data); return { id: ref.id, ...data }; };
 const _updateDoc = async (coll, id, data) => { await updateDoc(doc(db, coll, id), data); return { id, ...data }; };
 /**
@@ -448,6 +449,19 @@ const IMPORT_PROTECTED_FIELDS = new Set([
 const isBlank = (v) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
 
 /**
+ * An import row without the server-kept last activity (last_activity_at / last_activity_type: only the server writes
+ * them, firestore.rules refuses them from a browser). A file that carries one ("Last Activity At" column) keeps its
+ * date as the legacy `last_activity`, which the lists read for contacts with no recorded activity yet and the
+ * backfill folds in.
+ */
+export function importRowFields(row) {
+  if (!row || typeof row !== "object") return row;
+  const out = stripServerContactFields(row);
+  if (!isBlank(row.last_activity_at) && isBlank(row.last_activity)) out.last_activity = row.last_activity_at;
+  return out;
+}
+
+/**
  * The partial update an import row applies to an existing contact: every non-empty mapped field,
  * custom fields merged per key, tags added (never removed). Status / source are only filled when
  * the existing contact has none, so an import cannot demote a customer back to "lead".
@@ -455,6 +469,7 @@ const isBlank = (v) => v === undefined || v === null || (typeof v === "string" &
  */
 export function buildImportUpdate(row, existing = {}) {
   const patch = {};
+  row = importRowFields(row);
   for (const [k, v] of Object.entries(row || {})) {
     if (IMPORT_PROTECTED_FIELDS.has(k) || isBlank(v)) continue;
     if (k.startsWith("custom_fields.")) {
@@ -607,7 +622,7 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
       batch.map(async (step) => {
         const now = new Date().toISOString();
         if (step.action === "create") {
-          const contactData = step.row;
+          const contactData = importRowFields(step.row);
           const enriched = {
             ...contactData,
             created_source: "import",

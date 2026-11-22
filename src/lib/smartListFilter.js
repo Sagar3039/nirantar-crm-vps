@@ -4,13 +4,15 @@
  * A saved SmartList stores `filters`:
  *   { match: "all" | "any", groups: [ { match: "all" | "any", conditions: [ { field, operator, value } ] } ] }
  * Groups are combined with the top-level `match`; conditions inside a group with the group's `match`.
- * Fields: any standard contact field, `custom.<customFieldId>`, `tags`, `created`, `last_activity`.
+ * Fields: any standard contact field, `custom.<customFieldId>`, `tags`, `created`, `last_activity` (the server-kept
+ * Contact.last_activity_at, legacy fields for older contacts: lastActivity.js).
  * Older lists (status / tag / source / hasPhone / hasEmail / contact_ids) still work: see legacyToFilters.
  * `assigned_to` holds a team member's uid (older contacts: an email or name). Pass the team list
  * (listAssignees) to buildFieldCatalog so a condition typed as a name / email / uid matches all three forms.
  */
 
 import { resolveAssignee } from "./assignees.js";
+import { lastActivityOf } from "./lastActivity.js";
 
 export const STANDARD_FIELDS = [
   { key: "first_name", label: "First Name", type: "text" },
@@ -119,7 +121,7 @@ export function contactValue(contact, key, catalog = STANDARD_FIELDS) {
   const c = contact || {};
   if (key === "full_name") return `${c.first_name || ""} ${c.last_name || ""}`.trim();
   if (key === "created") return c.created_date || c.created_at || c.createdAt || null;
-  if (key === "last_activity") return c.last_contacted || c.last_activity_at || c.updated_at || null;
+  if (key === "last_activity") return lastActivityOf(c);
   if (key === "tags") return Array.isArray(c.tags) ? c.tags : [];
   // The scoring backend writes `score`; older / manual records use `lead_score`.
   if (key === "lead_score") return c.lead_score ?? c.score;

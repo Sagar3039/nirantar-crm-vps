@@ -29,8 +29,10 @@ import { listScoped } from "@/lib/tenantScope";
 import { matchesSmartList } from "@/lib/smartListFilter";
 import {
   CONTACT_SORT_OPTIONS, CONTACT_STATUSES, EMPTY_CONTACT_FILTERS, countActiveContactFilters, contactTagOptions,
-  filterContacts, lastActivityOf, sortContacts,
+  filterContacts, sortContacts,
 } from "@/lib/contactListModel";
+import { stripServerContactFields } from "@/lib/lastActivity";
+import LastActivityCell from "@/components/contacts/LastActivityCell";
 import { formatDateTimeInZone, resolveTimeZone, timeZoneAbbr } from "@/lib/localeDefaults";
 import useAgencyBranding from "@/components/settings/agency/useAgencyBranding";
 import { NativeSelect } from "@/components/app/kit";
@@ -343,7 +345,9 @@ export default function ContactsTab() {
     }
     setSaving(true);
     try {
-      const payload = {
+      // The edit form holds the whole contact: never send back the server-kept last activity (a stale copy would
+      // move it back, and the rules refuse it anyway).
+      const payload = stripServerContactFields({
         ...form,
         // A tag still typed in the tag box (not confirmed with Enter) is saved too.
         tags: withPendingTag(form.tags, tagInput),
@@ -352,7 +356,7 @@ export default function ContactsTab() {
         email: (form.email || "").trim(),
         phone: (form.phone || "").trim(),
         company: (form.company || "").trim()
-      };
+      });
       if (editing) {
         await _updateDoc("Contact", editing, payload);
         toast.success("Contact updated successfully");
@@ -698,7 +702,7 @@ export default function ContactsTab() {
                       {formatDateTimeInZone(c.created_date || c.created_at, displayTz) || "—"}
                     </td>
                     <td className="px-4 py-4 text-ink-2 whitespace-nowrap">
-                      {formatDateTimeInZone(lastActivityOf(c), displayTz) || <span className="text-ink-3">—</span>}
+                      <LastActivityCell contact={c} timeZone={displayTz} emptyClassName="text-ink-3" />
                     </td>
                     <td className="px-4 py-4">
                       <div className="flex flex-wrap gap-1.5">

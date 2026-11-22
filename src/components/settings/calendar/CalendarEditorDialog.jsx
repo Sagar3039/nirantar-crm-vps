@@ -5,7 +5,7 @@
  *   availability (members' schedules or custom hours), interval, buffers, notice, booking window, daily limit,
  *   meeting format + video provider, intake questions + consent, reminders and notifications.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Trash2, ArrowUp, ArrowDown, X } from "lucide-react";
 import { collection, query, where, getDocs, doc, addDoc, updateDoc } from "firebase/firestore";
@@ -15,9 +15,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
-import { TIME_OPTIONS, TIMEZONES, defaultCalendarTimezone } from "./constants";
+import { TIME_OPTIONS, TIMEZONES, defaultCalendarTimezone, ianaOfScheduleZone } from "./constants";
 import { IconAction, PrefixInput } from "./parts";
 import WeeklyHoursEditor from "./WeeklyHoursEditor";
+import { overrideError, zoneMismatch } from "@/components/calendar/calendarModel";
+import { browserTimeZone } from "@/lib/localeDefaults";
 
 export const CALENDAR_TYPES = [
   { value: "personal", label: "Personal", hint: "One person's bookings." },
@@ -68,11 +70,9 @@ const DEFAULT_WEEK = () => ({
   Fri: { enabled: true, slots: [{ start: "09:00 AM", end: "05:00 PM" }] },
   Sat: { enabled: false, slots: [] },
 });
-// The viewer's zone (aliases such as Asia/Calcutta included), else India. It fell back to the first entry,
-// America/New_York, for any zone outside the short list - including Chrome's "Asia/Calcutta".
-const browserTzOption = () => defaultCalendarTimezone();
-/** "GMT-05:00 America/New_York (EST)" -> "America/New_York" */
-const ianaOf = (label) => /([A-Za-z]+\/[A-Za-z_]+)/.exec(label || "")?.[1] || (/UTC/.test(label || "") ? "UTC" : "");
+// Custom hours nobody set a zone for start in the sub-account's zone, else the viewer's, else IST. This used to fall back
+// to New York (the first list entry) for any browser zone missing from the list - "Asia/Calcutta" included, the name
+// Chrome reports on many Indian PCs - so Indian calendars took bookings at 6:30 PM-3:30 AM IST.
 
 const slugify = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const newId = () => `q${Math.random().toString(36).slice(2, 8)}`;
@@ -85,10 +85,10 @@ const legacyType = (c) => {
   return "personal";
 };
 
-function formFrom(cal, currentUid) {
+function formFrom(cal, currentUid, accountTimezone) {
   const c = cal || {};
   const appointmentType = c.appointment_type || "video";
-  const schedTz = c.custom_schedule?.timezone || browserTzOption();
+  const schedTz = c.custom_schedule?.timezone || defaultCalendarTimezone(accountTimezone);
   return {
     name: c.name || c.title || "",
     slug: c.slug || "",
@@ -139,17 +139,22 @@ function ToggleLine({ id, label, hint, checked, onChange }) {
   );
 }
 
-export default function CalendarEditorDialog({ open, onOpenChange, accountId, calendar, staffList, groups, currentUid, onSaved }) {
+/** accountTimezone: the sub-account's own zone (SubAccount.timezone), the default for new custom hours. */
+export default function CalendarEditorDialog({ open, onOpenChange, accountId, calendar, staffList, groups, currentUid, onSaved, accountTimezone }) {
   const [tab, setTab] = useState("details");
-  const [form, setForm] = useState(() => formFrom(calendar, currentUid));
+  const [form, setForm] = useState(() => formFrom(calendar, currentUid, accountTimezone));
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [customFields, setCustomFields] = useState([]);
   const [overrideDraft, setOverrideDraft] = useState({ date: "", unavailable: true, startTime: "09:00 AM", endTime: "05:00 PM" });
+  const draftError = overrideDraft.date ? overrideError(overrideDraft) : "";
+  // Read when the dialog opens; the account's zone arriving later must not reset a form being edited.
+  const accountTzRef = useRef(accountTimezone);
+  accountTzRef.current = accountTimezone;
 
   useEffect(() => {
     if (open) {
-      setForm(formFrom(calendar, currentUid));
+      setForm(formFrom(calendar, currentUid, accountTzRef.current));
       setErrors({});
       setTab("details");
     }
@@ -214,8 +219,13 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
           const prev = calendar?.members?.find((x) => (x.uid || x.id) === m.uid) || {};
           return { uid: m.uid, email: s?.email || prev.email || "", name: s?.name || prev.name || "", priority: Number(m.priority) || 5 };
         });
-      const tz = form.availability_source === "custom" ? ianaOf(form.custom_schedule.timezone) : calendar?.timezone || "";
+      const tz = form.availability_source === "custom" ? ianaOfScheduleZone(form.custom_schedule.timezone) : calendar?.timezone || "";
       const now = new Date().toISOString();
+      // Saving custom hours whose zone was changed by the time zone repair (or kept on New York) records the choice.
+      const zoneChoice =
+        calendar?.timezone_repair && !calendar.timezone_repair.acknowledged_at
+          ? { timezone_repair: { ...calendar.timezone_repair, acknowledged_at: now }, ...(form.custom_schedule.timezone === calendar.timezone_repair.from ? { timezone_confirmed: true } : {}) }
+          : {};
       const payload = {
         name: form.name.trim(),
         title: form.name.trim(),
@@ -236,7 +246,8 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
         conference_provider: form.appointment_type === "video" ? form.conference_provider : "none",
         availability_source: form.availability_source,
         custom_schedule: form.custom_schedule,
-        timezone: tz || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+        timezone: tz || accountTimezone || browserTimeZone(),
+        ...zoneChoice,
         buffer_before: Number(form.buffer_before) || 0,
         buffer_after: Number(form.buffer_after) || 0,
         min_notice_minutes: Number(form.min_notice_minutes) || 0,
@@ -447,11 +458,31 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
                 <div className="px-4 pt-3">
                   <Field label="Time zone">
                     <NativeSelect value={form.custom_schedule.timezone} onChange={(e) => set({ custom_schedule: { ...form.custom_schedule, timezone: e.target.value } })}>
+                      {/* A saved zone that isn't in the short list still shows as itself (not as the first entry). */}
+                      {!TIMEZONES.some((t) => t.value === form.custom_schedule.timezone) && form.custom_schedule.timezone && (
+                        <option value={form.custom_schedule.timezone}>{form.custom_schedule.timezone}</option>
+                      )}
                       {TIMEZONES.map((t) => (
                         <option key={t.value} value={t.value}>{t.label}</option>
                       ))}
                     </NativeSelect>
                   </Field>
+                  {(() => {
+                    const repair = calendar?.timezone_repair;
+                    if (repair && !repair.acknowledged_at) {
+                      return (
+                        <p role="status" className="mt-2 text-[12px] text-ink-3">
+                          The time zone was changed from {ianaOfScheduleZone(repair.from) || repair.from} to {ianaOfScheduleZone(repair.to) || repair.to} because New York was an old default, not a choice. Saving keeps the zone selected above.
+                        </p>
+                      );
+                    }
+                    const mismatch = zoneMismatch(form.custom_schedule.timezone, accountTimezone);
+                    return mismatch ? (
+                      <p role="status" className="mt-2 text-[12px] text-amber-300">
+                        These hours are in {mismatch.scheduleZone.replace(/_/g, " ")} time, but this account is set to {mismatch.accountZone.replace(/_/g, " ")}: 8:00 AM here is {mismatch.example} there.
+                      </p>
+                    ) : null;
+                  })()}
                 </div>
                 <WeeklyHoursEditor
                   scheduleData={form.custom_schedule}
@@ -492,8 +523,9 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={!overrideDraft.date}
+                      disabled={!overrideDraft.date || Boolean(draftError)}
                       onClick={() => {
+                        if (overrideError(overrideDraft)) return;
                         set({ custom_schedule: { ...form.custom_schedule, date_specific_hours: [...form.custom_schedule.date_specific_hours, { ...overrideDraft }] } });
                         setOverrideDraft({ date: "", unavailable: true, startTime: "09:00 AM", endTime: "05:00 PM" });
                       }}
@@ -502,6 +534,7 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
                       Add Override
                     </Button>
                   </div>
+                  {draftError && <p role="alert" className="text-[12px] text-red-400">{draftError}</p>}
                 </div>
               </div>
             )}

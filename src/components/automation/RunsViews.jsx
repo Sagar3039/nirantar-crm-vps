@@ -14,9 +14,9 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import ContactPicker from "@/components/pipeline/modal/ContactPicker";
 import { contactDisplayName } from "@/components/pipeline/modal/opportunityForm";
 import { confirmAction } from "@/components/app/confirm";
-import { activeEnrolled, flattenSteps, runSourceKey, runSourceLabel, stepLabel, stepRunCounts, totalEnrolled } from "./workflowModel";
+import { STEP_BY_TYPE, activeEnrolled, flattenSteps, runSourceKey, runSourceLabel, stepLabel, stepRunCounts, totalEnrolled } from "./workflowModel";
 import { NativeSelect, StatusPill, TextInput, formatDateTime } from "./ui";
-import { STEP_STATUS_FILTERS, runSourceNote, runStateNotes, stepDetailLines, stepStatus, stepStatusFilterLabel } from "./runLabels";
+import { STEP_STATUS_FILTERS, canRetryRun, runSourceNote, runStepName, runStateNotes, stepDetailLines, stepStatus, stepStatusFilterLabel } from "./runLabels";
 
 /** Status chip for one step-log entry (retrying, notes, failures fixed by a retry). */
 function StepPill({ step }) {
@@ -152,7 +152,7 @@ export function useRunStats(accountId, workflow, reloadKey) {
           count(),
           count(where("status", "in", ["waiting", "running"])),
           count(where("status", "in", ["success", "partial"])),
-          count(where("status", "==", "failed")),
+          count(where("status", "in", ["failed", "partial"])),
         ]);
         if (!cancelled) setStats({ enrolled, active, completed, failed });
       } catch (err) {
@@ -226,7 +226,7 @@ function StatsHeader({ stats }) {
     { label: "Active", value: stats?.active, hint: "Waiting or running now" },
     { label: "Completed", value: stats?.completed, hint: "Went through every step" },
     { label: "Goal reached", value: stats?.goal, hint: "Reached a Goal event" },
-    { label: "Failed", value: stats?.failed, hint: "Stopped by an error", tone: stats?.failed ? "text-red-300" : "" },
+    { label: "Failed", value: stats?.failed, hint: "Had a step that failed", tone: stats?.failed ? "text-red-300" : "" },
   ];
   return (
     <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -369,7 +369,7 @@ export function EnrollmentHistory({ accountId, workflowId, workflow, canEdit = f
                   <td className={`${td} whitespace-nowrap`}>{formatDateTime(r.created_at)}</td>
                   <td className={td}><RunPosition run={r} stepNames={stepNames} /></td>
                   <td className={`${td} whitespace-nowrap text-right`} onClick={(e) => e.stopPropagation()}>
-                    {canEdit && r.status === "failed" && !r.is_test && (
+                    {canEdit && canRetryRun(r) && (
                       <button type="button" disabled={busy === r.id} onClick={() => retry(r)} className="inline-flex items-center gap-1 text-sm font-medium text-blue-400 hover:text-blue-300 disabled:opacity-50">
                         <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" /> {busy === r.id ? "Retrying…" : "Retry"}
                       </button>
@@ -415,12 +415,13 @@ function waitingStepName(run, stepNames) {
   return stepNames[run.current_node_id] || "";
 }
 
-const STEP_KIND_LABELS = { info: "Note", error: "Error" };
+/** Catalog label of a step type ("send_sms" -> "Send SMS") for log entries. */
+const typeLabel = (type) => STEP_BY_TYPE[type]?.label || "";
 
 /** One enrollment in detail: every step with its time, result, message / error and attempts. */
 function RunDrawer({ run, accountId, stepNames, canEdit, busy, onClose, onRetry, onRemove }) {
   const log = Array.isArray(run?.steps) ? run.steps : [];
-  const lastError = [...log].reverse().find((s) => s?.status === "failed");
+  const lastError = [...log].reverse().find((s) => s?.status === "failed" && !s.superseded);
   return (
     <Sheet open={Boolean(run)} onOpenChange={(o) => { if (!o) onClose(); }}>
       <SheetContent side="right" className="flex w-full flex-col gap-0 border-line bg-surface-1 p-0 text-ink sm:max-w-lg">
@@ -444,7 +445,7 @@ function RunDrawer({ run, accountId, stepNames, canEdit, busy, onClose, onRetry,
               )}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-              {run.status === "failed" && lastError?.message && (
+              {canRetryRun(run) && lastError?.message && (
                 <p className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-[13px] text-red-300">{lastError.message}</p>
               )}
               {log.length === 0 ? (
@@ -454,7 +455,7 @@ function RunDrawer({ run, accountId, stepNames, canEdit, busy, onClose, onRetry,
                   {log.map((s, i) => (
                     <li key={`${s.index ?? i}_${s.at || ""}`} className="rounded-lg border border-line p-3">
                       <div className="flex items-start justify-between gap-3">
-                        <span className="min-w-0 text-[13.5px] font-medium text-ink">{s.name || stepNames[s.node_id] || STEP_KIND_LABELS[s.kind] || s.type || s.kind || "Step"}</span>
+                        <span className="min-w-0 text-[13.5px] font-medium text-ink">{runStepName(s, stepNames, typeLabel)}</span>
                         {s.status && <StepPill step={s} />}
                       </div>
                       <p className="mt-0.5 text-xs text-ink-3">
@@ -470,7 +471,7 @@ function RunDrawer({ run, accountId, stepNames, canEdit, busy, onClose, onRetry,
               )}
             </div>
             <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">
-              {canEdit && run.status === "failed" && !run.is_test && (
+              {canEdit && canRetryRun(run) && (
                 <Button type="button" disabled={busy === run.id} onClick={() => onRetry(run)}><RotateCcw aria-hidden="true" /> {busy === run.id ? "Retrying…" : "Retry"}</Button>
               )}
               {canEdit && run.status === "waiting" && (
@@ -605,7 +606,7 @@ export function ExecutionLogs({ accountId, workflowId, workflow, canEdit = false
                     <button type="button" onClick={(e) => { e.stopPropagation(); setOpenId(run.id); }} className="text-left hover:underline">{run.contact_name || "—"}</button>
                     {run.is_test && <span className="ml-2 rounded bg-surface-3 px-1.5 py-0.5 text-[11px] text-ink-2">test</span>}
                   </td>
-                  <td className={td}>{step.name || stepNames[step.node_id] || step.type || step.kind}</td>
+                  <td className={td}>{runStepName(step, stepNames, typeLabel)}</td>
                   <td className={td}><StepPill step={step} /></td>
                   <td className={`${td} max-w-md break-words text-ink-2`}>{step.message}{stepDetailLines(step, formatDateTime).map((line) => <span key={line} className="block text-xs text-ink-3">{line}</span>)}</td>
                 </tr>

@@ -50,16 +50,10 @@ const ALREADY_ANSWERED = "This request was already answered.";
  * the browser), so the admin approves exactly what gets switched on.
  */
 const MODULE_CONFIG = Object.freeze({
-  ai_agents: ["AI Agents", { manage_agents: "View & manage Managed Agents", manage_voice: "View & manage voice AI agents", view_goals: "View voice AI agent goals", manage_goals: "View & manage voice AI agent goals" }],
-  audit_logs: ["Audit Logs", { view_logs: "View sub-account audit logs", export_logs: "Export audit activity history" }],
-  account_settings: ["Account Settings", { edit_profile: "View & update business profile settings", manage_billing: "Manage subscription and billing", manage_staff: "Add, edit, and remove staff members" }],
-  account_tools: ["Account Tools", { custom_fields: "Manage custom fields and custom values", domains: "Manage domains and URL redirects", integrations: "Configure third-party integrations" }],
-  ai_studio: ["AI Studio", { ai_prompts: "Create and edit AI conversation prompts", ai_knowledge: "Upload and manage knowledge base documents" }],
+  ai_agents: ["AI Agents", { manage_agents: "View & manage AI agents" }],
+  account_tools: ["Account Tools", { custom_fields: "Manage custom fields and custom values", domains: "Manage URL redirects", integrations: "Configure the website chat widget" }],
   automation: ["Automation", { view_workflows: "View automation workflows", edit_workflows: "Create and edit automation workflows", delete_workflows: "Delete workflows", publish_workflows: "Publish and activate workflows" }],
-  blogs: ["Blogs", { write_posts: "Create and edit blog posts", publish_posts: "Publish blog posts live" }],
   calendars: ["Calendars", { view_appointments: "View calendar appointments", book_appointments: "Book and schedule appointments", cancel_appointments: "Cancel and remove appointments", edit_availability: "Manage calendar settings and availability" }],
-  certificates: ["Certificates", { issue_cert: "Issue completion certificates", edit_cert_templates: "Design certificate templates" }],
-  communities: ["Communities", { view_communities: "Access community groups and channels", moderate_posts: "Moderate and remove user posts" }],
   contacts: ["Contacts", { view_contacts: "View contact records", edit_contacts: "Create and edit contacts", delete_contacts: "Delete contacts permanently", export_contacts: "Export contacts to CSV", import_contacts: "Import contacts from CSV", bulk_actions: "Perform bulk contact operations" }],
   conversations: ["Conversations", { view_conversations: "View conversation threads", send_sms: "Send SMS messages", send_email: "Send emails to contacts", make_calls: "Make live phone calls via dialer", delete_messages: "Delete conversation messages" }],
   opportunities: ["Opportunities", { view_deals: "View pipeline and deals", create_deals: "Create new opportunities", edit_deals: "Move deals between pipeline stages", delete_deals: "Delete opportunity cards" }],
@@ -71,10 +65,8 @@ const RECORDINGS_LABEL = "Access Call Recordings";
 
 /** The "can see it at all" checkbox of a module: turning a module on also ticks it, or the module stays hidden. */
 const VIEW_BOX = Object.freeze({
-  audit_logs: "view_logs",
   automation: "view_workflows",
   calendars: "view_appointments",
-  communities: "view_communities",
   contacts: "view_contacts",
   conversations: "view_conversations",
   opportunities: "view_deals",

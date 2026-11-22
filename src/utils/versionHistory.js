@@ -1,5 +1,6 @@
 import { db, auth } from "../lib/firebase.js";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
+import { stripServerContactFields } from "../lib/lastActivity.js";
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -214,7 +215,8 @@ export async function restoreContactsSnapshotResult(snapshot) {
   let firstRefusal = null;
   for (const c of contacts) {
     try {
-      const { id, created_date: _createdDate, updated_date: _updatedDate, created_by_id: _createdById, ...data } = c;
+      // The server-kept last activity is never restored: it would move it back (and the rules refuse it).
+      const { id, created_date: _createdDate, updated_date: _updatedDate, created_by_id: _createdById, ...data } = stripServerContactFields(c);
       let existing = null;
       if (id) {
         try {

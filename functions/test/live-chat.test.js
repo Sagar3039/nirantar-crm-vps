@@ -284,6 +284,8 @@ test("start: a pre-chat widget enforces required details; email / phone create t
   assert.equal(c.email, "ada@x.com");
   assert.equal(c.first_name, "Ada");
   assert.equal(c.source, "Website chat");
+  assert.equal(c.last_activity_type, "chat_inbound");
+  assert.equal(c.last_activity_at, c.last_activity);
   assert.equal(c.chat_session_id, out.session_id);
   assert.equal(t.store.get(`ChatSession/${out.session_id}`).contact_id, c.id);
 });

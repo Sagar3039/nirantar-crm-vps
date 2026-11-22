@@ -9,11 +9,11 @@ import LockedButton from "@/components/access/LockedButton";
 import { EmptyState, StatusPill } from "@/components/app/kit";
 import { cleanData } from "@/lib/firestoreCrud";
 import { dealFromLegacy } from "@/lib/crmModel";
-import { currencyFor, dealWriteFields, formatMoney } from "@/lib/pipelineOps";
+import { currencyFor, dealWriteFields, findStage, formatMoney } from "@/lib/pipelineOps";
 import { canPerform, getScopedUser } from "@/lib/permissions";
 import { dealStageName } from "../pipelineConstants";
 import OpportunityModal from "../OpportunityModal";
-import { DEAL_STATUS_LABEL, DEAL_STATUS_TONE, dealStatusOf, sortNewestFirst } from "./opportunityForm";
+import { DEAL_STATUS_LABEL, DEAL_STATUS_TONE, dealStatusOf, sortNewestFirst, stageMoveText } from "./opportunityForm";
 import { fetchContactDeals, listWhere, logDealActivity, useDealAccess } from "./records";
 import { TabLoading, TabError, errorText } from "./shared";
 
@@ -89,21 +89,31 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
           saved = { ...prev, ...clean };
         }
         setDeals((list) => (list || []).map((d) => (d.id === id ? saved : d)));
-        const prevStage = dealStageName(prev, stagesOf(pipelineById.get(prev.pipeline_id)));
-        const stageMoved = (fields.pipeline_id && fields.pipeline_id !== prev.pipeline_id) || (patch.stage && patch.stage !== prevStage);
+        // Same entries as the board: a stage move (with stage ids, which the Forecast tab's time in stage and stage
+        // conversion read; 'Stage updated to "X"' without ids was invisible to them) and / or a status change.
+        const prevPipeline = pipelineById.get(prev.pipeline_id) || null;
+        const prevStageObj = findStage(prev, stagesOf(prevPipeline));
+        const prevStage = prevStageObj?.name || dealStageName(prev, stagesOf(prevPipeline));
+        const movedPipeline = Boolean(fields.pipeline_id && prev.pipeline_id && fields.pipeline_id !== prev.pipeline_id);
+        const stageMoved = movedPipeline || (patch.stage_id ? patch.stage_id !== (prevStageObj?.id || prev.stage_id || null) : Boolean(patch.stage && patch.stage !== prevStage));
         const statusChanged = patch.status && patch.status !== dealStatusOf(prev);
-        logDealActivity({
-          deal: saved,
-          accountId,
-          agencyId,
-          user: access.user,
-          title: statusChanged
-            ? `Opportunity ${saved.status === "open" ? "Reopened" : `Marked ${DEAL_STATUS_LABEL[saved.status]}`}: ${saved.title}`
-            : stageMoved ? `Opportunity Moved: ${saved.title}` : `Opportunity Updated: ${saved.title}`,
-          description: statusChanged && saved.status === "lost" && saved.lost_reason
-            ? `Lost reason: ${saved.lost_reason}${saved.lost_note ? ` - ${saved.lost_note}` : ""}`
-            : stageMoved ? `Stage updated to "${saved.stage}"` : "Details edited from the contact page",
-        });
+        const log = (title, description, extra = null) => logDealActivity({ deal: saved, accountId, agencyId, user: access.user, title, description, extra });
+        if (stageMoved) {
+          const nextPipeline = pipelineById.get(saved.pipeline_id);
+          const dest = movedPipeline && nextPipeline ? `${nextPipeline.name} › ${saved.stage}` : saved.stage;
+          log(`Opportunity Moved: ${saved.title}`, stageMoveText(prevStage, dest), {
+            from_stage_id: prevStageObj?.id || null,
+            to_stage_id: saved.stage_id || null,
+            pipeline_id: saved.pipeline_id || null,
+          });
+        }
+        if (statusChanged) {
+          log(
+            `Opportunity ${saved.status === "open" ? "Reopened" : `Marked ${DEAL_STATUS_LABEL[saved.status]}`}: ${saved.title}`,
+            saved.status === "lost" && saved.lost_reason ? `Lost reason: ${saved.lost_reason}${saved.lost_note ? ` - ${saved.lost_note}` : ""}` : `Status set to ${saved.status}`
+          );
+        }
+        if (!stageMoved && !statusChanged) log(`Opportunity Updated: ${saved.title}`, "Details edited from the contact page");
         toast.success("Opportunity updated");
       } else {
         if (!access.uid) throw Object.assign(new Error("Not signed in"), { code: "permission-denied" });

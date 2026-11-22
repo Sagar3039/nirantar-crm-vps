@@ -13,7 +13,7 @@
  * Request keys follow src/lib/accessRequests.js: a staff permission module id ("payments", "account_tools"),
  * "recordings", or "settings:<tabId>" for admin-only Settings tabs.
  */
-import { isModuleEnabled } from "@/lib/permissions";
+import { hasSubPermission, isModuleEnabled } from "@/lib/permissions";
 import { canAccessRecordings } from "@/lib/recordingService";
 
 /** Waiting for the account doc; render nothing yet rather than flash a wall (or a lock) at an admin. */
@@ -81,7 +81,7 @@ export function pageRoleLock(path, { isAdmin, scopedUser, pending, label, icon }
  * Settings tabs that need more than "can use this account". `who`:
  *   "billing" - agency owners (and platform admins) only; SaaS clients' own admins too
  *   "admin"   - admins of this account only
- *   permKey   - admins, or staff whose permission module is on
+ *   permKey   - admins, or staff whose permission module is on (and, with `sub`, that checkbox ticked)
  */
 export const SETTINGS_TAB_ACCESS = {
   billing: {
@@ -151,18 +151,21 @@ export const SETTINGS_TAB_ACCESS = {
   },
   "custom-fields": {
     who: "account_tools",
+    sub: "custom_fields",
     label: "Custom Fields",
     reason: "Custom fields are part of the Account Tools permission, which your role doesn't include.",
     help: "An account admin can turn on Account Tools for you in Settings > My Staff.",
   },
   "custom-values": {
     who: "account_tools",
+    sub: "custom_fields",
     label: "Custom Values",
     reason: "Custom values are part of the Account Tools permission, which your role doesn't include.",
     help: "An account admin can turn on Account Tools for you in Settings > My Staff.",
   },
   domains: {
     who: "account_tools",
+    sub: "domains",
     label: "Domains & URL Redirects",
     reason: "Domains and URL redirects are part of the Account Tools permission, which your role doesn't include.",
     help: "An account admin can turn on Account Tools for you in Settings > My Staff.",
@@ -187,7 +190,9 @@ export function settingsRoleLock(tabId, { isAdmin, canManageBilling, scopedUser,
   }
   else if (rule.who === "admin") open = isAdmin;
   else {
-    open = isAdmin || isModuleEnabled(scopedUser, rule.who);
+    // `sub`: the tab also needs that Account Tools checkbox (firestore.rules checks it on CustomField / CustomValue /
+    // UrlRedirect writes).
+    open = isAdmin || (rule.sub ? hasSubPermission(scopedUser, rule.who, rule.sub) : isModuleEnabled(scopedUser, rule.who));
     requestKey = rule.who;
   }
   if (open) return null;

@@ -117,6 +117,17 @@ Every date the app writes is an ISO string. `serverTimestamp()` is not used anyw
 | A7 | Agency Dashboard "Pipeline Review" | `Dashboard.jsx:856` | none | A made-up "Today, 2:00 – 4:00 PM" slot. | Removed. |
 | A8 | Audit log actor | `src/components/settings/agency/AuditLogTable.jsx:148` | `actor_uid` without an email | Showed a raw uid. | "Team member", with the uid in a tooltip. |
 
+## After merging main (2026-11-22)
+
+Parallel sweeps on main fixed some of the same rows; the merge keeps one implementation each:
+
+- **O1 (deal currency):** main's `dealModel.currencyFor` (saved, country, time-zone country, INR) is the single rule. `functions/src/lib/accountCurrency.js` now just re-exports it for the reports, so there is one country table on the server.
+- **M5 (workflow Completed):** main's `completedCount()` (completed_count, else run_count minus failed) replaces this branch's version.
+- **V10 (calendar default zone):** main's fix (sub-account zone, else viewer, else IST) replaces this branch's.
+- **V7 (all-day):** main's `whenLabel` provides the "All day" label in the calendar views; this branch's `appointmentStart` still buckets all-day events on their own date.
+- **C1 / L1:** the Deal trigger's bookkeeping now runs both main's last-activity stamp and this branch's opportunity-columns sync. L1 (Last Activity) is fixed on main; the Contacts default columns use main's `last_activity_at`.
+- **L9 (Team permission keys):** addressed by the Team permissions change on main.
+
 ## Left as is (flagged)
 
 | # | Field / area | Reader | Problem | Why left / next step |

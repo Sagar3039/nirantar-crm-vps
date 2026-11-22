@@ -574,6 +574,21 @@ export function updatePatch(row, existing, contact) {
   return patch;
 }
 
+/**
+ * Why a row (or a batch of rows) could not be saved, in words for the import report and the Bulk Actions record.
+ * A Firestore error's own message is for developers ("Transaction too big. Decrease transaction size.",
+ * "Function WriteBatch.set() called with invalid data..."), so only its code is turned into a sentence.
+ */
+export function importErrorReason(err) {
+  const code = String(err?.code || "").replace(/^[a-z]+\//, "");
+  if (code.includes("permission-denied")) return "You don't have permission to save this";
+  if (code.includes("unavailable") || code.includes("deadline-exceeded")) return "Connection lost while saving";
+  if (code === "resource-exhausted") return "Too many changes at once. Try again in a minute";
+  if (code === "invalid-argument") return "A value in this row can't be saved";
+  if (code || err?.name === "FirebaseError") return "Could not be saved";
+  return err?.message || "Could not be saved";
+}
+
 /** Firestore rejects undefined: turn it into null (top level and one level down). */
 export function withoutUndefined(obj) {
   const out = {};

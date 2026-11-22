@@ -40,6 +40,7 @@ const waveFiles = [
   'notifications-center.test.js',
   'conversation-state.test.js',
   'conversations-channels.test.js',
+  'message-info.test.js',
   'sites-model.test.js',
   'growth-reporting.test.js',
   'report-server-parity.test.js',
@@ -57,6 +58,7 @@ const waveFiles = [
   'data-rights.test.js',
   'security-hardening.test.js',
   'subaccount-admin-scope.test.js',
+  'team-permissions.test.js',
   'error-reporting.test.js',
   'browser-compat.test.js',
   'razorpay-billing.test.js',
@@ -68,6 +70,12 @@ const waveFiles = [
   'pwa.test.js',
   'bulk-actions.test.js',
   'field-sweep.test.js',
+  // Workflows list helpers (counters, folders, import / export) - existed but was never run by `npm test`.
+  'workflow-list.test.js',
+  'workflow-sweep.test.js',
+  'pipelines-sweep.test.js',
+  'calendars-sweep.test.js',
+  'last-activity.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

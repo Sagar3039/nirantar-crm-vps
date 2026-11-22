@@ -9,18 +9,27 @@
  *   In-app = the top-bar bell (a Notification doc, same shape as automation/staffNotify.js writes).
  */
 
+const engine = require("../engine");
+
 const DUE_UNITS = { hours: 3600000, days: 86400000 };
 
-/** Due date of a new task: a date (YYYY-MM-DD) for whole days, an ISO time for hours, "" for none. */
-function taskDueDate(cfg, now = Date.now()) {
+/** The calendar date of instant `ms` in the sub-account's time zone (UTC when it has none). */
+const localDate = (ms, timeZone) => engine.calendarDateOf(ms, engine.validTimeZone(timeZone) ? timeZone : "UTC");
+
+/**
+ * Due date of a new task: a date (YYYY-MM-DD) for whole days, an ISO time for hours, "" for none. Whole days are
+ * counted on the sub-account's calendar (`timeZone`): "due in 1 day" at 02:00 in India is tomorrow there, not today
+ * (which is what the UTC date said).
+ */
+function taskDueDate(cfg, now = Date.now(), timeZone = null) {
   if (cfg.due_unit && DUE_UNITS[cfg.due_unit] !== undefined) {
     const n = Number(cfg.due_amount);
     if (!Number.isFinite(n) || n <= 0) return "";
-    const at = new Date(now + Math.min(n, 3650) * DUE_UNITS[cfg.due_unit]);
-    return cfg.due_unit === "hours" ? at.toISOString() : at.toISOString().slice(0, 10);
+    const at = now + Math.min(n, 3650) * DUE_UNITS[cfg.due_unit];
+    return cfg.due_unit === "hours" ? new Date(at).toISOString() : localDate(at, timeZone);
   }
   const days = Number(cfg.due_in_days);
-  return Number.isFinite(days) && days > 0 ? new Date(now + days * 86400000).toISOString().slice(0, 10) : "";
+  return Number.isFinite(days) && days > 0 ? localDate(now + days * 86400000, timeZone) : "";
 }
 
 const TASK_TYPES = { call: "Call", sms: "SMS" };
@@ -43,7 +52,7 @@ async function taskFields(cfg, run, H) {
       note = ` Not assigned: ${pick.missing}.`;
     }
   }
-  return { kind, title, description, assignee, note, due: taskDueDate(cfg) };
+  return { kind, title, description, assignee, note, due: taskDueDate(cfg, Date.now(), H.accountTimeZone ? H.accountTimeZone(run) : null) };
 }
 
 async function runCreateTask(cfg, run, H) {

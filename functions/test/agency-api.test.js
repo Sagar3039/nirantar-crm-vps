@@ -211,7 +211,7 @@ test("api: a sub-account with no pipeline gets the three default pipelines befor
   assert.equal(r.body.data.stage, "New Lead");
   assert.equal(r.body.data.status, "open");
   assert.equal(r.body.data.source, "API");
-  // No saved currency or country: the product default (lib/accountCurrency.js), as the app shows it - not USD.
+  // No currency, country or time zone saved: the product default (INR), not USD (dealModel.currencyFor).
   assert.equal(r.body.data.currency, "INR");
   assert.ok(r.body.data.last_stage_change && r.body.data.last_status_change);
   // Never again once it has pipelines.

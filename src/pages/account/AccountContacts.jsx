@@ -51,6 +51,9 @@ import { contactDndLabel, contactSortValue, isTrackedContactColumn } from "@/lib
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
+import LastActivityCell from "@/components/contacts/LastActivityCell";
+import { stripServerContactFields } from "@/lib/lastActivity";
+import { compareByLastActivity } from "@/lib/contactListModel";
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -194,7 +197,8 @@ const ALL_52_COLUMNS = [
   { key: "email", label: "Email", defaultVisible: true, sortable: true },
   { key: "company", label: "Business", defaultVisible: true, sortable: true },
   { key: "created_date", label: "Created", defaultVisible: true, sortable: true },
-  { key: "last_contacted", label: "Last Activity", defaultVisible: true, sortable: true },
+  // Kept by the server (functions/src/lib/lastActivity.js); older contacts fall back to their legacy fields.
+  { key: "last_activity_at", label: "Last Activity", defaultVisible: true, sortable: true },
   { key: "tags", label: "Tags", defaultVisible: true, sortable: true },
   { key: "status", label: "Contact Type / Status", defaultVisible: false, sortable: true },
   { key: "first_name", label: "First Name", defaultVisible: false, sortable: true },
@@ -248,7 +252,7 @@ const ALL_52_COLUMNS = [
 // (contactListModel.UNTRACKED_CONTACT_COLUMNS; see docs/audit/FIELD_SWEEP_2026-11-22.md).
 const CONTACT_COLUMNS = ALL_52_COLUMNS.filter((c) => isTrackedContactColumn(c.key));
 
-const DEFAULT_VISIBLE_KEYS = ["name", "phone", "email", "company", "created_date", "last_contacted", "tags"];
+const DEFAULT_VISIBLE_KEYS = ["name", "phone", "email", "company", "created_date", "last_activity_at", "tags"];
 
 export default function AccountContacts() {
   const { accountId } = useParams();
@@ -593,6 +597,8 @@ export default function AccountContacts() {
   // Sorted list
   const sortedContacts = useMemo(() => {
     return [...filteredContacts].sort((a, b) => {
+      // Contacts with no activity yet go last in either direction.
+      if (sortField === "last_activity_at") return compareByLastActivity(a, b, sortDirection);
       let valA = a[sortField] ?? "";
       let valB = b[sortField] ?? "";
 
@@ -841,7 +847,7 @@ export default function AccountContacts() {
       const currentUser = auth.currentUser;
       // A tag typed but not yet confirmed with Enter is still a tag the person meant to add.
       const tags = withPendingTag(addForm.tags, addTagInput);
-      const payload = {
+      const payload = stripServerContactFields({
         ...addForm,
         tags,
         first_name: addForm.first_name.trim(),
@@ -850,13 +856,13 @@ export default function AccountContacts() {
         phone: (addForm.phone || "").trim(),
         company: (addForm.company || "").trim(),
         custom_fields: addCustomValues,
+        // No last activity: creating a contact is not an interaction (the server sets it on the first one).
         created_date: nowIso,
-        last_contacted: nowIso,
         sub_account_id: accountId,
         created_source: "manual",
         created_by_id: currentUser?.uid || "crm_user",
         created_by_name: currentUser?.displayName || currentUser?.email || "CRM UI"
-      };
+      });
 
       const created = await _addDoc("Contact", payload);
       setContacts(prev => [created, ...prev]);
@@ -1293,7 +1299,8 @@ export default function AccountContacts() {
     { label: "Name A–Z", field: "name", dir: "asc" },
     { label: "Name Z–A", field: "name", dir: "desc" },
     { label: "Business A–Z", field: "company", dir: "asc" },
-    { label: "Recent Activity", field: "last_contacted", dir: "desc" }
+    { label: "Recent Activity", field: "last_activity_at", dir: "desc" },
+    { label: "Least Recent Activity", field: "last_activity_at", dir: "asc" }
   ];
   const activeSortLabel = SORT_OPTIONS.find(o => o.field === sortField && o.dir === sortDirection)?.label
     || (ALL_52_COLUMNS.find(c => c.key === sortField)?.label ?? "Custom");
@@ -1975,10 +1982,10 @@ export default function AccountContacts() {
                               );
                             }
 
-                            if (colKey === "last_contacted") {
+                            if (colKey === "last_activity_at") {
                               return (
-                                <td key="last_contacted" className={cn(cell, "tabular-nums text-ink-3")}>
-                                  {c.last_contacted ? formatDateTimeEDT(c.last_contacted) : <span className="text-ink-4">—</span>}
+                                <td key="last_activity_at" className={cn(cell, "tabular-nums text-ink-3")}>
+                                  <LastActivityCell contact={c} />
                                 </td>
                               );
                             }

@@ -415,7 +415,8 @@ async function syncConnection(connIn, { fetchImpl = fetch } = {}) {
         if (pulled.nextSyncToken) tokens[calendarId] = pulled.nextSyncToken;
         batches.push({
           calendarId,
-          rows: pulled.events.map((raw) => ({ raw, mapped: adapter.map(raw) })),
+          // Google all-day dates are days in the calendar's own zone (pulled.timeZone); Outlook ignores the option.
+          rows: pulled.events.map((raw) => ({ raw, mapped: adapter.map(raw, { timeZone: pulled.timeZone }) })),
           reconcile: conn.provider === "outlook" && pulled.complete !== false,
         });
       }

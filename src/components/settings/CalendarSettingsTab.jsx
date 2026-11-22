@@ -69,7 +69,8 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator
 } from "@/components/ui/dropdown-menu";
-import { TIME_OPTIONS, TIMEZONES, defaultCalendarTimezone } from "./calendar/constants";
+import { TIME_OPTIONS, TIMEZONES, defaultCalendarTimezone, ianaOfScheduleZone } from "./calendar/constants";
+import { overrideError, zoneMismatch } from "@/components/calendar/calendarModel";
 import {
   IconAction,
   Th,
@@ -92,13 +93,16 @@ function optionsWithCurrent(options, value, labelFor = (v) => v) {
   ));
 }
 
-/** Default availability (Mon-Fri 8-5, in the viewer's own time zone) for someone who has no saved CalendarSchedule yet. */
-function defaultSchedule() {
+/**
+ * Default availability (Mon-Fri 8-5) for someone who has no saved CalendarSchedule yet, in the sub-account's zone (what
+ * the booking server uses for them), else the viewer's own, else IST.
+ */
+function defaultSchedule(accountTimezone) {
   const day = (enabled) => ({ enabled, slots: enabled ? [{ start: "08:00 AM", end: "05:00 PM" }] : [] });
   return {
     schedule_name: "Work Hours",
     is_default: true,
-    timezone: defaultCalendarTimezone(),
+    timezone: defaultCalendarTimezone(accountTimezone),
     active_calendars_count: 1,
     weekly_hours: { Sun: day(false), Mon: day(true), Tue: day(true), Wed: day(true), Thu: day(true), Fri: day(true), Sat: day(false) },
     date_specific_hours: []
@@ -206,9 +210,24 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
   const [savingPrefs, setSavingPrefs] = useState(false);
 
   // ================= 2. LIVE SCHEDULE / AVAILABILITY (Firestore doc: CalendarSchedule) =================
-  const [scheduleData, setScheduleData] = useState(defaultSchedule);
+  // The sub-account's own time zone (Settings > Business Profile): default for new schedules and the mismatch hint.
+  const [accountTimezone, setAccountTimezone] = useState("");
+  const [scheduleData, setScheduleData] = useState(() => defaultSchedule());
+  // timezone_repair / timezone_confirmed of the saved doc (functions/scripts/repairCalendarTimezones.js)
+  const [scheduleZoneMeta, setScheduleZoneMeta] = useState({});
   const [isScheduleDirty, setIsScheduleDirty] = useState(false);
   const [savingSchedule, setSavingSchedule] = useState(false);
+
+  useEffect(() => {
+    if (!accountId) return undefined;
+    let alive = true;
+    getDoc(doc(db, "SubAccount", accountId))
+      .then((snap) => alive && setAccountTimezone(snap.exists() ? String(snap.data().timezone || "") : ""))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [accountId]);
 
   // ================= FETCH STAFF MEMBERS =================
   // crmListAssignees (via listAssignees) may be called by any member of the account; listSubAccountStaff is
@@ -326,27 +345,30 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     try {
       const schedDoc = await getDoc(doc(db, "CalendarSchedule", `${accountId}_${targetStaff}`));
       if (!schedDoc.exists()) {
-        setScheduleData(defaultSchedule()); // not the previous team member's hours
+        setScheduleData(defaultSchedule(accountTimezone)); // not the previous team member's hours
+        setScheduleZoneMeta({});
       } else {
         const d = schedDoc.data();
         setScheduleData({
           schedule_name: d.schedule_name || "Work Hours",
           is_default: d.is_default !== false,
-          timezone: d.timezone || defaultCalendarTimezone(),
+          timezone: d.timezone || defaultCalendarTimezone(accountTimezone),
           active_calendars_count: d.active_calendars_count || 1,
           weekly_hours: d.weekly_hours || defaultSchedule().weekly_hours,
           date_specific_hours: d.date_specific_hours || []
         });
+        setScheduleZoneMeta({ timezone_repair: d.timezone_repair || null, timezone_confirmed: d.timezone_confirmed === true });
       }
       setIsScheduleDirty(false);
     } catch (err) {
       // No schedule saved for this person yet (the rule refuses reads of a missing doc): keep the default hours.
       if (err?.code === "permission-denied") {
-        setScheduleData(defaultSchedule());
+        setScheduleData(defaultSchedule(accountTimezone));
+        setScheduleZoneMeta({});
         setIsScheduleDirty(false);
       } else console.warn("Could not load schedule:", err);
     }
-  }, [accountId, selectedStaffId]);
+  }, [accountId, selectedStaffId, accountTimezone]);
 
   // Initial load
   useEffect(() => {
@@ -411,17 +433,26 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     if (scheduleReadOnly) return;
     setSavingSchedule(true);
     const targetStaff = selectedStaffId || "default";
+    const now = new Date().toISOString();
+    // Saving after the time zone repair is the person's answer to it: recorded so the notice goes away, and a zone set
+    // back to the old New York default is marked as chosen (the repair script never touches it again).
+    const repair = scheduleZoneMeta.timezone_repair;
+    const zoneChoice = repair && !repair.acknowledged_at
+      ? { timezone_repair: { ...repair, acknowledged_at: now }, ...(scheduleData.timezone === repair.from ? { timezone_confirmed: true } : {}) }
+      : {};
     try {
       await setDoc(
         doc(db, "CalendarSchedule", `${accountId}_${targetStaff}`),
         {
           ...scheduleData,
+          ...zoneChoice,
           staff_id: targetStaff,
           sub_account_id: accountId,
-          updated_at: new Date().toISOString()
+          updated_at: now
         },
         { merge: true }
       );
+      if (zoneChoice.timezone_repair) setScheduleZoneMeta((m) => ({ ...m, ...zoneChoice }));
       setIsScheduleDirty(false);
       toast.success("Schedule saved");
     } catch (err) {
@@ -601,15 +632,18 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     if (scheduleReadOnly) return;
     const ok = await confirmAction({
       title: `Reset “${scheduleData.schedule_name}” to the default hours?`,
-      description:
-        "Weekly hours go back to Monday–Friday, 8:00 AM–5:00 PM, the time zone to New York, and all date-specific hours are cleared. Nothing is saved until you click Save Changes.",
+      description: `Weekly hours go back to Monday–Friday, 8:00 AM–5:00 PM, the time zone to ${ianaOfScheduleZone(defaultCalendarTimezone(accountTimezone)).replace(/_/g, " ") || "your account's"}, and all date-specific hours are cleared. Nothing is saved until you click Save Changes.`,
       confirmText: "Reset Schedule",
       tone: "danger"
     });
     if (!ok) return;
-    setScheduleData(defaultSchedule());
+    setScheduleData(defaultSchedule(accountTimezone));
     setIsScheduleDirty(true);
   };
+
+  // Hours in a zone other than the account's (e.g. New York by accident): shown next to the time zone.
+  const scheduleMismatch = zoneMismatch(scheduleData.timezone, accountTimezone);
+  const scheduleRepair = scheduleZoneMeta.timezone_repair && !scheduleZoneMeta.timezone_repair.acknowledged_at ? scheduleZoneMeta.timezone_repair : null;
 
   const setInApp = (patch) => setPreferences({ ...preferences, in_app: { ...preferences.in_app, ...patch } });
   const setWidget = (patch) => setPreferences({ ...preferences, widget: { ...preferences.widget, ...patch } });
@@ -1021,6 +1055,43 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                   {optionsWithCurrent(TIMEZONES, scheduleData.timezone)}
                 </NativeSelect>
               </Field>
+              {scheduleRepair ? (
+                <div role="status" className="flex flex-wrap items-center gap-2 py-3 text-[12.5px] text-ink-2">
+                  <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
+                  <p className="min-w-0 flex-1">
+                    We changed this time zone from {ianaOfScheduleZone(scheduleRepair.from).replace(/_/g, " ")} to {ianaOfScheduleZone(scheduleRepair.to).replace(/_/g, " ")} because New York was an old default, not a choice. Click Save Changes to keep the zone above{scheduleReadOnly ? "" : ", or switch back"}.
+                  </p>
+                  {scheduleData.timezone !== scheduleRepair.from && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setScheduleData({ ...scheduleData, timezone: scheduleRepair.from });
+                        setIsScheduleDirty(true);
+                      }}
+                    >
+                      Switch Back to New York
+                    </Button>
+                  )}
+                </div>
+              ) : scheduleMismatch ? (
+                <div role="status" className="flex flex-wrap items-center gap-2 py-3 text-[12.5px] text-amber-300">
+                  <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                  <p className="min-w-0 flex-1">
+                    These hours are in {scheduleMismatch.scheduleZone.replace(/_/g, " ")} time, but this account is set to {scheduleMismatch.accountZone.replace(/_/g, " ")}: 8:00 AM here is {scheduleMismatch.example} there.
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setScheduleData({ ...scheduleData, timezone: defaultCalendarTimezone(accountTimezone) });
+                      setIsScheduleDirty(true);
+                    }}
+                  >
+                    Use {scheduleMismatch.accountZone.replace(/_/g, " ")}
+                  </Button>
+                </div>
+              ) : null}
               </fieldset>
             </div>
           </Section>
@@ -1217,6 +1288,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
         groups={groups}
         currentUid={user?.uid || user?.id || ""}
         onSaved={fetchCalendars}
+        accountTimezone={accountTimezone}
       />
 
       {/* ================= DIALOG: NEW GROUP ================= */}
@@ -1303,8 +1375,10 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
         submitText="Add Override"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!dateSpecificForm.date) {
-            toast.error("Pick a date first.");
+          // An end at or before the start used to save "hours" the server reads as none: the whole day was blocked.
+          const problem = overrideError(dateSpecificForm);
+          if (problem) {
+            toast.error(problem);
             return;
           }
           const updated = [...scheduleData.date_specific_hours, { ...dateSpecificForm }];
@@ -1338,6 +1412,9 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
           </div>
           {!dateSpecificForm.unavailable && (
             <div className="grid grid-cols-2 gap-3">
+              {dateSpecificForm.date && overrideError(dateSpecificForm) && (
+                <p role="alert" className="col-span-2 text-[12px] text-red-400">{overrideError(dateSpecificForm)}</p>
+              )}
               <Field label="Start time">
                 <NativeSelect value={dateSpecificForm.startTime} onChange={(e) => setDateSpecificForm({ ...dateSpecificForm, startTime: e.target.value })}>
                   {optionsWithCurrent(TIME_OPTIONS, dateSpecificForm.startTime)}

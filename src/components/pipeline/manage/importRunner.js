@@ -12,19 +12,12 @@ import { collection, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { dealWriteFields, fetchDeals } from "@/lib/pipelineOps";
 import { startBrowserBulkAction } from "@/lib/bulkActions";
-import { contactDocFor, createPatch, updatePatch, mergeRows, withoutUndefined } from "./importModel";
+import { contactDocFor, createPatch, updatePatch, mergeRows, withoutUndefined, importErrorReason as errorReason } from "./importModel";
 
 const CHUNK = 400; // Firestore batches hold up to 500 writes
 
 export function newImportBatchId() {
   return `imp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function errorReason(err) {
-  const code = String(err?.code || "");
-  if (code.includes("permission-denied")) return "You don't have permission to save this";
-  if (code.includes("unavailable")) return "Connection lost while saving";
-  return err?.message || "Could not be saved";
 }
 
 /**

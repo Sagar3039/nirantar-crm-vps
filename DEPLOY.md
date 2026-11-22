@@ -338,6 +338,57 @@ stamp the Twilio account a sub-account uses now, which is wrong for one that swi
 would then ask the wrong account and treat its 404 as "gone"). Only use it if no sub-account ever changed its Twilio
 account.
 
+### Calendar time zones left on the old New York default (once, after the calendars sweep is live)
+
+Schedules saved before 2026-11-21 (Settings > Calendars > Availability) and calendars' custom hours saved before the
+2026-11-22 calendars sweep could carry `GMT-05:00 America/New_York (EST)` only because it was the pre-filled default
+(the calendar editor even fell back to it for browsers reporting `Asia/Calcutta`). For an Indian business that offers
+8 AM-5 PM as 6:30 PM-3:30 AM IST. New schedules no longer get it; the existing ones need this one-off repair.
+Deploy functions + hosting from the sweep first (the app shows a notice on every repaired schedule and calendar),
+then dry run, read the list, and apply:
+
+### Contact "Last Activity" (backfill once, after step 2)
+
+The Contacts tables (sub-account and agency), their "Recent activity" sort and the smart-list "Last Activity"
+condition now read one field, `Contact.last_activity_at` (+ `last_activity_type`), kept by the server
+(`functions/src/lib/lastActivity.js`): messages in and out on every channel, calls, voicemails, notes and tasks a
+person adds, bookings, form submissions, lead ads, deals created / moved / won / lost, payments, e-sign documents and
+contact files. Not counted: "Contact created", profile edits, opt-in / opt-out logs, email opens / clicks / bounces,
+trigger-link clicks, workflow-made notes and tasks, imports. No new function and no new index: the existing
+`automationOnActivityWrite`, `automationOnAppointmentWrite`, `automationOnDealWrite`, `automationOnPayTransaction`,
+`automationOnPayInvoice` triggers and the form / website-chat / lead-ad / documents functions do it, so deploy the
+whole functions codebase of this release (in batches, as above).
+
+Then fill the history (contacts from before this release otherwise show their old `last_activity` / `last_contacted`
+values, or "—"). Dry run first, then `--apply`; per sub-account or all; safe to re-run and to run while the app is
+live (it only ever moves a contact's time forward, one transaction per contact):
+
+```bash
+cd functions
+gcloud auth application-default login
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/repairCalendarTimezones.js            # dry run: what would change and why not
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/repairCalendarTimezones.js --apply    # repair
+```
+
+It only changes a schedule / calendar whose zone is **exactly** that old default label, in a sub-account that is in
+India (time zone IST, or no time zone and country India / dialling code +91; a sub-account set to any other zone is
+never touched), that nobody confirmed in the app (`timezone_confirmed`) and that was last saved before the default
+changed (`--schedules-before=<ISO>`, default 2026-11-21T09:54:26Z; `--calendars-before=<ISO>`, default now). Each
+repair sets the zone to IST and stamps `timezone_repair { from, to, at, by }`; the app then tells the account "we
+changed this time zone ... because New York was an old default" (Availability: with a one-click Switch Back;
+calendar custom hours: next to the zone picker), and saving records the choice. To undo the whole run for schedules nobody touched since: `--revert` (dry run) then `--revert --apply`.
+Safe to re-run. No new index or rules change is needed.
+
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/backfillLastActivity.js                      # dry run, every sub-account
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/backfillLastActivity.js --account=<subAccountId> --verbose
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/backfillLastActivity.js --apply              # write, every sub-account
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/backfillLastActivity.js --apply --account=<subAccountId>
+```
+
+`firestore.rules` (step 4) now refuses browser writes of `last_activity_at` / `last_activity_type` (create, or any
+change on update). The new web app never sends them; a tab still running the previous build can fail to save an
+agency-Contacts edit of a contact that had new activity after the form was opened (reload fixes it).
+
 ### Error reports and uptime check
 
 Two new public HTTP functions in us-central1 (`functions/src/observability.js`). Deploy them before hosting, because

@@ -1,4 +1,5 @@
-import { browserTimeZone, canonicalTimeZone } from "@/lib/localeDefaults";
+// Relative import (not "@/"): tests/calendars-sweep.test.js loads this file in Node.
+import { browserTimeZone, canonicalTimeZone, isValidTimeZone } from "../../../lib/localeDefaults.js";
 
 // Time slots from 12:00 AM to 11:30 PM, every 30 minutes.
 export const TIME_OPTIONS = [
@@ -29,14 +30,58 @@ export const TIMEZONES = [
   { value: "GMT+00:00 UTC (UTC)", label: "GMT+00:00 UTC (UTC)" }
 ];
 
+export const IST_SCHEDULE_ZONE = "GMT+05:30 Asia/Kolkata (IST)";
+/** The value every unsaved schedule used to show (and many saved without touching it). */
+export const LEGACY_DEFAULT_SCHEDULE_ZONE = "GMT-05:00 America/New_York (EST)";
+
+/** "GMT-05:00 America/New_York (EST)" | "America/New_York" | "GMT+00:00 UTC (UTC)" -> IANA zone ("" when none). */
+export function ianaOfScheduleZone(value) {
+  const s = String(value || "").trim();
+  if (!s) return "";
+  const canon = canonicalTimeZone(s);
+  if (isValidTimeZone(canon) && !/\s/.test(canon)) return canon;
+  const m = /([A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+)/.exec(s);
+  if (m && isValidTimeZone(m[1])) return canonicalTimeZone(m[1]);
+  return /\bUTC\b/.test(s) ? "UTC" : "";
+}
+
 /**
- * Time zone for a schedule nobody has saved yet: the entry for the viewer's own zone, else India (the product's home
- * market). It used to be New York for everyone.
+ * Stored label for any IANA zone: the list entry when there is one, else one in the same shape
+ * ("GMT+05:45 Asia/Kathmandu (GMT+5:45)") - the server reads the zone name out of it.
  */
-export function defaultCalendarTimezone(zone = browserTimeZone()) {
+export function scheduleZoneLabel(zone, at = new Date()) {
   const tz = canonicalTimeZone(zone);
-  const match = TIMEZONES.find((t) => t.value.split(" ")[1] === tz);
-  return (match || TIMEZONES.find((t) => t.value.includes("Asia/Kolkata"))).value;
+  if (!isValidTimeZone(tz)) return "";
+  const listed = TIMEZONES.find((t) => ianaOfScheduleZone(t.value) === tz);
+  if (listed) return listed.value;
+  let abbr = tz;
+  let offsetMin = 0;
+  try {
+    abbr = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(at).find((p) => p.type === "timeZoneName")?.value || tz;
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(at);
+    const g = (t) => Number(parts.find((p) => p.type === t)?.value);
+    offsetMin = Math.round((Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute")) - Math.floor(at.getTime() / 60000) * 60000) / 60000);
+  } catch {
+    /* keep the defaults */
+  }
+  const sign = offsetMin < 0 ? "-" : "+";
+  const abs = Math.abs(offsetMin);
+  return `GMT${sign}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")} ${tz} (${abbr})`;
+}
+
+/**
+ * Time zone for a schedule nobody has saved yet: the first explicit candidate (the sub-account's zone), else the
+ * viewer's own, else India (the product's home market). It used to be New York for everyone, and the calendar editor
+ * fell back to New York for any browser zone missing from TIMEZONES - including "Asia/Calcutta", the name Chrome
+ * reports on many Indian PCs.
+ */
+export function defaultCalendarTimezone(...zones) {
+  const candidates = zones.length ? [...zones, browserTimeZone()] : [browserTimeZone()];
+  for (const z of candidates) {
+    const label = scheduleZoneLabel(z);
+    if (label) return label;
+  }
+  return IST_SCHEDULE_ZONE;
 }
 
 export const WEEK_DAYS = [

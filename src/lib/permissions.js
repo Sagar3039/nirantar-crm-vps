@@ -1,4 +1,4 @@
-import { Sliders, ShieldCheck, Calendar, Phone, Users } from "lucide-react";
+import { Sliders, Calendar, Phone, Users } from "lucide-react";
 
 /**
  * Single source of truth for the granular module / sub-permission tree used
@@ -22,34 +22,15 @@ import { Sliders, ShieldCheck, Calendar, Phone, Users } from "lucide-react";
  * because permissions were never configured for that user.
  */
 export const MODULE_PERMISSIONS_CONFIG = [
+  // Only toggles some check reads are listed (docs/audit/TEAM_PERMISSIONS_2026-11-22.md). Removed 2026-11-22 because
+  // nothing could enforce them: Audit Logs and Account Settings (admin-only: audit log, business profile, billing,
+  // staff), AI Studio, Blogs, Certificates, Communities, and the AI Agents voice / goals boxes (no such features).
   {
     id: "ai_agents",
     name: "AI Agents",
     icon: Sliders,
     subPermissions: [
-      { id: "manage_agents", label: "View & manage Managed Agents" },
-      { id: "manage_voice", label: "View & manage voice AI agents" },
-      { id: "view_goals", label: "View voice AI agent goals" },
-      { id: "manage_goals", label: "View & manage voice AI agent goals" },
-    ]
-  },
-  {
-    id: "audit_logs",
-    name: "Audit Logs",
-    icon: ShieldCheck,
-    subPermissions: [
-      { id: "view_logs", label: "View sub-account audit logs" },
-      { id: "export_logs", label: "Export audit activity history" },
-    ]
-  },
-  {
-    id: "account_settings",
-    name: "Account Settings",
-    icon: Sliders,
-    subPermissions: [
-      { id: "edit_profile", label: "View & update business profile settings" },
-      { id: "manage_billing", label: "Manage subscription and billing" },
-      { id: "manage_staff", label: "Add, edit, and remove staff members" },
+      { id: "manage_agents", label: "View & manage AI agents" },
     ]
   },
   {
@@ -58,17 +39,8 @@ export const MODULE_PERMISSIONS_CONFIG = [
     icon: Sliders,
     subPermissions: [
       { id: "custom_fields", label: "Manage custom fields and custom values" },
-      { id: "domains", label: "Manage domains and URL redirects" },
-      { id: "integrations", label: "Configure third-party integrations" },
-    ]
-  },
-  {
-    id: "ai_studio",
-    name: "AI Studio",
-    icon: Sliders,
-    subPermissions: [
-      { id: "ai_prompts", label: "Create and edit AI conversation prompts" },
-      { id: "ai_knowledge", label: "Upload and manage knowledge base documents" },
+      { id: "domains", label: "Manage URL redirects" },
+      { id: "integrations", label: "Configure the website chat widget" },
     ]
   },
   {
@@ -83,15 +55,6 @@ export const MODULE_PERMISSIONS_CONFIG = [
     ]
   },
   {
-    id: "blogs",
-    name: "Blogs",
-    icon: Sliders,
-    subPermissions: [
-      { id: "write_posts", label: "Create and edit blog posts" },
-      { id: "publish_posts", label: "Publish blog posts live" },
-    ]
-  },
-  {
     id: "calendars",
     name: "Calendars",
     icon: Calendar,
@@ -100,24 +63,6 @@ export const MODULE_PERMISSIONS_CONFIG = [
       { id: "book_appointments", label: "Book and schedule appointments" },
       { id: "cancel_appointments", label: "Cancel and remove appointments" },
       { id: "edit_availability", label: "Manage calendar settings and availability" },
-    ]
-  },
-  {
-    id: "certificates",
-    name: "Certificates",
-    icon: Sliders,
-    subPermissions: [
-      { id: "issue_cert", label: "Issue completion certificates" },
-      { id: "edit_cert_templates", label: "Design certificate templates" },
-    ]
-  },
-  {
-    id: "communities",
-    name: "Communities",
-    icon: Users,
-    subPermissions: [
-      { id: "view_communities", label: "Access community groups and channels" },
-      { id: "moderate_posts", label: "Moderate and remove user posts" },
     ]
   },
   {
@@ -218,8 +163,36 @@ export function hasSubPermission(user, moduleId, subPermissionId) {
   if (!isModuleEnabled(user, moduleId)) return false;
 
   const perm = user.permissions?.[moduleId];
-  if (!perm || typeof perm !== "object") return true;
-  return perm[subPermissionId] !== false;
+  let value = firstSet(perm, [subPermissionId, ...(SUB_ALIASES[moduleId]?.[subPermissionId] || [])]);
+  // The agency Team page stores calls under calling.make_calls.
+  if (value === undefined && moduleId === "conversations" && subPermissionId === "make_calls") {
+    value = firstSet(user.permissions?.calling, ["make_calls"]);
+  }
+  if (value === undefined) return !EXPLICIT_GRANT_SUBS.has(subPermissionId);
+  return value;
+}
+
+/**
+ * Legacy keys read when a granular checkbox was never stored (first stored one wins). The agency Team page writes
+ * generic keys (contacts.delete, contacts.export_import, calendars.book, conversations.send, ...); older My Staff
+ * documents may have only some boxes. Mirrors SUB_ALIASES in functions/src/lib/guard.js.
+ */
+export const SUB_ALIASES = Object.freeze({
+  contacts: { view_contacts: ["view"], edit_contacts: ["edit"], delete_contacts: ["delete"], export_contacts: ["export_import", "export"], import_contacts: ["import"], bulk_actions: ["export_import", "bulk"] },
+  opportunities: { view_deals: ["view"], create_deals: ["create", "edit"], edit_deals: ["edit"], delete_deals: ["delete"] },
+  automation: { view_workflows: ["view"], edit_workflows: ["edit"], delete_workflows: ["delete"], publish_workflows: ["publish"] },
+  calendars: { view_appointments: ["view"], book_appointments: ["book", "create"], cancel_appointments: ["delete"], edit_availability: ["edit"] },
+  conversations: { view_conversations: ["view"], send_sms: ["send"], send_email: ["send"], delete_messages: ["delete"] },
+  payments: { view_payments: ["view"], record_payments: ["edit"] },
+});
+
+/** Destructive boxes: never stored at all means not allowed, as the server and firestore.rules have always required. */
+export const EXPLICIT_GRANT_SUBS = Object.freeze(new Set(["delete_contacts", "delete_deals", "delete_workflows", "delete_messages", "cancel_appointments"]));
+
+function firstSet(mod, keys) {
+  if (!mod || typeof mod !== "object") return undefined;
+  for (const k of keys) if (typeof mod[k] === "boolean") return mod[k];
+  return undefined;
 }
 
 // Generic create/edit/delete action names, mapped to the closest granular
@@ -265,7 +238,7 @@ export const isSubAccountAdminRole = (role) => SUB_ACCOUNT_ADMIN_ROLES.includes(
  *
  * - role: the role recorded for this sub-account wins; without one the account-wide role (and its flags) applies,
  *   like roleFor() in firestore.rules.
- * - permissions: the sub-account's permissions object replaces the account-wide one when present. The account-wide
+ * - permissions: the sub-account's permissions object replaces the account-wide one module by module (a module the sub-account stores wins). The account-wide
  *   object stays available as `globalPermissions` for checks whose server side falls back per permission
  *   (e.g. canAccessRecordings vs staffModulePermission in firestore.rules).
  * - agencyOwnerHere: whether an agency owner owns THIS sub-account's agency. With `subAccount` (the SubAccount doc)
@@ -280,7 +253,8 @@ export function getScopedUser(user, accountId, subAccount = null) {
     : undefined;
   if (!scoped) return agencyOwnerHere === false ? { ...user, agencyOwnerHere } : user;
   const globalPermissions = user.permissions || {};
-  const permissions = scoped.permissions || globalPermissions;
+  // Per module, like the server (guard.moduleMapFor) and firestore.rules: a module this sub-account stores wins.
+  const permissions = scoped.permissions ? { ...globalPermissions, ...scoped.permissions } : globalPermissions;
   if (!scoped.role) return { ...user, permissions, globalPermissions, ...(user.isAgencyOwner ? { agencyOwnerHere } : {}) };
   return {
     ...user,
@@ -292,4 +266,14 @@ export function getScopedUser(user, accountId, subAccount = null) {
     permissions,
     globalPermissions,
   };
+}
+
+/**
+ * What a My Staff checkbox shows for a stored module map: the box, else its legacy key (agency Team page), else the
+ * default (ticked, except destructive boxes). Lets the editor show what the checks enforce, so opening and saving a
+ * person configured on the Team page never turns on something that was off there.
+ */
+export function storedBoxValue(mod, moduleId, box) {
+  const v = firstSet(mod, [box, ...(SUB_ALIASES[moduleId]?.[box] || [])]);
+  return v === undefined ? !EXPLICIT_GRANT_SUBS.has(box) : v;
 }

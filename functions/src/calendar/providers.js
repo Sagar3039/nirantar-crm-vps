@@ -19,6 +19,8 @@
  * tested without hitting the real APIs.
  */
 
+const { zonedToUtc, isValidTimeZone } = require("./availability");
+
 const GOOGLE_API = "https://www.googleapis.com/calendar/v3";
 const CALCOM_API = "https://api.cal.com/v2";
 const CALENDLY_API = "https://api.calendly.com";
@@ -68,23 +70,27 @@ function isoOrNull(v) {
 
 // ---------------------------------------------------------------- Google ---
 
-/** Google all-day events use { date: "YYYY-MM-DD" } with an EXCLUSIVE end date. */
-function googleTime(t, { isEnd = false } = {}) {
+/**
+ * Google all-day events use { date: "YYYY-MM-DD" } with an EXCLUSIVE end date. The date is a day in the calendar's
+ * own zone (events.list sends it as `timeZone`): an IST holiday runs 00:00-24:00 IST. Without a zone it falls back
+ * to UTC midnight (which put Indian all-day events at 5:30 AM and blocked 5:30 AM to 5:30 AM the next day).
+ */
+function googleTime(t, { isEnd = false, timeZone } = {}) {
   if (!t) return null;
   if (t.dateTime) return isoOrNull(t.dateTime);
   if (t.date) {
-    if (isEnd) {
-      // exclusive end -> last millisecond of the previous day
-      const end = new Date(`${t.date}T00:00:00.000Z`);
-      end.setUTCMilliseconds(-1);
-      return end.toISOString();
-    }
-    return isoOrNull(`${t.date}T00:00:00.000Z`);
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t.date);
+    const midnight = m && isValidTimeZone(timeZone)
+      ? zonedToUtc(Number(m[1]), Number(m[2]), Number(m[3]), 0, 0, timeZone)
+      : new Date(`${t.date}T00:00:00.000Z`).getTime();
+    if (!Number.isFinite(midnight)) return null;
+    // exclusive end -> last millisecond of the previous day
+    return new Date(isEnd ? midnight - 1 : midnight).toISOString();
   }
   return null;
 }
 
-function mapGoogleEvent(ev) {
+function mapGoogleEvent(ev, { timeZone } = {}) {
   if (!ev || !ev.id) return null;
   const cancelled = ev.status === "cancelled";
   const attendees = Array.isArray(ev.attendees) ? ev.attendees : [];
@@ -105,8 +111,8 @@ function mapGoogleEvent(ev) {
           title: ev.summary || "(No title)",
           description: ev.description || "",
           location: ev.location || (hasMeet ? "Google Meet" : ""),
-          start_time: googleTime(ev.start),
-          end_time: googleTime(ev.end, { isEnd: true }) || googleTime(ev.start),
+          start_time: googleTime(ev.start, { timeZone }),
+          end_time: googleTime(ev.end, { isEnd: true, timeZone }) || googleTime(ev.start, { timeZone }),
           type: hasMeet ? "meeting" : ev.location ? "in_person" : "other",
           status: "scheduled",
           contact_email: guest ? guest.email : "",
@@ -162,11 +168,15 @@ const google = {
     return out;
   },
 
-  /** Incremental pull. Returns { events, nextSyncToken }. Throws code "gone" if the token is stale. */
+  /**
+   * Incremental pull. Returns { events, nextSyncToken, timeZone } (timeZone = the calendar's own zone, which dates of
+   * all-day events are in: pass it to map). Throws code "gone" if the token is stale.
+   */
   async pull({ token, syncToken, timeMin, timeMax, fetchImpl = fetch, calendarId = "primary" }) {
     const events = [];
     let pageToken;
     let nextSyncToken = null;
+    let timeZone = null;
     do {
       const q = new URLSearchParams({ singleEvents: "true", maxResults: "250", showDeleted: "true" });
       if (syncToken) q.set("syncToken", syncToken);
@@ -179,8 +189,9 @@ const google = {
       events.push(...(page.items || []));
       pageToken = page.nextPageToken;
       nextSyncToken = page.nextSyncToken || nextSyncToken;
+      timeZone = page.timeZone || timeZone;
     } while (pageToken);
-    return { events, nextSyncToken };
+    return { events, nextSyncToken, timeZone };
   },
 
   async create({ token, appointment, fetchImpl = fetch, calendarId = "primary" }) {

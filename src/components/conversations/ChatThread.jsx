@@ -63,7 +63,12 @@ import { collection, query, where, onSnapshot, addDoc } from "firebase/firestore
 import { renderTemplate } from "@/lib/templateRender";
 import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal";
 import ConversationBubble, { formatSessionDateHeader, BubbleAvatar } from "@/components/conversations/ConversationBubble";
-import { COMPOSER_CHANNEL_TYPE, MAX_CHANNEL_TEXT, composerChannelFor, isChatComposerChannel } from "@/lib/conversationChannels";
+import { COMPOSER_CHANNEL_TYPE, MAX_CHANNEL_TEXT, composerChannelFor, isChatComposerChannel, isChatChannel as isChatType, channelSendErrorMessage } from "@/lib/conversationChannels";
+import { MessageMenu, MessageInfoSheet, copyToClipboard } from "@/components/conversations/MessageInfo";
+import { messageMenuItems, messageSource, replyChannelFor, replySubject, resendPlan, copyTextOf, resolvedOriginLink } from "@/lib/messageInfoModel";
+import { loadMessageExtras, resendMessage } from "@/lib/messageInfo";
+import { friendlySendError } from "@/lib/errorMessage";
+import { useNavigate } from "react-router-dom";
 import DltAssist from "@/components/sms/DltAssist";
 import WhatsAppComposerBar from "@/components/whatsapp/WhatsAppComposerBar";
 import { useWhatsAppStatus } from "@/components/whatsapp/useWhatsApp";
@@ -176,7 +181,9 @@ export default function ChatThread({
   currentUser = null,
   mailboxProvider,
   onMailboxProviderChange,
+  onViewActivity, // (message) => show the message's contact Activity timeline; no "View in Activity" item without it
 }) {
+  const navigate = useNavigate();
   const messagesContainerRef = useRef(null);
   const prevContactIdRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -193,6 +200,8 @@ export default function ChatThread({
   const [uploading, setUploading] = useState(0); // files still uploading
   const [isMinimized, setIsMinimized] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [infoId, setInfoId] = useState(null); // the message whose "Message Info" drawer is open
+  const [menuBusy, setMenuBusy] = useState({ id: null, key: "" }); // a resend / link lookup in flight
 
   const mailboxHook = useConnectedMailboxes({ enabled: channel === "Email" });
   // WhatsApp provider (Twilio or the WhatsApp Business Platform) decides the sender and the 24-hour window rule.
@@ -392,6 +401,84 @@ export default function ChatThread({
 
   const removeAttachment = (tempId) => setAttachments((prev) => prev.filter((a) => a.tempId !== tempId));
   const clearAttachment = () => setAttachments([]);
+
+  /* ── "⋮" message menu ─────────────────────────── */
+
+  // The drawer follows the live message (a delivery update while it is open shows up in it).
+  const infoMessage = useMemo(() => (infoId === null ? null : messages.find((m) => m.id === infoId) || null), [infoId, messages]);
+  useEffect(() => { setInfoId(null); }, [contact?.id]);
+
+  const resendStored = async (m) => {
+    if (menuBusy.id) return;
+    setMenuBusy({ id: m.id, key: "resend" });
+    try {
+      const res = await resendMessage({
+        message: m, contact, accountId, thread: messages, chatChannels,
+        fromNumber: selectedNumber || defaultNumber || phoneNumbers[0] || undefined,
+        mailboxProvider: mailboxProvider || undefined,
+        user: currentUser || auth.currentUser,
+      });
+      toast.success(res?.queued ? (res.notice || "Promotional SMS queued until 10:00 IST.") : "Message sent again");
+    } catch (err) {
+      const type = messageSource(m).type;
+      toast.error(isChatType(type)
+        ? channelSendErrorMessage(err, type)
+        : friendlySendError(err, type === "email" ? "email" : type === "whatsapp" ? "whatsapp" : "sms").message);
+    } finally {
+      setMenuBusy({ id: null, key: "" });
+    }
+  };
+
+  /**
+   * What "Retry" / "Resend" does for a failed message, or null when nothing can send it again from here: a stand-in
+   * the server never stored goes back to the page (composer / in-place resend, as before); a stored one is sent again
+   * through the send callables when that is safe (messageInfoModel.resendPlan).
+   */
+  const retryActionFor = (m) => {
+    const status = String(m?.status || "").toLowerCase();
+    if (status !== "failed" && status !== "undelivered") return null;
+    if (typeof m.id !== "string") return onRetry ? () => onRetry(m) : null;
+    return resendPlan(m, { contact, chatChannels }) ? () => resendStored(m) : null;
+  };
+
+  /** "Reply": the composer switches to the message's channel (email: "Re:" subject) and takes the cursor. */
+  const replyTo = (m, channelId) => {
+    setChannel?.(channelId);
+    if (channelId === "Email" && setEmailSubject && !String(emailSubject || "").trim()) setEmailSubject(replySubject(m.title));
+    setIsMinimized(false);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+
+  const menuItemsFor = (m) => {
+    if (m.status === "sending") return [];
+    return messageMenuItems(m, {
+      accountId,
+      canReply: Boolean(setChannel && replyChannelFor(m, { contact, chatChannels })),
+      canResend: Boolean(retryActionFor(m)),
+      canViewActivity: Boolean(onViewActivity),
+    });
+  };
+
+  const onMenuSelect = async (m, item) => {
+    if (item.key === "info") setInfoId(m.id);
+    else if (item.key === "copy") copyToClipboard(copyTextOf(m), "Message");
+    else if (item.key === "reply") {
+      const ch = replyChannelFor(m, { contact, chatChannels });
+      if (ch) replyTo(m, ch);
+    } else if (item.key === "resend") retryActionFor(m)?.();
+    else if (item.key === "activity") onViewActivity?.(m);
+    else if (item.key === "origin" && item.resolve) {
+      // campaign_id is a marketing campaign or (bulk email) a bulk action: look it up, then open the right page.
+      setMenuBusy({ id: m.id, key: "origin" });
+      try {
+        const src = messageSource(m);
+        const { origin } = await loadMessageExtras(src, accountId);
+        navigate(resolvedOriginLink(src, accountId, origin)?.href || item.href);
+      } finally {
+        setMenuBusy({ id: null, key: "" });
+      }
+    }
+  };
 
   // Filter messages: optionally hide internal notes
   const displayMessages = useMemo(() => {
@@ -659,6 +746,8 @@ export default function ChatThread({
 
               const m = item.data;
               const isIncoming = m.direction === "inbound" || m.from === "contact" || m.isIncoming === true;
+              const retry = retryActionFor(m);
+              const menuItems = menuItemsFor(m);
 
               return (
                 <ConversationBubble
@@ -669,8 +758,17 @@ export default function ChatThread({
                   currentUser={currentUser || auth.currentUser}
                   staffList={staffList}
                   isIncoming={isIncoming}
-                  onRetry={onRetry}
+                  onRetry={retry ? () => retry() : undefined}
+                  canRetry={Boolean(retry) && menuBusy.id !== m.id}
                   accountId={accountId}
+                  menu={menuItems.length ? (
+                    <MessageMenu
+                      items={menuItems}
+                      align={isIncoming ? "start" : "end"}
+                      busyKey={menuBusy.id === m.id ? menuBusy.key : ""}
+                      onSelect={(it) => onMenuSelect(m, it)}
+                    />
+                  ) : null}
                 />
               );
             })
@@ -1325,6 +1423,8 @@ export default function ChatThread({
           contact={contact}
           onInsert={(text) => setMessage((p) => (p ? `${p}\n${text}` : text))}
         />
+
+        <MessageInfoSheet message={infoMessage} contactName={name} accountId={accountId} onClose={() => setInfoId(null)} />
 
         {/* Sub-Modal: Create New Real Text Snippet */}
         {showCreateSnippetModal && (

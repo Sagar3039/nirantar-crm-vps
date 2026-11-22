@@ -1,11 +1,12 @@
 /**
  * Sorting and quick filters for contact tables (the agency-wide Contacts page). Same field meanings as the
- * sub-account Contacts page and smart lists: "created" is created_date / created_at, "last activity" is
- * last_contacted, else last_activity_at, else the last update (see smartListFilter.contactValue).
+ * sub-account Contacts page and smart lists: "created" is created_date / created_at, "last activity" is the
+ * server-kept last_activity_at, with the legacy fields for older contacts (see lastActivity.js).
  *
  * Pure: importable from Node tests.
  */
 import { contactValue } from "./smartListFilter.js";
+import { lastActivityOf as lastActivityValue } from "./lastActivity.js";
 
 export const CONTACT_SORT_OPTIONS = [
   { key: "created_desc", label: "Newest first", field: "created_date", dir: "desc" },
@@ -28,10 +29,20 @@ const toTime = (v) => {
   return Number.isNaN(t) ? null : t;
 };
 
-/** When the contact was last active, or null. */
+/** When the contact was last active, or null (never the last edit: editing a contact is not activity). */
 export function lastActivityOf(contact) {
-  const c = contact || {};
-  return contactValue(c, "last_activity") || c.last_activity || c.updated_date || null;
+  return lastActivityValue(contact);
+}
+
+/**
+ * Comparator for "Last Activity" (the sub-account Contacts table): newest / oldest first by `dir`, contacts with no
+ * activity yet last in either direction.
+ */
+export function compareByLastActivity(a, b, dir = "desc") {
+  const ta = toTime(lastActivityOf(a));
+  const tb = toTime(lastActivityOf(b));
+  if (ta === null || tb === null) return ta === tb ? 0 : ta === null ? 1 : -1;
+  return dir === "asc" ? ta - tb : tb - ta;
 }
 
 const DND_CHANNEL_LABELS = { email: "Email", sms: "SMS", calls: "Calls", call: "Calls", whatsapp: "WhatsApp", live_chat: "Website chat", facebook: "Facebook", instagram: "Instagram", gmb: "Google" };
@@ -75,7 +86,7 @@ export function contactSortValue(contact, field) {
   const c = contact || {};
   if (field === "name") return `${c.first_name || ""} ${c.last_name || ""}`.trim().toLowerCase();
   if (field === "created_date") return toTime(contactValue(c, "created"));
-  if (field === "last_activity") return toTime(lastActivityOf(c));
+  if (field === "last_activity" || field === "last_activity_at") return toTime(lastActivityOf(c));
   if (field === "tags") return (Array.isArray(c.tags) ? c.tags : []).join(", ").toLowerCase();
   if (field === "dnd") return contactDndChannels(c).length ? contactDndLabel(c).toLowerCase() : null;
   if (field === "linkedin_url") return String(c.linkedin_url || c.linkedin || "").toLowerCase() || null;

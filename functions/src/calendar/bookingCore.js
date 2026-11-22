@@ -16,6 +16,10 @@ const CALENDAR_TYPES = ["personal", "round_robin", "collective", "class", "servi
 const FIELD_TYPES = ["text", "textarea", "email", "phone", "number", "select", "checkbox", "date"];
 const DEFAULT_REMINDER_OFFSETS = [1440, 60];
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// The zone used when neither the calendar nor its sub-account has one: the product's home market (same rule as
+// src/lib/localeDefaults.js). It used to be UTC, which put "9 to 5" at 2:30-10:30 PM for Indian calendars.
+const PRODUCT_DEFAULT_TIMEZONE = "Asia/Kolkata";
+const INDIA_ZONES = new Set(["Asia/Kolkata", "Asia/Calcutta"]);
 
 const clampInt = (v, lo, hi, dflt) => {
   const n = Math.round(Number(v));
@@ -146,7 +150,8 @@ function normalizeReminders(r) {
 function normalizeCalendar(raw, { accountTimezone } = {}) {
   const calendarType = calendarTypeOf(raw);
   const duration = clampInt(raw.duration_minutes, 5, 720, 30);
-  let tz = isValidTimeZone(raw.timezone) ? raw.timezone : parseScheduleTimezone(raw.timezone) || parseScheduleTimezone(accountTimezone) || "UTC";
+  const accountTz = parseScheduleTimezone(accountTimezone);
+  let tz = isValidTimeZone(raw.timezone) ? raw.timezone : parseScheduleTimezone(raw.timezone) || accountTz || PRODUCT_DEFAULT_TIMEZONE;
   // Custom hours edited in the calendar form are stored in the same shape as a CalendarSchedule doc.
   const custom = raw.custom_schedule && typeof raw.custom_schedule === "object" ? scheduleDocToEngine(raw.custom_schedule, tz) : null;
   if (custom && raw.availability_source === "custom") tz = custom.timezone;
@@ -165,6 +170,8 @@ function normalizeCalendar(raw, { accountTimezone } = {}) {
     round_robin_strategy: raw.round_robin_strategy === "equal_distribution" ? "equal_distribution" : "availability",
     availability_source: raw.availability_source === "custom" ? "custom" : "members",
     timezone: tz,
+    // The sub-account's own zone (null when it has none): default hours of a member who never saved a schedule.
+    account_timezone: accountTz,
     hours: custom ? custom.hours : sanitizeHours(raw.hours),
     date_overrides: custom ? custom.overrides : sanitizeOverrides(raw.date_overrides),
     duration_minutes: duration,
@@ -292,10 +299,14 @@ function offsetLabel(min) {
   return `${min} minutes`;
 }
 
+/**
+ * "Wednesday, 25 November 2026 at 6:30 pm IST" for Indian zones (en-US wrote "November 25 ... GMT+5:30" to Indian
+ * contacts), "Wednesday, November 25, 2026 at 8:00 AM EST" elsewhere.
+ */
 function formatWhen(iso, tz) {
   const zone = isValidTimeZone(tz) ? tz : "UTC";
   try {
-    return new Date(iso).toLocaleString("en-US", {
+    return new Date(iso).toLocaleString(INDIA_ZONES.has(zone) ? "en-IN" : "en-US", {
       timeZone: zone, weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
     });
   } catch {
@@ -424,6 +435,7 @@ module.exports = {
   FIELD_TYPES,
   DEFAULT_REMINDER_OFFSETS,
   EMAIL_RE,
+  PRODUCT_DEFAULT_TIMEZONE,
   parseScheduleTimezone,
   to24h,
   scheduleDocToEngine,

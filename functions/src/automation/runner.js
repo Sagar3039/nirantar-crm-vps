@@ -110,6 +110,22 @@ function providerError(err) {
 }
 
 /**
+ * Bookkeeping after the provider has ACCEPTED a message (the conversation entry, the recipient row). It must never fail
+ * the step: a Firestore hiccup here looks retryable, and retrying the step would send the message a second time.
+ * Returns false (and logs) when the write failed.
+ */
+async function recordAfterSend(write, what) {
+  try {
+    await write;
+    return true;
+  } catch (err) {
+    console.warn(`[automation] ${what} was sent but could not be recorded:`, err?.message);
+    return false;
+  }
+}
+const NOT_RECORDED = " It could not be added to the conversation history.";
+
+/**
  * Stamp for a contact / deal / appointment written by a workflow step: which workflow wrote it (that workflow is never
  * re-triggered by the write; other workflows are) and the hop count (the triggering event's hops + 1;
  * engine.MAX_AUTOMATION_HOPS ends ping-pong chains). Test runs stamp the hop limit, so they never trigger workflows.
@@ -483,7 +499,7 @@ async function actionSendEmail(cfg, run) {
     delivered: (result.provider || "sendgrid") !== "sendgrid",
   }).catch((err) => console.warn(`[automation] recipient ${recipientRef.id} not updated:`, err?.message));
 
-  await db.collection("Activity").add({
+  const recorded = await recordAfterSend(db.collection("Activity").add({
     type: "email",
     title: subject,
     description: body,
@@ -507,9 +523,9 @@ async function actionSendEmail(cfg, run) {
     automation_run_id: runId,
     campaign_recipient_id: recipientRef.id,
     created_date: nowIso,
-  });
+  }), `Workflow email to ${contact.id}`);
 
-  return `Email "${subject}" sent to ${to} from ${result.from}${mailbox ? "" : ownerOk ? "" : " (the sub-account's sender: the workflow owner is no longer on the team)"}.`;
+  return `Email "${subject}" sent to ${to} from ${result.from}${mailbox ? "" : ownerOk ? "" : " (the sub-account's sender: the workflow owner is no longer on the team)"}.${recorded ? "" : NOT_RECORDED}`;
 }
 
 /** Send SMS: a saved snippet / SMS template or the message written in the step, optional MMS media and sender number. */
@@ -538,7 +554,7 @@ async function actionSendSms(cfg, run) {
   const { sid, formattedTo, isWhatsApp } = sent;
 
   const label = `Automation: ${automation.name || "Workflow"}`;
-  await db.collection("Activity").add({
+  const recorded = await recordAfterSend(db.collection("Activity").add({
     type: isWhatsApp ? "whatsapp" : "sms",
     title: `${content.mediaUrls.length ? "MMS" : "SMS"} Sent to ${formattedTo.replace("whatsapp:", "")}`,
     description: message,
@@ -562,9 +578,9 @@ async function actionSendSms(cfg, run) {
     automation_name: automation.name || "",
     automation_run_id: runId,
     created_date: new Date().toISOString(),
-  });
+  }), `Workflow SMS to ${contact.id}`);
 
-  return sent.queued ? `SMS to ${formattedTo} queued: ${sent.notice || "promotional SMS waits for 10:00 IST."}` : `SMS sent to ${formattedTo}.`;
+  return `${sent.queued ? `SMS to ${formattedTo} queued: ${sent.notice || "promotional SMS waits for 10:00 IST."}` : `SMS sent to ${formattedTo}.`}${recorded ? "" : NOT_RECORDED}`;
 }
 
 // ---- Send social / chat message (website chat, Facebook Messenger, Instagram DMs) ----------
@@ -1134,7 +1150,7 @@ async function actionAddToCampaign(cfg, run) {
 /** The fields of a run that ended early (stopped / failed outside advance()). */
 function endedPatch(steps, status) {
   return {
-    status, steps: trimSteps(steps), resume_at: null, wait_for_reply: false, wait_for_link: null, current_node_id: null,
+    status, steps: trimSteps(steps), resume_at: null, wait_for_reply: false, wait_for_link: null, current_node_id: null, wait_node_id: null,
     claimed_at: null, retry: null, retry_mode: null, queued: false, wait_anchor: null, wait_anchor_appointment_id: null,
     ...flow.CLEARED_WATCH, finished_at: new Date().toISOString(), expires_at: ttlDate(),
   };
@@ -1185,6 +1201,7 @@ const H = {
   db, engine, netGuard, failStep, providerError, workflowStamp, renderFor, mergeContextFor, renderWorkflowEmail, isDnd, loadDoc,
   contactName, memberName, displayName, teamMember, activeTeamMember, resolveOwnerChoice, resolveWorkflowSender, noSenderMessage,
   userCanAccessSubAccount, isAgencyOwner, isPlatformAdmin, enforceRateLimit, accountTimeZone, assigneeAliases, sendSimpleEmail,
+  recordAfterSend, NOT_RECORDED,
   sendFromMailbox: (...a) => sendFromMailbox(...a),
   EMAIL_REGEX, EMAIL_RATE_LIMIT_PER_MINUTE,
 };
@@ -1326,7 +1343,9 @@ async function computeEventWait(config, run, ctx, now = Date.now()) {
   const amount = Number(config?.amount ?? 0);
   if (!unitMs || !Number.isFinite(amount) || amount < 0) throw new Error("Wait step needs an amount (0 or more) and a unit.");
   const direction = config?.direction === "after" ? "after" : "before";
-  const timeZone = [run.automation?.settings?.time_window?.timezone, run.subAccount?.timezone].find(validTimeZone) || null;
+  // Date-only values count from midnight in the SUB-ACCOUNT's time zone (as the builder says), not the time window's -
+  // which may be another zone (workflows deployed from a snapshot have a UTC window).
+  const timeZone = accountTimeZone(run);
 
   let anchorMs = null;
   let label;
@@ -1509,6 +1528,36 @@ function eventAlreadyHappened(we, ctx) {
 
 const compileErrorMessage = (err) => `This workflow can't run: ${err?.message || "its steps are invalid"} Open it in the builder and fix the steps, then publish it again.`;
 
+/** A step that parks the contact and lets them continue with whatever follows it (Wait, Drip). */
+function isHoldingNode(entry) {
+  const node = entry?.node;
+  return Boolean(node) && (node.kind === engine.STEP_KINDS.WAIT || (node.kind === engine.STEP_KINDS.ACTION && node.type === actions.EXTRA_ACTION_TYPES.DRIP));
+}
+
+/**
+ * Where a waiting run continues. A run parked in a Wait / Drip (wait_node_id) continues with the step that follows that
+ * Wait NOW, so editing a running workflow behaves like HighLevel: a step deleted right after the Wait no longer ends
+ * every waiting contact's enrollment, and a step inserted right after it is not skipped. Runs parked anywhere else
+ * (time window, retry, time budget, queued start) continue at current_node_id. Runs parked before wait_node_id was
+ * stored fall back to the Wait in their log, but only when their stored next step no longer exists.
+ */
+function resumePoint(program, data) {
+  const cur = data?.current_node_id || null;
+  if (!program || !data) return cur;
+  if (data.wait_node_id) {
+    const entry = program.nodes[data.wait_node_id];
+    return isHoldingNode(entry) ? entry.next : cur;
+  }
+  if (!cur || program.nodes[cur]) return cur;
+  const log = Array.isArray(data.steps) ? data.steps : [];
+  for (let i = log.length - 1; i >= 0; i--) {
+    if (!log[i]?.node_id) continue;
+    const entry = program.nodes[log[i].node_id];
+    return log[i].status === "waiting" && isHoldingNode(entry) ? entry.next : cur;
+  }
+  return cur;
+}
+
 /**
  * Execute steps from `startId` until the workflow ends or a Wait step / the time window / a retry / the time budget
  * parks the contact. The position is persisted after every step so a crash never repeats an already-delivered
@@ -1563,7 +1612,7 @@ async function advance({
     // Time budget: never start a step the function may not finish - the resume worker continues right away.
     if (deadline && Date.now() >= deadline) {
       await save({
-        status: "waiting", steps, current_node_id: node.id, resume_at: new Date().toISOString(), claimed_at: null,
+        status: "waiting", steps, current_node_id: node.id, wait_node_id: null, resume_at: new Date().toISOString(), claimed_at: null,
         wait_for_reply: false, wait_for_link: null, jump_count: jumps, retry: pendingRetry, last_wait_result: ctx.workflow?.last_wait_result || null,
       });
       return "waiting";
@@ -1576,7 +1625,7 @@ async function advance({
       if (!(last && last.node_id === node.id && last.status === "waiting")) {
         logStep(steps, { ...log, status: "waiting", message: `Outside the time window (${timeWindow.timezone}); continues ${resumeAt}.` });
       }
-      await save({ status: "waiting", steps, current_node_id: node.id, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps, retry: pendingRetry, last_wait_result: ctx.workflow?.last_wait_result || null });
+      await save({ status: "waiting", steps, current_node_id: node.id, wait_node_id: null, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps, retry: pendingRetry, last_wait_result: ctx.workflow?.last_wait_result || null });
       return "waiting";
     }
 
@@ -1601,7 +1650,7 @@ async function advance({
       } : null;
       logStep(steps, { ...log, status: "waiting", message: `Waiting until ${out.resumeAt} (${node.config.amount} ${node.config.unit} ${out.direction} ${out.label}).` });
       await save({
-        status: "waiting", steps, current_node_id: entry.next, resume_at: out.resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps,
+        status: "waiting", steps, current_node_id: entry.next, wait_node_id: node.id, resume_at: out.resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps,
         wait_anchor: anchor, wait_anchor_appointment_id: anchor ? anchor.appointment_id : null, ...flow.watchFields(program, entry.next),
       });
       return "waiting";
@@ -1620,7 +1669,7 @@ async function advance({
         continue;
       }
       logStep(steps, { ...log, status: "waiting", message: `Waiting until ${resumeAt} (${node.config.time} in ${tz}).` });
-      await save({ status: "waiting", steps, current_node_id: entry.next, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next) });
+      await save({ status: "waiting", steps, current_node_id: entry.next, wait_node_id: node.id, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next) });
       return "waiting";
     }
 
@@ -1647,7 +1696,7 @@ async function advance({
         continue;
       }
       logStep(steps, { ...log, status: "waiting", message: `Waiting for ${flow.waitEventLabel(we)} until ${resumeAt}.` });
-      await save({ status: "waiting", steps, current_node_id: entry.next, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next, we) });
+      await save({ status: "waiting", steps, current_node_id: entry.next, wait_node_id: node.id, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next, we) });
       return "waiting";
     }
 
@@ -1664,7 +1713,7 @@ async function advance({
         continue;
       }
       logStep(steps, { ...log, status: "waiting", message: forReply ? `Waiting for a reply until ${resumeAt}.` : forLink ? `Waiting for a click on the trigger link until ${resumeAt}.` : `Waiting until ${resumeAt}.` });
-      await save({ status: "waiting", steps, current_node_id: entry.next, resume_at: resumeAt, wait_for_reply: forReply, wait_for_link: forLink, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next) });
+      await save({ status: "waiting", steps, current_node_id: entry.next, wait_node_id: node.id, resume_at: resumeAt, wait_for_reply: forReply, wait_for_link: forLink, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next) });
       return "waiting";
     }
 
@@ -1710,7 +1759,7 @@ async function advance({
         // + position (ms): the resume worker reads due runs in resume_at order, so a batch is released in arrival order.
         const resumeAt = new Date(slot.releaseAt + slot.position).toISOString();
         logStep(steps, { ...log, status: "waiting", message: `Drip: in batch ${slot.batch} (contact ${slot.position} of ${node.config.batch_size}) - continues ${resumeAt}.` });
-        await save({ status: "waiting", steps, current_node_id: entry.next, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next) });
+        await save({ status: "waiting", steps, current_node_id: entry.next, wait_node_id: node.id, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next) });
         return "waiting";
       }
       cursor = entry.next;
@@ -1739,7 +1788,7 @@ async function advance({
         const resumeAt = new Date(Date.now() + RETRY_BACKOFF_MS[i]).toISOString();
         console.warn(`[automation] ${automation.id} step ${node.id} (${node.type}) will be retried (attempt ${attempt}):`, msg);
         logStep(steps, { ...log, status: "retrying", attempts: attempt, retry_at: resumeAt, error: msg, message: `${msg} Trying again in ${RETRY_BACKOFF_LABELS[i]} (attempt ${attempt} of ${MAX_SEND_ATTEMPTS}).` });
-        await save({ status: "waiting", steps, current_node_id: node.id, resume_at: resumeAt, claimed_at: null, wait_for_reply: false, wait_for_link: null, jump_count: jumps, retry: { node_id: node.id, attempts: attempt } });
+        await save({ status: "waiting", steps, current_node_id: node.id, wait_node_id: null, resume_at: resumeAt, claimed_at: null, wait_for_reply: false, wait_for_link: null, jump_count: jumps, retry: { node_id: node.id, attempts: attempt } });
         return "waiting";
       }
       console.warn(`[automation] ${automation.id} step ${node.id} (${node.type}) failed:`, msg);
@@ -1779,7 +1828,7 @@ async function advance({
 async function finish(runRef, automation, steps, status, { lockId = null } = {}) {
   const finishedAt = new Date().toISOString();
   await runRef.update({
-    status, steps: trimSteps(steps), current_node_id: null, resume_at: null, claimed_at: null, wait_for_reply: false, wait_for_link: null,
+    status, steps: trimSteps(steps), current_node_id: null, wait_node_id: null, resume_at: null, claimed_at: null, wait_for_reply: false, wait_for_link: null,
     retry: null, retry_mode: null, queued: false, wait_anchor: null, wait_anchor_appointment_id: null, ...flow.CLEARED_WATCH, finished_at: finishedAt, expires_at: ttlDate(),
   });
   await bumpStats(automation.id, { run_count: 1, enrolled_active: -1, ...finishCounters(status) }, { last_run_at: finishedAt, last_run_status: status });
@@ -2071,7 +2120,9 @@ async function handleEventWaits(event, docs) {
     if (!automation || automation.sub_account_id !== data.sub_account_id || automation.status !== "active" || automation.deleted_at) continue;
     let program;
     try { program = engine.compileProgram(engine.getSteps(automation)); } catch { continue; }
-    const ahead = engine.goalsAhead(program, data.current_node_id);
+    const from = resumePoint(program, data);
+    if (!from) continue;
+    const ahead = engine.goalsAhead(program, from);
     // Event goals match the event itself; condition goals are checked on fresh data (loaded only when needed).
     let goalId = ahead.find((id) => flow.goalEventType(program.nodes[id].node.config) && flow.goalReached(program.nodes[id].node, null, event)) || null;
     if (!goalId && ahead.some((id) => !flow.goalEventType(program.nodes[id].node.config))) {
@@ -2245,11 +2296,13 @@ async function resumeOne(doc, nowIso, deadline) {
     let program = null;
     try { program = engine.compileProgram(engine.getSteps(automation)); } catch { /* advance() reports compile errors */ }
     const goalAhead = (from) => (program && from ? engine.goalsAhead(program, from).find((id) => id !== from && engine.goalMet(program.nodes[id].node, ctx)) || null : null);
+    // The step after the Wait as the workflow stands now (it may have been edited while the contact waited).
+    const nextStep = resumePoint(program, claimed);
 
     // Goal checked live: an event made a goal ahead true while the contact waited (handleEventWaits).
     let liveGoalId = null;
     if (claimed.goal_wake) {
-      const ahead = program && claimed.current_node_id ? engine.goalsAhead(program, claimed.current_node_id) : [];
+      const ahead = program && nextStep ? engine.goalsAhead(program, nextStep) : [];
       // An event goal was reached by the event itself (it can't be re-checked from data); a condition goal must still hold.
       const woke = claimed.goal_wake.goal_node_id;
       if (woke && ahead.includes(woke) && flow.goalEventType(program.nodes[woke].node.config)) liveGoalId = woke;
@@ -2279,7 +2332,7 @@ async function resumeOne(doc, nowIso, deadline) {
       if (anchorCheck.message) logStep(steps, { kind: "info", status: "success", message: anchorCheck.message });
     }
 
-    let resumeFrom = claimed.current_node_id;
+    let resumeFrom = nextStep;
     let retry = claimed.retry && claimed.retry.node_id === resumeFrom ? claimed.retry : null;
     const singleStep = claimed.retry_mode === "single";
     let endNow = false;
@@ -2308,7 +2361,7 @@ async function resumeOne(doc, nowIso, deadline) {
         retry = null;
       }
     }
-    await doc.ref.update({ wait_for_reply: false, wait_for_link: null, last_wait_result: waitResult, queued: false, wait_anchor: null, wait_anchor_appointment_id: null, ...flow.CLEARED_WATCH });
+    await doc.ref.update({ wait_for_reply: false, wait_for_link: null, wait_node_id: null, last_wait_result: waitResult, queued: false, wait_anchor: null, wait_anchor_appointment_id: null, ...flow.CLEARED_WATCH });
     if (endNow) resumeFrom = null;
     if (!resumeFrom) {
       await finish(doc.ref, automation, steps, finalStatus(steps), { lockId: claimed.lock_id || null });
@@ -2630,6 +2683,6 @@ module.exports = {
   computeEventWait, parseAnchorDate, runTest, previewWorkflow, stopRun, manualEnroll, enroll, processEvents, resumeDueRuns, advance, finalStatus,
   userCanAccessSubAccount, executeAction, isPrivateAddress, retargetAppointmentWaits, recheckAppointmentAnchor,
   lockIdFor, acquireLock, releaseLock, bumpStats, logStep, trimSteps, ttlDate, finishCounters, isRecordScoped,
-  handleEventWaits, waitingRunsFor, providerError, previewAction, withConditionData, channelDeps, abWinnerSend,
+  handleEventWaits, waitingRunsFor, providerError, previewAction, withConditionData, channelDeps, resumePoint, recordAfterSend, abWinnerSend,
   ACTIVE_STATUSES, RETRY_BACKOFF_MS, MAX_SEND_ATTEMPTS, MAX_STEP_LOG, WAKE_EVENT_TYPES,
 };

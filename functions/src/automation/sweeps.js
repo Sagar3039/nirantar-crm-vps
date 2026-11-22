@@ -381,8 +381,10 @@ async function payerContactId(event) {
   return reviewContactId(event);
 }
 
+const OPEN_INVOICE_STATUSES = Object.freeze(["sent", "viewed", "partially_paid", "overdue"]);
+
 /**
- * Daily: invoices still "sent" after their due date (sub-account calendar date) -> invoice_overdue, once per invoice
+ * Daily: invoices still "sent" (or partially paid) after their due date (sub-account calendar date) -> invoice_overdue, once per invoice
  * and trigger, when it is `days` overdue (up to 30 days later: older invoices are never picked up again).
  */
 async function sweepOverdueInvoices({ now = Date.now(), deadline = null } = {}) {
@@ -396,7 +398,9 @@ async function sweepOverdueInvoices({ now = Date.now(), deadline = null } = {}) 
   for (const [subId, workflows] of bySub) {
     if (pastDeadline(deadline)) break;
     const today = engine.calendarDateOf(now, await tzOf(subId));
-    const invoices = await db.collection("PayInvoice").where("account_id", "==", subId).where("status", "==", "sent").get();
+    // Every invoice still owed (engine.overdueInvoiceEvent's statuses): a partially paid invoice past its due date is
+    // overdue too - reading only "sent" ones never reminded anyone about a balance.
+    const invoices = await db.collection("PayInvoice").where("account_id", "==", subId).where("status", "in", OPEN_INVOICE_STATUSES).get();
     for (const d of invoices.docs) {
       const inv = { id: d.id, ...d.data() };
       const event = engine.overdueInvoiceEvent(inv.id, inv, today);
