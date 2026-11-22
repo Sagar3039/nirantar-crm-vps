@@ -37,6 +37,19 @@ describe('ConversationState receipts', () => {
   });
 });
 
+describe('personal inbox preference "Mark conversations as read when I open them" (Users/{uid}.conversation_prefs)', () => {
+  it('is OFF unless the profile explicitly says true', () => {
+    assert.deepEqual(S.conversationPrefsFrom(null), { mark_read_on_open: false });
+    assert.deepEqual(S.conversationPrefsFrom({}), { mark_read_on_open: false });
+    for (const v of [undefined, false, 'true', 1, null]) assert.equal(S.conversationPrefsFrom({ conversation_prefs: { mark_read_on_open: v } }).mark_read_on_open, false, String(v));
+    assert.equal(S.conversationPrefsFrom({ conversation_prefs: 'yes' }).mark_read_on_open, false);
+    assert.equal(S.conversationPrefsFrom({ conversation_prefs: { mark_read_on_open: true } }).mark_read_on_open, true);
+  });
+  it('only known keys are kept (what is saved back to the profile)', () => {
+    assert.deepEqual(S.conversationPrefsFrom({ conversation_prefs: { mark_read_on_open: true, role: 'admin' } }), { mark_read_on_open: true });
+  });
+});
+
 describe('ConversationState stars (personal)', () => {
   it('starPatch adds / removes only my uid', () => {
     const add = S.starPatch({ starred_by: ['u2'] }, { accountId: 'a', contactId: 'c', uid: 'u1', starred: true, nowIso: 'T' });
