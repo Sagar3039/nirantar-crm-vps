@@ -38,7 +38,7 @@ const tracking = require("../src/tracking");
 const smsWebhooks = require("../src/smsWebhooks");
 
 const owner = { uid: "owner", profile: { email: "owner@x.com", role: "agency_owner" } };
-const run = (data) => bulk.createBulkAction({ accountId: "s1", caller: owner, data, tokenEmail: "owner@x.com" });
+const run = (data) => bulk.createBulkAction({ accountId: "s1", caller: owner, data: { action_name: "Promo run", consent: true, ...data }, tokenEmail: "owner@x.com" });
 const action = (id) => store.get(`BulkAction/${id}`);
 const recs = (id) => [...store.entries()].filter(([k, v]) => k.startsWith("CampaignRecipient/") && v.campaign_id === id).map(([k, v]) => ({ id: k.split("/")[1], ...v }));
 const byStatus = (id, st) => recs(id).filter((r) => r.status === st);
@@ -92,7 +92,7 @@ test("validation: message, delivery settings, limits, nothing sendable", async (
 
 test("a bulk send needs the channel's send permission (admins first, then the legacy switch and the checkbox)", async () => {
   seed(2);
-  const as = (uid, profile) => (data) => bulk.createBulkAction({ accountId: "s1", caller: { uid, profile: { status: "active", agency_id: "ag1", assigned_subaccounts: ["s1"], ...profile } }, data });
+  const as = (uid, profile) => (data) => bulk.createBulkAction({ accountId: "s1", caller: { uid, profile: { status: "active", agency_id: "ag1", assigned_subaccounts: ["s1"], ...profile } }, data: { action_name: "Perm run", consent: true, ...data } });
   const sms = { channel: "sms", message: "Hi", contactIds: ids(2), delivery: NOW };
   const email = { channel: "email", subject: "S", body: "B", contactIds: ids(2), delivery: NOW };
   const noSms = as("st1", { role: "staff", subaccount_access: { s1: { role: "staff", permissions: { conversations: { enabled: true, send_sms: false } } } } });
@@ -197,7 +197,10 @@ test("drip: one batch per interval, then completes", async () => {
   assert.strictEqual(a.status, "in_progress");
   const wait = Date.parse(a.next_run_at) - Date.now();
   assert.ok(wait > 2.9 * 3600000 && wait < 3.1 * 3600000, `next run in ${wait}ms`);
-  assert.strictEqual(a.drip_config.currentBatch, 2);
+  assert.strictEqual(a.batch_progress.current, 1); // batch 1 done, closed
+  assert.strictEqual(a.batch_progress.open, false);
+  assert.strictEqual(store.get(`BulkActionBatch/${actionId}_b1`).sent, 2);
+  assert.strictEqual(store.get(`BulkActionBatch/${actionId}_b1`).size, 2);
   assert.strictEqual((await bulk.processBulkAction(actionId)).processed, false); // not due
   due(); await bulk.processBulkAction(actionId);
   assert.strictEqual(sent.sms.length, 4);
@@ -266,7 +269,7 @@ test("pause stops mid-run, resume continues, cancel marks the rest cancelled", a
   await assert.rejects(bulk.applyControl(actionId, "s1", "resume"), /Only paused/);
   await assert.rejects(bulk.applyControl(actionId, "s1", "pause"), /cannot be paused/);
   await assert.rejects(bulk.applyControl(actionId, "s2", "cancel"), /not found/); // another sub-account
-  await assert.rejects(bulk.applyControl(actionId, "s1", "explode"), /pause, resume, run_now or cancel/);
+  await assert.rejects(bulk.applyControl(actionId, "s1", "explode"), /pause, resume, update_schedule, run_now or cancel/);
 });
 
 test("two workers cannot process the same job; a worker that died mid-send never causes a resend", async () => {

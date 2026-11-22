@@ -39,7 +39,9 @@ import {
   downloadCsvFile
 } from "@/utils/csvHelper";
 import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates, withPendingTag } from "@/utils/validation";
-import { startBrowserBulkAction, startContactsJob } from "@/lib/bulkActions";
+import { startBrowserBulkAction, startContactsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
+import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
+import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
 import { confirmAction } from "@/components/app/confirm";
@@ -293,6 +295,8 @@ export default function AccountContacts() {
   const [subAccountData, setSubAccountData] = useState(null);
   // Opportunity values are in the sub-account's currency (its saved currency, else its country's, else the viewer's).
   const accountCurrency = currencyFor(subAccountData);
+  // Bulk sends and scheduled / drip bulk actions run in the sub-account's time zone (IST for Indian accounts).
+  const bulkTimeZone = useSubAccountTimeZone(accountId, subAccountData?.timezone || null);
   const [loading, setLoading] = useState(true);
 
   // Search, Smart Lists & Filter States
@@ -369,6 +373,9 @@ export default function AccountContacts() {
   const [reviewChannel, setReviewChannel] = useState("sms");
   const [showRemoveTagsModal, setShowRemoveTagsModal] = useState(false);
   const [tagToRemove, setTagToRemove] = useState("");
+  // Add to workflow / remove tag can run at once, at a time or in drip mode (as in HighLevel), in the sub-account's zone.
+  const [workflowSchedule, setWorkflowSchedule] = useState(defaultScheduleForm);
+  const [removeTagSchedule, setRemoveTagSchedule] = useState(defaultScheduleForm);
 
   // Contacts being merged (2+); null when the merge dialog is closed
   const [mergeGroup, setMergeGroup] = useState(null);
@@ -693,10 +700,11 @@ export default function AccountContacts() {
   };
 
   /** Starts a server bulk job for these contacts and says so. Resolves true when it started. */
-  const startBulkJob = async (op, ids, params, { verb = "Updating" } = {}) => {
+  const startBulkJob = async (op, ids, params, { verb = "Updating", schedule = null } = {}) => {
     try {
-      const res = await startContactsJob({ accountId, op, contactIds: ids, params });
-      toast.success(`${verb} ${res.total} contact${res.total === 1 ? "" : "s"} in the background. Follow it in the Bulk Actions tray.`, {
+      const res = await startContactsJob({ accountId, op, contactIds: ids, params, schedule });
+      const when = res.batches > 1 ? ` in ${res.batches} batches` : res.status === "scheduled" ? " at the scheduled time" : " in the background";
+      toast.success(`${verb} ${res.total} contact${res.total === 1 ? "" : "s"}${when}. Follow it under Bulk Actions.`, {
         duration: 6000,
         action: { label: "Details", onClick: () => setActiveTab("Bulk Actions") }
       });
@@ -1013,11 +1021,17 @@ export default function AccountContacts() {
       toast.error("Pick a published workflow first.");
       return;
     }
+    const scheduleProblem = validateScheduleForm(workflowSchedule, { tz: bulkTimeZone })[0];
+    if (scheduleProblem) {
+      toast.error(scheduleProblem);
+      return;
+    }
     setBulkBusy(true);
     try {
       // A server bulk job: tracked from the start, no 500-contact limit, keeps going if this tab is closed.
-      if (await startBulkJob("add_to_workflow", [...selected], { automationId: wf.id, source: "contacts" }, { verb: `Adding to "${wf.name || "workflow"}":` })) {
+      if (await startBulkJob("add_to_workflow", [...selected], { automationId: wf.id, source: "contacts" }, { verb: `Adding to "${wf.name || "workflow"}":`, schedule: buildSchedulePayload(workflowSchedule, bulkTimeZone) })) {
         setShowAutomationModal(false);
+        setWorkflowSchedule(defaultScheduleForm());
         setSelected([]);
       }
     } finally {
@@ -1157,9 +1171,15 @@ export default function AccountContacts() {
   // Remove Tag
   const handleRemoveTag = async () => {
     if (!selected.length || !tagToRemove) return;
-    if (await startBulkJob("remove_tags", [...selected], { tags: [tagToRemove] }, { verb: `Removing "${tagToRemove}" from` })) {
+    const scheduleProblem = validateScheduleForm(removeTagSchedule, { tz: bulkTimeZone })[0];
+    if (scheduleProblem) {
+      toast.error(scheduleProblem);
+      return;
+    }
+    if (await startBulkJob("remove_tags", [...selected], { tags: [tagToRemove] }, { verb: `Removing "${tagToRemove}" from`, schedule: buildSchedulePayload(removeTagSchedule, bulkTimeZone) })) {
       setShowRemoveTagsModal(false);
       setTagToRemove("");
+      setRemoveTagSchedule(defaultScheduleForm());
       setSelected([]);
     }
   };
@@ -2370,6 +2390,11 @@ export default function AccountContacts() {
               No published workflows yet. <Link to={`/account/${accountId}/automation`} className="text-blue-400 hover:text-blue-300">Create and publish one</Link>, then come back.
             </p>
           )}
+          {workflows.length > 0 && (
+            <div className="mt-4 border-t border-line pt-4">
+              <BulkScheduleFields value={workflowSchedule} onChange={setWorkflowSchedule} timeZone={bulkTimeZone} recipientCount={selected.length} disabled={bulkBusy} idPrefix="bulk-workflow" />
+            </div>
+          )}
         </ContactsDialog>
       )}
 
@@ -2523,6 +2548,11 @@ export default function AccountContacts() {
           ) : (
             <p className="text-[13px] text-ink-3">None of the selected contacts have tags.</p>
           )}
+          {tagsOnSelected.length > 0 && (
+            <div className="mt-4 border-t border-line pt-4">
+              <BulkScheduleFields value={removeTagSchedule} onChange={setRemoveTagSchedule} timeZone={bulkTimeZone} recipientCount={selected.length} idPrefix="bulk-remove-tag" />
+            </div>
+          )}
         </ContactsDialog>
       )}
 
@@ -2541,7 +2571,7 @@ export default function AccountContacts() {
       />
 
       {showWhatsAppModal && (
-        <BulkWhatsAppModal accountId={accountId} contactIds={selected} onClose={() => setShowWhatsAppModal(false)} onStarted={onWhatsAppStarted} />
+        <BulkWhatsAppModal accountId={accountId} contactIds={selected} contacts={contacts.filter(c => selected.includes(c.id))} timeZone={bulkTimeZone} onClose={() => setShowWhatsAppModal(false)} onStarted={onWhatsAppStarted} />
       )}
 
       {/* Common Modals */}
@@ -2601,6 +2631,7 @@ export default function AccountContacts() {
         selectedContacts={contacts.filter(c => selected.includes(c.id))}
         accountId={accountId}
         onViewActions={() => setActiveTab("Bulk Actions")}
+        timeZone={bulkTimeZone}
         onComplete={() => {
           setSelected([]);
           setSelectAllAcrossPages(false);
@@ -2614,6 +2645,7 @@ export default function AccountContacts() {
         selectedContacts={contacts.filter(c => selected.includes(c.id))}
         accountId={accountId}
         onViewActions={() => setActiveTab("Bulk Actions")}
+        timeZone={bulkTimeZone}
         onComplete={() => {
           setSelected([]);
           setSelectAllAcrossPages(false);
@@ -2628,6 +2660,7 @@ export default function AccountContacts() {
         selectedContacts={contacts.filter(c => selected.includes(c.id))}
         accountId={accountId}
         tagsMeta={subAccountData?.tags_meta || []}
+        timeZone={bulkTimeZone}
         onApplied={(ids, _tags, merge) => setContacts(prev => prev.map(c => (ids.includes(c.id) ? { ...c, tags: merge(c.tags) } : c)))}
         onComplete={() => setSelected([])}
       />

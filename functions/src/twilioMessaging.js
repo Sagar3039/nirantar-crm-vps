@@ -84,8 +84,9 @@ async function findContactByPhone(accountId, phoneDigits) {
  *
  * `fallbackFrom: true` (workflows): a saved `from` number that is no longer assigned to the sub-account falls back to
  * the sub-account's default number instead of failing every send (a person sending by hand still gets the error).
+ * `originKey` (bulk sends): a stable key for the wallet prepay, so a retried send is never charged twice.
  */
-async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFrom = false, contactId = null }) {
+async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFrom = false, contactId = null, originKey = null }) {
   const rawTo = requireString(to, "to");
   const media = Array.isArray(mediaUrls) ? mediaUrls.filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10) : [];
   // A picture message (MMS / WhatsApp media) may have no text.
@@ -184,7 +185,7 @@ async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFro
   const account = twilioAccountOf(cred);
   const category = isWhatsApp ? "whatsapp" : media.length ? "mms_outbound" : "sms_outbound";
   const ticket = await billingHooks.checkCanSend(accountId, {
-    service: category, account, units: category === "sms_outbound" ? smsSegments(body) : 1, originKey: `sms:${crypto.randomUUID()}`,
+    service: category, account, units: category === "sms_outbound" ? smsSegments(body) : 1, originKey: originKey ? `sms:${String(originKey).slice(0, 200)}` : `sms:${crypto.randomUUID()}`,
   });
 
   let result;

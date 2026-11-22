@@ -245,12 +245,21 @@ async function recordBulkDelivery(activity, messageStatus, errorCode) {
       const snap = await tx.get(ref);
       if (!snap.exists || snap.data().delivery_status) return false; // already counted
       tx.update(ref, { delivery_status: terminal, delivered: terminal === "delivered", ...(errorCode ? { delivery_error_code: String(errorCode) } : {}) });
-      return true;
+      return { batch: Number(snap.data().batch) || 0 };
     });
-    if (first) await db.collection("BulkAction").doc(activity.bulk_action_id).update({ [`stats.${terminal}`]: FieldValue.increment(1) });
+    if (first) {
+      await db.collection("BulkAction").doc(activity.bulk_action_id).update({ [`stats.${terminal}`]: FieldValue.increment(1) });
+      await bumpBulkBatch(activity.bulk_action_id, first.batch, terminal);
+    }
   } catch (err) {
     console.warn("Failed to record bulk delivery status:", err?.message);
   }
+}
+
+/** Drip bulk sends: the same count on the recipient's batch (BulkActionBatch/<actionId>_b<n>). Never throws. */
+async function bumpBulkBatch(actionId, batch, field) {
+  if (!actionId || !(Number(batch) > 0)) return;
+  await db.collection("BulkActionBatch").doc(`${actionId}_b${Number(batch)}`).update({ [field]: FieldValue.increment(1) }).catch(() => null);
 }
 
 const REPLY_WINDOW_MS = 7 * 86400000;
@@ -277,6 +286,7 @@ async function recordBulkReply({ accountId, contactId, channel, now = Date.now()
     });
     if (!first) return null;
     await db.collection("BulkAction").doc(latest.campaign_id).update({ "stats.replied": FieldValue.increment(1) }).catch(() => null);
+    await bumpBulkBatch(latest.campaign_id, latest.batch, "replied");
     return latest.campaign_id;
   } catch (err) {
     console.warn("Failed to record bulk reply:", err?.message);

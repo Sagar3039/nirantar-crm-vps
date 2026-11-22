@@ -105,6 +105,8 @@ async function seed() {
     await put('BulkAction', 'bServer', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'server', type: 'contacts_delete', status: 'in_progress', created_by_uid: 'staffS1', stats: { processed: 0 } });
     await put('BulkAction', 'bBrowser', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', type: 'contacts_import', status: 'in_progress', created_by_uid: 'staffS1', total: 10, stats: { processed: 0 }, audit_ids: [] });
     await put('BulkAction', 'bOppDone', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', module: 'opportunities', type: 'opportunities_update', status: 'completed_with_errors' });
+    await put('BulkActionBatch', 'bDrip_b1', { sub_account_id: 'S1', bulk_action_id: 'bDrip', n: 1, sent: 5, delivered: 4 });
+    await put('BulkActionBatch', 'bOther_b1', { sub_account_id: 'S2', bulk_action_id: 'bOther', n: 1, sent: 5 });
     await put('BrandSettings', 'S2', { sub_account_id: 'S2', agency_id: 'A', brandVoice: 'original' });
     await put('QuickNote', 'n1', { owner_uid: 'staffS1', text: 'mine' });
     await put('TwilioCredentials', 'S1', { sub_account_id: 'S1', auth_token: 'secret' });
@@ -343,6 +345,26 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('adminS1'), 'BulkAction', 'bRun').update({ status: 'completed' }));
       await assertFails(ref(as('adminS1'), 'BulkAction', 'bRun').delete());
       await assertSucceeds(ref(as('adminS1'), 'BulkAction', 'bDone').delete());
+    });
+    it('drip batch counters (BulkActionBatch): readable by the sub-account team only, written only by the server', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'BulkActionBatch', 'bDrip_b1').get());
+      await assertFails(ref(as('staffS1'), 'BulkActionBatch', 'bOther_b1').get());
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'BulkActionBatch', 'bDrip_b1').update({ sent: 99 }));
+        await assertFails(ref(as(who), 'BulkActionBatch', 'new_b1').set({ sub_account_id: 'S1', bulk_action_id: 'x', n: 1 }));
+        await assertFails(ref(as(who), 'BulkActionBatch', 'bDrip_b1').delete());
+      }
+    });
+    it('a browser cannot record consent, a schedule or batch progress on a bulk action (server-only fields)', async () => {
+      const rec = (extra) => ({
+        sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', type: 'contacts_import', module: 'contacts', title: 'x',
+        status: 'in_progress', total: 1, stats: { processed: 0 }, errors: [], error_count: 0, created_by: { uid: 'staffS1' }, created_by_uid: 'staffS1',
+        created_at: '2026-11-22T10:00:00.000Z', updated_at: '2026-11-22T10:00:00.000Z', cancellable: true, needs_audit: true, ...extra,
+      });
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'c1').set(rec({ consent: { confirmed: true, by: { uid: 'staffS1' }, at: '2026-11-22T10:00:00.000Z' } })));
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'c2').set(rec({ schedule: { mode: 'drip' }, next_run_at: '2026-11-22T10:00:00.000Z' })));
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'c3').set(rec({ runner: 'messaging', type: 'send_sms', channel: 'sms' })));
+      await assertFails(ref(as('adminS1'), 'BulkAction', 'bServer').update({ status: 'paused', schedule: { mode: 'drip' } }));
     });
     it('a browser-run operation registers itself before it starts, as its caller, for a type the caller may perform', async () => {
       const rec = (uid, extra = {}) => ({

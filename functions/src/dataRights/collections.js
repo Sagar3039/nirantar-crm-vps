@@ -29,7 +29,7 @@ const EXPORT_COLLECTIONS = [
   { name: "BookingCalendar" }, { name: "CalendarGroup" }, { name: "CalendarPreferences" }, { name: "CalendarSchedule" },
   { name: "CalendarServiceMenu" }, { name: "CalendarRoom" }, { name: "CalendarEquipment" }, { name: "Appointment" },
   // Marketing
-  { name: "Campaign" }, { name: "CampaignRecipient" }, { name: "BulkAction" }, { name: "EmailTemplate" },
+  { name: "Campaign" }, { name: "CampaignRecipient" }, { name: "BulkAction" }, { name: "BulkActionBatch" }, { name: "EmailTemplate" },
   { name: "SmsTemplate" }, { name: "WhatsAppTemplate" }, { name: "TriggerLink" }, { name: "TriggerLinkClick" }, { name: "CountdownTimer" },
   { name: "Affiliate" }, { name: "AdCampaign" }, { name: "BrandSettings", byId: true },
   // Automation

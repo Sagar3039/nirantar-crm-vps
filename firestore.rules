@@ -711,6 +711,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // One drip batch of a bulk message ("<actionId>_b<n>": slot, start / finish, sent / failed / skipped / delivered /
+    // replied / clicked counts) - shown per batch in Bulk Actions; written only by Cloud Functions (bulkMessaging.js).
+    match /BulkActionBatch/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
     match /Campaign/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create')
