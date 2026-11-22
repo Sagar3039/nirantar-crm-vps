@@ -63,6 +63,7 @@ const EXCLUDED_COLLECTIONS = {
   EmailSettings: "Email provider API key (secret).",
   OAuthConnections: "Each person's connected Gmail / Outlook mailbox tokens (secret, personal).",
   CalendarConnections: "Each person's connected calendar tokens and API keys (secret, personal).",
+  MediaConnection: "Each person's connected Google Drive / Canva tokens for Media Storage imports (secret, personal).",
   AutomationSecret: "Inbound-webhook secrets of workflows (secret).",
   SubAccountInvitations: "Open invitation links (each link is a way in).",
   EmailReplyRoute: "Reply-to routing tokens for inbound email (secret).",

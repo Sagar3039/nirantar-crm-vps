@@ -458,6 +458,7 @@ function createDeletionService({
     const removed = {
       mailbox_connections: await deleteWhere("OAuthConnections", "uid", uid),
       calendar_connections: await deleteWhere("CalendarConnections", "uid", uid),
+      media_connections: await deleteWhere("MediaConnection", "uid", uid), // their Google Drive / Canva for Media Storage
       notifications: await deleteWhere("Notification", "user_id", uid),
       push_devices: await deleteWhere("PushDevice", "user_id", uid),
     };

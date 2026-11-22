@@ -116,21 +116,29 @@ function conversationStoragePrefix(accountId) {
   return `accounts/${accountId}/conversations/`;
 }
 
+/** Media Storage files of the sub-account (attached from the composer's "Choose from Media Storage"). */
+function mediaStoragePrefix(accountId) {
+  return `accounts/${accountId}/media/`;
+}
+
 /**
- * Validates client-supplied attachments [{ path, url, name, content_type, size }]. Only files uploaded to this
- * sub-account's conversations folder in our own bucket are accepted, so a caller can never make us fetch or forward an
- * arbitrary URL or another tenant's file. Returns the cleaned list (throws Error with a user-facing message).
+ * Validates client-supplied attachments [{ path, url, name, content_type, size }]. Only files in this sub-account's
+ * conversations folder or its Media Storage library (not a replacement still waiting in media/_replace/) in our own
+ * bucket are accepted, so a caller can never make us fetch or forward an arbitrary URL or another tenant's file.
+ * Returns the cleaned list (throws Error with a user-facing message).
  */
 function cleanAttachments(raw, accountId) {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) throw new Error("attachments must be a list.");
   if (raw.length > MAX_ATTACHMENTS) throw new Error(`Attach at most ${MAX_ATTACHMENTS} files.`);
   const prefix = conversationStoragePrefix(accountId);
+  const media = mediaStoragePrefix(accountId);
   let total = 0;
   return raw.map((a) => {
     const path = String(a?.path || "");
     const url = String(a?.url || "");
-    if (!path.startsWith(prefix) || path.includes("..")) throw new Error("Attachment is not in this sub-account's conversation files.");
+    const inLibrary = path.startsWith(media) && !path.startsWith(`${media}_replace/`);
+    if (!(path.startsWith(prefix) || inLibrary) || path.includes("..")) throw new Error("Attachment is not in this sub-account's conversation files or Media Storage.");
     let parsed;
     try { parsed = new URL(url); } catch { throw new Error("Attachment URL is invalid."); }
     const okHost = parsed.protocol === "https:" && (parsed.hostname === "firebasestorage.googleapis.com" || parsed.hostname.endsWith(".firebasestorage.app") || parsed.hostname === "storage.googleapis.com");

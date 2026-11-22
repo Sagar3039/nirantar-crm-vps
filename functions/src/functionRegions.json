@@ -156,6 +156,8 @@
     "invoke",
     "linkPhoneNumber",
     "listSubAccountStaff",
+    "mediaLibrary",
+    "mediaZip",
     "memberClaimFreeOffer",
     "memberMarkLessonComplete",
     "memberPortalInfo",

@@ -65,6 +65,7 @@ function seedData() {
     "QuickNote/q1": { sub_account_id: "s1", owner_uid: "u_staff", text: "private" },
     "OAuthConnections/u_staff_google": { uid: "u_staff", sub_account_id: "s1", refresh_token: "r" },
     "CalendarConnections/u_staff_google": { uid: "u_staff", sub_account_id: "s1" },
+    "MediaConnection/u_staff_s1_drive": { uid: "u_staff", sub_account_id: "s1", provider: "drive", refresh_token_enc: "x" },
     "PushDevice/d_staff": { user_id: "u_staff", token: "t-staff" },
     "PushDevice/d_admin": { user_id: "u_admin", token: "t-admin" },
     // other tenants
@@ -600,7 +601,8 @@ test("staff login: the sign-in, profile and personal tokens go; every record the
   const before = new Map([...db.store.entries()].filter(([k]) => TENANT_PREFIXES.some((p) => k.startsWith(p))).map(([k, v]) => [k, JSON.stringify(v)]));
   const mark = db.writes.length;
   const res = await svc.deleteStaffLogin({ targetUid: "u_staff", caller: caller("u_admin"), viaAccountId: "s1" });
-  assert.deepStrictEqual(res, { ok: true, login: "deleted", mailbox_connections: 1, calendar_connections: 1, notifications: 1, push_devices: 1 });
+  assert.deepStrictEqual(res, { ok: true, login: "deleted", mailbox_connections: 1, calendar_connections: 1, media_connections: 1, notifications: 1, push_devices: 1 });
+  assert.ok(!db.store.has("MediaConnection/u_staff_s1_drive"), "their Google Drive / Canva connection for Media Storage goes too");
   assert.ok(!db.store.has("Users/u_staff"));
   assert.ok(!authUsers.store.has("u_staff"));
   assert.ok(!db.store.has("OAuthConnections/u_staff_google") && !db.store.has("CalendarConnections/u_staff_google"));
@@ -609,7 +611,7 @@ test("staff login: the sign-in, profile and personal tokens go; every record the
   const after = new Map([...db.store.entries()].filter(([k]) => TENANT_PREFIXES.some((p) => k.startsWith(p))).map(([k, v]) => [k, JSON.stringify(v)]));
   assert.deepStrictEqual(after, before, "no workspace record was changed or removed");
   const touched = db.writes.slice(mark).map((w) => w.path.split("/")[0]);
-  assert.deepStrictEqual([...new Set(touched)].sort(), ["AuditLog", "CalendarConnections", "Notification", "OAuthConnections", "PushDevice", "Users"]);
+  assert.deepStrictEqual([...new Set(touched)].sort(), ["AuditLog", "CalendarConnections", "MediaConnection", "Notification", "OAuthConnections", "PushDevice", "Users"]);
   assert.strictEqual(db.store.get("Contact/c1").assigned_to, "u_staff", "the record still names them");
   const [entry] = audits();
   assert.strictEqual(entry.action, "team.login_deleted");

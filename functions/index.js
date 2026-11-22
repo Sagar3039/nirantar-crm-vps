@@ -245,6 +245,12 @@ module.exports = {
   // Activity / Appointment triggers keep (src/reporting/), instead of every record downloaded to the browser.
   reportSummary: require("./src/reporting/api").reportSummary,
 
+  // Media Storage (src/media, GHL-style library): stock images (Pexels), import from link / Google Drive / Canva, AI
+  // images, replace under the same link, zip downloads. Keys are optional and fail closed (DEPLOY.md "Media Storage").
+  mediaLibrary: require("./src/media/api").mediaLibrary,
+  mediaZip: require("./src/media/api").mediaZip,
+  mediaOAuthCallback: require("./src/media/api").mediaOAuthCallback, // Google Drive + Canva redirect URI (us-central1)
+
   // Observability (public HTTP, us-central1): browser error reports for Cloud Error Reporting, and the uptime check
   reportClientError: require("./src/observability").reportClientError,
   // Deployed as systemHealth, not healthz: Google's front end answers 404 for the reserved path /healthz.

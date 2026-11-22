@@ -3,9 +3,14 @@ import { Link } from "react-router-dom";
 import { HardDrive } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, StatGrid, StatCard, EmptyState } from "@/components/app/kit";
-import { getStorageUsage, formatBytes, errorText } from "./api";
+import { formatBytes, errorText } from "./api";
+import { mediaCall } from "@/components/marketing/media/mediaApi";
+import { UsageMeter } from "@/components/marketing/media/MediaParts";
 
-/** Real storage usage of this sub-account, computed server-side from MediaFile docs / Storage metadata. */
+/**
+ * Real storage usage of this sub-account, computed server-side from MediaFile docs (mediaLibrary "usage"), with the
+ * plan's Media Storage limit (billing plan limits.media_storage_gb; -1 = no limit) as a bar.
+ */
 export default function MediaStorageUsage({ accountId }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -15,7 +20,7 @@ export default function MediaStorageUsage({ accountId }) {
     setLoading(true);
     setError(null);
     try {
-      setData(await getStorageUsage(accountId));
+      setData(await mediaCall(accountId, "usage"));
     } catch (err) {
       setError(errorText(err, "Could not load storage usage."));
     } finally {
@@ -46,9 +51,12 @@ export default function MediaStorageUsage({ accountId }) {
   return (
     <>
       <StatGrid>
-        <StatCard label="Storage used" value={formatBytes(total)} />
+        <StatCard label="Storage used" value={formatBytes(total)} hint={data?.limitBytes ? `of ${formatBytes(data.limitBytes)} on your plan` : "No limit on your plan"} />
         <StatCard label="Files" value={Number(data?.fileCount || 0).toLocaleString()} />
       </StatGrid>
+      {data?.limitBytes ? (
+        <Section><UsageMeter usedBytes={total} limitBytes={data.limitBytes} /></Section>
+      ) : null}
       <Section
         flush
         title="By file type"

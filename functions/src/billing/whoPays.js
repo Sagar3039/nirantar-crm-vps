@@ -25,7 +25,7 @@
  */
 
 /** Services that only exist on the platform's own accounts. */
-const PLATFORM_SERVICES = new Set(["ai_agent", "workflow_premium"]);
+const PLATFORM_SERVICES = new Set(["ai_agent", "workflow_premium", "ai_image"]);
 /** Services sent through an email provider (SendGrid). */
 const EMAIL_SERVICES = new Set(["email"]);
 /** Services that run on a phone provider (Twilio). */

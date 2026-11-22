@@ -1010,3 +1010,86 @@ Notes:
   and other sites are never touched by the worker.
 - **Emergency off switch:** deploy hosting with a `dist/sw.js` whose `activate` handler calls
   `self.registration.unregister()`; browsers drop the worker at their next visit and the app runs as a plain website.
+
+## Media Storage (GoHighLevel rebuild)
+
+The Media Storage page and the media picker every builder opens (emails, sites, courses, documents, workflow and
+conversation attachments) are one library: `src/components/marketing/media/MediaLibrary.jsx`. Server side:
+`functions/src/media/` (`mediaLibrary` and `mediaZip` callables in us-west1, `mediaOAuthCallback` in us-central1).
+
+### What a deploy adds
+
+- Functions `mediaLibrary`, `mediaZip`, `mediaOAuthCallback`; also redeploy `accountDeletion` (a deleted login's Drive /
+  Canva connections are removed), `sendSms`, `sendEmail`, `sendChannelMessage`, `scheduleMessage` (conversation
+  attachments may now come from Media Storage) and `billing`, `billingUsageSweep` (the `ai_image` usage rate). Deploy
+  in batches as usual: `scripts/deploy.sh nirantarcrm functions --functions mediaLibrary,mediaZip,mediaOAuthCallback,accountDeletion`.
+- `firestore.rules`: `MediaConnection` (server only) and a check that a `MediaFile`'s `storage_path` / `poster_path` are
+  in its own sub-account's library. `storage.rules`: per-type upload limits (videos 500 MB, audio 100 MB, everything
+  else 50 MB), more document types (Markdown, RTF, OpenDocument, the Windows zip type), `media/_posters/` (video still
+  frames, images up to 5 MB) and `media/_replace/` (a replacement waiting for the server). Deploy both rules files.
+- No new indexes (every media query is one `sub_account_id ==`).
+
+Nothing below is required for the page to work: uploads, folders, search, move, rename, replace, download (single files
+and zips), "used in" and the storage bar work with no keys. Each outside service stays **off and says "not set up"**
+(with the missing names) until its keys exist; nothing is sent anywhere before that.
+
+### Keys (all optional, each switches one feature on)
+
+Secrets are only bound to the functions when their names are listed in `MEDIA_SECRETS` in `functions/.env.<project>`
+(a missing declared secret would fail a non-interactive deploy). Create the secret first, then list it, then deploy
+`scripts/deploy.sh <project> functions --functions mediaLibrary,mediaZip,mediaOAuthCallback` (env and secret changes are
+not seen by `--only-changed`, so name the functions):
+
+```bash
+firebase functions:secrets:set PEXELS_API_KEY --project <project>        # stock images
+firebase functions:secrets:set OPENAI_API_KEY --project <project>        # AI images
+firebase functions:secrets:set CANVA_CLIENT_SECRET --project <project>   # Canva
+firebase functions:secrets:set GOOGLE_PICKER_API_KEY --project <project> # Google Drive picker (browser key, see below)
+# functions/.env.<project>
+MEDIA_SECRETS=PEXELS_API_KEY,OPENAI_API_KEY,CANVA_CLIENT_SECRET,GOOGLE_PICKER_API_KEY
+CANVA_CLIENT_ID=OC-xxxxxxxx                 # not secret
+# MEDIA_AI_IMAGE_MODEL=gpt-image-1          # optional; dall-e-3 also works
+# MEDIA_OAUTH_REDIRECT_URI=...              # optional; default https://us-central1-<project>.cloudfunctions.net/mediaOAuthCallback
+```
+
+Do not put the same name both in `.env` and in `MEDIA_SECRETS` (Cloud Run refuses a secret that overlaps a plain env var).
+
+1. **Stock images: Pexels** (free). Create a key at https://www.pexels.com/api/ and set `PEXELS_API_KEY`. Searches and
+   downloads go through `mediaLibrary`; the key never reaches the browser. Imported photos keep the photographer's
+   name and link (`attribution`), shown in Details and under each search result, as Pexels asks.
+2. **AI images: OpenAI Images API** (`gpt-image-1` by default). Set `OPENAI_API_KEY`. Each image is a platform service
+   charged to the wallet like Conversation AI: usage category `ai_image`, prepaid before the model is called, refunded
+   if no image is stored. USD rate in `functions/src/billing/core.js` RATE_CARD (`ai_image`, $0.04 placeholder). For an
+   INR agency add `INR.usage.ai_image` (micro-rupees per image) to `BillingConfig/prices`; without it images are
+   recorded but not charged (a warning is logged once), as for every usage category without a rate.
+3. **Google Drive** uses the **same Google OAuth client as Gmail / calendar sync** (`GOOGLE_OAUTH_CLIENT_ID` /
+   `GOOGLE_OAUTH_CLIENT_SECRET`, `MAILBOX_TOKEN_ENCRYPTION_KEY`, already set). In that Google Cloud project:
+   - APIs & Services -> Library: enable **Google Drive API** and **Google Picker API**.
+   - OAuth consent screen: add the scope `.../auth/drive.file` (only files the person picks; no Google verification
+     needed for this scope).
+   - Credentials -> the OAuth client: add the redirect URI `https://us-central1-<project>.cloudfunctions.net/mediaOAuthCallback`
+     and the app's address (e.g. `https://app.example.com`) under Authorized JavaScript origins.
+   - Credentials -> Create credentials -> **API key**, restrict it to the Google Picker API and to the app's HTTP
+     referrers; set it as `GOOGLE_PICKER_API_KEY`. (Google requires this key in the browser; the server hands it only to
+     signed-in members, together with a short-lived access token for their own Drive.)
+   Each person connects their own Drive (per person and sub-account, tokens encrypted in `MediaConnection`); a teammate
+   never sees it. Google Docs / Slides import as PDF, Sheets as Excel, Drawings as PNG; up to 100 MB per file.
+4. **Canva Connect.** At https://www.canva.com/developers/ create an integration: scopes `design:meta:read`,
+   `design:content:read`, `profile:read`; redirect URL `https://us-central1-<project>.cloudfunctions.net/mediaOAuthCallback`.
+   Set `CANVA_CLIENT_ID` (env) and `CANVA_CLIENT_SECRET` (secret). A public integration needs Canva's review before
+   people outside your Canva team can connect. Designs import as PNG (first page), JPG or PDF.
+
+### Plan limit
+
+Every plan has `limits.media_storage_gb: -1` (no limit, as GoHighLevel) in `functions/src/billing/core.js`. Set a number
+there to cap Media Storage per sub-account: the page and Settings -> Media Storage Usage show a bar, and uploads and
+server imports beyond it are refused.
+
+### Notes
+
+- Replace keeps the file's link: the new version is copied over the original object with its download token, so every
+  email, page and funnel that uses it shows the new file.
+- "Download" of several files or a folder builds one zip on the server (`exports/{sub-account}/media-zips/`, not
+  readable from the browser, removed after 24 hours, purged with the sub-account); the link is signed (or a download
+  token when the functions' service account may not sign).
+- Conversation composer -> paperclip -> "Choose from Media Storage" sends library files as attachments (10 MB total).

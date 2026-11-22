@@ -993,11 +993,33 @@ service cloud.firestore {
         || canFullyWriteTenantDoc(resource.data);
     }
 
+    // A Media Storage file's object paths (storage_path, poster_path) must be in ITS OWN sub-account's library
+    // (accounts/{sub_account_id}/media/...): the media functions (zip, replace, download links) and workflow email
+    // attachments read objects by these paths with server rights, so a record must never point at another account's file.
+    function mediaPathOk(data, field) {
+      return data.get(field, null) == null
+        || (data[field] is string
+            && data[field].split('/').size() >= 4
+            && data[field].split('/')[0] == 'accounts'
+            && data[field].split('/')[1] == data.get('sub_account_id', '')
+            && data[field].split('/')[2] == 'media'
+            && !data[field].matches('.*[.][.].*'));
+    }
+
+    function mediaFileOk(data) {
+      return mediaPathOk(data, 'storage_path') && mediaPathOk(data, 'poster_path');
+    }
+
     match /MediaFile/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create') && mediaFileOk(request.resource.data);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general') && mediaFileOk(request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    // Each person's Google Drive / Canva connection for Media Storage imports (encrypted tokens): Cloud Functions only.
+    match /MediaConnection/{docId} {
+      allow read, write: if false;
     }
 
     match /Membership/{docId} {

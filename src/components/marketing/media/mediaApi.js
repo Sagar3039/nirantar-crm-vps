@@ -1,19 +1,25 @@
 /**
- * Media Storage data layer (shared by the Media Storage page and <MediaPicker>).
+ * Media Storage data layer (shared by the Media Storage page and <MediaPicker>). Pure rules live in mediaModel.js.
  *
  *   Storage object : accounts/{accountId}/media/{folderId|root}/{timestamp}_{safeName}
- *   Firestore doc  : MediaFile  { sub_account_id, agency_id, name, folder, storage_path, url, content_type, size,
- *                                 width?, height?, duration?, uploaded_by, created_at }
- *   Folders        : MediaFolder { sub_account_id, agency_id, name, created_at }
+ *                    video still frames in media/_posters/, a replacement waiting for the server in media/_replace/
+ *   Firestore doc  : MediaFile   (see mediaModel.js)          Folders: MediaFolder { name, parent }
+ *   Server         : mediaLibrary / mediaZip callables (functions/src/media): stock images, link import, Google Drive,
+ *                    Canva, AI images, replace (same link), download links and zips, "used in".
  *
  * Rename and move only change the MediaFile doc (display name / folder). The Storage object stays where it was
  * uploaded, so its download URL never changes and every email, page or funnel that already uses it keeps working.
  */
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { auth, db, getStorageInstance } from "@/lib/firebase";
+import { auth, db, functions, getStorageInstance } from "@/lib/firebase";
+import { httpsCallable } from "@/lib/callable";
+import {
+  ROOT_FOLDER, SIZE_LIMITS, cleanName, contentTypeOf, fileType, formatBytes, matchesAccept as modelMatchesAccept, sizeOf,
+  validateUpload, sameName, childFolders, folderOf,
+} from "./mediaModel";
 
-export const MAX_FILE_BYTES = 50 * 1024 * 1024; // keep in sync with the storage.rules proposal
-export const ROOT_FOLDER = "root";
+export { ROOT_FOLDER, formatBytes, sizeOf };
+export const MAX_FILE_BYTES = SIZE_LIMITS.video;
 
 const agencyCache = new Map();
 async function agencyIdFor(accountId) {
@@ -24,162 +30,288 @@ async function agencyIdFor(accountId) {
   return agencyId;
 }
 
+/** Older code paths: "image" | "video" | "audio" | "document". */
 export function kindOf(contentType = "") {
-  if (contentType.startsWith("image/")) return "image";
-  if (contentType.startsWith("video/")) return "video";
-  if (contentType.startsWith("audio/")) return "audio";
-  return "document";
+  const t = fileType({ content_type: contentType });
+  return t === "gif" ? "image" : t === "other" ? "document" : t;
 }
 
-export function matchesAccept(file, accept = "any") {
-  if (!accept || accept === "any") return true;
-  return kindOf(file.content_type || "") === accept;
-}
-
-export function formatBytes(bytes) {
-  const n = Number(bytes) || 0;
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
+export const matchesAccept = (file, accept = "any") => modelMatchesAccept(file, accept);
 
 function safeName(name) {
   const cleaned = String(name || "file").normalize("NFKD").replace(/[^\w.-]+/g, "_").replace(/_+/g, "_").slice(-120);
   return cleaned || "file";
 }
 
-/** Older docs used size_bytes; new ones use size. */
-export const sizeOf = (f) => Number(f.size ?? f.size_bytes) || 0;
+const nowIso = () => new Date().toISOString();
+const me = () => ({ uid: auth.currentUser?.uid || null, name: auth.currentUser?.displayName || auth.currentUser?.email || null });
+
+// --------------------------------------------------------------------------------------------- reads --
 
 export async function listMediaFiles(accountId) {
   const snap = await getDocs(query(collection(db, "MediaFile"), where("sub_account_id", "==", accountId)));
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() }))
-    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
 export async function listMediaFolders(accountId) {
   const snap = await getDocs(query(collection(db, "MediaFolder"), where("sub_account_id", "==", accountId)));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
-export async function createMediaFolder(accountId, name) {
-  const clean = String(name || "").trim().slice(0, 80);
+// ------------------------------------------------------------------------------------------- folders --
+
+/** Creates a folder inside `parent`. `siblings` (the folders already there) must not have the same name. */
+export async function createMediaFolder(accountId, name, parent = ROOT_FOLDER, allFolders = []) {
+  const clean = cleanName(name, 80, "");
   if (!clean) throw new Error("Enter a folder name.");
-  const data = { sub_account_id: accountId, agency_id: await agencyIdFor(accountId), name: clean, created_at: new Date().toISOString() };
+  if (childFolders(allFolders, parent).some((f) => sameName(f.name, clean))) throw new Error(`There is already a folder called "${clean}" here.`);
+  const stamp = nowIso();
+  const data = { sub_account_id: accountId, agency_id: await agencyIdFor(accountId), name: clean, parent: parent || ROOT_FOLDER, created_by: me().uid, created_at: stamp, updated_at: stamp };
   const ref = await addDoc(collection(db, "MediaFolder"), data);
   return { id: ref.id, ...data };
 }
 
-export async function renameMediaFolder(folderId, name) {
-  const clean = String(name || "").trim().slice(0, 80);
+export async function renameMediaFolder(folderId, name, allFolders = []) {
+  const clean = cleanName(name, 80, "");
   if (!clean) throw new Error("Enter a folder name.");
-  await updateDoc(doc(db, "MediaFolder", folderId), { name: clean });
+  const self = allFolders.find((f) => f.id === folderId);
+  if (self && childFolders(allFolders, self.parent || ROOT_FOLDER).some((f) => f.id !== folderId && sameName(f.name, clean))) {
+    throw new Error(`There is already a folder called "${clean}" here.`);
+  }
+  await updateDoc(doc(db, "MediaFolder", folderId), { name: clean, updated_at: nowIso() });
+  return clean;
 }
 
-/** Reads width/height (images) or width/height/duration (videos) in the browser before upload. Never throws. */
-function readDimensions(file) {
-  const kind = kindOf(file.type);
-  if (kind !== "image" && kind !== "video") return Promise.resolve({});
+export async function moveMediaFolder(folderId, parent, name = null) {
+  await updateDoc(doc(db, "MediaFolder", folderId), { parent: parent || ROOT_FOLDER, ...(name ? { name } : {}), updated_at: nowIso() });
+}
+
+// --------------------------------------------------------------------------------------------- files --
+
+export async function renameMediaFile(fileId, name, allFiles = [], knownFolderIds = null) {
+  const clean = cleanName(name);
+  if (!clean) throw new Error("Enter a file name.");
+  const self = allFiles.find((f) => f.id === fileId);
+  if (self) {
+    const here = folderOf(self, knownFolderIds);
+    if (allFiles.some((f) => f.id !== fileId && folderOf(f, knownFolderIds) === here && sameName(f.name, clean))) {
+      throw new Error(`There is already a file called "${clean}" in this folder.`);
+    }
+  }
+  await updateDoc(doc(db, "MediaFile", fileId), { name: clean, updated_at: nowIso() });
+  return clean;
+}
+
+export async function moveMediaFile(fileId, folder, name = null) {
+  await updateDoc(doc(db, "MediaFile", fileId), { folder: folder || ROOT_FOLDER, ...(name ? { name } : {}), updated_at: nowIso() });
+}
+
+export async function setMediaTags(fileId, tags) {
+  const clean = [...new Set((tags || []).map((t) => cleanName(t, 40, "").toLowerCase()).filter(Boolean))].slice(0, 20);
+  await updateDoc(doc(db, "MediaFile", fileId), { tags: clean, updated_at: nowIso() });
+  return clean;
+}
+
+async function deleteObjectIfAny(path) {
+  if (!path) return;
+  const [{ ref, deleteObject }, storage] = await Promise.all([import("firebase/storage"), getStorageInstance()]);
+  try {
+    await deleteObject(ref(storage, path));
+  } catch (err) {
+    if (err?.code !== "storage/object-not-found") throw err;
+  }
+}
+
+/** Deletes the Storage object (and its video still), then the MediaFile doc. A missing object is not an error. */
+export async function deleteMediaFile(file) {
+  await deleteObjectIfAny(file.storage_path);
+  await deleteObjectIfAny(file.poster_path).catch(() => null);
+  await deleteDoc(doc(db, "MediaFile", file.id));
+}
+
+export async function deleteMediaFolderDoc(folderId) {
+  await deleteDoc(doc(db, "MediaFolder", folderId));
+}
+
+// -------------------------------------------------------------------------------------------- upload --
+
+/** Width / height (images, videos), duration and a still frame (videos), read in the browser. Never throws. */
+export function readMediaInfo(file, { poster = true } = {}) {
+  const kind = fileType({ content_type: contentTypeOf(file) });
+  if (!["image", "gif", "video"].includes(kind) || typeof document === "undefined") return Promise.resolve({});
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
-    const done = (v) => { URL.revokeObjectURL(url); resolve(v); };
-    const timer = setTimeout(() => done({}), 5000);
-    if (kind === "image") {
+    let settled = false;
+    const done = (v) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      resolve(v);
+    };
+    const timer = setTimeout(() => done({}), 8000);
+    if (kind !== "video") {
       const img = new Image();
-      img.onload = () => { clearTimeout(timer); done({ width: img.naturalWidth, height: img.naturalHeight }); };
-      img.onerror = () => { clearTimeout(timer); done({}); };
+      img.onload = () => done({ width: img.naturalWidth, height: img.naturalHeight });
+      img.onerror = () => done({});
       img.src = url;
-    } else {
-      const v = document.createElement("video");
-      v.preload = "metadata";
-      v.onloadedmetadata = () => { clearTimeout(timer); done({ width: v.videoWidth, height: v.videoHeight, duration: Math.round(v.duration || 0) }); };
-      v.onerror = () => { clearTimeout(timer); done({}); };
-      v.src = url;
+      return;
     }
+    const v = document.createElement("video");
+    v.preload = "metadata";
+    v.muted = true;
+    v.playsInline = true;
+    let info = {};
+    v.onloadedmetadata = () => {
+      info = { width: v.videoWidth, height: v.videoHeight, duration: Math.round(v.duration || 0) };
+      if (!poster || !v.videoWidth) return done(info);
+      try {
+        v.currentTime = Math.min(1, (v.duration || 2) / 2);
+      } catch {
+        done(info);
+      }
+    };
+    v.onseeked = () => {
+      try {
+        const scale = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(v.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(v.videoHeight * scale));
+        canvas.getContext("2d").drawImage(v, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => done({ ...info, posterBlob: blob || null }), "image/jpeg", 0.8);
+      } catch {
+        done(info);
+      }
+    };
+    v.onerror = () => done(info);
+    v.src = url;
   });
+}
+
+function putObject(path, blob, contentType, onProgress) {
+  return Promise.all([import("firebase/storage"), getStorageInstance()]).then(([{ ref, uploadBytesResumable, getDownloadURL }, storage]) => {
+    const storageRef = ref(storage, path);
+    return new Promise((resolve, reject) => {
+      const task = uploadBytesResumable(storageRef, blob, { contentType });
+      task.on(
+        "state_changed",
+        (s) => onProgress?.(s.totalBytes ? Math.round((s.bytesTransferred / s.totalBytes) * 100) : 0),
+        (err) => reject(new Error(err?.code === "storage/unauthorized" ? "You don't have permission to upload this file to Media Storage (or it is too large or of a type that isn't allowed)." : err?.message || "Upload failed.")),
+        resolve
+      );
+    }).then(() => getDownloadURL(storageRef));
+  });
+}
+
+async function uploadPoster(accountId, blob, baseName) {
+  if (!blob) return {};
+  try {
+    const path = `accounts/${accountId}/media/_posters/${Date.now()}_${safeName(baseName)}.jpg`;
+    const url = await putObject(path, blob, "image/jpeg");
+    return { poster_path: path, poster_url: url };
+  } catch {
+    return {}; // a missing still frame never fails the upload
+  }
 }
 
 /**
  * Upload one browser File to Storage and record it as a MediaFile.
- * onProgress(0..100). Resolves with the created MediaFile ({ id, url, name, content_type, size, ... }).
+ *   name: the display name (already made unique by the caller); onProgress(0..100).
+ * Resolves with the created MediaFile ({ id, url, name, content_type, size, ... }).
  */
-export async function uploadMediaFile({ accountId, file, folder = ROOT_FOLDER, onProgress }) {
+export async function uploadMediaFile({ accountId, file, folder = ROOT_FOLDER, name = null, onProgress, source = "upload" }) {
   if (!accountId) throw new Error("No sub-account selected.");
   if (!file) throw new Error("No file selected.");
-  if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name} is ${formatBytes(file.size)}. Files can be at most ${formatBytes(MAX_FILE_BYTES)}.`);
-  if (file.size === 0) throw new Error(`${file.name} is empty.`);
-
+  const check = validateUpload(file);
+  if (!check.ok) throw new Error(check.error);
+  const display = cleanName(name || file.name);
   const folderKey = folder || ROOT_FOLDER;
-  const storagePath = `accounts/${accountId}/media/${folderKey}/${Date.now()}_${safeName(file.name)}`;
-  const contentType = file.type || "application/octet-stream";
-  const [{ ref, uploadBytesResumable, getDownloadURL }, storage, dims, agencyId] = await Promise.all([
-    import("firebase/storage"),
-    getStorageInstance(),
-    readDimensions(file),
-    agencyIdFor(accountId),
-  ]);
-  const storageRef = ref(storage, storagePath);
-  await new Promise((resolve, reject) => {
-    const task = uploadBytesResumable(storageRef, file, { contentType });
-    task.on(
-      "state_changed",
-      (s) => onProgress?.(s.totalBytes ? Math.round((s.bytesTransferred / s.totalBytes) * 100) : 0),
-      (err) => reject(new Error(err?.code === "storage/unauthorized" ? "You don't have permission to upload to this account's media storage." : err?.message || "Upload failed.")),
-      resolve
-    );
-  });
-  const url = await getDownloadURL(storageRef);
+  const storagePath = `accounts/${accountId}/media/${folderKey}/${Date.now()}_${safeName(display)}`;
+  const [info, agencyId] = await Promise.all([readMediaInfo(file), agencyIdFor(accountId)]);
+  const url = await putObject(storagePath, file, check.contentType, onProgress);
+  const { posterBlob, ...dims } = info;
+  const poster = check.type === "video" ? await uploadPoster(accountId, posterBlob, display) : {};
+  const who = me();
+  const stamp = nowIso();
   const data = {
     sub_account_id: accountId,
     agency_id: agencyId,
-    name: String(file.name || "file").slice(0, 200),
+    name: display,
     folder: folderKey,
     storage_path: storagePath,
     url,
-    content_type: contentType,
+    content_type: check.contentType,
     size: file.size,
     ...dims,
-    uploaded_by: auth.currentUser?.uid || null,
-    created_at: new Date().toISOString(),
+    ...poster,
+    tags: [],
+    source,
+    uploaded_by: who.uid,
+    uploaded_by_name: who.name,
+    created_at: stamp,
+    updated_at: stamp,
   };
   try {
     const docRef = await addDoc(collection(db, "MediaFile"), data);
     onProgress?.(100);
     return { id: docRef.id, ...data };
   } catch (err) {
-    // Don't leave an orphaned object behind if the record could not be saved.
-    const { deleteObject } = await import("firebase/storage");
-    await deleteObject(storageRef).catch(() => null);
+    // Don't leave orphaned objects behind if the record could not be saved.
+    await deleteObjectIfAny(storagePath).catch(() => null);
+    await deleteObjectIfAny(poster.poster_path).catch(() => null);
     throw err;
   }
 }
 
-export async function renameMediaFile(fileId, name) {
-  const clean = String(name || "").trim().slice(0, 200);
-  if (!clean) throw new Error("Enter a file name.");
-  await updateDoc(doc(db, "MediaFile", fileId), { name: clean, updated_at: new Date().toISOString() });
-}
+// ------------------------------------------------------------------------------------------- server --
 
-export async function moveMediaFile(fileId, folder) {
-  await updateDoc(doc(db, "MediaFile", fileId), { folder: folder || ROOT_FOLDER, updated_at: new Date().toISOString() });
-}
+const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
+export const mediaCall = (accountId, action, data = {}) => call("mediaLibrary", { accountId, action, ...data });
 
-/** Deletes the Storage object (if any) and then the MediaFile doc. A missing object is not an error. */
-export async function deleteMediaFile(file) {
-  if (file.storage_path) {
-    const [{ ref, deleteObject }, storage] = await Promise.all([import("firebase/storage"), getStorageInstance()]);
-    try {
-      await deleteObject(ref(storage, file.storage_path));
-    } catch (err) {
-      if (err?.code !== "storage/object-not-found") throw err;
-    }
+/** Integrations + the plan's storage limit: { limitBytes, stock, ai, drive, canva } each { configured, missing, connected? }. */
+export const mediaStatus = (accountId) => mediaCall(accountId, "status");
+export const searchStock = (accountId, { query, page = 1, orientation = "" } = {}) => mediaCall(accountId, "stock_search", { query, page, perPage: 30, orientation });
+export const importStock = (accountId, ids, folder) => mediaCall(accountId, "stock_import", { ids, folder });
+export const importFromUrl = (accountId, url, folder, name = "") => mediaCall(accountId, "import_url", { url, folder, name: name || undefined });
+export const generateAiImage = (accountId, prompt, shape, folder) => mediaCall(accountId, "ai_generate", { prompt, shape, folder });
+export const fileDownloadLink = (accountId, fileId) => mediaCall(accountId, "download_link", { fileId });
+export const whereUsed = (accountId, fileId) => mediaCall(accountId, "used_in", { fileId });
+export const driveToken = (accountId) => mediaCall(accountId, "drive_token");
+export const importFromDrive = (accountId, fileIds, folder) => mediaCall(accountId, "drive_import", { fileIds, folder });
+export const listCanvaDesigns = (accountId, { query = "", continuation = "" } = {}) => mediaCall(accountId, "canva_designs", { query, continuation });
+export const importFromCanva = (accountId, designIds, format, folder) => mediaCall(accountId, "canva_import", { designIds, format, folder });
+export const disconnectSource = (accountId, provider) => mediaCall(accountId, `${provider}_disconnect`);
+export const zipMedia = (accountId, { fileIds = [], folderIds = [] }) => call("mediaZip", { accountId, fileIds, folderIds });
+
+/**
+ * Replace: the new file is uploaded to media/_replace/, then the server copies it over the original object, keeping
+ * the original's download token, so every email, page and funnel that uses the file shows the new one.
+ */
+export async function replaceMediaFile({ accountId, target, file, onProgress }) {
+  const check = validateUpload(file);
+  if (!check.ok) throw new Error(check.error);
+  const tempPath = `accounts/${accountId}/media/_replace/${Date.now()}_${safeName(file.name)}`;
+  const info = await readMediaInfo(file);
+  await putObject(tempPath, file, check.contentType, onProgress);
+  const { posterBlob, ...dims } = info;
+  const poster = check.type === "video" ? await uploadPoster(accountId, posterBlob, target.name) : {};
+  try {
+    const res = await mediaCall(accountId, "replace", { fileId: target.id, tempPath, name: file.name, ...dims, posterPath: poster.poster_path, posterUrl: poster.poster_url });
+    return res.file;
+  } catch (err) {
+    await deleteObjectIfAny(tempPath).catch(() => null);
+    await deleteObjectIfAny(poster.poster_path).catch(() => null);
+    throw err;
   }
-  await deleteDoc(doc(db, "MediaFile", file.id));
 }
 
-export async function deleteMediaFolder(folder, filesInFolder = []) {
-  for (const f of filesInFolder) await deleteMediaFile(f);
-  await deleteDoc(doc(db, "MediaFolder", folder.id));
+/** Opens a download in the background (an attachment link), without leaving the page. */
+export function startDownload(url, fileName = "") {
+  const a = document.createElement("a");
+  a.href = url;
+  a.rel = "noopener";
+  if (fileName) a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }

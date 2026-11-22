@@ -48,6 +48,8 @@ const TENANT_COLLECTIONS = [
   "BulkActionChunk",
   // Per-batch counters of drip bulk messages (functions/src/bulkMessaging.js)
   "BulkActionBatch",
+  // Media Storage: each person's Google Drive / Canva connection (functions/src/media/service.js)
+  "MediaConnection",
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that

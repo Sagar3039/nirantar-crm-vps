@@ -736,6 +736,35 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('ownerA'), 'SubAccount', 'S1').update({ stripe_connect: { id: 'acct_x' } }));
       await assertSucceeds(ref(as('ownerA'), 'SubAccount', 'S1').update({ name: 'Renamed' }));
     });
+    it('Media Storage: files and nested folders follow tenancy; a file may only point at its OWN library objects', async () => {
+      const file = (extra = {}) => ({ sub_account_id: 'S1', agency_id: 'A', name: 'a.png', folder: 'root', storage_path: 'accounts/S1/media/root/1_a.png', url: 'https://x', content_type: 'image/png', size: 10, ...extra });
+      await assertSucceeds(ref(as('staffS1'), 'MediaFile', 'm1').set(file()));
+      await assertSucceeds(ref(as('staffS1'), 'MediaFile', 'm2').set(file({ storage_path: 'accounts/S1/media/f1/1_v.mp4', poster_path: 'accounts/S1/media/_posters/1_v.jpg' })));
+      await assertSucceeds(ref(as('staffS1'), 'MediaFile', 'm3').set(file({ storage_path: null })));
+      // another account's object, a path outside media, a path that climbs out
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'x1').set(file({ storage_path: 'accounts/S3/media/root/1_secret.pdf' })));
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'x2').set(file({ storage_path: 'accounts/S1/conversations/c1/1_a.png' })));
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'x3').set(file({ storage_path: 'accounts/S1/media/../../S3/media/x' })));
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'x4').set(file({ poster_path: 'exports/S1/media-zips/1.zip' })));
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'm1').update({ storage_path: 'accounts/S3/media/root/1_secret.pdf' }));
+      await assertSucceeds(ref(as('staffS1'), 'MediaFile', 'm1').update({ name: 'renamed.png', folder: 'f1', tags: ['hero'], updated_at: 'now' }));
+      await assertFails(ref(as('viewerS1'), 'MediaFile', 'm4').set(file()));
+      await assertFails(ref(as('staffS1'), 'MediaFile', 'm5').set(file({ sub_account_id: 'S3', agency_id: 'B', storage_path: 'accounts/S3/media/root/1_a.png' })));
+      // folders: nested (parent), moved, renamed by the team; not by viewers or other agencies
+      await assertSucceeds(ref(as('staffS1'), 'MediaFolder', 'f1').set({ sub_account_id: 'S1', agency_id: 'A', name: 'Brand', parent: 'root' }));
+      await assertSucceeds(ref(as('staffS1'), 'MediaFolder', 'f2').set({ sub_account_id: 'S1', agency_id: 'A', name: 'Logos', parent: 'f1' }));
+      await assertSucceeds(ref(as('staffS1'), 'MediaFolder', 'f2').update({ parent: 'root', name: 'Logos 2026' }));
+      await assertFails(ref(as('viewerS1'), 'MediaFolder', 'f3').set({ sub_account_id: 'S1', agency_id: 'A', name: 'x', parent: 'root' }));
+      await assertFails(ref(as('ownerB'), 'MediaFolder', 'f1').get());
+    });
+    it('Media Storage connections (Google Drive / Canva tokens) are server-only', async () => {
+      await env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('MediaConnection').doc('staffS1_S1_drive').set({ uid: 'staffS1', sub_account_id: 'S1', agency_id: 'A', refresh_token_enc: 'enc' }));
+      for (const who of ['pa', 'ownerA', 'staffS1']) {
+        await assertFails(ref(as(who), 'MediaConnection', 'staffS1_S1_drive').get());
+        await assertFails(ref(as(who), 'MediaConnection', 'staffS1_S1_drive').update({ status: 'connected' }));
+        await assertFails(ref(as(who), 'MediaConnection', 'new').set({ uid: who, sub_account_id: 'S1', agency_id: 'A' }));
+      }
+    });
     it('legacy Opportunity / Payment: no new docs from the browser', async () => {
       await assertFails(ref(as('ownerA'), 'Opportunity', 'o1').set({ sub_account_id: 'S1', agency_id: 'A' }));
       await assertFails(ref(as('ownerA'), 'Payment', 'p1').set({ sub_account_id: 'S1', agency_id: 'A' }));

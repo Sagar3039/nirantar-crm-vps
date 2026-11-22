@@ -177,6 +177,12 @@ const recordAiMessage = (accountId, ref) => record(accountId, "ai_agent", 1, ref
 const authorizeAi = (accountId, ref, meta = {}) => authorizeUsage(accountId, { category: "ai_agent", units: 1, originKey: `ai:${ref}`, account: "platform", meta });
 /** The model call failed or returned nothing: no charge. */
 const releaseAi = (accountId, ref, reason = "no_reply") => releaseUsage({ ref: `ai:${ref}` }, reason);
+/** Media Storage AI image (media/service.js aiGenerate): prepaid before the image model is called, like authorizeAi. */
+const authorizeAiImage = (accountId, ref, meta = {}) => authorizeUsage(accountId, { category: "ai_image", units: 1, originKey: ref, account: "platform", meta });
+/** The image was stored: capture the prepaid charge (or record it when nothing was prepaid). Never throws. */
+const recordAiImage = (accountId, ref) => record(accountId, "ai_image", 1, ref, { account: "platform" });
+/** No image came back (or it could not be stored): the prepaid charge goes back. Never throws. */
+const releaseAiImage = (_accountId, ref, reason = "no_image") => releaseUsage({ ref }, reason);
 const recordCallRecording = (accountId, { recordingSid, seconds, account = null }) =>
   record(accountId, "call_recording", core.callMinutes(seconds), `rec:${recordingSid}`, { account, direction: "inbound", providerRef: recordingSid });
 
@@ -224,5 +230,6 @@ async function refundFailedMessage(accountId, sid, status = "failed") {
 module.exports = {
   billingService, checkCanSend, checkNotLocked, checkModule, checkLimit, authorizeUsage, releaseUsage, callGate, refundFailedMessage,
   recordCallRecording, chargePremiumAction, recordSms, recordInboundSms, recordAiMessage, authorizeAi, releaseAi, recordEmail, recordCall,
+  authorizeAiImage, recordAiImage, releaseAiImage,
   smsCategory, smsUnits,
 };

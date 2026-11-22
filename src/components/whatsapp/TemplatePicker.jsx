@@ -1,6 +1,10 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import { Images } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { Field, NativeSelect } from "@/components/app/kit";
+import MediaPicker from "@/components/marketing/MediaPicker";
 import { categoryLabel, sendableTemplates, templatePreview } from "@/lib/whatsappModel";
 
 /**
@@ -13,6 +17,7 @@ import { categoryLabel, sendableTemplates, templatePreview } from "@/lib/whatsap
  *   mergeHint   say that merge tags like {{contact.first_name}} are filled in per contact
  */
 export default function TemplatePicker({ accountId, templates = [], loading = false, value, onChange, mergeHint = true, disabled = false, idPrefix = "wa-tpl" }) {
+  const [picking, setPicking] = useState(false);
   const list = sendableTemplates(templates);
   const selected = list.find((t) => t.id === value?.template_id) || null;
   const values = value?.values || {};
@@ -50,10 +55,21 @@ export default function TemplatePicker({ accountId, templates = [], loading = fa
       {selected && (
         <>
           {selected.needs_header_media && (
-            <Field label={`Header ${headerKind} link`} hint={`A public https link to the ${headerKind} shown at the top of the message.`} id={`${idPrefix}-media`}>
-              <Input id={`${idPrefix}-media`} type="url" inputMode="url" placeholder="https://" value={value?.header_media_url || ""} disabled={disabled} onChange={(e) => set({ header_media_url: e.target.value })} />
+            <Field label={`Header ${headerKind} link`} hint={`A public https link to the ${headerKind} shown at the top of the message${accountId ? ", or one from Media Storage" : ""}.`} id={`${idPrefix}-media`}>
+              <div className="flex items-center gap-2">
+                <Input id={`${idPrefix}-media`} type="url" inputMode="url" placeholder="https://" value={value?.header_media_url || ""} disabled={disabled} onChange={(e) => set({ header_media_url: e.target.value })} />
+                {accountId ? (
+                  <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" disabled={disabled} onClick={() => setPicking(true)}>
+                    <Images aria-hidden="true" />
+                    Media
+                  </Button>
+                ) : null}
+              </div>
             </Field>
           )}
+          {picking ? (
+            <MediaPicker open={picking} onOpenChange={setPicking} accountId={accountId} accept={["image", "video", "document"].includes(headerKind) ? headerKind : "any"} onSelect={(f) => set({ header_media_url: f.url })} />
+          ) : null}
           {selected.variables.length > 0 && (
             <div className="space-y-3">
               {selected.variables.map((v) => (
