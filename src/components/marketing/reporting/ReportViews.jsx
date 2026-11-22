@@ -18,7 +18,7 @@ export const REPORT_TABS = [
   { key: "sales", label: "Opportunities & Sales" },
 ];
 
-const STATUS_COLORS = { lead: "#2563eb", prospect: "#93c5fd", customer: "#10b981", churned: "#ef4444" };
+const STATUS_COLORS = { lead: "#2563eb", prospect: "#93c5fd", customer: "#10b981", churned: "#ef4444", unqualified: "#94a3b8" };
 export const tick = { fill: "#8a8f98", fontSize: 11 };
 export const tooltipProps = {
   contentStyle: { background: "#141516", border: "1px solid #34343a", borderRadius: 8, fontSize: 12, color: "#d0d6e0" },
@@ -122,7 +122,8 @@ const pct = (v) => `${v}%`;
  * `prefix` names the exported files; `linkBase` (sub-account only) makes KPI tiles link to their pages.
  */
 export function ReportBody({ tab, report, prefix = "report", linkBase = null }) {
-  const money = (v) => fmtCurrency(v, report.currency || "USD");
+  // Mixed currencies (null): plain numbers rather than a made-up "$".
+  const money = (v) => (report.currency ? fmtCurrency(v, report.currency) : Math.round(Number(v) || 0).toLocaleString());
   const mixedNote = report.currency === null ? "Amounts in different currencies are added together." : "";
   const file = (name) => `${prefix}-${name}-${new Date().toISOString().slice(0, 10)}.csv`;
   const to = (p) => (linkBase ? `${linkBase}/${p}` : undefined);
@@ -248,7 +249,7 @@ export function ReportBody({ tab, report, prefix = "report", linkBase = null }) 
           <StatCard label="Open Pipeline" icon={GitBranch} value={money(r.open.value)} hint={`${r.open.count} open · created in this range`} to={to("opportunities")} />
           <StatCard label="Won" icon={DollarSign} value={money(r.won.value)} hint={`${r.won.count} won in this range${mixedNote ? ` · ${mixedNote}` : ""}`} />
           <StatCard label="Win Rate" icon={Percent} value={rate(r.winRate)} hint={`${r.won.count} won · ${r.lost.count} lost${r.abandoned.count ? ` · ${r.abandoned.count} abandoned (not counted)` : ""}`} />
-          <StatCard label="Payments Collected" icon={DollarSign} value={report.paymentsAvailable ? fmtCents(r.collectedCents) : "—"} hint={report.paymentsAvailable ? `${r.paymentsCount} payments${r.refundedCents ? ` · ${fmtCents(r.refundedCents)} refunded` : ""}` : report.transactionsHint || "Not available"} to={to("payments")} />
+          <StatCard label="Payments Collected" icon={DollarSign} value={report.paymentsAvailable ? fmtCents(r.collectedCents, report.currency) : "—"} hint={report.paymentsAvailable ? `${r.paymentsCount} payments${r.refundedCents ? ` · ${fmtCents(r.refundedCents, report.currency)} refunded` : ""}` : report.transactionsHint || "Not available"} to={to("payments")} />
         </StatGrid>
         <StatGrid>
           <StatCard label="Lost" icon={XCircle} value={money(r.lost.value)} hint={`${r.lost.count} lost${r.abandoned.count ? ` · ${r.abandoned.count} abandoned (${money(r.abandoned.value)})` : ""}`} />

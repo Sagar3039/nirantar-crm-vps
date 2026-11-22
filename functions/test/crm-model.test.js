@@ -96,7 +96,7 @@ test("runMergeContacts refuses contacts from another sub-account and empty input
 test("runListContactPayments returns the contact's invoices and their transactions only", async () => {
   reset();
   put("Contact", "c1", { sub_account_id: "s1", email: "Pat@X.com" });
-  put("PayInvoice", "i1", { account_id: "s1", contact_id: "c1", number: "INV-1", status: "sent", total_cents: 5000, public_token: "tok", created_at: "2026-01-02" });
+  put("PayInvoice", "i1", { account_id: "s1", contact_id: "c1", number: "INV-1", status: "sent", total_cents: 5000, currency: "inr", public_token: "tok", created_at: "2026-01-02" });
   put("PayInvoice", "i2", { account_id: "s1", customer_email: "pat@x.com", status: "draft", total_cents: 100, public_token: "hidden", created_at: "2026-01-01" });
   put("PayInvoice", "i3", { account_id: "s1", contact_id: "c2", total_cents: 1 });
   put("PayInvoice", "i4", { account_id: "s2", contact_id: "c1", total_cents: 1 });
@@ -106,6 +106,9 @@ test("runListContactPayments returns the contact's invoices and their transactio
   assert.deepStrictEqual(r.invoices.map((i) => i.id), ["i1", "i2"]);
   assert.equal(r.invoices[1].public_token, null, "drafts have no public link");
   assert.deepStrictEqual(r.transactions.map((t) => t.id), ["t1"]);
+  // The contact page formats amounts in this currency (it printed "$" for everything).
+  assert.equal(r.invoices[0].currency, "INR");
+  assert.equal(r.invoices[1].currency, null);
   await assert.rejects(M.runListContactPayments(fakeDb, { accountId: "s2", contactId: "c1" }), (e) => e.code === "not-found");
 });
 

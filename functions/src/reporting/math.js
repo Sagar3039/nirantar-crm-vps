@@ -9,6 +9,8 @@
  * sends that zone), and nothing here reads Firestore.
  */
 
+const { accountCurrency, PRODUCT_DEFAULT_CURRENCY } = require("../lib/accountCurrency");
+
 const DAY = 86400000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -380,8 +382,10 @@ function salesReport(deals, transactions = [], pipelineNames = {}, { range = nul
 
   // Test-mode payments (mock test cards, Stripe test keys) are not revenue (functions/src/billing/testMode.js).
   const real = (transactions || []).filter((t) => t.mode !== "test" && t.livemode !== false);
-  const paid = real.filter((t) => t.status === "succeeded");
-  const refunded = real.filter((t) => t.status === "refunded");
+  // A partly refunded payment (billing/payments.js: status partially_refunded + refunded_cents) is still a payment;
+  // refunds count what was actually given back. Both used to drop partly refunded payments from every figure.
+  const paid = real.filter((t) => t.status === "succeeded" || t.status === "partially_refunded");
+  const refundedOf = (t) => (t.status === "refunded" ? num(t.refunded_cents) || num(t.amount_cents) : t.status === "partially_refunded" ? num(t.refunded_cents) : 0);
   return {
     total: created.length,
     created: created.length,
@@ -398,7 +402,7 @@ function salesReport(deals, transactions = [], pipelineNames = {}, { range = nul
     byOwner: ownerLeaderboard(list, range).filter((r) => r.won || r.lost || r.open),
     paymentsCount: paid.length,
     collectedCents: paid.reduce((s, t) => s + num(t.amount_cents), 0),
-    refundedCents: refunded.reduce((s, t) => s + num(t.amount_cents), 0),
+    refundedCents: real.reduce((s, t) => s + refundedOf(t), 0),
   };
 }
 
@@ -435,13 +439,13 @@ const wonValueInRange = (deals, range) => outcomeTotals(deals, range).won.value;
 
 /* ------------------------------------------------------------------ money ------------------------------------------------------------------ */
 
+/** Saved currency, else the country's, else INR (lib/accountCurrency.js; same rule as reportData.currencyOf). */
 function currencyOf(subAccount) {
-  const c = String(subAccount?.business_currency || subAccount?.currency || "").trim().toUpperCase();
-  return /^[A-Z]{3}$/.test(c) ? c : "USD";
+  return accountCurrency(subAccount);
 }
 function sharedCurrency(subAccounts = []) {
   const codes = new Set((subAccounts || []).map(currencyOf));
-  return codes.size <= 1 ? [...codes][0] || "USD" : null;
+  return codes.size <= 1 ? [...codes][0] || PRODUCT_DEFAULT_CURRENCY : null;
 }
 
 module.exports = {

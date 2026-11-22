@@ -23,11 +23,12 @@ const M = require("./math");
 const SLOT_MS = 15 * 60 * 1000;
 const COLLECTION = "ReportRollup";
 /** Bump when what a record contributes changes: every account is rebuilt the next time its report is opened. */
-const ROLLUP_VERSION = 1;
+// 2: contacts with status "unqualified" are counted (CONTACT_STATUSES had left them out).
+const ROLLUP_VERSION = 2;
 const UNDATED_KEY = "00000000";
 const MESSAGE_TYPES = ["email", "sms", "whatsapp"];
 const ACTIVITY_TYPES = ["call", ...MESSAGE_TYPES];
-const CONTACT_STATUSES = ["lead", "prospect", "customer", "churned"];
+const CONTACT_STATUSES = ["lead", "prospect", "customer", "churned", "unqualified"];
 const MAX_LABEL = 300;
 
 /* ------------------------------------------------------------------ keys ------------------------------------------------------------------ */

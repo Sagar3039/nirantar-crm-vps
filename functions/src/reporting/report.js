@@ -16,7 +16,7 @@
 const M = require("./math");
 const R = require("./rollup");
 
-const STATUS_ORDER = ["lead", "prospect", "customer", "churned"];
+const STATUS_ORDER = ["lead", "prospect", "customer", "churned", "unqualified"];
 const nameMap = (rows) => Object.fromEntries((rows || []).map((r) => [r.id, r.name || r.title || "Untitled"]));
 const nonNeg = (n) => Math.max(0, M.num(n));
 
@@ -189,7 +189,7 @@ async function loadDeals(db, accountId, { restrictedTo = null } = {}) {
 /** Payments of a sub-account in the range (PayTransaction is keyed by account_id). */
 async function loadTransactions(db, accountId, range) {
   const base = db.collection("PayTransaction").where("account_id", "==", accountId);
-  const fields = ["status", "mode", "livemode", "amount_cents", "created_at"];
+  const fields = ["status", "mode", "livemode", "amount_cents", "refunded_cents", "created_at"];
   let q = base;
   if (range.from !== null) q = q.where("created_at", ">=", new Date(range.from).toISOString());
   if (range.to !== null) q = q.where("created_at", "<=", new Date(range.to).toISOString());

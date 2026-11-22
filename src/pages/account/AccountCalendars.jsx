@@ -36,7 +36,8 @@ import { bookingErrorMessage } from "@/components/calendar/bookingApi";
 
 // Calendly / Cal.com bookings are imported read-only (edits would not sync back and would be overwritten).
 const isReadOnlySource = (src) => src === "calendly" || src === "calcom";
-const SOURCE_LABELS = { google: "Google", calendly: "Calendly", calcom: "Cal.com" };
+// Sources include outlook (calendar sync); all-day / owner / status display rules: components/calendar/appointmentDisplay.js.
+const SOURCE_LABELS = APPOINTMENT_SOURCE_LABELS;
 
 // ISO (UTC) -> value for <input type="datetime-local"> in the viewer's local time.
 const toLocalInput = (iso) => {
@@ -90,6 +91,7 @@ import {
   addDoc
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
+import { APPOINTMENT_SOURCE_LABELS, appointmentStart, appointmentTimeLabel, appointmentOwner } from "@/components/calendar/appointmentDisplay";
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -133,6 +135,8 @@ const eventColor = (ev, typeObj) =>
 
 const STATUS_CONFIG = {
   scheduled: { label: "Scheduled", tone: "blue", color: "border-primary/30 bg-primary/10 text-blue-300" },
+  // Written by the workflow "Update appointment status" step (functions/src/automation/runner.js).
+  confirmed: { label: "Confirmed", tone: "green", color: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300" },
   completed: { label: "Completed", tone: "green", color: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300" },
   rescheduled: { label: "Rescheduled", tone: "amber", color: "border-amber-500/25 bg-amber-500/10 text-amber-300" },
   cancelled: { label: "Cancelled", tone: "red", color: "border-red-500/25 bg-red-500/10 text-red-300" },
@@ -479,7 +483,9 @@ export default function AccountCalendars() {
         location: form.location || "",
         type: form.type || "meeting",
         status: form.status || "scheduled",
-        assigned_to: form.assigned_to || auth.currentUser?.email || "",
+        // New appointments default to their creator; an edit keeps the stored owner (it used to hand an unassigned
+        // appointment to whoever edited it).
+        assigned_to: form.assigned_to || (isEditMode ? "" : auth.currentUser?.email || ""),
         sub_account_id: accountId,
         sync_to_google: syncToGoogle,
         booking_calendar_id: form.booking_calendar_id || null,
@@ -564,8 +570,8 @@ export default function AccountCalendars() {
   // Month grid day events
   const getEventsForMonthDay = (day) => {
     return allEvents.filter((ev) => {
-      const d = new Date(ev.start_time);
-      return d.getDate() === day && d.getMonth() === month && d.getFullYear() === year;
+      const d = appointmentStart(ev);
+      return Boolean(d) && d.getDate() === day && d.getMonth() === month && d.getFullYear() === year;
     });
   };
 
@@ -649,7 +655,7 @@ export default function AccountCalendars() {
   })();
   const sameDay = (a, b) =>
     a.getDate() === b.getDate() && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
-  const eventsOn = (dateObj) => allEvents.filter((ev) => sameDay(new Date(ev.start_time), dateObj));
+  const eventsOn = (dateObj) => allEvents.filter((ev) => { const d = appointmentStart(ev); return Boolean(d) && sameDay(d, dateObj); });
   const openEvent = (ev) => {
     setSelectedEvent(ev);
     setIsDetailOpen(true);
@@ -698,7 +704,7 @@ export default function AccountCalendars() {
         )}
       >
         <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", muted ? "bg-ink-4" : ev.status === "cancelled" ? "bg-red-400" : "bg-blue-400")} />
-        {ev.start_time && <span className="shrink-0 tabular-nums text-ink-3">{fmtTime(ev.start_time)}</span>}
+        {ev.start_time && <span className="shrink-0 tabular-nums text-ink-3">{appointmentTimeLabel(ev)}</span>}
         <span className="truncate">{ev.title}</span>
       </button>
     );
@@ -901,8 +907,8 @@ export default function AccountCalendars() {
                         <span className="px-2 pt-1.5 text-right text-[11.5px] tabular-nums text-ink-4">{hourLabel(hour)}</span>
                         {currentWeekDays.map((dateObj) => {
                           const cellEvents = allEvents.filter((ev) => {
-                            const d = new Date(ev.start_time);
-                            return sameDay(d, dateObj) && d.getHours() === hour;
+                            const d = appointmentStart(ev);
+                            return Boolean(d) && sameDay(d, dateObj) && d.getHours() === hour;
                           });
                           return (
                             <div
@@ -936,8 +942,8 @@ export default function AccountCalendars() {
                 <ul className="relative divide-y divide-line">
                   {HOURS.map((hour) => {
                     const hourEvents = allEvents.filter((ev) => {
-                      const d = new Date(ev.start_time);
-                      return sameDay(d, currentDate) && d.getHours() === hour;
+                      const d = appointmentStart(ev);
+                      return Boolean(d) && sameDay(d, currentDate) && d.getHours() === hour;
                     });
                     return (
                       <li key={hour} data-hour={hour} className="flex items-start gap-4 px-4 py-2">
@@ -979,8 +985,8 @@ export default function AccountCalendars() {
                                       )}
                                     </p>
                                     <p className="mt-0.5 text-[12px] tabular-nums text-ink-3">
-                                      {fmtTime(ev.start_time)}
-                                      {ev.end_time ? ` – ${fmtTime(ev.end_time)}` : ""}
+                                      {appointmentTimeLabel(ev)}
+                                      {ev.end_time && !ev.all_day ? ` – ${fmtTime(ev.end_time)}` : ""}
                                       {ev.contact_name ? ` · ${ev.contact_name}` : ""}
                                     </p>
                                   </div>
@@ -1091,7 +1097,7 @@ export default function AccountCalendars() {
                             <div className="min-w-0">
                               <p className="truncate text-[13px] font-medium text-ink">{ev.title}</p>
                               <p className="mt-0.5 truncate text-[12px] tabular-nums text-ink-3">
-                                {new Date(ev.start_time).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                                {appointmentStart(ev)?.toLocaleString([], ev.all_day ? { weekday: "short", month: "short", day: "numeric" } : { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
                                 {ev.contact_name ? ` · ${ev.contact_name}` : ""}
                               </p>
                             </div>
@@ -1372,9 +1378,10 @@ export default function AccountCalendars() {
                   <tbody className="divide-y divide-line">
                     {filteredAppts.map((appt, idx) => {
                       const statusObj = STATUS_CONFIG[appt.status] || STATUS_CONFIG.scheduled;
-                      const startTime = appt.start_time ? new Date(appt.start_time) : null;
+                      const startTime = appointmentStart(appt);
                       const calendarName = calendarById[appt.booking_calendar_id]?.title || appt.calendar_title || appt.calendar_slug || SOURCE_LABELS[appt.source] || "—";
-                      const ownerEmail = appt.assigned_to || auth.currentUser?.email || "Host";
+                      // The stored owner only: it used to fall back to whoever is viewing the page.
+                      const ownerEmail = appointmentOwner(appt);
                       return (
                         <tr
                           key={appt.id || idx}
@@ -1409,8 +1416,8 @@ export default function AccountCalendars() {
                           <td className="whitespace-nowrap px-4 py-2.5 tabular-nums text-ink-2">
                             {startTime ? (
                               <>
-                                {startTime.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                                <span className="ml-1.5 text-ink-3">{startTime.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                                {startTime.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                                <span className="ml-1.5 text-ink-3">{appointmentTimeLabel(appt)}</span>
                               </>
                             ) : (
                               "—"
@@ -1420,6 +1427,7 @@ export default function AccountCalendars() {
                           {showCol("calendar") && <td className="px-4 py-2.5 text-ink-3">{calendarName}</td>}
                           {showCol("owner") && (
                           <td className="px-4 py-2.5">
+                            {ownerEmail ? (
                             <div className="flex items-center gap-2">
                               <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-3 text-[11px] font-medium text-ink-2">
                                 {ownerEmail.charAt(0).toUpperCase()}
@@ -1428,6 +1436,9 @@ export default function AccountCalendars() {
                                 {ownerEmail.split("@")[0]}
                               </span>
                             </div>
+                            ) : (
+                              <span className="text-ink-4">Unassigned</span>
+                            )}
                           </td>
                           )}
                           <td className="px-4 py-2.5 text-right">
@@ -1710,7 +1721,9 @@ export default function AccountCalendars() {
                     <Clock aria-hidden="true" className="h-4 w-4 text-ink-4" />
                     <dt className="sr-only">When</dt>
                     <dd className="tabular-nums">
-                      {new Date(selectedEvent.start_time).toLocaleString([], { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}
+                      {selectedEvent.all_day
+                        ? `${appointmentStart(selectedEvent)?.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" }) || ""} · All day`
+                        : new Date(selectedEvent.start_time).toLocaleString([], { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}
                     </dd>
                   </div>
                   {selectedEvent.location && (

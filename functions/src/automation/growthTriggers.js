@@ -7,6 +7,7 @@
  *   PayTransaction    status succeeded -> payment_received (+ order_submitted for payment links / checkout)
  *                     refunded_cents up -> payment_refunded
  *   PayInvoice        status sent      -> invoice_sent;  status paid -> invoice_paid
+ *                     (+ a paid document invoice marks its Document paid: documents/paymentSync.js)
  * (invoice_overdue, subscriptions and memberships: see ./sweeps.js and ./emit.js)
  *
  * The same watchers put form submissions and payments (received / failed) in the team's bell (lib/notifyEvents.js).
@@ -51,7 +52,7 @@ async function resolveContactId(event) {
  * `notify(docId, before, after)`: the bell entry for the team (lib/notifyEvents.js), run after the workflows and
  * independently of them (one failing never skips the other).
  */
-function growthHandler(detect, { notify = null } = {}) {
+function growthHandler(detect, { notify = null, after: afterJob = null } = {}) {
   return async (event) => {
     const deadline = Date.now() + TRIGGER_BUDGET_MS;
     const before = snapshotData(event.data?.before);
@@ -77,6 +78,13 @@ function growthHandler(detect, { notify = null } = {}) {
         console.error(`[automation] team notification failed for ${event.document || docId}:`, err);
       }
     }
+    if (afterJob) {
+      try {
+        await afterJob(docId, before, after);
+      } catch (err) {
+        console.error(`[automation] follow-up job failed for ${event.document || docId}:`, err);
+      }
+    }
   };
 }
 
@@ -84,7 +92,9 @@ const notifyEvents = () => require("../lib/notifyEvents");
 const automationOnFormSubmission = onDocumentWritten(options("FormSubmission/{docId}"), growthHandler(engine.detectFormSubmissionEvents, { notify: (...a) => notifyEvents().formSubmitted(...a) }));
 const automationOnCampaignRecipient = onDocumentWritten(options("CampaignRecipient/{docId}"), growthHandler(engine.detectCampaignRecipientEvents));
 const automationOnPayTransaction = onDocumentWritten(options("PayTransaction/{docId}"), growthHandler(engine.detectPaymentEvents, { notify: (...a) => notifyEvents().paymentWritten(...a) }));
-const automationOnPayInvoice = onDocumentWritten(options("PayInvoice/{docId}"), growthHandler(engine.detectInvoiceEvents));
+const automationOnPayInvoice = onDocumentWritten(options("PayInvoice/{docId}"), growthHandler(engine.detectInvoiceEvents, {
+  after: (...a) => require("../documents/paymentSync").syncDocumentPayment(...a),
+}));
 
 // Workflow callables added after functions/index.js stopped listing automation exports one by one: exported here so
 // the wave loader (src/wave/growth.js) deploys them (regions: functionRegions.json, us-east1).

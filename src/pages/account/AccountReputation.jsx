@@ -15,6 +15,7 @@ import {
 } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import ContactMultiPicker from "@/components/marketing/reputation/ContactMultiPicker";
+import { localDayKey, parseCalendarDay } from "@/lib/localeDefaults";
 
 const DEFAULT_SMS = "Hi {{first_name}}, thanks for choosing {{location.name}}! Would you leave us a quick review? {{review_link}}";
 const DEFAULT_SUBJECT = "How did we do, {{first_name}}?";
@@ -47,11 +48,12 @@ function reviewWidgetUrl(accountId, token) {
     : `https://${region}-${projectId}.cloudfunctions.net`;
   return `${base}/reviewWidget/${encodeURIComponent(accountId)}/${encodeURIComponent(token)}.js`;
 }
-const emptyReview = { platform: "google", rating: 5, review_text: "", reviewer_name: "", reviewer_email: "", status: "pending", review_date: new Date().toISOString().slice(0, 10), reply: "" };
+const emptyReview = { platform: "google", rating: 5, review_text: "", reviewer_name: "", reviewer_email: "", status: "pending", review_date: localDayKey(new Date()), reply: "" };
 
+// review_date is a calendar day ("YYYY-MM-DD"): shown as that day, not UTC midnight (the day before, west of UTC).
 const fmtDate = (v) => {
-  const t = Date.parse(v || "");
-  return Number.isFinite(t) ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
+  const d = parseCalendarDay(v);
+  return d ? d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
 };
 
 function Stars({ rating }) {

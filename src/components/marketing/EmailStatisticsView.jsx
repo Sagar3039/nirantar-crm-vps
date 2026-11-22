@@ -37,6 +37,8 @@ import {
   calculateKpiMetrics,
   sortTopPerformingEmails,
   formatTableMetric,
+  campaignSentAt,
+  campaignRowMetrics,
 } from "./marketingConstants";
 
 export default function EmailStatisticsView({
@@ -94,10 +96,13 @@ export default function EmailStatisticsView({
       if (dateRangeFilter === "last_7_days") days = 7;
       else if (dateRangeFilter === "last_30_days") days = 30;
       else if (dateRangeFilter === "last_90_days") days = 90;
-      else if (dateRangeFilter === "this_month") days = 31;
-      const cutoff = now - days * 86400000;
+      // "This month" is the calendar month (it was the last 31 days).
+      const monthStart = new Date(now);
+      monthStart.setDate(1);
+      monthStart.setHours(0, 0, 0, 0);
+      const cutoff = dateRangeFilter === "this_month" ? monthStart.getTime() : now - days * 86400000;
       result = result.filter((c) => {
-        const dateStr = c.created_at || c.created_date || c.scheduled_at;
+        const dateStr = campaignSentAt(c);
         if (!dateStr) return true;
         const ts = new Date(dateStr).getTime();
         return !isNaN(ts) && ts >= cutoff;
@@ -202,15 +207,20 @@ export default function EmailStatisticsView({
     const now = new Date();
 
     for (let i = daysCount - 1; i >= 0; i--) {
+      const step = dateRangeFilter === "last_90_days" ? 7 : dateRangeFilter === "last_30_days" ? 2 : 1;
       const d = new Date(now);
-      d.setDate(d.getDate() - (i * (dateRangeFilter === "last_90_days" ? 7 : dateRangeFilter === "last_30_days" ? 2 : 1)));
-      const dateLabel = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      const dayStart = new Date(d).setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - i * step);
+      const dateLabel = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+      // Each point covers the days since the previous one (it used to count only its own day, so with points 2 or 7
+      // days apart most campaigns never showed in the trend).
+      const from = new Date(d);
+      from.setDate(from.getDate() - (step - 1));
+      const dayStart = from.setHours(0, 0, 0, 0);
       const dayEnd = new Date(d).setHours(23, 59, 59, 999);
 
       // Find real campaigns matching this interval
       const intervalCamps = filteredCampaigns.filter((c) => {
-        const cDate = new Date(c.created_at || c.created_date || c.scheduled_at || 0).getTime();
+        const cDate = new Date(campaignSentAt(c) || 0).getTime();
         return cDate >= dayStart && cDate <= dayEnd;
       });
 
@@ -583,13 +593,9 @@ export default function EmailStatisticsView({
               <tbody className="divide-y divide-line">
                 {tableCampaigns.map((email) => {
                   const title = email.title || email.name || "Untitled Campaign";
-                  const date = email.executionDate || email.execution_date || email.created_at || email.created_date || email.scheduled_at;
+                  const date = campaignSentAt(email);
                   const formattedDate = date ? new Date(date).toLocaleDateString() : "—";
-                  const delivered = email.delivered || email.delivered_count || (email.sent_count ? email.sent_count - (email.bounce_count || 0) : 0);
-                  const openCount = email.opened || email.open_count || 0;
-                  const clickCount = email.clicked || email.click_count || 0;
-                  const openRate = email.openRate ?? (delivered > 0 ? (openCount / delivered) * 100 : 0);
-                  const clickRate = email.clickRate ?? (delivered > 0 ? (clickCount / delivered) * 100 : 0);
+                  const { delivered, opened: openCount, clicked: clickCount, openRate, clickRate } = campaignRowMetrics(email);
                   const campaignType = email.type ? (email.type === "email" ? "Email Campaign" : email.type) : "Email Campaign";
 
                   return (

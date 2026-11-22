@@ -19,7 +19,7 @@ stub("../src/automation/runner.js", {
   runTest: async () => [], resumeDueRuns: async () => ({}), manualEnroll: async () => null,
 });
 stub("../src/automation/staffNotify.js", { notifyStaff: async (events) => { calls.notify.push(events); if (behaviour.notifyThrows) throw new Error("mail down"); return []; } });
-stub("../src/automation/opportunityJobs.js", { syncContactToDeals: async (...args) => { calls.sync.push(args); return 0; }, sweepStaleOpportunities: async () => ({}) });
+stub("../src/automation/opportunityJobs.js", { syncContactToDeals: async (...args) => { calls.sync.push(args); return 0; }, syncDealToContact: async () => 0, sweepStaleOpportunities: async () => ({}) });
 
 const engine = require("../src/automation/engine");
 const { writtenHandler } = require("../src/automation/triggers");

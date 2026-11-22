@@ -43,6 +43,7 @@ import { listScopedAsSnap } from "@/lib/tenantScope";
 import { db } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/lib/pipelineOps";
+import { dealSearchParts } from "./searchUtils";
 import { defaultCurrency } from "@/lib/localeDefaults";
 
 /* ── Static Navigation Catalogs ───────────────────────────────────── */
@@ -583,12 +584,15 @@ export default function GlobalSearchModal({
     try {
       if (scope === "subaccount" && accountId) {
         // Query Contacts, Opportunities/Deals, Appointments
-        const [contactsSnap, oppsSnap, dealsSnap, apptsSnap] = await Promise.all([
+        const [contactsSnap, oppsSnap, dealsSnap, apptsSnap, pipelinesSnap] = await Promise.all([
           getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] })),
           getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] })),
           getDocs(query(collection(db, "Deal"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] }))
+          getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] })),
+          getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] }))
         ]);
+        // Deals store pipeline_id only: names for the result subtitles.
+        const pipelineNames = Object.fromEntries((pipelinesSnap.docs || []).map((p) => [p.id, p.data().name || ""]));
 
         const contacts = (contactsSnap.docs || []).map((d) => {
           const data = d.data();
@@ -620,19 +624,20 @@ export default function GlobalSearchModal({
           const data = d.data();
           seenDealIds.add(d.id);
           const name = data.name || data.title || "Unnamed Opportunity";
-          const val = data.monetary_value ? formatMoney(data.monetary_value, data.currency || defaultCurrency()) : "";
-          const stage = data.stage_name || data.status || "";
+          const parts = dealSearchParts(data, pipelineNames);
+          const val = parts.value ? formatMoney(parts.value, data.currency || defaultCurrency()) : "";
+          const stage = parts.stage;
           deals.push({
             id: `opp_${d.id}`,
             docId: d.id,
             title: name,
-            subtitle: [val, stage, data.pipeline_name, data.contact_name].filter(Boolean).join(" • ") || "Sales Opportunity",
+            subtitle: [val, stage, parts.pipeline, data.contact_name].filter(Boolean).join(" • ") || "Sales Opportunity",
             path: `/account/${accountId}/opportunities`,
             category: "Opportunities",
             categoryKey: "opportunities",
             type: "opportunity",
             icon: GitBranch,
-            keywords: [name, val, stage, data.pipeline_name, data.contact_name].filter(Boolean)
+            keywords: [name, val, stage, parts.pipeline, data.contact_name].filter(Boolean)
           });
         });
 
@@ -640,19 +645,20 @@ export default function GlobalSearchModal({
           if (seenDealIds.has(d.id)) return;
           const data = d.data();
           const name = data.name || data.title || "Unnamed Deal";
-          const val = data.monetary_value ? formatMoney(data.monetary_value, data.currency || defaultCurrency()) : "";
-          const stage = data.stage_name || data.status || "";
+          const parts = dealSearchParts(data, pipelineNames);
+          const val = parts.value ? formatMoney(parts.value, data.currency || defaultCurrency()) : "";
+          const stage = parts.stage;
           deals.push({
             id: `deal_${d.id}`,
             docId: d.id,
             title: name,
-            subtitle: [val, stage, data.pipeline_name, data.contact_name].filter(Boolean).join(" • ") || "Deal",
+            subtitle: [val, stage, parts.pipeline, data.contact_name].filter(Boolean).join(" • ") || "Deal",
             path: `/account/${accountId}/opportunities`,
             category: "Opportunities",
             categoryKey: "opportunities",
             type: "opportunity",
             icon: GitBranch,
-            keywords: [name, val, stage, data.pipeline_name, data.contact_name].filter(Boolean)
+            keywords: [name, val, stage, parts.pipeline, data.contact_name].filter(Boolean)
           });
         });
 

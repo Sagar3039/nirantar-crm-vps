@@ -29,7 +29,7 @@ import SimilarMessagesModal from "@/components/conversations/SimilarMessagesModa
 import BulkSmsModal from "@/components/contacts/BulkSmsModal";
 import BulkEmailModal from "@/components/contacts/BulkEmailModal";
 import { selectionToContacts, planMarkUnread, groupSimilarMessages } from "@/lib/conversationBulkModel";
-import { conversationReadState, shouldAutoMarkRead, buildMarkReadWrites, countUnreadConversations, hasRepliedSince, receiptAfterReading, manualFlagSeen, withKeys, withoutKeys } from "@/lib/conversationReadModel";
+import { activityIsInbound, messageRole, conversationReadState, shouldAutoMarkRead, buildMarkReadWrites, countUnreadConversations, hasRepliedSince, receiptAfterReading, manualFlagSeen, withKeys, withoutKeys } from "@/lib/conversationReadModel";
 import usePageAttention from "@/lib/usePageAttention";
 import { formatCallDuration } from "@/lib/callUtils";
 import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
@@ -99,7 +99,7 @@ const _deleteDoc = async (coll, id) => {
 /* ── Activity → Message mapper ─────────────────── */
 
 function activityToMessage(a) {
-  const isIncoming = a.direction === "inbound" || a.title?.includes("Received") || a.title?.includes("Inbound");
+  const isIncoming = activityIsInbound(a);
   // Call / voicemail descriptions may hold a Twilio recording link (older voicemails): never show it.
   let text = a.type === "call" || a.type === "voicemail" ? stripRecordingUrls(a.description) : a.description;
   if (a.type === "call") {
@@ -828,7 +828,7 @@ export default function Conversations() {
 
       const msgsByContact = {};
       allDocs.forEach((a) => {
-        const isIncoming = a.direction === "inbound" || a.title?.includes("Received") || a.title?.includes("Inbound");
+        const isIncoming = activityIsInbound(a);
         const partyNumber = isIncoming ? (a.from_number || a.to_number) : (a.to_number || a.from_number);
         const rawCid = a.contact_id || partyNumber;
         if (!rawCid) return;
@@ -1526,7 +1526,8 @@ export default function Conversations() {
       // Owners are uids; legacy email / name owners still count as "mine".
       if (railFilter === "mine" && !isAssignedTo(r.contact.assigned_to, myself, teamMembers)) return false;
       if (railFilter === "unassigned" && r.contact.assigned_to) return false;
-      if (railFilter === "unanswered" && r.last?.from !== "contact") return false;
+      // Waiting on us = the customer had the last word (an answered inbound call is not; a missed call is).
+      if (railFilter === "unanswered" && messageRole(r.last) !== "customer") return false;
       if (railFilter === "internal") {
         const allThread = canonicalMessages[r.contact.id] || [];
         if (!allThread.some((m) => m.type === "note")) return false;
@@ -1861,6 +1862,11 @@ export default function Conversations() {
                 accountId={accountId}
                 contacts={canonicalContacts}
                 messages={canonicalMessages}
+                unreadOf={(cid) => conversationReadState(canonicalMessages[cid], {
+                  receipt: effectiveReceipt(readReceipts[cid], convStates[cid], myUid),
+                  localManualAt: manualUnreadLocal[cid],
+                  dismissedManualAt: manualSeen[cid],
+                }).unreadMessages}
                 onSelectContact={(c) => {
                   setAutoOpened(false);
                   setSelected(c);

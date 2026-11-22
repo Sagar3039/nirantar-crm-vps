@@ -82,6 +82,8 @@ export default function AppointmentsTab({ idBase, accountId, agencyId, contact, 
         contact_email: contact?.email || "",
         contact_phone: contact?.phone || "",
         opportunity_id: deal?.id || undefined,
+        // Owner column on the Calendars page (it has no other owner for this appointment).
+        assigned_to: user?.email || undefined,
         sub_account_id: accountId,
         created_date: now,
       };

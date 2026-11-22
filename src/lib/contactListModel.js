@@ -34,6 +34,42 @@ export function lastActivityOf(contact) {
   return contactValue(c, "last_activity") || c.last_activity || c.updated_date || null;
 }
 
+const DND_CHANNEL_LABELS = { email: "Email", sms: "SMS", calls: "Calls", call: "Calls", whatsapp: "WhatsApp", live_chat: "Website chat", facebook: "Facebook", instagram: "Instagram", gmb: "Google" };
+
+/**
+ * DND per channel. `dnd_settings` is what the server enforces (contact drawer, bulk "Do Not Disturb" -> dnd_settings.all);
+ * `dnd` is the legacy copy the inbox also wrote, as an object - so `contact.dnd ? "Yes" : "No"` said "Yes" for
+ * { all: false, sms: false } and "No" for contacts whose DND was only in dnd_settings. A bare `dnd: true` means all.
+ */
+export function contactDndChannels(contact) {
+  const c = contact || {};
+  if (c.dnd === true) return ["all"];
+  const merged = { ...(c.dnd && typeof c.dnd === "object" ? c.dnd : {}), ...(c.dnd_settings && typeof c.dnd_settings === "object" ? c.dnd_settings : {}) };
+  if (merged.all) return ["all"];
+  return Object.keys(merged).filter((k) => merged[k] === true).sort();
+}
+
+/** "All channels", "Email, SMS" or "No" for the Contacts table's DND column. */
+export function contactDndLabel(contact) {
+  const on = contactDndChannels(contact);
+  if (!on.length) return "No";
+  if (on[0] === "all") return "All channels";
+  return on.map((k) => DND_CHANNEL_LABELS[k] || k).join(", ");
+}
+
+/**
+ * Contacts-table columns that no code path writes (yet): per-channel call / SMS / email stats, note / task counts,
+ * and profile fields that have no input anywhere. They showed "—" for every contact, so the table hides them until a
+ * writer exists. Listed in docs/audit/FIELD_SWEEP_2026-11-22.md.
+ */
+export const UNTRACKED_CONTACT_COLUMNS = Object.freeze([
+  "follow_up_date", "notes_count", "tasks_count", "last_outbound_call", "last_inbound_call", "last_sms_date",
+  "last_email_date", "total_calls", "total_sms", "total_emails", "twitter", "facebook", "middle_name", "suffix",
+  "prefix", "nickname", "secondary_phone", "secondary_email", "fax", "contact_method",
+]);
+const UNTRACKED = new Set(UNTRACKED_CONTACT_COLUMNS);
+export const isTrackedContactColumn = (key) => !UNTRACKED.has(key);
+
 /** Comparable value for a sort field: dates as epoch ms (null when missing), text lower-cased. */
 export function contactSortValue(contact, field) {
   const c = contact || {};
@@ -41,6 +77,12 @@ export function contactSortValue(contact, field) {
   if (field === "created_date") return toTime(contactValue(c, "created"));
   if (field === "last_activity") return toTime(lastActivityOf(c));
   if (field === "tags") return (Array.isArray(c.tags) ? c.tags : []).join(", ").toLowerCase();
+  if (field === "dnd") return contactDndChannels(c).length ? contactDndLabel(c).toLowerCase() : null;
+  if (field === "linkedin_url") return String(c.linkedin_url || c.linkedin || "").toLowerCase() || null;
+  if (field === "opportunity_value") {
+    const n = Number(c.opportunity_value);
+    return c.opportunity_value !== null && c.opportunity_value !== "" && Number.isFinite(n) ? n : null;
+  }
   const v = c[field];
   if (v === undefined || v === null || v === "") return null;
   return typeof v === "string" ? v.toLowerCase() : v;
@@ -78,6 +120,24 @@ export function filterContacts(list, filters = EMPTY_CONTACT_FILTERS) {
     if (f.hasEmail && !c.email) return false;
     return true;
   });
+}
+
+/**
+ * The industry most companies are in (ties: A-Z), or `fallback`. The Companies tab's "Top Industry" card used the
+ * alphabetically first industry instead.
+ */
+export function topIndustry(companies, fallback = "General") {
+  const counts = new Map();
+  for (const b of Array.isArray(companies) ? companies : []) {
+    const name = String(b?.industry || "").trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    const cur = counts.get(key) || { name, n: 0 };
+    cur.n += 1;
+    counts.set(key, cur);
+  }
+  const best = [...counts.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))[0];
+  return best ? best.name : fallback;
 }
 
 /** Distinct tags across the contacts (first spelling wins, case-insensitive), sorted A-Z. */

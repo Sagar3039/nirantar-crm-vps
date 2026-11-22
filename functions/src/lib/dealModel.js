@@ -51,9 +51,9 @@ function findStage(deal, stages = []) {
   return name ? list.find((s) => String(s.name || "").trim().toLowerCase() === name) || null : null;
 }
 
+/** Saved currency, else the country's, else INR (lib/accountCurrency.js; it used to fall back to USD). */
 function currencyFor(subAccount) {
-  const c = String(subAccount?.business_currency || subAccount?.currency || "").trim().toUpperCase();
-  return /^[A-Z]{3}$/.test(c) ? c : "USD";
+  return require("./accountCurrency").accountCurrency(subAccount);
 }
 
 /**

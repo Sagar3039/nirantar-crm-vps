@@ -65,7 +65,7 @@ function fixture(seed = 7) {
   ];
   const calendars = [{ id: 'cal1', sub_account_id: 'S1', name: 'Consultation' }, { id: 'cal2', sub_account_id: 'S2', title: 'Viewing' }];
   const sources = ['Website', 'Referral', 'Form: Contact us', 'Booking page', '', 'facebook', 'Google Ads', 'a.b/c %x'];
-  const statuses = ['lead', 'prospect', 'customer', 'churned', 'lead', undefined, 'Lead'];
+  const statuses = ['lead', 'prospect', 'customer', 'churned', 'unqualified', 'lead', undefined, 'Lead'];
   for (let i = 0; i < 420; i++) {
     const acc = pick(accounts).id;
     const c = { id: `c${i}`, sub_account_id: acc, agency_id: 'A', source: pick(sources), status: pick(statuses), first_name: `P${i}` };
@@ -161,7 +161,7 @@ function oldReport(data, range) {
       opportunities: f.deals.length,
       wonRevenue: wonValueInRange(data.deals, range),
       monthly,
-      statusData: ['lead', 'prospect', 'customer', 'churned'].map((s) => ({ name: s, value: f.contacts.filter((c) => c.status === s).length })).filter((d) => d.value > 0),
+      statusData: ['lead', 'prospect', 'customer', 'churned', 'unqualified'].map((s) => ({ name: s, value: f.contacts.filter((c) => c.status === s).length })).filter((d) => d.value > 0),
       campaignRows: camp.rows,
     },
     attribution: attributionReport(f.contacts),

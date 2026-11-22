@@ -16,11 +16,11 @@ import { requestDialer } from "@/lib/dialerStore";
 import PhoneInput from "@/components/ui/phone-input";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
-import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
+import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { useAuth } from "@/lib/AuthContext";
 import ContactChannels from "@/components/conversations/ContactChannels";
 import { CHAT_DND_TOGGLES, hasContactChannels } from "@/lib/conversationChannels";
-import { phoneExampleE164 } from "@/lib/localeDefaults";
+import { defaultCurrency, phoneExampleE164 } from "@/lib/localeDefaults";
 
 const memberKey = (m) => (m ? m.id || m.uid || m.email : null);
 
@@ -963,11 +963,12 @@ export default function ConversationContextPanel({
                     <div key={opp.id} className="flex items-center justify-between p-2 rounded-lg border border-border bg-card">
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-foreground truncate">{opp.name || opp.title || "Opportunity"}</p>
-                        <p className="text-[10px] text-muted-foreground">{opp.stage || opp.pipeline_stage || "—"}</p>
+                        <p className="text-[10px] text-muted-foreground">{opp.stage || opp.stage_name || opp.pipeline_stage || "—"}</p>
                       </div>
-                      {opp.value && (
+                      {/* The deal's own currency (was a hard-coded ₹); a 0 value no longer prints a stray "0". */}
+                      {Number(opp.value ?? opp.monetary_value) > 0 && (
                         <span className="text-xs font-semibold text-emerald-400 flex-shrink-0">
-                          ₹{Number(opp.value).toLocaleString()}
+                          {formatMoney(Number(opp.value ?? opp.monetary_value), opp.currency || defaultCurrency())}
                         </span>
                       )}
                     </div>

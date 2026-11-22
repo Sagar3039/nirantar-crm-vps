@@ -24,9 +24,10 @@ const EMPTY_FORM = {
 };
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
+import { subAccountLifecycle } from "@/lib/subAccountScope";
 
-/** Pause / delete write lifecycle_status (functions/src/billing/lifecycle.js); older docs only have status. */
-const lifecycleOf = (acc) => acc?.lifecycle_status || acc?.status || "active";
+/** Paused / pending deletion from lifecycle_status, else status (lib/subAccountScope.subAccountLifecycle). */
+const lifecycleOf = subAccountLifecycle;
 const LIFECYCLE_LABELS = { active: "Active", paused: "Paused", pending_deletion: "Pending deletion", suspended: "Suspended", trial: "Trial" };
 const lifecycleLabel = (s) => LIFECYCLE_LABELS[s] || String(s).replace(/_/g, " ");
 

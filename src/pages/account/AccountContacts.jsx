@@ -47,6 +47,7 @@ import { sendReviewRequest, listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
 import { buildFieldCatalog, matchesSmartList } from "@/lib/smartListFilter";
+import { contactDndLabel, contactSortValue, isTrackedContactColumn } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
@@ -241,6 +242,11 @@ const ALL_52_COLUMNS = [
   { key: "id", label: "Contact ID", defaultVisible: false, sortable: true },
   { key: "custom_fields_count", label: "Custom Fields Count", defaultVisible: false, sortable: true },
 ];
+
+// Columns no code path writes yet (per-channel call / SMS / email stats, note / task counts, profile fields with no
+// input anywhere) showed "—" for every contact. They stay defined, but are hidden until a writer exists
+// (contactListModel.UNTRACKED_CONTACT_COLUMNS; see docs/audit/FIELD_SWEEP_2026-11-22.md).
+const CONTACT_COLUMNS = ALL_52_COLUMNS.filter((c) => isTrackedContactColumn(c.key));
 
 const DEFAULT_VISIBLE_KEYS = ["name", "phone", "email", "company", "created_date", "last_contacted", "tags"];
 
@@ -600,6 +606,9 @@ export default function AccountContacts() {
       } else if (sortField === "name") {
         valA = `${a.first_name || ""} ${a.last_name || ""}`.trim().toLowerCase();
         valB = `${b.first_name || ""} ${b.last_name || ""}`.trim().toLowerCase();
+      } else if (sortField === "dnd" || sortField === "linkedin_url" || sortField === "opportunity_value") {
+        valA = contactSortValue(a, sortField) ?? "";
+        valB = contactSortValue(b, sortField) ?? "";
       } else if (typeof valA === "string") {
         valA = valA.toLowerCase();
         valB = String(valB).toLowerCase();
@@ -1098,7 +1107,8 @@ export default function AccountContacts() {
     currency: accountCurrency,
     pipeline_id: oppPipeline.id,
     status: "open",
-    probability: 50,
+    // null = the stage's own win probability (pipelineOps.dealProbability); a fixed 50 skewed the weighted forecast.
+    probability: null,
     tags: [],
     contact_id: c.id,
     contact_name: fullName,
@@ -1211,9 +1221,9 @@ export default function AccountContacts() {
 
   // Filter columns list in column visibility picker
   const filteredColumnsList = useMemo(() => {
-    if (!columnSearch.trim()) return ALL_52_COLUMNS;
+    if (!columnSearch.trim()) return CONTACT_COLUMNS;
     const q = columnSearch.toLowerCase();
-    return ALL_52_COLUMNS.filter(c => c.label.toLowerCase().includes(q) || c.key.toLowerCase().includes(q));
+    return CONTACT_COLUMNS.filter(c => c.label.toLowerCase().includes(q) || c.key.toLowerCase().includes(q));
   }, [columnSearch]);
 
   const toggleColumnVisibility = (key) => {
@@ -1251,7 +1261,11 @@ export default function AccountContacts() {
       case "opportunity_value":
         return contact.opportunity_value ? formatMoney(contact.opportunity_value, accountCurrency) : "—";
       case "dnd":
-        return contact.dnd ? "Yes" : "No";
+        // DND lives in dnd_settings (per channel); `dnd` is the legacy copy the inbox wrote (also an object).
+        return contactDndLabel(contact);
+      case "linkedin_url":
+        // Every writer (contact form, drawer, CSV import) stores `linkedin`; `linkedin_url` was never written.
+        return contact.linkedin_url || contact.linkedin || "—";
       case "lead_score":
         return String(contact.lead_score ?? contact.score ?? 0);
       case "id":
@@ -1562,7 +1576,7 @@ export default function AccountContacts() {
                   >
                     <Columns3 aria-hidden="true" className="!h-3.5 !w-3.5" />
                     Columns
-                    <span className="tabular-nums text-ink-3">{visibleColumns.length}/{ALL_52_COLUMNS.length}</span>
+                    <span className="tabular-nums text-ink-3">{visibleColumns.length}/{CONTACT_COLUMNS.length}</span>
                   </Button>
                   {showColumnPicker && (
                     <div className={cn(MENU, "right-0 top-9 w-72 p-0")}>

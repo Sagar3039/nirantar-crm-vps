@@ -43,7 +43,9 @@ export function workflowCounts(w, failedRecent = {}) {
   return {
     enrolled: totalEnrolled(w),
     active: activeEnrolled(w),
-    completed: num(w?.run_count) ?? 0,
+    // completed_count = runs that finished (success / partial / skipped); run_count also counts failed and stopped
+    // runs, so it only stands in for workflows that predate completed_count.
+    completed: num(w?.completed_count) ?? num(w?.run_count) ?? 0,
     goal: num(w?.goal_count) ?? 0,
     failed: num(w?.failed_count) ?? num(w?.stats?.failed) ?? (failedRecent[w?.id] || 0),
   };

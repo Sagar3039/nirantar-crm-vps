@@ -9,10 +9,13 @@ const status = (c) => {
 };
 const meta = (c) => {
   if (c.status === "scheduled" && c.scheduled_at) return `Scheduled for ${new Date(c.scheduled_at).toLocaleString()}`;
-  if (c.sent_at) return `Sent ${new Date(c.sent_at).toLocaleString()}`;
+  // Dispatch stamps last_dispatched_at (functions/src/marketing.js); sent_at only exists on recipient docs.
+  const sentAt = c.last_dispatched_at || c.sent_at;
+  if (sentAt) return `Sent ${new Date(sentAt).toLocaleString()}`;
   return c.subject || "";
 };
-const live = (c) => !c.deleted_at;
+// Social Planner posts are stored in Campaign too (type "social"); they are not email campaigns.
+const live = (c) => !c.deleted_at && c.type !== "social";
 const stats = (items) => [
   { label: "Campaigns", value: items.length, icon: Megaphone },
   { label: "Sent", value: items.filter((c) => ["sent", "completed"].includes(c.status)).length, icon: Send },

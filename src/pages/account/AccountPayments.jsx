@@ -22,6 +22,8 @@ import {
   Page, PageHeader, PageTabs, StatCard, StatGrid, EmptyState, StatusPill, Toolbar, SearchInput, Field, NativeSelect, Pagination, FormDialog,
 } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
+import { paymentRecordView } from "@/lib/paymentDisplay";
+import { localDayKey } from "@/lib/localeDefaults";
 
 /* ================================================================ helpers */
 const TABS = [
@@ -47,7 +49,9 @@ const Status = ({ s }) => {
 };
 const copy = async (text, ok = "Link copied") => { try { await navigator.clipboard.writeText(text); toast.success(ok); } catch { toast.error("Could not copy. Select and copy the link manually."); } };
 const pageUrl = (type, token) => `${window.location.origin}/pay/${type}/${token}`;
-const today = () => new Date().toISOString().slice(0, 10);
+// The viewer's calendar day (overdue flags, coupon expiry, default due dates); toISOString() gave the UTC day, which is
+// yesterday in IST until 05:30.
+const today = () => localDayKey(new Date());
 const addDaysYmd = (ymd, days) => new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 const dollars = (cents) => (cents == null ? "" : String(cents / 100));
 /** Typed amount -> integer minor units (no float drift); empty is 0, anything unreadable NaN (the server refuses it). */
@@ -370,7 +374,11 @@ function TransactionsTab({ accountId, isAdmin, reloadStatus, currency }) {
       payHub(accountId, "list", { type: "transaction" }),
       getDocs(query(collection(db, "Payment"), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: `legacy_${d.id}`, legacy: true, ...d.data() }))).catch(() => []),
     ]);
-    const old = legacy.map((p) => ({ id: p.id, legacy: true, description: p.description || "Manual payment", customer_name: "", amount_cents: Math.round(Number(p.amount || 0) * 100), status: p.status === "completed" ? "succeeded" : p.status || "pending", method: p.payment_method || "manual", created_at: p.created_date || p.created_at || "" }));
+    // Legacy Payment docs spell method / status / dates several ways (lib/paymentDisplay.paymentRecordView).
+    const old = legacy.map((p) => {
+      const v = paymentRecordView(p);
+      return { id: p.id, legacy: true, description: p.description || "Manual payment", customer_name: "", amount_cents: Math.round(Number(p.amount || 0) * 100), status: v.paid ? "succeeded" : p.status || "pending", method: v.method || "manual", created_at: v.date ? v.date.toISOString() : "" };
+    });
     return [...items.items, ...old].sort((a, b) => ((a.created_at || "") < (b.created_at || "") ? 1 : -1));
   }, [accountId]);
   const [q, setQ] = useState("");

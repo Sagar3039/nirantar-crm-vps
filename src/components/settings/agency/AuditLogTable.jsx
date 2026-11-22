@@ -145,7 +145,7 @@ export default function AuditLogTable({ scope = "agency", agencyId, accountId, t
                   <td className="px-3 py-2.5 align-top">
                     <StatusPill tone={TONE[log.category] || "neutral"} dot={false} className="capitalize">{log.category || "other"}</StatusPill>
                   </td>
-                  <td className="hidden px-3 py-2.5 align-top text-[12.5px] text-ink-3 sm:table-cell">{log.actor_email || (log.actor_uid ? log.actor_uid : "System")}</td>
+                  <td className="hidden px-3 py-2.5 align-top text-[12.5px] text-ink-3 sm:table-cell">{log.actor_email || (log.actor_uid ? <span title={log.actor_uid}>Team member</span> : "System")}</td>
                   <td className="whitespace-nowrap px-5 py-2.5 text-right align-top text-[12.5px] tabular-nums text-ink-3">{fmtWhen(log.created_at)}</td>
                 </tr>
               ))}

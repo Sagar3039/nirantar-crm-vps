@@ -80,6 +80,31 @@ export function formatDateTimeInZone(value, tz, { locale = "en-US" } = {}) {
   }
 }
 
+/**
+ * The viewer's local calendar day of a moment as "YYYY-MM-DD" ("" for invalid input). Use it for day buckets:
+ * `toISOString().slice(0, 10)` is the UTC day, which is a different day for part of every day in IST.
+ */
+export function localDayKey(value) {
+  if (value === undefined || value === null || value === "") return "";
+  const d = value instanceof Date ? value : new Date(typeof value?.toDate === "function" ? value.toDate() : value);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * A date-only value ("YYYY-MM-DD") as that calendar day at local midnight; other values as a Date (null if invalid).
+ * `new Date("2026-11-22")` is UTC midnight, i.e. the 21st anywhere west of UTC.
+ */
+export function parseCalendarDay(value) {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    const [y, m, d] = value.trim().split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+  if (value === undefined || value === null || value === "") return null;
+  const d = value instanceof Date ? value : new Date(typeof value?.toDate === "function" ? value.toDate() : value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 /* ------------------------------------------------------------------ country ------------------------------------------------------------------ */
 
 const COUNTRY_BY_ZONE = {

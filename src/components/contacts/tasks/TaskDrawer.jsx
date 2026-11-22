@@ -304,6 +304,10 @@ export default function TaskDrawer({
         ends_count: Number(recurringEndsCount) || 10
       } : null,
       assignee_id: assigneeId || null,
+      // The contact page, task reminders (functions/src/automation/sweeps.js) and Manual Actions read assigned_to /
+      // owner_email: keep them in step so a reassignment here is not undone there (lib/taskFields.js).
+      assigned_to: assigneeId || null,
+      owner_email: selectedAssignee?.email ? String(selectedAssignee.email).toLowerCase() : null,
       assignee_name: selectedAssignee ? (selectedAssignee.name || selectedAssignee.display_name || selectedAssignee.email) : "Unassigned",
       associated_objects: associatedObjects,
       contact_id: primaryContact ? primaryContact.id : null,

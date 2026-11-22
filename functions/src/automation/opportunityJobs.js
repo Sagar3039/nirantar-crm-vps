@@ -5,6 +5,8 @@
  *                          company changes, the copies on its deals (contact_name, contact_email, contact_phone,
  *                          contact_company) follow; when the contact is deleted its deals are kept and marked
  *                          contact_deleted: true.
+ *   syncDealToContact    - called by automationOnDealWrite (triggers.js). Keeps the contact's opportunity columns
+ *                          (opportunity_value / opportunity_stage / pipeline) in step with its deals.
  *   sweepStaleOpportunities - called by the daily automationBirthdays schedule. Fires the "Stale opportunity"
  *                          trigger for open deals that have sat in their stage for the trigger's number of days,
  *                          once per deal per stage entry per workflow (marker: Deal.stale_notified_for[workflowId]).
@@ -64,6 +66,86 @@ async function syncContactToDeals(contactId, before, after) {
     await batch.commit();
   }
   return docs.length;
+}
+
+// ---- Deal -> contact opportunity columns ------------------------------------
+//
+// The Contacts table's "Opportunity Value", "Opportunity Stage" and "Pipeline" columns (and the smart-list sort by
+// opportunity value) read these fields on the Contact, but nothing wrote them, so they always showed "—".
+//   opportunity_value  sum of the `value` of the contact's OPEN deals (major units, the deals' own currency)
+//   opportunity_stage  stage name of the contact's newest open deal (null when none is open)
+//   pipeline           pipeline name of that deal (null when none is open)
+// Recomputed from the contact's deals on every relevant deal write, so it is idempotent (a redelivered event or a
+// re-run writes the same values) and only fields that differ are written. None of them is a watched contact field
+// (engine.CONTACT_WATCHED_FIELDS), so the write never fires a "Contact changed" workflow.
+
+const SUMMARY_FIELDS = ["opportunity_value", "opportunity_stage", "pipeline"];
+const SUMMARY_DEAL_FIELDS = ["value", "status", "stage", "stage_id", "pipeline_id", "contact_id", "sub_account_id"];
+
+const dealIsOpen = (d) => String(d?.status || "open").toLowerCase() === "open";
+const dealCreated = (d) => String(d?.created_at || d?.created_date || "");
+
+/** The contact's newest open deal (created_at, then id, so the pick never flips between runs), or null. */
+function newestOpenDeal(deals) {
+  const open = (Array.isArray(deals) ? deals : []).filter((d) => d && dealIsOpen(d));
+  open.sort((a, b) => dealCreated(b).localeCompare(dealCreated(a)) || String(b.id || "").localeCompare(String(a.id || "")));
+  return open[0] || null;
+}
+
+/** The contact's opportunity columns from its deals. `pipelineName` is the newest open deal's pipeline name. */
+function contactDealSummary(deals, pipelineName = null) {
+  const open = (Array.isArray(deals) ? deals : []).filter((d) => d && dealIsOpen(d));
+  const total = open.reduce((s, d) => s + (Number(d.value) || 0), 0);
+  const newest = newestOpenDeal(open);
+  return {
+    opportunity_value: Math.round(total * 100) / 100,
+    opportunity_stage: newest ? String(newest.stage || "") || null : null,
+    pipeline: newest ? pipelineName || null : null,
+  };
+}
+
+/** Did this deal write change anything the contact's opportunity columns are built from? */
+function dealSummaryChanged(before, after) {
+  if (!before || !after) return Boolean(before || after);
+  return SUMMARY_DEAL_FIELDS.some((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null));
+}
+
+/** Recomputes one contact's opportunity columns from its deals; writes only what differs. Returns true when written. */
+async function refreshContactDealSummary(subAccountId, contactId, database = db) {
+  if (!subAccountId || !contactId) return false;
+  const ref = database.collection("Contact").doc(String(contactId));
+  const contactSnap = await ref.get();
+  if (!contactSnap.exists) return false;
+  const contact = contactSnap.data() || {};
+  if (contact.sub_account_id !== subAccountId) return false; // never write across sub-accounts
+  const snap = await database.collection("Deal").where("sub_account_id", "==", subAccountId).where("contact_id", "==", String(contactId)).get();
+  const deals = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const newest = newestOpenDeal(deals);
+  let pipelineName = null;
+  if (newest?.pipeline_id) {
+    const p = await database.collection("Pipeline").doc(String(newest.pipeline_id)).get().catch(() => null);
+    if (p?.exists && p.data().sub_account_id === subAccountId) pipelineName = p.data().name || null;
+  }
+  const summary = contactDealSummary(deals, pipelineName);
+  const patch = {};
+  for (const k of SUMMARY_FIELDS) if ((contact[k] ?? null) !== summary[k]) patch[k] = summary[k];
+  if (!Object.keys(patch).length) return false;
+  await ref.update(patch);
+  return true;
+}
+
+/** Deal written (automationOnDealWrite bookkeeping): refresh the opportunity columns of the contact(s) involved. */
+async function syncDealToContact(dealId, before, after) {
+  if (!dealSummaryChanged(before, after)) return 0;
+  const targets = new Map();
+  for (const d of [before, after]) {
+    if (d?.contact_id && d?.sub_account_id) targets.set(`${d.sub_account_id}/${d.contact_id}`, [d.sub_account_id, d.contact_id]);
+  }
+  let written = 0;
+  for (const [subAccountId, contactId] of targets.values()) {
+    if (await refreshContactDealSummary(subAccountId, contactId)) written++;
+  }
+  return written;
 }
 
 // ---- Stale opportunities ----------------------------------------------------
@@ -131,4 +213,7 @@ async function sweepStaleOpportunities({ now = new Date(), deadline = null } = {
   return { checked, fired };
 }
 
-module.exports = { contactCopies, contactDealPatch, syncContactToDeals, sweepStaleOpportunities, staleEventId };
+module.exports = {
+  contactCopies, contactDealPatch, syncContactToDeals, sweepStaleOpportunities, staleEventId,
+  contactDealSummary, newestOpenDeal, dealSummaryChanged, refreshContactDealSummary, syncDealToContact,
+};

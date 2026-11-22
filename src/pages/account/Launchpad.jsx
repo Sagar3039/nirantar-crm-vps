@@ -33,6 +33,7 @@ import { httpsCallable } from "@/lib/callable";
 import { db, functions } from "@/lib/firebase";
 import { MODULE_PERMISSIONS_CONFIG, isSubAccountAdminRole } from "@/lib/permissions";
 import { getEmailStatus } from "@/lib/emailService";
+import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
 import { useAuth } from "@/lib/AuthContext";
 import { isRestrictedUser } from "@/lib/pipelineOps";
 import { loadAccountDeals } from "@/components/pipeline/forecast/dealReads";
@@ -281,8 +282,11 @@ export default function Launchpad() {
         isRestrictedUser(user, accountId)
           ? loadAccountDeals(user, accountId).then((list) => list.length).catch(() => 0)
           : countOf(byAccount("Deal")),
-        countOf(byAccount("Activity", where("type", "in", ["sms", "call", "voice", "email", "message"]))),
-        countOf(byAccount("Activity", where("type", "==", "task"))),
+        // Every messaging channel the app writes (WhatsApp, website chat, Facebook, Instagram ...); the old list had "voice"
+        // and "message", which nothing writes, so a WhatsApp-only account never finished "Send a message".
+        countOf(byAccount("Activity", where("type", "in", CONVERSATION_ACTIVITY_TYPES))),
+        // Open tasks only (completed tasks keep type "task"); same count as the dashboard's.
+        countOf(byAccount("Activity", where("type", "==", "task"), where("status", "==", "pending"))),
         countOf(byAccount("Automation")),
         getEmailStatus(accountId).catch(() => null),
       ]);
@@ -326,6 +330,7 @@ export default function Launchpad() {
           (accData?.address ||
             accData?.city ||
             accData?.email ||
+            accData?.phone ||
             accData?.phone_number ||
             accData?.timezone)
       );

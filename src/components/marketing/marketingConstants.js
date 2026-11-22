@@ -443,6 +443,38 @@ export function calculateKpiMetrics(campaigns = []) {
   };
 }
 
+/**
+ * When a campaign went out. Dispatch stamps `last_dispatched_at` (functions/src/marketing.js; the server reports
+ * already use it); drafts fall back to their schedule / creation time. The statistics page used the creation date,
+ * so a campaign created long ago but sent yesterday fell out of "Last 30 days" and the "Sent" column was wrong.
+ */
+export function campaignSentAt(c) {
+  const x = c || {};
+  return x.executionDate || x.execution_date || x.last_dispatched_at || x.sent_at || x.scheduled_at || x.created_at || x.created_date || null;
+}
+
+/**
+ * Per-campaign counts and rates from the fields the server writes (sent_count, delivered_count, open_count,
+ * click_count, bounce_count; older / sample rows: sent, delivered, opened, clicked). Delivered falls back to
+ * sent - bounced when no delivery events came in (e.g. SendGrid without its event webhook). The sort read only
+ * `delivered` / `opened` / `openRate`, which Campaign docs never have, so sorting by rate did nothing.
+ */
+export function campaignRowMetrics(c) {
+  const x = c || {};
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const sent = n(x.sent_count ?? x.sent);
+  const bounced = n(x.bounce_count ?? x.bounced);
+  const reported = n(x.delivered ?? x.delivered_count);
+  const delivered = reported > 0 ? reported : Math.max(0, sent - bounced);
+  const opened = n(x.opened ?? x.open_count);
+  const clicked = n(x.clicked ?? x.click_count);
+  return {
+    sent, delivered, opened, clicked,
+    openRate: x.openRate !== undefined ? n(x.openRate) : delivered > 0 ? (opened / delivered) * 100 : 0,
+    clickRate: x.clickRate !== undefined ? n(x.clickRate) : delivered > 0 ? (clicked / delivered) * 100 : 0,
+  };
+}
+
 export function sortTopPerformingEmails(emails = [], sortBy = "open_rate", direction = "desc") {
   const sorted = [...emails];
   sorted.sort((a, b) => {
@@ -450,23 +482,23 @@ export function sortTopPerformingEmails(emails = [], sortBy = "open_rate", direc
     switch (sortBy) {
       case "open_rate":
       case "openRate":
-        aVal = Number(a.openRate ?? (a.delivered ? (a.opened / a.delivered) * 100 : 0));
-        bVal = Number(b.openRate ?? (b.delivered ? (b.opened / b.delivered) * 100 : 0));
+        aVal = campaignRowMetrics(a).openRate;
+        bVal = campaignRowMetrics(b).openRate;
         break;
       case "click_rate":
       case "clickRate":
-        aVal = Number(a.clickRate ?? (a.delivered ? (a.clicked / a.delivered) * 100 : 0));
-        bVal = Number(b.clickRate ?? (b.delivered ? (b.clicked / b.delivered) * 100 : 0));
+        aVal = campaignRowMetrics(a).clickRate;
+        bVal = campaignRowMetrics(b).clickRate;
         break;
       case "delivered":
-        aVal = Number(a.delivered ?? a.delivered_count ?? 0);
-        bVal = Number(b.delivered ?? b.delivered_count ?? 0);
+        aVal = campaignRowMetrics(a).delivered;
+        bVal = campaignRowMetrics(b).delivered;
         break;
       case "execution_date":
       case "executionDate":
       default:
-        aVal = new Date(a.executionDate || a.execution_date || a.created_date || 0).getTime();
-        bVal = new Date(b.executionDate || b.execution_date || b.created_date || 0).getTime();
+        aVal = new Date(campaignSentAt(a) || 0).getTime();
+        bVal = new Date(campaignSentAt(b) || 0).getTime();
         break;
     }
     if (isNaN(aVal)) aVal = 0;

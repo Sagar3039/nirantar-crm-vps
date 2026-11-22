@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
-import { TIME_OPTIONS, TIMEZONES } from "./constants";
+import { TIME_OPTIONS, TIMEZONES, defaultCalendarTimezone } from "./constants";
 import { IconAction, PrefixInput } from "./parts";
 import WeeklyHoursEditor from "./WeeklyHoursEditor";
 
@@ -68,14 +68,9 @@ const DEFAULT_WEEK = () => ({
   Fri: { enabled: true, slots: [{ start: "09:00 AM", end: "05:00 PM" }] },
   Sat: { enabled: false, slots: [] },
 });
-const browserTzOption = () => {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return TIMEZONES.find((t) => t.value.includes(` ${tz} `))?.value || TIMEZONES[0].value;
-  } catch {
-    return TIMEZONES[0].value;
-  }
-};
+// The viewer's zone (aliases such as Asia/Calcutta included), else India. It fell back to the first entry,
+// America/New_York, for any zone outside the short list - including Chrome's "Asia/Calcutta".
+const browserTzOption = () => defaultCalendarTimezone();
 /** "GMT-05:00 America/New_York (EST)" -> "America/New_York" */
 const ianaOf = (label) => /([A-Za-z]+\/[A-Za-z_]+)/.exec(label || "")?.[1] || (/UTC/.test(label || "") ? "UTC" : "");
 

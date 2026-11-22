@@ -1072,6 +1072,17 @@ async function actionGoalEvent(cfg, run, ctx) {
  * to the list. An email or SMS campaign that has already been sent is sent to this contact now
  * (once - a contact who already received it is skipped).
  */
+/**
+ * Variant and subject for a contact added to a campaign after its A/B test ended. growth/abTest.pickWinner stores the
+ * winner as "A" / "B"; this compared against "b", so a B win still sent subject A (while recording variant "B").
+ */
+function abWinnerSend(campaign) {
+  const ab = campaign?.ab_test?.enabled && campaign?.ab_test?.winner ? campaign.ab_test : null;
+  if (!ab) return { variant: null, subjectOverride: undefined };
+  const variant = String(ab.winner).toUpperCase() === "B" ? "B" : "A";
+  return { variant, subjectOverride: variant === "B" ? ab.subject_b : undefined };
+}
+
 async function actionAddToCampaign(cfg, run) {
   const { automation, contact, subAccount } = run;
   const campaign = await loadDoc("Campaign", cfg.campaign_id);
@@ -1105,13 +1116,12 @@ async function actionAddToCampaign(cfg, run) {
   const sender = ownerOk ? { uid: automation.owner_uid, email: owner.email || "", name: displayName(owner) } : { uid: null, email: "", name: fallbackName };
   if (channel === "email") await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
   const settings = channel === "email" ? await require("../lib/credentialsStore").getEmailSettingsDoc(automation.sub_account_id) : null;
-  const ab = campaign.ab_test?.enabled && campaign.ab_test?.winner ? campaign.ab_test : null;
-  const subjectOverride = ab && ab.winner === "b" ? ab.subject_b : undefined;
+  const { variant, subjectOverride } = abWinnerSend(campaign);
   const ref = db.collection("CampaignRecipient").doc();
   const sent = await marketing.sendRecipient({
     ref, campaign, contact, channel, accountId: automation.sub_account_id,
     sender, settings,
-    variant: ab ? ab.winner : null, subjectOverride,
+    variant, subjectOverride,
   });
   if (!sent.ok) failStep(`"${name}" could not be sent to this contact - see the campaign's recipient errors.`);
   await db.collection("Campaign").doc(campaign.id).update({
@@ -2620,6 +2630,6 @@ module.exports = {
   computeEventWait, parseAnchorDate, runTest, previewWorkflow, stopRun, manualEnroll, enroll, processEvents, resumeDueRuns, advance, finalStatus,
   userCanAccessSubAccount, executeAction, isPrivateAddress, retargetAppointmentWaits, recheckAppointmentAnchor,
   lockIdFor, acquireLock, releaseLock, bumpStats, logStep, trimSteps, ttlDate, finishCounters, isRecordScoped,
-  handleEventWaits, waitingRunsFor, providerError, previewAction, withConditionData, channelDeps,
+  handleEventWaits, waitingRunsFor, providerError, previewAction, withConditionData, channelDeps, abWinnerSend,
   ACTIVE_STATUSES, RETRY_BACKOFF_MS, MAX_SEND_ATTEMPTS, MAX_STEP_LOG, WAKE_EVENT_TYPES,
 };
