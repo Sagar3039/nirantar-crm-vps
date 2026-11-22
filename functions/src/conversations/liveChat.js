@@ -27,6 +27,7 @@
 const crypto = require("node:crypto");
 const { onRequest, HttpsError } = require("firebase-functions/v2/https");
 const H = require("./liveChatHelpers");
+const { lastActivityPatch } = require("../lib/lastActivity");
 const appUrls = require("../lib/appUrls");
 const { isChannelDnd, cleanAttachments, replyRouteToken, buildReplyToAddress } = require("./helpers");
 
@@ -181,7 +182,7 @@ function createLiveChat(overrides = {}) {
     const existing = await findContact(accountId, v.email, v.phone);
     let contact;
     if (existing) {
-      const patch = { ...blankFill(existing, v), chat_session_id: sessionId, updated_date: now, last_activity: now };
+      const patch = { ...blankFill(existing, v), chat_session_id: sessionId, updated_date: now, last_activity: now, ...lastActivityPatch(existing, now, "chat_inbound") };
       await db().collection("Contact").doc(existing.id).update(patch);
       contact = { ...existing, ...patch };
     } else {
@@ -201,6 +202,7 @@ function createLiveChat(overrides = {}) {
         created_date: now,
         updated_date: now,
         last_activity: now,
+        ...lastActivityPatch(null, now, "chat_inbound"),
       };
       const ref = await db().collection("Contact").add(doc);
       contact = { id: ref.id, ...doc };

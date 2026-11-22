@@ -29,6 +29,7 @@ const { db } = require("../lib/admin");
 const { requirePermission, normalizePhoneNumber } = require("../lib/guard");
 const { enforceRateLimit } = require("../lib/rateLimit");
 const F = require("./forms");
+const { lastActivityPatch } = require("../lib/lastActivity");
 const B = require("./blocks");
 const S = require("./seo");
 
@@ -199,7 +200,7 @@ async function submitFormHandler(rawBody, { ip } = {}) {
   if (patch.email || patch.phone) {
     if (existing) {
       contactId = existing.id;
-      const upd = { updated_date: now, last_activity: now, tags: F.mergeTags(existing.tags, tags) };
+      const upd = { updated_date: now, last_activity: now, ...lastActivityPatch(existing, now, "form"), tags: F.mergeTags(existing.tags, tags) };
       for (const [k, v] of Object.entries(patch.fields)) {
         if (v === "") continue;
         if ((k === "email" || k === "phone") && existing[k]) continue; // identity fields are never overwritten
@@ -228,6 +229,7 @@ async function submitFormHandler(rawBody, { ip } = {}) {
         created_date: now,
         updated_date: now,
         last_activity: now,
+        ...lastActivityPatch(null, now, "form"),
       };
       const ref = await db.collection("Contact").add(doc);
       contactId = ref.id;

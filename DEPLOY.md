@@ -338,6 +338,35 @@ stamp the Twilio account a sub-account uses now, which is wrong for one that swi
 would then ask the wrong account and treat its 404 as "gone"). Only use it if no sub-account ever changed its Twilio
 account.
 
+### Contact "Last Activity" (backfill once, after step 2)
+
+The Contacts tables (sub-account and agency), their "Recent activity" sort and the smart-list "Last Activity"
+condition now read one field, `Contact.last_activity_at` (+ `last_activity_type`), kept by the server
+(`functions/src/lib/lastActivity.js`): messages in and out on every channel, calls, voicemails, notes and tasks a
+person adds, bookings, form submissions, lead ads, deals created / moved / won / lost, payments, e-sign documents and
+contact files. Not counted: "Contact created", profile edits, opt-in / opt-out logs, email opens / clicks / bounces,
+trigger-link clicks, workflow-made notes and tasks, imports. No new function and no new index: the existing
+`automationOnActivityWrite`, `automationOnAppointmentWrite`, `automationOnDealWrite`, `automationOnPayTransaction`,
+`automationOnPayInvoice` triggers and the form / website-chat / lead-ad / documents functions do it, so deploy the
+whole functions codebase of this release (in batches, as above).
+
+Then fill the history (contacts from before this release otherwise show their old `last_activity` / `last_contacted`
+values, or "—"). Dry run first, then `--apply`; per sub-account or all; safe to re-run and to run while the app is
+live (it only ever moves a contact's time forward, one transaction per contact):
+
+```bash
+cd functions
+gcloud auth application-default login
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/backfillLastActivity.js                      # dry run, every sub-account
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/backfillLastActivity.js --account=<subAccountId> --verbose
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/backfillLastActivity.js --apply              # write, every sub-account
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/backfillLastActivity.js --apply --account=<subAccountId>
+```
+
+`firestore.rules` (step 4) now refuses browser writes of `last_activity_at` / `last_activity_type` (create, or any
+change on update). The new web app never sends them; a tab still running the previous build can fail to save an
+agency-Contacts edit of a contact that had new activity after the form was opened (reload fixes it).
+
 ### Error reports and uptime check
 
 Two new public HTTP functions in us-central1 (`functions/src/observability.js`). Deploy them before hosting, because

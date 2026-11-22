@@ -3,7 +3,7 @@
  * Wired as triggers in functions/src/wave/agency.js.
  */
 
-const IGNORED_KEYS = new Set(["updated_at", "updated_date", "updatedAt", "last_used_at", "last_activity_at"]);
+const IGNORED_KEYS = new Set(["updated_at", "updated_date", "updatedAt", "last_used_at", "last_activity_at", "last_activity_type"]);
 
 /** Top-level keys whose value differs (deep compare via JSON). */
 function changedKeys(before, after) {

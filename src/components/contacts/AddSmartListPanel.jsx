@@ -8,11 +8,12 @@ import { cn } from "@/lib/utils";
 import SmartListConditions from "./SmartListConditions";
 import { buildFieldCatalog, countConditions, filtersOf, matchesSmartList } from "@/lib/smartListFilter";
 import { listAssignees } from "@/lib/crmApi";
+import { normalizeContactColumnKey, normalizeContactColumns } from "@/lib/lastActivity";
 
 const SORT_FIELD_OPTIONS = [
   { value: "name", label: "Contact Name" },
   { value: "created_date", label: "Date Created" },
-  { value: "last_contacted", label: "Last Activity" },
+  { value: "last_activity_at", label: "Last Activity" },
   { value: "opportunity_value", label: "Opportunity Value" },
   { value: "lead_score", label: "Lead Score" },
 ];
@@ -22,7 +23,7 @@ const POPULAR_COLUMNS = [
   { key: "email", label: "Email" },
   { key: "company", label: "Business Name" },
   { key: "created_date", label: "Created Date" },
-  { key: "last_contacted", label: "Last Activity" },
+  { key: "last_activity_at", label: "Last Activity" },
   { key: "tags", label: "Tags" },
   { key: "status", label: "Contact Status" },
   { key: "source", label: "Source" },
@@ -67,14 +68,15 @@ export default function AddSmartListPanel({
   const members = teamMembers !== undefined ? teamMembers || [] : loadedMembers;
   const catalog = useMemo(() => buildFieldCatalog(customFields, { members }), [customFields, members]);
 
-  const [sortField, setSortField] = useState(initialData?.sortField || "created_date");
+  // Lists saved before Last Activity had one field name use the key last_contacted: read as last_activity_at.
+  const [sortField, setSortField] = useState(normalizeContactColumnKey(initialData?.sortField || "created_date"));
   const [sortDirection, setSortDirection] = useState(initialData?.sortDirection || "desc");
 
   const [selectedColumns, setSelectedColumns] = useState(() => {
     if (Array.isArray(initialData?.visibleColumns) && initialData.visibleColumns.length > 0) {
-      return initialData.visibleColumns;
+      return normalizeContactColumns(initialData.visibleColumns);
     }
-    return ["name", "phone", "email", "company", "created_date", "last_contacted", "tags"];
+    return ["name", "phone", "email", "company", "created_date", "last_activity_at", "tags"];
   });
 
   // Accordion Section Visibility
