@@ -12,6 +12,7 @@ import { Field, StatusPill } from "@/components/app/kit";
 import SlotPicker, { formatLongDate, formatTime, viewerTimezone } from "@/components/calendar/SlotPicker";
 import { bookingErrorMessage, cancelAppointment, getAppointmentByToken, getRescheduleSlots, rescheduleAppointment } from "@/components/calendar/bookingApi";
 import { downloadIcs, googleCalendarUrl, outlookCalendarUrl } from "@/components/calendar/calendarLinks";
+import { bookingPageTimezone } from "@/components/calendar/calendarModel";
 import { useNoIndex } from "@/hooks/usePageHead";
 
 const STATUS = {
@@ -38,7 +39,7 @@ export default function AppointmentManage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [mode, setMode] = useState("view"); // view | reschedule | cancel
-  const [timezone, setTimezone] = useState(viewerTimezone);
+  const [timezone, setTimezone] = useState(() => bookingPageTimezone(null, viewerTimezone()));
   const [use24h, setUse24h] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -48,7 +49,11 @@ export default function AppointmentManage() {
   useEffect(() => {
     let alive = true;
     getAppointmentByToken(token)
-      .then((a) => alive && setAppt(a))
+      .then((a) => {
+        if (!alive) return;
+        setAppt(a);
+        setUse24h(a?.widget?.time_format === "13:30"); // the business's booking widget format, as on the booking page
+      })
       .catch((err) => alive && setError(bookingErrorMessage(err, "This appointment link isn't available.")))
       .finally(() => alive && setLoading(false));
     return () => {
@@ -76,9 +81,14 @@ export default function AppointmentManage() {
     setActionError("");
     try {
       const res = await rescheduleAppointment(token, slot.start);
-      setAppt(res);
+      setAppt((prev) => ({ ...prev, ...res }));
       setMode("view");
-      setNotice("Your appointment has been moved. We sent you an updated confirmation.");
+      // Only claim the email when the server says it went out.
+      setNotice(
+        res?.confirmation_email_sent
+          ? "Your appointment has been moved. We sent you an updated confirmation."
+          : "Your appointment has been moved. We couldn't email an updated confirmation, so keep these details or add the event to your calendar below."
+      );
     } catch (err) {
       setActionError(bookingErrorMessage(err, "We couldn't move your appointment. Please try again."));
     } finally {
@@ -92,7 +102,7 @@ export default function AppointmentManage() {
     setActionError("");
     try {
       const res = await cancelAppointment(token, reason.trim());
-      setAppt(res);
+      setAppt((prev) => ({ ...prev, ...res }));
       setMode("view");
       setNotice("Your appointment has been cancelled.");
     } catch (err) {
@@ -259,6 +269,8 @@ export default function AppointmentManage() {
                   onTimezoneChange={setTimezone}
                   use24h={use24h}
                   onUse24hChange={setUse24h}
+                  weekStartsOn={appt.widget?.week_starts_on}
+                  maxDaysAhead={appt.max_days_ahead || 60}
                   onPick={doReschedule}
                   actionLabel="Confirm"
                 />

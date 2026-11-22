@@ -390,3 +390,81 @@ test("slot lock: class calendars fill up to their seats", async () => {
   await booking.claimSlotAndWrite({ cfg, hostUids: ["h1"], startIso: start, apptId: "S2" }, write("S2"));
   await assert.rejects(booking.claimSlotAndWrite({ cfg, hostUids: ["h1"], startIso: start, apptId: "S3" }, write("S3")), /just booked/);
 });
+
+// ---------------------------------------------------------------- calendars sweep 2026-11-22 ----
+// docs/audit/CALENDARS_SWEEP_2026-11-22.md: each test names the finding it pins.
+
+test("sweep C3: a calendar and sub-account with no time zone use IST (the product's home zone), not UTC", () => {
+  const cfg = core.normalizeCalendar({ calendar_type: "personal", hours: { mon: [{ start: "09:00", end: "17:00" }] } }, {});
+  assert.equal(cfg.timezone, "Asia/Kolkata");
+  // An explicit zone (calendar, then sub-account) still wins.
+  assert.equal(core.normalizeCalendar({ timezone: "Europe/London" }, { accountTimezone: "Asia/Dubai" }).timezone, "Europe/London");
+  assert.equal(core.normalizeCalendar({}, { accountTimezone: "Asia/Dubai" }).timezone, "Asia/Dubai");
+  assert.equal(core.normalizeCalendar({ timezone: "UTC" }, { accountTimezone: "Asia/Dubai" }).account_timezone, "Asia/Dubai");
+});
+
+test("sweep C3: a member with no saved schedule gets 8-5 in the sub-account's zone (IST when it has none)", async () => {
+  seed();
+  store.set("SubAccount/s1", { name: "Acme Dental", agency_id: "ag1", timezone: "Asia/Dubai" });
+  store.set("BookingCalendar/team", {
+    sub_account_id: "s1", name: "Team", slug: "team-cal", active: true, calendar_type: "personal",
+    members: [{ uid: "u1" }], availability_source: "members", timezone: "UTC", duration_minutes: 60, min_notice_minutes: 0, max_days_ahead: 30,
+  });
+  // A weekday a few days out.
+  let d = new Date(Date.now() + 3 * 86400000);
+  while ([0, 6].includes(d.getUTCDay())) d = new Date(d.getTime() + 86400000);
+  const DAY_ = iso(d);
+  let av = await booking.getPublicBookingAvailability.run(req({ accountId: "s1", slug: "team-cal", from: DAY_, to: DAY_ }));
+  // 08:00-17:00 Dubai (UTC+4) = 04:00-13:00 UTC: the member's default hours follow the sub-account, not the calendar's "UTC".
+  assert.equal(av.slots[0].start, `${DAY_}T04:00:00.000Z`);
+  assert.equal(av.slots[av.slots.length - 1].start, `${DAY_}T12:00:00.000Z`);
+  store.set("SubAccount/s1", { name: "Acme Dental", agency_id: "ag1" });
+  store.set("BookingCalendar/team", { ...store.get("BookingCalendar/team"), timezone: "" });
+  av = await booking.getPublicBookingAvailability.run(req({ accountId: "s1", slug: "team-cal", from: DAY_, to: DAY_ }));
+  assert.equal(av.slots[0].start, `${DAY_}T02:30:00.000Z`); // 08:00 IST
+});
+
+test("sweep C9: confirmation and reminder times are written the Indian way for Indian zones", () => {
+  const when = core.formatWhen("2026-11-25T13:00:00.000Z", "Asia/Kolkata");
+  assert.match(when, /25 November 2026/);
+  assert.match(when, /IST/);
+  assert.doesNotMatch(when, /GMT\+5:30/);
+  assert.match(core.formatWhen("2026-11-25T13:00:00.000Z", "Asia/Calcutta"), /IST/);
+  assert.match(core.formatWhen("2026-11-25T13:00:00.000Z", "America/New_York"), /November 25, 2026/);
+});
+
+test("sweep C7: the reschedule page only claims an updated confirmation was emailed when it was", async () => {
+  seed();
+  store.set("CalendarPreferences/s1", { sub_account_id: "s1", widget: { time_format: "13:30", week_starts_on: "Monday" } });
+  const av = await booking.getPublicBookingAvailability.run(req({ accountId: "s1", slug: "consult", from: TARGET_DAY, to: TARGET_DAY }));
+  const res = await booking.createPublicBooking.run(req(bookingData(av.slots[0].start), "5.5.5.5"));
+  const view = await booking.getAppointmentByToken.run(req({ token: res.manage_token }));
+  // The reschedule picker gets the calendar's booking window and the booking widget's formats.
+  assert.equal(view.max_days_ahead, 30);
+  assert.deepEqual(view.widget, { time_format: "13:30", week_starts_on: "Monday" });
+  sent.failEmail = true;
+  try {
+    const moved = await booking.rescheduleAppointment.run(req({ token: res.manage_token, start: av.slots[1].start }, "3.3.3.3"));
+    assert.equal(moved.status, "rescheduled");
+    assert.equal(moved.confirmation_email_sent, false);
+  } finally {
+    sent.failEmail = false;
+  }
+  const again = await booking.rescheduleAppointment.run(req({ token: res.manage_token, start: av.slots[2].start }, "4.4.4.4"));
+  assert.equal(again.confirmation_email_sent, true);
+});
+
+test("sweep C10: reminder emails go out under the business's name, like the confirmation", async () => {
+  seed();
+  const start = new Date(Date.now() + 50 * 60000).toISOString();
+  const token = await booking.manageTokenFor("ap9", "n9");
+  store.set("Appointment/ap9", {
+    sub_account_id: "s1", booking_calendar_id: "cal1", owner_uid: "u1", status: "scheduled", start_time: start, end_time: start,
+    created_at: new Date(Date.now() - 3 * 86400000).toISOString(), contact_name: "C", contact_email: "c9@x.com",
+    manage_nonce: "n9", manage_token_hash: core.hashToken(token), reminders_sent: {},
+  });
+  await runReminderSweep();
+  const mail = sent.email.find((m) => m.to === "c9@x.com");
+  assert.ok(mail);
+  assert.equal(mail.senderName, "Acme Dental");
+});

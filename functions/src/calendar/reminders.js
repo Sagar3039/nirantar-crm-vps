@@ -79,7 +79,9 @@ async function runReminderSweep({ now = Date.now(), booking = require("../calend
       });
       const result = { email: false, sms: false };
       if (cfg.reminders.email_enabled && fresh.contact_email && !booking.isDnd(contact, "email")) {
-        result.email = await booking.sendEmailSafe({ to: fresh.contact_email, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id }, "reminder");
+        // Sent under the business's name, like the confirmation (it went out under the platform's default name).
+        const senderName = subAccount?.name || subAccount?.business_name || undefined;
+        result.email = await booking.sendEmailSafe({ to: fresh.contact_email, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id, senderName }, "reminder");
       }
       if (cfg.reminders.sms_enabled && fresh.contact_phone && !booking.isDnd(contact, "sms") && fresh.sms_consent !== false) {
         result.sms = await booking.sendSmsSafe(cfg.sub_account_id, fresh.contact_phone, msg.sms, "reminder");

@@ -16,8 +16,10 @@ import { Field, NativeSelect } from "@/components/app/kit";
 import SlotPicker, { formatLongDate, formatTime, slotRangeForMonth, viewerTimezone } from "@/components/calendar/SlotPicker";
 import { bookPublic, bookingErrorMessage, getPublicCalendar, getPublicSlots, warmUpBooking } from "@/components/calendar/bookingApi";
 import { downloadIcs, googleCalendarUrl, outlookCalendarUrl } from "@/components/calendar/calendarLinks";
+import { bookingPageTimezone, isSlotGoneMessage } from "@/components/calendar/calendarModel";
 import { useNoIndex, usePageHead } from "@/hooks/usePageHead";
 import { NOINDEX, INDEX } from "@/lib/seo";
+import { phoneExampleE164 } from "@/lib/localeDefaults";
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -131,7 +133,7 @@ export default function PublicBooking() {
   const [cal, setCal] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [timezone, setTimezone] = useState(() => searchParams.get("tz") || viewerTimezone());
+  const [timezone, setTimezone] = useState(() => bookingPageTimezone(searchParams.get("tz"), viewerTimezone()));
   const [use24h, setUse24h] = useState(false);
   const [step, setStep] = useState("time");
   const [slot, setSlot] = useState(null);
@@ -229,7 +231,8 @@ export default function PublicBooking() {
     } catch (err) {
       const msg = bookingErrorMessage(err, "We couldn't complete your booking. Please try again.");
       setSubmitError(msg);
-      if (/no longer available/i.test(msg)) {
+      // The time is gone (taken since, or by someone booking at the same moment): back to the times, freshly loaded.
+      if (isSlotGoneMessage(msg)) {
         setSlot(null);
         setStep("time");
       }
@@ -335,8 +338,8 @@ export default function PublicBooking() {
                 <Field label="Email" required error={errors.email}>
                   <Input type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
                 </Field>
-                <Field label="Phone" hint="For reminders by text, if the business sends them.">
-                  <Input type="tel" autoComplete="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                <Field label="Phone" hint="With country code. For reminders by text, if the business sends them.">
+                  <Input type="tel" autoComplete="tel" placeholder={phoneExampleE164()} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
                 </Field>
                 {(cal.form_fields || []).map((f) =>
                   f.type === "checkbox" ? (
@@ -401,7 +404,7 @@ export default function PublicBooking() {
                 </div>
                 <dl className="grid gap-2 rounded-lg border border-line bg-surface-2 px-4 py-3 text-[13px]">
                   <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">What</dt><dd className="text-ink">{cal.name}</dd></div>
-                  <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">When</dt><dd className="tabular-nums text-ink">{formatLongDate(booked.start, timezone)}, {formatTime(booked.start, timezone, use24h)} – {formatTime(booked.end, timezone, use24h)}</dd></div>
+                  <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">When</dt><dd className="tabular-nums text-ink">{formatLongDate(booked.start, timezone)}, {formatTime(booked.start, timezone, use24h)} – {formatTime(booked.end, timezone, use24h)} <span className="text-ink-3">({timezone.replace(/_/g, " ")})</span></dd></div>
                   {booked.host_name && <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">With</dt><dd className="text-ink">{booked.host_name}</dd></div>}
                   {booked.meeting_url ? (
                     <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">Join</dt><dd className="min-w-0"><a href={booked.meeting_url} target="_blank" rel="noreferrer" className="break-all text-blue-400 underline-offset-4 hover:underline">{booked.meeting_url}</a></dd></div>

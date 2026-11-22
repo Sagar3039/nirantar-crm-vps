@@ -72,6 +72,7 @@ const waveFiles = [
   'workflow-list.test.js',
   'workflow-sweep.test.js',
   'pipelines-sweep.test.js',
+  'calendars-sweep.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

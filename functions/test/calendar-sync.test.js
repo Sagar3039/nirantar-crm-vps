@@ -200,3 +200,17 @@ test("presets: PRESET_CALENDARS definitions are valid and generate slots", () =>
   assert.ok(slots.length > 0);
   assert.equal(slots[0].start, "2026-11-06T10:00:00.000Z");
 });
+
+// docs/audit/CALENDARS_SWEEP_2026-11-22.md (C8): an all-day Google event is that day in the calendar's own zone.
+test("google: all-day events are anchored to the calendar's time zone, not UTC midnight", async () => {
+  const m = P.mapGoogleEvent({ id: "g9", summary: "Diwali", start: { date: "2026-11-25" }, end: { date: "2026-11-26" } }, { timeZone: "Asia/Kolkata" });
+  assert.equal(m.fields.start_time, "2026-11-24T18:30:00.000Z"); // 00:00 IST
+  assert.equal(m.fields.end_time, "2026-11-25T18:29:59.999Z"); // 23:59:59.999 IST
+  assert.equal(m.fields.all_day, true);
+  // Without a zone (older callers) it stays UTC midnight.
+  assert.equal(P.mapGoogleEvent({ id: "g8", start: { date: "2026-11-25" }, end: { date: "2026-11-26" } }).fields.start_time, "2026-11-25T00:00:00.000Z");
+  // pull hands back the calendar's zone (Google sends it with every events page).
+  const fetchImpl = async () => jsonRes(200, { timeZone: "Asia/Kolkata", items: [], nextSyncToken: "s" });
+  const pulled = await P.google.pull({ token: "t", fetchImpl });
+  assert.equal(pulled.timeZone, "Asia/Kolkata");
+});
