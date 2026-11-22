@@ -75,6 +75,8 @@ const waveFiles = [
   'pipelines-sweep.test.js',
   'calendars-sweep.test.js',
   'last-activity.test.js',
+  // Settings > Audit Logs: filter model, time formatting, before / after rows, record links, the browser write stamp.
+  'audit-logs.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

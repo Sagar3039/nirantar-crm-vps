@@ -1,6 +1,10 @@
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
 import { listScoped } from "@/lib/tenantScope";
+import { withActorStamp } from "@/lib/auditStamp";
+
+/** Audited collections get the "who made this write" stamp (Settings > Audit Logs, src/lib/auditStamp.js). */
+const stamped = (coll, data) => withActorStamp(coll, data, auth?.currentUser?.uid || null);
 
 export const cleanData = (obj) => {
   if (!obj || typeof obj !== "object") return obj;
@@ -38,13 +42,13 @@ export const _listDocs = async (coll, sortField, limitNum) => {
 };
 
 export const _addDoc = async (coll, data) => {
-  const sanitized = cleanData(data);
+  const sanitized = stamped(coll, cleanData(data));
   const ref = await addDoc(collection(db, coll), sanitized);
   return { id: ref.id, ...sanitized };
 };
 
 export const _updateDoc = async (coll, id, data) => {
-  const sanitized = cleanData(data);
+  const sanitized = stamped(coll, cleanData(data));
   await updateDoc(doc(db, coll, id), sanitized);
   return { id, ...sanitized };
 };

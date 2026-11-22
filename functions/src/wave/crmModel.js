@@ -223,7 +223,7 @@ function buildMergedContact(primary, duplicates, fieldChoices = {}) {
  * Merges duplicates into the primary: re-points related records, writes the merged fields and
  * deletes the duplicates. Every contact must belong to `accountId`.
  */
-async function runMergeContacts(db, { accountId, primaryId, duplicateIds, fieldChoices = {}, actor = {} }) {
+async function runMergeContacts(db, { accountId, primaryId, duplicateIds, fieldChoices = {}, actor = {}, stamp = null }) {
   const dupIds = Array.from(new Set((Array.isArray(duplicateIds) ? duplicateIds : []).map(String).filter(Boolean))).filter((id) => id !== primaryId);
   if (!primaryId) throw fail("invalid-argument", "primaryId is required.");
   if (!dupIds.length) throw fail("invalid-argument", "Pick at least one duplicate to merge.");
@@ -262,7 +262,8 @@ async function runMergeContacts(db, { accountId, primaryId, duplicateIds, fieldC
   }
 
   const now = nowIso();
-  await writer.update(db.collection("Contact").doc(primaryId), { ...merged, updated_at: now, last_merged_at: now });
+  // `stamp` (audit/model.stampFields): the audit log names whoever merged, not "System".
+  await writer.update(db.collection("Contact").doc(primaryId), { ...merged, updated_at: now, last_merged_at: now, ...(stamp || {}) });
   for (const id of dupIds) await writer.delete(db.collection("Contact").doc(id));
   await writer.commit();
 
@@ -280,7 +281,10 @@ async function runMergeContacts(db, { accountId, primaryId, duplicateIds, fieldC
     created_date: now,
   });
 
-  return { primaryId, mergedCount: dupIds.length, moved, skipped, contact: { id: primaryId, ...primary, ...merged } };
+  return {
+    primaryId, mergedCount: dupIds.length, moved, skipped, contact: { id: primaryId, ...primary, ...merged },
+    merged: duplicates.map((d) => ({ id: d.id, first_name: d.first_name || "", last_name: d.last_name || "", email: d.email || "", phone: d.phone || "" })),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

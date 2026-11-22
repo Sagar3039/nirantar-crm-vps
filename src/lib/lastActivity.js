@@ -141,11 +141,18 @@ export function lastActivityDisplay(contact, { now = Date.now(), timeZone, forma
   };
 }
 
-/** A copy of contact data without the server-only fields (every browser contact write goes through this). */
+/** The audit log's "who made this write" stamp (src/lib/auditStamp.js): a copy must never carry an old one back. */
+const ACTOR_STAMP_FIELDS = ["updated_by", "updated_by_source", "updated_by_at", "updated_by_ref", "updated_by_name"];
+
+/**
+ * A copy of contact data without the server-only fields or an old audit stamp (every browser contact write goes
+ * through this; the write itself adds a fresh stamp).
+ */
 export function stripServerContactFields(data) {
   if (!data || typeof data !== "object") return data;
   const out = { ...data };
   for (const f of SERVER_CONTACT_FIELDS) delete out[f];
+  for (const f of ACTOR_STAMP_FIELDS) delete out[f];
   return out;
 }
 

@@ -262,7 +262,7 @@ async function actorFromAuth(event) {
   if (!auditTriggers.isClientWrite(event.authType) || !event.authId) return null;
   try {
     const snap = await db.collection("Users").doc(event.authId).get();
-    return { uid: event.authId, email: snap.exists ? snap.data().email || null : null };
+    return { uid: event.authId, email: snap.exists ? snap.data().email || null : null, profile: snap.exists ? snap.data() : null };
   } catch {
     return { uid: event.authId };
   }

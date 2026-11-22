@@ -141,7 +141,7 @@ export const SETTINGS_TAB_ACCESS = {
     label: "Media Storage Usage",
     reason: "Only admins of this account can see how much storage it uses.",
   },
-  // Admin-only whatever the staff "audit_logs" module says: listAuditLogs (functions/src/wave/agency.js) and the
+  // Admin-only whatever the staff "audit_logs" module says: the auditLogs callable (functions/src/wave/audit.js) and the
   // AuditLog rule in firestore.rules only let account admins read the log, so a staff toggle could never open it.
   "audit-logs": {
     who: "admin",

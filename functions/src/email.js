@@ -404,6 +404,8 @@ async function performEmailSend(scopedAccountId, sender, data = {}) {
       created_date: new Date().toISOString(),
     });
 
+    // Audit log (Settings > Audit Logs): "Message Sent" by the person who sent it.
+    if (scopedAccountId) await require("./audit/events").messageSent({ accountId: scopedAccountId, caller: sender, channel: "email", to: recipientList.join(", "), contact, activityId: activityRef.id });
     return { ...result, activityId: activityRef.id };
   } catch (err) {
     // Mailbox (Gmail/Outlook) errors are already user-facing HttpsErrors.

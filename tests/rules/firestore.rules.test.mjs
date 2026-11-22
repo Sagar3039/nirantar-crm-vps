@@ -1077,4 +1077,72 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertSucceeds(ref(as('legacySubAdmin'), 'Contact', 'c1').delete());
     });
   });
+
+  // Settings > Audit Logs (functions/src/audit, functions/src/wave/audit.js).
+  describe('audit logs: server-written, read by admins only; browser stamps cannot name someone else', () => {
+    const entryS1 = { agency_id: 'A', sub_account_id: 'S1', module: 'contacts', action: 'contact.tag_added', actor_key: 'user:staffS1', created_at: '2026-11-21T15:18:00.000Z' };
+    const seedAudit = () => env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await db.collection('AuditLog').doc('aS1').set(entryS1);
+      await db.collection('AuditLog').doc('aAgency').set({ agency_id: 'A', sub_account_id: null, module: 'security', action: 'auth.signed_in', created_at: '2026-11-21T15:18:00.000Z' });
+      await db.collection('AuditLog').doc('aS3').set({ ...entryS1, agency_id: 'B', sub_account_id: 'S3' });
+      await db.collection('AuditExport').doc('x1').set({ scope_key: 'sub_account_id:S1', status: 'ready' });
+      // a contact last changed by a bulk action (server stamp)
+      await db.collection('Contact').doc('cStamped').set({ name: 'Stamped', sub_account_id: 'S1', agency_id: 'A', updated_by: 'adminS1', updated_by_source: 'bulk_action', updated_by_at: '2026-11-20T00:00:00.000Z', updated_by_ref: 'b1', updated_by_name: 'Admin' });
+    });
+    const stamp = (uid, extra = {}) => ({ updated_by: uid, updated_by_source: 'web', updated_by_at: '2026-11-22T00:00:00.000Z', updated_by_ref: null, updated_by_name: null, ...extra });
+
+    it('nobody writes audit entries or exports from the browser, platform admins included', async () => {
+      await seedAudit();
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'AuditLog', 'new').set(entryS1));
+        await assertFails(ref(as(who), 'AuditLog', 'aS1').update({ action: 'contact.created' }));
+        await assertFails(ref(as(who), 'AuditLog', 'aS1').delete());
+        await assertFails(ref(as(who), 'AuditExport', 'new').set({ scope_key: 'sub_account_id:S1', status: 'queued' }));
+        await assertFails(ref(as(who), 'AuditExport', 'x1').get());
+      }
+    });
+    it('reads: platform admins all, agency owners their agency, sub-account admins their sub-account; staff and viewers never', async () => {
+      await seedAudit();
+      await assertSucceeds(ref(as('pa'), 'AuditLog', 'aS3').get());
+      await assertSucceeds(ref(as('ownerA'), 'AuditLog', 'aS1').get());
+      await assertSucceeds(ref(as('ownerA'), 'AuditLog', 'aAgency').get());
+      await assertFails(ref(as('ownerA'), 'AuditLog', 'aS3').get());
+      await assertFails(ref(as('ownerB'), 'AuditLog', 'aS1').get());
+      await assertSucceeds(ref(as('adminS1'), 'AuditLog', 'aS1').get());
+      await assertFails(ref(as('adminS1'), 'AuditLog', 'aAgency').get());
+      await assertSucceeds(ref(as('scopedAdmin'), 'AuditLog', 'aS1').get());
+      for (const who of ['staffS1', 'viewerS1', 'scopedViewer', 'disabled', 'claimant']) await assertFails(ref(as(who), 'AuditLog', 'aS1').get());
+      await assertFails(anon().collection('AuditLog').doc('aS1').get());
+    });
+    it('a browser may stamp a write as itself from web / mobile, never as someone else, a server source or a reference', async () => {
+      await seedAudit();
+      const c = { name: 'n', sub_account_id: 'S1', agency_id: 'A' };
+      await assertSucceeds(ref(as('staffS1'), 'Contact', 'ok1').set({ ...c, ...stamp('staffS1') }));
+      await assertSucceeds(ref(as('staffS1'), 'Contact', 'ok2').set({ ...c, ...stamp('staffS1', { updated_by_source: 'mobile' }) }));
+      await assertFails(ref(as('staffS1'), 'Contact', 'bad1').set({ ...c, ...stamp('adminS1') }));
+      await assertFails(ref(as('staffS1'), 'Contact', 'bad2').set({ ...c, ...stamp('staffS1', { updated_by_source: 'bulk_action' }) }));
+      await assertFails(ref(as('staffS1'), 'Contact', 'bad3').set({ ...c, ...stamp('staffS1', { updated_by_source: 'workflow' }) }));
+      await assertFails(ref(as('staffS1'), 'Contact', 'bad4').set({ ...c, ...stamp('staffS1', { updated_by_ref: 'b1' }) }));
+      await assertFails(ref(as('staffS1'), 'Contact', 'bad5').set({ ...c, ...stamp('staffS1', { updated_by_name: 'The CEO' }) }));
+      await assertSucceeds(ref(as('staffS1'), 'Contact', 'c1').update({ name: 'x', ...stamp('staffS1') }));
+      await assertFails(ref(as('staffS1'), 'Contact', 'c1').update({ name: 'y', ...stamp('adminS1', { updated_by_at: '2026-11-22T00:00:01.000Z' }) }));
+      // a contact last stamped by the server: editing other fields leaves the old stamp alone (it no longer counts)...
+      await assertSucceeds(ref(as('staffS1'), 'Contact', 'cStamped').update({ name: 'edited' }));
+      // ...touching it means re-stamping as yourself; reviving it by changing its time is refused
+      await assertFails(ref(as('staffS1'), 'Contact', 'cStamped').update({ updated_by_at: '2026-11-22T00:00:00.000Z' }));
+      await assertSucceeds(ref(as('staffS1'), 'Contact', 'cStamped').update({ name: 'again', ...stamp('staffS1') }));
+      // the same rule on the other audited collections
+      const deal = { title: 'D', sub_account_id: 'S1', agency_id: 'A', status: 'open', value: 1, owner_id: 'adminS1', follower_ids: [], created_by: 'adminS1' };
+      await assertSucceeds(ref(as('adminS1'), 'Deal', 'dStamp').set({ ...deal, ...stamp('adminS1') }));
+      await assertFails(ref(as('adminS1'), 'Deal', 'dSpoof').set({ ...deal, ...stamp('staffS1') }));
+      for (const [coll, data] of [['Appointment', { title: 'x' }], ['Tag', { name: 'vip' }], ['CustomField', { name: 'f' }], ['Pipeline', { name: 'p' }], ['BookingCalendar', { name: 'c' }]]) {
+        await assertSucceeds(ref(as('adminS1'), coll, `${coll}Ok`).set({ sub_account_id: 'S1', agency_id: 'A', ...data, ...stamp('adminS1') }));
+        await assertFails(ref(as('adminS1'), coll, `${coll}Spoof`).set({ sub_account_id: 'S1', agency_id: 'A', ...data, ...stamp('ownerA') }));
+      }
+      // the workflow builder's own `updated_by` works as before, copies included (workflows are not stamp-checked: their
+      // rules are at the expression limit, so the audit trigger ignores browser stamps on them - functions tests)
+      await assertSucceeds(ref(as('adminS1'), 'Automation', 'wLegacy').set({ sub_account_id: 'S1', agency_id: 'A', status: 'draft', name: 'W', owner_uid: 'adminS1', updated_by: 'someoneElse' }));
+    });
+  });
 });

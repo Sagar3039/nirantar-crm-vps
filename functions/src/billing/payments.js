@@ -39,6 +39,7 @@ const { BillingError } = require("./service");
 const { isTestPayment } = require("./testMode");
 const gst = require("./gst");
 const appUrls = require("../lib/appUrls");
+const auditContext = require("../audit/context");
 // Workflow triggers "Subscription created / cancelled": PaySubscription has no Firestore trigger, so its writes are
 // reported here (queued runs; a no-op outside Cloud Functions, never throws).
 const automationEvents = require("../automation/emit");
@@ -225,6 +226,8 @@ ${doc.notes ? `<tr><td style="padding-top:18px;font-size:12px;color:#666;white-s
  */
 function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = defaultAppUrl, automation = automationEvents, memberships = membershipsHook, wallClock = () => Date.now() }) {
   const col = (t) => db.collection(COLL[t] || t);
+  /** Who the audit log names for an invoice write: the payments callable's caller (audit/context.js), else {} = System. */
+  const auditStamp = () => auditContext.currentStamp();
   /** Report a PaySubscription write to the workflow engine (created / cancelled triggers) and to memberships. */
   const subscriptionWritten = async (id, before, after) => {
     await Promise.resolve().then(() => memberships?.subscriptionWritten?.(id, before, after)).catch((err) => console.warn("[payments] membership access not updated:", err?.message));
@@ -774,7 +777,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
           patch.recurring_cycles = cur.recurring_cycles || 0;
           patch.recurring_next_at = cur.recurring_cycles ? cur.recurring_next_at : doc.recurring_next_at;
         }
-        if (type === "invoice") Object.assign(patch, { checkout_session_id: null, checkout_session_expires_at: null });
+        if (type === "invoice") Object.assign(patch, { checkout_session_id: null, checkout_session_expires_at: null, ...auditStamp() });
         tx.update(ref, patch);
         return { lateSession: type === "invoice" && cur.checkout_session_id && cur.checkout_session_id !== before.checkout_session_id ? cur.checkout_session_id : null, row: { id, ...cur, ...patch } };
       });
@@ -783,7 +786,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       return saved.row;
     }
     const row = { ...doc, account_id: accountId, created_at: now };
-    if (type === "invoice") Object.assign(row, { status: doc.recurring ? "recurring" : "draft", public_token: token(), reminders_sent: [] });
+    if (type === "invoice") Object.assign(row, { status: doc.recurring ? "recurring" : "draft", public_token: token(), reminders_sent: [], ...auditStamp() });
     if (type === "estimate") Object.assign(row, { status: "draft", public_token: token() });
     if (type === "link") row.public_token = token();
     if (type === "coupon") row.uses = 0;
@@ -887,7 +890,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         // A GST draft is issued now: it takes the next number of the financial year in this same transaction.
         const issued = await issueNumber(tx, accountId, cur);
         // A partly paid invoice stays partly paid when it is sent again (for the balance).
-        const patch = { ...(issued?.fields || {}), status: cur.status === "partially_paid" ? "partially_paid" : "sent", sent_at: cur.sent_at || now, last_sent_at: now, send_lock_until: iso(clock() + SEND_LOCK_MS) };
+        const patch = { ...(issued?.fields || {}), status: cur.status === "partially_paid" ? "partially_paid" : "sent", sent_at: cur.sent_at || now, last_sent_at: now, send_lock_until: iso(clock() + SEND_LOCK_MS), ...auditStamp() };
         tx.update(ref, patch);
         issued?.commit();
         return { cur: { ...cur, ...patch } };
@@ -916,7 +919,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       const cur = snap.exists ? snap.data() : null;
       if (!cur || cur.account_id !== accountId) throw bad("Invoice not found.");
       check(cur);
-      const p = patch(cur);
+      const p = { ...patch(cur), ...auditStamp() };
       tx.update(ref, p);
       return { ...cur, ...p };
     });
@@ -963,6 +966,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
           ...(issued?.fields || {}),
           status: "paid", paid_at: now, paid_via: method, amount_paid_cents: (Number(cur.amount_paid_cents) || 0) + due, amount_due_cents: 0,
           payment_transaction_ids: [...paidIds, txRef.id], transaction_id: cur.transaction_id || txRef.id, needs_review: false, review_reason: null, paid_test_mode: false,
+          ...auditStamp(),
         });
         issued?.commit();
         return { first: paidIds.length === 0, couponId: cur.coupon_id || null };
@@ -1018,7 +1022,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
           Object.assign(patch, { status: "partially_paid", needs_review: true, review_reason: "underpaid" });
         }
       }
-      t.update(ref, patch);
+      t.update(ref, { ...patch, ...auditStamp() });
       return { status: patch.status || cur.status, first: paidIds.length === 0 };
     });
   }
@@ -1378,7 +1382,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
           else if (invoiceDue(after) <= 0) Object.assign(patch, { status: "paid", paid_at: inv.paid_at || iso(now), needs_review: false, review_reason: null });
         }
       }
-      tx.update(invRef, patch);
+      tx.update(invRef, { ...patch, ...auditStamp() });
       return { credit_note: { id: cnRef.id, ...note } };
     });
   }

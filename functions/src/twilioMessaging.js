@@ -323,6 +323,8 @@ async function performSmsSend(accountId, sender, data = {}) {
     ...(data.scheduledMessageId ? { scheduled_message_id: String(data.scheduledMessageId) } : {}),
     created_date: new Date().toISOString(),
   });
+  // Audit log (Settings > Audit Logs): "Message Sent" by the person who sent it.
+  await require("./audit/events").messageSent({ accountId, caller: sender, channel: isWhatsApp ? "whatsapp" : attachments.length ? "mms" : "sms", to: formattedTo, contact, activityId: activityRef.id });
 
   return {
     success: true,

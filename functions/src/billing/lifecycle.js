@@ -46,6 +46,8 @@ const TENANT_COLLECTIONS = [
   "ReportRollup", // report totals (functions/src/reporting/rollup.js)
   // Server bulk jobs' work lists (functions/src/bulkJobs.js)
   "BulkActionChunk",
+  // Audit log CSV export records (functions/src/audit/exports.js); the AuditLog entries themselves are kept (KEPT_AFTER_PURGE)
+  "AuditExport",
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that

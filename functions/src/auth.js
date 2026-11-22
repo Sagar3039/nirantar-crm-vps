@@ -633,6 +633,10 @@ const ensureUserProfile = onCall(async (request) => {
   if (Object.keys(updatePayload).length > 1) {
     await db.collection("Users").doc(auth.uid).set(updatePayload, { merge: true });
   }
+  // Audit log: "Signed In", once per sign-in (the token's auth_time), for active team members.
+  if (existing.status === "active" && auth.token?.auth_time) {
+    await require("./audit/events").signedIn({ uid: auth.uid, profile: { ...existing, ...updatePayload }, authTime: auth.token.auth_time, provider: auth.token.firebase?.sign_in_provider || null, request });
+  }
   return _profileResponse({ ...existing, ...updatePayload });
 });
 

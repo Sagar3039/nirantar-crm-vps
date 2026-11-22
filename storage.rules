@@ -159,6 +159,12 @@ service firebase.storage {
       allow read, write: if false;
     }
 
+    // Audit log CSV exports (functions/src/audit/exports.js): written by the auditExportWorker function, downloaded only
+    // through the short-lived link the auditLogs callable hands out; deleted after 7 days.
+    match /audit-exports/{allPaths=**} {
+      allow read, write: if false;
+    }
+
     // Everything else (including the old composer path attachments/**) is closed.
     match /{allPaths=**} {
       allow read, write: if false;

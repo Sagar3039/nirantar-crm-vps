@@ -29,7 +29,7 @@ import AnnouncementsSettings from "@/components/settings/agency/AnnouncementsSet
 import CustomMenuLinksSettings from "@/components/settings/agency/CustomMenuLinksSettings";
 import LabsSettings from "@/components/settings/agency/LabsSettings";
 import MediaStorageUsage from "@/components/settings/agency/MediaStorageUsage";
-import AuditLogTable from "@/components/settings/agency/AuditLogTable";
+import AuditLogsView from "@/components/audit/AuditLogsView";
 import AgencyDataDeletion from "@/components/settings/agency/AgencyDataDeletion";
 import ApiDocsPanel from "@/components/settings/agency/ApiDocsPanel";
 import TwoFactorSettings from "@/components/settings/agency/TwoFactorSettings";
@@ -188,7 +188,7 @@ export default function Settings() {
           {tabKey === "stripe" && <StripeConnectPanel />}
           {tabKey === "api-keys" && <APIKeys />}
           {tabKey === "labs" && <LabsSettings agencyId={agencyId} />}
-          {tabKey === "audit-logs" && <AuditLogs agencyId={agencyId} />}
+          {tabKey === "audit-logs" && <AuditLogs agencyId={agencyId} timeZone={user?.timezone} />}
           {tabKey === "media-storage" && <MediaStorageUsage agencyId={agencyId} />}
           {tabKey === "data-deletion" && <Page width="narrow"><AgencyDataDeletion agencyId={agencyId} /></Page>}
         </div>
@@ -759,14 +759,17 @@ function APIKeys() {
 }
 
 /* ---- Audit Logs ---- */
-function AuditLogs({ agencyId }) {
+/** Every sub-account's audit log plus the agency's own events, with a sub-account filter (owner / platform admins). */
+function AuditLogs({ agencyId, timeZone }) {
   return (
     <Page width="wide">
-      <PageHeader title="Audit Logs" description="Who changed what in your agency and its sub-accounts, newest first." />
       {agencyId ? (
-        <AuditLogTable scope="agency" agencyId={agencyId} />
+        <AuditLogsView scope="agency" agencyId={agencyId} timeZone={timeZone} description="Who did what across your agency and all of its sub-accounts: records, settings, team, billing and sign-ins." />
       ) : (
-        <Section><EmptyState icon={ScrollText} title="No agency selected" body="Pick an agency from the agency switcher to see its audit log." /></Section>
+        <>
+          <PageHeader title="Audit Logs" description="Who did what across your agency and all of its sub-accounts." />
+          <Section><EmptyState icon={ScrollText} title="No agency selected" body="Pick an agency from the agency switcher to see its audit log." /></Section>
+        </>
       )}
     </Page>
   );

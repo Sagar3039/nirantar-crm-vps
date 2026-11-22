@@ -91,6 +91,7 @@ const EXCLUDED_COLLECTIONS = {
   ReportRollup: "Internal report totals, worked out from the exported contacts, activity and appointments.",
   BulkActionChunk: "Internal work lists of server bulk jobs (the contact ids still to process); the job itself is in BulkAction.",
   AccountExport: "Records of data exports like this one.",
+  AuditExport: "Records of audit log CSV exports (the entries themselves are in AuditLog; the files expire after 7 days).",
 };
 
 /** Not workspace data: platform or agency level, or keyed by person. Never part of a workspace export. */

@@ -25,6 +25,9 @@ const { FieldValue } = require("firebase-admin/firestore");
 const { db } = require("./lib/admin");
 const guard = require("./lib/guard");
 const rec = require("./lib/bulkActionRecord");
+const { addAuditToBatch } = require("./lib/audit");
+const { stampFields } = require("./audit/model");
+const auditEvents = require("./audit/events");
 
 const MAX_JOB_ITEMS = 25000;
 const CHUNK_SIZE = 200; // contacts per write batch: 200 changes + snapshot + chunk + counters stays well under 500
@@ -197,6 +200,14 @@ async function claim(actionId, now = Date.now()) {
   });
 }
 
+/** The person who started a bulk action, as the audit log's actor ("Bulk Action"). */
+function bulkActor(job) {
+  const by = job.created_by || {};
+  return job.created_by_uid
+    ? { type: "user", id: job.created_by_uid, name: by.name || "Team member", email: by.email || null, source: "bulk_action", ref: job.id }
+    : { type: "system", id: "system", name: "Bulk action", source: "bulk_action", ref: job.id };
+}
+
 /** Per contact: what to write (or not), and how it counts. */
 function planContact(job, c) {
   const p = job.params || {};
@@ -253,6 +264,7 @@ async function enrollChunk(job, found, ctx) {
     await Promise.all(found.slice(i, i + 20).map(async (c) => {
       try {
         const status = await runner.manualEnroll(ctx.automation, c, ctx.subAccount, { batchId: job.id, by: job.created_by_uid || "", source: job.params.source || "contacts", queue: true, stats: false });
+        if (status) await auditEvents.workflowEnrollment({ accountId: job.sub_account_id, agencyId: job.agency_id || null, actor: bulkActor(job), automation: ctx.automation, contact: c, bulkActionId: job.id });
         out.push(status ? { id: c.id, outcome: "succeeded", counter: "enrolled" } : { id: c.id, label: nameOf(c), outcome: "skipped", reason: "Already in the workflow (or re-entry is off)" });
       } catch (err) {
         console.error(`[bulkJobs] enroll ${c.id} -> ${job.params.automationId} failed:`, err);
@@ -294,10 +306,20 @@ async function runChunk(job, chunkSnap, ctx) {
         });
       });
     }
+    // Audit log: changed contacts carry the bulk action's stamp (the Contact audit trigger names the person who ran it,
+    // "Bulk Action"); deleted ones get their entry here, in the same batch (a deleted document carries no stamp).
+    const actor = bulkActor(job);
+    const stamp = stampFields(actor);
     for (const { c, plan } of changing) {
       const ref = db.collection("Contact").doc(c.id);
-      if (plan.write === "delete") batch.delete(ref);
-      else batch.update(ref, { ...plan.write, updated_at: now });
+      if (plan.write === "delete") {
+        batch.delete(ref);
+        addAuditToBatch(batch, db, {
+          agencyId: job.agency_id || null, subAccountId: job.sub_account_id, actor, action: "contact.deleted", module: "contacts",
+          targetType: "Contact", documentId: c.id, documentName: nameOf(c), summary: `Deleted by bulk action "${job.title}"`,
+          links: { bulk_action_id: job.id },
+        }, { id: `bulk_${job.id}_${c.id}_deleted` });
+      } else batch.update(ref, { ...plan.write, updated_at: now, ...stamp });
     }
   }
 

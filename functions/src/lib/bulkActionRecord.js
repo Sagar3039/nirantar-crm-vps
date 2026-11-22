@@ -169,6 +169,9 @@ function dueAuditEntries(a, id) {
     agencyId: a.agency_id || null,
     targetType: "bulk_action",
     targetId: id,
+    module: "bulk_actions",
+    documentName: a.title || label,
+    links: { bulk_action_id: id },
   };
   const out = [];
   const startId = `${id}_started`;
@@ -222,7 +225,7 @@ async function recordAudit(actionId, { db = require("./admin").db, writeAudit = 
     let who = actor;
     if (!who && a.created_by_uid) {
       const u = await db.collection("Users").doc(a.created_by_uid).get().catch(() => null);
-      who = { uid: a.created_by_uid, email: (u && u.exists && u.data().email) || null };
+      who = { uid: a.created_by_uid, email: (u && u.exists && u.data().email) || null, profile: u && u.exists ? u.data() : null };
     }
     let agencyId = a.agency_id || null;
     if (!agencyId && a.sub_account_id) {

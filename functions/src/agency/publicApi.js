@@ -27,6 +27,10 @@
 const crypto = require("node:crypto");
 const { DEAL_STATUSES, findStage, currencyFor, dealWriteFields } = require("../lib/dealModel");
 const { ensureDefaultPipelines } = require("../lib/pipelines");
+// Audit log: every write made through a key is stamped with the key (audit/context.js), so the record triggers show
+// "<key name> · Public API" as who did it.
+const auditContext = require("../audit/context");
+const { writeAudit } = require("../lib/audit");
 
 const RATE_LIMIT_PER_MINUTE = 120;
 const LAST_USED_THROTTLE_MS = 5 * 60 * 1000;
@@ -290,7 +294,7 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
       created_at: t,
       updated_at: t,
     };
-    const ref = await col("Contact").add(docData);
+    const ref = await col("Contact").add({ ...docData, ...auditContext.currentStamp() });
     return { status: 201, body: { data: { id: ref.id, ...docData } } };
   }
 
@@ -306,7 +310,7 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
     // Tenant fields can never be moved by the API.
     next.sub_account_id = current.sub_account_id;
     next.agency_id = current.agency_id || sub.agencyId;
-    await col("Contact").doc(snap.id).set(next);
+    await col("Contact").doc(snap.id).set({ ...next, ...auditContext.currentStamp() });
     return { status: 200, body: { data: { id: snap.id, ...next } } };
   }
 
@@ -499,7 +503,7 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
       created_via: "api",
       created_date: t,
     });
-    const ref = await col("Deal").add(docData);
+    const ref = await col("Deal").add({ ...docData, ...auditContext.currentStamp() });
     return { status: 201, body: { data: { id: ref.id, ...docData } } };
   }
 
@@ -527,13 +531,19 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
     // Tenant fields can never be moved by the API (cleanOpportunityInput never lets them in; belt and braces).
     delete patch.sub_account_id;
     delete patch.agency_id;
-    await col("Deal").doc(snap.id).set(patch, { merge: true });
+    await col("Deal").doc(snap.id).set({ ...patch, ...auditContext.currentStamp() }, { merge: true });
     return { status: 200, body: { data: { id: snap.id, ...prev, ...patch } } };
   }
 
   async function deleteOpportunity(req, sub, id) {
     const snap = await loadTenantDoc("Deal", id, sub);
+    const gone = snap.data() || {};
     await col("Deal").doc(snap.id).delete();
+    // A deleted document carries no stamp: the entry is written here (actor: the key, from audit/context.js).
+    await writeAudit({
+      agencyId: sub.agencyId || gone.agency_id || null, subAccountId: sub.id, action: "opportunity.deleted", module: "opportunities",
+      targetType: "Deal", documentId: snap.id, documentName: gone.title || gone.name || null, summary: "Deleted through the public API",
+    }, { db });
     return { status: 200, body: { data: { id: snap.id, deleted: true } } };
   }
 
@@ -614,7 +624,8 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
       }
       const sub = await resolveSubAccount(req, key);
       const params = path.match(route.re).slice(1).map(decodeURIComponent);
-      const out = await route.fn(req, sub, ...params);
+      const apiActor = { type: "api_key", id: key.id, name: key.name || `API key ${key.prefix || ""}…${key.last4 || ""}`, source: "api", ref: key.id };
+      const out = await auditContext.runAs(apiActor, () => route.fn(req, sub, ...params));
       await touchKey(key);
       res.status(out.status).json(out.body);
     } catch (err) {

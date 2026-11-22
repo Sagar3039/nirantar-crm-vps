@@ -632,6 +632,12 @@ const stopWorkflowEnrollment = onCall(async (request) => {
   const who = caller.profile?.display_name || caller.profile?.email || "a team member";
   const stopped = run.status === "waiting" && await require("./runner").stopRun(ref, run, `Removed from the workflow manually by ${who}.`);
   if (!stopped) throw new HttpsError("failed-precondition", "Only contacts waiting in the workflow can be removed (this one just moved on or already finished).");
+  // Audit log: "Contact Removed from Workflow" by this person.
+  await require("../audit/events").workflowEnrollment({
+    accountId, actor: caller, removed: true, request,
+    automation: { id: run.automation_id || null, name: run.automation_name || "" },
+    contact: { id: run.contact_id || null, name: run.contact_name || "" },
+  });
   return { success: true };
 });
 
@@ -681,6 +687,8 @@ const enrollContactsInWorkflow = onCall({ secrets: MAILBOX_SECRETS, timeoutSecon
       try {
         const status = await manualEnroll(automation, contact, subAccount, { batchId, by: caller.uid || "", source, queue: true, stats: false });
         if (status) result.enrolled++; else result.skipped++;
+        // Audit log: "Contact Added to Workflow" by this person.
+        if (status) await require("../audit/events").workflowEnrollment({ accountId, agencyId: subAccount?.agency_id || null, actor: caller, automation, contact, request });
       } catch (err) {
         console.error(`[automation] bulk enroll ${contact.id} -> ${automation.id} failed:`, err);
         result.failed++;

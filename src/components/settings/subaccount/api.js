@@ -12,10 +12,6 @@ const call = async (name, data = {}) => {
   return res.data;
 };
 
-/** { items, nextCursor } - AuditLog docs for one sub-account, newest first. */
-export const listSubAccountAuditLogs = ({ accountId, category, search, pageSize = 25, cursor = null }) =>
-  call("listAuditLogs", { scope: "sub_account", accountId, category: category || undefined, search: search || undefined, pageSize, cursor });
-
 /** Public: { maintenanceMode, maintenanceMessage, allowSelfRegistration }. */
 export const getPlatformStatus = () => call("getPlatformStatus", {});
 

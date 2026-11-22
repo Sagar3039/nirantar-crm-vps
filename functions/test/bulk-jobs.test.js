@@ -134,9 +134,15 @@ test("bulk delete: batches, snapshot before delete, counters, final status, fini
   assert.match(fin.summary, /"Delete 452 contacts" completed: 450 done, 0 failed, 2 skipped/);
   assert.deepStrictEqual(a.audit_ids, [`${actionId}_started`, `${actionId}_finished`]);
   assert.strictEqual(a.needs_audit, false);
+  // every deleted contact has its own "Contact Deleted" entry (Settings > Audit Logs), written in the delete's batch,
+  // naming the person who ran it as a bulk action and linking back to the run
+  const perContact = all("AuditLog").filter((e) => e.action === "contact.deleted");
+  assert.strictEqual(perContact.length, 450);
+  assert.ok(perContact.every((e) => e.module === "contacts" && e.sub_account_id === "s1" && e.links?.bulk_action_id === actionId
+    && e.actor.id === "owner" && e.actor.source === "bulk_action" && e.actor.label === "Bulk Action" && e.document_id && e.document_name));
   // processing again does nothing (and writes no second audit entry)
   assert.strictEqual((await jobs.processJob(actionId)).processed, false);
-  assert.strictEqual(all("AuditLog").length, 2);
+  assert.strictEqual(all("AuditLog").length, 452);
 });
 
 test("permissions: delete needs the delete permission and 'Perform bulk contact operations'; viewers and outsiders never", async () => {

@@ -351,6 +351,29 @@ service cloud.firestore {
           && validMobileAppIcon(request.resource.data.get('mobile_app_icon', null)));
     }
 
+    // ---- Audit log: who made a write (functions/src/audit/attribution.js) --------------------------------------
+    // A browser write may stamp who made it and from where (updated_by + updated_by_source + updated_by_at, from
+    // src/lib/auditStamp.js). The audit triggers trust a stamp only for the write that set a new updated_by_at
+    // (audit/model.freshStamp), so that is the field checked: a browser that sets one may only stamp itself, from the
+    // web or mobile app - never another uid, a server source (bulk_action, api, workflow) or a server reference / name.
+    // Stamp fields without a new updated_by_at are inert. Cloud Functions stamp bulk actions, the public API and
+    // payments (Admin SDK). A lone legacy `updated_by` (the workflow builder's own field) is not a stamp.
+    // Kept to a few expressions on purpose: these run on top of the heaviest rules (requests stop at 1,000).
+    function actorStampValid(next) {
+      return next.get('updated_by', null) == request.auth.uid
+        && next.get('updated_by_source', null) in ['web', 'mobile']
+        && next.get('updated_by_ref', null) == null
+        && next.get('updated_by_name', null) == null;
+    }
+
+    function actorStampCreateOk(next) {
+      return next.get('updated_by_at', null) == null || actorStampValid(next);
+    }
+
+    function actorStampUpdateOk(prev, next) {
+      return next.get('updated_by_at', null) == prev.get('updated_by_at', null) || actorStampValid(next);
+    }
+
     // ---- Platform-level: Agencies -----------------------------------
     match /Agency/{agencyId} {
       allow read: if isPlatformAdmin()
@@ -524,8 +547,8 @@ service cloud.firestore {
     // BookingCalendar: GHL-style bookable calendars (hours, buffers, team members). Staff manage; availability/booking go through functions.
     match /BookingCalendar/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'calendars');
+      allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create') && actorStampCreateOk(request.resource.data);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'calendars') && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
     }
 
@@ -556,9 +579,11 @@ service cloud.firestore {
     match /Appointment/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create')
-        && !request.resource.data.keys().hasAny(['manage_token_hash', 'manage_nonce']);
+        && !request.resource.data.keys().hasAny(['manage_token_hash', 'manage_nonce'])
+        && actorStampCreateOk(request.resource.data);
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'calendars')
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['manage_token_hash', 'manage_nonce']);
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['manage_token_hash', 'manage_nonce'])
+        && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
     }
 
@@ -595,6 +620,9 @@ service cloud.firestore {
 
     match /Automation/{docId} {
       allow read: if canReadTenantDoc(resource.data);
+      // No audit stamp check here (actorStampCreateOk): these rules are at the 1,000-expression limit for agency owners
+      // with per-sub-account leftovers. Browsers do not stamp workflows and the audit trigger ignores browser stamps
+      // on them (audit/records.js COLLECTIONS.Automation.browserStamps); the signed-in uid names the editor.
       allow create: if canWriteTenantDoc(request.resource.data, 'automation', 'create')
         && namesCallerAsOwner(request.resource.data)
         && (request.resource.data.get('status', '') != 'active' || canPublishWorkflow(request.resource.data));
@@ -714,9 +742,11 @@ service cloud.firestore {
     match /Campaign/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create')
-        && namesCallerAsOwner(request.resource.data);
+        && namesCallerAsOwner(request.resource.data)
+        && actorStampCreateOk(request.resource.data);
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'marketing')
-        && keepsOwner(resource.data, request.resource.data);
+        && keepsOwner(resource.data, request.resource.data)
+        && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
@@ -772,11 +802,13 @@ service cloud.firestore {
       // CSV imports (created_source "import") also need My Staff > Contacts > "Import contacts from CSV" (admins first).
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create')
         && !request.resource.data.keys().hasAny(contactServerKeys())
+        && actorStampCreateOk(request.resource.data)
         && (request.resource.data.get('created_source', '') != 'import'
             || staffModulePermission(docSubAccount(request.resource.data), 'contacts', 'import') != false
             || isAdminForDoc(request.resource.data));
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts')
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(contactServerKeys());
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(contactServerKeys())
+        && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
@@ -844,9 +876,11 @@ service cloud.firestore {
     match /CustomField/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'account_tools', 'create')
-        && staffBoxAllows(request.resource.data, 'account_tools', 'custom_fields', true);
+        && staffBoxAllows(request.resource.data, 'account_tools', 'custom_fields', true)
+        && actorStampCreateOk(request.resource.data);
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'account_tools')
-        && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', true);
+        && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', true)
+        && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'account_tools', 'delete')
         && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', true);
     }
@@ -855,9 +889,11 @@ service cloud.firestore {
     match /CustomValue/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create')
-        && staffBoxAllows(request.resource.data, 'account_tools', 'custom_fields', false);
+        && staffBoxAllows(request.resource.data, 'account_tools', 'custom_fields', false)
+        && actorStampCreateOk(request.resource.data);
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts')
-        && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', false);
+        && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', false)
+        && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete')
         && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', false);
     }
@@ -917,9 +953,11 @@ service cloud.firestore {
     match /Deal/{docId} {
       allow read: if canReadTenantDoc(resource.data) && canSeeDeal(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create')
-        && dealCreateOk(docId, request.resource.data);
+        && dealCreateOk(docId, request.resource.data)
+        && actorStampCreateOk(request.resource.data);
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'opportunities')
-        && dealUpdateOk(resource.data, request.resource.data);
+        && dealUpdateOk(resource.data, request.resource.data)
+        && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete') && canSeeDeal(resource.data);
     }
 
@@ -988,8 +1026,8 @@ service cloud.firestore {
 
     match /MediaFile/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create') && actorStampCreateOk(request.resource.data);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general') && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
@@ -1011,8 +1049,8 @@ service cloud.firestore {
 
     match /Pipeline/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'opportunities');
+      allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create') && actorStampCreateOk(request.resource.data);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'opportunities') && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete');
     }
 
@@ -1040,8 +1078,8 @@ service cloud.firestore {
     // Forms are edited in the app and read publicly only through the sitesPublic function.
     match /Form/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'sites', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'sites');
+      allow create: if canWriteTenantDoc(request.resource.data, 'sites', 'create') && actorStampCreateOk(request.resource.data);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'sites') && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'sites', 'delete');
     }
 
@@ -1269,8 +1307,8 @@ service cloud.firestore {
 
     match /Tag/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
+      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create') && actorStampCreateOk(request.resource.data);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts') && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
@@ -1316,7 +1354,9 @@ service cloud.firestore {
     match /ReportRollup/{docId} { allow read, write: if false; }
 
     // ---- Agency: audit trail + feature ideas -----------------------------
-    // Written only by Cloud Functions (functions/src/lib/audit.js writeAudit); the UI reads it via listAuditLogs.
+    // Written only by Cloud Functions (functions/src/lib/audit.js writeAudit, the record triggers in
+    // functions/src/wave/audit.js); the UI reads it through the auditLogs callable. Readable by platform admins, the
+    // agency's owner and admins of the sub-account (never staff / viewers: same people as guard.requireSubAccountAdmin).
     match /AuditLog/{docId} {
       allow read: if isPlatformAdmin()
         || (isAgencyOwner() && sameAgency(resource.data.get('agency_id', null)))
@@ -1324,6 +1364,8 @@ service cloud.firestore {
             && isSubAccountAdminForDoc(resource.data) && assignedToDoc(resource.data));
       allow write: if false;
     }
+    // Audit log CSV exports (functions/src/audit/exports.js): listed and downloaded only through the auditLogs callable.
+    match /AuditExport/{docId} { allow read, write: if false; }
     // Feature ideas board: only through the `ideas` callable.
     match /Idea/{docId} { allow read, write: if false; }
 

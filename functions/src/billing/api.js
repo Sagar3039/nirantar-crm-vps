@@ -26,6 +26,7 @@ const { getPaymentProvider, providerInfo, billingSecretOptions } = require("./pr
 const { BillingError, fmtMoney } = require("./service");
 const { billingService } = require("./hooks");
 const { writeAudit } = require("../lib/audit");
+const auditContext = require("../audit/context");
 const { createPaymentsService } = require("./payments");
 const { describePolicy } = require("./whoPays");
 const { billingDocumentPdf } = require("./taxPdf");
@@ -576,7 +577,30 @@ const payments = onCall(
     const svc = paymentsService();
     const b = billingService();
     const key = `sub_${accountId}`;
+    // Audit log: invoices this call writes are stamped with the caller (payments.js auditStamp), so the PayInvoice
+    // trigger names them instead of "System"; a deleted invoice gets its entry here.
+    const caller = await guard.requireActiveUser(request);
+    const sub = await guard.loadSubAccountFor(request, accountId);
+    const actor = auditContext.callerActor(caller, { tenantAgencyId: sub?.agency_id || null });
+    if (data.action === "delete" && String(data.type) === "invoice" && data.id) {
+      const inv = await db.collection("PayInvoice").doc(String(data.id)).get().catch(() => null);
+      const out = await svc.remove(String(data.type), accountId, String(data.id || ""));
+      if (inv?.exists && inv.data().account_id === accountId) {
+        const d = inv.data();
+        await writeAudit({
+          agencyId: sub?.agency_id || null, subAccountId: accountId, actor, action: "invoice.deleted", module: "payments", targetType: "PayInvoice",
+          documentId: inv.id, documentName: `Invoice ${d.number || inv.id}${d.contact_name ? ` - ${d.contact_name}` : ""}`, summary: "Invoice deleted", request,
+        });
+      }
+      return out;
+    }
+    return auditContext.runAs(actor, () => paymentsAction({ request, data, accountId, svc, b, key }));
+  })
+);
 
+/** The payments callable's actions (run inside the caller's audit context). */
+async function paymentsAction({ request, data, accountId, svc, b, key }) {
+  {
     switch (data.action) {
       case "status": {
         const acc = await b.ensureAccount(key);
@@ -601,8 +625,8 @@ const payments = onCall(
       case "cancel_subscription": return svc.cancelSubscription(accountId, String(data.id || ""));
       default: throw new HttpsError("invalid-argument", "Unknown payments action.");
     }
-  })
-);
+  }
+}
 
 /** Public, unauthenticated: the hosted pay page for an invoice / payment link. */
 const publicPayments = onCall(

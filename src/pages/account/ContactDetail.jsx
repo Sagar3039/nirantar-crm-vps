@@ -1,4 +1,5 @@
 import { db, auth, getStorageInstance } from "@/lib/firebase";
+import { withActorStamp } from "@/lib/auditStamp";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useAuth } from "@/lib/AuthContext";
@@ -65,13 +66,16 @@ const _listDocs = async (coll, sortField, limitNum) => {
   }
   return results;
 };
+// Contact / Deal / Appointment writes carry the "who made this write" stamp (Settings > Audit Logs).
 const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
+  const stamped = withActorStamp(coll, data, auth.currentUser?.uid || null);
+  const ref = await addDoc(collection(db, coll), stamped);
+  return { id: ref.id, ...stamped };
 };
 const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
+  const stamped = withActorStamp(coll, data, auth.currentUser?.uid || null);
+  await updateDoc(doc(db, coll, id), stamped);
+  return { id, ...stamped };
 };
 
 /** Value equality for change detection (strings compared trimmed, missing == ""). */

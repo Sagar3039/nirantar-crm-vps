@@ -13,6 +13,9 @@ const { db } = require("../lib/admin");
 const { requireAccountAccess, requirePermission, requireSubAccountAdmin, requireString, loadSubAccount } = require("../lib/guard");
 const model = require("./crmModel");
 const { currencyFor } = require("../lib/dealModel");
+const auditContext = require("../audit/context");
+const auditEvents = require("../audit/events");
+const { stampFields } = require("../audit/model");
 
 /** Turn the model's coded errors into HttpsErrors; let HttpsErrors through untouched. */
 async function guarded(fn) {
@@ -44,13 +47,19 @@ const mergeContacts = onCall({ timeoutSeconds: 300, memory: "512MiB" }, async (r
   const primaryId = requireString(d.primaryId, "primaryId");
   const fieldChoices = d.fieldChoices && typeof d.fieldChoices === "object" && !Array.isArray(d.fieldChoices) ? d.fieldChoices : {};
   const profile = caller.profile || {};
-  return model.runMergeContacts(db, {
+  const sub = await loadSubAccount(accountId);
+  const who = auditContext.callerActor(caller, { tenantAgencyId: sub?.agency_id || null });
+  const out = await model.runMergeContacts(db, {
     accountId,
     primaryId,
     duplicateIds: d.duplicateIds,
     fieldChoices,
     actor: { email: profile.email || request.auth?.token?.email || null, name: profile.display_name || profile.first_name || null },
+    stamp: who ? stampFields(who) : null,
   });
+  // Audit log: "Contacts Merged" on the contact kept and on each one removed (deleting them names nobody otherwise).
+  await auditEvents.contactsMerged({ accountId, agencyId: sub?.agency_id || null, caller: who, primary: out.contact, duplicates: out.merged || [], request });
+  return out;
 }));
 
 /** Users who can own / follow records in this sub-account (any signed-in member may list them). */

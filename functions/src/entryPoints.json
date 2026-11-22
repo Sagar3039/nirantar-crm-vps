@@ -104,6 +104,70 @@
     "src/twilioNumbers.js",
     "assignTwilioNumber"
   ],
+  "auditAppointmentWrite": [
+    "src/wave/audit.js",
+    "auditAppointmentWrite"
+  ],
+  "auditCalendarWrite": [
+    "src/wave/audit.js",
+    "auditCalendarWrite"
+  ],
+  "auditCampaignWrite": [
+    "src/wave/audit.js",
+    "auditCampaignWrite"
+  ],
+  "auditContactWrite": [
+    "src/wave/audit.js",
+    "auditContactWrite"
+  ],
+  "auditCustomFieldWrite": [
+    "src/wave/audit.js",
+    "auditCustomFieldWrite"
+  ],
+  "auditCustomValueWrite": [
+    "src/wave/audit.js",
+    "auditCustomValueWrite"
+  ],
+  "auditDealWrite": [
+    "src/wave/audit.js",
+    "auditDealWrite"
+  ],
+  "auditDocumentWrite": [
+    "src/wave/audit.js",
+    "auditDocumentWrite"
+  ],
+  "auditExportWorker": [
+    "src/wave/audit.js",
+    "auditExportWorker"
+  ],
+  "auditFormWrite": [
+    "src/wave/audit.js",
+    "auditFormWrite"
+  ],
+  "auditInvoiceWrite": [
+    "src/wave/audit.js",
+    "auditInvoiceWrite"
+  ],
+  "auditLogs": [
+    "src/wave/audit.js",
+    "auditLogs"
+  ],
+  "auditMediaWrite": [
+    "src/wave/audit.js",
+    "auditMediaWrite"
+  ],
+  "auditPipelineWrite": [
+    "src/wave/audit.js",
+    "auditPipelineWrite"
+  ],
+  "auditTagWrite": [
+    "src/wave/audit.js",
+    "auditTagWrite"
+  ],
+  "auditWorkflowWrite": [
+    "src/wave/audit.js",
+    "auditWorkflowWrite"
+  ],
   "authConfig": [
     "src/otp.js",
     "authConfig"

@@ -22,7 +22,7 @@ import ExportDataSection from "@/components/settings/ExportDataSection";
 import WorkspaceDeletionSection from "@/components/settings/WorkspaceDeletionSection";
 import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
 import BrandBoardsView from "@/components/marketing/BrandBoardsView";
-import SubAccountAuditLog from "@/components/settings/subaccount/SubAccountAuditLog";
+import AuditLogsView from "@/components/audit/AuditLogsView";
 import WhatsAppChannelSettings from "@/components/settings/subaccount/WhatsAppChannelSettings";
 import PipelinesSettings from "@/components/settings/subaccount/PipelinesSettings";
 import ConversationProviders from "@/components/settings/subaccount/ConversationProviders";
@@ -35,26 +35,16 @@ import SmsProviderSettings from "@/components/settings/subaccount/SmsProviderSet
 import MediaStorageUsage from "@/components/settings/subaccount/MediaStorageUsage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Page, PageHeader, Section, EmptyState, StatusPill } from "@/components/app/kit";
-import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore";
+import { Page, PageHeader, Section, StatusPill } from "@/components/app/kit";
+import { doc, getDoc } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
-import { Eye, EyeOff, ShieldCheck, AlertCircle, History } from "lucide-react";
+import { Eye, EyeOff, ShieldCheck, AlertCircle } from "lucide-react";
 
 
 
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, '==', v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
 const _getDoc = async (coll, id) => {
   const snap = await getDoc(doc(db, coll, id));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
@@ -72,77 +62,11 @@ function TagsSection({ accountId }) {
   return <TagsManager accountId={accountId} />;
 }
 
-/** created_date as epoch ms (ISO string, Firestore Timestamp or number), or null when missing / unreadable. */
-const activityTime = (v) => {
-  if (!v) return null;
-  const ms = typeof v.toMillis === "function" ? v.toMillis()
-    : typeof v.seconds === "number" ? v.seconds * 1000
-    : new Date(v).getTime();
-  return Number.isFinite(ms) ? ms : null;
-};
-
-function AuditLogs({ accountId }) {
-  const [logs, setLogs] = useState([]);
-  const [loadError, setLoadError] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLogs([]);
-    setLoadError(false);
-    _getDocs("Activity", { sub_account_id: accountId })
-      .then(res => {
-        if (cancelled) return;
-        const rows = (res || []).map(r => ({ ...r, _at: activityTime(r.created_date) }));
-        setLogs(rows.sort((a, b) => (b._at ?? 0) - (a._at ?? 0)).slice(0, 50));
-      })
-      .catch(err => {
-        if (cancelled) return;
-        setLogs([]);
-        // Not allowed to read activity here: show the plain empty state rather than an error.
-        if (err?.code !== "permission-denied") {
-          console.warn("[audit-logs] recent activity failed:", err?.code || err?.message);
-          setLoadError(true);
-        }
-      });
-    return () => { cancelled = true; };
-  }, [accountId]);
-
-  return (
-    <>
-      <PageHeader title="Audit Logs" description="Security events recorded by the server, and the latest activity in this sub-account." />
-      <SubAccountAuditLog accountId={accountId} />
-      <Section flush title="Recent Activity" description="The last 50 contact, deal and message events.">
-        {logs.length === 0 ? (
-          loadError
-            ? <EmptyState icon={History} title="Couldn't load recent activity" body="Something went wrong while loading. Refresh the page to try again." />
-            : <EmptyState icon={History} title="No activity yet" body="Changes to contacts, deals and settings will be listed here as they happen." />
-        ) : (
-          <ul className="max-h-[640px] overflow-y-auto divide-y divide-line">
-            {logs.map(log => {
-              const meta = [log.type, log.contact_name || log.owner_email].filter(Boolean).join(" · ");
-              return (
-                <li key={log.id} className="flex items-start justify-between gap-4 px-5 py-3">
-                  <div className="min-w-0">
-                    <p className="text-[13.5px] font-medium text-ink truncate">{log.title || "Activity"}</p>
-                    {meta && <p className="mt-0.5 text-[12px] text-ink-3 truncate">{meta}</p>}
-                    {log.description && <p className="mt-1 text-[12.5px] text-ink-2">{log.description}</p>}
-                  </div>
-                  {log._at ? (
-                    <time dateTime={new Date(log._at).toISOString()} className="shrink-0 text-[12px] text-ink-3 tabular-nums">
-                      {new Date(log._at).toLocaleString()}
-                    </time>
-                  ) : (
-                    <span className="shrink-0 text-[12px] text-ink-4"><span aria-hidden="true">—</span><span className="sr-only">No date</span></span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Section>
-    </>
-  );
+/** Settings > Audit Logs: who did what to which record in this sub-account (admins only; see AuditLogsView). */
+function AuditLogs({ accountId, timeZone }) {
+  return <AuditLogsView scope="sub_account" accountId={accountId} timeZone={timeZone} />;
 }
+
 
 function ProfilePasswordSection({ user, isAdmin, isViewer }) {
   const { clearMustChangePassword, refreshUserProfile } = useAuth();
@@ -342,7 +266,7 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
   );
 }
 
-const WIDE_TABS = new Set(["business-profile", "billing", "my-staff", "calendars", "custom-fields", "custom-values", "tags", "integrations", "import-data", "version-history", "phone", "brand-boards", "domains", "chat-widget"]);
+const WIDE_TABS = new Set(["business-profile", "audit-logs", "billing", "my-staff", "calendars", "custom-fields", "custom-values", "tags", "integrations", "import-data", "version-history", "phone", "brand-boards", "domains", "chat-widget"]);
 
 // Open tabs whose content changes with isAdmin (admin-only controls / notes, role label). Admin-only tabs are covered
 // by their LOCK_PENDING lock instead.
@@ -492,7 +416,7 @@ export default function AccountSettings() {
               <ExternalTracking accountId={accountId} canEdit={isAdmin} />
             </>
           )}
-          {tab === "audit-logs" && <AuditLogs accountId={accountId} />}
+          {tab === "audit-logs" && <AuditLogs accountId={accountId} timeZone={account?.timezone} />}
           {tab === "version-history" && <VersionHistory />}
           {tab === "brand-boards" && (
             <>

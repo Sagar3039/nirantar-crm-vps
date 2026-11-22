@@ -52,6 +52,7 @@ import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
 import LastActivityCell from "@/components/contacts/LastActivityCell";
 import { stripServerContactFields } from "@/lib/lastActivity";
+import { withActorStamp } from "@/lib/auditStamp";
 import { compareByLastActivity } from "@/lib/contactListModel";
 
 const _getDocs = async (coll, filters) => {
@@ -82,14 +83,17 @@ const _listDocs = async (coll, sortField, limitNum) => {
   return results;
 };
 
+// Contact / Tag writes carry the "who made this write" stamp (Settings > Audit Logs, src/lib/auditStamp.js).
 const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
+  const stamped = withActorStamp(coll, data, auth.currentUser?.uid || null);
+  const ref = await addDoc(collection(db, coll), stamped);
+  return { id: ref.id, ...stamped };
 };
 
 const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
+  const stamped = withActorStamp(coll, data, auth.currentUser?.uid || null);
+  await updateDoc(doc(db, coll, id), stamped);
+  return { id, ...stamped };
 };
 
 const _deleteDoc = async (coll, id) => {

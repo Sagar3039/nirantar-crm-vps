@@ -18,8 +18,6 @@ async function invoke(name, payload = {}) {
   }
 }
 
-/** { items, nextCursor } - newest first. */
-export const listAuditLogs = (params) => invoke("listAuditLogs", params);
 export const revokeMySessions = () => invoke("revokeMySessions");
 /** Public: { maintenanceMode, maintenanceMessage, allowSelfRegistration }. */
 export const getPlatformStatus = () => invoke("getPlatformStatus");

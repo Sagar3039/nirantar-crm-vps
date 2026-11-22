@@ -265,6 +265,11 @@ const saveTwilioCredentials = onCall(async (request) => {
     },
     await agencyIdForKey(accountId)
   );
+  // Audit log (Settings > Audit Logs > Integrations). Never the credentials themselves.
+  await require("./audit/events").integrationChanged({
+    accountId, actor: request.auth, action: existing ? "integration.updated" : "integration.connected", name: "Twilio",
+    summary: `Twilio ${existing ? "settings saved" : "connected"} (account ${String(sid).slice(0, 6)}…)`, request,
+  });
 
   return { ...toStatus(saved), warning };
 });
@@ -300,7 +305,10 @@ const reprovisionTwilioVoice = onCall(async (request) => {
 const deleteTwilioCredentials = onCall(async (request) => {
   const accountId = await requireTwilioAdmin(request, request.data?.accountId);
   const existing = await getTwilioCredDocExact(accountId);
-  if (existing) await deleteTwilioCredDoc(existing.id);
+  if (existing) {
+    await deleteTwilioCredDoc(existing.id);
+    await require("./audit/events").integrationChanged({ accountId, actor: request.auth, action: "integration.disconnected", name: "Twilio", summary: "Twilio disconnected", request });
+  }
   return { success: true };
 });
 

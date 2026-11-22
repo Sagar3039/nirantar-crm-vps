@@ -135,6 +135,7 @@
     "accountExportCleanup",
     "accountDeletion",
     "setRecordingLegalHold",
+    "auditLogs",
     "authConfig",
     "bootstrapFirstAdmin",
     "cancelAppointment",

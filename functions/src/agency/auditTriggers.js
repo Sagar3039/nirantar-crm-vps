@@ -4,6 +4,8 @@
  */
 
 const IGNORED_KEYS = new Set(["updated_at", "updated_date", "updatedAt", "last_used_at", "last_activity_at", "last_activity_type"]);
+// Field-level before / after for settings changes (values cut, secret-looking fields hidden): audit/model.js.
+const { diffFields } = require("../audit/model");
 
 /** Top-level keys whose value differs (deep compare via JSON). */
 function changedKeys(before, after) {
@@ -53,7 +55,8 @@ function agencyEntry(id, before, after, { clientWrite }) {
     subKeys.push(...changedKeys(before.company_settings, after.company_settings).map((k) => `company_settings.${k}`));
   }
   return {
-    agencyId: id, action: "settings.agency_updated", targetType: "agency", targetId: id,
+    agencyId: id, action: "settings.agency_updated", targetType: "agency", targetId: id, documentName: after.name || id,
+    changes: diffFields(before, after, { ignore: AGENCY_SKIP_KEYS }),
     summary: `Agency settings changed: ${(subKeys.length ? [...keys.filter((k) => k !== "company_settings"), ...subKeys] : keys).slice(0, 12).join(", ")}`,
     metadata: { keys, sub_keys: subKeys },
   };
@@ -81,7 +84,8 @@ function subAccountEntry(id, before, after, { clientWrite }) {
   const keys = changedKeys(before, after).filter((k) => !SUBACCOUNT_LIFECYCLE_KEYS.has(k));
   if (!keys.length) return null;
   return {
-    agencyId: doc.agency_id, subAccountId: id, action: "settings.subaccount_updated", targetType: "subaccount", targetId: id,
+    agencyId: doc.agency_id, subAccountId: id, action: "settings.subaccount_updated", targetType: "subaccount", targetId: id, documentName: name,
+    changes: diffFields(before, after, { ignore: SUBACCOUNT_LIFECYCLE_KEYS }),
     summary: `Sub-account settings changed: ${keys.slice(0, 12).join(", ")}`, metadata: { keys },
   };
 }

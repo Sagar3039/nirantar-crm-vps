@@ -52,6 +52,7 @@ function makeAgencyDb() {
               case "<": return x !== undefined && x < val;
               case "<=": return x !== undefined && x <= val;
               case "array-contains": return Array.isArray(x) && x.includes(val);
+              case "in": return Array.isArray(val) && val.includes(x);
               default: return false;
             }
           });

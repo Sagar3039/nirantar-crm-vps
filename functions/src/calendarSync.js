@@ -898,6 +898,8 @@ const disconnectCalendar = onCall({ secrets: MAILBOX_SECRETS }, async (request) 
     }
   }
   await db.collection(CONNECTIONS).doc(conn.id).delete();
+  // Audit log (Settings > Audit Logs > Integrations).
+  await require("./audit/events").integrationChanged({ accountId: caller.accountId, actor: caller, action: "integration.disconnected", name: `${provider} calendar`, summary: `Disconnected their ${provider} calendar`, request });
   // Imported appointments are kept; they simply stop syncing. (Microsoft has no per-app revoke endpoint.)
   return { success: true, provider };
 });

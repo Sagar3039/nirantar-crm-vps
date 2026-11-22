@@ -351,3 +351,22 @@ test("api: opportunity scopes - read-only keys cannot change or delete", async (
   assert.equal((await ro.call("DELETE", "/v1/opportunities/d1")).body.error.code, "insufficient_scope");
   assert.ok(ro.db.store.has("Deal/d1"));
 });
+
+test("api: audit log - writes are stamped with the key (Done By: the key, API Key); deletes are logged directly", async () => {
+  const { db, call } = setup();
+  const { freshStamp } = require("../src/audit/model");
+  db.store.set("Pipeline/p1", { name: "Sales", sub_account_id: "S1", is_default: true, stages: [{ id: "st1", name: "New", order: 0 }] });
+  const c = (await call("POST", "/v1/contacts", { body: { first_name: "Ann", email: "ann@x.com" } })).body.data;
+  const stored = db.store.get(`Contact/${c.id}`);
+  assert.deepEqual(freshStamp(null, stored), { by: "k1", source: "api", ref: "k1", name: "k" });
+  assert.equal(c.updated_by_source, undefined, "the API answer does not carry the stamp");
+  const before = db.store.get(`Contact/${c.id}`);
+  await new Promise((r) => setTimeout(r, 2)); // a later stamp time
+  await call("PATCH", `/v1/contacts/${c.id}`, { body: { last_name: "Lee" } });
+  assert.equal(freshStamp(before, db.store.get(`Contact/${c.id}`)).source, "api");
+  const d = (await call("POST", "/v1/opportunities", { body: { title: "Deal A", value: 5 } })).body.data;
+  assert.equal(db.store.get(`Deal/${d.id}`).updated_by_source, "api");
+  await call("DELETE", `/v1/opportunities/${d.id}`);
+  const del = [...db.store.entries()].find(([k, v]) => k.startsWith("AuditLog/") && v.action === "opportunity.deleted")[1];
+  assert.deepEqual([del.module, del.document_id, del.document_name, del.actor.type, del.actor.name, del.actor.label, del.sub_account_id, del.agency_id], ["opportunities", d.id, "Deal A", "api_key", "k", "API Key", "S1", "A1"]);
+});
