@@ -269,6 +269,8 @@ export function statTiles(view) {
     );
     if (num(s.no_match)) tiles.push({ key: "no_match", label: "No matching contact", value: num(s.no_match), tone: "amber" });
     if (t === "opportunities_import" && num(s.skipped)) tiles.push({ key: "skipped", label: "Skipped", value: num(s.skipped), tone: "amber" });
+    // Imported rows where a value didn't fit its field (not a date, not an option, ...): that value was left out.
+    if (num(s.warnings)) tiles.push({ key: "warnings", label: "Values left out", value: num(s.warnings), tone: "amber" });
     tiles.push({ key: "failed", label: "Failed", value: num(s.failed), tone: "red" });
     return tiles;
   }
@@ -315,6 +317,7 @@ export function summaryLine(view) {
     if (num(s.updated)) parts.push(`${num(s.updated).toLocaleString("en-US")} updated`);
     if (num(s.duplicates)) parts.push(plural(s.duplicates, "duplicate"));
     else if (num(s.skipped)) parts.push(`${num(s.skipped).toLocaleString("en-US")} skipped`);
+    if (num(s.warnings)) parts.push(`${num(s.warnings).toLocaleString("en-US")} ${num(s.warnings) === 1 ? "row" : "rows"} with values left out`);
   } else if (/^send_/.test(t)) {
     parts.push(`${num(s.sent).toLocaleString("en-US")} sent`);
     if (num(s.delivered)) parts.push(`${num(s.delivered).toLocaleString("en-US")} delivered`);
@@ -408,11 +411,22 @@ const csvCell = (v) => {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
+/**
+ * Problem outcomes, listed in this order: "failed" (not saved), "warning" (saved, but a value was left out - an
+ * import value that didn't fit its field), "skipped".
+ */
+export const PROBLEM_OUTCOMES = ["failed", "warning", "skipped"];
+export const problemRank = (e) => {
+  const i = PROBLEM_OUTCOMES.indexOf(e?.outcome);
+  return i < 0 ? 0 : i;
+};
+export const PROBLEM_LABELS = { failed: "Failed", warning: "Imported, value left out", skipped: "Skipped" };
+
 /** The recorded problems (failures first) as CSV text. */
 export function failuresCsv(view) {
   const rows = [["Row", "Contact / item", "Contact ID", "Outcome", "Reason"]];
-  const errors = [...(view?.errors || [])].sort((a, b) => (a.outcome === "skipped") - (b.outcome === "skipped"));
-  for (const e of errors) rows.push([e.row ?? "", e.label ?? "", e.contact_id ?? "", e.outcome === "skipped" ? "Skipped" : "Failed", e.reason ?? ""]);
+  const errors = [...(view?.errors || [])].sort((a, b) => problemRank(a) - problemRank(b));
+  for (const e of errors) rows.push([e.row ?? "", e.label ?? "", e.contact_id ?? "", PROBLEM_LABELS[PROBLEM_OUTCOMES[problemRank(e)]], e.reason ?? ""]);
   return rows.map((r) => r.map(csvCell).join(",")).join("\n") + "\n";
 }
 
@@ -456,33 +470,36 @@ export function rowLabel(row) {
 }
 
 /**
- * Splits rows into the ones to import and the invalid ones. Rows may carry `_row` (their line in the file); it is
- * removed from what is imported. Returns { valid: [{ line, row }], invalid: [{ row: line, label, reason, outcome }] }.
+ * Splits rows into the ones to import and the invalid ones. Rows may carry `_row` (their line in the file) and
+ * `_warnings` (values the import left out, see contactImportModel); both are removed from what is imported.
+ * Returns { valid: [{ line, row, warnings }], invalid: [{ row: line, label, reason, outcome }] }.
  */
 export function splitImportRows(rows = []) {
   const valid = [];
   const invalid = [];
   rows.forEach((raw, i) => {
-    const { _row, ...row } = raw || {};
+    const { _row, _warnings, ...row } = raw || {};
     const line = Number.isFinite(_row) ? _row : i + 2; // line 1 is the header
     const problem = importRowProblem(row);
     if (problem) invalid.push({ row: line, label: rowLabel(row), reason: problem, outcome: "failed" });
-    else valid.push({ line, row });
+    else valid.push({ line, row, warnings: Array.isArray(_warnings) ? _warnings : [] });
   });
   return { valid, invalid };
 }
 
 /**
  * Counters of a contact import: total = every row of the file (invalid ones too), created / updated / duplicates,
- * failed = invalid rows + rows that could not be saved, processed = everything decided so far.
+ * failed = invalid rows + rows that could not be saved, processed = everything decided so far; warnings (only when
+ * there are some) = rows saved with a value left out.
  */
-export function importStats({ invalid = 0, imported = 0, updated = 0, errors = 0, skippedDuplicates = 0, skippedNoMatch = 0 } = {}) {
+export function importStats({ invalid = 0, imported = 0, updated = 0, errors = 0, skippedDuplicates = 0, skippedNoMatch = 0, warnings = 0 } = {}) {
   const failed = num(invalid) + num(errors);
   const skipped = num(skippedDuplicates) + num(skippedNoMatch);
   const succeeded = num(imported) + num(updated);
   return {
     processed: succeeded + failed + skipped, succeeded, failed, skipped,
     created: num(imported), updated: num(updated), duplicates: num(skippedDuplicates), no_match: num(skippedNoMatch),
+    ...(num(warnings) ? { warnings: num(warnings) } : {}),
   };
 }
 

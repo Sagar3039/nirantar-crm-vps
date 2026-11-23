@@ -12,7 +12,7 @@ import { buildSchedulePayload, describeSchedule, scheduleToForm, validateSchedul
 import { useBulkActions, useBulkActionBatches, isLocalBulkAction, requestLocalCancel } from "@/lib/bulkActions";
 import {
   CATEGORY_FILTERS, STATUS_FILTERS, auditLogUrl, canCancel, csvFileName, failuresCsv, filterActions, formatDuration, formatInZone, isMessaging,
-  progressOf, scheduleLine, statTiles, statusMeta, summaryLine, usersOf,
+  problemRank, progressOf, scheduleLine, statTiles, statusMeta, summaryLine, usersOf,
 } from "@/lib/bulkActionModel";
 import { downloadCsvFile } from "@/utils/csvHelper";
 import { Button } from "@/components/ui/button";
@@ -521,8 +521,8 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
   const tiles = statTiles(view);
   const cancelable = canCancel(view, { local: isLocalBulkAction(view.id) });
   const elapsed = view.running ? Date.now() - (view.startedAt || view.createdAt || Date.now()) : view.durationMs;
-  const failures = view.errors.filter((e) => e.outcome !== "skipped");
-  const skips = view.errors.filter((e) => e.outcome === "skipped");
+  // Failures, then imported rows with a value left out, then skips.
+  const problems = [...view.errors].sort((a, b) => problemRank(a) - problemRank(b));
   return (
     <>
       <div className="border-b border-line px-5 pb-4 pt-5 pr-12">
@@ -606,20 +606,23 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
-                    {[...failures, ...skips].map((e, i) => (
+                    {problems.map((e, i) => (
                       <tr key={i}>
                         <td className="whitespace-nowrap px-3 py-1.5 align-top text-ink">
                           {e.row ? `Row ${e.row}` : e.label || e.contact_id || "—"}
                           {e.row && e.label ? <span className="block text-[11px] text-ink-3">{e.label}</span> : null}
                         </td>
-                        <td className={cn("px-3 py-1.5", e.outcome === "skipped" ? "text-amber-300" : "text-red-300")}>{e.reason}</td>
+                        <td className={cn("px-3 py-1.5", e.outcome === "skipped" ? "text-amber-300" : e.outcome === "warning" ? "text-yellow-200" : "text-red-300")}>
+                          {e.outcome === "warning" && <span className="mr-1.5 rounded bg-surface-3 px-1 py-px text-[10.5px] font-medium text-ink-2">Imported, value left out</span>}
+                          {e.reason}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
               {view.errorCount > view.errors.length && (
-                <p className="text-[11.5px] text-ink-3">Showing the first {view.errors.length} of {view.errorCount.toLocaleString("en-US")}; failures are listed before skips.</p>
+                <p className="text-[11.5px] text-ink-3">Showing the first {view.errors.length} of {view.errorCount.toLocaleString("en-US")}; failures are listed first, then values left out, then skips.</p>
               )}
             </>
           )}

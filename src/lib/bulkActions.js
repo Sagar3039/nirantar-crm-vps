@@ -19,7 +19,7 @@ import { addDoc, collection, doc, getDoc, updateDoc, onSnapshot, query, where, o
 import { db, auth, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import {
-  ERROR_SAMPLE_MAX, RUNNING_STATUSES, TYPES, normalizeAction, shouldWriteProgress,
+  ERROR_SAMPLE_MAX, PROBLEM_OUTCOMES, RUNNING_STATUSES, TYPES, normalizeAction, problemRank, shouldWriteProgress,
 } from "@/lib/bulkActionModel";
 import { resolveTimeZone } from "@/lib/localeDefaults";
 
@@ -104,18 +104,15 @@ function currentUser(user) {
   return { uid, name: String(name).slice(0, 120), email: String(email).slice(0, 200) };
 }
 
-const capErrors = (list) => {
-  const failed = list.filter((e) => e.outcome !== "skipped");
-  const skipped = list.filter((e) => e.outcome === "skipped");
-  return [...failed, ...skipped].slice(0, ERROR_SAMPLE_MAX);
-};
+// Failures first, then values left out (warnings), then skips (a stable sort keeps each kind in row order).
+const capErrors = (list) => [...list].sort((a, b) => problemRank(a) - problemRank(b)).slice(0, ERROR_SAMPLE_MAX);
 
 const cleanError = (e) => ({
   ...(e.row !== undefined && e.row !== null ? { row: e.row } : {}),
   ...(e.contact_id ? { contact_id: String(e.contact_id) } : {}),
   ...(e.label ? { label: String(e.label).slice(0, 120) } : {}),
   reason: String(e.reason || "Unknown error").slice(0, 300),
-  outcome: e.outcome === "skipped" ? "skipped" : "failed",
+  outcome: PROBLEM_OUTCOMES.includes(e.outcome) ? e.outcome : "failed",
 });
 
 /**

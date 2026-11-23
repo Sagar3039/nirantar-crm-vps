@@ -84,6 +84,9 @@ const waveFiles = [
   'media-library.test.js',
   // Social Planner: composer checks per network (parity with the server), IST schedules, CSV, calendar model
   'social-planner.test.js',
+  // Contact CSV import + custom fields: Contact fields only, header matching, typed values in custom_fields[<id>],
+  // update merges per field path, export -> import round trip, values left out listed in the Bulk Action.
+  'contact-import-custom-fields.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

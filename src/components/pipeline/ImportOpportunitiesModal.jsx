@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NativeSelect, StatusPill } from "@/components/app/kit";
+import FieldPicker from "@/components/import/FieldPicker";
 import { cn } from "@/lib/utils";
 import { parseRFC4180Csv, downloadCsvFile } from "@/utils/csvHelper";
 import { listAssignees } from "@/lib/crmApi";
@@ -267,6 +268,12 @@ export default function ImportOpportunitiesModal({
   };
   const hasName = mapping.some((k) => NAME_FIELDS.includes(k));
   const mappedCount = mapping.filter(Boolean).length;
+  // Field -> the column that uses it (the field picker shows "now: <column>").
+  const usedBy = useMemo(() => {
+    const m = new Map();
+    mapping.forEach((k, i) => { if (k && !m.has(k)) m.set(k, headers[i]); });
+    return m;
+  }, [mapping, headers]);
 
   const goReview = async () => {
     if (!hasName) return;
@@ -439,17 +446,18 @@ export default function ImportOpportunitiesModal({
                           <td className="max-w-[180px] truncate px-3 font-medium text-ink-2" title={h}>{h}</td>
                           <td className="max-w-[180px] truncate px-3 text-ink-3" title={example(col)}>{example(col) || "—"}</td>
                           <td className="px-3 py-1.5">
-                            <NativeSelect size="sm" aria-label={`Import column ${h} as`} value={mapping[col] || ""} onChange={(e) => setColumnField(col, e.target.value)}>
-                              <option value="">Don&apos;t import</option>
-                              {fields.map((f) => {
-                                const usedBy = mapping.findIndex((k, i) => k === f.key && i !== col);
-                                return (
-                                  <option key={f.key} value={f.key}>
-                                    {f.custom ? `Custom: ${f.label}` : f.label}{usedBy >= 0 ? ` (now: ${headers[usedBy]})` : ""}
-                                  </option>
-                                );
-                              })}
-                            </NativeSelect>
+                            {/* Opportunity fields only: standard, then the opportunity custom fields by folder. Picking a
+                                field another column uses moves it here. */}
+                            <FieldPicker
+                              ariaLabel={`Import column ${h} as`}
+                              value={mapping[col] || ""}
+                              onChange={(key) => setColumnField(col, key)}
+                              fields={fields}
+                              usedBy={usedBy}
+                              stealUsed
+                              noneLabel="Don't import"
+                              placeholder="Don't import"
+                            />
                           </td>
                         </tr>
                       ))}

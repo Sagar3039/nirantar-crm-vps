@@ -1,6 +1,8 @@
 import { collection, addDoc, updateDoc, doc, arrayUnion } from "firebase/firestore";
 import { db } from "../lib/firebase.js";
 import { stripServerContactFields } from "../lib/lastActivity.js";
+import { autoMapContactColumns, buildContactImportRecords, contactImportCustomFields, contactImportFields } from "../lib/contactImportModel.js";
+import { customFieldLabel, customFieldValueOf, displayCustomFieldValue } from "../lib/customFieldValues.js";
 const _addDoc = async (coll, data) => { const ref = await addDoc(collection(db, coll), data); return { id: ref.id, ...data }; };
 const _updateDoc = async (coll, id, data) => { await updateDoc(doc(db, coll, id), data); return { id, ...data }; };
 /**
@@ -248,10 +250,22 @@ export function parseContactsCsv(csvText, subAccountId = null, fileName = "") {
  * parseContactsCsv for imports that report every row: contacts carry `_row` (their line in the file, the header is
  * line 1; strip it before saving) and `rejected` lists the non-empty rows that were left out:
  * [{ row, label, reason, outcome: "failed" }].
+ *
+ * options.customFields (the sub-account's CustomField docs): columns are matched like the import wizard does
+ * (src/lib/contactImportModel.js) - custom values go to custom_fields[<field id>] in their type, values that don't
+ * fit are left out and listed in `_warnings`, columns matching no field are not imported. Without it (older callers
+ * and tests) every unknown column is kept under its header in custom_fields.
  */
-export function parseContactsCsvReport(csvText, subAccountId = null, fileName = "") {
+export function parseContactsCsvReport(csvText, subAccountId = null, fileName = "", options = {}) {
   const rows = parseRFC4180Csv(csvText);
   if (rows.length < 2) return { contacts: [], rejected: [] };
+
+  if (Array.isArray(options?.customFields)) {
+    const fields = contactImportFields(options.customFields);
+    const mapping = autoMapContactColumns(rows[0], fields);
+    const { records, invalid } = buildContactImportRecords({ rows: rows.slice(1), mapping, fields, accountId: subAccountId, fileName });
+    return { contacts: records, rejected: invalid.map((r) => ({ ...r, outcome: "failed" })) };
+  }
 
   const rawHeaders = rows[0];
   const canonicalHeaders = rawHeaders.map(h => normalizeHeaderKey(h));
@@ -263,9 +277,11 @@ export function parseContactsCsvReport(csvText, subAccountId = null, fileName = 
     const row = rows[r];
     if (row.length === 0 || !row.some(cell => cell.length > 0)) continue;
 
+    // The first non-empty column wins: an export with two "First Name" columns (a standard one and an empty custom
+    // field of the same name) must not blank the name.
     const rawData = {};
     canonicalHeaders.forEach((key, colIdx) => {
-      if (key && row[colIdx] !== undefined) {
+      if (key && row[colIdx] !== undefined && (rawData[key] === undefined || rawData[key] === "")) {
         rawData[key] = row[colIdx];
       }
     });
@@ -320,7 +336,7 @@ export function parseContactsCsvReport(csvText, subAccountId = null, fileName = 
     rawHeaders.forEach((originalHeader, idx) => {
       const canonical = canonicalHeaders[idx];
       const val = row[idx];
-      if (val && !HEADER_ALIASES[canonical] && canonical !== "full_name") {
+      if (val && !HEADER_ALIASES[canonical] && canonical !== "full_name" && canonical !== "contact_id") {
         customFields[originalHeader.trim()] = val;
       }
     });
@@ -348,9 +364,11 @@ export function escapeCsvField(val) {
 }
 
 /**
- * Exports contacts to an RFC-4180 compliant CSV string.
+ * Exports contacts to an RFC-4180 compliant CSV string. Headers are the import's field names, so the file imports
+ * back as it was (Contacts > Import matches them; "Contact ID" finds the contact to update).
  * @param {Array<object>} contacts
- * @param {Array<object>} customFieldDefs - Optional custom fields definition list
+ * @param {Array<object>} customFieldDefs - the sub-account's CustomField docs: only Contact fields that are not a copy
+ *   of a standard field become columns (Opportunity / Business fields and the seeded "First Name", "Email", ... never)
  * @returns {string} CSV text
  */
 export function exportContactsToCsv(contacts = [], customFieldDefs = []) {
@@ -374,18 +392,21 @@ export function exportContactsToCsv(contacts = [], customFieldDefs = []) {
     { key: "postal_code", label: "Postal Code" },
     { key: "country", label: "Country" },
     { key: "website", label: "Website" },
+    { key: "date_of_birth", label: "Date Of Birth" },
+    { key: "timezone", label: "Time Zone" },
+    { key: "linkedin", label: "LinkedIn URL" },
     { key: "created_date", label: "Created Date" }
   ];
 
-  // Append any defined custom fields
-  const customCols = (customFieldDefs || []).map(cf => ({
+  // The contact custom fields (a value saved under the field's name by an older import is read too)
+  const customCols = contactImportCustomFields(customFieldDefs).map(cf => ({
     key: `custom_${cf.id}`,
-    label: cf.field_name,
+    label: customFieldLabel(cf),
     isCustom: true,
-    customId: cf.id
+    field: cf
   }));
 
-  const allColumns = [...standardColumns, ...customCols];
+  const allColumns = [...standardColumns, ...customCols, { key: "id", label: "Contact ID" }];
 
   // Header line
   const headerLine = allColumns.map(col => escapeCsvField(col.label)).join(",");
@@ -395,7 +416,7 @@ export function exportContactsToCsv(contacts = [], customFieldDefs = []) {
     return allColumns.map(col => {
       let rawVal;
       if (col.isCustom) {
-        rawVal = c.custom_fields?.[col.customId] ?? c.custom_fields?.[col.label] ?? "";
+        rawVal = displayCustomFieldValue(customFieldValueOf(c.custom_fields, col.field));
       } else if (col.format) {
         rawVal = col.format(c[col.key]);
       } else {
@@ -457,23 +478,42 @@ const isBlank = (v) => v === undefined || v === null || (typeof v === "string" &
 export function importRowFields(row) {
   if (!row || typeof row !== "object") return row;
   const out = stripServerContactFields(row);
+  for (const k of IMPORT_INTERNAL_KEYS) delete out[k];
   if (!isBlank(row.last_activity_at) && isBlank(row.last_activity)) out.last_activity = row.last_activity_at;
   return out;
 }
+
+/** Import bookkeeping on a row (contactImportModel.buildContactImportRecords): never written to a contact. */
+const IMPORT_INTERNAL_KEYS = ["_row", "_warnings", "_clear", "_contact_id"];
+
+/** Fields a blank cell never clears on an existing contact (identity; status / source / tags / provenance). */
+const IMPORT_NEVER_CLEARED = new Set(["first_name", "email", "phone", "full_name", ...IMPORT_PROTECTED_FIELDS]);
+
+/**
+ * Can `key` be one segment of a Firestore field path in an update ("custom_fields.<key>")? Ids of any shape can
+ * (also ones starting with a digit); only ".", "~", "*", "/", "[", "]" and "__x__" names can't.
+ */
+const fieldPathSafe = (key) => typeof key === "string" && key.length > 0 && !/[.~*/[\]]/.test(key) && !/^__.*__$/.test(key);
 
 /**
  * The partial update an import row applies to an existing contact: every non-empty mapped field,
  * custom fields merged per key, tags added (never removed). Status / source are only filled when
  * the existing contact has none, so an import cannot demote a customer back to "lead".
+ * Custom fields are written one field path each (custom_fields.<id>), so values the file does not map stay as they
+ * are; only when a key can't be a field path is the merged map written instead (never both: Firestore refuses a
+ * map and a path inside it in one update). `_clear` (from "Don't update empty values" switched off) blanks those
+ * fields when the contact has a value.
  * Returns null when there is nothing to change.
  */
 export function buildImportUpdate(row, existing = {}) {
   const patch = {};
+  const clears = Array.isArray(row?._clear) ? row._clear : [];
   row = importRowFields(row);
+  const custom = {};
   for (const [k, v] of Object.entries(row || {})) {
     if (IMPORT_PROTECTED_FIELDS.has(k) || isBlank(v)) continue;
     if (k.startsWith("custom_fields.")) {
-      patch[k] = v;
+      custom[k.slice(14)] = v;
       continue;
     }
     if (JSON.stringify(existing[k]) !== JSON.stringify(v)) patch[k] = v;
@@ -483,12 +523,24 @@ export function buildImportUpdate(row, existing = {}) {
   }
   if (row?.custom_fields && typeof row.custom_fields === "object") {
     for (const [ck, cv] of Object.entries(row.custom_fields)) {
-      if (isBlank(cv)) continue;
-      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(ck)) {
-        if (JSON.stringify(existing.custom_fields?.[ck]) !== JSON.stringify(cv)) patch[`custom_fields.${ck}`] = cv;
-      } else {
-        patch.custom_fields = { ...(existing.custom_fields || {}), ...(patch.custom_fields || {}), [ck]: cv };
-      }
+      if (!isBlank(cv)) custom[ck] = cv;
+    }
+  }
+  for (const path of clears) {
+    const p = String(path || "");
+    if (p.startsWith("custom_fields.")) {
+      const id = p.slice(14);
+      if (!(id in custom) && !isBlank(existing.custom_fields?.[id])) custom[id] = "";
+    } else if (p && !IMPORT_NEVER_CLEARED.has(p) && !(p in patch) && !isBlank(existing[p])) {
+      patch[p] = "";
+    }
+  }
+  const changed = Object.entries(custom).filter(([ck, cv]) => JSON.stringify(existing.custom_fields?.[ck]) !== JSON.stringify(cv));
+  if (changed.length) {
+    if (changed.every(([ck]) => fieldPathSafe(ck))) {
+      for (const [ck, cv] of changed) patch[`custom_fields.${ck}`] = cv;
+    } else {
+      patch.custom_fields = { ...(existing.custom_fields || {}), ...Object.fromEntries(changed) };
     }
   }
   const have = new Set((Array.isArray(existing.tags) ? existing.tags : []).map((t) => String(t).toLowerCase()));
@@ -498,8 +550,9 @@ export function buildImportUpdate(row, existing = {}) {
 }
 
 /**
- * Decides what happens to each import row. Rows are matched to existing contacts (and to rows
- * earlier in the same file) on email first, then phone.
+ * Decides what happens to each import row. Rows are matched to existing contacts on their Contact ID first (a
+ * "Contact ID" column: row._contact_id), then email, then phone - and to rows earlier in the same file on email /
+ * phone.
  *
  * mode:
  *   "create"        create new contacts; rows matching an existing contact are skipped as duplicates
@@ -517,6 +570,7 @@ export function planContactImport(rows = [], existingContacts = [], { mode, dedu
   const allowDuplicates = mode === "create_all" || deduplicationSettings?.allow_duplicates === true;
   const byEmail = new Map();
   const byPhone = new Map();
+  const byId = new Map();
   const index = (entry, data) => {
     const e = importEmailKey(data?.email);
     const p = importPhoneKey(data?.phone);
@@ -524,9 +578,14 @@ export function planContactImport(rows = [], existingContacts = [], { mode, dedu
     if (p && !byPhone.has(p)) byPhone.set(p, entry);
   };
   for (const c of existingContacts || []) {
-    if (c && c.id) index({ existing: c }, c);
+    if (c && c.id) {
+      index({ existing: c }, c);
+      byId.set(String(c.id), { existing: c });
+    }
   }
   const findMatch = (row) => {
+    const id = String(row?._contact_id ?? "").trim();
+    if (id && byId.has(id)) return byId.get(id);
     const e = importEmailKey(row?.email);
     if (e && byEmail.has(e)) return byEmail.get(e);
     const p = importPhoneKey(row?.phone);
@@ -576,7 +635,8 @@ export function importWriteError(err) {
  *   each batch, stops the import when it returns true) and write: { add(data) -> { id }, update(id, data) } (tests)
  * @returns {Promise<{ imported: number, updated: number, errors: number, skippedDuplicates: number,
  *   skippedNoMatch: number, createdIds: string[], updatedIds: string[], failures: { index, reason }[],
- *   skips: { index, reason: "duplicate" | "no_match" }[], stopped: boolean }>} (index: position in `contacts`)
+ *   skips: { index, reason: "duplicate" | "no_match" }[], written: index[], stopped: boolean }>} (index: position in
+ *   `contacts`; written: the rows saved, rows folded into an earlier row of the same file included)
  */
 export async function batchImportContacts(contacts, onProgress = null, existingContacts = [], deduplicationSettings = null, importMeta = {}) {
   const BATCH_SIZE = 15;
@@ -586,6 +646,7 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
   const createdIds = [];
   const updatedIds = [];
   const failures = [];
+  const written = [];
   const writer = importMeta?.write || { add: (data) => _addDoc("Contact", data), update: (id, data) => _updateDoc("Contact", id, data) };
   const indexOf = new Map((contacts || []).map((c, i) => [c, i]));
 
@@ -597,10 +658,12 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
 
   // Rows that update a contact created earlier in this same file are folded into that create.
   const work = [];
+  const foldedInto = new Map(); // base row -> the later rows folded into it
   for (const step of plan) {
     if (step.action === "create") work.push(step);
     else if (step.action === "update" && step.target?.action === "create") {
       const base = step.target.row;
+      foldedInto.set(base, [...(foldedInto.get(base) || []), step.row]);
       const extra = buildImportUpdate(step.row, base) || {};
       const { tags: extraTags, ...rest } = extra;
       for (const [k, v] of Object.entries(rest)) {
@@ -649,6 +712,7 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
 
     results.forEach((res, k) => {
       if (res.status === "fulfilled") {
+        for (const r of [batch[k].row, ...(foldedInto.get(batch[k].row) || [])]) written.push(indexOf.get(r));
         if (res.value.kind === "create") {
           imported++;
           if (res.value.id) createdIds.push(res.value.id);
@@ -670,7 +734,7 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
   }
   if (onProgress && work.length === 0) onProgress(contacts.length, contacts.length, { imported, updated, errors, skippedDuplicates, skippedNoMatch });
 
-  return { imported, updated, errors, skippedDuplicates, skippedNoMatch, createdIds, updatedIds, failures, skips, stopped };
+  return { imported, updated, errors, skippedDuplicates, skippedNoMatch, createdIds, updatedIds, failures, skips, written, stopped };
 }
 
 // ─────────────────────────────────────────────────────────────

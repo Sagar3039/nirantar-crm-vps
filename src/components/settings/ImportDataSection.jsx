@@ -149,7 +149,7 @@ export default function ImportDataSection({ accountId }) {
     const fileName = file.name;
 
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       const text = e.target?.result;
       if (!text || typeof text !== "string") {
         toast.error("The selected file is empty");
@@ -157,7 +157,17 @@ export default function ImportDataSection({ accountId }) {
       }
 
       try {
-        const { contacts: parsed, rejected } = parseContactsCsvReport(text, accountId, fileName);
+        // The sub-account's custom fields: columns named like one go to contact.custom_fields[<field id>].
+        let customFields = [];
+        if (accountId) {
+          try {
+            const snap = await getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)));
+            customFields = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          } catch (cfErr) {
+            console.warn("ImportDataSection: could not load custom fields:", cfErr);
+          }
+        }
+        const { contacts: parsed, rejected } = parseContactsCsvReport(text, accountId, fileName, { customFields });
         if (!parsed || parsed.length === 0) {
           toast.error("No valid contact rows found. Check your CSV headers.");
           return;

@@ -22,7 +22,8 @@
  *                   created, updated, duplicates                                   (imports)
  *                   deleted / changed / enrolled                                   (contact jobs)
  *                   eligible, sent, delivered, undelivered, opened, clicked, replied, unsubscribed (messages; total too)
- *   errors        first ERROR_SAMPLE_MAX problems: [{ row?, contact_id?, label?, reason, outcome: failed | skipped }]
+ *   errors        first ERROR_SAMPLE_MAX problems: [{ row?, contact_id?, label?, reason, outcome: failed | skipped |
+ *                 warning }] (warning: an imported row with a value left out, written by the browser import)
  *   error_count   how many problems there were in all (errors may hold fewer)
  *   created_by    { uid, name, email }; created_by_uid (the same uid, flat for queries and rules)
  *   created_at, started_at, updated_at, completed_at (ISO strings); duration_ms once final
@@ -153,6 +154,7 @@ function statsSentence(a) {
   if (a.type === "contacts_import" || a.type === "opportunities_import") {
     parts.push(`${s.created || 0} created`, `${s.updated || 0} updated`);
     if (s.duplicates) parts.push(`${s.duplicates} duplicates`);
+    if (s.warnings) parts.push(`${s.warnings} with values left out`);
   } else if (/^send_/.test(a.type || "")) {
     parts.push(`${s.sent || 0} sent`);
     if (s.delivered) parts.push(`${s.delivered} delivered`);

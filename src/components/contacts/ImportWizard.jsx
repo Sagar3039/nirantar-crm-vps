@@ -1,17 +1,20 @@
 import { useState, useRef, useCallback, useMemo, useEffect } from "react";
 import {
   UploadCloud, Users, Sparkles, Building2, Check, ChevronRight,
-  ChevronDown, FileText, Trash2, X, Info
+  ChevronDown, FileText, Trash2, X, Info, ExternalLink, RefreshCw
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import ContentAreaOverlay from "@/components/ContentAreaOverlay";
+import FieldPicker from "@/components/import/FieldPicker";
 import { toast } from "sonner";
 import {
   parseRFC4180Csv,
-  normalizeHeaderKey,
   downloadCsvFile
 } from "@/utils/csvHelper";
+import {
+  contactImportFields, autoMapContactColumns, buildContactImportRecords, mappedCustomFields, ambiguousDateColumns
+} from "@/lib/contactImportModel";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { runBackgroundImport } from "@/lib/backgroundImport";
@@ -23,57 +26,13 @@ Jane,Smith,jane.smith@example.com,+15559876543,TechCorp,VP Operations,customer,R
 Alex,Taylor,alex.t@example.com,+15554567890,Apex Logistics,Director,prospect,LinkedIn,"partner",789 Elm St,Chicago,IL,60601,United States,https://apexlog.com`;
 
 // ─────────────────────────────────────────────────────────────
-// Master contact fields list matching GoHighLevel
+// Fields a column can go to: the standard contact fields plus this sub-account's Contact custom fields
+// (src/lib/contactImportModel.js). Custom values are saved in contact.custom_fields[<CustomField id>], where the
+// contact page, smart lists, merge tags and exports read them. Opportunity / Business fields are never offered.
 // ─────────────────────────────────────────────────────────────
-export const CONTACT_FIELDS = [
-  { value: "first_name", label: "First Name", required: true },
-  { value: "last_name", label: "Last Name" },
-  { value: "email", label: "Email" },
-  { value: "phone", label: "Phone" },
-  { value: "company", label: "Business Name" },
-  { value: "job_title", label: "Job Title" },
-  { value: "status", label: "Status" },
-  { value: "source", label: "Contact Source" },
-  { value: "tags", label: "Tags" },
-  { value: "address", label: "Street Address" },
-  { value: "city", label: "City" },
-  { value: "state", label: "State" },
-  { value: "postal_code", label: "Postal Code" },
-  { value: "country", label: "Country" },
-  { value: "website", label: "Website" },
-  { value: "created_date", label: "Created Date" },
-  { value: "assigned_to", label: "Contact Owner" },
-  { value: "date_of_birth", label: "Date Of Birth" },
-  { value: "business_website", label: "Business Website" },
-  { value: "contact_type", label: "Contact Type" },
-  { value: "linkedin", label: "LinkedIn URL" },
-  { value: "socials", label: "Socials" },
-  { value: "campaign", label: "Campaign" },
-  { value: "lost_reason", label: "Lost Reason" },
-  { value: "currency", label: "Currency" },
-  { value: "opportunity_notes", label: "Opportunity Notes" },
-  { value: "company_linkedin_url", label: "Company LinkedIn URL" },
-  { value: "industry", label: "Industry" },
-  { value: "other_url", label: "Other URL" },
-  { value: "designation", label: "Designation" },
-  { value: "probability", label: "Probability" },
-  { value: "business_industry", label: "Business Industry" },
-  { value: "notes", label: "Notes" },
-  { value: "business_description", label: "Business Description" },
-  { value: "business_postal_code", label: "Business Postal Code" },
-  { value: "stage", label: "Stage" },
-  { value: "employee_count", label: "Employee Count" },
-  { value: "deal_value", label: "Deal Value" },
-  { value: "annual_revenue", label: "Annual Revenue" },
-  { value: "business_country", label: "Business Country" },
-  { value: "company_size", label: "Company Size" },
-  { value: "timezone", label: "Time Zone" },
-  { value: "created_by", label: "Created By" },
-  { value: "close_date", label: "Close Date" },
-  { value: "experience", label: "Experience" }
-];
 
-const FIELD_VALUE_SET = new Set(CONTACT_FIELDS.map((f) => f.value));
+/** Settings > Custom Fields (Contact tab) of the sub-account: create a field there, then "Refresh fields". */
+const customFieldsUrl = (accountId) => `/account/${encodeURIComponent(accountId)}/settings-account?tab=custom-fields`;
 
 const STEPS = [
   { id: 1, label: "Start", desc: "Select objects to import" },
@@ -424,22 +383,45 @@ function StepMap({
   setColumnMappings,
   skipEmpty,
   setSkipEmpty,
-  dontImportUnmapped,
-  setDontImportUnmapped
+  fields,
+  accountId,
+  onRefreshFields,
+  refreshingFields,
+  customFieldCount,
+  dateOrder,
+  setDateOrder
 }) {
-  const [reqsOpen, setReqsOpen] = useState(true);
-
-  // Calculate used mapping target values
-  const usedFields = useMemo(() => {
-    const s = new Set();
-    Object.values(columnMappings).forEach((val) => {
-      if (val) s.add(val);
+  // Field -> the column that uses it (a field takes one column; the others show it as used).
+  const usedBy = useMemo(() => {
+    const m = new Map();
+    Object.entries(columnMappings).forEach(([idx, val]) => {
+      if (val && !m.has(val)) m.set(val, csvHeaders[Number(idx)] || `Column ${Number(idx) + 1}`);
     });
-    return s;
-  }, [columnMappings]);
+    return m;
+  }, [columnMappings, csvHeaders]);
 
-  const mappedCount = Object.values(columnMappings).filter(Boolean).length;
-  const unmappedCount = csvHeaders.length - mappedCount;
+  // Short dates that read either way (03/04/1990) in a mapped date column: ask which way round they are.
+  const ambiguousCols = useMemo(() => ambiguousDateColumns(csvRows, columnMappings, fields), [csvRows, columnMappings, fields]);
+  const ambiguousSample = useMemo(() => {
+    for (const i of ambiguousCols) {
+      const v = csvRows.map((r) => String(r?.[i] ?? "").trim()).find((x) => /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(x));
+      if (v) return v;
+    }
+    return "";
+  }, [ambiguousCols, csvRows]);
+
+  const pickerFooter = (
+    <div className="flex items-center justify-between gap-2 text-[11.5px]">
+      {accountId ? (
+        <a href={customFieldsUrl(accountId)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-blue-400 hover:underline">
+          <ExternalLink aria-hidden="true" className="h-3 w-3" /> Create custom field
+        </a>
+      ) : <span />}
+      <button type="button" onClick={onRefreshFields} disabled={refreshingFields} className="inline-flex items-center gap-1 text-ink-3 hover:text-ink disabled:opacity-50">
+        <RefreshCw aria-hidden="true" className={cn("h-3 w-3", refreshingFields && "animate-spin")} /> Refresh fields
+      </button>
+    </div>
+  );
 
   const getSampleValues = (colIdx) => {
     const samples = [];
@@ -474,17 +456,48 @@ function StepMap({
             <div className="flex items-center gap-1.5">
               <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
               <span>
-                <strong className="text-ink">Create contacts:</strong> First Name or Email is required.
+                <strong className="text-ink">Create contacts:</strong> First Name, Full Name, Email or Phone is required.
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
               <span>
-                <strong className="text-ink">Update contacts:</strong> Email or Phone is used to match existing records.
+                <strong className="text-ink">Update contacts:</strong> Contact ID, then Email, then Phone is used to match existing records.
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
+              <span>
+                <strong className="text-ink">Custom fields</strong> must exist before the import ({customFieldCount} contact custom field{customFieldCount === 1 ? "" : "s"} here).
+                {accountId && (
+                  <>
+                    {" "}
+                    <a href={customFieldsUrl(accountId)} target="_blank" rel="noreferrer" className="font-medium text-blue-400 hover:underline">Create one</a>
+                    {", then "}
+                    <button type="button" onClick={onRefreshFields} disabled={refreshingFields} className="font-medium text-blue-400 hover:underline disabled:opacity-50">refresh fields</button>.
+                  </>
+                )}
               </span>
             </div>
           </div>
         </div>
+
+        {ambiguousCols.length > 0 && (
+          <div className="mt-4 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+            <label htmlFor="import-date-order" className="text-xs font-semibold text-ink-2">
+              Dates like &ldquo;{ambiguousSample}&rdquo; mean
+            </label>
+            <select
+              id="import-date-order"
+              value={dateOrder === "mdy" ? "mdy" : "dmy"}
+              onChange={(e) => setDateOrder(e.target.value)}
+              className="rounded-lg border border-line-2 bg-surface-1 px-2.5 py-1.5 text-xs text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
+            >
+              <option value="dmy">Day first (DD/MM/YYYY)</option>
+              <option value="mdy">Month first (MM/DD/YYYY)</option>
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Mapped columns table */}
@@ -571,30 +584,19 @@ function StepMap({
 
                       {/* Field */}
                       <td className="px-4 py-3">
-                        <select
+                        <FieldPicker
+                          ariaLabel={`Field for column ${header}`}
                           value={mappedField}
-                          onChange={(e) => handleFieldChange(idx, e.target.value)}
-                          className={cn(
-                            "w-full border rounded-lg px-2.5 py-1.5 text-xs outline-none focus-visible:ring-1 focus-visible:ring-blue-500 transition-colors bg-surface-1",
-                            isMapped ? "border-line-2 text-ink font-medium" : "border-line text-ink-3"
-                          )}
-                        >
-                          <option value="">Please Select</option>
-                          {CONTACT_FIELDS.map((f) => (
-                            <option
-                              key={f.value}
-                              value={f.value}
-                              disabled={usedFields.has(f.value) && f.value !== mappedField}
-                            >
-                              {f.label} {f.required ? "*" : ""}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => handleFieldChange(idx, val)}
+                          fields={fields}
+                          usedBy={usedBy}
+                          footer={pickerFooter}
+                        />
                       </td>
 
                       {/* Update empty values */}
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                        <label className="flex items-center gap-2 cursor-pointer select-none" title="Off: an empty cell clears this field on contacts the import updates">
                           <input
                             type="checkbox"
                             checked={skipEmpty[idx] !== false}
@@ -606,7 +608,7 @@ function StepMap({
                             }
                             className="h-3.5 w-3.5 cursor-pointer accent-[#2563eb]"
                           />
-                          <span className="text-xs text-ink-2">Skip empty values</span>
+                          <span className="text-xs text-ink-2">Don&apos;t update empty values</span>
                         </label>
                       </td>
                     </tr>
@@ -662,7 +664,8 @@ function StepVerify({
   setSelectedTags,
   workflows = [],
   availableTags = [],
-  loadingWorkflows = false
+  loadingWorkflows = false,
+  fields = []
 }) {
   const [tagInput, setTagInput] = useState("");
   const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
@@ -708,11 +711,8 @@ function StepVerify({
     return "";
   };
 
-  const mappedFieldMap = useMemo(() => {
-    const map = new Map();
-    CONTACT_FIELDS.forEach((f) => map.set(f.value, f.label));
-    return map;
-  }, []);
+  const fieldByKey = useMemo(() => new Map(fields.map((f) => [f.key, f])), [fields]);
+  const customMapped = useMemo(() => mappedCustomFields(columnMappings, fields), [columnMappings, fields]);
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
@@ -928,7 +928,8 @@ function StepVerify({
                     const mappedKey = columnMappings[idx];
                     const isMapped = Boolean(mappedKey);
                     const sample = getSampleValue(idx);
-                    const fieldLabel = mappedKey ? (mappedFieldMap.get(mappedKey) || mappedKey) : "";
+                    const field = mappedKey ? fieldByKey.get(mappedKey) : null;
+                    const fieldLabel = field ? field.label : "";
 
                     return (
                       <tr key={idx} className="hover:bg-surface-2/50 transition-colors">
@@ -955,6 +956,7 @@ function StepVerify({
                         </td>
                         <td className="px-4 py-3 font-medium text-ink whitespace-nowrap">
                           {fieldLabel || <span className="text-ink-3 italic">—</span>}
+                          {field?.custom && <span className="font-normal text-ink-4"> · Custom · {field.typeLabel}</span>}
                         </td>
                       </tr>
                     );
@@ -963,6 +965,32 @@ function StepVerify({
               </table>
             </div>
           </div>
+        </div>
+
+        {/* Custom fields subsection: which file columns fill which custom fields */}
+        <div>
+          <h3 className="text-xs font-semibold text-ink-2 mb-2">
+            Custom fields <span className="font-normal tabular-nums text-ink-3">({customMapped.length})</span>
+          </h3>
+          {customMapped.length === 0 ? (
+            <p className="text-xs text-ink-3">No column goes to a custom field.</p>
+          ) : (
+            <ul className="space-y-1 text-xs text-ink-2" aria-label="Custom fields this import fills">
+              {customMapped.map(({ column, field }) => (
+                <li key={column} className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-medium text-ink">{csvHeaders[column]}</span>{" "}
+                  <ChevronRight aria-hidden="true" className="h-3 w-3 text-ink-4" />
+                  <span className="sr-only">goes to</span>{" "}
+                  <span>{field.label}</span>{" "}
+                  <span className="text-ink-4">({field.group} · {field.typeLabel})</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-[11.5px] text-ink-3">
+            A value that doesn&apos;t fit its field (not a date, not one of a dropdown&apos;s options, not a number) is left out
+            and listed with its row under Bulk Actions; the rest of the row is still imported.
+          </p>
         </div>
       </div>
     </div>
@@ -997,7 +1025,9 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   const [csvRows, setCsvRows] = useState([]);
   const [columnMappings, setColumnMappings] = useState({});
   const [skipEmpty, setSkipEmpty] = useState({});
-  const [dontImportUnmapped, setDontImportUnmapped] = useState(true);
+  // "Don't import data in N unmapped columns": off by default; Continue waits until each column is mapped or skipped,
+  // or this is ticked (GoHighLevel).
+  const [dontImportUnmapped, setDontImportUnmapped] = useState(false);
 
   // Step 4: Preferences & Consent
   const [createSmartList, setCreateSmartList] = useState(false);
@@ -1040,8 +1070,34 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       .catch((err) => console.warn("Could not load contact tags for import:", err));
   }, [accountId]);
 
+  // This sub-account's custom fields (Settings > Custom Fields). Only Contact ones become mapping targets.
+  const [customFieldDocs, setCustomFieldDocs] = useState([]);
+  const [refreshingFields, setRefreshingFields] = useState(false);
+  const loadCustomFields = useCallback(async ({ announce = false } = {}) => {
+    if (!accountId) return;
+    setRefreshingFields(true);
+    try {
+      const snap = await getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)));
+      setCustomFieldDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      if (announce) toast.success("Custom fields refreshed");
+    } catch (err) {
+      console.warn("Could not load custom fields for import:", err);
+      if (announce) toast.error("Could not load the custom fields. Try again.");
+    } finally {
+      setRefreshingFields(false);
+    }
+  }, [accountId]);
+  useEffect(() => {
+    loadCustomFields();
+  }, [loadCustomFields]);
+  const fields = useMemo(() => contactImportFields(customFieldDocs), [customFieldDocs]);
+  const customFieldCount = useMemo(() => fields.filter((f) => f.custom).length, [fields]);
+
+  // "auto": each date column is read day first unless its own values show month first; "dmy" / "mdy": the user's pick.
+  const [dateOrder, setDateOrder] = useState("auto");
+
   // Handle parsed CSV text
-  const handleFileParsed = useCallback((text, fileName) => {
+  const handleFileParsed = useCallback((text) => {
     const parsed = parseRFC4180Csv(text);
     if (!parsed || parsed.length < 2) {
       toast.error("CSV file appears to be empty or missing data rows");
@@ -1053,26 +1109,44 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
 
     setCsvHeaders(headers);
     setCsvRows(dataRows);
+    setDateOrder("auto");
+    setDontImportUnmapped(false);
 
-    // Auto-map columns using normalizeHeaderKey
+    // Auto-map: standard field names, then custom field names / keys, then standard synonyms (contactImportModel).
+    const auto = autoMapContactColumns(headers, fields);
     const autoMappings = {};
     const autoSkip = {};
-    const usedFields = new Set();
-
-    headers.forEach((header, idx) => {
-      const canonical = normalizeHeaderKey(header);
-      if (FIELD_VALUE_SET.has(canonical) && !usedFields.has(canonical)) {
-        autoMappings[idx] = canonical;
-        usedFields.add(canonical);
-        autoSkip[idx] = true;
-      } else {
-        autoSkip[idx] = true;
-      }
+    headers.forEach((_, idx) => {
+      if (auto[idx]) autoMappings[idx] = auto[idx];
+      autoSkip[idx] = true;
     });
 
     setColumnMappings(autoMappings);
     setSkipEmpty(autoSkip);
-  }, []);
+  }, [fields]);
+
+  // Custom fields loaded (or refreshed) after the file was read: match the columns nobody has set yet, and drop
+  // mappings to fields that no longer exist. A column set to "Do not import" ("") is left alone.
+  useEffect(() => {
+    if (!csvHeaders.length) return;
+    const auto = autoMapContactColumns(csvHeaders, fields);
+    const keys = new Set(fields.map((f) => f.key));
+    setColumnMappings((prev) => {
+      const next = {};
+      const used = new Set();
+      csvHeaders.forEach((_, i) => {
+        const k = prev[i];
+        if (k === "") next[i] = "";
+        else if (k && keys.has(k) && !used.has(k)) { next[i] = k; used.add(k); }
+      });
+      csvHeaders.forEach((_, i) => {
+        if (next[i] !== undefined || prev[i] === "") return;
+        if (auto[i] && !used.has(auto[i])) { next[i] = auto[i]; used.add(auto[i]); }
+      });
+      const same = Object.keys(next).length === Object.keys(prev).length && Object.entries(next).every(([i, k]) => prev[i] === k);
+      return same ? prev : next;
+    });
+  }, [fields, csvHeaders]);
 
   // Validation
   const canProceed = useMemo(() => {
@@ -1083,74 +1157,29 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
         return Boolean(file && csvRows.length > 0);
       case 3: {
         const mappedVals = new Set(Object.values(columnMappings).filter(Boolean));
-        return mappedVals.has("first_name") || mappedVals.has("email");
+        const hasIdentity = ["first_name", "email", "full_name", "phone", "id"].some((k) => mappedVals.has(k));
+        const undecided = csvHeaders.some((_, i) => columnMappings[i] === undefined);
+        return hasIdentity && (!undecided || dontImportUnmapped);
       }
       case 4:
         return consentAgreed;
       default:
         return false;
     }
-  }, [currentStep, selectedObjects, file, csvRows, columnMappings, consentAgreed]);
+  }, [currentStep, selectedObjects, file, csvRows, csvHeaders, columnMappings, dontImportUnmapped, consentAgreed]);
 
-  // Construct contacts payload according to mapped fields. Each record carries `_row` (its line in the file; the header
-  // is line 1) so the import can say which rows failed; rows with nothing mapped are returned as `invalid`.
-  const buildRecords = useCallback(() => {
-    const records = [];
-    const invalid = [];
-    const now = new Date().toISOString();
-
-    for (const [rowIndex, row] of csvRows.entries()) {
-      const contact = {
-        status: "lead",
-        source: "import",
-        created_source: "import",
-        created_by_name: "CSV import",
-        created_by_id: null,
-        import_file: file?.name || "contacts-import.csv",
-        tags: [],
-        created_date: now,
-        updated_at: now
-      };
-      if (accountId) contact.sub_account_id = accountId;
-
-      let hasValidIdentity = false;
-
-      Object.entries(columnMappings).forEach(([colIdxStr, fieldKey]) => {
-        if (!fieldKey) return;
-        const colIdx = Number(colIdxStr);
-        const cellVal = (row[colIdx] || "").trim();
-
-        if (!cellVal && skipEmpty[colIdx] !== false) {
-          return;
-        }
-
-        if (fieldKey === "tags") {
-          const splitTags = cellVal.split(/[,;|]/).map((t) => t.trim()).filter(Boolean);
-          contact.tags = Array.from(new Set([...(contact.tags || []), ...splitTags]));
-        } else {
-          contact[fieldKey] = cellVal;
-        }
-
-        if (cellVal) hasValidIdentity = true;
-      });
-
-      // Always guarantee import provenance
-      contact.created_source = "import";
-      contact.created_by_name = "CSV import";
-      contact.created_by_id = null;
-      if (!contact.import_file) {
-        contact.import_file = file?.name || "contacts-import.csv";
-      }
-
-      if (hasValidIdentity) {
-        contact._row = rowIndex + 2;
-        records.push(contact);
-      } else if (row.some((cell) => String(cell || "").trim())) {
-        invalid.push({ row: rowIndex + 2, label: "", reason: "None of the mapped columns has a value in this row" });
-      }
-    }
-    return { records, invalid };
-  }, [csvRows, columnMappings, skipEmpty, accountId, file]);
+  // Contact records from the mapped columns (contactImportModel.buildContactImportRecords): standard fields at the
+  // top level, custom values in custom_fields[<field id>] in their type. Each record carries `_row` (its line in the
+  // file; the header is line 1) and `_warnings` for values left out; rows with nothing mapped are `invalid`.
+  const buildRecords = useCallback(() => buildContactImportRecords({
+    rows: csvRows,
+    mapping: columnMappings,
+    fields,
+    skipEmpty,
+    dateOrder,
+    accountId,
+    fileName: file?.name || "contacts-import.csv",
+  }), [csvRows, columnMappings, fields, skipEmpty, dateOrder, accountId, file]);
 
   // Execute import into Firestore
   // Execute import in the background so user is never blocked
@@ -1193,7 +1222,8 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
     setCurrentStep((s) => Math.max(s - 1, 1));
   };
 
-  const unmappedCount = csvHeaders.length - Object.values(columnMappings).filter(Boolean).length;
+  // Columns nobody has decided on yet: not matched to a field and not set to "Do not import".
+  const unmappedCount = csvHeaders.filter((_, i) => columnMappings[i] === undefined).length;
 
   return (
     <WizardShell variant={variant}>
@@ -1253,8 +1283,13 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
             setColumnMappings={setColumnMappings}
             skipEmpty={skipEmpty}
             setSkipEmpty={setSkipEmpty}
-            dontImportUnmapped={dontImportUnmapped}
-            setDontImportUnmapped={setDontImportUnmapped}
+            fields={fields}
+            accountId={accountId}
+            onRefreshFields={() => loadCustomFields({ announce: true })}
+            refreshingFields={refreshingFields}
+            customFieldCount={customFieldCount}
+            dateOrder={dateOrder}
+            setDateOrder={setDateOrder}
           />
         )}
 
@@ -1281,6 +1316,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
             workflows={workflows}
             availableTags={availableTags}
             loadingWorkflows={loadingWorkflows}
+            fields={fields}
           />
         )}
       </div>
@@ -1294,19 +1330,26 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
         </div>
 
         <div className="flex items-center gap-4">
-          {/* Step 3 special checkbox: Don't import data in X unmapped columns */}
+          {/* Step 3 (GoHighLevel): every column is mapped, set to "Do not import", or this box is ticked. */}
           {currentStep === 3 && unmappedCount > 0 && (
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={dontImportUnmapped}
-                onChange={(e) => setDontImportUnmapped(e.target.checked)}
-                className="rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
-              />
-              <span className="text-[12.5px] text-ink-2">
-                Don't import data in {unmappedCount} unmapped column{unmappedCount !== 1 ? "s" : ""}
-              </span>
-            </label>
+            <div className="flex flex-col items-end gap-0.5">
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={dontImportUnmapped}
+                  onChange={(e) => setDontImportUnmapped(e.target.checked)}
+                  className="rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
+                />
+                <span className="text-[12.5px] text-ink-2">
+                  Don't import data in {unmappedCount} unmapped column{unmappedCount !== 1 ? "s" : ""}
+                </span>
+              </label>
+              {!dontImportUnmapped && (
+                <span role="status" className="text-[11.5px] text-amber-300">
+                  Map or skip {unmappedCount} column{unmappedCount !== 1 ? "s" : ""} to continue
+                </span>
+              )}
+            </div>
           )}
 
           {/* Step 4 Consent Checkbox */}

@@ -389,6 +389,31 @@ GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/backfillLastActivity.js --apply --
 change on update). The new web app never sends them; a tab still running the previous build can fail to save an
 agency-Contacts edit of a contact that had new activity after the form was opened (reload fixes it).
 
+### Contact custom fields written by older CSV imports (repair once, after the hosting release)
+
+Imports before 2026-11-23 wrote mapped custom fields as top-level contact keys (`industry`, `notes`, `company_size`,
+... plus Opportunity / Business keys like `deal_value`, `close_date`), kept "Upload CSV Directly" columns under their
+header (`custom_fields["Lead Budget"]`) and stored values as typed ("15/08/1988", "₹1,50,000", "Yes"). The contact page,
+smart lists and merge tags read `custom_fields[<CustomField id>]` in the field's type, so those values look missing.
+The fix is in the web app (hosting); no rule or index change. `functions/src/lib/bulkActionRecord.js` only adds "N with
+values left out" to the import's audit-log sentence, so the functions can go out with the next regular deploy. Then,
+per sub-account (dry run first; it prints contact ids and field names, never values):
+
+```bash
+cd functions
+gcloud auth application-default login
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/repairImportedCustomFields.js --account=nRfdfjqM3WvMGV0DmONY --verbose   # dry run
+GOOGLE_CLOUD_PROJECT=nirantarcrm node scripts/repairImportedCustomFields.js --account=nRfdfjqM3WvMGV0DmONY --apply
+```
+
+It types values already under a field id, moves values saved under a field's name to its id, copies old top-level
+keys into the matching contact custom field when that is empty (only on contacts an import created or updated), and
+writes `date_of_birth` as YYYY-MM-DD. Short dates are read day first (`--date-order=mdy` for month first). Optional:
+`--remove-moved` deletes the copied top-level keys (never `industry`, `company_size`, `annual_revenue`, `notes`,
+`designation`, `contact_type`: some screens still read them), `--remove-stray` deletes Opportunity / Business keys no
+contact screen reads. Values that don't fit their field are listed and left alone. Writes are stamped as system
+writes, so no "Contact changed" workflow fires. Safe to re-run.
+
 ### Error reports and uptime check
 
 Two new public HTTP functions in us-central1 (`functions/src/observability.js`). Deploy them before hosting, because

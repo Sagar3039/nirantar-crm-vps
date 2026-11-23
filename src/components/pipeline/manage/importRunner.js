@@ -171,19 +171,25 @@ export async function runOpportunityImport(plan, meta, onProgress) {
     const o = outcome.get(e) || (e.action === "skip" ? { outcome: "skipped", reason: e.reason } : e.action === "fail" ? { outcome: "failed", reason: e.reason } : { outcome: "failed", reason: "Not saved" });
     const warnings = o.outcome === "created" || o.outcome === "updated" ? e.row.warnings || [] : [];
     const reason = [o.reason, ...warnings].filter(Boolean).join("; ") || null;
-    return { line: e.row.line, outcome: o.outcome, reason, title: e.row.title, cells: e.row.cells };
+    return { line: e.row.line, outcome: o.outcome, reason, title: e.row.title, cells: e.row.cells, warnings };
   });
   const counts = { created: 0, updated: 0, skipped: 0, failed: 0, contactsCreated };
   for (const r of results) counts[r.outcome] += 1;
+  const warned = results.filter((r) => r.warnings.length);
 
-  // 3. Final counters and the rows that did not make it (the server writes the audit-log entry).
-  tracker.addErrors(results
-    .filter((r) => r.outcome === "failed" || r.outcome === "skipped")
-    .map((r) => ({ row: r.line, label: r.title || "", reason: r.reason || (r.outcome === "skipped" ? "Skipped" : "Not saved"), outcome: r.outcome })));
+  // 3. Final counters, the rows that did not make it and the notes on saved rows (a custom value left out, an owner
+  //    who isn't a team member, ...). The server writes the audit-log entry.
+  tracker.addErrors([
+    ...results
+      .filter((r) => r.outcome === "failed" || r.outcome === "skipped")
+      .map((r) => ({ row: r.line, label: r.title || "", reason: r.reason || (r.outcome === "skipped" ? "Skipped" : "Not saved"), outcome: r.outcome })),
+    ...warned.flatMap((r) => r.warnings.map((w) => ({ row: r.line, label: r.title || "", reason: w, outcome: "warning" }))),
+  ]);
   const bulkActionStatus = await tracker.finish({
     stats: {
       processed: results.length, succeeded: counts.created + counts.updated, failed: counts.failed, skipped: counts.skipped,
-      created: counts.created, updated: counts.updated, contacts_created: contactsCreated
+      created: counts.created, updated: counts.updated, contacts_created: contactsCreated,
+      ...(warned.length ? { warnings: warned.length } : {})
     }
   });
 
