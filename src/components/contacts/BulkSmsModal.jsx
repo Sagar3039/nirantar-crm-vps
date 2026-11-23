@@ -204,7 +204,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
                 value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Type your message here"
               />
               <MessageToolbar
-                targetRef={textareaRef} value={message} onChange={setMessage} customValues={customValues} triggerLinks={triggerLinks}
+                targetRef={textareaRef} value={message} onChange={setMessage} accountId={accountId} customValues={customValues} triggerLinks={triggerLinks}
                 onPickMedia={() => setMediaOpen(true)} onAttach={() => fileRef.current?.click()} allowMedia={!sms.isMsg91} disabled={sending}
               />
             </div>

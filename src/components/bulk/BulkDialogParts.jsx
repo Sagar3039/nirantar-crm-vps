@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
-import { ImagePlus, Link2, Paperclip, Plus, Tags, X } from "lucide-react";
+import { ImagePlus, Link2, Paperclip, Plus, X } from "lucide-react";
 import { avatarsOf, CONSENT_TEXT, MAX_ACTION_NAME, skipSummary } from "@/lib/bulkMessagingModel";
-import { MERGE_TAGS } from "@/lib/templateRender";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import EmojiPickerDropdown from "@/components/snippets/EmojiPickerDropdown";
+import MergeFieldPicker from "@/components/bulk/MergeFieldPicker";
 import { formatBytes } from "@/lib/conversationMessaging";
 import { cn } from "@/lib/utils";
 
@@ -66,18 +66,12 @@ export function ConsentCheckbox({ id, checked, onChange, disabled }) {
   );
 }
 
-const GROUPS = [
-  { name: "Contact", test: (t) => t.startsWith("contact.") || ["first_name", "last_name", "full_name", "name", "email", "phone", "company", "company_name", "job_title"].includes(t) },
-  { name: "Assigned user", test: (t) => t.startsWith("user.") },
-  { name: "Business", test: (t) => t.startsWith("location.") },
-  { name: "Date", test: (t) => t.startsWith("right_now.") },
-];
-
 /**
- * The toolbar under the message box: insert media (Media Storage), emoji, merge tags / custom values, more (trigger
- * links, attach a file). Inserts at the cursor of `targetRef`.
+ * The toolbar under the message box: insert media (Media Storage), emoji, custom values (merge fields: contact,
+ * contact custom fields, user, business, date, custom values, trigger links), more (trigger links, attach a file).
+ * Inserts at the cursor of `targetRef`. accountId lets the custom values picker load the contact custom fields.
  */
-export function MessageToolbar({ targetRef, value, onChange, customValues = [], triggerLinks = [], onPickMedia, onAttach, disabled, allowMedia = true }) {
+export function MessageToolbar({ targetRef, value, onChange, accountId, customFields, customValues = [], triggerLinks = [], onPickMedia, onAttach, disabled, allowMedia = true }) {
   const insert = (text) => {
     const el = targetRef?.current;
     const cur = String(value ?? "");
@@ -94,32 +88,8 @@ export function MessageToolbar({ targetRef, value, onChange, customValues = [], 
           <ImagePlus aria-hidden="true" className="h-4 w-4" />
         </button>
       )}
-      <EmojiPickerDropdown onSelect={(e) => insert(e)} />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button type="button" className={btn} title="Merge tags and custom values" aria-label="Insert merge tag" disabled={disabled}>
-            <Tags aria-hidden="true" className="h-4 w-4" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-h-80 w-60 overflow-y-auto">
-          {GROUPS.map((g) => {
-            const items = MERGE_TAGS.filter((t) => g.test(t.tag));
-            return items.length ? (
-              <div key={g.name}>
-                <DropdownMenuLabel className="text-[11px] text-ink-3">{g.name}</DropdownMenuLabel>
-                {items.map((t) => <DropdownMenuItem key={t.tag} onSelect={() => insert(`{{${t.tag}}}`)}>{t.label}</DropdownMenuItem>)}
-              </div>
-            ) : null;
-          })}
-          {customValues.filter((v) => v.key).length > 0 && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel className="text-[11px] text-ink-3">Custom values</DropdownMenuLabel>
-              {customValues.filter((v) => v.key).map((v) => <DropdownMenuItem key={v.id || v.key} onSelect={() => insert(`{{custom_values.${v.key}}}`)}>{v.name}</DropdownMenuItem>)}
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <EmojiPickerDropdown onSelect={(e) => insert(e)} disabled={disabled} />
+      <MergeFieldPicker onInsert={insert} accountId={accountId} customFields={customFields} customValues={customValues} triggerLinks={triggerLinks} disabled={disabled} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" className={btn} title="More" aria-label="More options" disabled={disabled}>

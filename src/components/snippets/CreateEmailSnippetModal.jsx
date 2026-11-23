@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import CustomValuesDropdown from "./CustomValuesDropdown";
+import MergeFieldPicker from "@/components/bulk/MergeFieldPicker";
 import EmojiPickerDropdown from "./EmojiPickerDropdown";
 import DevicePhoneMockup from "./DevicePhoneMockup";
 import { sendEmail } from "@/lib/emailService";
@@ -20,6 +20,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, NativeSelect } from "@/components/app/kit";
 import { promptText } from "@/components/app/confirm";
+
+/** Snippets are also used in conversations, where appointment fields fill in. */
+const SNIPPET_MERGE_GROUPS = ["appointment"];
 
 export default function CreateEmailSnippetModal({
   open,
@@ -395,8 +398,8 @@ export default function CreateEmailSnippetModal({
 
                     {divider}
 
-                    <EmojiPickerDropdown onSelect={insertHtmlAtCursor} />
-                    <CustomValuesDropdown onSelect={insertHtmlAtCursor} />
+                    <EmojiPickerDropdown onSelect={insertHtmlAtCursor} side="bottom" />
+                    <MergeFieldPicker onInsert={insertHtmlAtCursor} accountId={accountId} include={SNIPPET_MERGE_GROUPS} side="bottom" />
 
                     {divider}
 

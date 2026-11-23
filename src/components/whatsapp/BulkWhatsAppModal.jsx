@@ -95,7 +95,7 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
               <label htmlFor="bulk-whatsapp" className="block text-[12.5px] font-medium text-ink-2">WhatsApp Message<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
               <div className="overflow-hidden rounded-lg border border-line-2 bg-surface-1 focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
                 <textarea id="bulk-whatsapp" ref={textRef} rows={5} maxLength={MAX_SMS_LENGTH} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type your message here" className="block w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none" />
-                <MessageToolbar targetRef={textRef} value={text} onChange={setText} customValues={customValues} allowMedia={false} disabled={busy} />
+                <MessageToolbar targetRef={textRef} value={text} onChange={setText} accountId={accountId} customValues={customValues} allowMedia={false} disabled={busy} />
               </div>
               <p className="text-[12px] text-ink-3">Twilio delivers free-form WhatsApp only to contacts who wrote to you in the last 24 hours.</p>
               {text.trim() && known && <p className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13px] text-ink-2"><span className="text-ink-3">Preview for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.phone || "the first contact"}: </span>{previewText(text, sample, customValues)}</p>}

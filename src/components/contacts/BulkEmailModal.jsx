@@ -179,7 +179,7 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
                 className={cn("block w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none", format === "html" && "font-mono text-[12.5px]")}
                 placeholder={format === "html" ? "<p>Hi {{first_name}},</p>" : "Hi {{first_name}},"}
               />
-              <MessageToolbar targetRef={bodyRef} value={body} onChange={setBody} customValues={customValues} triggerLinks={triggerLinks} allowMedia={false} disabled={sending} />
+              <MessageToolbar targetRef={bodyRef} value={body} onChange={setBody} accountId={accountId} customValues={customValues} triggerLinks={triggerLinks} allowMedia={false} disabled={sending} />
             </div>
             <p className="text-[12px] text-ink-3">An unsubscribe link is added to every email (or put {"{{unsubscribe_link}}"} where you want it); opens and clicks are tracked.</p>
           </div>

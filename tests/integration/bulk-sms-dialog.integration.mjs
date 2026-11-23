@@ -77,6 +77,9 @@ store.clear();
 store.set('SubAccount/acc1', { name: 'Acme', timezone: 'Asia/Kolkata' });
 store.set('Snippet/s1', { sub_account_id: 'acc1', name: 'Diwali greeting', body: 'Hi {{first_name}}, use {{custom_values.offer_code}} today!', type: 'text' });
 store.set('CustomValue/v1', { sub_account_id: 'acc1', name: 'Offer Code', value: 'DIWALI20' });
+store.set('CustomField/f1', { sub_account_id: 'acc1', field_name: 'Designation', field_type: 'text', folder: 'Additional Info', object_type: 'Contact', unique_key: '{{contact.designation}}' });
+store.set('CustomField/f2', { sub_account_id: 'acc1', field_name: 'Email', field_type: 'text', object_type: 'Contact', unique_key: '{{contact.email}}' });
+store.set('CustomField/f3', { sub_account_id: 'acc1', field_name: 'Deal Value', field_type: 'number', object_type: 'Opportunity', unique_key: '{{opportunity.deal_value}}' });
 mock.callables.getTwilioNumbers = async () => ({ all: [{ phone_number: '+15550000000', friendly_name: 'Main line' }, { phone_number: '+15550000001' }], defaultNumber: '+15550000000' });
 mock.callables.smsSettings = async () => ({ provider: 'twilio', templates: [] });
 let started = null;
@@ -111,7 +114,7 @@ check('Action name: required, 0 / 256, tracking-report placeholder', Boolean(nam
 const from = byId('bulk-sms-from');
 check('From phone number lists the sub-account numbers, default first', from && [...from.options].map((o) => o.value).join() === '+15550000000,+15550000001' && from.value === '+15550000000', from ? [...from.options].map((o) => o.textContent).join(' | ') : 'missing');
 check('Pick an SMS template lists templates / snippets', Boolean(labelled(/^Pick an SMS template$/)) && text(byId('bulk-sms-template')).includes('Diwali greeting'));
-check('SMS Message toolbar: media, emoji, merge tags, more', ['Insert media', 'Insert Emoji', 'Insert merge tag', 'More options'].every((l) => btn(l, dlg())), [...dlg().querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).filter(Boolean).join(','));
+check('SMS Message toolbar: media, emoji, custom values, more', ['Insert media', 'Insert emoji', 'Custom values', 'More options'].every((l) => btn(l, dlg())), [...dlg().querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).filter(Boolean).join(','));
 check('Attach files (max 5 MB each)', text(dlg()).includes('Attach files (max 5 MB each)'));
 const radios = [...dlg().querySelectorAll('input[type="radio"]')];
 check('Mode: three choices, all at once by default', radios.length === 3 && radios[0].checked && ['Send all at once', 'Send at scheduled time', 'Send in drip mode'].every((l) => text(dlg()).includes(l)));
@@ -125,6 +128,7 @@ await setValue(byId('bulk-sms-template'), 's1', 'change');
 const msg = byId('bulk-sms-message');
 check('picking a template fills the message', msg.value === 'Hi {{first_name}}, use {{custom_values.offer_code}} today!', msg.value);
 check('preview for the first contact fills merge tags and custom values', text(document.querySelector('[data-testid="bulk-sms-preview"]')) === 'Hi Troy, use DIWALI20 today!', text(document.querySelector('[data-testid="bulk-sms-preview"]') || document.body).slice(0, 200));
+
 
 await click(radios[2]); // drip
 const startLabel = labelled(/Pick a start date & time/);

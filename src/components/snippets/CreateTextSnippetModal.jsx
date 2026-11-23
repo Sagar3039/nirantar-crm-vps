@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { Upload, Plus, Send, Info, Trash2, Loader2, Paperclip } from "lucide-react";
 import { toast } from "sonner";
-import CustomValuesDropdown from "./CustomValuesDropdown";
+import MergeFieldPicker from "@/components/bulk/MergeFieldPicker";
 import EmojiPickerDropdown from "./EmojiPickerDropdown";
 import DevicePhoneMockup from "./DevicePhoneMockup";
 import { sendSmsMessage } from "@/lib/smsService";
@@ -15,6 +15,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, NativeSelect } from "@/components/app/kit";
 import { phoneExampleE164 } from "@/lib/localeDefaults";
+
+/** Snippets are also used in conversations, where appointment fields fill in. */
+const SNIPPET_MERGE_GROUPS = ["appointment"];
 
 // Helper to calculate GSM segments
 function calculateSmsSegments(text = "") {
@@ -296,8 +299,8 @@ export default function CreateTextSnippetModal({
                 </label>
                 <div className="rounded-lg border border-line-2 bg-surface-1 transition-[border-color,box-shadow] focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
                   <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
-                    <EmojiPickerDropdown onSelect={insertAtCursor} />
-                    <CustomValuesDropdown onSelect={insertAtCursor} />
+                    <EmojiPickerDropdown onSelect={insertAtCursor} side="bottom" />
+                    <MergeFieldPicker onInsert={insertAtCursor} accountId={accountId} include={SNIPPET_MERGE_GROUPS} side="bottom" />
                   </div>
                   <textarea
                     id="text-snippet-body"
