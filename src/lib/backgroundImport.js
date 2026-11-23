@@ -64,7 +64,9 @@ export function useBackgroundImport() {
  * The run is a Bulk Action (src/lib/bulkActions.js): its record is written before the first contact, its counters
  * (created / updated / duplicates / failed) as it goes, and every row it could not import is listed with its line and
  * the reason. Rows may carry `_row` (their line in the file); `invalidRows` are rows the caller already rejected
- * ([{ row, label, reason }]) - they count as failed.
+ * ([{ row, label, reason }]) - they count as failed. Rows may also carry `_warnings` (values that didn't fit their
+ * field and were left out, from contactImportModel): once such a row is saved each one is listed with outcome
+ * "warning" and the row counts in stats.warnings.
  */
 export async function runBackgroundImport({
   contactsToImport = [],
@@ -206,6 +208,7 @@ export async function runBackgroundImport({
       updatedIds = [],
       failures = [],
       skips = [],
+      written = [],
       stopped = false
     } = await batchImportContacts(
       rows,
@@ -226,11 +229,14 @@ export async function runBackgroundImport({
       { fileName: displayName, mode: importMode || undefined, shouldStop: () => tracker.cancelRequested }
     );
     const skippedDuplicates = skippedDup + skippedNoMatch;
+    // Saved rows with a value left out (not a date, not one of the dropdown's options, ...): listed, not failed.
+    const warnedRows = Array.from(new Set(written)).filter((i) => valid[i]?.warnings?.length).sort((a, b) => a - b);
     tracker.addErrors([
       ...failures.map((f) => ({ row: lines[f.index], label: rowLabel(rows[f.index]), reason: f.reason, outcome: "failed" })),
+      ...warnedRows.flatMap((i) => valid[i].warnings.map((reason) => ({ row: lines[i], label: rowLabel(rows[i]), reason, outcome: "warning" }))),
       ...skips.map((s) => ({ row: lines[s.index], label: rowLabel(rows[s.index]), reason: SKIP_REASON[s.reason] || "Skipped", outcome: "skipped" }))
     ]);
-    const finalStats = importStats({ invalid: rejected.length, imported, updated, errors, skippedDuplicates: skippedDup, skippedNoMatch });
+    const finalStats = importStats({ invalid: rejected.length, imported, updated, errors, skippedDuplicates: skippedDup, skippedNoMatch, warnings: warnedRows.length });
 
     const completedAt = new Date().toISOString();
     const isSuccess = imported > 0 || updated > 0 || (skippedDuplicates > 0 && errors === 0);
@@ -330,6 +336,7 @@ export async function runBackgroundImport({
       updatedIds,
       workflowEnrolledCount,
       invalid: rejected.length,
+      warnings: warnedRows.length,
       cancelled: stopped,
       bulkActionId: tracker.id,
       bulkStatus,
@@ -357,8 +364,9 @@ export async function runBackgroundImport({
     }
 
     const failedRows = errors + rejected.length;
-    (failedRows ? toast.warning : toast.success)(
-      `${stopped ? "Import cancelled" : "Import complete"}: ${imported} contacts imported${updated ? `, ${updated} updated` : ""}${skippedDuplicates ? `, ${skippedDuplicates} skipped` : ""}${failedRows ? `, ${failedRows} failed (see Bulk Actions for the rows and reasons)` : ""}`,
+    const leftOut = warnedRows.length ? `, ${warnedRows.length} with a value left out` : "";
+    (failedRows || warnedRows.length ? toast.warning : toast.success)(
+      `${stopped ? "Import cancelled" : "Import complete"}: ${imported} contacts imported${updated ? `, ${updated} updated` : ""}${skippedDuplicates ? `, ${skippedDuplicates} skipped` : ""}${leftOut}${failedRows ? `, ${failedRows} failed` : ""}${failedRows || leftOut ? " (see Bulk Actions for the rows and reasons)" : ""}`,
       { duration: 6000 }
     );
 

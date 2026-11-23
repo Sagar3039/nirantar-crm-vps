@@ -5,6 +5,9 @@
  * every Deal write still goes through dealWriteFields() in src/lib/pipelineOps.js.
  */
 import { stagesForEditing } from "./stageModel.js";
+import {
+  coerceCustomFieldValue, customFieldKeyName, customFieldKind, customFieldTypeLabel, detectDateOrder as detectColumnDateOrder,
+} from "../../../lib/customFieldValues.js";
 
 /* ── Fields ─────────────────────────────────────────────────────────────────────────────────── */
 
@@ -48,37 +51,55 @@ export function normalizeHeader(h) {
     .replace(/ percent$/, "");
 }
 
-/** The built-in fields plus the sub-account's opportunity custom fields (key "cf:<CustomField id>"). */
+/**
+ * The built-in fields plus the sub-account's opportunity custom fields (key "cf:<CustomField id>"; the caller passes
+ * Opportunity fields only). Each has a group ("Standard fields", or the custom field's folder) and a type label for
+ * the field picker; a custom field matches a header by its name or its merge-tag key ({{opportunity.x}} / x).
+ */
 export function importFields(customFields = []) {
   const custom = (customFields || [])
     .filter((cf) => cf && cf.id)
     .map((cf) => {
       const label = String(cf.field_name || cf.name || "Custom field");
-      return { key: `cf:${cf.id}`, label, aliases: [normalizeHeader(label)], custom: cf };
-    });
-  return [...IMPORT_FIELDS, ...custom];
+      const aliases = Array.from(new Set([normalizeHeader(label), customFieldKeyName(cf)].filter(Boolean)));
+      return {
+        key: `cf:${cf.id}`, label, aliases, custom: cf, group: String(cf.folder || "").trim() || "Custom fields",
+        typeLabel: customFieldTypeLabel(cf), kind: customFieldKind(cf),
+      };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+  return [...IMPORT_FIELDS.map((f) => ({ ...f, group: "Standard fields", typeLabel: STANDARD_TYPE[f.key] || "Text" })), ...custom];
 }
 
+const STANDARD_TYPE = { value: "Monetary", probability: "Number", close_date: "Date", status: "Dropdown", stage: "Dropdown", pipeline: "Dropdown", tags: "Tags", owner: "User" };
+
 /**
- * Picks a field for each CSV column (array of field keys, "" = not imported). Exact header matches first, then weak
- * aliases, then a header that contains an alias as whole words (the longest alias wins, so "Contact Phone Number"
- * is the phone, not the contact name). Each field is used once.
+ * Picks a field for each CSV column (array of field keys, "" = not imported). In order: a built-in field's own name
+ * (its label or first alias), a custom field's exact name / key (so a custom "Revenue" beats Value's synonym
+ * "revenue"), the built-in fields' other aliases, weak aliases, then a header that contains an alias as whole words
+ * (the longest alias wins, so "Contact Phone Number" is the phone, not the contact name). Each field is used once.
  */
 export function autoMapColumns(headers = [], fields = IMPORT_FIELDS) {
   const norm = headers.map(normalizeHeader);
   const mapping = headers.map(() => "");
   const used = new Set();
   const claim = (i, key) => { mapping[i] = key; used.add(key); };
-
-  for (const pass of ["aliases", "weakAliases"]) {
-    for (const f of fields) {
+  const exact = (list, pickAliases) => {
+    for (const f of list) {
       if (used.has(f.key)) continue;
-      for (const a of f[pass] || []) {
+      for (const a of pickAliases(f)) {
         const i = norm.findIndex((h, idx) => !mapping[idx] && h === a);
         if (i >= 0) { claim(i, f.key); break; }
       }
     }
-  }
+  };
+  const builtIn = fields.filter((f) => !f.custom);
+  const custom = fields.filter((f) => f.custom);
+
+  exact(builtIn, (f) => [normalizeHeader(f.label), ...(f.aliases || []).slice(0, 1)]);
+  exact(custom, (f) => f.aliases || []);
+  exact(builtIn, (f) => (f.aliases || []).slice(1));
+  exact(fields, (f) => f.weakAliases || []);
   norm.forEach((h, i) => {
     if (mapping[i] || !h) return;
     let best = null;
@@ -256,6 +277,8 @@ export function buildImportRows(dataRows = [], mapping = [], ctx = {}) {
   const customById = new Map((customFields || []).map((cf) => [String(cf.id), cf]));
   const colOf = (key) => mapping.indexOf(key);
   const cfCols = mapping.map((k, i) => [k, i]).filter(([k]) => k && k.startsWith("cf:"));
+  // Short dates in a custom date column: day first unless that column's values say month first, else ctx.dateOrder.
+  const cfDateOrder = new Map(cfCols.map(([, idx]) => [idx, detectColumnDateOrder(dataRows.map((r) => r?.[idx]), dateOrder)]));
 
   return dataRows.map((cells, i) => {
     const cell = (key) => {
@@ -335,18 +358,18 @@ export function buildImportRows(dataRows = [], mapping = [], ctx = {}) {
     const lostReason = cell("lost_reason");
     if (lostReason) { deal.lost_reason = lostReason.slice(0, 120); provided.add("lost_reason"); }
 
+    // Custom values in their field's type (number, "YYYY-MM-DD", Yes / No, an option as it is spelled). A value
+    // that doesn't fit is left out with a note; the rest of the row is imported.
     for (const [key, idx] of cfCols) {
       const raw = String(cells?.[idx] ?? "").trim();
       if (!raw) continue;
       const id = key.slice(3);
       const def = customById.get(id);
-      let v = raw;
-      if (def && /number|numeric|monetary|currency/i.test(String(def.field_type || ""))) {
-        const n = parseMoney(raw);
-        if (n.error) warnings.push(`${def.field_name || "Custom field"}: ${n.error}, kept as text`);
-        else v = n.value;
-      }
-      deal.custom_fields[id] = v;
+      if (!def) continue;
+      const res = coerceCustomFieldValue(def, cells[idx], { dateOrder: cfDateOrder.get(idx) || dateOrder });
+      if (res.error) { warnings.push(`${res.error}, so it was left out`); continue; }
+      if (res.empty) continue;
+      deal.custom_fields[id] = res.value;
       provided.add("custom_fields");
     }
 

@@ -749,7 +749,8 @@ export default function AccountContacts() {
       return;
     }
 
-    const csvContent = exportContactsToCsv(targetContacts, customFields);
+    // Contact custom fields only (never the Opportunity / Business ones), one column each; imports back as it is.
+    const csvContent = exportContactsToCsv(targetContacts, contactFieldDefs);
     const filename = selected.length > 0
       ? `selected-contacts-${selected.length}.csv`
       : `contacts-${activeSmartList.toLowerCase().replace(/\s+/g, "-")}.csv`;
@@ -775,7 +776,8 @@ export default function AccountContacts() {
         return;
       }
 
-      const { contacts: parsed, rejected } = parseContactsCsvReport(text, accountId, fileName);
+      // Columns are matched like the import wizard: custom fields by name / key into custom_fields[<field id>].
+      const { contacts: parsed, rejected } = parseContactsCsvReport(text, accountId, fileName, { customFields: contactFieldDefs });
       if (parsed.length === 0) {
         toast.error("No valid contact records found in CSV");
         return;
