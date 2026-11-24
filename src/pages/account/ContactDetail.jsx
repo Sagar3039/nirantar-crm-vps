@@ -194,13 +194,25 @@ export default function ContactDetail() {
   const [msgError, setMsgError] = useState("");
   const [selectedMsgDetails, setSelectedMsgDetails] = useState(null);
 
-  // Right Panel States
-  const [rightPanel, setRightPanel] = useState("Activity");
-  const [mainView, setMainView] = useState("panel");
+  // Right Panel States (default to Conversation view as requested)
+  const queryTab = new URLSearchParams(location.search).get("tab");
+  const [rightPanel, setRightPanel] = useState(queryTab && queryTab !== "Conversation" ? queryTab : "Activity");
+  const [mainView, setMainView] = useState(queryTab ? (queryTab === "Conversation" ? "Conversation" : "panel") : "Conversation");
   const [activities, setActivities] = useState([]);
   const [activityFilter, setActivityFilter] = useState("all");
   const [snippets, setSnippets] = useState([]);
   const [showRightPanel, setShowRightPanel] = useState(true);
+
+  useEffect(() => {
+    const tab = new URLSearchParams(location.search).get("tab");
+    if (tab) {
+      if (tab === "Conversation") setMainView("Conversation");
+      else {
+        setRightPanel(tab);
+        setMainView("panel");
+      }
+    }
+  }, [location.search]);
   const [starred, setStarred] = useState(() => {
     try {
       const raw = localStorage.getItem(`nirantar_starred_${accountId}`);
