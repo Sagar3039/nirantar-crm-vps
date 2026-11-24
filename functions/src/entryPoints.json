@@ -324,6 +324,10 @@
     "src/calendarBooking.js",
     "createBooking"
   ],
+  "createEmailIdentity": [
+    "src/email.js",
+    "createEmailIdentity"
+  ],
   "createPaymentLinkForContact": [
     "src/wave/payments.js",
     "createPaymentLinkForContact"
@@ -419,6 +423,10 @@
   "getCampaignStats": [
     "src/marketing.js",
     "getCampaignStats"
+  ],
+  "getEmailIdentityStatus": [
+    "src/email.js",
+    "getEmailIdentityStatus"
   ],
   "getEmailStatus": [
     "src/email.js",
@@ -816,6 +824,10 @@
     "src/growth/emailEvents.js",
     "cloudFunctions.sendgridEvents"
   ],
+  "sesEvents": [
+    "src/growth/sesEvents.js",
+    "sesEvents"
+  ],
   "setDefaultCountryCode": [
     "src/twilioCredentials.js",
     "setDefaultCountryCode"
@@ -983,6 +995,10 @@
   "validateSendGridKey": [
     "src/email.js",
     "validateSendGridKey"
+  ],
+  "validateSesCredentials": [
+    "src/email.js",
+    "validateSesCredentials"
   ],
   "validateTwilioCredentials": [
     "src/twilioNumbers.js",

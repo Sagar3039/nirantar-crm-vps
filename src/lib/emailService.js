@@ -19,13 +19,16 @@ export async function getEmailStatus(subAccountId = null) {
 /**
  * Saves email settings. Pass only the fields you want to change - omitted
  * or blank fields (including api_key) keep their previously saved value.
+ * Supports both AWS SES and SendGrid configurations.
  */
-export async function saveEmailSettings(subAccountId, { api_key, from_email, sender_name } = {}) {
+export async function saveEmailSettings(subAccountId, { provider, api_key, from_email, sender_name, ses } = {}) {
   const res = await httpsCallable(functions, "saveEmailSettings")({
     subAccountId,
+    provider,
     api_key,
     from_email,
     sender_name,
+    ses,
   });
   return res.data;
 }
@@ -87,6 +90,42 @@ export async function validateSendGridKey(subAccountId = null, api_key = null) {
   const res = await httpsCallable(functions, "validateSendGridKey")({
     subAccountId,
     api_key,
+  });
+  return res.data;
+}
+
+/**
+ * Validates AWS SES connection and checks account sending limits/sandbox status.
+ */
+export async function validateSesCredentials(subAccountId = null, { access_key_id, secret_access_key, region } = {}) {
+  const res = await httpsCallable(functions, "validateSesCredentials")({
+    subAccountId,
+    access_key_id,
+    secret_access_key,
+    region,
+  });
+  return res.data;
+}
+
+/**
+ * Initiates Easy DKIM verification for a domain or email address in AWS SES.
+ * Returns CNAME tokens required for DNS setup.
+ */
+export async function createEmailIdentity(subAccountId, domainOrEmail) {
+  const res = await httpsCallable(functions, "createEmailIdentity")({
+    subAccountId,
+    domainOrEmail,
+  });
+  return res.data;
+}
+
+/**
+ * Checks verification and DKIM status for an identity in AWS SES.
+ */
+export async function getEmailIdentityStatus(subAccountId, domainOrEmail = null) {
+  const res = await httpsCallable(functions, "getEmailIdentityStatus")({
+    subAccountId,
+    domainOrEmail,
   });
   return res.data;
 }

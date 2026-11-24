@@ -9,6 +9,7 @@ const modules = [
   require("../automation/growthTriggers"), // form_submitted, email_*, call_*, payment_received, invoice_paid
   require("../growth/reputation"), // sendReviewRequest, reviewWidget
   require("../growth/emailEvents"), // sendgridEvents webhook, A/B subject winner scheduler
+  require("../growth/sesEvents"), // sesEvents webhook (AWS SES delivery/bounce/complaint/click/open via SNS)
   require("../growth/memberships"), // courses, offers, member portal
   require("../growth/aiAgents"), // Conversation AI
 ];

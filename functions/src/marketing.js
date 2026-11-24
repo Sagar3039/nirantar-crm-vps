@@ -1,5 +1,6 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const sgMail = require("./lib/sendgrid"); // lazy @sendgrid/mail
+const { resolveEmailProvider, determineProvider } = require("./lib/emailProvider");
 const twilio = require("twilio");
 const { requireActiveUser, requireAccountAccess, requirePermission, requireString } = require("./lib/guard");
 const { getEmailSettingsDoc, getTwilioCredDoc } = require("./lib/credentialsStore");
@@ -161,20 +162,39 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
   const providerAccount = emailAccountOf(settings);
   try {
     // A locked account sends nothing; the wallet only pays for email that goes through the platform's SendGrid,
-    // prepaid per message (refused when the wallet cannot cover it, given back when SendGrid refuses it).
+    // prepaid per message (refused when the wallet cannot cover it, given back when provider refuses it).
     const mailbox = await resolveSendingMailbox(senderId, campaign.mailbox_provider || null);
     if (mailbox) {
       if (hooks.checkNotLocked) await hooks.checkNotLocked(accountId);
       result = await sendFromMailbox(mailbox, { to, subject, html, text, fromName });
     } else {
-      const apiKey = settings?.api_key;
-      if (!apiKey || !fromEmail) throw new Error("No sending mailbox: connect Gmail/Outlook in Settings → Email Synchronization, or configure SendGrid with a from address.");
+      const providerType = determineProvider(settings);
+      if (providerType === "sendgrid" && !settings?.api_key) {
+        throw new Error("No sending mailbox: connect Gmail/Outlook in Settings → Email Synchronization, or configure SendGrid in Settings → Email Services.");
+      }
+      if (!fromEmail) {
+        throw new Error("No verified 'From' email address configured. Set one in Settings → Email Services.");
+      }
       if (hooks.checkCanSend) ticket = await hooks.checkCanSend(accountId, { service: "email", account: providerAccount, units: 1, originKey: `cmp:${campaign.id || "x"}:${recipientId || contact.id}:${crypto.randomUUID()}` });
-      sgMail.setApiKey(apiKey);
-      // custom_args come back on every SendGrid event webhook call, so sendgridEvents can find this recipient.
-      const customArgs = recipientId ? { recipient_id: String(recipientId), campaign_id: String(campaign.id || "") } : undefined;
-      const [res] = await sgMail.send({ to, from: { email: fromEmail, name: fromName }, subject, html, text, ...(customArgs ? { customArgs } : {}) });
-      result = { provider: "sendgrid", id: res?.headers?.["x-message-id"] };
+
+      const provider = resolveEmailProvider(settings);
+      const customTags = recipientId
+        ? {
+            recipient_id: String(recipientId),
+            campaign_id: String(campaign.id || ""),
+            sub_account_id: String(accountId || ""),
+          }
+        : undefined;
+
+      const sendRes = await provider.send({
+        to,
+        from: { email: fromEmail, name: fromName },
+        subject,
+        html,
+        text,
+        tags: customTags,
+      });
+      result = { provider: sendRes.provider, id: sendRes.id };
     }
   } catch (err) {
     if (ticket && hooks.releaseUsage) await hooks.releaseUsage(ticket, "provider_rejected");
@@ -185,13 +205,15 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
     type: "email", title: subject, description: baseText, contact_id: contact.id,
     contact_name: contact.first_name && contact.last_name ? `${contact.first_name} ${contact.last_name}` : to,
     sub_account_id: accountId, owner_email: senderEmail, owner_name: senderName, sender_id: senderId, sender_name: senderName,
-    sender_email: senderEmail, from_email: result.from || fromEmail, email_provider: result.provider || "sendgrid",
+    sender_email: senderEmail, from_email: result.from || fromEmail, email_provider: result.provider || "ses",
     status: "sent", direction: "outbound", campaign_id: campaign.id, created_date: new Date().toISOString(),
   });
   // Only email sent through the platform's email service is metered; a connected Gmail / Outlook mailbox
   // sends through the customer's own account (same as one-to-one emails in Conversations).
-  if ((result.provider || "sendgrid") === "sendgrid") await hooks.recordEmail(accountId, 1, result.id || null, { account: providerAccount, ticket });
-  return { ok: true, contactId: contact.id, messageId: result.id, links, provider: result.provider || "sendgrid", subject };
+  if (result.provider === "sendgrid" || result.provider === "ses") {
+    await hooks.recordEmail(accountId, 1, result.id || null, { account: providerAccount, ticket });
+  }
+  return { ok: true, contactId: contact.id, messageId: result.id, links, provider: result.provider || "ses", subject };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -355,6 +377,23 @@ async function runCampaign({ campaign, accountId, sender }) {
       if (r.ok) sent++; else failed++;
       if (r.delivered) delivered++;
     }));
+
+    // Deliverability circuit breaker: auto-pause if campaign bounce rate exceeds 4% after 50 sends
+    if (channel === "email" && sent >= 50 && campaign.id) {
+      const snap = await db.collection("Campaign").doc(campaign.id).get();
+      const bounceCount = snap.data()?.bounce_count || 0;
+      if (bounceCount / sent >= 0.04) {
+        const ratePercent = ((bounceCount / sent) * 100).toFixed(1);
+        require("firebase-functions/logger").warn(`[marketing] Campaign ${campaign.id} paused by circuit breaker: bounce rate ${ratePercent}%`);
+        await db.collection("Campaign").doc(campaign.id).update({
+          status: "paused",
+          paused_reason: "high_bounce_rate_protection",
+          last_error: `Bounce rate exceeded safety threshold (${ratePercent}% >= 4.0%). Paused automatically to protect sender reputation.`,
+          updated_at: now(),
+        });
+        break;
+      }
+    }
   }
   // A/B remainder waits for the winner (campaignAbWinnerScheduler sends it).
   const held = abActive ? groups.hold : [];
@@ -484,12 +523,23 @@ async function deliverTestEmail({ accountId, caller, request, subject, html, tex
   try {
     if (mailbox) await sendFromMailbox(mailbox, { to, subject, html, text, fromName: fromName || "Nirantar CRM" });
     else {
-      if (!settings?.api_key || !(fromEmail || settings?.from_email)) throw new Error("No sending mailbox: connect Gmail or Outlook in Settings → Email Synchronization.");
-      // A test through the platform's SendGrid is a billable email like any other (prepaid, given back on failure).
+      const providerType = determineProvider(settings);
+      if (providerType === "sendgrid" && !settings?.api_key) throw new Error("No sending mailbox: connect Gmail or Outlook in Settings → Email Synchronization, or configure SendGrid.");
+      const resolvedFrom = fromEmail || settings?.from_email;
+      if (!resolvedFrom) throw new Error("No verified 'From' email configured. Set one in Settings → Email Services.");
+
+      // A test through the platform's email service is a billable email like any other (prepaid, given back on failure).
       if (hooks.checkCanSend) ticket = await hooks.checkCanSend(accountId, { service: "email", account: providerAccount, units: 1, originKey: `email:test:${crypto.randomUUID()}` });
-      sgMail.setApiKey(settings.api_key);
-      const [res] = await sgMail.send({ to, from: { email: fromEmail || settings.from_email, name: fromName || "Nirantar CRM" }, subject, html, text });
-      if (hooks.recordEmail) await hooks.recordEmail(accountId, 1, res?.headers?.["x-message-id"] || null, { account: providerAccount, ticket });
+
+      const provider = resolveEmailProvider(settings);
+      const res = await provider.send({
+        to,
+        from: { email: resolvedFrom, name: fromName || "Nirantar CRM" },
+        subject,
+        html,
+        text,
+      });
+      if (hooks.recordEmail) await hooks.recordEmail(accountId, 1, res?.id || null, { account: providerAccount, ticket });
     }
   } catch (err) {
     if (ticket && hooks.releaseUsage) await hooks.releaseUsage(ticket, "provider_rejected");

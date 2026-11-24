@@ -294,9 +294,9 @@ async function sendToRecipient({ action, recipient, creator, settings }) {
   }
 
   if (result.ok) {
-    // Email through a mailbox (Gmail / Outlook) has no delivery webhook: accepted counts as delivered. SendGrid email
+    // Email through a mailbox (Gmail / Outlook) has no delivery webhook: accepted counts as delivered. SendGrid and AWS SES email
     // and every SMS / WhatsApp are counted delivered by their delivery webhooks instead.
-    const deliveredNow = action.channel === "email" && result.provider !== "sendgrid";
+    const deliveredNow = action.channel === "email" && result.provider !== "sendgrid" && result.provider !== "ses";
     await ref.update({
       status: "sent", sent_at: new Date().toISOString(), delivered: deliveredNow, provider_message_id: result.messageId || null, subject: result.subject || null,
       links: result.links || [], error: null, updated_at: new Date().toISOString(),
@@ -448,6 +448,27 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
         });
         if (problems.length) errors.splice(0, errors.length, ...rec.capErrors(errors, problems));
         await writeCounts(ref, actionId, batchNo, inc, problems.length ? { errors, error_count: FieldValue.increment(problems.length) } : {});
+
+        // Deliverability circuit breaker: auto-pause if bounce rate exceeds safety threshold (4% after 50 sends)
+        if (action.channel === "email" && done >= 50) {
+          const checkDoc = await ref.get();
+          const currentStats = checkDoc.data()?.stats || {};
+          const sentCount = (currentStats.sent || 0) + (currentStats.delivered || 0);
+          const bouncedCount = currentStats.bounced || 0;
+          if (sentCount >= 50 && (bouncedCount / sentCount) >= 0.04) {
+            stopped = "paused";
+            const ratePercent = ((bouncedCount / sentCount) * 100).toFixed(1);
+            const reason = `Bounce rate (${ratePercent}% >= 4.0%) exceeded deliverability safety threshold. Paused automatically to protect email sender reputation.`;
+            await ref.update({
+              status: "paused",
+              paused_reason: reason,
+              paused_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            });
+            require("firebase-functions/logger").warn(`[bulk] Circuit breaker tripped for ${actionId}: ${reason}`);
+            break;
+          }
+        }
       }
     }
 

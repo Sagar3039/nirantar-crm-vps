@@ -14,6 +14,7 @@
 const crypto = require("node:crypto");
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const sgMail = require("../lib/sendgrid"); // lazy @sendgrid/mail
+const { resolveEmailProvider, determineProvider } = require("../lib/emailProvider");
 const { db } = require("../lib/admin");
 const { requireAccountAccess, requirePermission, requireString } = require("../lib/guard");
 const { renderTemplate, loadMergeContext } = require("../lib/templateRender");
@@ -84,12 +85,27 @@ async function sendEmail({ subAccountId, sentBy, to, subject, text }) {
     return { provider: r.provider || "mailbox", from: r.from || null };
   }
   const settings = await getEmailSettingsDoc(subAccountId);
-  if (!settings?.api_key || !settings?.from_email) {
-    throw new Error("No sending mailbox: connect Gmail or Outlook in Settings → Email Synchronization, or configure SendGrid with a from address.");
+  const providerType = determineProvider(settings);
+  if (providerType === "sendgrid" && !settings?.api_key) {
+    throw new Error("No sending mailbox: connect Gmail or Outlook in Settings → Email Synchronization, or configure SendGrid in Settings → Email Services.");
   }
-  sgMail.setApiKey(settings.api_key);
-  await sgMail.send({ to, from: { email: settings.from_email, name: settings.sender_name || sentBy?.name || "" }, subject, html, text });
-  return { provider: "sendgrid", from: settings.from_email };
+  if (!settings?.from_email) {
+    throw new Error("No verified 'From' email configured. Set one in Settings → Email Services.");
+  }
+
+  const provider = resolveEmailProvider(settings);
+  const res = await provider.send({
+    to,
+    from: { email: settings.from_email, name: settings.sender_name || sentBy?.name || "" },
+    subject,
+    html,
+    text,
+    tags: {
+      sub_account_id: String(subAccountId || ""),
+      type: "reputation_review_request",
+    },
+  });
+  return { provider: res.provider || providerType, from: settings.from_email, id: res.id };
 }
 
 /**

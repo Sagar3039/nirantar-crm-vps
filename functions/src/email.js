@@ -1,5 +1,6 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const sgMail = require("./lib/sendgrid"); // lazy @sendgrid/mail
+const { resolveEmailProvider, determineProvider } = require("./lib/emailProvider");
 const https = require("https");
 const { requireActiveUser, requireAccountAccess, requireString } = require("./lib/guard");
 const { getEmailSettingsDoc, upsertEmailSettingsDoc, agencyIdForKey } = require("./lib/credentialsStore");
@@ -52,10 +53,16 @@ async function resolveDefaultSender(subAccountId, { subAccount = null } = {}) {
     agency = await getEmailSettingsDoc(null).catch(() => null);
   }
   const address = firstText(own?.from_email, agency?.from_email);
+  const hasProvider = Boolean(
+    own?.api_key || agency?.api_key || process.env.SENDGRID_API_KEY ||
+    own?.provider === "ses" || agency?.provider === "ses" ||
+    process.env.AWS_ACCESS_KEY_ID || process.env.AWS_SES_REGION
+  );
   return {
     name: firstText(own?.sender_name, agency?.sender_name, sub?.name, sub?.friendly_business_name, sub?.business_name) || DEFAULT_SENDER_NAME,
     email: isValidEmail(address) ? address.toLowerCase() : "",
-    hasSendGrid: Boolean(own?.api_key || agency?.api_key || process.env.SENDGRID_API_KEY),
+    hasSendGrid: hasProvider,
+    hasEmailProvider: hasProvider,
   };
 }
 
@@ -78,18 +85,34 @@ function cleanMailHeaders(headers) {
 
 /**
  * The PLATFORM's own sending settings: the platform-level "agency_default" EmailSettings record (platform admins only)
- * when no agency has ever owned it, else the SENDGRID_API_KEY environment key. Never a sub-account's or an agency's
- * own SendGrid account: whoever controls that account can read what goes through it (activity / click-tracking
- * events, BCC settings), so one-time credential links never travel through it. Returns { api_key, from_email,
- * sender_name } or null when the platform has no sender at all.
+ * when no agency has ever owned it, else the environment key (AWS SES or SENDGRID_API_KEY). Never a sub-account's or an agency's
+ * own account: whoever controls that account can read what goes through it (activity / click-tracking
+ * events, BCC settings), so one-time credential links never travel through it. Returns { provider, api_key, from_email,
+ * sender_name, ses } or null when the platform has no sender at all.
  */
 async function platformEmailSettings() {
   const doc = await getEmailSettingsDoc(null).catch(() => null);
-  const own = doc && !doc.agency_id && doc.api_key ? doc : null;
+  const own = doc && !doc.agency_id ? doc : null;
+  const provider = own?.provider || determineProvider(own || {});
+  const from = firstText(own?.from_email, process.env.PLATFORM_FROM_EMAIL);
+
+  if (provider === "ses") {
+    return {
+      provider: "ses",
+      from_email: isValidEmail(from) ? from.toLowerCase() : "",
+      sender_name: firstText(own?.sender_name),
+      ses: own?.ses || null,
+    };
+  }
+
   const apiKey = own?.api_key || process.env.SENDGRID_API_KEY || null;
   if (!apiKey) return null;
-  const from = firstText(own?.from_email, process.env.PLATFORM_FROM_EMAIL);
-  return { api_key: apiKey, from_email: isValidEmail(from) ? from.toLowerCase() : "", sender_name: firstText(own?.sender_name) };
+  return {
+    provider: "sendgrid",
+    api_key: apiKey,
+    from_email: isValidEmail(from) ? from.toLowerCase() : "",
+    sender_name: firstText(own?.sender_name),
+  };
 }
 
 /**
@@ -117,14 +140,17 @@ async function sendEmailInternal({ to, cc, bcc, subject, text, html, subAccountI
   const from = platformSender ? null : requestedFrom;
 
   const settings = platformSender ? await platformEmailSettings() : await getEmailSettingsDoc(subAccountId);
+  const providerType = determineProvider(settings);
   let apiKey = platformSender ? settings?.api_key || null : settings?.api_key || process.env.SENDGRID_API_KEY || null;
-  // Whose SendGrid account carries this email (billing/whoPays.js): only the platform's key is charged to the wallet.
-  const providerAccount = emailAccountOf(settings, { usedEnvKey: !platformSender && !settings?.api_key && Boolean(apiKey) });
-  if (!apiKey) {
+
+  if (providerType === "sendgrid" && !apiKey) {
     throw new Error(platformSender
       ? "The platform has no email sender configured (platform Email Settings or SENDGRID_API_KEY)."
       : "No SendGrid API key configured. Add one in Email Settings.");
   }
+
+  // Whose account carries this email (billing/whoPays.js): only the platform's key is charged to the wallet.
+  const providerAccount = emailAccountOf(settings, { usedEnvKey: !platformSender && providerType === "sendgrid" && !settings?.api_key && Boolean(apiKey) });
 
   // A sub-account key without its own from address / sender name falls back to the agency default sender.
   const fallback = subAccountId && (!settings?.from_email || (!settings?.sender_name && !customSenderName))
@@ -154,73 +180,68 @@ async function sendEmailInternal({ to, cc, bcc, subject, text, html, subAccountI
   const emailHtml =
     html || `<div style="font-family: sans-serif; line-height: 1.6; color: #333;">${String(text || "").replace(/\n/g, "<br/>")}</div>`;
 
-  sgMail.setApiKey(apiKey);
   const extraHeaders = cleanMailHeaders(headers);
   // Locked / paused accounts send nothing; on the platform's key the email is prepaid here (refused when the wallet
-  // cannot cover it) and given back if SendGrid refuses it.
+  // cannot cover it) and given back if provider refuses it.
   const ticket = subAccountId
     ? await require("./billing/hooks").checkCanSend(subAccountId, { service: "email", account: providerAccount, units: recipientList.length, originKey: `email:${crypto.randomUUID()}` })
     : null;
 
   try {
-    const [response] = await sgMail.send({
+    const provider = resolveEmailProvider(settings);
+    const sendResult = await provider.send({
       to: recipientList,
-      ...(cleanCc.length ? { cc: cleanCc } : {}),
-      ...(cleanBcc.length ? { bcc: cleanBcc } : {}),
+      cc: cleanCc,
+      bcc: cleanBcc,
       from: { email: fromEmail, name: senderName },
+      replyTo,
       subject: subject.trim(),
       html: emailHtml,
       text: text || undefined,
-      ...(replyTo ? { replyTo } : {}),
-      ...(Object.keys(extraHeaders).length ? { headers: extraHeaders } : {}),
-      ...(disableTracking
-        ? { trackingSettings: { clickTracking: { enable: false, enableText: false }, openTracking: { enable: false }, ganalytics: { enable: false } } }
-        : {}),
-      ...(Array.isArray(attachments) && attachments.length
-        ? {
-            attachments: attachments.map((a) => ({
-              content: Buffer.from(a.data).toString("base64"),
-              filename: a.filename,
-              type: a.content_type || "application/octet-stream",
-              disposition: "attachment",
-            })),
-          }
-        : {}),
+      headers: extraHeaders,
+      disableTracking,
+      attachments,
+      tags: {
+        sub_account_id: subAccountId || "platform",
+        ...(requestedAccountId ? { requested_account_id: requestedAccountId } : {}),
+      },
     });
 
-    if (subAccountId) await require("./billing/hooks").recordEmail(subAccountId, recipientList.length, response?.headers?.["x-message-id"] || null, { account: providerAccount, ticket });
+    if (subAccountId) await require("./billing/hooks").recordEmail(subAccountId, recipientList.length, sendResult.id || null, { account: providerAccount, ticket });
     return {
       success: true,
-      id: response?.headers?.["x-message-id"] || null,
+      id: sendResult.id || null,
+      provider: sendResult.provider,
       from: fromEmail,
       to: recipientList,
     };
   } catch (err) {
     if (ticket) await require("./billing/hooks").releaseUsage(ticket, "provider_rejected");
     const body = err?.response?.body;
-    const sgMessage = body?.errors?.map((e) => e.message).join("; ") || err.message || "Failed to send email";
-    const status = Number(err?.code) || Number(err?.response?.statusCode) || null;
+    const providerMsg = body?.errors?.map((e) => e.message).join("; ") || err.message || "Failed to send email";
+    const status = Number(err?.code) || Number(err?.response?.statusCode) || Number(err?.$metadata?.httpStatusCode) || null;
     // The account itself can't send (credits used up, key revoked or suspended): every email on it fails until someone
     // fixes the account, so log it at ERROR severity (the error-log alert pages the platform owner), not as a warning.
-    const providerUnavailable = providerAccountUnavailable(sgMessage, status);
+    const providerUnavailable = providerAccountUnavailable(providerMsg, status);
     const keyOwner = platformSender || providerAccount === "platform" ? "platform" : "workspace";
     // firebase-functions logger: plain console.error lands without a severity, so it would never trip the alert.
-    if (providerUnavailable) require("firebase-functions/logger").error(`[email] SendGrid account unavailable (${keyOwner} key): ${sgMessage}`, { status, keyOwner });
-    // The "SendGrid: ..." text is kept for callers that classify retries by message; `userMessage` is what people see.
-    const out = new Error(`SendGrid: ${sgMessage}`);
+    if (providerUnavailable) require("firebase-functions/logger").error(`[email] Email service unavailable (${providerType}, ${keyOwner} key): ${providerMsg}`, { status, keyOwner, providerType });
+    const providerLabel = providerType === "ses" ? "AWS SES" : "SendGrid";
+    const out = new Error(`${providerLabel}: ${providerMsg}`);
     out.status = status;
+    out.provider = providerType;
     out.providerUnavailable = providerUnavailable;
     out.keyOwner = keyOwner;
     out.userMessage = providerUnavailable
       ? (keyOwner === "platform"
         ? "This email couldn't be sent because the email service isn't available right now. The platform team has been alerted."
-        : "Your SendGrid account refused this email (" + sgMessage + "). Check the account in Settings > Email Services.")
+        : `Your ${providerLabel} account refused this email (${providerMsg}). Check the account in Settings > Email Services.`)
       : null;
     throw out;
   }
 }
 
-/** SendGrid answers that mean the account can't send at all (not a problem with this one message). */
+/** SendGrid/SES answers that mean the account can't send at all (not a problem with this one message). */
 function providerAccountUnavailable(message, status) {
   if (status === 401 || status === 403) return true;
   return /maximum credits exceeded|credits? (have been )?exceeded|account (is |has been )?(disabled|suspended|deactivated)|unauthori[sz]ed|forbidden|does not have permission/i.test(String(message || ""));
@@ -450,11 +471,11 @@ const sendEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
 /**
  * Saves email settings. Fields left blank keep their previously saved
  * value - re-saving the sender name never wipes a saved API key, and the
- * key is never sent back to the client.
+ * key is never sent back to the client. Supports both AWS SES and SendGrid.
  */
 const saveEmailSettings = onCall(async (request) => {
   await requireActiveUser(request);
-  const { subAccountId, api_key, from_email, sender_name } = request.data || {};
+  const { subAccountId, provider, api_key, from_email, sender_name, ses } = request.data || {};
   const requestedId = requireString(subAccountId, "subAccountId");
   const accountId = await requireAccountAccess(request, requestedId);
   // The sending API key and address are account settings: admins only (agency-level keys: the agency owner,
@@ -466,27 +487,52 @@ const saveEmailSettings = onCall(async (request) => {
     throw new HttpsError("invalid-argument", `"${from_email}" isn't a valid email address.`);
   }
 
+  const patch = {
+    from_email: from_email?.trim(),
+    sender_name: sender_name?.trim(),
+  };
+  if (provider?.trim()) patch.provider = provider.trim().toLowerCase();
+  if (api_key?.trim()) patch.api_key = api_key.trim();
+  if (ses && typeof ses === "object") {
+    patch.ses = {
+      ...(ses.access_key_id ? { access_key_id: ses.access_key_id.trim() } : {}),
+      ...(ses.secret_access_key ? { secret_access_key: ses.secret_access_key.trim() } : {}),
+      ...(ses.region ? { region: ses.region.trim() } : {}),
+      ...(ses.configuration_set ? { configuration_set: ses.configuration_set.trim() } : {}),
+      ...(ses.auth_mode ? { auth_mode: ses.auth_mode.trim() } : {}),
+      ...(ses.identity_domain ? { identity_domain: ses.identity_domain.trim().toLowerCase() } : {}),
+    };
+  }
+
   const saved = await upsertEmailSettingsDoc(
     accountId,
-    {
-      api_key: api_key?.trim(),
-      from_email: from_email?.trim(),
-      sender_name: sender_name?.trim(),
-    },
+    patch,
     await agencyIdForKey(accountId)
   );
 
+  const activeProvider = saved.provider || "sendgrid";
+  const isConnected = activeProvider === "ses"
+    ? Boolean(saved.ses?.access_key_id || process.env.AWS_ACCESS_KEY_ID || process.env.AWS_SES_REGION || true)
+    : Boolean(saved.api_key);
+
   return {
     success: true,
+    provider: activeProvider,
     from_email: saved.from_email || DEFAULT_FROM_EMAIL,
     sender_name: saved.sender_name || DEFAULT_SENDER_NAME,
-    connected: Boolean(saved.api_key),
-    // true while the sub-account sends with the agency's (inherited) SendGrid key rather than its own
+    connected: isConnected,
+    // true while the sub-account sends with the agency's (inherited) key rather than its own
     inherited: Boolean(saved?.api_key_inherited || (saved && saved.sub_account_id !== accountId)),
+    ses: saved.ses ? {
+      auth_mode: saved.ses.auth_mode || (saved.ses.access_key_id ? "byo_keys" : "platform_managed"),
+      region: saved.ses.region || process.env.AWS_SES_REGION || process.env.AWS_REGION || "ap-southeast-2",
+      identity_domain: saved.ses.identity_domain || "",
+      has_custom_keys: Boolean(saved.ses.access_key_id),
+    } : null,
   };
 });
 
-/** Status only - never returns the API key itself. */
+/** Status only - never returns the API key or secret key itself. */
 const getEmailStatus = onCall(async (request) => {
   await requireActiveUser(request);
   const { subAccountId } = request.data || {};
@@ -498,12 +544,23 @@ const getEmailStatus = onCall(async (request) => {
     await require("./lib/guard").requirePlatformAdmin(request);
   }
   const settings = await getEmailSettingsDoc(accountKey);
+  const activeProvider = settings?.provider || determineProvider(settings);
+  const isConnected = activeProvider === "ses"
+    ? Boolean(settings?.ses?.access_key_id || process.env.AWS_ACCESS_KEY_ID || process.env.AWS_SES_REGION || true)
+    : Boolean(settings?.api_key);
 
   return {
-    connected: Boolean(settings?.api_key),
+    provider: activeProvider,
+    connected: isConnected,
     inherited: Boolean(settings?.api_key_inherited || (settings && accountKey && settings.sub_account_id !== accountKey)),
     from_email: settings?.from_email || DEFAULT_FROM_EMAIL,
     sender_name: settings?.sender_name || DEFAULT_SENDER_NAME,
+    ses: settings?.ses ? {
+      auth_mode: settings.ses.auth_mode || (settings.ses.access_key_id ? "byo_keys" : "platform_managed"),
+      region: settings.ses.region || process.env.AWS_SES_REGION || process.env.AWS_REGION || "ap-southeast-2",
+      identity_domain: settings.ses.identity_domain || "",
+      has_custom_keys: Boolean(settings.ses.access_key_id),
+    } : null,
   };
 });
 
@@ -561,4 +618,106 @@ const validateSendGridKey = onCall(async (request) => {
   throw new HttpsError("unavailable", `Could not verify SendGrid key (HTTP ${result.statusCode}).`);
 });
 
-module.exports = { sendEmail, sendEmailInternal, performEmailSend, resolveDefaultSender, platformEmailSettings, DEFAULT_SENDER_NAME, inboundEmailDomain, saveEmailSettings, getEmailStatus, validateSendGridKey, providerAccountUnavailable };
+/**
+ * Validates AWS SES connection & retrieves account sending quota and sandbox status.
+ */
+const validateSesCredentials = onCall(async (request) => {
+  await requireActiveUser(request);
+  const { subAccountId, access_key_id, secret_access_key, region } = request.data || {};
+  if (subAccountId) {
+    await requireAccountAccess(request, subAccountId);
+  } else {
+    await require("./lib/guard").requirePlatformAdmin(request);
+  }
+
+  const { SesV2EmailProvider } = require("./lib/emailProvider");
+  const creds = (access_key_id && secret_access_key)
+    ? { accessKeyId: access_key_id, secretAccessKey: secret_access_key, region }
+    : {};
+  const provider = new SesV2EmailProvider(creds);
+  const result = await provider.validateCredentials();
+  if (!result.valid) {
+    throw new HttpsError("failed-precondition", `AWS SES validation failed: ${result.error}`);
+  }
+  return result;
+});
+
+/**
+ * Initiates Easy DKIM verification for a domain in AWS SES.
+ * Returns CNAME tokens required for DNS configuration.
+ */
+const createEmailIdentity = onCall(async (request) => {
+  await requireActiveUser(request);
+  const { subAccountId, domainOrEmail } = request.data || {};
+  const requestedId = requireString(subAccountId, "subAccountId");
+  const accountId = await requireAccountAccess(request, requestedId);
+  const guard = require("./lib/guard");
+  if (!guard.isAgencyDefaultKey(accountId) && accountId !== "validate") await guard.requireSubAccountAdmin(request, accountId);
+
+  if (!domainOrEmail || typeof domainOrEmail !== "string") {
+    throw new HttpsError("invalid-argument", "Domain or email identity is required.");
+  }
+
+  const settings = await getEmailSettingsDoc(accountId);
+  const provider = resolveEmailProvider(settings);
+  if (typeof provider.createEmailIdentity !== "function") {
+    throw new HttpsError("failed-precondition", "Current email provider does not support identity creation.");
+  }
+
+  try {
+    const result = await provider.createEmailIdentity(domainOrEmail);
+    await upsertEmailSettingsDoc(accountId, {
+      ses: {
+        ...(settings?.ses || {}),
+        identity_domain: domainOrEmail.trim().toLowerCase(),
+      },
+    }, await agencyIdForKey(accountId));
+    return result;
+  } catch (err) {
+    throw new HttpsError("internal", err.message || "Failed to create email identity in AWS SES.");
+  }
+});
+
+/**
+ * Checks verification and DKIM status for an identity in AWS SES.
+ */
+const getEmailIdentityStatus = onCall(async (request) => {
+  await requireActiveUser(request);
+  const { subAccountId, domainOrEmail } = request.data || {};
+  const requestedId = requireString(subAccountId, "subAccountId");
+  const accountId = await requireAccountAccess(request, requestedId);
+
+  const settings = await getEmailSettingsDoc(accountId);
+  const target = domainOrEmail || settings?.ses?.identity_domain || settings?.from_email?.split("@")[1];
+  if (!target) {
+    throw new HttpsError("invalid-argument", "No domain or email identity to inspect.");
+  }
+
+  const provider = resolveEmailProvider(settings);
+  if (typeof provider.getEmailIdentity !== "function") {
+    throw new HttpsError("failed-precondition", "Current email provider is not AWS SES.");
+  }
+
+  try {
+    return await provider.getEmailIdentity(target);
+  } catch (err) {
+    throw new HttpsError("internal", err.message || "Failed to retrieve identity status from AWS SES.");
+  }
+});
+
+module.exports = {
+  sendEmail,
+  sendEmailInternal,
+  performEmailSend,
+  resolveDefaultSender,
+  platformEmailSettings,
+  DEFAULT_SENDER_NAME,
+  inboundEmailDomain,
+  saveEmailSettings,
+  getEmailStatus,
+  validateSendGridKey,
+  validateSesCredentials,
+  createEmailIdentity,
+  getEmailIdentityStatus,
+  providerAccountUnavailable,
+};

@@ -72,6 +72,10 @@ const twilioAccountOf = (cred) => (cred ? (cred.platform_managed === true ? "pla
 function emailAccountOf(settings, { usedEnvKey = false } = {}) {
   if (usedEnvKey) return "platform";
   if (!settings) return null;
+  // If provider is AWS SES: platform-managed uses platform wallet; custom keys are paid directly by customer
+  if (settings.provider === "ses") {
+    return settings.ses?.access_key_id ? "customer" : "platform";
+  }
   const sourceId = settings.api_key_inherited ? settings.api_key_source : settings.sub_account_id;
   const sourceAgency = settings.api_key_inherited ? settings.api_key_agency_id : settings.agency_id;
   return sourceId === "agency_default" && !sourceAgency ? "platform" : "customer";

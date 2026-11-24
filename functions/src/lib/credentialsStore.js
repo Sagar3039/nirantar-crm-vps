@@ -278,6 +278,11 @@ async function upsertEmailSettingsDoc(accountId, fields, agencyId = null) {
     if (value !== undefined && value !== null && value !== "") patch[key] = value;
   }
 
+  // Merge nested ses config if both existing and patch have it
+  if (existing?.ses && patch.ses && typeof patch.ses === "object") {
+    patch.ses = { ...existing.ses, ...patch.ses };
+  }
+
   if (existing && existing.sub_account_id === accountId) {
     await db.collection(EMAIL_COLLECTION).doc(existing.id).set(patch, { merge: true });
     // existing.api_key may be the inherited one (see getEmailSettingsDoc); it is returned, never written here.
@@ -286,7 +291,8 @@ async function upsertEmailSettingsDoc(accountId, fields, agencyId = null) {
 
   // First save for a sub-account that was inheriting the agency's settings (e.g. only the sender name was
   // changed): the new record has no key of its own, so report the inherited key it keeps sending with.
-  const data = { sub_account_id: accountId, provider: "sendgrid", ...patch };
+  const defaultProvider = process.env.DEFAULT_EMAIL_PROVIDER || (patch.api_key ? "sendgrid" : "ses");
+  const data = { sub_account_id: accountId, provider: patch.provider || defaultProvider, ...patch };
   const ref = await db.collection(EMAIL_COLLECTION).add(data);
   if (!data.api_key && existing?.api_key) {
     return { id: ref.id, ...data, api_key: existing.api_key, api_key_inherited: true };

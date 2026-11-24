@@ -110,11 +110,14 @@ module.exports = {
   smsInbound: smsWebhooks.smsInbound, // also the WhatsApp inbound webhook
   smsStatusCallback: smsWebhooks.smsStatusCallback, // real delivery status (queued/sent/delivered/failed)
 
-  // Email (Twilio SendGrid)
+  // Email (AWS SES & Twilio SendGrid)
   sendEmail: email.sendEmail,
   saveEmailSettings: email.saveEmailSettings,
   getEmailStatus: email.getEmailStatus,
   validateSendGridKey: email.validateSendGridKey, // "Test Connection" without sending a real email
+  validateSesCredentials: email.validateSesCredentials, // Test AWS SES connection and quota
+  createEmailIdentity: email.createEmailIdentity, // Start Easy DKIM for a domain
+  getEmailIdentityStatus: email.getEmailIdentityStatus, // Check DKIM / domain status
 
   // Per-user mailbox synchronization (Gmail API / Microsoft Graph). Emails a
   // user composes are sent FROM their synchronized mailbox via sendEmail.
