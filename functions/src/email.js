@@ -102,12 +102,14 @@ async function platformEmailSettings() {
  * sign-in link, temporary password). `subAccountId` and `from` are then ignored (no tenant settings, no tenant
  * billing); `senderName` is still used as the display name.
  */
-async function sendEmailInternal({ to, subject, text, html, subAccountId: requestedAccountId, from: requestedFrom, replyTo, senderName: customSenderName, attachments, headers, disableTracking = false, platformSender = false }) {
+async function sendEmailInternal({ to, cc, bcc, subject, text, html, subAccountId: requestedAccountId, from: requestedFrom, replyTo, senderName: customSenderName, attachments, headers, disableTracking = false, platformSender = false }) {
   const recipientList = Array.isArray(to) ? to : [to];
   const invalidRecipients = recipientList.filter((addr) => !isValidEmail(addr));
   if (invalidRecipients.length > 0) {
     throw new Error(`Invalid recipient email address: ${invalidRecipients.join(", ")}`);
   }
+  const cleanCc = Array.isArray(cc) ? cc.filter(isValidEmail) : typeof cc === "string" && isValidEmail(cc.trim()) ? [cc.trim()] : [];
+  const cleanBcc = Array.isArray(bcc) ? bcc.filter(isValidEmail) : typeof bcc === "string" && isValidEmail(bcc.trim()) ? [bcc.trim()] : [];
   if (replyTo && !isValidEmail(replyTo)) {
     throw new Error(`Invalid reply-to address: ${replyTo}`);
   }
@@ -163,6 +165,8 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId: reques
   try {
     const [response] = await sgMail.send({
       to: recipientList,
+      ...(cleanCc.length ? { cc: cleanCc } : {}),
+      ...(cleanBcc.length ? { bcc: cleanBcc } : {}),
       from: { email: fromEmail, name: senderName },
       subject: subject.trim(),
       html: emailHtml,
@@ -270,7 +274,7 @@ function senderIdentity(sender, data) {
  *     reply+<token>@INBOUND_EMAIL_DOMAIN Reply-To when inbound email is configured.
  */
 async function performEmailSend(scopedAccountId, sender, data = {}) {
-  const { to, from, mailboxProvider, transport } = data;
+  const { to, from, cc, bcc, mailboxProvider, transport } = data;
   let { subject, text, html } = data;
   let { replyTo } = data;
 
@@ -368,6 +372,8 @@ async function performEmailSend(scopedAccountId, sender, data = {}) {
       : {
           ...(await sendEmailInternal({
             to,
+            cc,
+            bcc,
             subject,
             text,
             html,

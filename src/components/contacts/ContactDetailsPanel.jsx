@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Plus, Search, User, Check, ExternalLink, Building2, History } from "lucide-react";
+import { ChevronDown, Plus, Search, User, Check, ExternalLink, Building2, History, Trash2, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import PhoneInput from "@/components/ui/phone-input";
 import TagBadge from "@/components/common/TagBadge";
@@ -29,14 +29,17 @@ function CardSection({ title, children, defaultOpen = true, count }) {
   );
 }
 
-/** Label wraps the control so the two are always associated. Use asDiv for composite controls. */
-function LabeledField({ label, children, required, error, asDiv = false }) {
-  const Tag = asDiv ? "div" : "label";
+/** Label wraps the control so the two are always associated. Use asDiv for composite controls or when action button present. */
+function LabeledField({ label, children, required, error, asDiv = false, action = null }) {
+  const Tag = asDiv || action ? "div" : "label";
   return (
     <Tag className="block">
-      <span className="mb-1 block text-[12px] font-medium text-ink-3">
-        {label} {required && <span aria-hidden="true" className="text-red-400">*</span>}
-      </span>
+      <div className="mb-1 flex items-center justify-between">
+        <span className="block text-[12px] font-medium text-ink-3">
+          {label} {required && <span aria-hidden="true" className="text-red-400">*</span>}
+        </span>
+        {action}
+      </div>
       {children}
       {error && <span className="mt-1 block text-[12px] text-red-400">{error}</span>}
     </Tag>
@@ -77,6 +80,87 @@ export default function ContactDetailsPanel({
       onCustomValuesCommit(next);
       return next;
     });
+  };
+
+  const additionalEmails = Array.isArray(form.additional_emails)
+    ? form.additional_emails
+    : (Array.isArray(contact?.additional_emails) ? contact.additional_emails : []);
+
+  const additionalPhones = Array.isArray(form.additional_phones)
+    ? form.additional_phones
+    : (Array.isArray(contact?.additional_phones) ? contact.additional_phones : []);
+
+  const handleAddAdditionalEmail = () => {
+    const next = [...additionalEmails, ""];
+    onFieldChange("additional_emails", next);
+  };
+
+  const handleUpdateAdditionalEmail = (index, value) => {
+    const next = [...additionalEmails];
+    next[index] = value;
+    onFieldChange("additional_emails", next);
+  };
+
+  const handleCommitAdditionalEmail = (index, value) => {
+    const next = [...additionalEmails];
+    next[index] = value;
+    onFieldCommit("additional_emails", next);
+  };
+
+  const handleRemoveAdditionalEmail = (index) => {
+    const next = additionalEmails.filter((_, i) => i !== index);
+    onFieldChange("additional_emails", next);
+    onFieldCommit("additional_emails", next);
+  };
+
+  const handleSetDefaultEmail = (index) => {
+    const targetEmail = additionalEmails[index];
+    if (!targetEmail) return;
+    const currentPrimary = form.email || "";
+    const nextAdditionals = [...additionalEmails];
+    if (currentPrimary) {
+      nextAdditionals[index] = currentPrimary;
+    } else {
+      nextAdditionals.splice(index, 1);
+    }
+    onFieldChange("email", targetEmail);
+    onFieldCommit("email", targetEmail);
+    onFieldChange("additional_emails", nextAdditionals);
+    onFieldCommit("additional_emails", nextAdditionals);
+  };
+
+  const handleAddAdditionalPhone = () => {
+    const next = [...additionalPhones, ""];
+    onFieldChange("additional_phones", next);
+  };
+
+  const handleUpdateAdditionalPhone = (index, value) => {
+    const next = [...additionalPhones];
+    next[index] = value;
+    onFieldChange("additional_phones", next);
+    onFieldCommit("additional_phones", next);
+  };
+
+  const handleRemoveAdditionalPhone = (index) => {
+    const next = additionalPhones.filter((_, i) => i !== index);
+    onFieldChange("additional_phones", next);
+    onFieldCommit("additional_phones", next);
+  };
+
+  const handleSetDefaultPhone = (index) => {
+    const targetPhone = additionalPhones[index];
+    if (!targetPhone) return;
+    const currentPrimary = form.phone || "";
+    const nextAdditionals = [...additionalPhones];
+    if (currentPrimary) {
+      nextAdditionals[index] = currentPrimary;
+    } else {
+      nextAdditionals.splice(index, 1);
+    }
+    onFieldChange("phone", targetPhone);
+    onFieldCommit("phone", targetPhone);
+    onFieldChange("additional_phones", nextAdditionals);
+    onFieldCommit("additional_phones", nextAdditionals);
   };
 
   const q = search.trim().toLowerCase();
@@ -290,22 +374,139 @@ export default function ContactDetailsPanel({
             </LabeledField>
           )}
           {show("Email") && (
-            <LabeledField label="Email" error={formErrors.email}>
-              <input type="email" inputMode="email" autoComplete="email" spellCheck={false} aria-invalid={Boolean(formErrors.email)} {...text("email", formErrors.email && "border-red-500/60")} />
-            </LabeledField>
+            <div className="space-y-2">
+              <LabeledField
+                label="Email"
+                error={formErrors.email}
+                action={
+                  <div className="flex items-center gap-1.5">
+                    {additionalEmails.length > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
+                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddAdditionalEmail}
+                      title="Add additional email"
+                      aria-label="Add additional email"
+                      className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                    >
+                      <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                }
+              >
+                <input type="email" inputMode="email" autoComplete="email" spellCheck={false} aria-invalid={Boolean(formErrors.email)} {...text("email", formErrors.email && "border-red-500/60")} />
+              </LabeledField>
+
+              {additionalEmails.map((item, idx) => (
+                <div key={idx} className="flex items-center gap-1.5">
+                  <input
+                    type="email"
+                    inputMode="email"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="Additional email"
+                    value={item || ""}
+                    onChange={e => handleUpdateAdditionalEmail(idx, e.target.value)}
+                    onBlur={e => handleCommitAdditionalEmail(idx, e.target.value)}
+                    className={cn(lineInput, "flex-1", formErrors[`additional_email_${idx}`] && "border-red-500/60")}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSetDefaultEmail(idx)}
+                    title="Make default email"
+                    aria-label="Make default email"
+                    className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
+                  >
+                    <Star aria-hidden="true" className="h-3 w-3" />
+                    <span>Default</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAdditionalEmail(idx)}
+                    title="Remove additional email"
+                    aria-label="Remove additional email"
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 transition-colors hover:bg-surface-3 hover:text-red-400"
+                  >
+                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
           )}
           {show("Phone") && (
-            <LabeledField label="Phone" asDiv error={formErrors.phone}>
-              <PhoneInput
-                value={form.phone || ""}
-                onChange={e => {
-                  const val = e?.target ? e.target.value : e;
-                  onFieldChange("phone", val);
-                  onFieldCommit("phone", val);
-                }}
-                error={Boolean(formErrors.phone)}
-              />
-            </LabeledField>
+            <div className="space-y-2">
+              <LabeledField
+                label="Phone"
+                asDiv
+                error={formErrors.phone}
+                action={
+                  <div className="flex items-center gap-1.5">
+                    {additionalPhones.length > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
+                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddAdditionalPhone}
+                      title="Add additional phone"
+                      aria-label="Add additional phone"
+                      className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                    >
+                      <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                }
+              >
+                <PhoneInput
+                  value={form.phone || ""}
+                  onChange={e => {
+                    const val = e?.target ? e.target.value : e;
+                    onFieldChange("phone", val);
+                    onFieldCommit("phone", val);
+                  }}
+                  error={Boolean(formErrors.phone)}
+                />
+              </LabeledField>
+
+              {additionalPhones.map((item, idx) => (
+                <div key={idx} className="flex items-center gap-1.5">
+                  <div className="flex-1">
+                    <PhoneInput
+                      value={item || ""}
+                      onChange={e => {
+                        const val = e?.target ? e.target.value : e;
+                        handleUpdateAdditionalPhone(idx, val);
+                      }}
+                      placeholder="Additional phone"
+                      error={Boolean(formErrors[`additional_phone_${idx}`])}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSetDefaultPhone(idx)}
+                    title="Make default phone"
+                    aria-label="Make default phone"
+                    className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
+                  >
+                    <Star aria-hidden="true" className="h-3 w-3" />
+                    <span>Default</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAdditionalPhone(idx)}
+                    title="Remove additional phone"
+                    aria-label="Remove additional phone"
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 transition-colors hover:bg-surface-3 hover:text-red-400"
+                  >
+                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
           )}
           {show("Date of birth") && (
             <LabeledField label="Date of Birth">
@@ -412,18 +613,30 @@ export default function ContactDetailsPanel({
               if (!show(cf.field_name)) return null;
               return (
                 <LabeledField key={cf.id} label={cf.field_name}>
-                  {cf.field_type === "textarea" ? (
+                  {cf.field_type === "textarea" || cf.field_type === "richtext" ? (
                     <textarea value={val} rows={2} onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))} onBlur={e => setCustom(cf.id, e.target.value)} className={cn(lineInput, "h-auto resize-none py-1.5 leading-5")} />
                   ) : cf.field_type === "checkbox" ? (
                     <input type="checkbox" checked={Boolean(val)} onChange={e => setCustom(cf.id, e.target.checked)} className="h-4 w-4 accent-[#2563eb]" />
-                  ) : cf.field_type === "dropdown" ? (
+                  ) : cf.field_type === "dropdown" || cf.field_type === "radio" ? (
                     <select value={val} onChange={e => setCustom(cf.id, e.target.value)} className={lineInput}>
                       <option value="">Not set</option>
                       {(cf.options || []).map(o => <option key={o} value={o}>{o}</option>)}
                     </select>
                   ) : (
                     <input
-                      type={cf.field_type === "number" ? "number" : cf.field_type === "date" ? "date" : "text"}
+                      type={
+                        cf.field_type === "number" || cf.field_type === "monetary"
+                          ? "number"
+                          : cf.field_type === "date"
+                          ? "date"
+                          : cf.field_type === "phone"
+                          ? "tel"
+                          : cf.field_type === "email"
+                          ? "email"
+                          : cf.field_type === "url"
+                          ? "url"
+                          : "text"
+                      }
                       value={val}
                       onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
                       onBlur={e => setCustom(cf.id, e.target.value)}

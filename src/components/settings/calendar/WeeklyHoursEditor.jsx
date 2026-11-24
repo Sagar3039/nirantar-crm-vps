@@ -31,42 +31,58 @@ export default function WeeklyHoursEditor({ scheduleData, setScheduleData, setIs
         const switchId = `avail-day-${day}`;
 
         const handleToggleDay = (checked) => {
-          const updated = { ...scheduleData.weekly_hours };
-          updated[day] = {
-            enabled: checked,
-            slots: checked && (!dayData.slots || dayData.slots.length === 0)
-              ? [{ start: "08:00 AM", end: "05:00 PM" }]
-              : dayData.slots
+          const updated = {
+            ...scheduleData.weekly_hours,
+            [day]: {
+              enabled: checked,
+              slots: checked && (!dayData.slots || dayData.slots.length === 0)
+                ? [{ start: "08:00 AM", end: "05:00 PM" }]
+                : [...(dayData.slots || [])]
+            }
           };
           setScheduleData({ ...scheduleData, weekly_hours: updated });
           setIsScheduleDirty(true);
         };
 
         const handleAddSlot = () => {
-          const updated = { ...scheduleData.weekly_hours };
-          const curSlots = [...(updated[day].slots || [])];
+          const curSlots = [...(dayData.slots || [])];
           curSlots.push({ start: "01:00 PM", end: "05:00 PM" });
-          updated[day].slots = curSlots;
+          const updated = {
+            ...scheduleData.weekly_hours,
+            [day]: {
+              ...dayData,
+              slots: curSlots
+            }
+          };
           setScheduleData({ ...scheduleData, weekly_hours: updated });
           setIsScheduleDirty(true);
         };
 
         const handleRemoveSlot = (index) => {
-          const updated = { ...scheduleData.weekly_hours };
-          const curSlots = updated[day].slots.filter((_, i) => i !== index);
-          if (curSlots.length === 0) {
-            updated[day].enabled = false;
-          }
-          updated[day].slots = curSlots;
+          const curSlots = (dayData.slots || []).filter((_, i) => i !== index);
+          const updated = {
+            ...scheduleData.weekly_hours,
+            [day]: {
+              ...dayData,
+              enabled: curSlots.length > 0,
+              slots: curSlots
+            }
+          };
           setScheduleData({ ...scheduleData, weekly_hours: updated });
           setIsScheduleDirty(true);
         };
 
         const handleSlotChange = (index, key, val) => {
-          const updated = { ...scheduleData.weekly_hours };
-          const curSlots = [...updated[day].slots];
-          curSlots[index] = { ...curSlots[index], [key]: val };
-          updated[day].slots = curSlots;
+          const curSlots = (dayData.slots || []).map((slot, i) =>
+            i === index ? { ...slot, [key]: val } : slot
+          );
+          const updated = {
+            ...scheduleData.weekly_hours,
+            [day]: {
+              ...dayData,
+              slots: curSlots
+            }
+          };
           setScheduleData({ ...scheduleData, weekly_hours: updated });
           setIsScheduleDirty(true);
         };

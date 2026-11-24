@@ -27,6 +27,7 @@ const landingLinksFile = path.join(__dirname, 'landing-links.test.js');
 const rulesFile = path.join(__dirname, 'firestore-rules-static.test.js');
 // Build-wave suites (crm, conversations, sites, growth)
 const waveFiles = [
+  'audit-fixes.test.js',
   'crm-model.test.js',
   'merge-field-picker.test.js',
   'opportunity-import.test.js',

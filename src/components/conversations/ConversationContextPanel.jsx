@@ -4,7 +4,7 @@ import {
   StickyNote, Trash2, Search, BellOff,
   ExternalLink, Check, Building2, Globe,
   Unlink, CheckCircle2, User, SlidersHorizontal,
-  MessagesSquare, Facebook, Instagram
+  MessagesSquare, Facebook, Instagram, Star
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -263,6 +263,12 @@ export default function ConversationContextPanel({
       last_name: contact.last_name || "",
       email: contact.email || "",
       phone: contact.phone || "",
+      additional_emails: Array.isArray(contact.additional_emails)
+        ? contact.additional_emails
+        : (contact.secondary_email ? [contact.secondary_email] : []),
+      additional_phones: Array.isArray(contact.additional_phones)
+        ? contact.additional_phones
+        : (contact.secondary_phone ? [contact.secondary_phone] : []),
       company: contact.company || contact.business_name || "",
       business_name: contact.business_name || contact.company || "",
       job_title: contact.job_title || contact.designation || "",
@@ -426,6 +432,8 @@ export default function ConversationContextPanel({
       // Keep contact_type & status aligned
       if (key === "contact_type") updates.status = value;
       if (key === "status") updates.contact_type = value;
+      if (key === "additional_emails" && Array.isArray(value)) updates.secondary_email = value[0] || "";
+      if (key === "additional_phones" && Array.isArray(value)) updates.secondary_phone = value[0] || "";
 
       await updateDoc(doc(db, "Contact", contact.id), updates);
       onContactUpdated?.({ ...contact, ...updates });
@@ -445,6 +453,38 @@ export default function ConversationContextPanel({
       if (key === "status") next.contact_type = value;
       return next;
     });
+  };
+
+  const handleSetDefaultEmail = async (index) => {
+    const targetEmail = form.additional_emails?.[index];
+    if (!targetEmail) return;
+    const currentPrimary = form.email || "";
+    const nextAdditionals = [...(form.additional_emails || [])];
+    if (currentPrimary) {
+      nextAdditionals[index] = currentPrimary;
+    } else {
+      nextAdditionals.splice(index, 1);
+    }
+    setForm(p => ({ ...p, email: targetEmail, additional_emails: nextAdditionals }));
+    await persistField("email", targetEmail);
+    await persistField("additional_emails", nextAdditionals);
+    toast.success("Default email updated");
+  };
+
+  const handleSetDefaultPhone = async (index) => {
+    const targetPhone = form.additional_phones?.[index];
+    if (!targetPhone) return;
+    const currentPrimary = form.phone || "";
+    const nextAdditionals = [...(form.additional_phones || [])];
+    if (currentPrimary) {
+      nextAdditionals[index] = currentPrimary;
+    } else {
+      nextAdditionals.splice(index, 1);
+    }
+    setForm(p => ({ ...p, phone: targetPhone, additional_phones: nextAdditionals }));
+    await persistField("phone", targetPhone);
+    await persistField("additional_phones", nextAdditionals);
+    toast.success("Default phone number updated");
   };
 
   /* ── Link Existing Business ────────────── */
@@ -650,14 +690,19 @@ export default function ConversationContextPanel({
     if (!contact?.id) return;
     setSaving(true);
     try {
-      await updateDoc(doc(db, "Contact", contact.id), {
+      const cleaned = {
         ...form,
+        additional_emails: Array.isArray(form.additional_emails) ? form.additional_emails.map(e => (typeof e === "string" ? e.trim() : "")).filter(Boolean) : [],
+        additional_phones: Array.isArray(form.additional_phones) ? form.additional_phones.map(p => (typeof p === "string" ? p.trim() : "")).filter(Boolean) : [],
+        secondary_email: form.additional_emails?.[0] || "",
+        secondary_phone: form.additional_phones?.[0] || "",
         tags,
         dnd,
         dnd_settings: dnd,
         updated_at: new Date().toISOString(),
-      });
-      onContactUpdated?.({ ...contact, ...form, tags, dnd, dnd_settings: dnd });
+      };
+      await updateDoc(doc(db, "Contact", contact.id), cleaned);
+      onContactUpdated?.({ ...contact, ...cleaned });
       toast.success("Contact and Business details updated");
     } catch (err) {
       toast.error("Failed to save contact");
@@ -689,11 +734,11 @@ export default function ConversationContextPanel({
             </button>
           )}
           {onDelete && (
-            <button aria-label="Delete Contact"
+            <button aria-label="Delete Conversation"
               type="button"
               onClick={onDelete}
               className="grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-red-500/10 hover:text-red-300"
-              title="Delete Contact"
+              title="Delete Conversation"
             >
               <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
@@ -910,10 +955,152 @@ export default function ConversationContextPanel({
                 <InlineField label="Last name" value={form.last_name} onChange={v => handleFieldChange("last_name", v)} onBlur={v => persistField("last_name", v)} />
               )}
               {(!fieldSearch.trim() || "email".includes(fieldSearch.toLowerCase())) && (
-                <InlineField label="Email (Primary)" value={form.email} onChange={v => handleFieldChange("email", v)} onBlur={v => persistField("email", v)} type="email" />
+                <div>
+                  <InlineField
+                    label="Email (Primary)"
+                    value={form.email}
+                    onChange={v => handleFieldChange("email", v)}
+                    onBlur={v => persistField("email", v)}
+                    type="email"
+                    rightElement={
+                      <div className="flex items-center gap-1.5">
+                        {(form.additional_emails || []).length > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
+                            <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...(form.additional_emails || []), ""];
+                            handleFieldChange("additional_emails", next);
+                          }}
+                          title="Add additional email"
+                          aria-label="Add additional email"
+                          className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                        >
+                          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    }
+                  />
+                  {(form.additional_emails || []).map((item, idx) => (
+                    <div key={idx} className="mt-2 flex items-center gap-1.5">
+                      <input
+                        type="email"
+                        value={item || ""}
+                        onChange={e => {
+                          const next = [...(form.additional_emails || [])];
+                          next[idx] = e.target.value;
+                          handleFieldChange("additional_emails", next);
+                        }}
+                        onBlur={e => {
+                          const next = [...(form.additional_emails || [])];
+                          next[idx] = e.target.value;
+                          persistField("additional_emails", next);
+                        }}
+                        placeholder="Additional email"
+                        className="h-8 w-full flex-1 rounded-lg border border-line bg-surface-2 px-2.5 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSetDefaultEmail(idx)}
+                        title="Make default email"
+                        aria-label="Make default email"
+                        className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
+                      >
+                        <Star aria-hidden="true" className="h-3 w-3" />
+                        <span>Default</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = (form.additional_emails || []).filter((_, i) => i !== idx);
+                          handleFieldChange("additional_emails", next);
+                          persistField("additional_emails", next);
+                        }}
+                        title="Remove additional email"
+                        aria-label="Remove additional email"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 hover:bg-surface-3 hover:text-red-400 transition-colors"
+                      >
+                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               )}
               {(!fieldSearch.trim() || "phone".includes(fieldSearch.toLowerCase())) && (
-                <InlineField label="Phone" value={form.phone} onChange={v => handleFieldChange("phone", v)} onBlur={v => persistField("phone", v)} type="tel" />
+                <div>
+                  <InlineField
+                    label="Phone"
+                    value={form.phone}
+                    onChange={v => handleFieldChange("phone", v)}
+                    onBlur={v => persistField("phone", v)}
+                    type="tel"
+                    rightElement={
+                      <div className="flex items-center gap-1.5">
+                        {(form.additional_phones || []).length > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
+                            <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...(form.additional_phones || []), ""];
+                            handleFieldChange("additional_phones", next);
+                          }}
+                          title="Add additional phone"
+                          aria-label="Add additional phone"
+                          className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                        >
+                          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    }
+                  />
+                  {(form.additional_phones || []).map((item, idx) => (
+                    <div key={idx} className="mt-2 flex items-center gap-1.5">
+                      <div className="flex-1">
+                        <PhoneInput
+                          value={item || ""}
+                          onChange={e => {
+                            const val = e?.target ? e.target.value : e;
+                            const next = [...(form.additional_phones || [])];
+                            next[idx] = val;
+                            handleFieldChange("additional_phones", next);
+                            persistField("additional_phones", next);
+                          }}
+                          placeholder="Additional phone"
+                          size="sm"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSetDefaultPhone(idx)}
+                        title="Make default phone"
+                        aria-label="Make default phone"
+                        className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
+                      >
+                        <Star aria-hidden="true" className="h-3 w-3" />
+                        <span>Default</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = (form.additional_phones || []).filter((_, i) => i !== idx);
+                          handleFieldChange("additional_phones", next);
+                          persistField("additional_phones", next);
+                        }}
+                        title="Remove additional phone"
+                        aria-label="Remove additional phone"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 hover:bg-surface-3 hover:text-red-400 transition-colors"
+                      >
+                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               )}
               {(!fieldSearch.trim() || "date of birth".includes(fieldSearch.toLowerCase())) && (
                 <InlineField label="Date of birth" value={form.date_of_birth} onChange={v => handleFieldChange("date_of_birth", v)} onBlur={v => persistField("date_of_birth", v)} type="date" />

@@ -33,6 +33,32 @@ export function validateContactForm(form) {
     }
   }
 
+  // Additional emails validation
+  if (Array.isArray(form.additional_emails)) {
+    form.additional_emails.forEach((em, idx) => {
+      const emailStr = String(em || "").trim();
+      if (emailStr) {
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(emailStr)) {
+          errors[`additional_email_${idx}`] = "Please enter a valid email address";
+        }
+      }
+    });
+  }
+
+  // Additional phones validation
+  if (Array.isArray(form.additional_phones)) {
+    form.additional_phones.forEach((ph, idx) => {
+      const phoneStr = String(ph || "").trim();
+      if (phoneStr) {
+        const digitsOnly = phoneStr.replace(/\D/g, "");
+        if (digitsOnly.length < 7 || !/^[+]?[0-9\s().-]+$/.test(phoneStr)) {
+          errors[`additional_phone_${idx}`] = "Please enter a valid phone number (min 7 digits)";
+        }
+      }
+    });
+  }
+
   return {
     isValid: Object.keys(errors).length === 0,
     errors

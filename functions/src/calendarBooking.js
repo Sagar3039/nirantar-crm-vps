@@ -540,7 +540,15 @@ async function notifyAppointment(kind, { appt, apptId, cfg, owner, members, subA
       });
       attachments = [{ data: Buffer.from(ics, "utf8"), filename: "invite.ics", content_type: "text/calendar" }];
     }
-    jobs.push(sendEmailSafe({ to: appt.contact_email, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id, senderName: businessName || undefined, attachments }, kind).then((ok) => { sent.email = ok; }));
+    const emailRecipients = [appt.contact_email];
+    if (Array.isArray(appt.guests)) {
+      for (const g of appt.guests) {
+        if (typeof g === "string" && g.trim() && g !== appt.contact_email && core.EMAIL_RE.test(g.trim())) {
+          emailRecipients.push(g.trim());
+        }
+      }
+    }
+    jobs.push(sendEmailSafe({ to: emailRecipients, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id, senderName: businessName || undefined, attachments }, kind).then((ok) => { sent.email = ok; }));
   }
   if (cfg.reminders.sms_enabled && appt.contact_phone && !isDnd(contact, "sms") && appt.sms_consent !== false) {
     jobs.push(sendSmsSafe(cfg.sub_account_id, appt.contact_phone, msg.sms, kind).then((ok) => { sent.sms = ok; }));

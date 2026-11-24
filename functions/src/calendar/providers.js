@@ -137,7 +137,16 @@ function appointmentToGoogleEvent(appt) {
     extendedProperties: { private: { nirantar_appointment_id: String(appt.id || "") } },
   };
   if (appt.status === "cancelled") body.status = "cancelled";
-  if (appt.contact_email) body.attendees = [{ email: appt.contact_email, displayName: appt.contact_name || undefined }];
+  const attendees = [];
+  if (appt.contact_email) attendees.push({ email: appt.contact_email, displayName: appt.contact_name || undefined });
+  if (Array.isArray(appt.guests)) {
+    for (const g of appt.guests) {
+      if (typeof g === "string" && g.trim() && g !== appt.contact_email) {
+        attendees.push({ email: g.trim() });
+      }
+    }
+  }
+  if (attendees.length > 0) body.attendees = attendees;
   return body;
 }
 
@@ -289,9 +298,18 @@ function appointmentToOutlookEvent(appt) {
     end: { dateTime: end ? end.replace("Z", "") : null, timeZone: "UTC" },
     location: { displayName: appt.location || "" },
   };
+  const attendees = [];
   if (appt.contact_email) {
-    body.attendees = [{ emailAddress: { address: appt.contact_email, name: appt.contact_name || appt.contact_email }, type: "required" }];
+    attendees.push({ emailAddress: { address: appt.contact_email, name: appt.contact_name || appt.contact_email }, type: "required" });
   }
+  if (Array.isArray(appt.guests)) {
+    for (const g of appt.guests) {
+      if (typeof g === "string" && g.trim() && g !== appt.contact_email) {
+        attendees.push({ emailAddress: { address: g.trim(), name: g.trim() }, type: "optional" });
+      }
+    }
+  }
+  if (attendees.length > 0) body.attendees = attendees;
   return body;
 }
 

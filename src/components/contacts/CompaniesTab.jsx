@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { useAuth } from "@/lib/AuthContext";
 import {
   parseCompaniesCsv,
   exportCompaniesToCsv,
@@ -12,16 +13,30 @@ import {
   downloadCsvFile
 } from "@/utils/csvHelper";
 import { _listDocs, _addDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { listScoped } from "@/lib/tenantScope";
 import { confirmAction } from "@/components/app/confirm";
 
 export default function CompaniesTab() {
+  const { user } = useAuth();
   const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
   const [website, setWebsite] = useState("");
   const [industry, setIndustry] = useState("");
+  const [subAccounts, setSubAccounts] = useState([]);
+  const [targetAccountId, setTargetAccountId] = useState("");
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    listScoped("SubAccount")
+      .then((list) => {
+        const sorted = (list || []).sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+        setSubAccounts(sorted);
+        if (sorted.length > 0 && !targetAccountId) setTargetAccountId(sorted[0].id);
+      })
+      .catch(() => setSubAccounts([]));
+  }, []);
 
   const load = async () => {
     setLoading(true);
@@ -39,8 +54,18 @@ export default function CompaniesTab() {
 
   const handleSave = async () => {
     if (!name.trim()) return toast.error("Name is required");
+    const sub_account_id = targetAccountId || subAccounts[0]?.id || null;
+    const targetSub = subAccounts.find((s) => s.id === sub_account_id);
+    const agency_id = targetSub?.agency_id || user?.agency_id || null;
     try {
-      await _addDoc("Company", { name, website, industry, created_at: new Date().toISOString() });
+      await _addDoc("Company", {
+        name,
+        website,
+        industry,
+        sub_account_id,
+        agency_id,
+        created_at: new Date().toISOString()
+      });
       toast.success("Company created");
       setShowAdd(false);
       load();
@@ -74,11 +99,13 @@ export default function CompaniesTab() {
 
       toast.loading(`Importing ${parsed.length} companies…`, { id: "import-tab" });
       try {
+        const sub_account_id = targetAccountId || subAccounts[0]?.id || null;
+        const targetSub = subAccounts.find((s) => s.id === sub_account_id);
         const { imported, skippedDuplicates, errors } = await batchImportCompanies(
           parsed,
-          null,
+          sub_account_id,
           companies,
-          null,
+          targetSub?.agency_id || user?.agency_id || null,
           "skip"
         );
         await load();
@@ -164,6 +191,20 @@ export default function CompaniesTab() {
             <DialogTitle className="text-xl font-semibold text-ink">Add Company</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
+            {subAccounts.length > 1 && (
+              <div>
+                <Label className="text-sm font-semibold text-ink-2">Sub-Account</Label>
+                <select
+                  value={targetAccountId}
+                  onChange={(e) => setTargetAccountId(e.target.value)}
+                  className="mt-1.5 w-full h-9 rounded-md border border-line-2 bg-surface-1 px-3 text-sm text-ink"
+                >
+                  {subAccounts.map((sa) => (
+                    <option key={sa.id} value={sa.id}>{sa.name || sa.id}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div>
               <Label className="text-sm font-semibold text-ink-2">Company Name</Label>
               <Input value={name} onChange={e => setName(e.target.value)} className="mt-1.5 border-line-2" />

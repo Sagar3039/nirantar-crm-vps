@@ -48,13 +48,14 @@ import { confirmAction } from "@/components/app/confirm";
 import { sendReviewRequest, listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
-import { buildFieldCatalog, matchesSmartList } from "@/lib/smartListFilter";
+import { buildFieldCatalog, matchesSmartList, countConditions } from "@/lib/smartListFilter";
+import SmartListConditions from "@/components/contacts/SmartListConditions";
 import { contactDndLabel, contactSortValue, isTrackedContactColumn } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
 import LastActivityCell from "@/components/contacts/LastActivityCell";
-import { stripServerContactFields } from "@/lib/lastActivity";
+import { stripServerContactFields, toMillis } from "@/lib/lastActivity";
 import { withActorStamp } from "@/lib/auditStamp";
 import { compareByLastActivity } from "@/lib/contactListModel";
 
@@ -325,6 +326,7 @@ export default function AccountContacts() {
     hasPhone: false,
     hasEmail: false
   });
+  const [advancedConditions, setAdvancedConditions] = useState(null);
 
   // Team members, to show / sort the owner (`assigned_to` is a uid; older contacts hold an email or name)
   const [teamMembers, setTeamMembers] = useState([]);
@@ -399,6 +401,8 @@ export default function AccountContacts() {
     last_name: "",
     email: "",
     phone: "",
+    additional_emails: [],
+    additional_phones: [],
     company: "",
     job_title: "",
     status: "lead",
@@ -456,8 +460,29 @@ export default function AccountContacts() {
     if (!accountId) return;
     setLoading(true);
     try {
-      const res = await _getDocs("Contact", { sub_account_id: accountId });
-      setContacts(res || []);
+      const [res, acts] = await Promise.all([
+        _getDocs("Contact", { sub_account_id: accountId }),
+        _getDocs("Activity", { sub_account_id: accountId }).catch(() => [])
+      ]);
+      const actMap = {};
+      for (const a of (acts || [])) {
+        if (!a.contact_id) continue;
+        const at = a.created_date || a.created_at || a.timestamp || a.date;
+        const t = toMillis(at);
+        if (!t) continue;
+        const cur = actMap[a.contact_id];
+        if (!cur || t > cur.ms) {
+          actMap[a.contact_id] = { at, type: a.type || "note", ms: t };
+        }
+      }
+      const enriched = (res || []).map(c => {
+        const act = actMap[c.id];
+        if (act && (!c.last_activity_at || act.ms > (toMillis(c.last_activity_at) || 0))) {
+          return { ...c, last_activity_at: act.at, last_activity_type: act.type };
+        }
+        return c;
+      });
+      setContacts(enriched);
     } catch (err) {
       console.error("Failed to load contacts:", err);
       toast.error("Failed to load contacts");
@@ -548,6 +573,21 @@ export default function AccountContacts() {
   // The team lets "Assigned To" smart-list conditions match uid, email and name owners alike.
   const fieldCatalog = useMemo(() => buildFieldCatalog(contactFieldDefs, { members: teamMembers }), [contactFieldDefs, teamMembers]);
   const duplicateCount = useMemo(() => findDuplicateGroups(contacts).length, [contacts]);
+  const allAvailableTags = useMemo(() => [...new Set(contacts.flatMap((c) => c.tags || []).filter(Boolean))].sort(), [contacts]);
+
+  // Apply saved sort and columns when a custom smart list is selected
+  useEffect(() => {
+    if (activeSmartList && !DEFAULT_SMART_LISTS.includes(activeSmartList)) {
+      const customSL = customSmartLists.find((sl) => sl.name === activeSmartList);
+      if (customSL) {
+        if (customSL.sortField) setSortField(customSL.sortField);
+        if (customSL.sortDirection) setSortDirection(customSL.sortDirection);
+        if (Array.isArray(customSL.visibleColumns) && customSL.visibleColumns.length > 0) {
+          setVisibleColumns(customSL.visibleColumns);
+        }
+      }
+    }
+  }, [activeSmartList, customSmartLists]);
 
   // Reset page when filter / search / smart list changes
   useEffect(() => {
@@ -583,6 +623,9 @@ export default function AccountContacts() {
       if (filters.tag !== "all" && !(c.tags || []).some(t => t.toLowerCase() === filters.tag.toLowerCase())) return false;
       if (filters.hasPhone && !c.phone) return false;
       if (filters.hasEmail && !c.email) return false;
+      if (advancedConditions && advancedConditions.groups?.some((g) => g.conditions?.length > 0)) {
+        if (!matchesSmartList(c, { filters: advancedConditions }, fieldCatalog)) return false;
+      }
 
       // 3. Multi-Field Search (first_name, last_name, email, phone, company, job_title, tags)
       if (search.trim()) {
@@ -821,6 +864,40 @@ export default function AccountContacts() {
     }
   };
 
+  const handleSetDefaultAddEmail = (index) => {
+    const targetEmail = addForm.additional_emails?.[index];
+    if (!targetEmail) return;
+    const currentPrimary = addForm.email || "";
+    const nextAdditionals = [...(addForm.additional_emails || [])];
+    if (currentPrimary) {
+      nextAdditionals[index] = currentPrimary;
+    } else {
+      nextAdditionals.splice(index, 1);
+    }
+    setAddForm(p => ({
+      ...p,
+      email: targetEmail,
+      additional_emails: nextAdditionals
+    }));
+  };
+
+  const handleSetDefaultAddPhone = (index) => {
+    const targetPhone = addForm.additional_phones?.[index];
+    if (!targetPhone) return;
+    const currentPrimary = addForm.phone || "";
+    const nextAdditionals = [...(addForm.additional_phones || [])];
+    if (currentPrimary) {
+      nextAdditionals[index] = currentPrimary;
+    } else {
+      nextAdditionals.splice(index, 1);
+    }
+    setAddForm(p => ({
+      ...p,
+      phone: targetPhone,
+      additional_phones: nextAdditionals
+    }));
+  };
+
   const handleAddTagKey = (e) => {
     if ((e.key === "Enter" || e.key === ",") && addTagInput.trim()) {
       e.preventDefault();
@@ -868,6 +945,14 @@ export default function AccountContacts() {
         last_name: (addForm.last_name || "").trim(),
         email: (addForm.email || "").trim(),
         phone: (addForm.phone || "").trim(),
+        additional_emails: Array.isArray(addForm.additional_emails)
+          ? addForm.additional_emails.map(e => (typeof e === "string" ? e.trim() : "")).filter(Boolean)
+          : [],
+        additional_phones: Array.isArray(addForm.additional_phones)
+          ? addForm.additional_phones.map(p => (typeof p === "string" ? p.trim() : "")).filter(Boolean)
+          : [],
+        secondary_email: addForm.additional_emails?.[0] || "",
+        secondary_phone: addForm.additional_phones?.[0] || "",
         company: (addForm.company || "").trim(),
         custom_fields: addCustomValues,
         // No last activity: creating a contact is not an interaction (the server sets it on the first one).
@@ -888,6 +973,8 @@ export default function AccountContacts() {
           last_name: "",
           email: "",
           phone: "",
+          additional_emails: [],
+          additional_phones: [],
           company: "",
           job_title: "",
           status: "lead",
@@ -904,6 +991,8 @@ export default function AccountContacts() {
           last_name: "",
           email: "",
           phone: "",
+          additional_emails: [],
+          additional_phones: [],
           company: "",
           job_title: "",
           status: "lead",
@@ -1223,7 +1312,7 @@ export default function AccountContacts() {
     filters.tag !== "all",
     filters.hasPhone,
     filters.hasEmail
-  ].filter(Boolean).length;
+  ].filter(Boolean).length + countConditions(advancedConditions);
 
   // Smart List tabs list
   const allSmartListTabs = useMemo(() => {
@@ -1667,7 +1756,8 @@ export default function AccountContacts() {
 
             {/* Filters row */}
             {showAdvancedFilters && (
-              <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/60 px-3 py-2.5">
+              <>
+                <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/60 px-3 py-2.5">
                 <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
                   <span className="text-ink-3">Status</span>
                   <select
@@ -1698,6 +1788,22 @@ export default function AccountContacts() {
                   </select>
                 </label>
 
+                {allAvailableTags.length > 0 && (
+                  <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
+                    <span className="text-ink-3">Tag</span>
+                    <select
+                      value={filters.tag}
+                      onChange={e => setFilters(f => ({ ...f, tag: e.target.value }))}
+                      className="h-7 max-w-[130px] truncate rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none"
+                    >
+                      <option value="all">Any</option>
+                      {allAvailableTags.map(t => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
                 <label className="inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] text-ink-2">
                   <input
                     type="checkbox"
@@ -1723,7 +1829,10 @@ export default function AccountContacts() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false })}
+                      onClick={() => {
+                        setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false });
+                        setAdvancedConditions(null);
+                      }}
                     >
                       Clear Filters
                     </Button>
@@ -1737,7 +1846,8 @@ export default function AccountContacts() {
                           source: filters.source,
                           tag: filters.tag,
                           hasPhone: filters.hasPhone,
-                          hasEmail: filters.hasEmail
+                          hasEmail: filters.hasEmail,
+                          filters: advancedConditions
                         });
                         setShowAddSmartListModal(true);
                       }}
@@ -1747,6 +1857,42 @@ export default function AccountContacts() {
                   </div>
                 )}
               </div>
+              <div className="border-b border-line bg-surface-2/40 px-3 py-2.5">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[12px] font-medium text-ink-3">Advanced Filter Rules (Fields, Operators & Nested Groups)</span>
+                  {!advancedConditions ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-xs text-blue-400 hover:text-blue-300"
+                      onClick={() => setAdvancedConditions({ match: "all", groups: [{ match: "all", conditions: [] }] })}
+                    >
+                      <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-1" /> Add Rule Group
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-xs text-red-400 hover:text-red-300"
+                      onClick={() => setAdvancedConditions(null)}
+                    >
+                      Remove Rule Groups
+                    </Button>
+                  )}
+                </div>
+                {advancedConditions && (
+                  <div className="rounded-lg border border-line bg-surface-1 p-3">
+                    <SmartListConditions
+                      value={advancedConditions}
+                      onChange={setAdvancedConditions}
+                      catalog={fieldCatalog}
+                      tagsList={allAvailableTags}
+                      idPrefix="contacts-main-filter"
+                    />
+                  </div>
+                )}
+              </div>
+              </>
             )}
 
             {/* Selection bar */}
@@ -2190,7 +2336,25 @@ export default function AccountContacts() {
               <fieldset className="space-y-3">
                 <legend className="eyebrow mb-3">Reach</legend>
                 <div>
-                  <label htmlFor="add-email" className={LABEL}>Email</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="add-email" className={LABEL}>Email</label>
+                    <div className="flex items-center gap-1.5">
+                      {(addForm.additional_emails || []).length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
+                          <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setAddForm(p => ({ ...p, additional_emails: [...(p.additional_emails || []), ""] }))}
+                        title="Add additional email"
+                        aria-label="Add additional email"
+                        className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                      >
+                        <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
                   <input
                     id="add-email"
                     name="email"
@@ -2208,9 +2372,68 @@ export default function AccountContacts() {
                   {addFormErrors.email && (
                     <p id="add-email-err" className="mt-1 text-[12px] text-red-400">{addFormErrors.email}</p>
                   )}
+
+                  {(addForm.additional_emails || []).map((item, idx) => (
+                    <div key={idx} className="mt-2 flex items-center gap-1.5">
+                      <input
+                        type="email"
+                        inputMode="email"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="Additional email"
+                        value={item}
+                        onChange={e => {
+                          const next = [...(addForm.additional_emails || [])];
+                          next[idx] = e.target.value;
+                          setAddForm(p => ({ ...p, additional_emails: next }));
+                        }}
+                        className={cn(FIELD, "flex-1")}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSetDefaultAddEmail(idx)}
+                        title="Make default email"
+                        aria-label="Make default email"
+                        className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
+                      >
+                        <Star aria-hidden="true" className="h-3 w-3" />
+                        <span>Default</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = (addForm.additional_emails || []).filter((_, i) => i !== idx);
+                          setAddForm(p => ({ ...p, additional_emails: next }));
+                        }}
+                        title="Remove additional email"
+                        aria-label="Remove additional email"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 transition-colors hover:bg-surface-3 hover:text-red-400"
+                      >
+                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
                 <div>
-                  <span className={LABEL} id="add-phone-label">Phone</span>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className={LABEL} id="add-phone-label">Phone</span>
+                    <div className="flex items-center gap-1.5">
+                      {(addForm.additional_phones || []).length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
+                          <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setAddForm(p => ({ ...p, additional_phones: [...(p.additional_phones || []), ""] }))}
+                        title="Add additional phone"
+                        aria-label="Add additional phone"
+                        className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                      >
+                        <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
                   <div aria-labelledby="add-phone-label" role="group">
                     <PhoneInput
                       value={addForm.phone}
@@ -2221,6 +2444,45 @@ export default function AccountContacts() {
                   {addFormErrors.phone && (
                     <p className="mt-1 text-[12px] text-red-400">{addFormErrors.phone}</p>
                   )}
+
+                  {(addForm.additional_phones || []).map((item, idx) => (
+                    <div key={idx} className="mt-2 flex items-center gap-1.5">
+                      <div className="flex-1">
+                        <PhoneInput
+                          value={item}
+                          onChange={e => {
+                            const val = e?.target ? e.target.value : e;
+                            const next = [...(addForm.additional_phones || [])];
+                            next[idx] = val;
+                            setAddForm(p => ({ ...p, additional_phones: next }));
+                          }}
+                          placeholder="Additional phone"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSetDefaultAddPhone(idx)}
+                        title="Make default phone"
+                        aria-label="Make default phone"
+                        className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
+                      >
+                        <Star aria-hidden="true" className="h-3 w-3" />
+                        <span>Default</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = (addForm.additional_phones || []).filter((_, i) => i !== idx);
+                          setAddForm(p => ({ ...p, additional_phones: next }));
+                        }}
+                        title="Remove additional phone"
+                        aria-label="Remove additional phone"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 transition-colors hover:bg-surface-3 hover:text-red-400"
+                      >
+                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
               </fieldset>
 

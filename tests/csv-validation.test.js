@@ -141,6 +141,26 @@ describe("Contact Validation & Tag Builder Suite", () => {
     assert.equal(res2.isValid, true);
   });
 
+  it("should validate additional emails and additional phones", () => {
+    const invalidRes = validateContactForm({
+      first_name: "Bruce",
+      email: "bruce@wayne.com",
+      additional_emails: ["not-an-email"],
+      additional_phones: ["123"]
+    });
+    assert.equal(invalidRes.isValid, false);
+    assert.ok(invalidRes.errors.additional_email_0);
+    assert.ok(invalidRes.errors.additional_phone_0);
+
+    const validRes = validateContactForm({
+      first_name: "Bruce",
+      email: "bruce@wayne.com",
+      additional_emails: ["batman@wayne.com", ""],
+      additional_phones: ["+15551234567"]
+    });
+    assert.equal(validRes.isValid, true);
+  });
+
   it("should deduplicate tags case-insensitively", () => {
     const initial = ["VIP", "Lead"];
     const updated = addTagsCaseInsensitive("vip, Hot, lead, Prospect", initial);

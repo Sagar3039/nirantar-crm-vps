@@ -22,7 +22,7 @@ const fmt = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "mediu
  * Cal.com and Calendly (import). Synced events become regular appointments in
  * the CRM calendar, so `onSynced` just asks the page to reload them.
  */
-export default function CalendarIntegrations({ accountId, onSynced, onConnections }) {
+export default function CalendarIntegrations({ accountId, onSynced, onConnections, userId }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [connections, setConnections] = useState([]);
@@ -34,7 +34,7 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
 
   const load = useCallback(async () => {
     try {
-      const data = await listCalendarConnections(accountId);
+      const data = await listCalendarConnections(accountId, userId);
       setConnections(data.connections || []);
       onConnections?.(data.connections || []);
       setConfigured({ google: data.configured?.google !== false, outlook: data.configured?.outlook !== false });
@@ -43,7 +43,7 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
     } finally {
       setLoading(false);
     }
-  }, [accountId]);
+  }, [accountId, userId]);
 
   // Handle the redirect back from Google (?calendar_connected= / ?calendar_error=).
   useEffect(() => {

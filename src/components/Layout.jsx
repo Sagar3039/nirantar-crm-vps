@@ -13,7 +13,7 @@ import {
   LayoutDashboard, Building2, GitBranch, Settings, ChevronDown, PuzzleIcon,
   Globe, BookOpen, Handshake, Lightbulb, Link2, ExternalLink,
   Camera, Menu, ChevronLeft,
-  LogOut, Shield, Check, Lock
+  LogOut, Shield, Check, Lock, Rocket
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
@@ -50,6 +50,7 @@ import {
 import { useNoIndex } from "@/hooks/usePageHead";
 
 const menuNavItems = [
+  { label: "Launchpad", icon: Rocket, path: "/launchpad" },
   { label: "Agency Dashboard", icon: LayoutDashboard, path: "/dashboard" },
   { label: "Sub-Accounts", icon: Building2, path: "/sub-accounts" },
 ];

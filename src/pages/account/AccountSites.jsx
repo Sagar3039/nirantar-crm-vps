@@ -18,9 +18,10 @@ import { confirmAction } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
 import FormBuilder from "@/components/sites/FormBuilder";
 import SiteEditor from "@/components/sites/SiteEditor";
-import { defaultSite, isExternalLink, sitePath, slugify } from "@/components/sites/blockLibrary";
+import { defaultSite, templateSite, SITE_TEMPLATES, isExternalLink, sitePath, slugify } from "@/components/sites/blockLibrary";
 import { defaultForm, newStep, newField, uid } from "@/components/sites/formModel";
 import { copyText } from "@/components/sites/editorControls";
+import ChatWidgetSettings from "@/components/settings/subaccount/ChatWidgetSettings";
 
 const inputCls = cn(fieldClass, "h-9");
 const nowIso = () => new Date().toISOString();
@@ -66,6 +67,7 @@ export default function AccountSites() {
   const [createOpen, setCreateOpen] = useState(null); // "funnel" | "website" | "form"
   const [createName, setCreateName] = useState("");
   const [createKind, setCreateKind] = useState("form");
+  const [selectedSiteTemplate, setSelectedSiteTemplate] = useState("blank");
   const [creating, setCreating] = useState(false);
   const [linkDialog, setLinkDialog] = useState(null); // { id?, name, url }
   const [linkError, setLinkError] = useState("");
@@ -119,7 +121,12 @@ export default function AccountSites() {
     return <SiteEditor key={siteParam} accountId={accountId} siteId={siteParam} onBack={() => backToList(t)} />;
   }
 
-  const openCreate = (kind) => { setCreateOpen(kind); setCreateName(""); setCreateKind("form"); };
+  const openCreate = (kind) => {
+    setCreateOpen(kind === "survey" ? "form" : kind);
+    setCreateName("");
+    setCreateKind(kind === "survey" ? "survey" : "form");
+    setSelectedSiteTemplate("blank");
+  };
 
   const create = async () => {
     const name = createName.trim();
@@ -133,7 +140,7 @@ export default function AccountSites() {
         toast.success(`${createKind === "survey" ? "Survey" : "Form"} created`);
         openEditor("form", ref.id);
       } else {
-        const site = defaultSite(createOpen, name);
+        const site = selectedSiteTemplate === "blank" ? defaultSite(createOpen, name) : templateSite(selectedSiteTemplate, name);
         const used = new Set((sites || []).map((s) => s.slug).filter(Boolean));
         let slug = site.slug;
         for (let n = 2; used.has(slug); n++) slug = `${site.slug}-${n}`;
@@ -245,11 +252,22 @@ export default function AccountSites() {
   const submissions = (forms || []).reduce((n, f) => n + (f.submission_count || 0), 0);
   const loading = sites === null || forms === null;
 
-  const listFor = tab === "forms" ? (forms || []).filter(match) : (tab === "funnels" ? funnels : websites).filter(match);
+  const formsOnly = (forms || []).filter((f) => f.kind !== "survey");
+  const surveysOnly = (forms || []).filter((f) => f.kind === "survey");
+
+  const listFor =
+    tab === "surveys"
+      ? surveysOnly.filter(match)
+      : tab === "forms"
+      ? formsOnly.filter(match)
+      : (tab === "funnels" ? funnels : websites).filter(match);
+
   const primary =
-    tab === "forms" ? <Button size="sm" onClick={() => openCreate("form")}><Plus aria-hidden="true" />New Form</Button>
+    tab === "chat-widget" ? null
+      : tab === "surveys" ? <Button size="sm" onClick={() => openCreate("survey")}><Plus aria-hidden="true" />New Survey</Button>
+      : tab === "forms" ? <Button size="sm" onClick={() => openCreate("form")}><Plus aria-hidden="true" />New Form</Button>
       : tab === "funnels" ? <Button size="sm" onClick={() => openCreate("funnel")}><Plus aria-hidden="true" />New Funnel</Button>
-        : <Button size="sm" onClick={() => openCreate("website")}><Plus aria-hidden="true" />New Website</Button>;
+      : <Button size="sm" onClick={() => openCreate("website")}><Plus aria-hidden="true" />New Website</Button>;
 
   return (
     <Page>
@@ -269,7 +287,9 @@ export default function AccountSites() {
           items={[
             { key: "funnels", label: "Funnels", count: loading ? undefined : funnels.length },
             { key: "websites", label: "Websites", count: loading ? undefined : websites.length },
-            { key: "forms", label: "Forms & Surveys", count: loading ? undefined : (forms || []).length },
+            { key: "forms", label: "Forms", count: loading ? undefined : formsOnly.length },
+            { key: "surveys", label: "Surveys", count: loading ? undefined : surveysOnly.length },
+            { key: "chat-widget", label: "Chat Widget" },
           ]}
         />
       </PageHeader>
@@ -281,26 +301,38 @@ export default function AccountSites() {
         <StatCard label="Form submissions" value={loading ? "—" : submissions.toLocaleString()} icon={Inbox} />
       </StatGrid>
 
-      <Section flush title={tab === "forms" ? "Forms & Surveys" : tab === "funnels" ? "Funnels" : "Websites"} description={loading ? "Loading…" : `${listFor.length} shown`}>
-        <Toolbar className="border-t border-line px-5 py-3">
-          <SearchInput value={search} onChange={setSearch} placeholder={tab === "forms" ? "Search forms…" : "Search sites…"} className="w-full max-w-xs" />
-        </Toolbar>
-        {loadError ? <p role="alert" className="border-t border-line px-5 py-4 text-[13px] text-red-400">{loadError}</p> : null}
-        {loading ? (
-          <ul className="divide-y divide-line border-t border-line">
-            {[0, 1, 2].map((i) => (
-              <li key={i} className="flex items-center gap-3 px-5 py-3.5"><div className="h-4 w-4 animate-pulse rounded bg-surface-3" /><div className="h-3 w-56 animate-pulse rounded bg-surface-3" /></li>
-            ))}
-          </ul>
-        ) : listFor.length === 0 ? (
-          <EmptyState
-            className="border-t border-line"
-            icon={tab === "forms" ? FileText : tab === "funnels" ? Layers : Globe}
-            title={q ? "Nothing matches your search" : tab === "forms" ? "No forms yet" : tab === "funnels" ? "No funnels yet" : "No websites yet"}
-            body={q ? "Try another name." : tab === "forms" ? "Create a form or a multi-step survey, then share its link, embed it, or add it to a funnel page." : tab === "funnels" ? "A funnel is a sequence of pages (opt-in, thank you…) that moves visitors to one goal." : "Build a multi-page website, or add a link to a site you host elsewhere."}
-            action={q ? null : primary}
-          />
-        ) : tab === "forms" ? (
+      {tab === "chat-widget" ? (
+        <ChatWidgetSettings accountId={accountId} canEdit={true} canDelete={true} />
+      ) : (
+        <Section
+          flush
+          title={tab === "surveys" ? "Surveys" : tab === "forms" ? "Forms" : tab === "funnels" ? "Funnels" : "Websites"}
+          description={loading ? "Loading…" : `${listFor.length} shown`}
+        >
+          <Toolbar className="border-t border-line px-5 py-3">
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder={tab === "surveys" ? "Search surveys…" : tab === "forms" ? "Search forms…" : "Search sites…"}
+              className="w-full max-w-xs"
+            />
+          </Toolbar>
+          {loadError ? <p role="alert" className="border-t border-line px-5 py-4 text-[13px] text-red-400">{loadError}</p> : null}
+          {loading ? (
+            <ul className="divide-y divide-line border-t border-line">
+              {[0, 1, 2].map((i) => (
+                <li key={i} className="flex items-center gap-3 px-5 py-3.5"><div className="h-4 w-4 animate-pulse rounded bg-surface-3" /><div className="h-3 w-56 animate-pulse rounded bg-surface-3" /></li>
+              ))}
+            </ul>
+          ) : listFor.length === 0 ? (
+            <EmptyState
+              className="border-t border-line"
+              icon={tab === "forms" || tab === "surveys" ? FileText : tab === "funnels" ? Layers : Globe}
+              title={q ? "Nothing matches your search" : tab === "surveys" ? "No surveys yet" : tab === "forms" ? "No forms yet" : tab === "funnels" ? "No funnels yet" : "No websites yet"}
+              body={q ? "Try another name." : tab === "surveys" ? "Create a multi-step survey to qualify leads or collect feedback." : tab === "forms" ? "Create a form, then share its link, embed it, or add it to a funnel page." : tab === "funnels" ? "A funnel is a sequence of pages (opt-in, thank you…) that moves visitors to one goal." : "Build a multi-page website, or add a link to a site you host elsewhere."}
+              action={q ? null : primary}
+            />
+          ) : tab === "forms" || tab === "surveys" ? (
           <ul className="divide-y divide-line border-t border-line">
             {listFor.map((f) => {
               const link = `${window.location.origin}/f/${accountId}/${f.id}`;
@@ -378,8 +410,9 @@ export default function AccountSites() {
           </ul>
         )}
       </Section>
+      )}
 
-      {tab === "forms" && (forms || []).length > 0 && (
+      {(tab === "forms" || tab === "surveys") && (forms || []).length > 0 && (
         <p className="text-[12.5px] text-ink-3">
           Workflows can start when a form is submitted: open <Link to={`/account/${accountId}/automation`} className="text-ink-2 underline-offset-4 hover:text-ink hover:underline">Automations</Link> and use the “Form Submitted” trigger.
         </p>
@@ -404,6 +437,18 @@ export default function AccountSites() {
               <NativeSelect value={createKind} onChange={(e) => setCreateKind(e.target.value)}>
                 <option value="form">Form (one page)</option>
                 <option value="survey">Survey (two steps with a choice question)</option>
+              </NativeSelect>
+            </Field>
+          )}
+          {(createOpen === "funnel" || createOpen === "website") && (
+            <Field label="Template">
+              <NativeSelect value={selectedSiteTemplate} onChange={(e) => setSelectedSiteTemplate(e.target.value)}>
+                <option value="blank">Blank ({createOpen === "funnel" ? "Starter 2-step funnel" : "Basic 1-page site"})</option>
+                {SITE_TEMPLATES.filter((t) => t.type === createOpen).map((tmpl) => (
+                  <option key={tmpl.id} value={tmpl.id}>
+                    {tmpl.name}
+                  </option>
+                ))}
               </NativeSelect>
             </Field>
           )}

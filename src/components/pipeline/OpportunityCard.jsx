@@ -346,6 +346,30 @@ export default function OpportunityCard({
   const menuItem = "gap-2";
   const canMove = canEdit && stages.length > 1;
 
+  const smartTags = useMemo(() => {
+    const list = [];
+    const val = Number(deal.monetary_value ?? deal.value ?? deal.amount ?? 0);
+    const createdAt = deal.created_at || deal.created_date;
+    const ageDays = createdAt ? (Date.now() - new Date(createdAt).getTime()) / (1000 * 60 * 60 * 24) : 999;
+    const hasOwner = Boolean(deal.owner_id || deal.assigned_to || deal.owner);
+
+    if (val >= 10000) {
+      list.push({ label: "High Value", color: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" });
+    } else if (val >= 5000 && ageDays <= 7) {
+      list.push({ label: "Hot Deal", color: "bg-amber-500/15 text-amber-300 border-amber-500/30" });
+    }
+    if (ageDays <= 3) {
+      list.push({ label: "New Lead", color: "bg-blue-500/15 text-blue-300 border-blue-500/30" });
+    }
+    if (!hasOwner && status === "open") {
+      list.push({ label: "Unassigned", color: "bg-purple-500/15 text-purple-300 border-purple-500/30" });
+    }
+    if (isRotten) {
+      list.push({ label: "Stale", color: "bg-red-500/15 text-red-300 border-red-500/30" });
+    }
+    return list;
+  }, [deal, status, isRotten]);
+
   return (
     <article
       aria-labelledby={titleId}
@@ -552,9 +576,17 @@ export default function OpportunityCard({
         </p>
       )}
 
-      {/* Tags */}
-      {shows("smart_tags") && tags.length > 0 && (
+      {/* Smart Tags & Standard Tags */}
+      {shows("smart_tags") && (smartTags.length > 0 || tags.length > 0) && (
         <div className="mt-2 flex flex-wrap items-center gap-1">
+          {smartTags.map((st) => (
+            <span
+              key={st.label}
+              className={cn("inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-3", st.color)}
+            >
+              {st.label}
+            </span>
+          ))}
           {tags.slice(0, 3).map((tag, idx) => (
             <TagBadge key={`${tag}-${idx}`} tag={tag} showParent={true} size="xs" />
           ))}

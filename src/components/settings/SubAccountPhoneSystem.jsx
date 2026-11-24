@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { Section, EmptyState, StatusPill } from "@/components/app/kit";
-import { Phone, Plus, Trash2, Loader2, Star, RefreshCw, Lock } from "lucide-react";
+import { Phone, Plus, Trash2, Loader2, Star, RefreshCw, Lock, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
+import { _getDoc, _updateDoc } from "@/lib/firestoreCrud";
 import {
   getTwilioStatus,
   assignTwilioNumber,
@@ -68,13 +69,51 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState(false);
   const [working, setWorking] = useState(null);
+  const [savingVoice, setSavingVoice] = useState(false);
+  const [voiceSettings, setVoiceSettings] = useState({
+    incoming_call_timeout: 20,
+    voicemail_message: "",
+    auto_missed_call_text_back: true,
+    missed_call_text_back_message: "Hi, this is {{location.name}}. Sorry we missed your call, how can we help?"
+  });
 
   const loadStatus = () => getTwilioStatus(accountId).then(setStatus);
 
   useEffect(() => {
     setLoading(true);
     loadStatus().finally(() => setLoading(false));
+    if (accountId) {
+      _getDoc("SubAccount", accountId).then((sub) => {
+        if (sub?.settings) {
+          setVoiceSettings({
+            incoming_call_timeout: sub.settings.incoming_call_timeout ?? 20,
+            voicemail_message: sub.settings.voicemail_message ?? "",
+            auto_missed_call_text_back: sub.settings.auto_missed_call_text_back ?? true,
+            missed_call_text_back_message: sub.settings.missed_call_text_back_message || "Hi, this is {{location.name}}. Sorry we missed your call, how can we help?"
+          });
+        }
+      }).catch(() => {});
+    }
   }, [accountId]);
+
+  const saveVoice = async () => {
+    if (!canEdit) return;
+    setSavingVoice(true);
+    try {
+      await _updateDoc("SubAccount", accountId, {
+        "settings.incoming_call_timeout": Number(voiceSettings.incoming_call_timeout) || 20,
+        "settings.voicemail_message": voiceSettings.voicemail_message || "",
+        "settings.auto_missed_call_text_back": Boolean(voiceSettings.auto_missed_call_text_back),
+        "settings.missed_call_text_back_message": voiceSettings.missed_call_text_back_message || "",
+        updated_at: new Date().toISOString()
+      });
+      toast.success("Voice and missed call settings saved");
+    } catch (e) {
+      toast.error("Failed to save voice settings");
+    } finally {
+      setSavingVoice(false);
+    }
+  };
 
   const fetchLiveNumbers = async () => {
     setFetching(true);
@@ -295,6 +334,86 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
           <EmptyState compact icon={RefreshCw} title="No numbers loaded" body="Select Refresh Numbers to load the phone numbers in your Twilio account." />
         </Section>
       )}
+
+      <Section title="Voice, Voicemail & Missed Call Text-Back" description="Configure call timeout duration, voicemail message, and automated text-back when an incoming call is missed.">
+        <div className="space-y-4 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="incoming-timeout" className="block text-[13px] font-medium text-ink">Incoming Call Timeout (seconds)</label>
+              <p className="text-[12px] text-ink-3 mt-0.5">Ring duration before forwarding to voicemail or missed call handling.</p>
+              <input
+                id="incoming-timeout"
+                type="number"
+                min="5"
+                max="120"
+                value={voiceSettings.incoming_call_timeout}
+                onChange={(e) => setVoiceSettings((prev) => ({ ...prev, incoming_call_timeout: e.target.value }))}
+                disabled={!canEdit}
+                className="mt-1.5 h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink"
+              />
+            </div>
+            <div>
+              <label htmlFor="voicemail-msg" className="block text-[13px] font-medium text-ink">Voicemail Greeting / Instructions</label>
+              <p className="text-[12px] text-ink-3 mt-0.5">Spoken prompt played when a caller reaches voicemail.</p>
+              <input
+                id="voicemail-msg"
+                type="text"
+                placeholder="Please leave your name and message after the tone."
+                value={voiceSettings.voicemail_message}
+                onChange={(e) => setVoiceSettings((prev) => ({ ...prev, voicemail_message: e.target.value }))}
+                disabled={!canEdit}
+                className="mt-1.5 h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-line bg-surface-2/40 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <MessageSquare className="w-4 h-4 text-blue-400" aria-hidden="true" />
+                <div>
+                  <h4 className="text-[13.5px] font-medium text-ink">Automated Missed Call Text-Back</h4>
+                  <p className="text-[12px] text-ink-3">Automatically text callers when their call is missed.</p>
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={voiceSettings.auto_missed_call_text_back}
+                  onChange={(e) => setVoiceSettings((prev) => ({ ...prev, auto_missed_call_text_back: e.target.checked }))}
+                  disabled={!canEdit}
+                  className="sr-only peer"
+                />
+                <div className="w-9 h-5 bg-surface-4 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary"></div>
+              </label>
+            </div>
+
+            {voiceSettings.auto_missed_call_text_back && (
+              <div className="pt-2">
+                <label htmlFor="missed-call-body" className="block text-[12.5px] font-medium text-ink-2">Text message template</label>
+                <textarea
+                  id="missed-call-body"
+                  rows={2}
+                  value={voiceSettings.missed_call_text_back_message}
+                  onChange={(e) => setVoiceSettings((prev) => ({ ...prev, missed_call_text_back_message: e.target.value }))}
+                  disabled={!canEdit}
+                  className="mt-1.5 w-full rounded-lg border border-line-2 bg-surface-1 p-2.5 text-[13px] text-ink leading-relaxed"
+                />
+                <p className="text-[11.5px] text-ink-4 mt-1">Available merge tags: {"{{location.name}}"}, {"{{contact.first_name}}"}</p>
+              </div>
+            )}
+          </div>
+
+          {canEdit && (
+            <div className="flex justify-end pt-2">
+              <Button onClick={saveVoice} disabled={savingVoice} size="sm">
+                {savingVoice ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : null}
+                Save Voice Settings
+              </Button>
+            </div>
+          )}
+        </div>
+      </Section>
     </div>
   );
 }

@@ -1,5 +1,7 @@
+import { useState, useEffect } from "react";
 import { Trash2, X, AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 export default function BulkDeleteModal({
   open,
@@ -8,7 +10,16 @@ export default function BulkDeleteModal({
   onConfirm,
   deleting,
 }) {
+  const [confirmText, setConfirmText] = useState("");
+
+  useEffect(() => {
+    if (open) setConfirmText("");
+  }, [open]);
+
   if (!open) return null;
+
+  const requiresTyping = selectedCount > 1;
+  const canConfirm = !requiresTyping || confirmText.trim() === "DELETE";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
@@ -20,7 +31,7 @@ export default function BulkDeleteModal({
             </div>
             <div>
               <h3 id="bulk-delete-title" className="text-[15px] font-semibold text-ink">Delete Contacts</h3>
-              <p className="text-[12.5px] text-ink-3">This cannot be undone.</p>
+              <p className="text-[12.5px] text-ink-3">Deleted contacts can be restored within 60 days.</p>
             </div>
           </div>
           <button aria-label="Close"
@@ -33,17 +44,35 @@ export default function BulkDeleteModal({
           </button>
         </div>
 
-        <div className="flex items-start gap-2.5 p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-[13px] text-red-300">
-          <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold">
-              Are you sure you want to delete {selectedCount} contact{selectedCount !== 1 ? "s" : ""}?
-            </p>
-            <p className="text-[12px] text-red-300/80 mt-0.5">
-              Their activity history will no longer be linked to a contact.
-            </p>
+        <div className="space-y-2 p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-[13px] text-red-300">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">
+                Delete {selectedCount} contact{selectedCount !== 1 ? "s" : ""}?
+              </p>
+              <p className="text-[12px] text-red-300/80 mt-0.5">
+                This will remove linked conversations, notes, opportunities, tasks, appointments, and stop active automations.
+              </p>
+            </div>
           </div>
         </div>
+
+        {requiresTyping && (
+          <div className="space-y-1.5 pt-1">
+            <label htmlFor="confirm-delete-input" className="text-[12.5px] font-medium text-ink-2">
+              Type <span className="font-mono font-semibold text-red-400">DELETE</span> to confirm
+            </label>
+            <Input
+              id="confirm-delete-input"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              placeholder="DELETE"
+              className="font-mono text-[13px]"
+              autoComplete="off"
+            />
+          </div>
+        )}
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
           <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={deleting}>
@@ -52,7 +81,7 @@ export default function BulkDeleteModal({
           <Button
             type="button"
             onClick={onConfirm}
-            disabled={deleting}
+            disabled={deleting || !canConfirm}
             variant="destructive"
             size="sm"
           >

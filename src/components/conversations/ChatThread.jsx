@@ -187,6 +187,17 @@ export default function ChatThread({
   const navigate = useNavigate();
   const messagesContainerRef = useRef(null);
   const prevContactIdRef = useRef(null);
+
+  useEffect(() => {
+    if (messagesContainerRef.current) {
+      const isNewContact = prevContactIdRef.current !== contact?.id;
+      prevContactIdRef.current = contact?.id;
+      messagesContainerRef.current.scrollTo({
+        top: messagesContainerRef.current.scrollHeight,
+        behavior: isNewContact ? "auto" : "smooth"
+      });
+    }
+  }, [contact?.id, messages?.length]);
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -198,6 +209,10 @@ export default function ChatThread({
   const [isSeedingSnippets, setIsSeedingSnippets] = useState(false);
   const [internalSnippets, setInternalSnippets] = useState([]);
   const [showNoteFilter, setShowNoteFilter] = useState(true);
+  const [threadChannelFilter, setThreadChannelFilter] = useState("all"); // "all" | "sms" | "email" | "whatsapp" | "notes" | "call"
+  const [showCcBcc, setShowCcBcc] = useState(false);
+  const [emailCc, setEmailCc] = useState("");
+  const [emailBcc, setEmailBcc] = useState("");
   const [uploading, setUploading] = useState(0); // files still uploading
   const [isMinimized, setIsMinimized] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -216,6 +231,14 @@ export default function ChatThread({
       onMailboxProviderChange?.(mailboxHook.selectedProvider);
     }
   }, [channel, mailboxHook.selectedProvider, mailboxProvider, onMailboxProviderChange]);
+
+  const handleSend = () => {
+    if (channel === "Email") {
+      onSend({ cc: emailCc.trim(), bcc: emailBcc.trim() });
+    } else {
+      onSend();
+    }
+  };
 
   // Context panel "Email" / "SMS" (and Retry) ask for the composer: open it and put the cursor in the message box.
   useEffect(() => {
@@ -501,11 +524,19 @@ export default function ChatThread({
     }
   };
 
-  // Filter messages: optionally hide internal notes
+  // Filter messages: optionally hide internal notes or filter by channel
   const displayMessages = useMemo(() => {
-    if (showNoteFilter) return messages;
-    return messages.filter(m => m.type !== "note");
-  }, [messages, showNoteFilter]);
+    return messages.filter((m) => {
+      if (!showNoteFilter && m.type === "note") return false;
+      if (threadChannelFilter === "all") return true;
+      if (threadChannelFilter === "notes") return m.type === "note";
+      if (threadChannelFilter === "sms") return m.channel === "sms" || m.type === "sms";
+      if (threadChannelFilter === "email") return m.channel === "email" || m.type === "email";
+      if (threadChannelFilter === "whatsapp") return m.channel === "whatsapp" || m.type === "whatsapp";
+      if (threadChannelFilter === "call") return m.type === "call" || Boolean(m.call_status);
+      return true;
+    });
+  }, [messages, showNoteFilter, threadChannelFilter]);
 
   // Build session / day groups matching screenshot ("Session 03: Feb 14, 2025")
   const groupedMessages = useMemo(() => {
@@ -746,21 +777,45 @@ export default function ChatThread({
           </div>
         </div>
 
-        {/* Internal notes toggle */}
-        {messages.some(m => m.type === "note") && (
-          <div className="flex items-center justify-between border-b border-line bg-surface-1 px-4 py-1.5">
-            <span className="flex items-center gap-1.5 text-[12px] text-ink-3">
-              <StickyNote aria-hidden="true" className="h-3.5 w-3.5 text-amber-400" /> This thread has internal notes
-            </span>
+        {/* Message filter toolbar matching HighLevel */}
+        <div className="flex items-center justify-between border-b border-line bg-surface-1 px-4 py-1 text-[12px]">
+          <div className="flex items-center gap-1 overflow-x-auto py-0.5" role="group" aria-label="Filter messages by channel">
+            <span className="text-[11.5px] font-medium text-ink-4 mr-1">Filter:</span>
+            {[
+              { id: "all", label: "All" },
+              { id: "sms", label: "SMS" },
+              { id: "email", label: "Email" },
+              { id: "whatsapp", label: "WhatsApp" },
+              { id: "notes", label: "Notes" },
+              { id: "call", label: "Calls" }
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setThreadChannelFilter(f.id)}
+                className={cn(
+                  "px-2 py-0.5 rounded text-[11.5px] font-medium transition-colors",
+                  threadChannelFilter === f.id
+                    ? "bg-surface-3 text-ink font-semibold"
+                    : "text-ink-3 hover:text-ink hover:bg-surface-2"
+                )}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {messages.some((m) => m.type === "note") && (
             <button
               type="button"
-              onClick={() => setShowNoteFilter(p => !p)}
-              className="rounded-md px-1.5 py-0.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+              onClick={() => setShowNoteFilter((p) => !p)}
+              className="flex items-center gap-1 text-[11.5px] text-ink-3 hover:text-ink shrink-0 ml-2"
             >
-              {showNoteFilter ? "Hide Notes" : "Show Notes"}
+              <StickyNote aria-hidden="true" className="h-3 w-3 text-amber-400" />
+              <span>{showNoteFilter ? "Hide Notes" : "Show Notes"}</span>
             </button>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Messages */}
         <div ref={messagesContainerRef} className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">
@@ -995,16 +1050,49 @@ export default function ChatThread({
               <WhatsAppComposerBar accountId={accountId} contact={contact} messages={messages} status={waStatus} />
             )}
 
-            {/* Email subject */}
+            {/* Email subject and CC/BCC */}
             {!isMinimized && channel === "Email" && (
-              <div className="border-b border-line px-3 py-1.5">
-                <input
-                  aria-label="Email subject"
-                  value={emailSubject || ""}
-                  onChange={(e) => setEmailSubject?.(e.target.value)}
-                  placeholder="Subject"
-                  className="w-full bg-transparent text-[13px] font-medium text-ink placeholder:text-ink-4 focus-visible:outline-none"
-                />
+              <div className="border-b border-line px-3 py-1.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <input
+                    aria-label="Email subject"
+                    value={emailSubject || ""}
+                    onChange={(e) => setEmailSubject?.(e.target.value)}
+                    placeholder="Subject"
+                    className="w-full bg-transparent text-[13px] font-medium text-ink placeholder:text-ink-4 focus-visible:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCcBcc((p) => !p)}
+                    className="shrink-0 rounded border border-line-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+                  >
+                    {showCcBcc ? "Hide CC/BCC" : "CC / BCC"}
+                  </button>
+                </div>
+                {showCcBcc && (
+                  <div className="grid grid-cols-2 gap-2 border-t border-line/60 pt-1 text-[12px]">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-8 shrink-0 text-right font-medium text-ink-4">CC:</span>
+                      <input
+                        type="email"
+                        value={emailCc}
+                        onChange={(e) => setEmailCc(e.target.value)}
+                        placeholder="cc@example.com"
+                        className="w-full rounded border border-line-2 bg-surface-2 px-2 py-0.5 text-ink placeholder:text-ink-4 focus:outline-none focus:ring-1 focus:ring-primary/40"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-8 shrink-0 text-right font-medium text-ink-4">BCC:</span>
+                      <input
+                        type="email"
+                        value={emailBcc}
+                        onChange={(e) => setEmailBcc(e.target.value)}
+                        placeholder="bcc@example.com"
+                        className="w-full rounded border border-line-2 bg-surface-2 px-2 py-0.5 text-ink placeholder:text-ink-4 focus:outline-none focus:ring-1 focus:ring-primary/40"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1019,7 +1107,7 @@ export default function ChatThread({
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      if (!uploading) onSend();
+                      if (!uploading) handleSend();
                     }
                   }}
                   rows={isExpanded ? 7 : 3}
@@ -1201,7 +1289,7 @@ export default function ChatThread({
                 <div className="inline-flex h-8 overflow-hidden rounded-lg bg-primary text-white">
                   <button
                     type="button"
-                    onClick={onSend}
+                    onClick={handleSend}
                     disabled={missingField || sending || uploading > 0 || waFreeTextBlocked || (!message.trim() && !(attachments.length && !isNoteChannel))}
                     title={waFreeTextBlocked ? "The 24-hour WhatsApp reply window is closed: send an approved template instead." : undefined}
                     className="flex items-center gap-1.5 px-3 text-[13px] font-medium transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
@@ -1226,7 +1314,7 @@ export default function ChatThread({
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className={isChatChannel ? "w-64" : "w-40"}>
-                      <DropdownMenuItem onClick={onSend} disabled={waFreeTextBlocked}>Send Now</DropdownMenuItem>
+                      <DropdownMenuItem onClick={handleSend} disabled={waFreeTextBlocked}>Send Now</DropdownMenuItem>
                       <DropdownMenuItem
                         disabled={!onSchedule || isChatChannel}
                         onClick={() => {

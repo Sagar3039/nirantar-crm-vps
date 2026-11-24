@@ -21,7 +21,7 @@ import {
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
-import { StatCard, StatGrid, Section, EmptyState, StatusPill, NativeSelect, Toolbar, fieldClass } from "@/components/app/kit";
+import { StatCard, StatGrid, Section, EmptyState, StatusPill, NativeSelect, Toolbar, Segmented, fieldClass } from "@/components/app/kit";
 import { ChartLegend, DataTable, tick, tooltipProps } from "@/components/marketing/reporting/ReportViews";
 import {
   FORECAST_RANGES, resolveForecastRange, prepareStages, forecastReport, stageMovesByDeal, findStage, defaultPipelineOf,
@@ -165,9 +165,60 @@ export default function ForecastTab({
   const stageName = (d) => findStage(d, sourceStages)?.name || d.stage || "No stage";
   const open = (deal) => onOpenOpportunity?.(deal);
 
+  const [forecastView, setForecastView] = useState("summary"); // "summary" | "timeline"
+
+  const timelineBuckets = useMemo(() => {
+    const now = new Date();
+    const months = [];
+    for (let i = 0; i < 6; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const label = d.toLocaleDateString([], { month: "short", year: "numeric" });
+      months.push({ key, label, deals: [], value: 0, weighted: 0 });
+    }
+    const noDate = { key: "no_date", label: "No Close Date", deals: [], value: 0, weighted: 0 };
+
+    const openDeals = sourceDeals.filter((d) => statusOf(d) === "open");
+    openDeals.forEach((d) => {
+      const dateStr = d.close_date || d.expected_close_date;
+      const val = dealValue(d);
+      const stage = findStage(d, sourceStages);
+      const prob = d.probability !== undefined && d.probability !== null && d.probability !== "" ? Number(d.probability) : (stage?.probability ?? 50);
+      const weight = Math.round(val * (prob / 100));
+
+      if (!dateStr || Number.isNaN(Date.parse(dateStr))) {
+        noDate.deals.push(d);
+        noDate.value += val;
+        noDate.weighted += weight;
+      } else {
+        const ym = dateStr.slice(0, 7);
+        const match = months.find((m) => m.key === ym);
+        if (match) {
+          match.deals.push(d);
+          match.value += val;
+          match.weighted += weight;
+        } else {
+          noDate.deals.push(d);
+          noDate.value += val;
+          noDate.weighted += weight;
+        }
+      }
+    });
+
+    return [noDate, ...months];
+  }, [sourceDeals, sourceStages]);
+
   /* ── controls ── */
   const controls = (
     <Toolbar>
+      <Segmented
+        value={forecastView}
+        onChange={setForecastView}
+        items={[
+          { key: "summary", label: "Summary" },
+          { key: "timeline", label: "Forecast Timeline" }
+        ]}
+      />
       {pipelineList.length > 1 && (
         <NativeSelect size="sm" aria-label="Pipeline" className="w-52" value={selected?.id || ""} onChange={(e) => setSelectedId(e.target.value)}>
           {pipelineList.map((p) => <option key={p.id} value={p.id}>{p.name || "Untitled pipeline"}{p.is_default ? " (default)" : ""}</option>)}
@@ -236,8 +287,77 @@ export default function ForecastTab({
     <div className="flex flex-col gap-4">
       {controls}
 
-      {/* KPIs */}
-      <StatGrid>
+      {forecastView === "timeline" ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[14px] font-semibold text-ink">Forecast Timeline</h3>
+            <span className="text-xs text-ink-3">Open opportunities grouped by expected close month</span>
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-4 pt-1">
+            {timelineBuckets.map((bucket) => (
+              <div
+                key={bucket.key}
+                className="w-72 shrink-0 rounded-xl border border-line bg-surface-1 flex flex-col max-h-[640px]"
+              >
+                <div className="p-3 border-b border-line bg-surface-2/60 rounded-t-xl">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[13.5px] text-ink">{bucket.label}</span>
+                    <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-3">
+                      {bucket.deals.length}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-baseline justify-between text-[12px]">
+                    <span className="font-semibold text-ink tabular-nums">{money(bucket.value)}</span>
+                    <span className="text-ink-4 text-[11px] tabular-nums">Weighted: {money(bucket.weighted)}</span>
+                  </div>
+                </div>
+
+                <div className="p-2 space-y-2 overflow-y-auto flex-1">
+                  {bucket.deals.length === 0 ? (
+                    <p className="py-8 text-center text-[12px] text-ink-4">No deals closing in this period</p>
+                  ) : (
+                    bucket.deals.map((d) => {
+                      const st = findStage(d, sourceStages);
+                      return (
+                        <div
+                          key={d.id}
+                          onClick={() => open(d)}
+                          className="panel p-3 cursor-pointer hover:border-primary/50 transition-colors space-y-1.5 border border-line bg-surface-1"
+                        >
+                          <div className="flex items-start justify-between gap-1">
+                            <h4 className="font-semibold text-[13px] text-ink line-clamp-1">{d.title || d.name || "Deal"}</h4>
+                            <span className="font-semibold text-[12px] text-ink tabular-nums">{money(dealValue(d))}</span>
+                          </div>
+                          {d.contact_name && (
+                            <p className="text-[11.5px] text-ink-3 truncate">{d.contact_name}</p>
+                          )}
+                          <div className="flex items-center justify-between pt-1 border-t border-line/60 text-[11px]">
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[10.5px] font-medium"
+                              style={{
+                                backgroundColor: `${stageColor(st, 0)}20`,
+                                color: stageColor(st, 0)
+                              }}
+                            >
+                              {st?.name || "Stage"}
+                            </span>
+                            <span className="text-ink-4">
+                              {d.close_date ? new Date(d.close_date).toLocaleDateString([], { month: "short", day: "numeric" }) : "No date"}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* KPIs */}
+          <StatGrid>
         <StatCard label="Open Pipeline Value" icon={DollarSign} value={money(r.open.value)} hint={`${plural(r.open.count, "open opportunity", "open opportunities")}`} />
         <StatCard label="Weighted Forecast" icon={Sparkles} value={money(r.open.weighted)} hint="Open value × each opportunity's win chance" />
         <StatCard label="Won Revenue" icon={Trophy} value={money(r.won.value)} hint={`${plural(r.won.count, "opportunity", "opportunities")} won`} />
@@ -512,6 +632,8 @@ export default function ForecastTab({
           )}
         </Section>
       </div>
+      </>
+      )}
     </div>
   );
 }

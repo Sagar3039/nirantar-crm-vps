@@ -26,6 +26,7 @@ import '@/lib/errorReportingIdentity';
 
 // Every page is its own chunk, downloaded the first time it is opened (see lazyWithRetry).
 const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
+const AgencyLaunchpad = lazyWithRetry(() => import('./pages/AgencyLaunchpad'));
 const Contacts = lazyWithRetry(() => import('./pages/Contacts'));
 const Pipelines = lazyWithRetry(() => import('./pages/Pipelines'));
 const Campaigns = lazyWithRetry(() => import('./pages/Campaigns'));
@@ -229,6 +230,7 @@ const AuthenticatedApp = () => {
          ========================================================================= */}
       <Route element={<AgencyGuard />}>
         <Route element={<Layout />}>
+          <Route path="/launchpad" element={<AgencyLaunchpad />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/contacts" element={<Contacts />} />
           <Route path="/contacts/import" element={<ContactsImportPage />} />

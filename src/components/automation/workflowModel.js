@@ -538,6 +538,8 @@ export const ACTION_CATALOG = [
   {
     group: "Contact",
     items: [
+      { kind: "action", type: "create_contact", label: "Create contact", icon: "UserPlus", desc: "Create a new contact record with details from this workflow." },
+      { kind: "action", type: "find_contact", label: "Find contact", icon: "Search", desc: "Lookup an existing contact by email or phone." },
       { kind: "action", type: "add_tag", label: "Add tag", icon: "Tag", desc: "Add a tag to the contact." },
       { kind: "action", type: "remove_tag", label: "Remove tag", icon: "Tag", desc: "Remove a tag from the contact." },
       { kind: "action", type: "update_contact_field", label: "Update contact field", icon: "UserCheck", desc: "Change any contact field - name, email, phone, address, status... - or a custom field." },
@@ -547,6 +549,7 @@ export const ACTION_CATALOG = [
       { kind: "action", type: "remove_assigned_user", label: "Remove assigned user", icon: "UserMinus", desc: "Clear the contact's assigned team member." },
       { kind: "action", type: "set_dnd", label: "Update Do Not Disturb", icon: "BellOff", desc: "Turn DND on or off for a channel." },
       { kind: "action", type: "formatter", label: "Math & formatter", icon: "Calculator", desc: "Calculate or reformat a number, date or text and save it to a contact field." },
+      { kind: "action", type: "delete_contact", label: "Delete contact", icon: "UserX", desc: "Permanently delete the enrolled contact and stop automations." },
       { kind: "action", type: "copy_contact", label: "Copy contact to sub-account", icon: "CopyPlus", desc: "Copy the contact into another sub-account of your agency.", agencyOnly: true },
     ],
   },

@@ -67,17 +67,19 @@ function FieldInspector({ form, field, customFields, onChange, onRemove }) {
         </>
       ) : (
         <>
-          {!["consent", "radio", "checkboxes"].includes(field.type) && (
+          {!["consent", "radio", "checkboxes", "file", "signature", "captcha"].includes(field.type) && (
             <Field label="Placeholder">
               <TextInput id={`${fid}-ph`} value={field.placeholder} onChange={(v) => set({ placeholder: v })} />
             </Field>
           )}
-          {field.type !== "consent" && (
+          {!["consent", "captcha"].includes(field.type) && (
             <Field label="Help text">
               <TextInput id={`${fid}-help`} value={field.help} onChange={(v) => set({ help: v })} />
             </Field>
           )}
-          <Toggle id={`${fid}-req`} checked={field.required} onChange={(v) => set({ required: v })} label="Required" />
+          {field.type !== "captcha" && (
+            <Toggle id={`${fid}-req`} checked={field.required} onChange={(v) => set({ required: v })} label="Required" />
+          )}
         </>
       )}
       {OPTION_TYPES.has(field.type) && (

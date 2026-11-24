@@ -195,6 +195,9 @@ export default function FilterBar({
           <Group title="Last stage change">
             <RangeInputs type="date" from={f.stageChangedFrom} to={f.stageChangedTo} onFrom={(stageChangedFrom) => set({ stageChangedFrom })} onTo={(stageChangedTo) => set({ stageChangedTo })} labels={["Stage changed from", "Stage changed to"]} />
           </Group>
+          <Group title="Expected close date">
+            <RangeInputs type="date" from={f.expectedCloseFrom} to={f.expectedCloseTo} onFrom={(expectedCloseFrom) => set({ expectedCloseFrom })} onTo={(expectedCloseTo) => set({ expectedCloseTo })} labels={["Expected close from", "Expected close to"]} />
+          </Group>
           <Group title="Stale">
             <label className="flex cursor-pointer items-start gap-2 text-[12.5px] text-ink-2">
               <input type="checkbox" checked={f.staleOnly} onChange={(e) => set({ staleOnly: e.target.checked })} className="mt-0.5 h-3.5 w-3.5 accent-primary" />

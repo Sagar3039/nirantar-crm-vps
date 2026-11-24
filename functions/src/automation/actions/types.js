@@ -17,6 +17,9 @@ const EXTRA_ACTION_TYPES = Object.freeze({
   SEND_INVOICE: "send_invoice",
   SEND_DOCUMENT: "send_document",
   DRIP: "drip",
+  CREATE_CONTACT: "create_contact",
+  FIND_CONTACT: "find_contact",
+  DELETE_CONTACT: "delete_contact",
 });
 
 const EXTRA_ACTIONS = new Set(Object.values(EXTRA_ACTION_TYPES));

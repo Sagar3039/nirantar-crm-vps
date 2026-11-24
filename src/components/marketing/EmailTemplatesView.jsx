@@ -15,6 +15,7 @@ import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc } 
 import { httpsCallable } from "@/lib/callable";
 import { db, functions } from "@/lib/firebase";
 import { MERGE_TAGS, renderTemplate } from "@/lib/templateRender";
+import { SYSTEM_EMAIL_TEMPLATES, TEMPLATE_CATEGORIES } from "./systemEmailTemplates";
 
 const SAMPLE_CONTACT = {
   first_name: "Sarah",
@@ -41,6 +42,8 @@ export default function EmailTemplatesView({ accountId }) {
   const [testingId, setTestingId] = useState(null);
   const [formErrors, setFormErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [viewTab, setViewTab] = useState("my"); // "my" | "library"
+  const [selectedCategory, setSelectedCategory] = useState("All Categories");
   const [activeField, setActiveField] = useState("body"); // 'subject' | 'body'
 
   // Standalone Preview Modal
@@ -263,59 +266,172 @@ export default function EmailTemplatesView({ accountId }) {
     }
   };
 
+  const handleUseSystemTemplate = (tmpl) => {
+    setEditingTemplate(null);
+    setFormData({
+      name: `${tmpl.name}`,
+      subject: tmpl.subject,
+      body: "",
+      folder: tmpl.category || "",
+      editor: "blocks",
+      blocks: tmpl.blocks || [],
+      design: null,
+      html: ""
+    });
+    setFormErrors({});
+    setIsModalOpen(true);
+  };
+
   return (
     <div className="flex flex-col gap-4">
-      {/* Search and Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="relative w-full sm:w-72">
-          <Search aria-hidden="true" className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label="Search email templates"
-            placeholder="Search templates…"
-            className="h-8 pl-8 text-[13px]"
-          />
-        </div>
-        <Button onClick={handleOpenCreate} size="sm">
-          <Plus aria-hidden="true" /> Create Template
-        </Button>
+      {/* Top Tabs: My Templates vs Template Library */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+        <Segmented
+          value={viewTab}
+          onChange={setViewTab}
+          items={[
+            { key: "my", label: `My Templates (${templates.length})` },
+            { key: "library", label: `Template Library (${SYSTEM_EMAIL_TEMPLATES.length})` }
+          ]}
+        />
+        {viewTab === "my" && (
+          <Button onClick={handleOpenCreate} size="sm">
+            <Plus aria-hidden="true" /> Create Template
+          </Button>
+        )}
       </div>
 
-      {/* Folders */}
-      {(folders.length > 0 || folderFilter !== "all") && !search.trim() && (
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Template folders">
-          {[["all", "All Templates"], ["", "No Folder"], ...folders.map((f) => [f, f])].map(([value, label]) => (
-            <button key={`f-${value}`} type="button" onClick={() => setFolderFilter(value)} aria-pressed={folderFilter === value}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs border transition-colors ${folderFilter === value ? "bg-surface-4 text-ink border-line-2" : "bg-surface-1 text-ink-3 border-line hover:bg-surface-3 hover:text-ink"}`}>
-              {value !== "all" && <Folder aria-hidden="true" className="w-3 h-3" />}{label}
-            </button>
-          ))}
-        </div>
-      )}
+      {viewTab === "library" ? (
+        <div className="space-y-4">
+          {/* Categories */}
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Template categories">
+            {TEMPLATE_CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                aria-pressed={selectedCategory === cat}
+                className={`px-3 py-1 rounded-full text-xs border transition-colors ${
+                  selectedCategory === cat
+                    ? "bg-surface-4 text-ink border-line-2 font-medium"
+                    : "bg-surface-1 text-ink-3 border-line hover:bg-surface-3 hover:text-ink"
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
 
-      {/* Templates List */}
-      {loading ? (
-        <div className="flex items-center justify-center py-16 text-ink-3 text-sm">
-          <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-2 text-ink-3" /> Loading templates…
+          {/* System Templates Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {SYSTEM_EMAIL_TEMPLATES.filter(
+              (t) =>
+                (selectedCategory === "All Categories" || t.category === selectedCategory) &&
+                (!search.trim() ||
+                  t.name.toLowerCase().includes(search.toLowerCase()) ||
+                  t.subject.toLowerCase().includes(search.toLowerCase()) ||
+                  t.desc.toLowerCase().includes(search.toLowerCase()))
+            ).map((tmpl) => (
+              <div
+                key={tmpl.id}
+                className="panel p-4 flex flex-col justify-between hover:border-primary/50 transition-colors border border-line"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded">
+                      {tmpl.category}
+                    </span>
+                    <span className="text-[11px] text-ink-4">Drag & drop</span>
+                  </div>
+                  <h4 className="text-[14px] font-semibold text-ink line-clamp-1">{tmpl.name}</h4>
+                  <p className="text-[12px] text-ink-3 font-mono line-clamp-1">{tmpl.subject}</p>
+                  <p className="text-[12.5px] text-ink-3 line-clamp-2 leading-relaxed">{tmpl.desc}</p>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-line/60 pt-3 mt-4 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setPreviewingTemplate({
+                        name: tmpl.name,
+                        subject: tmpl.subject,
+                        body_format: "html",
+                        body: renderBlocksToHtml(tmpl.blocks),
+                        content_blocks: tmpl.blocks
+                      })
+                    }
+                    className="flex-1"
+                  >
+                    <Eye aria-hidden="true" className="w-3.5 h-3.5" /> Preview
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => handleUseSystemTemplate(tmpl)}
+                    className="flex-1"
+                  >
+                    <Copy aria-hidden="true" className="w-3.5 h-3.5" /> Use Template
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
-      ) : filteredTemplates.length === 0 ? (
-        <section className="panel">
-          <EmptyState
-            icon={Mail}
-            title={search ? "No templates match your search" : "No email templates yet"}
-            body={search ? "Try a different name or subject." : "Create a template to reuse in campaigns, bulk email and workflows."}
-            action={
-              !search && (
-                <Button onClick={handleOpenCreate} variant="outline" size="sm">
-                  <Plus aria-hidden="true" /> Create Template
-                </Button>
-              )
-            }
-          />
-        </section>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <>
+          {/* Search and Action Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative w-full sm:w-72">
+              <Search aria-hidden="true" className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label="Search email templates"
+                placeholder="Search templates…"
+                className="h-8 pl-8 text-[13px]"
+              />
+            </div>
+          </div>
+
+          {/* Folders */}
+          {(folders.length > 0 || folderFilter !== "all") && !search.trim() && (
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Template folders">
+              {[["all", "All Templates"], ["", "No Folder"], ...folders.map((f) => [f, f])].map(([value, label]) => (
+                <button key={`f-${value}`} type="button" onClick={() => setFolderFilter(value)} aria-pressed={folderFilter === value}
+                  className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs border transition-colors ${folderFilter === value ? "bg-surface-4 text-ink border-line-2" : "bg-surface-1 text-ink-3 border-line hover:bg-surface-3 hover:text-ink"}`}>
+                  {value !== "all" && <Folder aria-hidden="true" className="w-3 h-3" />}{label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Templates List */}
+          {loading ? (
+            <div className="flex items-center justify-center py-16 text-ink-3 text-sm">
+              <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-2 text-ink-3" /> Loading templates…
+            </div>
+          ) : filteredTemplates.length === 0 ? (
+            <section className="panel">
+              <EmptyState
+                icon={Mail}
+                title={search ? "No templates match your search" : "No email templates yet"}
+                body={search ? "Try a different name or subject, or pick one from the Template Library." : "Create a template or choose a ready-made one from the Template Library."}
+                action={
+                  <div className="flex items-center gap-2">
+                    <Button onClick={() => setViewTab("library")} variant="outline" size="sm">
+                      <Sparkles aria-hidden="true" /> Browse Library
+                    </Button>
+                    <Button onClick={handleOpenCreate} size="sm">
+                      <Plus aria-hidden="true" /> Create Blank
+                    </Button>
+                  </div>
+                }
+              />
+            </section>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredTemplates.map((template) => (
             <div
               key={template.id}
@@ -391,6 +507,8 @@ export default function EmailTemplatesView({ accountId }) {
             </div>
           ))}
         </div>
+      )}
+      </>
       )}
 
       {/* Create / Edit Modal */}

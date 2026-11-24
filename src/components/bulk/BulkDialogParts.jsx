@@ -107,17 +107,27 @@ export function MessageToolbar({ targetRef, value, onChange, accountId, customFi
   );
 }
 
-/** "Attach files (max 5 MB each)" with the chosen files. onFiles(FileList); onRemove(index). */
-export function AttachFiles({ files = [], onFiles, onRemove, uploading = false, disabled }) {
+/** "Attach files" display with the chosen files. onFiles(FileList); onRemove(index). */
+export function AttachFiles({ files = [], onFiles, onRemove, uploading = false, disabled, showButton = false }) {
   const input = useRef(null);
   const [drag, setDrag] = useState(false);
   return (
     <div className="space-y-2" onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); if (!disabled) onFiles(e.dataTransfer.files); }}>
-      <input ref={input} type="file" multiple className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} />
-      <button type="button" disabled={disabled || uploading} onClick={() => input.current?.click()} className={cn("flex items-center gap-2 rounded-md px-1 py-1 text-[13px] text-ink-2 hover:text-ink disabled:opacity-50", drag && "text-blue-300")}>
-        <Paperclip aria-hidden="true" className="h-4 w-4" />
-        {uploading ? "Uploading…" : "Attach files (max 5 MB each)"}
-      </button>
+      {showButton && (
+        <>
+          <input ref={input} type="file" multiple className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} />
+          <button type="button" disabled={disabled || uploading} onClick={() => input.current?.click()} className={cn("flex items-center gap-2 rounded-md px-1 py-1 text-[13px] text-ink-2 hover:text-ink disabled:opacity-50", drag && "text-blue-300")}>
+            <Paperclip aria-hidden="true" className="h-4 w-4" />
+            {uploading ? "Uploading…" : "Attach files (max 5 MB each)"}
+          </button>
+        </>
+      )}
+      {uploading && !showButton && (
+        <p className="flex items-center gap-2 text-[12.5px] text-ink-3">
+          <Paperclip aria-hidden="true" className="h-3.5 w-3.5 animate-pulse text-primary" />
+          Uploading file…
+        </p>
+      )}
       {files.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {files.map((f, i) => (

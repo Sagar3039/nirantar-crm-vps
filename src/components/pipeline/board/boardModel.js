@@ -2,8 +2,8 @@
  * Pure helpers for the Opportunities board: filters, search, sort, saved-view shapes and CSV export.
  * No React and no Firestore here, so the rules are easy to read and to test.
  */
-import { daysInStage, isDealStale, dealProbability, findStage, DEAL_STATUSES } from "@/lib/pipelineOps";
-import { isOpportunityCustomField } from "../modal/opportunityForm";
+import { daysInStage, isDealStale, dealProbability, findStage, DEAL_STATUSES } from "../../../lib/pipelineOps.js";
+import { isOpportunityCustomField } from "../modal/opportunityForm.js";
 
 export const ME = "__me";
 export const UNASSIGNED = "__unassigned";
@@ -28,6 +28,9 @@ export const DEFAULT_FILTERS = Object.freeze({
   createdTo: "",
   stageChangedFrom: "",
   stageChangedTo: "",
+  expectedCloseFrom: "",
+  expectedCloseTo: "",
+  lostReasons: [],
   staleOnly: false,
   custom: {},
 });
@@ -56,6 +59,9 @@ export function normalizeFilters(raw) {
     createdTo: str(f.createdTo),
     stageChangedFrom: str(f.stageChangedFrom),
     stageChangedTo: str(f.stageChangedTo),
+    expectedCloseFrom: str(f.expectedCloseFrom),
+    expectedCloseTo: str(f.expectedCloseTo),
+    lostReasons: arr(f.lostReasons),
     staleOnly: Boolean(f.staleOnly),
     custom,
   };
@@ -175,6 +181,8 @@ export function countActiveFilters(filters) {
   if (f.valueMin !== "" || f.valueMax !== "") n++;
   if (f.createdFrom || f.createdTo) n++;
   if (f.stageChangedFrom || f.stageChangedTo) n++;
+  if (f.expectedCloseFrom || f.expectedCloseTo) n++;
+  if (f.lostReasons.length) n++;
   if (f.staleOnly) n++;
   n += Object.keys(f.custom).length;
   return n;
@@ -223,6 +231,14 @@ export function applyFilters(deals, filters, { uid = null, stages = [], customFi
     if (f.stageChangedFrom || f.stageChangedTo) {
       const t = ts(d.last_stage_change) ?? createdAt(d);
       if (t === null || !inDateRange(t, f.stageChangedFrom, f.stageChangedTo)) return false;
+    }
+    if (f.expectedCloseFrom || f.expectedCloseTo) {
+      const t = ts(d.expected_close_date || d.expectedCloseDate);
+      if (t === null || !inDateRange(t, f.expectedCloseFrom, f.expectedCloseTo)) return false;
+    }
+    if (f.lostReasons.length) {
+      const lr = String(d.lost_reason || d.lostReason || "").trim().toLowerCase();
+      if (!f.lostReasons.some((r) => r.toLowerCase() === lr)) return false;
     }
     if (f.staleOnly && !isDealStale(d, stages, now)) return false;
     for (const [field, want] of customRules) {

@@ -460,12 +460,23 @@ function RebillingTab({ target, account, catalog, reload, currency = "USD", plan
   const rate = (v) => fmtMicros(v, "auto", planCurrency);
   const [on, setOn] = useState(account.rebilling.enabled);
   const [markup, setMarkup] = useState(account.rebilling.markup_percent);
+  const [serviceMarkups, setServiceMarkups] = useState(account.rebilling.service_markups || {});
   const [busy, setBusy] = useState(false);
   const allowed = account.entitlements.features.rebilling;
   const markupAllowed = account.entitlements.features.rebilling_markup;
   const save = async () => {
     setBusy(true);
-    try { await bill(target, "set_rebilling", { settings: { enabled: on, markup_percent: markupAllowed ? Number(markup) : 0 } }); toast.success("Rebilling settings saved"); await reload(); }
+    try {
+      await bill(target, "set_rebilling", {
+        settings: {
+          enabled: on,
+          markup_percent: markupAllowed ? Number(markup) : 0,
+          service_markups: markupAllowed ? serviceMarkups : {}
+        }
+      });
+      toast.success("Rebilling settings saved");
+      await reload();
+    }
     catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
   const m = markupAllowed ? Number(markup) || 0 : 0;
@@ -488,8 +499,8 @@ function RebillingTab({ target, account, catalog, reload, currency = "USD", plan
           </div>
           <div className={cn("flex items-center justify-between gap-4 border-t border-line pt-4", !on && "opacity-50 pointer-events-none")}>
             <div>
-              <Label htmlFor="rebilling-markup" className="text-[13px] font-medium text-ink">Markup on base rates</Label>
-              <p className="mt-0.5 text-[12.5px] text-ink-3">{!markupAllowed && allowed ? "Your plan rebills at cost. Adding a markup requires Agency Pro." : "Percentage added on top of each unit's base rate."}</p>
+              <Label htmlFor="rebilling-markup" className="text-[13px] font-medium text-ink">Global markup on base rates</Label>
+              <p className="mt-0.5 text-[12.5px] text-ink-3">{!markupAllowed && allowed ? "Your plan rebills at cost. Adding a markup requires Agency Pro." : "Default percentage added across all services."}</p>
             </div>
             <div className="relative w-32 shrink-0">
               <Input id="rebilling-markup" type="number" inputMode="decimal" min="0" max="1000" className="pr-7 tabular-nums" value={markupAllowed ? markup : 0} disabled={!markupAllowed} onChange={(e) => setMarkup(e.target.value)} />
@@ -499,15 +510,31 @@ function RebillingTab({ target, account, catalog, reload, currency = "USD", plan
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
-            <thead><tr><th className={TH}>Usage</th><th className={cn(TH, "text-right")}>Base rate</th><th className={cn(TH, "text-right")}>Client pays</th><th className={cn(TH, "text-right")}>You earn</th></tr></thead>
+            <thead><tr><th className={TH}>Usage Service</th><th className={cn(TH, "text-right")}>Base rate</th><th className={cn(TH, "text-right")}>Custom Markup</th><th className={cn(TH, "text-right")}>Client pays</th><th className={cn(TH, "text-right")}>You earn</th></tr></thead>
             <tbody>
               {Object.entries(catalog.rate_card).map(([k, r]) => {
-                const client = Math.round(r.micros * (1 + m / 100));
+                const itemMarkup = serviceMarkups[k] !== undefined && serviceMarkups[k] !== "" ? Number(serviceMarkups[k]) : m;
+                const client = Math.round(r.micros * (1 + itemMarkup / 100));
                 const note = usageBillingNote(catalog.usage_billing?.[k]);
                 return (
                   <tr key={k} className={TR}>
                     <td className={cn(TD, "text-ink")}>{r.label} <span className="text-[12px] text-ink-3">/ {r.unit}</span>{note && <span className="block text-[11.5px] text-ink-4">{note}</span>}</td>
                     <td className={cn(TD, "text-right tabular-nums")}>{rate(r.micros)}</td>
+                    <td className={cn(TD, "text-right")}>
+                      <div className="inline-flex items-center gap-1 justify-end">
+                        <input
+                          type="number"
+                          min="0"
+                          max="1000"
+                          placeholder={String(m)}
+                          value={serviceMarkups[k] !== undefined ? serviceMarkups[k] : ""}
+                          onChange={(e) => setServiceMarkups((prev) => ({ ...prev, [k]: e.target.value }))}
+                          disabled={!markupAllowed || !on}
+                          className="h-7 w-16 rounded border border-line-2 bg-surface-2 px-1 text-right text-[12px] tabular-nums text-ink disabled:opacity-50"
+                        />
+                        <span className="text-[11px] text-ink-4">%</span>
+                      </div>
+                    </td>
                     <td className={cn(TD, "text-right tabular-nums")}>{on ? rate(client) : "-"}</td>
                     <td className={cn(TD, "text-right tabular-nums", on && "text-emerald-300")}>{on ? `+${rate(client - r.micros)}` : "-"}</td>
                   </tr>

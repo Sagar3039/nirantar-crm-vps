@@ -1,4 +1,6 @@
-import { db, auth, getStorageInstance } from "@/lib/firebase";
+import { db, auth, getStorageInstance, functions } from "@/lib/firebase";
+import { httpsCallable } from "@/lib/callable";
+import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
 import { withActorStamp } from "@/lib/auditStamp";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -12,7 +14,7 @@ import {
   ChevronRight, Calendar, FileText, DollarSign,
   Users, Clock, Edit3, Check, Pin, Trash2, Building2, Globe,
   Plus, ExternalLink, X, ArrowLeft, ChevronLeft, Star, Mail, Phone, MessageSquare, PhoneCall, PanelRight,
-  MessagesSquare, Facebook, Instagram, UserPlus
+  MessagesSquare, Facebook, Instagram, UserPlus, Zap, RotateCw, AlertCircle
 } from "lucide-react";
 import { PageTabs, Segmented, StatusPill, EmptyState } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
@@ -261,6 +263,19 @@ export default function ContactDetail() {
   const [payments, setPayments] = useState([]);
   const [payData, setPayData] = useState({ loading: false, loaded: false, error: "", invoices: [], transactions: [] });
 
+  // Workflows
+  const [workflowRuns, setWorkflowRuns] = useState([]);
+  const [availableWorkflows, setAvailableWorkflows] = useState([]);
+  const [showAddWorkflowModal, setShowAddWorkflowModal] = useState(false);
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState("");
+  const [enrollingWorkflow, setEnrollingWorkflow] = useState(false);
+  const [workflowBusyId, setWorkflowBusyId] = useState(null);
+
+  // Companies / Associations
+  const [subAccountCompanies, setSubAccountCompanies] = useState([]);
+  const [showLinkCompanyModal, setShowLinkCompanyModal] = useState(false);
+  const [selectedCompanyId, setSelectedCompanyId] = useState("");
+
   // Tasks created on the Tasks page (Task collection) for this contact
   const [directTasks, setDirectTasks] = useState([]);
 
@@ -312,6 +327,12 @@ export default function ContactDetail() {
           last_name: currentContact.last_name || "",
           email: currentContact.email || "",
           phone: currentContact.phone || "",
+          additional_emails: Array.isArray(currentContact.additional_emails)
+            ? currentContact.additional_emails
+            : (currentContact.secondary_email ? [currentContact.secondary_email] : []),
+          additional_phones: Array.isArray(currentContact.additional_phones)
+            ? currentContact.additional_phones
+            : (currentContact.secondary_phone ? [currentContact.secondary_phone] : []),
           date_of_birth: currentContact.date_of_birth || "",
           source: currentContact.source || "website",
           status: currentContact.status || "lead",
@@ -400,6 +421,35 @@ export default function ContactDetail() {
         setSnippets(snips || []);
       } catch (sErr) {
         setSnippets([]);
+      }
+
+      // 11. Load workflows and enrollment runs
+      try {
+        const [runsSnap, autSnap] = await Promise.all([
+          _getDocs("AutomationRun", { contact_id: contactId }),
+          _getDocs("Automation", { sub_account_id: accountId })
+        ]);
+        const autMap = {};
+        const autList = [];
+        (autSnap || []).forEach((d) => {
+          autMap[d.id] = d;
+          if (!d.deleted_at && d.status === "active") autList.push(d);
+        });
+        setAvailableWorkflows(autList);
+        const runs = (runsSnap || [])
+          .map((d) => ({ ...d, automation_name: autMap[d.automation_id]?.name || autMap[d.automation_id]?.title || "Workflow" }))
+          .sort((a, b) => new Date(b.created_at || b.created_date || 0) - new Date(a.created_at || a.created_date || 0));
+        setWorkflowRuns(runs);
+      } catch (wfErr) {
+        setWorkflowRuns([]);
+      }
+
+      // 12. Load companies for association linking
+      try {
+        const comps = await _getDocs("Company", { sub_account_id: accountId });
+        setSubAccountCompanies(comps || []);
+      } catch (cErr) {
+        setSubAccountCompanies([]);
       }
     } catch (err) {
       console.error("Error loading contact detail data:", err);
@@ -542,6 +592,12 @@ export default function ContactDetail() {
           first_name: f.first_name ? f.first_name : (data.first_name || ""),
           last_name: f.last_name ? f.last_name : (data.last_name || ""),
           email: f.email ? f.email : (data.email || ""),
+          additional_emails: f.additional_emails?.length
+            ? f.additional_emails
+            : (Array.isArray(data.additional_emails) ? data.additional_emails : []),
+          additional_phones: f.additional_phones?.length
+            ? f.additional_phones
+            : (Array.isArray(data.additional_phones) ? data.additional_phones : []),
         }));
       }
     }, (err) => {
@@ -672,9 +728,16 @@ export default function ContactDetail() {
     }
 
     try {
-      await _updateDoc("Contact", contact.id, { [key]: value });
-      setContact(prev => ({ ...prev, [key]: value }));
-      baselineRef.current = { ...baselineRef.current, [key]: value };
+      const updatePayload = { [key]: value };
+      if (key === "additional_emails" && Array.isArray(value)) {
+        updatePayload.secondary_email = value[0] || "";
+      }
+      if (key === "additional_phones" && Array.isArray(value)) {
+        updatePayload.secondary_phone = value[0] || "";
+      }
+      await _updateDoc("Contact", contact.id, updatePayload);
+      setContact(prev => ({ ...prev, ...updatePayload }));
+      baselineRef.current = { ...baselineRef.current, ...updatePayload };
       if (key === "assigned_to") setForm(p => ({ ...p, assigned_to: value }));
     } catch (err) {
       toast.error("Failed to save changes");
@@ -745,7 +808,19 @@ export default function ContactDetail() {
         email: (form.email || "").trim(),
         phone: (form.phone || "").trim(),
         company: (form.company || "").trim(),
+        additional_emails: Array.isArray(form.additional_emails)
+          ? form.additional_emails.map(e => (typeof e === "string" ? e.trim() : "")).filter(Boolean)
+          : [],
+        additional_phones: Array.isArray(form.additional_phones)
+          ? form.additional_phones.map(p => (typeof p === "string" ? p.trim() : "")).filter(Boolean)
+          : [],
       };
+      if (candidate.additional_emails.length) {
+        candidate.secondary_email = candidate.additional_emails[0];
+      }
+      if (candidate.additional_phones.length) {
+        candidate.secondary_phone = candidate.additional_phones[0];
+      }
 
       // Write only what the user changed since the form was loaded and that differs from the
       // current doc. Tags and DND are saved as they change (persistTags / persistDnd), so they
@@ -1312,6 +1387,104 @@ export default function ContactDetail() {
     }
   };
 
+  // Workflow Handlers
+  const handleEnrollWorkflow = async () => {
+    if (!selectedWorkflowId) return toast.error("Pick a workflow");
+    setEnrollingWorkflow(true);
+    try {
+      const res = await enrollContactsInWorkflow({
+        accountId,
+        automationId: selectedWorkflowId,
+        contactIds: [contactId],
+        source: "contacts"
+      });
+      if (res.enrolled > 0) {
+        toast.success("Contact enrolled in workflow");
+        setShowAddWorkflowModal(false);
+        setSelectedWorkflowId("");
+        loadAll();
+      } else {
+        toast.error(res.message || "Could not enroll contact (already in workflow or not eligible)");
+      }
+    } catch (e) {
+      toast.error(e.message || "Failed to enroll in workflow");
+    } finally {
+      setEnrollingWorkflow(false);
+    }
+  };
+
+  const handleCancelWorkflowRun = async (runId) => {
+    if (!(await confirmAction({ title: "Remove from workflow?", description: "This will cancel any pending actions for this contact in this workflow.", confirmText: "Remove" }))) return;
+    setWorkflowBusyId(runId);
+    try {
+      await _updateDoc("AutomationRun", runId, { status: "cancelled", cancelled_at: new Date().toISOString() });
+      toast.success("Removed from workflow");
+      loadAll();
+    } catch (e) {
+      toast.error("Failed to cancel workflow run");
+    } finally {
+      setWorkflowBusyId(null);
+    }
+  };
+
+  const handleRetryWorkflowRun = async (runId) => {
+    setWorkflowBusyId(runId);
+    try {
+      await httpsCallable(functions, "retryWorkflowRun")({ accountId, runId });
+      toast.success("Workflow step retried");
+      loadAll();
+    } catch (e) {
+      toast.error(e.message || "Failed to retry workflow");
+    } finally {
+      setWorkflowBusyId(null);
+    }
+  };
+
+  // Company Association Handlers
+  const handleLinkCompany = async () => {
+    if (!selectedCompanyId) return toast.error("Pick a company to link");
+    const targetComp = subAccountCompanies.find((c) => c.id === selectedCompanyId);
+    if (!targetComp) return;
+    try {
+      await _updateDoc("Contact", contactId, {
+        company_id: targetComp.id,
+        company: targetComp.name,
+        website: targetComp.website || form.website || "",
+        updated_date: new Date().toISOString()
+      });
+      setForm((prev) => ({
+        ...prev,
+        company_id: targetComp.id,
+        company: targetComp.name,
+        website: targetComp.website || prev.website || ""
+      }));
+      setShowLinkCompanyModal(false);
+      setSelectedCompanyId("");
+      toast.success(`Linked to ${targetComp.name}`);
+    } catch (err) {
+      toast.error("Failed to link company");
+    }
+  };
+
+  const handleUnlinkCompany = async () => {
+    if (!(await confirmAction({ title: "Unlink business?", description: "This removes the association with this company.", confirmText: "Unlink" }))) return;
+    try {
+      await _updateDoc("Contact", contactId, {
+        company_id: null,
+        company: "",
+        updated_date: new Date().toISOString()
+      });
+      setForm((prev) => ({
+        ...prev,
+        company_id: null,
+        company: ""
+      }));
+      toast.success("Business unlinked");
+    } catch (err) {
+      toast.error("Failed to unlink business");
+    }
+  };
+
   // Document Handlers: upload to Firebase Storage or save a link
   const handleAddDocument = async (e) => {
     e?.preventDefault();
@@ -1520,6 +1693,7 @@ export default function ContactDetail() {
     { key: "Tasks", label: "Tasks", count: openTaskCount || null },
     { key: "Notes", label: "Notes", count: userNotes.length || null },
     { key: "Appointments", label: "Appointments", count: appointments.length || null },
+    { key: "Workflows", label: "Workflows", count: workflowRuns.filter((r) => r.status === "active" || r.status === "running" || r.status === "waiting").length || null },
     { key: "Documents", label: "Documents" },
     { key: "Payments", label: "Payments" },
     { key: "Associations", label: "Associations" },
@@ -1990,13 +2164,84 @@ export default function ContactDetail() {
                 {/* Associated Business / Company */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <p className="text-[13px] font-semibold text-ink">Associated Business</p>
-                    {form.company && (
-                      <span className="text-[11px] text-emerald-400 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded">
-                        Linked
-                      </span>
+                    <p className="text-[13px] font-semibold text-ink">Associated Company</p>
+                    {form.company ? (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-emerald-400 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded">
+                          Linked
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowLinkCompanyModal(true)}
+                          className="text-[11px] text-blue-400 hover:underline font-medium"
+                        >
+                          Change
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleUnlinkCompany}
+                          className="text-[11px] text-red-400 hover:underline font-medium"
+                        >
+                          Unlink
+                        </button>
+                      </div>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        onClick={() => setShowLinkCompanyModal(true)}
+                      >
+                        <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-1" /> Link Company
+                      </Button>
                     )}
                   </div>
+
+                  {/* Link Company Dialog */}
+                  {showLinkCompanyModal && (
+                    <div className="panel p-4 border border-primary/30 bg-surface-2/60 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <p className="text-[13px] font-semibold text-ink">Link Company Record</p>
+                        <button
+                          type="button"
+                          onClick={() => setShowLinkCompanyModal(false)}
+                          className="text-ink-4 hover:text-ink text-[12px]"
+                        >
+                          <X aria-hidden="true" className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[12px] font-medium text-ink-2">Select Company</label>
+                        <select
+                          value={selectedCompanyId}
+                          onChange={(e) => setSelectedCompanyId(e.target.value)}
+                          className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink focus:outline-none focus:ring-1 focus:ring-primary/40"
+                        >
+                          <option value="">Choose a company…</option>
+                          {subAccountCompanies.map((c) => (
+                            <option key={c.id} value={c.id}>{c.name}{c.industry ? ` (${c.industry})` : ""}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="flex justify-end gap-2 pt-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setShowLinkCompanyModal(false)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={handleLinkCompany}
+                          disabled={!selectedCompanyId}
+                        >
+                          Link to Contact
+                        </Button>
+                      </div>
+                    </div>
+                  )}
 
                   {form.company ? (
                     <div className="border border-line rounded-xl p-3 bg-surface-1 space-y-2 ">
@@ -2041,10 +2286,10 @@ export default function ContactDetail() {
                       <p className="text-[13px] text-ink-3">No business associated with this contact.</p>
                       <button
                         type="button"
-                        onClick={() => navigate(`/account/${accountId}/contacts?tab=Business`)}
+                        onClick={() => setShowLinkCompanyModal(true)}
                         className="text-[13px] text-blue-400 font-semibold hover:underline"
                       >
-                        + Add or Link Business
+                        + Link Company Record
                       </button>
                     </div>
                   )}
@@ -2236,6 +2481,159 @@ export default function ContactDetail() {
                         </div>
                       );
                     })
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* WORKFLOWS PANEL */}
+            {rightPanel === "Workflows" && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-[13px] font-semibold text-ink">Workflows</h3>
+                    <p className="text-[11.5px] text-ink-3">Automations and drip sequences for this contact.</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => setShowAddWorkflowModal(true)}
+                    className="flex items-center gap-1.5"
+                  >
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" />
+                    <span>Add to Workflow</span>
+                  </Button>
+                </div>
+
+                {/* Add to Workflow Modal */}
+                {showAddWorkflowModal && (
+                  <div className="panel p-4 border border-primary/30 bg-surface-2/60 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[13px] font-semibold text-ink">Enroll in Workflow</p>
+                      <button
+                        type="button"
+                        onClick={() => setShowAddWorkflowModal(false)}
+                        className="text-ink-4 hover:text-ink text-[12px]"
+                      >
+                        <X aria-hidden="true" className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-[12px] font-medium text-ink-2">Select Active Workflow</label>
+                      <select
+                        value={selectedWorkflowId}
+                        onChange={(e) => setSelectedWorkflowId(e.target.value)}
+                        className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink focus:outline-none focus:ring-1 focus:ring-primary/40"
+                      >
+                        <option value="">Choose a workflow…</option>
+                        {availableWorkflows.map((w) => (
+                          <option key={w.id} value={w.id}>{w.name || w.title || "Untitled Workflow"}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex justify-end gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setShowAddWorkflowModal(false)}
+                        disabled={enrollingWorkflow}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={handleEnrollWorkflow}
+                        disabled={enrollingWorkflow || !selectedWorkflowId}
+                      >
+                        {enrollingWorkflow ? "Enrolling…" : "Enroll Contact"}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Active Workflows Section */}
+                <div className="space-y-2">
+                  <h4 className="text-[12px] font-semibold uppercase tracking-wider text-ink-3">Active Workflows</h4>
+                  {workflowRuns.filter((r) => r.status === "active" || r.status === "running" || r.status === "waiting").length === 0 ? (
+                    <div className="rounded-lg border border-line bg-surface-1 p-4 text-center text-[12.5px] text-ink-4">
+                      No active workflows for this contact.
+                    </div>
+                  ) : (
+                    workflowRuns
+                      .filter((r) => r.status === "active" || r.status === "running" || r.status === "waiting")
+                      .map((run) => (
+                        <div key={run.id} className="rounded-xl border border-line bg-surface-1 p-3.5 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2.5">
+                              <div className="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
+                                <Zap aria-hidden="true" className="w-3.5 h-3.5" />
+                              </div>
+                              <div>
+                                <p className="font-semibold text-[13px] text-ink">{run.automation_name}</p>
+                                <p className="text-[11.5px] text-ink-3">
+                                  Enrolled {run.created_at ? new Date(run.created_at).toLocaleDateString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "recently"}
+                                </p>
+                              </div>
+                            </div>
+                            <StatusPill tone="blue" className="capitalize">{run.status}</StatusPill>
+                          </div>
+                          <div className="flex items-center justify-between border-t border-line/60 pt-2 text-[12px]">
+                            <span className="text-ink-4">Step: {run.current_step_name || run.current_node_id || "In progress"}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCancelWorkflowRun(run.id)}
+                              disabled={workflowBusyId === run.id}
+                              className="text-red-400 hover:text-red-300 text-[11.5px] font-medium"
+                            >
+                              {workflowBusyId === run.id ? "Removing…" : "Remove from workflow"}
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                  )}
+                </div>
+
+                {/* Past Workflows Section */}
+                <div className="space-y-2 pt-2">
+                  <h4 className="text-[12px] font-semibold uppercase tracking-wider text-ink-3">Past Workflows</h4>
+                  {workflowRuns.filter((r) => r.status === "completed" || r.status === "failed" || r.status === "cancelled" || r.status === "partial").length === 0 ? (
+                    <div className="rounded-lg border border-line bg-surface-1 p-4 text-center text-[12.5px] text-ink-4">
+                      No past workflow history.
+                    </div>
+                  ) : (
+                    workflowRuns
+                      .filter((r) => r.status === "completed" || r.status === "failed" || r.status === "cancelled" || r.status === "partial")
+                      .map((run) => (
+                        <div key={run.id} className="rounded-xl border border-line bg-surface-1 p-3.5 space-y-1.5 opacity-80 hover:opacity-100 transition-opacity">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="font-medium text-[13px] text-ink">{run.automation_name}</p>
+                              <p className="text-[11.5px] text-ink-3">
+                                Ended {run.updated_at ? new Date(run.updated_at).toLocaleDateString([], { month: "short", day: "numeric" }) : ""}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <StatusPill
+                                tone={run.status === "completed" ? "green" : run.status === "failed" ? "red" : "neutral"}
+                                className="capitalize"
+                              >
+                                {run.status}
+                              </StatusPill>
+                              {(run.status === "failed" || run.status === "partial") && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRetryWorkflowRun(run.id)}
+                                  disabled={workflowBusyId === run.id}
+                                  title="Retry failed step"
+                                  className="grid h-6 w-6 place-items-center rounded bg-surface-2 text-ink-3 hover:text-ink hover:bg-surface-3"
+                                >
+                                  <RotateCw aria-hidden="true" className={cn("w-3 h-3", workflowBusyId === run.id && "animate-spin")} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))
                   )}
                 </div>
               </div>

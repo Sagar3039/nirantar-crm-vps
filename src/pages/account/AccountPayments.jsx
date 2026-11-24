@@ -432,7 +432,7 @@ function TransactionsTab({ accountId, isAdmin, reloadStatus, currency }) {
             </tr>))}</tbody></table></div>
       )}
       {footer}
-      <FormDialog open={Boolean(manual)} onOpenChange={(v) => !v && !busy && setManual(null)} size="sm" title="Record Payment" description="For cash, cheque or bank transfers received outside Stripe."
+      <FormDialog open={Boolean(manual)} onOpenChange={(v) => !v && !busy && setManual(null)} size="sm" title="Record Payment" description="For offline cash, cheque or bank transfers."
         onSubmit={saveManual} submitting={busy} submitText="Save Payment" submitDisabled={!(Number(manual?.amount) > 0)}>
         {manual && <div className="space-y-3">
           <Field label={`Amount (${sym(currency)})`} required><Input type="number" inputMode="decimal" min="0" step="0.01" value={manual.amount} onChange={(e) => setManual({ ...manual, amount: e.target.value })} /></Field>
@@ -445,7 +445,7 @@ function TransactionsTab({ accountId, isAdmin, reloadStatus, currency }) {
         </div>}
       </FormDialog>
       <FormDialog open={Boolean(refund)} onOpenChange={(v) => !v && !busy && setRefund(null)} size="sm" danger title={refund ? `Refund ${refund.description}?` : ""}
-        description={refund?.mode === "stripe" ? "The money goes back to the customer's card through Stripe. This cannot be undone." : refund?.mode === "manual" ? "Marks the payment as refunded. Return the money to the customer yourself." : "Test mode refund: no real money moves."}
+        description={refund?.mode === "stripe" ? "The money goes back to the customer's account through the payment gateway. This cannot be undone." : refund?.mode === "manual" ? "Marks the payment as refunded. Return the money to the customer yourself." : "Test mode refund: no real money moves."}
         onSubmit={doRefund} submitting={busy} submitText="Refund">
         {refund && <div className="space-y-3">
           <Field label={`Amount (${sym(refund.currency || currency)})`} hint={`Leave empty to refund the remaining ${money(refund.amount_cents - (refund.refunded_cents || 0), refund.currency || currency)}.`}><Input type="number" inputMode="decimal" min="0" step="0.01" value={refund.amount} onChange={(e) => setRefund({ ...refund, amount: e.target.value })} /></Field>
@@ -540,7 +540,7 @@ function InvoicesTab({ accountId, connected, settings, reloadStatus }) {
   return (
     <Panel flush title="Invoices" desc="Send invoices by email or SMS with a hosted page your customer can pay online. Overdue invoices get automatic reminders."
       actions={<Button size="sm" onClick={() => setEdit(blankDoc("invoice", settings))}><Plus aria-hidden="true" /> New Invoice</Button>}>
-      {!connected && <Notice>Connect Stripe (or turn on Test mode) in Settings so customers can pay online. You can still create invoices and record manual payments.</Notice>}
+      {!connected && <Notice>Connect your payment gateway (or turn on Test mode) in Settings so customers can pay online. You can still create invoices and record manual payments.</Notice>}
       <Toolbar className="border-b border-line px-5 py-3">
         <SearchInput value={q} onChange={setQ} placeholder="Search invoices…" size="sm" className="max-w-xs" />
         <NativeSelect aria-label="Filter invoices" size="sm" className="w-44" value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -784,7 +784,7 @@ function LinksTab({ accountId, connected, settings }) {
   return (
     <Panel flush title="Payment Links" desc="Share a link anywhere (text, email, social, your site) and get paid. Recurring products start a subscription."
       actions={<Button size="sm" onClick={() => setEdit({ name: "", description: "", is_active: true, allow_coupons: true, collect_phone: false, tax_rate_id: settings?.default_tax_rate_id || null, items: [{ name: "", qty: 1, price: "" }] })}><Plus aria-hidden="true" /> New Link</Button>}>
-      {!connected && <Notice>Connect Stripe (or turn on Test mode) in Settings before sharing payment links.</Notice>}
+      {!connected && <Notice>Connect your payment gateway (or turn on Test mode) in Settings before sharing payment links.</Notice>}
       {data.links.length === 0 ? <div className="border-t border-line"><EmptyState icon={Link2} title="No payment links yet" body="Create a link for a product or a custom amount and share it with customers." /></div> : (
         <ul>{data.links.map((l) => (
           <li key={l.id} className={cn(TR, "flex flex-wrap items-center gap-3 px-5 py-2.5")}>
@@ -1164,8 +1164,8 @@ export default function AccountPayments() {
         <StatCard label="Collected" value={money(stats.gross_cents, settings.currency)} hint={`${money(stats.month_cents, settings.currency)} this month${stats.test_transactions ? ` · ${money(stats.test_gross_cents, settings.currency)} in test payments not counted` : ""}`} />
         <StatCard label="Outstanding" value={money(stats.outstanding_cents, settings.currency)} hint={stats.overdue ? `${stats.overdue} overdue invoice${stats.overdue === 1 ? "" : "s"}` : "Nothing overdue"} />
         <StatCard label="Monthly Recurring" value={money(stats.mrr_cents, settings.currency)} hint={`${stats.active_subscriptions} active subscription${stats.active_subscriptions === 1 ? "" : "s"}`} />
-        <StatCard label="Stripe" value={<span className="flex items-center gap-2 text-[18px]"><span aria-hidden="true" className={cn("h-2 w-2 rounded-full", live ? "bg-emerald-400" : c.connected ? "bg-amber-400" : "bg-ink-4")} />{live ? "Connected" : c.connected ? "Test mode" : "Not connected"}</span>}
-          hint={live ? (c.livemode ? "Live payments" : "Stripe test keys") : c.connected ? "No real money moves" : "Connect in Settings"} />
+        <StatCard label="Gateway" value={<span className="flex items-center gap-2 text-[18px]"><span aria-hidden="true" className={cn("h-2 w-2 rounded-full", live ? "bg-emerald-400" : c.connected ? "bg-amber-400" : "bg-ink-4")} />{live ? "Connected" : c.connected ? "Test mode" : "Not connected"}</span>}
+          hint={live ? (c.livemode ? "Live payments" : "Test keys") : c.connected ? "No real money moves" : "Connect in Settings"} />
       </StatGrid>
       {tab === "transactions" && <TransactionsTab accountId={accountId} isAdmin={isAdmin} reloadStatus={status.reload} currency={settings.currency} />}
       {tab === "invoices" && <InvoicesTab accountId={accountId} connected={c.connected} settings={settings} reloadStatus={status.reload} />}

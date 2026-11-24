@@ -100,6 +100,8 @@ export default function InboxList({
   setTab,
   channelFilter = "all",
   setChannelFilter,
+  sortBy = "latest",
+  setSortBy,
   checked,
   onToggleCheck,
   onToggleCheckAll,
@@ -181,7 +183,7 @@ export default function InboxList({
                   value={channelFilter}
                   onChange={(e) => setChannelFilter(e.target.value)}
                   className={cn(
-                    "h-8 max-w-[132px] cursor-pointer appearance-none rounded-lg border bg-surface-2 pl-2.5 pr-7 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+                    "h-8 max-w-[110px] cursor-pointer appearance-none rounded-lg border bg-surface-2 pl-2 pr-6 text-[12px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
                     channelFilter !== "all" ? "border-primary/50 text-ink" : "border-line-2 text-ink-2"
                   )}
                 >
@@ -189,7 +191,22 @@ export default function InboxList({
                     <option key={f.key} value={f.key}>{f.label}</option>
                   ))}
                 </select>
-                <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+                <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+              </div>
+            )}
+            {setSortBy && (
+              <div className="relative shrink-0">
+                <select
+                  aria-label="Sort conversations"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  className="h-8 max-w-[95px] cursor-pointer appearance-none rounded-lg border border-line-2 bg-surface-2 pl-2 pr-6 text-[12px] text-ink-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                >
+                  <option value="latest">Latest</option>
+                  <option value="oldest">Oldest</option>
+                  <option value="unread_first">Unread</option>
+                </select>
+                <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
               </div>
             )}
           </div>

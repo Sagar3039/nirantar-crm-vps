@@ -402,6 +402,7 @@ export default function Conversations() {
   const conversationPrefs = useConversationPrefs(myUid);
   const [railFilter, setRailFilter] = useState("all");
   const [channelFilter, setChannelFilter] = useState("all"); // inbox list: all channels / sms / whatsapp / email / live_chat / facebook / instagram
+  const [sortBy, setSortBy] = useState("latest"); // "latest" | "oldest" | "unread_first"
   const [search, setSearch] = useState("");
   const [showNew, setShowNew] = useState(false);
   const [user, setUser] = useState(null);
@@ -982,7 +983,7 @@ export default function Conversations() {
     }
   };
 
-  const sendMessage = async () => {
+  const sendMessage = async (extraOpts = {}) => {
     if (msgSending) return;
     const out = buildOutgoing();
     if (!out) return;
@@ -1056,11 +1057,13 @@ export default function Conversations() {
       if (isEmail) {
         await sendConversationEmail({
           to: targetContact.email,
+          cc: extraOpts?.cc || undefined,
+          bcc: extraOpts?.bcc || undefined,
           subject,
           text,
           subAccountId: accountId,
           contactId: targetContact.id,
-          senderName: senderLabel(u),
+          senderName: extraOpts?.fromName || senderLabel(u),
           senderPhoto: u?.photoURL || "",
           mailboxProvider: mailboxProvider || undefined,
           ...(files.length ? { attachments: files } : {}),
@@ -1505,8 +1508,13 @@ export default function Conversations() {
 
       if (search.trim()) {
         const q = search.trim().toLowerCase();
-        const corpus = `${r.contact.first_name || ""} ${r.contact.last_name || ""} ${r.contact.phone || ""} ${r.contact.email || ""} ${r.contact.company || ""} ${r.contact.business_name || ""}`.toLowerCase();
-        if (!corpus.includes(q)) return false;
+        const lastText = r.last?.body || r.last?.message || "";
+        const corpus = `${r.contact.first_name || ""} ${r.contact.last_name || ""} ${r.contact.phone || ""} ${r.contact.email || ""} ${r.contact.company || ""} ${r.contact.business_name || ""} ${lastText}`.toLowerCase();
+        if (!corpus.includes(q)) {
+          const thread = canonicalMessages[r.contact.id] || [];
+          const matchesThread = thread.some((m) => (m.body || m.message || "").toLowerCase().includes(q));
+          if (!matchesThread) return false;
+        }
       }
 
       // Unread means unread: opening a conversation keeps it here; it leaves this list when it is marked read (or
@@ -1517,8 +1525,18 @@ export default function Conversations() {
       return true;
     });
 
+    if (sortBy === "oldest") {
+      return filtered.sort((a, b) => (a.last?.timestamp || 0) - (b.last?.timestamp || 0));
+    }
+    if (sortBy === "unread_first") {
+      return filtered.sort((a, b) => {
+        if (a.isUnread && !b.isUnread) return -1;
+        if (!a.isUnread && b.isUnread) return 1;
+        return (b.last?.timestamp || 0) - (a.last?.timestamp || 0);
+      });
+    }
     return filtered.sort((a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0));
-  }, [allRows, inboxTab, starred, railFilter, channelFilter, search, myself, teamMembers, canonicalMessages]);
+  }, [allRows, inboxTab, starred, railFilter, channelFilter, sortBy, search, myself, teamMembers, canonicalMessages]);
 
   const unreadCount = useMemo(() => countUnreadConversations(allRows), [allRows]);
 
@@ -1716,6 +1734,8 @@ export default function Conversations() {
                     setTab={setInboxTab}
                     channelFilter={channelFilter}
                     setChannelFilter={setChannelFilter}
+                    sortBy={sortBy}
+                    setSortBy={setSortBy}
                     checked={checked}
                     onToggleCheck={(id) =>
                       setChecked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))

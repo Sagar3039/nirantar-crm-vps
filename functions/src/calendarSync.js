@@ -805,7 +805,8 @@ const connectCalendarApiKey = onCall({ secrets: MAILBOX_SECRETS, timeoutSeconds:
 
 const listCalendarConnections = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
   const caller = await requirePermission(request, request.data?.accountId, "calendars", "view");
-  const snap = await db.collection(CONNECTIONS).where("uid", "==", caller.uid).where("sub_account_id", "==", caller.accountId).get();
+  const targetUid = (caller.role === "admin" || caller.role === "owner") && request.data?.userId ? request.data.userId : caller.uid;
+  const snap = await db.collection(CONNECTIONS).where("uid", "==", targetUid).where("sub_account_id", "==", caller.accountId).get();
   return {
     connections: snap.docs.map((d) => publicView({ id: d.id, ...d.data() })).filter((c) => ALL_PROVIDERS.has(c.provider)),
     configured: { google: Boolean(oauthCfg("google").clientId()), outlook: Boolean(oauthCfg("outlook").clientId()) },

@@ -144,6 +144,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
 
   // Sub-view under Connections: 'calendars' | 'video' | 'google_organic'
   const [connSubTab, setConnSubTab] = useState("calendars");
+  const [connStaffId, setConnStaffId] = useState("");
 
   // Staff members list
   const [staffList, setStaffList] = useState([]);
@@ -1184,10 +1185,10 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
               <label htmlFor="conn-staff" className="text-[12.5px] font-medium text-ink-3">Team member</label>
               <StaffPicker
                 id="conn-staff"
-                value={selectedStaffId}
-                onChange={(id) => setSelectedStaffId(id)}
+                value={connStaffId}
+                onChange={(id) => setConnStaffId(id)}
                 staffList={staffList}
-                currentStaff={currentStaff}
+                currentStaff={staffList.find((s) => s.id === connStaffId) || currentStaff}
                 className="sm:w-60"
               />
               <Button size="sm" variant="outline" onClick={loadActivityLogs}>
@@ -1197,7 +1198,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
             </div>
           </Toolbar>
 
-          {connSubTab === "calendars" && <CalendarIntegrations accountId={accountId} onSynced={fetchCalendars} />}
+          {connSubTab === "calendars" && <CalendarIntegrations accountId={accountId} userId={connStaffId} onSynced={fetchCalendars} />}
 
           {connSubTab === "video" && (
             <Section

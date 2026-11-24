@@ -299,8 +299,89 @@ function runEndWorkflow(cfg, run) {
 
 const previewEndWorkflow = () => ({ outcome: "would_end", detail: "The workflow would end here for this contact." });
 
+// ---- Create contact ---------------------------------------------------------------------
+
+async function runCreateContact(cfg, run, H) {
+  const accountId = run.automation.sub_account_id;
+  const firstName = String(await H.renderFor(run, cfg.first_name ?? "")).trim();
+  const lastName = String(await H.renderFor(run, cfg.last_name ?? "")).trim();
+  const email = String(await H.renderFor(run, cfg.email ?? "")).trim().toLowerCase();
+  const phone = String(await H.renderFor(run, cfg.phone ?? "")).trim();
+
+  if (!firstName && !lastName && !email && !phone) {
+    H.failStep("Provide at least a name, email or phone to create a contact.");
+  }
+
+  const tags = H.engine.normalizeTags(cfg.tags || []);
+  const stamp = H.workflowStamp(run.automation.id);
+  const ref = await H.db.collection("Contact").add({
+    first_name: firstName,
+    last_name: lastName,
+    email: email || "",
+    phone: phone || "",
+    status: cfg.status || "lead",
+    source: cfg.source || "Workflow Created",
+    tags,
+    sub_account_id: accountId,
+    created_date: new Date().toISOString(),
+    created_source: "workflow",
+    ...stamp,
+  });
+
+  return `Created contact ${firstName || email || phone} (${ref.id}).`;
+}
+
+function previewCreateContact() {
+  return { outcome: "would_run", detail: "Would create a new contact record." };
+}
+
+// ---- Find contact -----------------------------------------------------------------------
+
+async function runFindContact(cfg, run, H) {
+  const accountId = run.automation.sub_account_id;
+  const email = String(await H.renderFor(run, cfg.email ?? "")).trim().toLowerCase();
+  const phone = String(await H.renderFor(run, cfg.phone ?? "")).trim();
+
+  if (!email && !phone) {
+    H.failStep("Provide an email or phone to search for.");
+  }
+
+  let snap;
+  if (email) {
+    snap = await H.db.collection("Contact").where("sub_account_id", "==", accountId).where("email", "==", email).limit(1).get();
+  } else {
+    snap = await H.db.collection("Contact").where("sub_account_id", "==", accountId).where("phone", "==", phone).limit(1).get();
+  }
+
+  if (snap.empty) {
+    return `No contact found for ${email || phone}.`;
+  }
+  const found = { id: snap.docs[0].id, ...snap.docs[0].data() };
+  run.found_contact_id = found.id;
+  return `Found contact ${found.first_name || ""} ${found.last_name || ""} (${found.id}).`;
+}
+
+function previewFindContact() {
+  return { outcome: "would_run", detail: "Would lookup matching contact." };
+}
+
+// ---- Delete contact ---------------------------------------------------------------------
+
+async function runDeleteContact(cfg, run, H) {
+  const contact = run.contact;
+  if (!contact?.id) H.failStep("No contact to delete.");
+  await H.db.collection("Contact").doc(contact.id).delete();
+  run.endWorkflow = true;
+  return `Permanently deleted contact (${contact.id}).`;
+}
+
+function previewDeleteContact() {
+  return { outcome: "would_end", detail: "Would permanently delete this contact and end workflow." };
+}
+
 module.exports = {
   writableField, checkFieldValue, fieldLabel, pickNext, setLocal, writeContactField,
   runUpdateField, previewUpdateField, runAssignUser, previewAssignUser, runCopyContact, previewCopyContact,
   runUpdateCustomValue, previewUpdateCustomValue, runEndWorkflow, previewEndWorkflow,
+  runCreateContact, previewCreateContact, runFindContact, previewFindContact, runDeleteContact, previewDeleteContact,
 };

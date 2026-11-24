@@ -108,6 +108,26 @@ function GatedSubOutlet({ roleLockFor, outletContext }) {
   if (!ent.permissive && ent.state === "restricted" && !(segment === "settings-account" && ent.canManageBilling && ent.lockReason?.startsWith("saas_"))) {
     return <AccountLockScreen accountId={accountId} />;
   }
+
+  // Agency sub-account enabled_features gate
+  const enabledFeatures = Array.isArray(outletContext?.account?.enabled_features) ? outletContext.account.enabled_features : null;
+  if (enabledFeatures && segment && segment !== "launchpad" && segment !== "dashboard" && segment !== "app-marketplace" && segment !== "settings-account") {
+    const mod = PATH_PLAN_MODULE[segment] || segment;
+    if (!enabledFeatures.includes(mod) && !enabledFeatures.includes(segment)) {
+      return (
+        <div className="flex h-full min-h-[400px] flex-col items-center justify-center p-8 text-center">
+          <div className="h-12 w-12 rounded-xl bg-surface-2 border border-line flex items-center justify-center text-ink-3 mb-4">
+            <Lock className="w-6 h-6" />
+          </div>
+          <h3 className="text-base font-semibold text-ink">Module Disabled</h3>
+          <p className="mt-1 max-w-sm text-[13px] text-ink-3 leading-relaxed">
+            This module has been disabled for this sub-account by an agency administrator in Features and Limits.
+          </p>
+        </div>
+      );
+    }
+  }
+
   if (planModule && !ent.hasModule(planModule)) return <UpgradeWall kind="module" featureKey={planModule} saasClient={saasClient} />;
   const roleLock = roleLockFor ? roleLockFor(segment) : null;
   if (roleLock?.type === "pending") return null; // still finding out whether this person is an admin here
@@ -338,9 +358,18 @@ export default function SubAccountLayout() {
   // Handed to the page through the outlet so Settings shows the same locks as this menu.
   // pending: the account doc (owner_uid / agency_id) hasn't loaded, so isAdmin may still turn true - pages wait rather
   // than flash an "only admins" note at an owner or agency owner.
-  const outletContext = { subAccountAccess: { settingsLockFor, isViewer, isAdmin: effectiveIsSubAccountAdmin, canManageBilling, pending: !docReady } };
+  const outletContext = { account, subAccountAccess: { settingsLockFor, isViewer, isAdmin: effectiveIsSubAccountAdmin, canManageBilling, pending: !docReady } };
 
-  const mainNavWithLocks = mainNavItems.map((item) =>
+  const enabledFeatures = Array.isArray(account?.enabled_features) ? account.enabled_features : null;
+  const isFeatureAllowed = (path) => {
+    if (!enabledFeatures) return true;
+    if (path === "launchpad" || path === "dashboard" || path === "app-marketplace") return true;
+    const mod = PATH_PLAN_MODULE[path] || path;
+    return enabledFeatures.includes(mod) || enabledFeatures.includes(path);
+  };
+
+  const filteredMainNav = mainNavItems.filter((item) => item.divider || isFeatureAllowed(item.path));
+  const mainNavWithLocks = filteredMainNav.map((item) =>
     item.divider ? item : { ...item, lock: planLock(PATH_PLAN_MODULE[item.path]) || roleLockFor(item.path) }
   );
 

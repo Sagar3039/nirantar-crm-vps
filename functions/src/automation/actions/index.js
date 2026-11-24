@@ -43,6 +43,9 @@ const HANDLERS = Object.freeze({
   [T.MEMBERSHIP_ACCESS]: { run: commerce.runMembership, preview: commerce.previewMembership },
   [T.SEND_INVOICE]: { run: commerce.runInvoice, preview: commerce.previewInvoice },
   [T.SEND_DOCUMENT]: { run: documents.runSendDocument, preview: documents.previewSendDocument },
+  [T.CREATE_CONTACT]: { run: contact.runCreateContact, preview: contact.previewCreateContact },
+  [T.FIND_CONTACT]: { run: contact.runFindContact, preview: contact.previewFindContact },
+  [T.DELETE_CONTACT]: { run: contact.runDeleteContact, preview: contact.previewDeleteContact },
   // Drip is handled by runner.advance (it parks the run); this only covers a direct call (manual retry).
   [T.DRIP]: { run: () => "Released from the drip.", preview: () => ({ outcome: "would_run", detail: "Drip step." }) },
 });

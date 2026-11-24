@@ -245,6 +245,104 @@ export function newPage(name, sections = []) {
   return { id: uid("p"), name, slug: slugify(name, "page"), seo: { title: "", description: "", og_image: "" }, sections };
 }
 
+export const SITE_TEMPLATES = [
+  {
+    id: "lead_gen_funnel",
+    type: "funnel",
+    name: "Lead Generation Funnel",
+    desc: "Opt-in page with social proof, FAQ, and an instant thank-you delivery step.",
+  },
+  {
+    id: "consultation_funnel",
+    type: "funnel",
+    name: "Consultation & Booking Funnel",
+    desc: "High-ticket qualification funnel with embedded calendar booking.",
+  },
+  {
+    id: "agency_website",
+    type: "website",
+    name: "Agency & Professional Services",
+    desc: "Complete 3-page website: Home, About Us, and Contact with inquiry forms.",
+  },
+  {
+    id: "local_biz_website",
+    type: "website",
+    name: "Local Business & Real Estate",
+    desc: "Modern local business presence with customer reviews, features, and call to action.",
+  },
+  {
+    id: "saas_launch_site",
+    type: "website",
+    name: "SaaS & Product Launch",
+    desc: "Tech product landing with pricing tiers, countdown timer, and feature highlights.",
+  },
+];
+
+export function templateSite(templateId, name) {
+  const theme = { font: "sans", primary: "#2563eb", background: "#ffffff", text: "#0f172a" };
+  if (templateId === "consultation_funnel") {
+    const booking = newPage("Book Call", [
+      newSection("hero"),
+      { ...newSection("calendar"), props: { ...sectionDef("calendar").props, heading: "Schedule Your Free Strategy Session" } },
+      newSection("testimonials"),
+      newSection("faq"),
+      newSection("footer")
+    ]);
+    const confirmed = newPage("Confirmed", [
+      { ...newSection("text"), props: { heading: "You're Scheduled!", body: "We sent calendar invitations and details to your email." }, style: { ...newSection("text").style, align: "center" } },
+      newSection("footer")
+    ]);
+    return { type: "funnel", name, slug: slugify(name, "booking-funnel"), status: "draft", theme, pages: [booking, confirmed], domain: { name: "" } };
+  }
+  if (templateId === "lead_gen_funnel") {
+    const optin = newPage("Free Guide", [
+      newSection("hero"),
+      { ...newSection("form"), props: { ...sectionDef("form").props, heading: "Download Free Growth Playbook", after_submit: "next" } },
+      newSection("testimonials"),
+      newSection("faq"),
+      newSection("footer")
+    ]);
+    const thanks = newPage("Thank You", [
+      { ...newSection("text"), props: { heading: "Download Link Sent!", body: "Check your email for your guide. We also added a special welcome bonus inside." }, style: { ...newSection("text").style, align: "center" } },
+      newSection("footer")
+    ]);
+    return { type: "funnel", name, slug: slugify(name, "lead-funnel"), status: "draft", theme, pages: [optin, thanks], domain: { name: "" } };
+  }
+  if (templateId === "agency_website") {
+    const home = newPage("Home", [
+      newSection("hero"),
+      newSection("features"),
+      newSection("testimonials"),
+      newSection("pricing"),
+      newSection("cta"),
+      newSection("footer")
+    ]);
+    const about = newPage("About Us", [
+      { ...newSection("text"), props: { heading: "Our Mission & Team", body: "We help growing businesses automate client acquisition and scale revenue with proven digital systems." } },
+      newSection("features"),
+      newSection("footer")
+    ]);
+    const contact = newPage("Contact", [
+      { ...newSection("form"), props: { ...sectionDef("form").props, heading: "Get in Touch with Our Specialists" } },
+      newSection("footer")
+    ]);
+    return { type: "website", name, slug: slugify(name, "agency-site"), status: "draft", theme, pages: [home, about, contact], domain: { name: "" } };
+  }
+  if (templateId === "saas_launch_site") {
+    const home = newPage("Home", [
+      newSection("hero"),
+      newSection("features"),
+      newSection("countdown"),
+      newSection("pricing"),
+      newSection("faq"),
+      newSection("cta"),
+      newSection("footer")
+    ]);
+    return { type: "website", name, slug: slugify(name, "saas-site"), status: "draft", theme, pages: [home], domain: { name: "" } };
+  }
+  return defaultSite(templateId === "funnel" ? "funnel" : "website", name);
+}
+
 /** Starter pages for a new funnel / website: real sections the user edits, not placeholders to delete. */
 export function defaultSite(type, name) {
   const theme = { font: "sans", primary: "#2563eb", background: "#ffffff", text: "#0f172a" };

@@ -29,7 +29,7 @@ export const CALENDAR_PROVIDERS = {
 
 const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
 
-export const listCalendarConnections = (accountId) => call("listCalendarConnections", { accountId });
+export const listCalendarConnections = (accountId, userId) => call("listCalendarConnections", { accountId, userId });
 
 /** Navigates to Google/Microsoft consent screen in a popup window; Google/Microsoft returns via the backend. */
 export async function connectOAuthCalendar(accountId, provider, returnUrl = window.location.href.split("?")[0]) {

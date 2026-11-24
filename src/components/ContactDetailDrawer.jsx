@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { X, ChevronDown, ChevronRight, Check, Tag } from "lucide-react";
+import { X, ChevronDown, ChevronRight, Check, Tag, Plus, Trash2, Star } from "lucide-react";
 import { validateContactForm, addTagsCaseInsensitive, withPendingTag } from "@/utils/validation";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -73,12 +73,15 @@ function Section({ title, children, defaultOpen = true }) {
   );
 }
 
-function Field({ label, required = false, error, children }) {
+function Field({ label, required = false, error, children, action = null }) {
   return (
     <div>
-      <label className="text-xs font-medium text-ink mb-1 block">
-        {label} {required && <span className="text-red-400" aria-hidden="true">*</span>}
-      </label>
+      <div className="flex items-center justify-between mb-1">
+        <label className="text-xs font-medium text-ink block">
+          {label} {required && <span className="text-red-400" aria-hidden="true">*</span>}
+        </label>
+        {action}
+      </div>
       {children}
       {error && <p className="text-[12px] text-red-400 mt-1">{error}</p>}
     </div>
@@ -138,6 +141,12 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
         last_name: contact.last_name || "",
         email: contact.email || "",
         phone: contact.phone || "",
+        additional_emails: Array.isArray(contact.additional_emails)
+          ? contact.additional_emails
+          : (contact.secondary_email ? [contact.secondary_email] : []),
+        additional_phones: Array.isArray(contact.additional_phones)
+          ? contact.additional_phones
+          : (contact.secondary_phone ? [contact.secondary_phone] : []),
         date_of_birth: contact.date_of_birth || "",
         source: contact.source || "website",
         status: contact.status || "lead",
@@ -173,6 +182,40 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
         return next;
       });
     }
+  };
+
+  const handleSetDefaultEmail = (index) => {
+    const targetEmail = form.additional_emails?.[index];
+    if (!targetEmail) return;
+    const currentPrimary = form.email || "";
+    const nextAdditionals = [...(form.additional_emails || [])];
+    if (currentPrimary) {
+      nextAdditionals[index] = currentPrimary;
+    } else {
+      nextAdditionals.splice(index, 1);
+    }
+    setForm(p => ({
+      ...p,
+      email: targetEmail,
+      additional_emails: nextAdditionals
+    }));
+  };
+
+  const handleSetDefaultPhone = (index) => {
+    const targetPhone = form.additional_phones?.[index];
+    if (!targetPhone) return;
+    const currentPrimary = form.phone || "";
+    const nextAdditionals = [...(form.additional_phones || [])];
+    if (currentPrimary) {
+      nextAdditionals[index] = currentPrimary;
+    } else {
+      nextAdditionals.splice(index, 1);
+    }
+    setForm(p => ({
+      ...p,
+      phone: targetPhone,
+      additional_phones: nextAdditionals
+    }));
   };
 
   const handleAddTag = (e) => {
@@ -247,6 +290,14 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
       // Fields the form defaults when the doc lacks them are not "edits".
       for (const [k, def] of Object.entries({ source: "website", status: "lead", country: CONTACT_DEFAULTS.country, timezone: CONTACT_DEFAULTS.timezone })) {
         if (contact[k] == null && payload[k] === def) delete payload[k];
+      }
+      if (Array.isArray(form.additional_emails)) {
+        payload.additional_emails = form.additional_emails.map(e => (typeof e === "string" ? e.trim() : "")).filter(Boolean);
+        payload.secondary_email = payload.additional_emails[0] || "";
+      }
+      if (Array.isArray(form.additional_phones)) {
+        payload.additional_phones = form.additional_phones.map(p => (typeof p === "string" ? p.trim() : "")).filter(Boolean);
+        payload.secondary_phone = payload.additional_phones[0] || "";
       }
       for (const [ch, val] of Object.entries(dnd)) {
         if (Boolean(initialDnd[ch]) !== Boolean(val)) payload[`dnd_settings.${ch}`] = Boolean(val);
@@ -383,7 +434,28 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             )}
 
             {(!hideEmpty || form.email) && (
-              <Field label="Email" error={errors.email}>
+              <Field
+                label="Email"
+                error={errors.email}
+                action={
+                  <div className="flex items-center gap-1.5">
+                    {(form.additional_emails || []).length > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
+                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setField("additional_emails", [...(form.additional_emails || []), ""])}
+                      title="Add additional email"
+                      aria-label="Add additional email"
+                      className="grid h-5 w-5 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink transition-colors"
+                    >
+                      <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                }
+              >
                 <TextInput
                   type="email"
                   name="email"
@@ -394,11 +466,71 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                   placeholder="name@example.com"
                   error={errors.email}
                 />
+                {(form.additional_emails || []).map((item, idx) => (
+                  <div key={idx} className="mt-2 flex items-center gap-1.5">
+                    <TextInput
+                      type="email"
+                      name={`additional_email_${idx}`}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Additional email"
+                      value={item || ""}
+                      onChange={v => {
+                        const next = [...(form.additional_emails || [])];
+                        next[idx] = v;
+                        setField("additional_emails", next);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSetDefaultEmail(idx)}
+                      title="Make default email"
+                      aria-label="Make default email"
+                      className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
+                    >
+                      <Star aria-hidden="true" className="h-3 w-3" />
+                      <span>Default</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = (form.additional_emails || []).filter((_, i) => i !== idx);
+                        setField("additional_emails", next);
+                      }}
+                      title="Remove additional email"
+                      aria-label="Remove additional email"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 hover:bg-surface-3 hover:text-red-400 transition-colors"
+                    >
+                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
               </Field>
             )}
 
             {(!hideEmpty || form.phone) && (
-              <Field label="Phone" error={errors.phone}>
+              <Field
+                label="Phone"
+                error={errors.phone}
+                action={
+                  <div className="flex items-center gap-1.5">
+                    {(form.additional_phones || []).length > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
+                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setField("additional_phones", [...(form.additional_phones || []), ""])}
+                      title="Add additional phone"
+                      aria-label="Add additional phone"
+                      className="grid h-5 w-5 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink transition-colors"
+                    >
+                      <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                }
+              >
                 <TextInput
                   type="tel"
                   name="phone"
@@ -408,6 +540,44 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                   placeholder={phoneExampleE164()}
                   error={errors.phone}
                 />
+                {(form.additional_phones || []).map((item, idx) => (
+                  <div key={idx} className="mt-2 flex items-center gap-1.5">
+                    <TextInput
+                      type="tel"
+                      name={`additional_phone_${idx}`}
+                      autoComplete="off"
+                      placeholder={phoneExampleE164()}
+                      value={item || ""}
+                      onChange={v => {
+                        const next = [...(form.additional_phones || [])];
+                        next[idx] = v;
+                        setField("additional_phones", next);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSetDefaultPhone(idx)}
+                      title="Make default phone"
+                      aria-label="Make default phone"
+                      className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
+                    >
+                      <Star aria-hidden="true" className="h-3 w-3" />
+                      <span>Default</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = (form.additional_phones || []).filter((_, i) => i !== idx);
+                        setField("additional_phones", next);
+                      }}
+                      title="Remove additional phone"
+                      aria-label="Remove additional phone"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 hover:bg-surface-3 hover:text-red-400 transition-colors"
+                    >
+                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
               </Field>
             )}
 

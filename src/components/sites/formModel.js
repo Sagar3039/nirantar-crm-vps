@@ -14,6 +14,9 @@ export const FIELD_TYPES = [
   { type: "dropdown", label: "Dropdown" },
   { type: "radio", label: "Single Choice" },
   { type: "checkboxes", label: "Checkboxes" },
+  { type: "file", label: "File Upload" },
+  { type: "signature", label: "Signature" },
+  { type: "captcha", label: "Bot Protection (Captcha)" },
   { type: "consent", label: "Consent" },
   { type: "hidden", label: "Hidden / UTM" },
 ];
@@ -51,7 +54,7 @@ export function uid(prefix = "") {
 const DEFAULT_LABELS = {
   text: "Your answer", email: "Email", phone: "Phone", textarea: "Message", number: "Number", date: "Date",
   dropdown: "Choose one", radio: "Choose one", checkboxes: "Choose any", consent: "I agree to receive messages about my enquiry.",
-  hidden: "UTM Source",
+  hidden: "UTM Source", file: "Upload File", signature: "Signature", captcha: "Bot Verification",
 };
 
 export function newField(type) {
@@ -121,6 +124,10 @@ export function validateFields(fields, answers) {
     if (f.type === "hidden" || !ruleMatches(f.show_if, answers)) continue;
     const v = answers[f.id];
     const label = f.label || "This field";
+    if (f.type === "captcha" && v !== true) {
+      errors[f.id] = "Please complete the bot verification.";
+      continue;
+    }
     if (f.required && isEmpty(typeof v === "string" ? v.trim() : v)) {
       errors[f.id] = f.type === "consent" ? "You need to agree before continuing." : `${label} is required.`;
       continue;

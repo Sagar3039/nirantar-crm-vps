@@ -3783,7 +3783,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     return { ...out, filename: `GSTR1_${gstin || sellerKey}_${range.from}_${range.to}.zip` };
   }
 
-  async function setRebilling(key, { enabled, markup_percent }) {
+  async function setRebilling(key, { enabled, markup_percent, service_markups }) {
     const acc = await ensureAccount(key);
     if (acc.scope !== "agency") throw precondition("Rebilling is configured at the agency level.");
     const ent = core.accessFor(acc, clock());
@@ -3792,7 +3792,14 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     if (!(m >= 0 && m <= 1000)) throw bad("Markup must be between 0% and 1000%.");
     // GoHighLevel: rebilling at cost is on Unlimited; rebilling WITH markup is Agency Pro only.
     if (m > 0 && !ent.features.rebilling_markup) throw precondition("Rebilling with a markup requires the Agency Pro plan. On your plan you can rebill at cost (0% markup).");
-    const rebilling = { enabled: Boolean(enabled), markup_percent: m };
+    const cleanServiceMarkups = {};
+    if (service_markups && typeof service_markups === "object") {
+      for (const [k, v] of Object.entries(service_markups)) {
+        const val = Number(v);
+        if (!isNaN(val) && val >= 0 && val <= 1000) cleanServiceMarkups[k] = val;
+      }
+    }
+    const rebilling = { enabled: Boolean(enabled), markup_percent: m, service_markups: cleanServiceMarkups };
     const next = await patchAccount(key, { rebilling });
     await emit("rebilling.updated", next, rebilling);
     return { ok: true, rebilling };

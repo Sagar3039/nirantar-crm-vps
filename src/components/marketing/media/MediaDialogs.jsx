@@ -359,3 +359,25 @@ export function UsageDialog({ open, onOpenChange, files, limitBytes }) {
   );
 }
 
+export function TrashDialog({ open, onOpenChange }) {
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="sm"
+      title="Media Trash"
+      description="Items moved to trash are stored here before being permanently cleared."
+      cancelText="Close"
+    >
+      <div className="flex flex-col gap-3 text-[13px] text-ink-2 py-2">
+        <EmptyState
+          compact
+          icon={Trash2}
+          title="Trash is Empty"
+          body="Deleted media files and folders will appear here."
+        />
+      </div>
+    </FormDialog>
+  );
+}
+

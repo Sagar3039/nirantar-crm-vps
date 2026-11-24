@@ -46,19 +46,24 @@ const IMPORT_OBJECTS = [
     id: "contacts",
     label: "Contacts",
     icon: Users,
-    desc: "Contains contact records and their associated details."
+    desc: "Contains contact records and their associated details.",
+    enabled: true
   },
   {
     id: "opportunities",
     label: "Opportunities",
     icon: Sparkles,
-    desc: "Includes deals, their stages, statuses, and pipeline progress."
+    desc: "Deals, stages and pipeline progress. Import directly via Opportunities > Import.",
+    enabled: false,
+    badge: "Use Opportunities > Import"
   },
   {
     id: "companies",
     label: "Companies",
     icon: Building2,
-    desc: "Contains businesses, their details, and associated contact information."
+    desc: "Contains businesses and company details.",
+    enabled: false,
+    badge: "Disabled until eligible"
   }
 ];
 
@@ -106,8 +111,10 @@ function Stepper({ currentStep }) {
 // ─────────────────────────────────────────────────────────────
 function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
   const toggleObject = (id) => {
+    const obj = IMPORT_OBJECTS.find((o) => o.id === id);
+    if (!obj || obj.enabled === false) return;
     setSelectedObjects((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      prev.includes(id) ? (prev.length > 1 ? prev.filter((x) => x !== id) : prev) : [...prev, id]
     );
   };
 
@@ -116,22 +123,23 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
       {/* Select objects card */}
       <div className="bg-surface-1 border border-line rounded-xl p-6">
         <h2 className="text-[14px] font-semibold text-ink">What are you importing?</h2>
-        <p className="mb-4 mt-0.5 text-[12.5px] text-ink-3">Pick one or more record types. You map the columns in step 3.</p>
+        <p className="mb-4 mt-0.5 text-[12.5px] text-ink-3">Contacts are imported directly. Deals can be imported from Opportunities &gt; Import.</p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {IMPORT_OBJECTS.map((obj) => {
             const isSelected = selectedObjects.includes(obj.id);
+            const isClickable = obj.enabled !== false;
             const Icon = obj.icon;
 
             return (
-              <div role="checkbox" aria-checked={isSelected} tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
+              <div role="checkbox" aria-checked={isSelected} aria-disabled={!isClickable} tabIndex={isClickable ? 0 : -1} onKeyDown={(e) => { if (e.target !== e.currentTarget || !isClickable) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                 key={obj.id}
                 onClick={() => toggleObject(obj.id)}
                 className={cn(
-                  "flex min-h-[104px] cursor-pointer select-none flex-col justify-between rounded-xl border p-4 transition-colors",
-                  isSelected
-                    ? "border-primary/50 bg-primary/[0.06]"
-                    : "border-line bg-surface-1 hover:border-line-2 hover:bg-surface-2"
+                  "flex min-h-[104px] select-none flex-col justify-between rounded-xl border p-4 transition-colors",
+                  !isClickable && "cursor-not-allowed opacity-60 border-line bg-surface-2/40",
+                  isClickable && isSelected && "cursor-pointer border-primary/50 bg-primary/[0.06]",
+                  isClickable && !isSelected && "cursor-pointer border-line bg-surface-1 hover:border-line-2 hover:bg-surface-2"
                 )}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -145,9 +153,16 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
                       <Icon aria-hidden="true" className="w-4 h-4" />
                     </div>
                     <div>
-                      <h3 className="text-sm font-semibold text-ink leading-tight">
-                        {obj.label}
-                      </h3>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-semibold text-ink leading-tight">
+                          {obj.label}
+                        </h3>
+                        {obj.badge && (
+                          <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-3">
+                            {obj.badge}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-ink-3 mt-1 leading-snug">
                         {obj.desc}
                       </p>

@@ -24,7 +24,8 @@ import {
   Filter,
   ArrowUpDown,
   Columns,
-  CheckCircle2
+  CheckCircle2,
+  Ban
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -125,6 +126,7 @@ const EVENT_TYPES = [
   { id: "call", label: "Phone Call", icon: Phone, color: "bg-surface-3 text-ink-2 border-line-2" },
   { id: "in_person", label: "In-Person", icon: MapPin, color: "bg-surface-3 text-ink-2 border-line-2" },
   { id: "demo", label: "Product Demo", icon: Sparkles, color: "bg-surface-3 text-ink-2 border-line-2" },
+  { id: "blocked", label: "Blocked Slot / Time Off", icon: Ban, color: "bg-surface-2 text-ink-3 border-line" },
   { id: "other", label: "General Event", icon: CalendarIcon, color: "bg-surface-3 text-ink-2 border-line-2" },
 ];
 
@@ -142,6 +144,7 @@ const STATUS_CONFIG = {
   rescheduled: { label: "Rescheduled", tone: "amber", color: "border-amber-500/25 bg-amber-500/10 text-amber-300" },
   cancelled: { label: "Cancelled", tone: "red", color: "border-red-500/25 bg-red-500/10 text-red-300" },
   no_show: { label: "No Show", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-2" },
+  blocked: { label: "Blocked", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-3" },
 };
 
 // Appointment list columns (Customize List). Title is always shown.
@@ -174,6 +177,7 @@ export default function AccountCalendars() {
   const [viewByType, setViewByType] = useState("all"); // 'all' | 'appointments' | 'blocked'
   const [selectedCalendarFilter, setSelectedCalendarFilter] = useState("all");
   const [filterSearch, setFilterSearch] = useState("");
+  const [calendarSearch, setCalendarSearch] = useState("");
 
   // View state: 'month' | 'week' | 'day'
   const [viewMode, setViewMode] = useState("month");
@@ -187,6 +191,8 @@ export default function AccountCalendars() {
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [apptModalTab, setApptModalTab] = useState("appointment"); // "appointment" | "blocked"
+  const [contactSearch, setContactSearch] = useState("");
 
   // Calendar sync: Google is connected when the integrations panel reports an active Google connection.
   const [gcalConnected, setGcalConnected] = useState(false);
@@ -390,6 +396,8 @@ export default function AccountCalendars() {
         (selectedCalendarFilter !== "all" && calendarById[selectedCalendarFilter]?.id) || activeCalendars[0]?.id || "",
       slot_start: ""
     });
+    setContactSearch("");
+    setApptModalTab(viewByType === "blocked" ? "blocked" : "appointment");
     setIsEditMode(false);
     setIsModalOpen(true);
   };
@@ -410,6 +418,8 @@ export default function AccountCalendars() {
       booking_calendar_id: event.booking_calendar_id || "",
       slot_start: ""
     });
+    setContactSearch("");
+    setApptModalTab(event.type === "blocked" || event.status === "blocked" ? "blocked" : "appointment");
     setSyncToGoogle(event.sync_to_google !== false);
     setIsEditMode(true);
     setIsDetailOpen(false);
@@ -418,7 +428,7 @@ export default function AccountCalendars() {
 
   // New appointment on a booking calendar: book through the createBooking callable so the
   // server checks conflicts / availability, sends the confirmation and fires workflow triggers.
-  const bookingMode = !isEditMode && Boolean(form.booking_calendar_id);
+  const bookingMode = !isEditMode && Boolean(form.booking_calendar_id) && apptModalTab === "appointment";
   const bookingDate = (form.start_time || "").slice(0, 10);
   const [bookingSlots, setBookingSlots] = useState([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
@@ -492,6 +502,54 @@ export default function AccountCalendars() {
 
   // Save Event (Create or Update)
   const handleSaveAppointment = async () => {
+    if (apptModalTab === "blocked") {
+      if (!form.start_time) {
+        toast.error("Please enter a start time");
+        return;
+      }
+      setSaving(true);
+      try {
+        const title = form.title.trim() || "Blocked Off Time";
+        const startIso = new Date(form.start_time).toISOString();
+        const endIso = form.end_time
+          ? new Date(form.end_time).toISOString()
+          : new Date(new Date(form.start_time).getTime() + 60 * 60000).toISOString();
+
+        const payload = {
+          title,
+          description: form.description || "",
+          type: "blocked",
+          status: "blocked",
+          busy: true,
+          start_time: startIso,
+          end_time: endIso,
+          sub_account_id: accountId,
+          booking_calendar_id: form.booking_calendar_id || null,
+          calendar_title: calendarById[form.booking_calendar_id]?.title || "",
+          calendar_slug: calendarById[form.booking_calendar_id]?.slug || "",
+          updated_at: new Date().toISOString()
+        };
+
+        if (isEditMode && form.id) {
+          await _updateDoc("Appointment", form.id, payload);
+          toast.success("Blocked time updated");
+        } else {
+          await _addDoc("Appointment", {
+            ...payload,
+            created_at: new Date().toISOString()
+          });
+          toast.success("Time blocked successfully");
+        }
+        setIsModalOpen(false);
+        loadData();
+      } catch (err) {
+        console.error("Failed to save blocked time:", err);
+        toast.error("Failed to save blocked time");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     if (bookingMode) return handleCreateBooking();
     if (!form.title.trim() || !form.start_time) {
       toast.error("Please enter a title and start time");
@@ -1113,13 +1171,13 @@ export default function AccountCalendars() {
                         id="cal-filter-search"
                         autoComplete="off"
                         placeholder="Search calendars…"
-                        value={filterSearch}
-                        onChange={(e) => setFilterSearch(e.target.value)}
+                        value={calendarSearch}
+                        onChange={(e) => setCalendarSearch(e.target.value)}
                         className="h-8 pl-8 text-[13px]"
                       />
                     </div>
                     <div className="-mx-1 flex flex-col">
-                      {[{ id: "all", slug: "all", title: "All Calendars" }, ...allCalendarsList.filter((c) => !filterSearch || c.title.toLowerCase().includes(filterSearch.toLowerCase()))].map((cal) => {
+                      {[{ id: "all", slug: "all", title: "All Calendars" }, ...allCalendarsList.filter((c) => !calendarSearch || c.title.toLowerCase().includes(calendarSearch.toLowerCase()))].map((cal) => {
                         // Appointments carry booking_calendar_id, so filter by calendar id (not slug).
                         const active = selectedCalendarFilter === cal.id;
                         return (
@@ -1555,15 +1613,93 @@ export default function AccountCalendars() {
           <DialogContent className="sm:max-w-[500px] rounded-xl">
             <DialogHeader>
               <DialogTitle className="text-[15px] font-semibold">
-                <span>{isEditMode ? "Edit Appointment" : "New Appointment"}</span>
+                <span>{isEditMode ? (apptModalTab === "blocked" ? "Edit Blocked Time" : "Edit Appointment") : (apptModalTab === "blocked" ? "Block Off Time" : "New Appointment")}</span>
               </DialogTitle>
               <DialogDescription className="text-xs">
-                {bookingMode
+                {apptModalTab === "blocked"
+                  ? "Block off time on your calendar to prevent bookings."
+                  : bookingMode
                   ? "Books an open time on this calendar. Conflicts are checked, the contact gets the confirmation and calendar workflows run."
                   : "Schedule a meeting, phone call, or client consultation."}
               </DialogDescription>
             </DialogHeader>
 
+            {!isEditMode && (
+              <div className="mt-1 flex border-b border-line pb-2">
+                <Segmented
+                  className="w-full [&>button]:flex-1"
+                  items={[
+                    { key: "appointment", label: "Appointment" },
+                    { key: "blocked", label: "Blocked off time" },
+                  ]}
+                  value={apptModalTab}
+                  onChange={(val) => {
+                    setApptModalTab(val);
+                    if (val === "blocked" && !form.title) {
+                      setForm((f) => ({ ...f, title: "Blocked Off Time" }));
+                    }
+                  }}
+                />
+              </div>
+            )}
+
+            {apptModalTab === "blocked" ? (
+              <div className="grid gap-3 py-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="block-cal-select" className="text-[12.5px] font-medium text-ink-2">Calendar</Label>
+                  <select
+                    id="block-cal-select"
+                    value={form.booking_calendar_id || ""}
+                    onChange={(e) => setForm({ ...form, booking_calendar_id: e.target.value })}
+                    className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <option value="">All calendars (General Block)</option>
+                    {allCalendarsList.map((c) => (
+                      <option key={c.id} value={c.id}>{c.title}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-[12.5px] font-medium text-ink-2">Title</Label>
+                  <Input
+                    value={form.title}
+                    onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    placeholder="Blocked Off Time"
+                    className="rounded-lg text-[13px] font-medium"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-[12.5px] font-medium text-ink-2">Start Time *</Label>
+                    <Input
+                      type="datetime-local"
+                      value={form.start_time}
+                      onChange={(e) => setForm({ ...form, start_time: e.target.value })}
+                      className="rounded-lg text-[13px] font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-[12.5px] font-medium text-ink-2">End Time</Label>
+                    <Input
+                      type="datetime-local"
+                      value={form.end_time}
+                      onChange={(e) => setForm({ ...form, end_time: e.target.value })}
+                      className="rounded-lg text-[13px] font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-[12.5px] font-medium text-ink-2">Description / Reason</Label>
+                  <Textarea
+                    value={form.description}
+                    onChange={(e) => setForm({ ...form, description: e.target.value })}
+                    placeholder="Reason for blocking time (e.g. personal appointment, team event, focus time)…"
+                    rows={2}
+                    className="rounded-lg text-[13px] resize-none"
+                  />
+                </div>
+              </div>
+            ) : (
             <div className="grid gap-4 py-2">
               {/* Booking calendar (reminders, calendar filters and reporting use it) */}
               <div className="space-y-1.5">
@@ -1658,7 +1794,18 @@ export default function AccountCalendars() {
 
               {/* Contact Link */}
               <div className="space-y-1.5">
-                <Label className="text-[12.5px] font-medium text-ink-2">Contact (CRM Lead / Client)</Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-[12.5px] font-medium text-ink-2">Contact (CRM Lead / Client)</Label>
+                  {contacts.length > 8 && (
+                    <input
+                      type="search"
+                      value={contactSearch}
+                      onChange={(e) => setContactSearch(e.target.value)}
+                      placeholder="Filter contacts…"
+                      className="h-6 w-36 rounded border border-line-2 bg-surface-2 px-2 text-[11px] text-ink placeholder:text-ink-4 focus:outline-none focus:ring-1 focus:ring-primary/40"
+                    />
+                  )}
+                </div>
                 <Select
                   value={form.contact_id || "none"}
                   onValueChange={(val) => setForm({ ...form, contact_id: val === "none" ? "" : val })}
@@ -1666,13 +1813,25 @@ export default function AccountCalendars() {
                   <SelectTrigger className="rounded-lg text-[13px]">
                     <SelectValue placeholder="Select contact…" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent className="max-h-56">
                     <SelectItem value="none">{bookingMode ? "Select a contact…" : "None (Internal Event)"}</SelectItem>
-                    {contacts.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {`${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || c.email} {c.company ? `(${c.company})` : ""}
-                      </SelectItem>
-                    ))}
+                    {contacts
+                      .filter((c) => {
+                        if (!contactSearch.trim()) return true;
+                        const q = contactSearch.toLowerCase();
+                        return (
+                          `${c.first_name || ""} ${c.last_name || ""}`.toLowerCase().includes(q) ||
+                          (c.email || "").toLowerCase().includes(q) ||
+                          (c.phone || "").includes(q) ||
+                          (c.company || "").toLowerCase().includes(q)
+                        );
+                      })
+                      .slice(0, 100)
+                      .map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {`${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || c.email} {c.company ? `(${c.company})` : ""}
+                        </SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
                 {bookingMode && (
@@ -1758,6 +1917,7 @@ export default function AccountCalendars() {
                 </label>
               )}
             </div>
+            )}
 
             <DialogFooter className="gap-2">
               <Button
@@ -1769,9 +1929,24 @@ export default function AccountCalendars() {
               </Button>
               <Button
                 onClick={handleSaveAppointment}
-                disabled={saving || (bookingMode ? !form.slot_start || !form.contact_id : !form.title.trim() || !form.start_time)}
+                disabled={
+                  saving ||
+                  (apptModalTab === "blocked"
+                    ? !form.start_time
+                    : bookingMode
+                    ? !form.slot_start || !form.contact_id
+                    : !form.title.trim() || !form.start_time)
+                }
               >
-                {saving ? "Saving…" : isEditMode ? "Update Appointment" : bookingMode ? "Book Appointment" : "Schedule Appointment"}
+                {saving
+                  ? "Saving…"
+                  : isEditMode
+                  ? (apptModalTab === "blocked" ? "Update Blocked Time" : "Update Appointment")
+                  : apptModalTab === "blocked"
+                  ? "Block Time"
+                  : bookingMode
+                  ? "Book Appointment"
+                  : "Schedule Appointment"}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1833,6 +2008,16 @@ export default function AccountCalendars() {
                       <Globe aria-hidden="true" className="h-4 w-4 text-ink-4" />
                       <dt className="sr-only">Calendar</dt>
                       <dd>{calendarById[selectedEvent.booking_calendar_id].title}{selectedEvent.source === "public_booking" ? " · booked online" : ""}</dd>
+                    </div>
+                  )}
+                  {Array.isArray(selectedEvent.guests) && selectedEvent.guests.length > 0 && (
+                    <div className="flex items-start gap-2.5 text-ink-2">
+                      <Users aria-hidden="true" className="h-4 w-4 text-ink-4 mt-0.5" />
+                      <dt className="sr-only">Guests</dt>
+                      <dd className="text-[13px]">
+                        <span className="font-medium text-ink-3">Guests: </span>
+                        {selectedEvent.guests.join(", ")}
+                      </dd>
                     </div>
                   )}
                 </dl>

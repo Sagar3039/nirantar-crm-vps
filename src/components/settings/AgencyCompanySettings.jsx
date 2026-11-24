@@ -96,6 +96,13 @@ const EMPTY_WHITE_LABEL = {
   favicon_url: "",
   primary_color: "",
   support_email: "",
+  white_label_domain: "",
+  api_domain: "",
+  privacy_policy_url: "",
+  terms_conditions_url: "",
+  custom_js: "",
+  custom_css: "",
+  session_timeout_minutes: "",
 };
 
 export default function AgencyCompanySettings({ user, activeAgencyId }) {
@@ -233,9 +240,9 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
   const isHttpsUrl = (v) => !v || /^https:\/\/\S+$/i.test(v);
   const handleSaveWhiteLabel = () => {
     const wl = Object.fromEntries(Object.entries(whiteLabelForm).map(([k, v]) => [k, typeof v === "string" ? v.trim() : v]));
-    for (const k of ["logo_light_url", "logo_dark_url", "favicon_url"]) {
-      if (!isHttpsUrl(wl[k])) {
-        toast.error("Logo and favicon links must be full https:// addresses.");
+    for (const k of ["logo_light_url", "logo_dark_url", "favicon_url", "privacy_policy_url", "terms_conditions_url"]) {
+      if (wl[k] && !isHttpsUrl(wl[k])) {
+        toast.error("Logo, favicon and policy links must be full https:// addresses.");
         return;
       }
     }
@@ -596,6 +603,94 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                 />
               </Field>
             </div>
+          </Section>
+
+          <Section flush title="Custom Domains" description="Host your white-labeled CRM and links on your own custom domain.">
+            <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
+              <Field id="wl-app-domain" label="White Label App Domain" hint="Point a CNAME record at your DNS provider to cname.nirantarcrm.com">
+                <Input
+                  id="wl-app-domain"
+                  spellCheck={false}
+                  value={whiteLabelForm.white_label_domain}
+                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, white_label_domain: e.target.value }))}
+                  placeholder="app.youragency.com"
+                />
+              </Field>
+              <Field id="wl-api-domain" label="API & Branded Link Domain" hint="Used for white-labeled form embeds, surveys, tracking, and calendar booking links.">
+                <Input
+                  id="wl-api-domain"
+                  spellCheck={false}
+                  value={whiteLabelForm.api_domain}
+                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, api_domain: e.target.value }))}
+                  placeholder="link.youragency.com"
+                />
+              </Field>
+            </div>
+          </Section>
+
+          <Section flush title="Policies & Compliance" description="Legal documentation links displayed in your client portal and automated communications.">
+            <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
+              <Field id="wl-privacy" label="Privacy Policy URL">
+                <Input
+                  id="wl-privacy"
+                  type="url"
+                  spellCheck={false}
+                  value={whiteLabelForm.privacy_policy_url}
+                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, privacy_policy_url: e.target.value }))}
+                  placeholder="https://youragency.com/privacy"
+                />
+              </Field>
+              <Field id="wl-terms" label="Terms & Conditions URL">
+                <Input
+                  id="wl-terms"
+                  type="url"
+                  spellCheck={false}
+                  value={whiteLabelForm.terms_conditions_url}
+                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, terms_conditions_url: e.target.value }))}
+                  placeholder="https://youragency.com/terms"
+                />
+              </Field>
+            </div>
+          </Section>
+
+          <Section flush title="Advanced Customization & Security" description="Custom header scripts, stylesheets, and session lifetime for your agency portal.">
+            <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
+              <Field id="wl-session-timeout" label="Session Timeout (minutes)" hint="Automatically log users out after inactivity. Default is 60 minutes.">
+                <Input
+                  id="wl-session-timeout"
+                  type="number"
+                  min="15"
+                  max="1440"
+                  value={whiteLabelForm.session_timeout_minutes}
+                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, session_timeout_minutes: e.target.value }))}
+                  placeholder="60"
+                />
+              </Field>
+              <div className="sm:col-span-2 space-y-4">
+                <Field id="wl-custom-css" label="Custom CSS" hint="Injected into your branded agency and sub-account workspace.">
+                  <textarea
+                    id="wl-custom-css"
+                    rows={3}
+                    spellCheck={false}
+                    value={whiteLabelForm.custom_css}
+                    onChange={(e) => setWhiteLabelForm((p) => ({ ...p, custom_css: e.target.value }))}
+                    placeholder="/* Custom CSS overrides */"
+                    className="w-full rounded-lg border border-line-2 bg-surface-1 p-2.5 font-mono text-[12.5px] text-ink placeholder:text-ink-4 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-y"
+                  />
+                </Field>
+                <Field id="wl-custom-js" label="Custom Header JS" hint="Injected into the <head> of your portal (e.g. tracking pixels, live chat widgets).">
+                  <textarea
+                    id="wl-custom-js"
+                    rows={3}
+                    spellCheck={false}
+                    value={whiteLabelForm.custom_js}
+                    onChange={(e) => setWhiteLabelForm((p) => ({ ...p, custom_js: e.target.value }))}
+                    placeholder="<!-- Custom header script -->"
+                    className="w-full rounded-lg border border-line-2 bg-surface-1 p-2.5 font-mono text-[12.5px] text-ink placeholder:text-ink-4 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-y"
+                  />
+                </Field>
+              </div>
+            </div>
 
             <SaveFooter>
               <Button type="button" variant="ghost" size="sm" disabled={!dirty("white_label", whiteLabelForm)} onClick={() => setWhiteLabelForm(saved.white_label)}>
@@ -603,7 +698,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
               </Button>
               <Button type="button" size="sm" onClick={handleSaveWhiteLabel} disabled={savingSection === "white_label"}>
                 {savingSection === "white_label" && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {savingLabel("white_label", "Save White Label")}
+                {savingLabel("white_label", "Save White Label Settings")}
               </Button>
             </SaveFooter>
           </Section>

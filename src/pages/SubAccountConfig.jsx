@@ -6,6 +6,7 @@ import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
 import PipelinesSettings from "@/components/settings/subaccount/PipelinesSettings";
 import ComplianceSettings from "@/components/settings/subaccount/ComplianceSettings";
 import MediaStorageUsage from "@/components/settings/subaccount/MediaStorageUsage";
+import FeaturesLimitsTab from "@/components/settings/subaccount/FeaturesLimitsTab";
 import { ArrowLeft, Loader2, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, PageTabs } from "@/components/app/kit";
@@ -14,6 +15,7 @@ import { _getDoc } from "@/lib/firestoreCrud";
 // Every tab is a real editor; the full list of sub-account settings lives in the sub-account's own Settings page.
 const TABS = [
   { id: "basic", label: "Basic Details" },
+  { id: "features_limits", label: "Features and Limits" },
   { id: "pipelines", label: "Pipelines" },
   { id: "calendar", label: "Calendar Settings" },
   { id: "compliance", label: "Compliance" },
@@ -82,6 +84,7 @@ export default function SubAccountConfig() {
           </div>
         </div>
       )}
+      {tab === "features_limits" && <FeaturesLimitsTab accountId={accountId} canEdit />}
       {tab === "pipelines" && <PipelinesSettings accountId={accountId} canEdit />}
       {tab === "calendar" && <CalendarSettingsTab accountId={accountId} />}
       {tab === "compliance" && <ComplianceSettings accountId={accountId} canEdit />}

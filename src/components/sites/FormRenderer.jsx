@@ -79,6 +79,69 @@ function FieldControl({ field, value, onChange, error, theme, idPrefix }) {
       </div>
     );
   }
+  if (field.type === "file") {
+    return (
+      <div>
+        {label}
+        <input
+          {...common}
+          type="file"
+          className="block w-full text-[13px] file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-[13px] file:font-semibold file:bg-slate-100 hover:file:bg-slate-200"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            onChange(f ? f.name : "");
+          }}
+        />
+        {help}{err}
+      </div>
+    );
+  }
+  if (field.type === "signature") {
+    return (
+      <div>
+        {label}
+        <div className="rounded-lg border p-2.5 bg-white/90" style={{ borderColor: error ? "#dc2626" : "rgba(15,23,42,0.18)" }}>
+          <input
+            {...common}
+            type="text"
+            placeholder="Type your full name as digital signature…"
+            value={value ?? ""}
+            onChange={(e) => onChange(e.target.value)}
+            className="w-full border-b border-dashed border-slate-300 pb-1.5 font-serif text-[16px] italic bg-transparent focus:outline-none"
+          />
+          <div className="flex items-center justify-between pt-1.5 text-[11px] text-slate-400">
+            <span>Legally binding electronic signature</span>
+            {value && <button type="button" onClick={() => onChange("")} className="hover:text-red-500">Clear</button>}
+          </div>
+        </div>
+        {help}{err}
+      </div>
+    );
+  }
+  if (field.type === "captcha") {
+    return (
+      <div>
+        <div className="rounded-lg border p-3 flex items-center justify-between bg-slate-50" style={{ borderColor: error ? "#dc2626" : "rgba(15,23,42,0.2)" }}>
+          <label htmlFor={id} className="flex cursor-pointer items-center gap-3 text-[14px] font-medium" style={{ color: theme.text }}>
+            <input
+              id={id}
+              type="checkbox"
+              checked={value === true}
+              onChange={(e) => onChange(e.target.checked)}
+              className="h-5 w-5 rounded"
+              style={{ accentColor: theme.primary }}
+            />
+            <span>I am not a robot</span>
+          </label>
+          <div className="flex flex-col items-center opacity-60 text-[10px]">
+            <span className="font-semibold text-slate-500">CAPTCHA</span>
+            <span className="text-slate-400">Privacy · Terms</span>
+          </div>
+        </div>
+        {err}
+      </div>
+    );
+  }
   const type = { email: "email", phone: "tel", number: "number", date: "date" }[field.type] || "text";
   const auto = { email: "email", phone: "tel" }[field.type] || (/name/i.test(field.label) ? "name" : "off");
   return (

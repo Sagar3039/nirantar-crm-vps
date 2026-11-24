@@ -25,8 +25,17 @@ const FIELD_TYPE_LABELS = {
   number: "Number",
   date: "Date",
   checkbox: "Checkbox",
-  dropdown: "Dropdown",
-  textarea: "Paragraph"
+  dropdown: "Dropdown (single)",
+  textarea: "Paragraph",
+  phone: "Phone",
+  monetary: "Monetary",
+  multiselect: "Dropdown (multiple)",
+  radio: "Radio select",
+  file: "File upload",
+  signature: "Signature",
+  richtext: "Rich text",
+  url: "URL",
+  email: "Email"
 };
 const FIELD_TYPES = Object.keys(FIELD_TYPE_LABELS);
 
