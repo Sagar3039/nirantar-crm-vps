@@ -146,7 +146,7 @@ export default function PlatformSuggestions() {
       <Section flush>
         <Toolbar className="border-b border-line px-4 py-3 sm:px-5">
           <SearchInput value={typed} onChange={setTyped} placeholder="Search suggestions…" className="w-full sm:w-64" maxLength={120} />
-          <NativeSelect size="sm" aria-label="Place" className="w-[140px]" value={filters.board} onChange={(e) => set({ board: e.target.value })}>
+          <NativeSelect size="sm" aria-label="Place" className="w-[175px]" value={filters.board} onChange={(e) => set({ board: e.target.value })}>
             {Object.entries(BOARDS).map(([k, label]) => <option key={k} value={k}>{label}{counts ? ` (${counts.boards[k]})` : ""}</option>)}
           </NativeSelect>
           <NativeSelect size="sm" aria-label="Category" className="w-[150px]" value={filters.category} onChange={(e) => set({ category: e.target.value })}>
