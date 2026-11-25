@@ -12,7 +12,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { platformEmail } from "@/lib/emailService";
 import { userErrorMessage } from "@/lib/errorMessage";
 import {
-  IAM_CONSOLE_URL, cleanDomain, domainOf, domainState, iamPolicy, isEmail, platformCheck, platformConfig, platformFormErrors, platformPayload,
+  IAM_CONSOLE_URL, cleanDomain, domainOf, domainPending, domainState, iamPolicy, isEmail, needsAdding, platformCheck, platformConfig, platformFormErrors, platformPayload,
   platformState, quotaLine, senderLine, sesConsoleUrl, setupSteps, trustPolicy, usesAws,
 } from "@/lib/emailModel";
 
@@ -148,7 +148,7 @@ export default function PlatformEmailSettings() {
     const c = await readCheck();
     if (!c.valid) throw new Error(c.error || "AWS could not be reached. Try again.");
     if (c.identity?.verified) return `${c.identity.name} is verified.`;
-    throw new Error("Not verified yet. New DNS records can take from a few minutes to 72 hours to be seen.");
+    throw new Error(c.identity ? domainPending(c.identity) : c.error || "AWS does not have this domain yet.");
   });
 
   const setUp = (action, area, payload, done) => run(action, area, async () => {
@@ -165,7 +165,7 @@ export default function PlatformEmailSettings() {
     const domain = cleanDomain(inbound);
     if (!domain) { setErrors((x) => ({ ...x, inbound: "Enter a domain, like reply.yourdomain.com." })); return; }
     setInbound(domain);
-    setUp("setup_inbound", "inbound", { domain }, "Replies are set up. Add the MX record below if you have not yet.");
+    setUp("setup_inbound", "inbound", { domain }, "Replies are set up. Add the records below where your domain is managed, if you have not yet.");
   };
 
   const sendTest = (e) => {
@@ -195,6 +195,8 @@ export default function PlatformEmailSettings() {
   const state = platformState(config, check);
   const fromDomain = domainOf(config.from_email);
   const identity = check?.identity || null;
+  const singleAddress = identity?.type === "EMAIL_ADDRESS";
+  const toAdd = needsAdding(identity) || singleAddress;
   const role = form.auth_mode === "role";
   const locked = Boolean(busy);
   const spinner = (action, Icon) => (busy === action ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Icon aria-hidden="true" />);
@@ -302,17 +304,17 @@ export default function PlatformEmailSettings() {
           <Block
             title="Sending domain"
             text="AWS only sends from a domain you have shown is yours. Add the DNS records once, where your domain is managed."
-            actions={identity?.type !== "EMAIL_ADDRESS" && identity ? <DomainPill domain={identity} /> : null}
+            actions={check?.valid && fromDomain ? <DomainPill domain={toAdd ? null : identity} /> : null}
           >
             {!fromDomain ? <p className="text-[12.5px] text-ink-3">Save a from address first.</p> : (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="min-w-0 break-all text-[13px] font-medium text-ink">{identity?.type === "EMAIL_ADDRESS" ? fromDomain : identity?.name || fromDomain}</p>
-                  {identity && identity.type !== "EMAIL_ADDRESS"
+                  <p className="min-w-0 break-all text-[13px] font-medium text-ink">{toAdd ? fromDomain : identity.name}</p>
+                  {!toAdd
                     ? <Button type="button" size="sm" variant="outline" onClick={checkDomain} disabled={locked}>{spinner("domain", RefreshCw)} Check Again</Button>
                     : <Button type="button" size="sm" variant="outline" onClick={() => addDomain(fromDomain)} disabled={locked || !check?.valid}>{busy === "domain" && <Loader2 aria-hidden="true" className="animate-spin" />} Get DNS Records</Button>}
                 </div>
-                {identity?.type === "EMAIL_ADDRESS" && <p className="text-[12.5px] leading-5 text-ink-3">Only the address {identity.name} is verified. Verify the whole domain so emails reach the inbox and every address on it can be used.</p>}
+                {singleAddress && <p className="text-[12.5px] leading-5 text-ink-3">Only the address {identity.name} is verified. Verify the whole domain so emails reach the inbox and every address on it can be used.</p>}
                 {identity?.verified && identity.records.length > 0 ? (
                   <details className="text-[12.5px] text-ink-3">
                     <summary className="cursor-pointer text-ink-2">Show the DNS records</summary>
@@ -352,7 +354,7 @@ export default function PlatformEmailSettings() {
             )}
             <SetupSteps steps={steps.inbound} label="Replies steps" />
             <Live result={results.inbound} />
-            <DnsRecords records={mx} label="MX record" />
+            <DnsRecords records={mx} label="DNS records for replies" />
           </Block>
         </>
       )}

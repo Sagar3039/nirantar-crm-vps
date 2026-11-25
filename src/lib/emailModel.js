@@ -69,10 +69,10 @@ export function senderLine(name, address) {
 
 // ------------------------------------------------------------------ DNS records ----
 
-/** [{ type, name, value }] as rows to show; anything incomplete is dropped. */
+/** [{ type, name, value, optional? }] as rows to show; anything incomplete is dropped. */
 export function dnsRows(records) {
   return (Array.isArray(records) ? records : [])
-    .map((r) => ({ type: oneLine(r?.type).toUpperCase(), name: oneLine(r?.name), value: oneLine(r?.value) }))
+    .map((r) => ({ type: oneLine(r?.type).toUpperCase(), name: oneLine(r?.name), value: oneLine(r?.value), ...(r?.optional ? { optional: true } : {}) }))
     .filter((r) => r.type && r.name && r.value);
 }
 
@@ -97,6 +97,14 @@ export function domainBadge(domain) {
   if (!domain) return { tone: "neutral", label: "Not added" };
   if (domain.verified) return { tone: "green", label: "Verified" };
   return domain.dkim_status === "FAILED" ? { tone: "red", label: "DNS records not found" } : { tone: "amber", label: "Waiting for DNS" };
+}
+
+/** Why a domain is not verified yet. On the platform's account a workspace also shows the domain is its own (TXT record). */
+export function domainPending(domain) {
+  const own = domain?.dkim_status === "SUCCESS" && domain.records.find((r) => r.type === "TXT" && r.name.startsWith("_nirantar."));
+  return own
+    ? `Almost there: the TXT record ${own.name} is still missing.`
+    : "Not verified yet. New DNS records can take from a few minutes to 72 hours to be seen.";
 }
 
 // ------------------------------------------------------------------ signing in to AWS ----
@@ -147,8 +155,9 @@ export function typedKeys({ access_key_id, secret_access_key } = {}) {
 }
 
 const SENDING_ACTIONS = ["SendEmail", "SendRawEmail", "GetAccount", "GetEmailIdentity", "CreateEmailIdentity", "ListEmailIdentities", "DeleteEmailIdentity", "GetConfigurationSet"];
-const TRACKING_ACTIONS = ["CreateConfigurationSet", "CreateConfigurationSetEventDestination", "GetConfigurationSetEventDestinations", "PutConfigurationSetDeliveryOptions"];
-const RECEIVING_ACTIONS = ["DescribeActiveReceiptRuleSet", "SetActiveReceiptRuleSet", "CreateReceiptRuleSet", "DescribeReceiptRule", "CreateReceiptRule", "UpdateReceiptRule"];
+const TRACKING_ACTIONS = ["CreateConfigurationSet", "GetConfigurationSetEventDestinations", "CreateConfigurationSetEventDestination", "UpdateConfigurationSetEventDestination", "PutConfigurationSetDeliveryOptions"];
+const RECEIVING_ACTIONS = ["DescribeActiveReceiptRuleSet", "SetActiveReceiptRuleSet", "CreateReceiptRuleSet", "CreateReceiptRule", "UpdateReceiptRule"];
+const REPLY_BUCKETS = "arn:aws:s3:::nirantar-*inbound-*"; // conversations/inboundSetup.js names the bucket
 const allow = (Sid, Action, Resource) => ({ Sid, Effect: "Allow", Action, Resource });
 const ses = (names) => names.map((n) => `ses:${n}`);
 
@@ -159,7 +168,7 @@ export function iamPolicy(kind = "workspace") {
       allow("SendEmail", ses([...SENDING_ACTIONS, ...TRACKING_ACTIONS]), "*"),
       allow("DeliveryEvents", ["sns:CreateTopic", "sns:Subscribe", "sns:SetTopicAttributes", "sns:ListSubscriptionsByTopic"], "arn:aws:sns:*:*:nirantar-*"),
       allow("ReceiveReplies", ses(RECEIVING_ACTIONS), "*"),
-      allow("StoreReplies", ["s3:CreateBucket", "s3:PutBucketPolicy", "s3:GetObject", "s3:DeleteObject"], ["arn:aws:s3:::nirantar-inbound-*", "arn:aws:s3:::nirantar-inbound-*/*"]),
+      allow("StoreReplies", ["s3:CreateBucket", "s3:PutBucketPolicy", "s3:PutLifecycleConfiguration", "s3:GetObject", "s3:DeleteObject"], [REPLY_BUCKETS, `${REPLY_BUCKETS}/*`]),
     ]
     : [allow("SendEmail", ses(SENDING_ACTIONS), "*")];
   return JSON.stringify({ Version: "2012-10-17", Statement: statements }, null, 2);
@@ -203,6 +212,9 @@ export function platformCheck(answer) {
   };
 }
 
+/** The domain of the from address is not in the AWS account yet (a verified single address counts as there). */
+export const needsAdding = (identity) => !identity || (!identity.verified && !identity.records.length);
+
 /** Is there an AWS account to check (a saved role, or saved keys)? */
 export function usesAws(config) {
   if (!config) return false;
@@ -218,7 +230,8 @@ export function platformState(config, check) {
   if (check && !check.valid) problems.push(check.error || (config.auth_mode === "role" ? "AWS did not let us use the saved role." : "AWS did not accept the saved keys."));
   if (check?.valid) {
     if (!check.sending_enabled) problems.push("AWS has paused sending for this account, so no email goes out. Open the AWS console to see why and to ask AWS to turn it back on.");
-    if (config.from_email && !check.identity) problems.push(`${domainOf(config.from_email)} is not added in AWS yet. Get its DNS records under "Sending domain".`);
+    if (check.error) problems.push(check.error);
+    else if (config.from_email && needsAdding(check.identity)) problems.push(`${domainOf(config.from_email)} is not added in AWS yet. Get its DNS records under "Sending domain".`);
     else if (check.identity && !check.identity.verified) problems.push(`${check.identity.name} is not verified yet, so AWS refuses emails from it. Add the DNS records under "Sending domain".`);
   }
   if (problems.length) return { key: "problem", label: "Problem", tone: "red", problems };
@@ -295,9 +308,11 @@ function emailMode(s) {
 export function emailStatus(answer) {
   const a = answer || {};
   const from = splitSender(a.effective_from ?? a.from_email);
+  const mode = emailMode(a);
+  const identity = mode === "own_ses" ? oneLine(a.ses?.identity_domain).toLowerCase() : "";
   return {
-    mode: emailMode(a),
-    inherited: Boolean(a.inherited),
+    mode,
+    by_agency: mode === "platform" && a.level === "agency", // the agency's own account carries a sub-account's mail
     platform_available: a.platform_available !== false,
     from_email: realAddress(a.from_email),
     sender_name: oneLine(a.sender_name),
@@ -306,9 +321,10 @@ export function emailStatus(answer) {
     effective_name: from.name || oneLine(a.effective_name || a.sender_name),
     effective_reply_to: oneLine(a.effective_reply_to),
     problem: oneLine(a.problem),
-    domain: domainState(a.domain),
+    domain: domainState(a.domain) || (identity ? { name: identity, verified: false, dkim_status: "", records: [] } : null),
     region: oneLine(a.ses?.region) || DEFAULT_REGION,
-    has_own_keys: Boolean(a.ses?.has_custom_keys) && !a.inherited, // inherited keys are the agency's
+    has_own_keys: Boolean(a.ses?.has_custom_keys),
+    has_sendgrid_key: Boolean(a.has_sendgrid_key) || mode === "own_sendgrid",
   };
 }
 
@@ -317,16 +333,16 @@ export const onOwnDomain = (s) => Boolean(s.domain?.verified && s.effective_from
 
 /** Which of the choices is in use: platform | domain | aws | sendgrid. An agency's own account counts as the default. */
 export function activeOption(s) {
-  if (!s.inherited && s.mode === "own_ses") return "aws";
-  if (!s.inherited && s.mode === "own_sendgrid") return "sendgrid";
+  if (s.mode === "own_ses") return "aws";
+  if (s.mode === "own_sendgrid") return "sendgrid";
   return onOwnDomain(s) ? "domain" : "platform";
 }
 
 /** Who carries the emails, in a few words. */
 export function carrierLabel(s) {
   if (s.mode === "none") return "Nothing yet";
+  if (s.by_agency) return "Your agency's email account";
   if (s.mode === "platform") return onOwnDomain(s) ? "Platform email, your own domain" : "Platform email";
-  if (s.inherited) return "Your agency's email account";
   return s.mode === "own_ses" ? "Your own AWS account" : "Your own SendGrid account";
 }
 
@@ -344,17 +360,17 @@ export function emailSummary(answer) {
   return { ...out, tone: "green", label: "Connected", detail: `Sends from ${s.effective_from}` };
 }
 
-/** The choices on the Email Services page. SendGrid only for a workspace that already uses its own key. */
+/** The choices on the Email Services page. SendGrid only for a workspace that has a key saved. */
 export function emailOptions(s) {
   return [
     {
       key: "platform", badge: "Recommended",
-      title: s.inherited ? "Your agency's email service" : "Platform email",
-      text: s.inherited ? "Nothing to set up. Your agency's account carries these emails." : "Nothing to set up. Emails go out from the platform's address with your name on them.",
+      title: s.by_agency ? "Your agency's email service" : "Platform email",
+      text: s.by_agency ? "Nothing to set up. Your agency's account carries these emails." : "Nothing to set up. Emails go out from the platform's address with your name on them.",
     },
     { key: "domain", title: "Your own domain", text: "Recipients see an address on your domain. You add a few DNS records once." },
     { key: "aws", title: "Your own AWS account", text: "Emails go through your own Amazon SES account and AWS bills you for them." },
-    ...(activeOption(s) === "sendgrid" ? [{ key: "sendgrid", title: "Your own SendGrid key", text: "The key you saved earlier. You can keep it or move to one of the choices above." }] : []),
+    ...(s.has_sendgrid_key ? [{ key: "sendgrid", title: "Your own SendGrid key", text: "The key you saved earlier. You can keep it or move to one of the choices above." }] : []),
   ];
 }
 
@@ -385,7 +401,6 @@ export function emailPayload(option, form, s, keys = {}) {
   const from = oneLine(form.from_email).toLowerCase();
   if (option === "aws") return { ...out, mode: "own_ses", provider: "ses", from_email: from, ses: { auth_mode: "byo_keys", region: form.region, ...typedKeys(keys) } };
   if (option === "sendgrid") return { ...out, mode: "own_sendgrid", provider: "sendgrid", from_email: from, ...(oneLine(keys.api_key) ? { api_key: oneLine(keys.api_key) } : {}) };
-  const mode = s.inherited ? {} : { mode: "platform" }; // inherited: the agency's account stays the one that carries the mail
-  if (option === "domain") return { ...out, ...mode, from_email: from };
-  return { ...out, ...mode, ...(onOwnDomain(s) ? { from_email: "" } : {}) };
+  if (option === "domain") return { ...out, mode: "platform", from_email: from };
+  return { ...out, mode: "platform", ...(onOwnDomain(s) ? { from_email: "" } : {}) };
 }

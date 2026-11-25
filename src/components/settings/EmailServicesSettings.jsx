@@ -120,6 +120,7 @@ function EmailServices({ accountId, canEdit }) {
 
   const sendTest = (e) => {
     e.preventDefault();
+    if (!canEdit) return;
     const to = testTo.trim();
     if (to && !isEmail(to)) { setErrors((x) => ({ ...x, test: "Enter a full email address, or leave it empty." })); return; }
     run("test", "test", async () => {
@@ -196,6 +197,9 @@ function EmailServices({ accountId, canEdit }) {
       {header}
       {lockNote}
       {status.problem && <Notice tone="red" role="alert"><p>{status.problem}</p></Notice>}
+      {!isSubAccount && user?.isPlatformAdmin && (
+        <Notice><p>The platform&apos;s own AWS account is set up in <Link to="/platform/settings" className="underline underline-offset-2">Platform Settings</Link>.</p></Notice>
+      )}
 
       <Section title="What recipients see" actions={<StatusPill tone={summary.tone}>{summary.label}</StatusPill>}>
         <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
@@ -222,7 +226,7 @@ function EmailServices({ accountId, canEdit }) {
             </div>
 
             {option === "platform" && (
-              <Block title={status.inherited ? "Your agency's email service" : "Platform email"} text={status.inherited ? "" : "Charged to your wallet at the email rate."}>
+              <Block title={status.by_agency ? "Your agency's email service" : "Platform email"} text={status.by_agency ? "" : "Charged to your wallet at the email rate."}>
                 {platformMissing}
                 <dl className="space-y-1 text-[13px]">
                   <div className="flex flex-wrap gap-x-2"><dt className="text-ink-3">From</dt><dd className="min-w-0 break-words text-ink">{active === "platform" && summary.from ? senderLine(form.sender_name, summary.from) : `${form.sender_name || "Your business name"}, with the platform's address`}</dd></div>
@@ -233,7 +237,7 @@ function EmailServices({ accountId, canEdit }) {
             )}
 
             {option === "domain" && (
-              <Block title="Your own domain" text={status.inherited ? "" : "Sent through the platform and charged to your wallet at the email rate."}>
+              <Block title="Your own domain" text={status.by_agency ? "" : "Sent through the platform and charged to your wallet at the email rate."}>
                 {ownAccount ? (
                   <Notice>
                     <p>You send through your own account now. Move to the platform&apos;s email first, then add your domain.</p>
@@ -260,7 +264,7 @@ function EmailServices({ accountId, canEdit }) {
                   <RegionField id="es-region" value={form.region} onChange={(v) => set("region", v)} disabled={off} hint="The region your Amazon SES is in." />
                   {fromField("On a domain that is verified in your AWS account.")}
                 </div>
-                <Button type="button" size="sm" variant="outline" onClick={testAws} disabled={Boolean(busy)}>{busy === "check" ? spin("check") : <PlugZap aria-hidden="true" />} Test Connection</Button>
+                <Button type="button" size="sm" variant="outline" onClick={testAws} disabled={off}>{busy === "check" ? spin("check") : <PlugZap aria-hidden="true" />} Test Connection</Button>
                 <Live result={results.aws} />
                 {sandbox && <SandboxNotice region={form.region} />}
                 {active === "aws" ? (
@@ -280,8 +284,8 @@ function EmailServices({ accountId, canEdit }) {
                   {fromField("A sender that is verified in SendGrid.")}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={testSendGrid} disabled={Boolean(busy)}>{busy === "check" ? spin("check") : <PlugZap aria-hidden="true" />} Test Connection</Button>
-                  <Button type="button" size="sm" variant="outline" onClick={() => moveToPlatform()} disabled={off}>{spin("switch")} Stop Using SendGrid</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={testSendGrid} disabled={off}>{busy === "check" ? spin("check") : <PlugZap aria-hidden="true" />} Test Connection</Button>
+                  {active === "sendgrid" && <Button type="button" size="sm" variant="outline" onClick={() => moveToPlatform()} disabled={off}>{spin("switch")} Stop Using SendGrid</Button>}
                 </div>
                 <Live result={results.sendgrid} />
               </Block>
@@ -292,7 +296,7 @@ function EmailServices({ accountId, canEdit }) {
                 <Input value={form.sender_name} onChange={(e) => set("sender_name", e.target.value)} disabled={off} maxLength={100} autoComplete="organization" placeholder="Your business name" />
               </Field>
               <Field id="es-reply-to" label="Reply-to" error={errors.reply_to} hint="Where replies go. Leave empty to use your business email.">
-                <Input type="email" value={form.reply_to} onChange={(e) => set("reply_to", e.target.value)} disabled={off} autoComplete="email" spellCheck={false} placeholder="you@yourbusiness.com" />
+                <Input type="email" value={form.reply_to} onChange={(e) => set("reply_to", e.target.value)} disabled={off} autoComplete="email" spellCheck={false} placeholder={status.effective_reply_to || "you@yourbusiness.com"} />
               </Field>
             </div>
           </div>
@@ -307,9 +311,9 @@ function EmailServices({ accountId, canEdit }) {
       <Section title="Send a test email" description="Uses the saved settings above.">
         <form onSubmit={sendTest} noValidate className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <Field id="es-test" label="Send it to" error={errors.test} className="min-w-0 flex-1">
-            <Input type="email" value={testTo} onChange={(e) => { setTestTo(e.target.value); setErrors((x) => ({ ...x, test: undefined })); }} autoComplete="email" spellCheck={false} placeholder={user?.email ? `${user.email} (you)` : "Your own address"} />
+            <Input type="email" value={testTo} onChange={(e) => { setTestTo(e.target.value); setErrors((x) => ({ ...x, test: undefined })); }} disabled={!canEdit} autoComplete="email" spellCheck={false} placeholder={user?.email ? `${user.email} (you)` : "Your own address"} />
           </Field>
-          <Button type="submit" variant="outline" disabled={Boolean(busy)}>{busy === "test" ? spin("test") : <Send aria-hidden="true" />} {busy === "test" ? "Sending…" : "Send Test Email"}</Button>
+          <Button type="submit" variant="outline" disabled={off}>{busy === "test" ? spin("test") : <Send aria-hidden="true" />} {busy === "test" ? "Sending…" : "Send Test Email"}</Button>
         </form>
         <Live result={results.test} className="mt-3" />
       </Section>

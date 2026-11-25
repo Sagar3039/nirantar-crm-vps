@@ -140,6 +140,7 @@ export function DnsRecords({ records, label = "DNS records" }) {
             <DnsValue label="Name" value={r.name} copyLabel={`name of record ${i + 1}`} />
             <DnsValue label="Value" value={r.value} copyLabel={`value of record ${i + 1}`} />
           </dl>
+          {r.optional && <p className="mt-2 text-[12px] text-ink-3">Optional. It helps your emails reach the inbox. Skip it if you already have one.</p>}
         </li>
       ))}
     </ul>

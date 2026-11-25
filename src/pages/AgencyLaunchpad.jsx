@@ -75,7 +75,7 @@ export default function AgencyLaunchpad() {
       id: "email",
       title: mail.ready ? "Check your Email Services" : "Set up Email Services",
       desc: mail.ready
-        ? `Emails go out from ${mail.from}. Add your own domain so your clients see your address.${mail.tone === "green" ? "" : ` ${mail.detail}`}`
+        ? `Emails go out from ${mail.from}.${mail.tone !== "green" ? ` ${mail.detail}` : mail.carrier === "Platform email" ? " Add your own domain so your clients see your address." : ""}`
         : mail.known ? mail.detail : "See where your agency's emails come from, or add your own domain so your clients see your address.",
       done: mail.tone === "green",
       link: "/settings?tab=email-services",

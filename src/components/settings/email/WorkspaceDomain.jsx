@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field } from "@/components/app/kit";
+import { Field, StatusPill } from "@/components/app/kit";
 import { createEmailIdentity, getEmailIdentityStatus } from "@/lib/emailService";
 import { userErrorMessage } from "@/lib/errorMessage";
-import { cleanDomain, domainState } from "@/lib/emailModel";
+import { cleanDomain, domainPending, domainState } from "@/lib/emailModel";
 import { DnsRecords, DomainPill, Live } from "./parts";
 
 /**
@@ -19,6 +19,18 @@ export default function WorkspaceDomain({ accountId, domain, suggestion = "", on
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState(null);
   const asking = !domain || changing;
+
+  // The settings only name the domain; its records and state come from AWS.
+  useEffect(() => {
+    if (!canEdit || !domain || domain.verified || domain.records.length) return undefined;
+    let alive = true;
+    setBusy("load");
+    getEmailIdentityStatus(accountId, domain.name)
+      .then((res) => { if (alive) onDomain(domainState(res, domain.name)); })
+      .catch((err) => { if (alive) setResult({ ok: false, text: userErrorMessage(err) }); })
+      .finally(() => { if (alive) setBusy(""); });
+    return () => { alive = false; };
+  }, [accountId, domain?.name, canEdit]);
 
   const run = async (action, fn) => {
     setBusy(action);
@@ -48,9 +60,7 @@ export default function WorkspaceDomain({ accountId, domain, suggestion = "", on
   const check = () => run("check", async () => {
     const next = domainState(await getEmailIdentityStatus(accountId, domain.name), domain.name);
     onDomain({ ...next, records: next.records.length ? next.records : domain.records });
-    return next.verified
-      ? { ok: true, text: `${next.name} is verified. You can send from it.` }
-      : { ok: false, text: "Not verified yet. New DNS records can take from a few minutes to 72 hours to be seen." };
+    return next.verified ? { ok: true, text: `${next.name} is verified. You can send from it.` } : { ok: false, text: domainPending(next) };
   });
 
   return (
@@ -73,11 +83,11 @@ export default function WorkspaceDomain({ accountId, domain, suggestion = "", on
         <>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <p className="min-w-0 break-all text-[13px] font-medium text-ink">{domain.name}</p>
-            <DomainPill domain={domain} />
+            {busy === "load" ? <StatusPill>Checking…</StatusPill> : <DomainPill domain={domain} />}
             <span className="ml-auto flex flex-wrap gap-2">
-              {canEdit && <Button type="button" size="sm" variant="ghost" onClick={() => { setValue(""); setResult(null); setChanging(true); }} disabled={Boolean(busy)}>Use Another Domain</Button>}
-              <Button type="button" size="sm" variant="outline" onClick={check} disabled={Boolean(busy)}>
-                {busy === "check" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <RefreshCw aria-hidden="true" />} Check Again
+              {canEdit && <Button type="button" size="sm" variant="ghost" onClick={() => { setValue(domain.verified ? "" : domain.name); setResult(null); setChanging(true); }} disabled={Boolean(busy)}>Use Another Domain</Button>}
+              <Button type="button" size="sm" variant="outline" onClick={check} disabled={!canEdit || Boolean(busy)}>
+                {busy === "check" || busy === "load" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <RefreshCw aria-hidden="true" />} Check Again
               </Button>
             </span>
           </div>

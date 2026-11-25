@@ -244,8 +244,9 @@ check('old service: said without naming it', text().includes('the old email serv
 await unmount();
 
 // ---- domain, events, replies, disconnect ----
-on = platform(CONFIG, { ...CHECK, identity: null });
+on = platform(CONFIG, { ...CHECK, identity: { name: 'nirantar.test', type: 'DOMAIN', verified: false, dkim_status: null, records: [] } });
 await mount(h(PlatformEmailSettings));
+check('domain: not in AWS yet', text().includes('nirantar.test is not added in AWS yet') && text().includes('Not added') && Boolean(btn('Get DNS Records')) && !btn('Check Again'));
 on['platform:verify_domain'] = () => fail('AWS refused to add this domain.');
 await click(btn('Get DNS Records'));
 check('domain: an error is shown', live().includes('AWS refused to add this domain.'));
@@ -283,9 +284,9 @@ check('replies: a wrong domain is refused', describedBy(field('Domain for replie
 on['platform:setup_inbound'] = () => ({ ok: true, steps: [{ key: 'bucket', label: 'Create the storage', ok: true }], records: [{ type: 'MX', name: 'reply.nirantar.test', value: '10 inbound-smtp.ap-southeast-2.amazonaws.com' }] });
 await setValue(field('Domain for replies'), 'Reply.Nirantar.test');
 await submit(field('Domain for replies').closest('form'));
-check('replies: steps and the MX record to add', last('platformEmail', 'setup_inbound').domain === 'reply.nirantar.test' && steps('Replies steps').join() === 'Done: Create the storage' && text(document.querySelector('ul[aria-label="MX record"]')).includes('10 inbound-smtp.ap-southeast-2.amazonaws.com'));
+check('replies: steps and the MX record to add', last('platformEmail', 'setup_inbound').domain === 'reply.nirantar.test' && steps('Replies steps').join() === 'Done: Create the storage' && text(document.querySelector('ul[aria-label="DNS records for replies"]')).includes('10 inbound-smtp.ap-southeast-2.amazonaws.com'));
 const guide = [...document.querySelectorAll('details')].find((d) => text(d).startsWith('What to do in AWS'));
-check('guide: the steps for keys, with the permissions', text(guide).includes('Create access key') && text(guide).includes('nirantar-inbound-*') && Boolean(btn('Copy permissions', guide)));
+check('guide: the steps for keys, with the permissions', text(guide).includes('Create access key') && text(guide).includes('nirantar-*inbound-*') && Boolean(btn('Copy permissions', guide)));
 await click(radio('IAM role'));
 check('guide: the steps for a role', text(guide).includes('Custom trust policy') && !text(guide).includes('Create access key'));
 on['platform:disconnect'] = () => EMPTY;
@@ -299,7 +300,7 @@ check('disconnect: done', count('platformEmail', 'disconnect') === 1 && text().i
 await unmount();
 
 // ================================================================ a workspace's Email Services ====
-const STATUS = { provider: 'ses', connected: true, inherited: false, from_email: '', sender_name: 'Acme Gym', ses: null, mode: 'platform', platform_available: true, effective_from: 'no-reply@nirantar.test', effective_reply_to: 'front@acme.test', problem: null, domain: null };
+const STATUS = { provider: 'ses', connected: true, inherited: true, from_email: '', sender_name: 'Acme Gym', reply_to: '', ses: null, mode: 'platform', platform_available: true, effective_from: 'no-reply@nirantar.test', effective_name: 'Acme Gym', effective_reply_to: 'front@acme.test', problem: null, has_sendgrid_key: false, domain: null };
 const services = (props = {}) => h(EmailServicesSettings, { subAccountId: 'acc1', canEdit: true, ...props });
 const eform = () => document.querySelector('form[aria-label="Email settings"]');
 const option = (t) => radio(t);
@@ -370,6 +371,10 @@ check('domain: a record can be copied', clipboard.at(-1) === 't3.dkim.amazonses.
 on.getEmailIdentityStatus = (p) => ({ identity: p.domainOrEmail, verifiedForSendingStatus: false, dkimAttributes: { Status: 'PENDING' } });
 await click(btn('Check Again'));
 check('domain: not yet, the records stay', live().includes('Not verified yet') && dns().children.length === 3);
+const OWN_TXT = { type: 'TXT', name: '_nirantar.acme.test', value: 'nirantar-verify=abc' };
+on.getEmailIdentityStatus = (p) => ({ identity: p.domainOrEmail, name: p.domainOrEmail, verified: false, ownership: false, dkim_status: 'SUCCESS', records: [OWN_TXT, { type: 'TXT', name: '_dmarc.acme.test', value: 'v=DMARC1; p=none;', optional: true }] });
+await click(btn('Check Again'));
+check('domain: which record is still missing; optional ones are marked', live().includes('the TXT record _nirantar.acme.test is still missing') && text(dns()).includes('Optional.') && dns().children.length === 2);
 on.getEmailIdentityStatus = (p) => ({ identity: p.domainOrEmail, verifiedForSendingStatus: true, dkimAttributes: { Status: 'SUCCESS', Tokens: ['t1', 't2', 't3'] } });
 await click(btn('Check Again'));
 check('domain: verified, the from address opens', live().includes('acme.test is verified') && !field('From address').disabled && text(option('Your own domain').closest('label')).includes('Verified'));
@@ -422,7 +427,7 @@ await unmount();
 status = { ...STATUS, provider: 'sendgrid', mode: 'own_sendgrid', from_email: 'old@acme.test', effective_from: 'old@acme.test' };
 on = { ...workspace(), validateSendGridKey: () => ({ valid: true }) };
 await mount(services());
-check('SendGrid: a choice only because it is in use; the key is not shown', document.querySelectorAll('[role="radiogroup"] input').length === 4 && option('Your own SendGrid key').checked && field('API key').type === 'password' && field('API key').value === '' && row('Sent through') === 'Your own SendGrid account');
+check('SendGrid: a choice only because a key is saved; the key is not shown', document.querySelectorAll('[role="radiogroup"] input').length === 4 && option('Your own SendGrid key').checked && field('API key').type === 'password' && field('API key').value === '' && row('Sent through') === 'Your own SendGrid account');
 await click(btn('Test Connection'));
 check('SendGrid: the saved key is tested', last('validateSendGridKey').subAccountId === 'acc1' && !last('validateSendGridKey').api_key && live().includes('The key works'));
 status = STATUS;
@@ -430,21 +435,25 @@ await click(btn('Stop Using SendGrid'));
 check('SendGrid: a way out, gone after it', JSON.stringify(last('saveEmailSettings')) === '{"mode":"platform","subAccountId":"acc1"}' && !/sendgrid/i.test(text()) && option('Platform email').checked);
 await unmount();
 
-status = { ...STATUS, mode: 'own_ses', inherited: true, from_email: 'mail@agency.test', effective_from: 'mail@agency.test', ses: { region: 'ap-south-1', has_custom_keys: true } };
+status = { ...STATUS, level: 'agency', effective_from: 'mail@agency.test' };
 on = workspace();
 await mount(services());
-check("agency's account: the default, named as such", option("Your agency's email service")?.checked && row('Sent through') === "Your agency's email account");
-await setValue(field('Sender name'), 'Acme North');
-await submit(eform());
-check("agency's account: saving a name does not leave it", JSON.stringify(last('saveEmailSettings')) === '{"sender_name":"Acme North","subAccountId":"acc1"}', JSON.stringify(last('saveEmailSettings')));
-await click(option('Your own AWS account'));
-await submit(eform());
-check("agency's account: its keys are not this sub-account's", describedBy(field('Access key ID')).includes('Paste the access key ID') && count('saveEmailSettings') === 1);
+check("agency's account: the default, named as such", option("Your agency's email service")?.checked && row('Sent through') === "Your agency's email account" && !text().includes('Charged to your wallet'));
+await unmount();
+
+// ---- a domain the settings only name ----
+status = { ...STATUS, domain: { name: 'acme.test', verified: false, dkim_status: 'PENDING', records: [] } };
+on = { ...workspace(), getEmailIdentityStatus: (p) => ({ name: p.domainOrEmail, verified: false, dkim_status: 'PENDING', records: RECORDS }) };
+await mount(services());
+check('domain added earlier: AWS is asked when it is opened', !count('getEmailIdentityStatus'));
+await click(option('Your own domain'));
+check('domain added earlier: its records are shown', count('getEmailIdentityStatus') === 1 && last('getEmailIdentityStatus').domainOrEmail === 'acme.test' && dns().children.length === 3);
 await unmount();
 
 status = STATUS;
 on = workspace();
 await mount(services({ canEdit: false }));
+check('read-only: no test email either', field('Send it to').disabled && btn('Send Test Email').disabled);
 check('read-only: said, with a way to ask; nothing can be changed', text(document.querySelector('[role="note"]')).includes('Only account admins can change these settings.') && btn('Save Settings').disabled && field('Sender name').disabled && field('Reply-to').disabled && [...document.querySelectorAll('[role="radiogroup"] input')].every((i) => i.disabled));
 await submit(eform());
 check('read-only: nothing is sent', !count('saveEmailSettings'));
@@ -480,7 +489,7 @@ check('app marketplace: one email entry', text().includes('Email service') && te
 await unmount();
 await mount(h(AgencyLaunchpad));
 const step = () => [...document.querySelectorAll('h4')].find((x) => /Email Services/.test(text(x)))?.closest('.panel');
-check('agency launchpad: the email step knows the real state', last('getEmailStatus').subAccountId === 'agency_default' && text(step()).includes('Emails go out from hello@acme.test') && text(step()).includes('Done') && Boolean(step().querySelector('a[href="/settings?tab=email-services"]')), text(step()));
+check('agency launchpad: the email step knows the real state', last('getEmailStatus').subAccountId === 'agency_default' && text(step()).includes('Emails go out from hello@acme.test. Add your own domain') && text(step()).includes('Done') && Boolean(step().querySelector('a[href="/settings?tab=email-services"]')), text(step()));
 await unmount();
 status = { ...STATUS, mode: 'none', effective_from: null, problem: 'No email service yet.' };
 await mount(h(AgencyLaunchpad));

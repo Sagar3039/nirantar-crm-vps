@@ -40,6 +40,7 @@ describe('addresses, domains, DNS', () => {
   it('rows need a type, a name and a value', () => {
     assert.deepEqual(M.dnsRows([{ type: 'mx', name: 'reply.acme.test', value: '10 inbound-smtp.ap-southeast-2.amazonaws.com' }, { type: 'TXT', name: 'x' }, null]), [{ type: 'MX', name: 'reply.acme.test', value: '10 inbound-smtp.ap-southeast-2.amazonaws.com' }]);
     assert.deepEqual(M.dnsRows(undefined), []);
+    assert.equal(M.dnsRows([{ type: 'TXT', name: '_dmarc.acme.test', value: 'v=DMARC1; p=none;', optional: true }])[0].optional, true);
   });
   it("a domain's state from either answer of the server", () => {
     assert.deepEqual(M.domainState(DOMAIN), DOMAIN);
@@ -58,6 +59,13 @@ describe('addresses, domains, DNS', () => {
     assert.equal(M.domainBadge({ verified: false, dkim_status: 'PENDING' }).label, 'Waiting for DNS');
     assert.equal(M.domainBadge({ verified: false, dkim_status: 'FAILED' }).tone, 'red');
   });
+});
+
+it('why a domain is not verified yet', () => {
+  const own = { type: 'TXT', name: '_nirantar.acme.test', value: 'nirantar-verify=1' };
+  assert.match(M.domainPending({ ...DOMAIN, verified: false, records: [own] }), /TXT record _nirantar\.acme\.test is still missing/);
+  assert.match(M.domainPending({ ...DOMAIN, verified: false, dkim_status: 'PENDING', records: [own] }), /Not verified yet/);
+  assert.match(M.domainPending({ ...DOMAIN, verified: false }), /Not verified yet/);
 });
 
 describe('signing in to AWS', () => {
@@ -96,9 +104,9 @@ describe('signing in to AWS', () => {
   it('permissions: the platform may set up events and replies, a workspace only sends', () => {
     const all = JSON.parse(M.iamPolicy('platform')).Statement;
     const actions = all.flatMap((s) => s.Action);
-    for (const a of ['ses:SendEmail', 'ses:SendRawEmail', 'ses:GetAccount', 'ses:GetEmailIdentity', 'ses:CreateEmailIdentity', 'ses:ListEmailIdentities', 'ses:DeleteEmailIdentity', 'ses:GetConfigurationSet', 'ses:CreateConfigurationSet', 'ses:CreateConfigurationSetEventDestination', 'ses:GetConfigurationSetEventDestinations', 'ses:PutConfigurationSetDeliveryOptions', 'sns:CreateTopic', 'sns:Subscribe', 'sns:SetTopicAttributes', 'sns:ListSubscriptionsByTopic', 's3:CreateBucket', 's3:PutBucketPolicy', 's3:GetObject', 's3:DeleteObject']) assert.ok(actions.includes(a), a);
+    for (const a of ['ses:SendEmail', 'ses:SendRawEmail', 'ses:GetAccount', 'ses:GetEmailIdentity', 'ses:CreateEmailIdentity', 'ses:ListEmailIdentities', 'ses:DeleteEmailIdentity', 'ses:GetConfigurationSet', 'ses:CreateConfigurationSet', 'ses:CreateConfigurationSetEventDestination', 'ses:UpdateConfigurationSetEventDestination', 'ses:GetConfigurationSetEventDestinations', 'ses:PutConfigurationSetDeliveryOptions', 'sns:CreateTopic', 'sns:Subscribe', 'sns:SetTopicAttributes', 'sns:ListSubscriptionsByTopic', 's3:CreateBucket', 's3:PutBucketPolicy', 's3:PutLifecycleConfiguration', 's3:GetObject', 's3:DeleteObject']) assert.ok(actions.includes(a), a);
     assert.ok(!actions.some((a) => a.includes('*')));
-    for (const s of all.filter((x) => x.Action.some((a) => a.startsWith('s3:')))) for (const r of s.Resource) assert.ok(r.startsWith('arn:aws:s3:::nirantar-inbound-*'));
+    for (const s of all.filter((x) => x.Action.some((a) => a.startsWith('s3:')))) for (const r of s.Resource) assert.ok(r.startsWith('arn:aws:s3:::nirantar-*inbound-*'));
     const own = JSON.parse(M.iamPolicy('workspace')).Statement.flatMap((s) => s.Action);
     assert.ok(own.includes('ses:SendEmail') && own.every((a) => a.startsWith('ses:')) && !own.some((a) => /Receipt|CreateConfigurationSet/.test(a)));
   });
@@ -136,7 +144,10 @@ describe('the platform account', () => {
     assert.match(state({ valid: false, error: 'The key was deleted.' }).problems[0], /The key was deleted/);
     assert.match(state({ ...good, sending_enabled: false }).problems[0], /paused sending/);
     assert.match(state({ ...good, identity: null }).problems[0], /acme\.test is not added/);
-    assert.match(state({ ...good, identity: { name: 'acme.test', verified: false } }).problems[0], /not verified yet/);
+    assert.match(state({ ...good, identity: { name: 'acme.test', verified: false, records: [] } }).problems[0], /acme\.test is not added/);
+    assert.match(state({ ...good, identity: { ...DOMAIN, verified: false } }).problems[0], /not verified yet/);
+    assert.deepEqual(state({ ...good, identity: null, error: 'Add ses:GetEmailIdentity to its policy.' }).problems, ['Add ses:GetEmailIdentity to its policy.']);
+    assert.deepEqual(state({ ...good, identity: { name: 'no-reply@acme.test', type: 'EMAIL_ADDRESS', verified: true, records: [] } }).problems, []);
     assert.match(state(good, { ...answer, from_email: '' }).problems[0], /from address/);
     assert.equal(state({ valid: false }).label, 'Problem');
   });
@@ -183,15 +194,15 @@ describe('the platform account', () => {
 });
 
 describe("a workspace's email", () => {
-  const platform = M.emailStatus({ mode: 'platform', connected: true, from_email: '', sender_name: 'Acme Gym', effective_from: 'no-reply@nirantar.test', effective_reply_to: 'front@acme.test', platform_available: true, domain: null });
+  const platform = M.emailStatus({ mode: 'platform', inherited: true, connected: true, from_email: '', sender_name: 'Acme Gym', effective_from: 'no-reply@nirantar.test', effective_reply_to: 'front@acme.test', platform_available: true, domain: null });
   const domain = M.emailStatus({ mode: 'platform', from_email: 'hello@acme.test', sender_name: 'Acme Gym', effective_from: 'hello@acme.test', domain: DOMAIN });
   const aws = M.emailStatus({ mode: 'own_ses', connected: true, from_email: 'hi@acme.test', effective_from: 'hi@acme.test', ses: { region: 'ap-south-1', has_custom_keys: true }, domain: DOMAIN });
   const sendgrid = M.emailStatus({ mode: 'own_sendgrid', connected: true, from_email: 'hi@acme.test', effective_from: 'hi@acme.test' });
-  const inherited = M.emailStatus({ mode: 'own_ses', inherited: true, from_email: 'a@agency.test', effective_from: 'a@agency.test', ses: { has_custom_keys: true } });
+  const agency = M.emailStatus({ mode: 'platform', level: 'agency', inherited: true, from_email: '', effective_from: 'a@agency.test' });
   const none = M.emailStatus({ mode: 'none', problem: 'No email service is set up.', from_email: 'no-reply@example.com', platform_available: false });
 
   it('which choice is in use', () => {
-    assert.deepEqual([platform, domain, aws, sendgrid, inherited, none].map(M.activeOption), ['platform', 'domain', 'aws', 'sendgrid', 'platform', 'platform']);
+    assert.deepEqual([platform, domain, aws, sendgrid, agency, none].map(M.activeOption), ['platform', 'domain', 'aws', 'sendgrid', 'platform', 'platform']);
   });
   it('a server that does not know modes yet', () => {
     assert.equal(M.emailStatus({ connected: true, provider: 'sendgrid' }).mode, 'own_sendgrid');
@@ -200,13 +211,15 @@ describe("a workspace's email", () => {
     assert.equal(M.emailStatus({}).mode, 'none');
     assert.equal(M.emailStatus(undefined).mode, 'none');
   });
-  it('SendGrid is only a choice for a workspace that uses its own key', () => {
-    for (const s of [platform, domain, aws, inherited, none]) assert.deepEqual(M.emailOptions(s).map((o) => o.key), ['platform', 'domain', 'aws']);
+  it('SendGrid is only a choice for a workspace that has a key saved', () => {
+    for (const s of [platform, domain, aws, agency, none]) assert.deepEqual(M.emailOptions(s).map((o) => o.key), ['platform', 'domain', 'aws']);
     assert.deepEqual(M.emailOptions(sendgrid).map((o) => o.key), ['platform', 'domain', 'aws', 'sendgrid']);
+    assert.deepEqual(M.emailOptions(M.emailStatus({ mode: 'platform', has_sendgrid_key: true })).map((o) => o.key).at(-1), 'sendgrid');
     assert.ok(!JSON.stringify(M.emailOptions(platform)).includes('SendGrid'));
   });
-  it('keys of the agency are not its own', () => {
-    assert.equal(inherited.has_own_keys, false);
+  it('the domain in an own AWS account is named before AWS was asked', () => {
+    assert.equal(M.emailStatus({ mode: 'own_ses', ses: { identity_domain: 'Acme.test' } }).domain.name, 'acme.test');
+    assert.equal(M.emailStatus({ mode: 'platform', ses: { identity_domain: 'acme.test' } }).domain, null);
     assert.equal(aws.has_own_keys, true);
   });
   it('one line for the other screens', () => {
@@ -220,7 +233,7 @@ describe("a workspace's email", () => {
     assert.equal(M.emailSummary({ mode: 'platform', sender_name: 'Nirantar CRM', effective_from: '"Acme Gym" <a@b.test>' }).sender, 'Acme Gym <a@b.test>');
   });
   it('who carries it, in words', () => {
-    assert.deepEqual([platform, domain, aws, sendgrid, inherited, none].map(M.carrierLabel), ['Platform email', 'Platform email, your own domain', 'Your own AWS account', 'Your own SendGrid account', "Your agency's email account", 'Nothing yet']);
+    assert.deepEqual([platform, domain, aws, sendgrid, agency, none].map(M.carrierLabel), ['Platform email', 'Platform email, your own domain', 'Your own AWS account', 'Your own SendGrid account', "Your agency's email account", 'Nothing yet']);
   });
   it('form checks per choice', () => {
     const f = M.emailForm(domain);
@@ -240,7 +253,7 @@ describe("a workspace's email", () => {
     assert.deepEqual(M.emailPayload('aws', { ...M.emailForm(platform), from_email: 'a@acme.test', region: 'ap-south-1' }, platform, { access_key_id: KEY, secret_access_key: SECRET }), { mode: 'own_ses', provider: 'ses', from_email: 'a@acme.test', ses: { auth_mode: 'byo_keys', region: 'ap-south-1', access_key_id: KEY, secret_access_key: SECRET } });
     assert.deepEqual(M.emailPayload('aws', M.emailForm(aws), aws, {}).ses, { auth_mode: 'byo_keys', region: 'ap-south-1' });
     assert.deepEqual(M.emailPayload('sendgrid', M.emailForm(sendgrid), sendgrid, { api_key: '' }), { mode: 'own_sendgrid', provider: 'sendgrid', from_email: 'hi@acme.test' });
-    assert.deepEqual(M.emailPayload('platform', { ...M.emailForm(inherited), sender_name: 'Acme' }, inherited), { sender_name: 'Acme' }); // stays on the agency's account
+    assert.deepEqual(M.emailPayload('platform', { ...M.emailForm(agency), sender_name: 'Acme' }, agency), { sender_name: 'Acme', mode: 'platform' });
   });
 });
 
