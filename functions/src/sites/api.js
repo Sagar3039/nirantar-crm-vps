@@ -32,6 +32,7 @@ const F = require("./forms");
 const { lastActivityPatch } = require("../lib/lastActivity");
 const B = require("./blocks");
 const S = require("./seo");
+const { logNotSent } = require("../lib/transactionalEmail");
 
 /** The app's public origin (canonical links of /s/ pages; lib/appUrls.js) and the SPA shell the page HTML is built on. */
 const APP_ORIGIN = require("../lib/appUrls").appOrigin();
@@ -294,12 +295,25 @@ async function submitFormHandler(rawBody, { ip } = {}) {
       let reason = null;
       try {
         const { sendEmailInternal } = require("../email");
-        const msg = F.notificationEmail(form, rows, { contactName, page });
-        await sendEmailInternal({ to, ...msg, subAccountId: accountId });
+        const { brandOf } = require("../lib/emailLayout");
+        const sub = await db.collection("SubAccount").doc(accountId).get().then((s) => (s.exists ? s.data() : null)).catch(() => null);
+        const msg = F.notificationEmail(form, rows, {
+          contactName, page, brand: brandOf(sub),
+          url: require("../lib/appUrls").appUrl(contactId ? `/account/${accountId}/contacts/${contactId}` : `/account/${accountId}/sites?tab=forms`),
+        });
+        // One email per person (nobody sees the others), and a reply goes to the visitor who filled the form in.
+        const reply = F.EMAIL_RE.test(String(patch.email || "")) ? { replyTo: String(patch.email).toLowerCase() } : {};
+        const results = await Promise.allSettled(to.map((address) => sendEmailInternal({
+          to: address, ...msg, subAccountId: accountId, senderName: brandOf(sub).name || undefined, category: "form", disableTracking: true, ...reply,
+        })));
+        const failed = results.find((r) => r.status === "rejected");
+        if (failed) {
+          logNotSent("form submission", failed.reason);
+          if (results.every((r) => r.status === "rejected")) throw failed.reason;
+        }
       } catch (err) {
         notification = "failed";
         reason = require("../lib/deliveryReason").emailFailureReason(err);
-        console.warn("[submitForm] notification email notice:", err.message);
       }
       await db.collection("FormSubmission").doc(subRef.id).update({ notification, notification_error: reason, notification_at: nowIso() }).catch(() => {});
     })());

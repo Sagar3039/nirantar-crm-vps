@@ -55,7 +55,7 @@ function setup({ platform = PLATFORM, tenant = null, failSend = null, extra = {}
       return { success: true };
     },
     platformSettings: async () => platform,
-    tenantSettings: async (key) => (tenant && tenant.sub_account_id === key ? tenant : null),
+    agencyAccountReady: async (key) => Boolean(tenant && tenant.sub_account_id === key),
     appOrigin: () => "https://app.example.test",
     platformBrand: () => "Nirantar CRM",
     logger,
@@ -178,6 +178,51 @@ test("white-label: with the agency's own e-mail sender, client e-mails go throug
   sent.length = 0;
   await notices.onInvoiceWritten("rn_y", invoice(), invoice({ status: "paid", paid_at: new Date(T0).toISOString() }));
   assert.ok(sent.length && sent.every((m) => m.platformSender === true && !m.subAccountId));
+});
+
+test("white-label: when the agency's own account refuses the e-mail it still goes out, from the platform under the agency's name and logo", async () => {
+  const { db, sent } = setup({
+    extra: { "Agency/A": { name: "Acme Agency", logo_url: "https://cdn.test/acme.png", company_settings: { white_label: { primary_color: "#123456" } } } },
+  });
+  let refused = 0;
+  const inner = createBillingNotices({
+    db, clock: () => T0, platformSettings: async () => PLATFORM, agencyAccountReady: async () => true, appOrigin: () => "https://app.example.test", platformBrand: () => "Nirantar CRM",
+    logger: { info() {}, warn() {}, error() {} },
+    send: async (m) => {
+      if (m.subAccountId) { refused++; throw new Error("This account is locked."); }
+      sent.push(m);
+    },
+  });
+  const inv = invoice({ account_key: "sub_s1", type: "saas" });
+  const out = await inner.onInvoiceWritten("sc_f", inv, { ...inv, status: "paid", paid_at: new Date(T0).toISOString() });
+  assert.deepStrictEqual([out[0].status, refused, sent.length], ["done", 2, 2]);
+  for (const m of sent) {
+    assert.deepStrictEqual([m.platformSender, m.senderName, m.category, m.disableTracking], [true, "Acme Agency", "billing", true]);
+    assert.ok(m.html.includes("https://cdn.test/acme.png") && m.html.includes("#123456") && !/Nirantar/i.test(m.html + m.text));
+  }
+});
+
+test("the notification e-mails never repeat a billing notice", async () => {
+  const { db, notices } = setup();
+  const after = invoice({ status: "paid", paid_at: new Date(T0).toISOString() });
+  await notices.onInvoiceWritten("rn_once", invoice(), after);
+  assert.strictEqual(bells(db, "payment_received").length, 2);
+  assert.strictEqual([...db.store.keys()].filter((k) => k.startsWith("NotificationEmail/")).length, 0);
+});
+
+test("plan changed: one e-mail with the new plan and price; not for a first plan, a lock or a wallet write", async () => {
+  const { sent, notices } = setup();
+  const acc = seed()["BillingAccount/agency_A"];
+  const before = { ...acc, plan_id: "starter", interval: "monthly" };
+  const after = { ...acc, plan_id: "unlimited", interval: "yearly", current_period_end: T0 + 365 * DAY };
+  for (let i = 0; i < 2; i++) await notices.onAccountWritten("agency_A", before, after);
+  assert.strictEqual(sent.length, 3, "two owners and the billing contact, once each");
+  assert.match(sent[0].subject, /^Your plan is now .+ \(yearly\)$/);
+  assert.match(sent[0].text, /Next payment: 20 Nov 2027/);
+  for (const [b, a] of [[{ ...before, plan_id: null }, after], [{ ...before, status: "none" }, after], [before, { ...after, status: "past_due" }], [after, { ...after, wallet: { ...after.wallet, balance_micros: 5 } }]]) {
+    await notices.onAccountWritten("agency_A", b, a);
+  }
+  assert.strictEqual(sent.filter((m) => /Your plan is now/.test(m.subject)).length, 3);
 });
 
 // ------------------------------------------------------------ no sender / failures ----

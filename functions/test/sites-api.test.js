@@ -83,8 +83,24 @@ test("submitForm creates a contact in the form's sub-account, a submission and a
   assert.equal(act.contact_id, c.id);
   assert.equal(store.get("Form/f1").submission_count, 1);
   assert.equal(mails.length, 1);
-  assert.deepEqual(mails[0].to, ["staff@agency.com"]);
+  assert.equal(mails[0].to, "staff@agency.com");
   assert.equal(mails[0].subAccountId, "s1");
+  assert.deepEqual([mails[0].replyTo, mails[0].category], ["new@x.com", "form"], "a reply goes to the visitor");
+  assert.ok(mails[0].text.includes(`/account/s1/contacts/${c.id}`));
+});
+
+test("submitForm emails each person on the form's list on their own, escaped, and the submission survives a failed email", async () => {
+  seed();
+  const form = store.get("Form/f1");
+  store.set("Form/f1", { ...form, settings: { ...form.settings, notify_emails: ["a@agency.com", "B@agency.com", "a@agency.com", "nonsense"] } });
+  store.set("SubAccount/s1", { ...(store.get("SubAccount/s1") || {}), name: "Acme & Sons", logo_url: "https://cdn.test/l.png" });
+  const out = await api.submitFormHandler({ accountId: "s1", formId: "f1", answers: { name: "<img src=x onerror=1>", email: "new@x.com", budget: "High" } }, { ip: "4.4.4.4" });
+  assert.equal(out.status, 200, JSON.stringify(out.body));
+  assert.deepEqual(mails.map((m) => m.to).sort(), ["a@agency.com", "b@agency.com"]);
+  for (const m of mails) {
+    assert.equal(m.senderName, "Acme & Sons");
+    assert.ok(m.html.includes("Acme &amp; Sons") && m.html.includes("https://cdn.test/l.png") && !m.html.includes("<img src=x"));
+  }
 });
 
 test("submitForm updates an existing contact by email and merges tags case-insensitively", async () => {

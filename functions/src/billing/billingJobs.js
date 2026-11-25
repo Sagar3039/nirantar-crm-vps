@@ -3,7 +3,7 @@
  * They only react to what the billing engine already writes; none of them is called by the engine.
  *
  *   billingNoticeOnInvoice   Firestore BillingInvoice/{id} written   receipt, failed automatic payment, approval needed
- *   billingNoticeOnAccount   Firestore BillingAccount/{key} written  canceled / trial expired / suspended, low wallet
+ *   billingNoticeOnAccount   Firestore BillingAccount/{key} written  canceled / trial expired / suspended, plan changed, low wallet
  *   billingNoticeOnEvent     Firestore BillingEvent/{id} created     deletion reminders (lifecycle.js rows), auto-recharge off
  *   billingNoticeTick        daily 09:00 IST (us-east1)              trial ending in 7 / 3 / 1 days
  *   billingReconcile         daily 04:00 IST (us-east1)              provider payments vs our records -> BillingReconciliation
@@ -39,7 +39,7 @@ const billingNoticeOnAccount = onDocumentWritten({ document: "BillingAccount/{ke
   const after = dataOf(event.data?.after);
   // Fires on every wallet write: decide from before / after alone and read nothing unless something changed.
   if (!before || !after) return;
-  if (before.status === after.status && before.wallet?.balance_micros === after.wallet?.balance_micros) return;
+  if (before.status === after.status && before.wallet?.balance_micros === after.wallet?.balance_micros && !require("./notices").planMoved(before, after)) return;
   await notices().onAccountWritten(event.params.key, before, after).catch(quietly(`account ${event.params.key}`));
 });
 

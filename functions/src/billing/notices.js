@@ -8,6 +8,7 @@
  *   BillingInvoice -> requires_action, automatic attempt          action_required     payer (INR 15,000 mandate rule, 3-D Secure)
  *   billingNoticeTick (daily): trialing, trial_end in 7 / 3 / 1 d trial_ending        payer
  *   BillingAccount status -> canceled / trial_expired / suspended subscription_ended / suspended
+ *   BillingAccount plan or interval changed while in use           plan_changed        payer
  *   BillingEvent agency.retention_started / agency.deletion_reminder (lifecycle.js rows, 60 / 30 / 5 days)
  *                                                                 deletion_scheduled / deletion_final   agency owners
  *   BillingAccount wallet balance crosses below the alert level / to <= 0
@@ -17,19 +18,21 @@
  *
  * Payer: an agency account (agency_<id>) -> the agency owners (+ the account's billing e-mail); a sub-account
  * (sub_<id>: SaaS client, client wallet) -> its admins (+ billing e-mail), else the agency owners. Sub-account e-mails
- * are white-labelled: the agency's name, sent through the agency's own e-mail sender when it has one, else the
- * platform sender under the agency's name.
+ * are white-labelled: the agency's name and logo, sent through the agency's own e-mail account when it has one that
+ * works, else the platform sender under the agency's name (also when the agency's account refuses the e-mail).
  *
  * Exactly once: each notice has a deterministic id; BillingNotice/{id} is claimed in a transaction before anything is
  * sent and marked done after (a redelivered trigger finds it done). The bell entries use the same id, so they are
  * idempotent too. The record holds ids, kind and counts only: no address, name or amount (nothing personal is
  * stored or logged).
  *
- * E-mail is best effort and never blocks or throws: without a sender (production today has no platform SendGrid
- * sender) the bell is still written and the e-mail step is skipped with one log line.
+ * E-mail is best effort and never blocks or throws: without a platform sender the bell is still written and the e-mail
+ * step is skipped with one log line.
  */
 const core = require("./core");
 const { builders, render, methodLabel } = require("./noticeEmails");
+const { agencyBrand, platformBrand: platformLook } = require("../lib/emailLayout");
+const { scrubAddresses } = require("../lib/transactionalEmail");
 
 const COLL = "BillingNotice";
 const PAID = ["paid", "refunded", "partially_refunded"];
@@ -46,6 +49,7 @@ const KINDS = {
   payment_failed: { essential: true, bell: "payment_failed" },
   action_required: { essential: true, bell: "payment_action_required" },
   trial_ending: { essential: true, bell: "subscription_trial_ending" },
+  plan_changed: { essential: true, bell: "subscription_plan_changed" },
   subscription_ended: { essential: true, bell: "subscription_canceled" },
   suspended: { essential: true, bell: "subscription_suspended" },
   deletion_scheduled: { essential: true, bell: "account_deletion" },
@@ -55,11 +59,20 @@ const KINDS = {
   reconciliation: { essential: true, bell: "payment_reconciliation" },
 };
 
+/** The plan or the billing interval changed on an account that is in use (not a first choice, not a lock or an end). */
+function planMoved(before, after) {
+  const inUse = (a) => ["active", "trialing"].includes(a?.status);
+  if (!inUse(before) || !inUse(after)) return false;
+  const id = (a) => a.plan_id || a.plan_name || "";
+  if (!id(before) || !id(after)) return false;
+  return id(before) !== id(after) || Boolean(before.interval && after.interval && before.interval !== after.interval);
+}
+
 const dueOf = (inv) => inv?.total_minor ?? inv?.total_cents ?? 0;
 const toMs = (v) => (typeof v === "number" ? v : v ? Date.parse(v) || null : null);
 const docId = (s) => String(s).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 400);
-/** Error text without any e-mail address in it (SendGrid / validation errors can quote one). */
-const scrub = (msg) => String(msg || "").replace(/[^\s@<>"'(),;:]+@[^\s@<>"'(),;:]+/g, "<email>").slice(0, 300);
+/** Error text without any e-mail address in it (provider / validation errors can quote one). */
+const scrub = scrubAddresses;
 
 function createBillingNotices({
   db,
@@ -67,10 +80,14 @@ function createBillingNotices({
   notifier = require("../lib/notify").createNotifier(db),
   send = (message) => require("../email").sendEmailInternal(message),
   platformSettings = () => require("../email").platformEmailSettings(),
-  tenantSettings = (key) => require("../lib/credentialsStore").getEmailSettingsDoc(key),
+  // Can the agency send with its own e-mail account? (lib/emailSender decides which account carries an e-mail)
+  agencyAccountReady = async (key) => {
+    const s = await require("../lib/emailSender").resolveSender(key);
+    return Boolean(s?.ready) && s.account === "customer";
+  },
   appOrigin = () => require("../lib/appUrls").appOrigin(),
-  platformBrand = () => String(process.env.BILLING_MERCHANT_NAME || "").trim() || "Nirantar CRM",
-  logger = console,
+  platformBrand = () => platformLook().name,
+  logger = require("firebase-functions/logger"),
   lowBalanceCooldownMs = LOW_BALANCE_COOLDOWN_MS,
 } = {}) {
   const col = (n) => db.collection(n);
@@ -92,7 +109,7 @@ function createBillingNotices({
       const agency = await getDoc("Agency", agencyId);
       return {
         key, scope: "agency", agency: true, whiteLabel: false, account: acc, agencyId, subId: null,
-        brand: platformBrand(), accountName: String(agency?.name || acc?.billing_details?.name || "").slice(0, 120),
+        brand: platformBrand(), look: { name: platformBrand() }, accountName: String(agency?.name || acc?.billing_details?.name || "").slice(0, 120),
         people: await notifier.agencyOwners(agencyId), agencyOwners: [], billingEmail: acc?.billing_details?.email || null,
         link: "/settings?tab=billing", agencyLink: null,
       };
@@ -109,6 +126,7 @@ function createBillingNotices({
         key, scope: "subaccount", agency: false, whiteLabel: true, account: acc, agencyId, subId,
         // White-label: the agency's name; the platform's only when the agency has none.
         brand: agencyName || platformBrand(),
+        look: agencyName ? agencyBrand(agency) : { name: platformBrand() },
         accountName: String(sub?.name || acc?.billing_details?.name || "").slice(0, 120),
         people: admins.length ? admins : owners, agencyOwners: owners, billingEmail: acc?.billing_details?.email || null,
         link: `/account/${subId}/settings-account?tab=billing`,
@@ -153,14 +171,14 @@ function createBillingNotices({
   async function emailRoute(aud) {
     if (aud.whiteLabel && aud.agencyId) {
       const key = `agency_default:${aud.agencyId}`; // lib/guard agencyDefaultKey: the agency's own Email Settings
-      const s = await Promise.resolve().then(() => tenantSettings(key)).catch(() => null);
-      if (s && s.sub_account_id === key && s.api_key && EMAIL_RE.test(String(s.from_email || "").trim())) {
-        return { via: "agency", options: { subAccountId: key, senderName: aud.brand } };
-      }
+      const own = await Promise.resolve().then(() => agencyAccountReady(key)).catch(() => false);
+      if (own) return { via: "agency", options: { subAccountId: key, senderName: aud.brand } };
     }
+    return platformRoute(aud);
+  }
+  async function platformRoute(aud) {
     const p = await Promise.resolve().then(() => platformSettings()).catch(() => null);
-    if (p) return { via: "platform", options: { platformSender: true, ...(aud.whiteLabel ? { senderName: aud.brand } : {}) } };
-    return null;
+    return p ? { via: "platform", options: { platformSender: true, ...(aud.whiteLabel ? { senderName: aud.brand } : {}) } } : null;
   }
 
   // ------------------------------------------------------------------ deliver ----
@@ -199,7 +217,7 @@ function createBillingNotices({
           sub_account_id: aud.subId || null, sub_account_name: aud.subId ? aud.accountName : "", agency_id: aud.agencyId || null,
           record_id: notice.ref || null,
         };
-        const opts = k.pref ? { pref: k.pref } : {};
+        const opts = { ...(k.pref ? { pref: k.pref } : {}), email: false }; // the e-mail is sent below
         const written = await notifier.notifyMany(aud.people, entry, `bn_${id}`, opts);
         result.bell += written.length;
         if (notice.agencyBell && aud.agencyOwners?.length) {
@@ -219,10 +237,19 @@ function createBillingNotices({
           logger.info(`[billingNotices] ${notice.kind} e-mail skipped for ${aud.key}: no platform e-mail sender is configured (bell written).`);
         } else {
           result.email.via = route.via;
-          const msg = render(spec, { brand: aud.brand, origin: appOrigin() });
+          const msg = render(spec, { brand: aud.look || aud.brand, origin: appOrigin() });
+          const message = { subject: msg.subject, html: msg.html, text: msg.text, disableTracking: true, category: "billing" };
           for (const addr of to) {
             try {
-              await send({ to: addr, subject: msg.subject, html: msg.html, text: msg.text, disableTracking: true, ...route.options });
+              try {
+                await send({ to: addr, ...message, ...route.options });
+              } catch (err) {
+                // The agency's account refused it (locked, out of credits, a broken key): the notice still has to arrive.
+                const fallback = route.via === "agency" ? await platformRoute(aud) : null;
+                if (!fallback) throw err;
+                result.email.via = "platform";
+                await send({ to: addr, ...message, ...fallback.options });
+              }
               result.email.sent++;
             } catch (err) {
               result.email.failed++;
@@ -366,7 +393,7 @@ function createBillingNotices({
     });
   }
 
-  /** BillingAccount/{key} written: subscription ended / suspended, wallet balance crossing. */
+  /** BillingAccount/{key} written: subscription ended / suspended, plan changed, wallet balance crossing. */
   async function onAccountWritten(key, before, after) {
     if (!after || !before) return []; // creation is not a change; a purge is not news
     const out = [];
@@ -383,6 +410,14 @@ function createBillingNotices({
           build: (ctx) => builders.suspended(ctx, after),
         }));
       }
+    }
+    if (planMoved(before, after)) {
+      const from = `${before.plan_id || before.plan_name || ""}_${before.interval || ""}`;
+      out.push(await emit("plan_changed", {
+        id: `plan_${key}_${from}_${after.plan_id || after.plan_name || ""}_${after.interval || ""}_${after.current_period_end || after.plan_changed_at || after.updated_at || "x"}`,
+        accountKey: key, account: { id: key, ...after }, ref: key,
+        build: async (ctx) => builders.planChanged(ctx, before, after, { priceMinor: await planPriceMinor(after).catch(() => null) }),
+      }));
     }
     const b0 = before.wallet?.balance_micros;
     const b1 = after.wallet?.balance_micros;
@@ -474,7 +509,7 @@ function createBillingNotices({
       const admins = await platformAdmins();
       const aud = {
         key: null, scope: "platform", agency: true, whiteLabel: false, account: null, agencyId: null, subId: null,
-        brand: platformBrand(), accountName: "", people: admins, agencyOwners: [], billingEmail: null, link: "/platform", agencyLink: null,
+        brand: platformBrand(), look: { name: platformBrand() }, accountName: "", people: admins, agencyOwners: [], billingEmail: null, link: "/platform", agencyLink: null,
       };
       const spec = builders.reconciliation({ brand: aud.brand, accountName: "", agency: true, now: clock(), link: aud.link }, report);
       return await deliver({ id: `recon_${report.date}`, kind: "reconciliation", aud, spec, ref: report.date });
@@ -487,4 +522,4 @@ function createBillingNotices({
   return { onInvoiceWritten, onAccountWritten, onEventCreated, tick, notifyReconciliation, deliver, audienceFor, walletLevel, KINDS };
 }
 
-module.exports = { createBillingNotices, KINDS, TRIAL_REMINDER_DAYS };
+module.exports = { createBillingNotices, KINDS, TRIAL_REMINDER_DAYS, planMoved };

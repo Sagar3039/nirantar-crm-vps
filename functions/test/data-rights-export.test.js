@@ -403,7 +403,9 @@ const cbucket = makeBucket();
 const stub = (abs, exports) => { require.cache[abs] = { id: abs, filename: abs, loaded: true, exports }; };
 stub(require.resolve(path.join(__dirname, "../src/lib/admin")), { db: cdb, admin: { storage: () => ({ bucket: () => cbucket }), auth: () => ({}) } });
 stub(require.resolve("firebase-admin/firestore"), { FieldValue, FieldPath: { documentId: () => DOC_ID } });
-const { exportAccountData, accountExportCleanup } = require("../src/accountExport");
+const exportMail = { sent: [], error: null };
+stub(require.resolve(path.join(__dirname, "../src/email")), { sendEmailInternal: async (m) => { if (exportMail.error) throw exportMail.error; exportMail.sent.push(m); } });
+const { exportAccountData, accountExportCleanup, mailReady } = require("../src/accountExport");
 const call = (uid, data) => exportAccountData.run({ auth: uid ? { uid, token: { email: cdb.store.get(`Users/${uid}`)?.email } } : null, data });
 const audits = () => [...cdb.store.entries()].filter(([k]) => k.startsWith("AuditLog/auto")).map(([, v]) => v);
 
@@ -435,6 +437,12 @@ test("callable: start, run and download work for a scoped admin and are audited"
   let job = started.job;
   for (let i = 0; i < 50 && job.status !== "ready"; i++) job = (await call("u_admin", { accountId: "s1", action: "run", exportId: job.id })).job;
   assert.strictEqual(job.status, "ready");
+  await call("u_admin", { accountId: "s1", action: "run", exportId: job.id });
+  assert.strictEqual(exportMail.sent.length, 1, "whoever asked for it is emailed once");
+  const [ready] = exportMail.sent;
+  assert.deepStrictEqual([ready.to, ready.platformSender, ready.subAccountId, ready.disableTracking, ready.category], ["admin@acme.test", true, undefined, true, "account_export"]);
+  assert.ok(ready.text.includes("/account/s1/settings-account?tab=data") && !/firebasestorage|X-Goog|token=/i.test(ready.text + ready.html), "never a download link");
+  assert.strictEqual(await mailReady(job.id, "s3"), false, "another workspace's export is not found");
   assert.strictEqual((await call("u_admin", { accountId: "s1", action: "status" })).job.status, "ready");
   await assert.rejects(call("u_owner_a", { accountId: "s3", action: "download", exportId: job.id }), (e) => e.code === "not-found", "an id from another workspace is not found");
   const link = await call("u_admin", { accountId: "s1", action: "download", exportId: job.id });

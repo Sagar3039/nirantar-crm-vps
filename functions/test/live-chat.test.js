@@ -505,7 +505,7 @@ test("send: refuses contacts without a chat, and chats of another sub-account", 
   );
 });
 
-test("send: a visitor who has left also gets the reply by email (unless email DND is on)", async () => {
+test("send: a visitor who has left also gets the reply by email (unless Do Not Disturb is on for everything)", async () => {
   const t = setup();
   const { contact } = await chatWithContact(t, { email: "ada@x.com" });
   t.tick(6 * 60 * 1000);
@@ -514,9 +514,12 @@ test("send: a visitor who has left also gets the reply by email (unless email DN
   assert.equal(t.mails[0].to, "ada@x.com");
   assert.equal(t.mails[0].subject, "New reply from Acme Dental");
   assert.equal(t.mails[0].subAccountId, "s1");
+  assert.deepEqual([t.mails[0].senderName, t.mails[0].category], ["Acme Dental", "chat"]);
   assert.ok(t.mails[0].html.includes("Sorry for the wait &lt;3"));
   assert.ok(t.mails[0].text.includes("https://www.acme.com/pricing?x=1"));
 
   await t.chat.send({ accountId: "s1", contactId: contact.id, contact: { ...contact, dnd_settings: { email: true } }, text: "again" });
-  assert.equal(t.mails.length, 1, "email DND respected");
+  assert.equal(t.mails.length, 2, "they asked the question: unsubscribing from emails does not stop the answer");
+  await t.chat.send({ accountId: "s1", contactId: contact.id, contact: { ...contact, dnd_settings: { all: true } }, text: "and again" });
+  assert.equal(t.mails.length, 2, "Do Not Disturb on all channels does");
 });

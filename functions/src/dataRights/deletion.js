@@ -29,6 +29,8 @@ const core = require("../billing/core");
 const { DELETION_REQUESTS } = require("../billing/lifecycle");
 const { eraseUserFromIdeas } = require("../agency/ideasErasure");
 const { eraseUserFromSupport } = require("../support/erasure");
+const { renderEmail, platformBrand, subjectLine } = require("../lib/emailLayout");
+const { logNotSent } = require("../lib/transactionalEmail");
 
 class DeletionError extends Error {
   constructor(code, message) {
@@ -62,6 +64,7 @@ function windowLabel(hours) {
 function createDeletionService({
   db, lifecycle, clock = () => Date.now(), notifier = null, writeAudit = async () => null, sendEmail = null, auth = null,
   removeFile = null, // (Storage path) => deletes that file: the person's suggestion and support screenshots
+  appUrl = (path) => require("../lib/appUrls").appUrl(path),
 }) {
   const col = (n) => db.collection(n);
   const iso = (ms) => new Date(ms).toISOString();
@@ -87,8 +90,23 @@ function createDeletionService({
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   }
 
-  /** Bell entry + a plain email to the active owners of the agency. Never throws. */
-  async function tellAgencyOwners(agencyId, { title, body, link, dedupe, subject, text, sub = null, except = [] }) {
+  /** One notice by email, from the platform. The sender is injected; a failed email never stops a deletion. */
+  async function mail(to, { subject, text, button = null }) {
+    if (!sendEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(to || ""))) return;
+    try {
+      await sendEmail({
+        to: String(to).toLowerCase(), subject: subjectLine(subject),
+        ...renderEmail({ title: subject, intro: text.split(/\n{2,}/), brand: platformBrand(), button: button ? { label: button.label, url: appUrl(button.path) } : null }),
+      });
+    } catch (err) {
+      logNotSent("deletion", err);
+    }
+  }
+  /** "27 Nov 2026, 3:30 pm IST", the platform's time zone. */
+  const whenText = (isoTime) => new Date(isoTime).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short" });
+
+  /** Bell entry + an email to the active owners of the agency (and `alsoTo`, whoever asked for it). Never throws. */
+  async function tellAgencyOwners(agencyId, { title, body, link, dedupe, subject, text, button = null, sub = null, except = [], alsoTo = null }) {
     if (!notifier || !agencyId) return [];
     let owners = [];
     try {
@@ -100,15 +118,8 @@ function createDeletionService({
     } catch (err) {
       console.warn("[deletion] owners not notified:", err?.message);
     }
-    if (sendEmail && subject) {
-      const to = Array.from(new Set(owners.map((o) => String(o.email || "").toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))));
-      for (const address of to) {
-        try {
-          await sendEmail({ to: address, subject, text });
-        } catch (err) {
-          console.warn("[deletion] email notice not sent:", err?.message);
-        }
-      }
+    if (subject) {
+      for (const address of new Set([...owners.map((o) => o.email), alsoTo].filter(Boolean).map((e) => String(e).toLowerCase()))) await mail(address, { subject, text, button });
     }
     return owners.map((o) => o.uid);
   }
@@ -180,10 +191,12 @@ function createDeletionService({
       text: [
         `${who} asked to permanently delete the sub-account "${sub.name || sub.id}".`,
         "",
-        `Its users are locked out now. On ${when} everything in it is deleted for good: contacts, conversations, opportunities, calendars, workflows, sites, payments records and uploaded files.`,
+        `Its users are locked out now. On ${whenText(when)} everything in it is deleted for good: contacts, conversations, opportunities, calendars, workflows, sites, payments records and uploaded files.`,
         "",
         `To keep it, open Sub-Accounts in the app and choose Undo before then (${label} from the request).`,
       ].join("\n"),
+      button: { label: "Open Sub-Accounts", path: "/sub-accounts" },
+      alsoTo: callerEmail(caller),
     });
     return { ok: true, purge_at: when, grace_hours: graceHours };
   }
@@ -282,10 +295,11 @@ function createDeletionService({
       text: [
         `${who} asked to permanently delete the agency "${agency.name || agencyId}".`,
         "",
-        `Nothing changes until ${purgeAt}. On that date the agency, its ${plural(subCount, "sub-account")}, everything in them, uploaded files and every team login are deleted for good. Invoices and payment records of the subscription are kept as accounting records.`,
+        `Nothing changes until ${whenText(purgeAt)}. On that date the agency, its ${plural(subCount, "sub-account")}, everything in them, uploaded files and every team login are deleted for good. Invoices and payment records of the subscription are kept as accounting records.`,
         "",
         `To keep the agency, an owner can open Settings > Data & Deletion in the app and choose Undo before then (${core.AGENCY_DELETION_GRACE_DAYS} days from the request).`,
       ].join("\n"),
+      button: { label: "Open Data & Deletion", path: "/settings?tab=data-deletion" },
     });
     return { ok: true, purge_at: purgeAt, grace_days: core.AGENCY_DELETION_GRACE_DAYS };
   }
@@ -491,6 +505,14 @@ function createDeletionService({
       link: "/team",
       dedupe: `login_deleted_${uid}`,
       except: [caller.uid],
+    });
+    const agency = await loadDoc("Agency", target.agency_id).catch(() => null);
+    await mail(target.email, {
+      subject: "Your login was deleted",
+      text: [
+        `Your login${agency?.name ? ` to ${agency.name}` : ""} was deleted by an administrator. You can no longer sign in with it, and your connected mailboxes, calendars and notifications were removed.`,
+        "Records you created for the business stay with the business. If you think this is a mistake, contact your administrator.",
+      ].join("\n\n"),
     });
     return { ok: true, login, ...removed };
   }
