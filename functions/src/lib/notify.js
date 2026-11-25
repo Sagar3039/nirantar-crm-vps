@@ -21,13 +21,16 @@
  * Types the bell knows (icons in the browser): new_lead, new_deal, deal_assigned, appointment_booked,
  * appointment_cancelled, task_assigned, client_reply, form_submitted, payment_received, payment_failed,
  * review_received, missed_call, subaccount_created, access_request, access_request_resolved, workflow, document,
- * account_deletion (dataRights/deletion.js: a workspace / the agency was scheduled for deletion, or a login deleted).
+ * account_deletion (dataRights/deletion.js: a workspace / the agency was scheduled for deletion, or a login deleted),
+ * suggestion_update / suggestion_answer (agency/ideas.js: a suggestion they follow changed status / the team replied),
+ * suggestion_new (platform admins: new suggestions, one entry an hour).
  */
 
 const NOTIFICATION_TYPES = Object.freeze([
   "new_lead", "new_deal", "deal_assigned", "appointment_booked", "appointment_cancelled", "task_assigned", "client_reply",
   "form_submitted", "payment_received", "payment_failed", "review_received", "missed_call", "subaccount_created",
   "access_request", "access_request_resolved", "workflow", "document", "account_deletion",
+  "suggestion_update", "suggestion_answer", "suggestion_new",
 ]);
 
 const ADMIN_ROLES = ["sub_account_admin", "sub_account_owner", "subaccount_admin"];

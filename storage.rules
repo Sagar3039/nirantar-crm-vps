@@ -187,6 +187,12 @@ service firebase.storage {
       allow read, write: if false;
     }
 
+    // Screenshots on the suggestions board: written by the `ideas` function after checking type, size and quota; opened
+    // through the unguessable link that function hands out (functions/src/agency/ideasApi.js).
+    match /suggestions/{allPaths=**} {
+      allow read, write: if false;
+    }
+
     // Everything else (including the old composer path attachments/**) is closed.
     match /{allPaths=**} {
       allow read, write: if false;

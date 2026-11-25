@@ -750,7 +750,7 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertSucceeds(ref(as('ownerA'), 'Contact', 'c1').update({ name: 'y' }));
     });
     it('function-only collections are closed to the browser', async () => {
-      for (const c of ['PaySettings', 'PayEstimate', 'PayCoupon', 'PayCreditNote', 'CalendarSecrets', 'RateLimits', 'EmailReplyRoute', 'Idea', 'SiteVisit', 'SendgridEvent', 'ReportRollup']) {
+      for (const c of ['PaySettings', 'PayEstimate', 'PayCoupon', 'PayCreditNote', 'CalendarSecrets', 'RateLimits', 'EmailReplyRoute', 'Idea', 'IdeaVote', 'IdeaComment', 'IdeaNote', 'IdeaTag', 'SiteVisit', 'SendgridEvent', 'ReportRollup']) {
         await assertFails(ref(as('pa'), c, 'x').set({ sub_account_id: 'S1', agency_id: 'A' }));
         await assertFails(ref(as('ownerA'), c, 'x').get());
       }

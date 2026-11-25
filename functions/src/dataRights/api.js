@@ -33,6 +33,7 @@ function deletionService() {
       // A notice about deleting an account goes out from the platform, never through a sender the account controls.
       sendEmail: (message) => require("../email").sendEmailInternal({ ...message, platformSender: true, disableTracking: true }),
       auth: admin.auth(),
+      removeFile: (path) => admin.storage().bucket().file(path).delete({ ignoreNotFound: true }),
     });
   }
   return _svc;

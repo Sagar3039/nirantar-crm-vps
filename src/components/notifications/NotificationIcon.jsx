@@ -1,5 +1,5 @@
 import {
-  Bell, Building2, CalendarCheck, CalendarX, CircleDollarSign, ClipboardList, CreditCard, FileText, GitBranch, KeyRound,
+  Bell, Building2, CalendarCheck, CalendarX, CircleDollarSign, ClipboardList, CreditCard, FileText, GitBranch, KeyRound, Lightbulb,
   MessageSquare, PhoneMissed, ShieldCheck, SquareCheck, Star, Trash2, UserCheck, UserPlus, Workflow,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -24,6 +24,9 @@ const TYPE_ICON = {
   access_request: KeyRound,
   access_request_resolved: ShieldCheck,
   account_deletion: Trash2,
+  suggestion_update: Lightbulb,
+  suggestion_answer: Lightbulb,
+  suggestion_new: Lightbulb,
   workflow: Workflow,
   internal: Workflow,
 };
@@ -38,6 +41,7 @@ const CATEGORY_ICON = {
   documents: FileText,
   payments: CircleDollarSign,
   access: KeyRound,
+  suggestions: Lightbulb,
 };
 
 /** Types that mean something went wrong get a warm tint; everything else stays neutral. */

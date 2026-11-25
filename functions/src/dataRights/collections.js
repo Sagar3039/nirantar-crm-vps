@@ -106,7 +106,10 @@ const EXCLUDED_COLLECTIONS = {
 /** Not workspace data: platform or agency level, or keyed by person. Never part of a workspace export. */
 const NOT_WORKSPACE_DATA = [
   "Agency", "Users", "User", "SubAccount", // the workspace's own profile and team are exported as _workspace / _team
-  "SystemSettings", "System", "Idea", "AccountSnapshot", "ApiKey", "SaasPlan",
+  "SystemSettings", "System", "AccountSnapshot", "ApiKey", "SaasPlan",
+  // Suggestions board (agency/ideas.js): shared by every company, so it belongs to no workspace. When a login is deleted
+  // its posts and comments become anonymous and its votes are deleted (agency/ideasErasure.js).
+  "Idea", "IdeaVote", "IdeaComment", "IdeaNote", "IdeaTag",
   "BillingAccount", "BillingPaymentMethod", "BillingInvoice", "WalletTransaction", "BillingUsage", "BillingEvent",
   "BillingWebhookEvent", "BillingDispute", "BillingConfig", "BillingProviderOrder", "BillingLock", "UsageEvent",
   "BillingAdjustment", "SaasSignup", "FoundingClaim",
