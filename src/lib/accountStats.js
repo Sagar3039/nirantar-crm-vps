@@ -5,13 +5,13 @@
  *   contactStatusCounts / newContactTotals   the numbers behind "Contacts by Status" and "new vs prior 30 days"
  *   loadAccountActivities                    every activity of a small account; a bounded, useful slice of a large one
  *   loadOfType / loadTasks                   activities of one type (all while there are few, else the newest)
- *   contactActivities / activityQueries      one contact's timeline, bounded
+ *   contactActivities / watchContactActivities   one contact's timeline, bounded (once / live)
  *   contactNeighbours                        the contact before / after this one (newest first) with two 1-document reads
  *   possibleDuplicates                       contacts a duplicate check has to look at
  *   countTags / forEachTaggedContactPage     how many contacts carry each tag; the contacts with a tag, page by page
  */
 import {
-  collection, query, where, orderBy, limit, startAfter, getDocs, documentId, getCountFromServer,
+  collection, query, where, orderBy, limit, startAfter, getDocs, documentId, getCountFromServer, onSnapshot,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
@@ -133,18 +133,57 @@ export function activityQueries(accountId, contactId, max = CONTACT_ACTIVITY_MAX
   };
 }
 
-/** One contact's activities (unsorted): all of them, or the newest `max` of a contact that has more. */
+/** A long timeline is cut to its newest entries, but the contact's tasks and notes are always all there (up to 500 each). */
+export async function contactTasksAndNotes(accountId, contactId) {
+  const parts = await Promise.all(["task", "note"].map((type) =>
+    getDocs(scoped("Activity", accountId, where("contact_id", "==", contactId), where("type", "==", type), limit(500))).then(docsOf).catch(() => [])));
+  return parts.flat();
+}
+
+/** One contact's activities (unsorted): all of them, or the newest `max` (plus tasks and notes) of a contact that has more. */
 export async function contactActivities(accountId, contactId, max = CONTACT_ACTIVITY_MAX) {
   if (!accountId || !contactId) return [];
   const q = activityQueries(accountId, contactId, max);
   const all = docsOf(await getDocs(q.all));
   if (all.length <= max) return all;
-  try {
-    return docsOf(await getDocs(q.newest));
-  } catch (err) {
-    if (!isMissingIndex(err)) throw err;
-    return all.slice(0, max);
-  }
+  const [newest, kept] = await Promise.all([
+    getDocs(q.newest).then(docsOf).catch((err) => {
+      if (!isMissingIndex(err)) throw err;
+      return all.slice(0, max);
+    }),
+    contactTasksAndNotes(accountId, contactId),
+  ]);
+  return uniqueById(kept, newest);
+}
+
+/**
+ * Live version of contactActivities: onChange(activities) now and on every change. Returns the function that stops it.
+ */
+export function watchContactActivities(accountId, contactId, onChange, onError = () => {}, max = CONTACT_ACTIVITY_MAX) {
+  const q = activityQueries(accountId, contactId, max);
+  let ended = false;
+  let stop = () => {};
+  const watchNewest = (fallback) => {
+    let kept = [];
+    let newest = null;
+    const emit = () => { if (!ended && newest) onChange(uniqueById(kept, newest)); };
+    contactTasksAndNotes(accountId, contactId).then((list) => { kept = list; emit(); });
+    stop = onSnapshot(q.newest, (snap) => { newest = docsOf(snap); emit(); }, (err) => {
+      if (!isMissingIndex(err)) { onError(err); return; }
+      newest = fallback.slice(0, max);
+      emit();
+    });
+  };
+  stop = onSnapshot(q.all, (snap) => {
+    const all = docsOf(snap);
+    if (all.length <= max) {
+      onChange(all);
+      return;
+    }
+    stop();
+    if (!ended) watchNewest(all);
+  }, onError);
+  return () => { ended = true; stop(); };
 }
 
 /* ---- one contact ------------------------------------------------------------------------------------------------- */

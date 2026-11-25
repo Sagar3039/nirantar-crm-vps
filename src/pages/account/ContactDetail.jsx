@@ -14,7 +14,7 @@ import {
   ChevronRight, Calendar, FileText, DollarSign,
   Users, Clock, Edit3, Check, Pin, Trash2, Building2, Globe,
   Plus, ExternalLink, X, ArrowLeft, ChevronLeft, Star, Mail, Phone, MessageSquare, PhoneCall, PanelRight,
-  MessagesSquare, Facebook, Instagram, UserPlus, Zap, RotateCw, AlertCircle
+  MessagesSquare, Facebook, Instagram, UserPlus, Zap, RotateCw
 } from "lucide-react";
 import { PageTabs, Segmented, StatusPill, EmptyState } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
@@ -42,6 +42,9 @@ import { isSignDocument } from "@/components/documents/manage/manageModel";
 import { contactFormDefaults, currencyForAccount } from "@/lib/localeDefaults";
 import { formatMoney as formatMinor, toMinor } from "@/lib/money";
 import { paymentRecordView } from "@/lib/paymentDisplay";
+import { forgetContactCount } from "@/lib/contactsData";
+import { CONTACT_ACTIVITY_MAX, contactActivities, contactNeighbours, possibleDuplicates, watchContactActivities } from "@/lib/accountStats";
+import { neighboursInList } from "@/lib/accountStatsModel";
 
 
 const _getDocs = async (coll, filters) => {
@@ -246,7 +249,8 @@ export default function ContactDetail() {
 
   // Team Members & Contact List Navigation
   const [teamMembers, setTeamMembers] = useState([]);
-  const [contactList, setContactList] = useState([]);
+  // The contacts before / after this one (ids): in the list the person came from, else by date (newest first).
+  const [neighbours, setNeighbours] = useState({ contactId: null, prevId: null, nextId: null });
   const [subAccountData, setSubAccountData] = useState(null);
 
   // Appointments
@@ -304,6 +308,7 @@ export default function ContactDetail() {
   const contactRef = useRef(null);
   const baselineRef = useRef({});
   const selectedNumberRef = useRef("");
+  const loadSeqRef = useRef(0);
 
   useEffect(() => { contactRef.current = contact; }, [contact]);
   useEffect(() => { selectedNumberRef.current = selectedNumber; }, [selectedNumber]);
@@ -322,15 +327,30 @@ export default function ContactDetail() {
 
   // Load Contact, Custom Fields, User, Activities, and Associated Deals
   const loadAll = async () => {
+    // Another contact opened meanwhile: what is still loading for the previous one is dropped.
+    const seq = ++loadSeqRef.current;
+    const stale = () => loadSeqRef.current !== seq;
     try {
-      // 1. Load contacts list in this account for prev / next navigation
-      const allContacts = await _getDocs("Contact", { sub_account_id: accountId });
-      setContactList(allContacts || []);
+      // 1. This contact, shown as soon as it is there (the sub-account's other contacts are never loaded here)
+      const snap = await getDoc(doc(db, "Contact", contactId)).catch(() => null);
+      if (stale()) return;
+      const stored = snap?.exists() && snap.data().sub_account_id === accountId ? { id: snap.id, ...snap.data() } : null;
+      const passed = location.state?.contact;
+      const currentContact = stored || (passed?.id === contactId ? passed : null);
 
-      const subAcc = await _getDoc("SubAccount", accountId);
-      if (subAcc) setSubAccountData(subAcc);
+      // Previous / next: the list the person came from, else this contact's neighbours by date (one document each).
+      const listed = neighboursInList(location.state?.contactIds, contactId);
+      if (listed) setNeighbours({ contactId, ...listed });
+      else {
+        setNeighbours({ contactId: null, prevId: null, nextId: null });
+        contactNeighbours(accountId, stored ? snap : null)
+          .then((n) => { if (!stale()) setNeighbours({ contactId, ...n }); })
+          .catch((nErr) => console.warn("Previous / next contact could not be found:", nErr?.code || nErr?.message));
+      }
 
-      let currentContact = (allContacts || []).find(x => x.id === contactId) || location.state?.contact || null;
+      _getDoc("SubAccount", accountId)
+        .then((subAcc) => { if (subAcc && !stale()) setSubAccountData(subAcc); })
+        .catch((sErr) => console.warn("Sub-account could not be loaded:", sErr?.code || sErr?.message));
 
       if (currentContact) {
         setContact(currentContact);
@@ -372,6 +392,7 @@ export default function ContactDetail() {
 
       // 2. Load custom fields
       const cfs = await _listDocs("CustomField");
+      if (stale()) return;
       setCustomFields((cfs || []).filter(f => (!f.sub_account_id || f.sub_account_id === accountId) && (!f.object_type || f.object_type === "Contact")));
 
       // 3. Load current user
@@ -381,6 +402,7 @@ export default function ContactDetail() {
       // 4. Team members of this sub-account (assignment pickers)
       try {
         const staff = await listAssignees(accountId);
+        if (stale()) return;
         const members = staff.map((m) => ({ ...m, uid: m.id, full_name: m.name, display_name: m.name }));
         if (currentUser && !members.some((m) => m.id === currentUser.uid || (m.email && m.email === currentUser.email))) {
           const cName = currentUser.displayName || currentUser.email || "Me";
@@ -391,20 +413,17 @@ export default function ContactDetail() {
         console.warn("Failed to load team members:", uErr);
       }
 
-      // 5. Load activities
-      const acts = await _getDocs("Activity", {
-        contact_id: contactId,
-        sub_account_id: accountId
-      });
-      setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
+      // 5. Activities: the live listener below fills the timeline (bounded, newest first)
 
       // 6. Tasks from the Task collection (the contact's opportunities load in <ContactOpportunities />)
       const contactTasks = await _getDocs("Task", { contact_id: contactId, sub_account_id: accountId }).catch(() => []);
+      if (stale()) return;
       setDirectTasks(contactTasks || []);
 
       // 7. Load appointments
       try {
         const appts = await _getDocs("Appointment", { contact_id: contactId, sub_account_id: accountId });
+        if (stale()) return;
         setAppointments((appts || []).sort((a, b) => new Date(b.start_time || b.date || b.created_date) - new Date(a.start_time || a.date || a.created_date)));
       } catch (aErr) {
         setAppointments([]);
@@ -413,6 +432,7 @@ export default function ContactDetail() {
       // 8. Load documents
       try {
         const docList = await _getDocs("Document", { contact_id: contactId, sub_account_id: accountId });
+        if (stale()) return;
         // E-signature documents share the collection; they are listed under "Contracts" (ContactContracts).
         setDocuments((docList || []).filter((d) => !isSignDocument(d)));
       } catch (dErr) {
@@ -422,6 +442,7 @@ export default function ContactDetail() {
       // 9. Load payments
       try {
         const pmtList = await _getDocs("Payment", { contact_id: contactId, sub_account_id: accountId });
+        if (stale()) return;
         setPayments(pmtList || []);
       } catch (pErr) {
         setPayments([]);
@@ -441,6 +462,7 @@ export default function ContactDetail() {
           _getDocs("AutomationRun", { contact_id: contactId }),
           _getDocs("Automation", { sub_account_id: accountId })
         ]);
+        if (stale()) return;
         const autMap = {};
         const autList = [];
         (autSnap || []).forEach((d) => {
@@ -475,17 +497,11 @@ export default function ContactDetail() {
   // Omni-Channel Conversation Stream Real-Time Listener (Firestore onSnapshot)
   useEffect(() => {
     if (!contactId || !accountId) return;
+    setActivities([]);
 
-    const q = query(
-      collection(db, "Activity"),
-      where("contact_id", "==", contactId),
-      where("sub_account_id", "==", accountId)
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    // Bounded: every entry of most contacts, the newest (plus all tasks and notes) of one with a very long history.
+    const unsubscribe = watchContactActivities(accountId, contactId, (acts) => {
       try {
-        const acts = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-
         const c = contactRef.current;
         const num = selectedNumberRef.current;
 
@@ -721,18 +737,26 @@ export default function ContactDetail() {
     persistDnd(next);
   };
 
+  /** Another contact with this phone or email (looked up by those two, never by reading the whole list). */
+  const findDuplicate = async (phone, email) => {
+    const deduplicationSettings = subAccountData?.deduplication_settings;
+    if (deduplicationSettings?.allow_duplicates === true) return { hasDuplicate: false };
+    let contacts = [];
+    try {
+      contacts = await possibleDuplicates(accountId, { phone, email });
+    } catch (err) {
+      // A failed lookup must not block saving.
+      console.warn("Duplicate contacts could not be checked:", err?.code || err?.message);
+    }
+    return checkContactDuplicates({ phone, email, excludeContactId: contact.id, contacts, deduplicationSettings });
+  };
+
   const persistField = async (key, value) => {
     if (key === "assigned_to") value = assigneeUid(value, teamMembers);
     if (sameValue(contact?.[key], value)) return;
 
     if (key === "phone" || key === "email") {
-      const dupCheck = checkContactDuplicates({
-        phone: key === "phone" ? value : form.phone,
-        email: key === "email" ? value : form.email,
-        excludeContactId: contact.id,
-        contacts: contactList,
-        deduplicationSettings: subAccountData?.deduplication_settings
-      });
+      const dupCheck = await findDuplicate(key === "phone" ? value : form.phone, key === "email" ? value : form.email);
       if (dupCheck.hasDuplicate) {
         toast.error(dupCheck.message);
         return;
@@ -799,20 +823,13 @@ export default function ContactDetail() {
       return;
     }
 
-    const dupCheck = checkContactDuplicates({
-      phone: form.phone,
-      email: form.email,
-      excludeContactId: contact.id,
-      contacts: contactList,
-      deduplicationSettings: subAccountData?.deduplication_settings
-    });
-    if (dupCheck.hasDuplicate) {
-      toast.error(dupCheck.message);
-      return;
-    }
-
     setSaving(true);
     try {
+      const dupCheck = await findDuplicate(form.phone, form.email);
+      if (dupCheck.hasDuplicate) {
+        toast.error(dupCheck.message);
+        return;
+      }
       const candidate = {
         ...form,
         first_name: form.first_name.trim(),
@@ -883,7 +900,7 @@ export default function ContactDetail() {
         created_date: new Date().toISOString()
       });
 
-      const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+      const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
 
       toast.success("Contact profile updated successfully");
@@ -910,6 +927,7 @@ export default function ContactDetail() {
     if (!(await confirmAction({ title: "Delete this contact?", description: "The contact and its record are permanently deleted. This cannot be undone.", confirmText: "Delete Contact" }))) return;
     try {
       await _deleteDoc("Contact", contact.id);
+      forgetContactCount(accountId);
       toast.success("Contact deleted");
       navigate(`/account/${accountId}/contacts`);
     } catch (err) {
@@ -1002,7 +1020,7 @@ export default function ContactDetail() {
         });
 
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "sent" } : m));
-        const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+        const acts = await contactActivities(accountId, contactId);
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
         toast.success("SMS sent");
       } catch (err) {
@@ -1056,7 +1074,7 @@ export default function ContactDetail() {
         });
 
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "sent" } : m));
-        const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+        const acts = await contactActivities(accountId, contactId);
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
         toast.success("WhatsApp message dispatched");
       } catch (err) {
@@ -1095,7 +1113,7 @@ export default function ContactDetail() {
         setEmailSubject("");
         setMsgInput("");
 
-        const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+        const acts = await contactActivities(accountId, contactId);
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
         toast.success(`Email sent to ${form.email}!`);
       } catch (err) {
@@ -1127,7 +1145,7 @@ export default function ContactDetail() {
         });
 
         setMsgInput("");
-        const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+        const acts = await contactActivities(accountId, contactId);
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
         toast.success("Internal note posted to stream");
       } catch (err) {
@@ -1184,7 +1202,7 @@ export default function ContactDetail() {
       });
       setTaskTitle("");
       setTaskDueDate("");
-      const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+      const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
       toast.success("Task created");
     } catch (err) {
@@ -1201,7 +1219,7 @@ export default function ContactDetail() {
         return;
       }
       await _updateDoc("Activity", taskAct.id, { status: newStatus });
-      const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+      const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
     } catch (err) {
       toast.error("Failed to update task");
@@ -1256,7 +1274,7 @@ export default function ContactDetail() {
     setSavingNote(false);
     toast.success("Note saved");
     try {
-      const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+      const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
     } catch (err) {
       console.warn("Note saved, but the activity list could not be refreshed:", err);
@@ -1267,7 +1285,7 @@ export default function ContactDetail() {
     try {
       const isPinned = !noteAct.is_pinned;
       await _updateDoc("Activity", noteAct.id, { is_pinned: isPinned });
-      const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+      const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
       toast.success(isPinned ? "Note pinned to top" : "Note unpinned");
     } catch (err) {
@@ -1293,7 +1311,7 @@ export default function ContactDetail() {
       await _updateDoc("Activity", noteId, { description: editingNoteText.trim() });
       setEditingNoteId(null);
       setEditingNoteText("");
-      const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+      const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
       toast.success("Note updated");
     } catch (err) {
@@ -1302,24 +1320,23 @@ export default function ContactDetail() {
   };
 
   // Contact Navigation Handlers
-  const currentIndex = contactList.findIndex(c => c.id === contactId);
-  const prevContact = currentIndex > 0 ? contactList[currentIndex - 1] : null;
-  const nextContact = currentIndex >= 0 && currentIndex < contactList.length - 1 ? contactList[currentIndex + 1] : null;
+  const neighboursReady = neighbours.contactId === contactId;
+  const openNeighbour = (id) => {
+    // The list order travels along, so the next press stays in the same list.
+    const contactIds = location.state?.contactIds;
+    navigate(`/account/${accountId}/contacts/${id}`, contactIds ? { state: { contactIds } } : undefined);
+  };
 
   const handlePrevContact = () => {
-    if (prevContact) {
-      navigate(`/account/${accountId}/contacts/${prevContact.id}`);
-    } else {
-      toast.info("This is the first contact in your list");
-    }
+    if (!neighboursReady) return;
+    if (neighbours.prevId) openNeighbour(neighbours.prevId);
+    else toast.info("This is the first contact in your list");
   };
 
   const handleNextContact = () => {
-    if (nextContact) {
-      navigate(`/account/${accountId}/contacts/${nextContact.id}`);
-    } else {
-      toast.info("This is the last contact in your list");
-    }
+    if (!neighboursReady) return;
+    if (neighbours.nextId) openNeighbour(neighbours.nextId);
+    else toast.info("This is the last contact in your list");
   };
 
   // Appointment Handlers
@@ -1364,7 +1381,7 @@ export default function ContactDetail() {
         owner_email: user?.email || "system",
         created_date: new Date().toISOString()
       });
-      const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+      const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
 
       setShowApptModal(false);
@@ -1567,7 +1584,7 @@ export default function ContactDetail() {
         owner_email: user?.email || "system",
         created_date: new Date().toISOString()
       }).catch(() => null);
-      const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
+      const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
 
       setShowDocModal(false);
@@ -1879,6 +1896,9 @@ export default function ContactDetail() {
           <div className="space-y-3">
 
             {/* 1. ACTIVITY TIMELINE */}
+            {rightPanel === "Activity" && activities.length >= CONTACT_ACTIVITY_MAX && (
+              <p className="text-[12.5px] text-ink-3">This contact has a very long history: the newest {CONTACT_ACTIVITY_MAX.toLocaleString()} entries and all tasks and notes are shown.</p>
+            )}
             {rightPanel === "Activity" && (
               filteredActivities.length > 0 ? (
                 <ol className="relative">
