@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { listScoped } from "@/lib/tenantScope";
+import { listScopedUpTo } from "@/lib/tenantScope";
 import BulkActionsView from "@/components/contacts/tabs/BulkActionsView";
 
 /**
@@ -7,10 +7,11 @@ import BulkActionsView from "@/components/contacts/tabs/BulkActionsView";
  * sub-account Contacts page (one implementation, so the two can never disagree).
  */
 export default function BulkActionsTab() {
+  // The log only needs to know a sub-account (that of a contact in reach), so one contact is enough.
   const [contacts, setContacts] = useState([]);
   const load = useCallback(async () => {
     try {
-      setContacts((await listScoped("Contact")) || []);
+      setContacts(await listScopedUpTo("Contact", 1));
     } catch (err) {
       console.warn("Could not load contacts for bulk tools:", err);
     }

@@ -64,6 +64,37 @@ export function totalLabel({ total, complete, contacts } = {}) {
   return Number(total) > have ? Number(total).toLocaleString() : `${Math.max(have, 2000).toLocaleString()}+`;
 }
 
+/** Tags of a list of contacts, whatever their case: Map(lower-case tag -> { name, count, earliestDate, latestDate }). */
+export function tagsOfContacts(contacts = []) {
+  const out = new Map();
+  for (const c of contacts) {
+    const created = c?.created_date || c?.created_at;
+    const updated = c?.updated_date || c?.updated_at || created;
+    for (const raw of Array.isArray(c?.tags) ? c.tags : []) {
+      const name = typeof raw === "string" ? raw.trim() : "";
+      if (!name) continue;
+      const cur = out.get(name.toLowerCase());
+      if (!cur) {
+        out.set(name.toLowerCase(), { name, count: 1, earliestDate: created, latestDate: updated });
+        continue;
+      }
+      cur.count += 1;
+      if (created && (!cur.earliestDate || new Date(created) < new Date(cur.earliestDate))) cur.earliestDate = created;
+      if (updated && (!cur.latestDate || new Date(updated) > new Date(cur.latestDate))) cur.latestDate = updated;
+    }
+  }
+  return out;
+}
+
+/** A contact's tags with `oldTag` renamed to `newTag` (or removed when there is none), or null when it doesn't have it. */
+export function retagged(tags, oldTag, newTag = null) {
+  const list = Array.isArray(tags) ? tags : [];
+  const old = String(oldTag || "").toLowerCase();
+  const isOld = (t) => String(t).toLowerCase() === old;
+  if (!list.some(isOld)) return null;
+  return newTag ? list.map((t) => (isOld(t) ? newTag : t)) : list.filter((t) => !isOld(t));
+}
+
 /** Splits `list` in parts of `size`. */
 export function chunk(list, size) {
   const out = [];

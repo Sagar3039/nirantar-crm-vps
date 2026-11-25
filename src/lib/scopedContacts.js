@@ -1,10 +1,12 @@
 /**
- * Contacts across every sub-account a person can reach (agency pages: Contacts, the top-bar search, Tasks), however
- * many there are. The single sub-account version is contactsData.js; same rule, nothing here reads a whole collection.
+ * Contacts (and task activities) across every sub-account a person can reach (agency pages: Contacts, the top-bar search,
+ * Tasks), however many there are. The single sub-account versions are contactsData.js / accountStats.js; same rule, nothing
+ * here reads a whole collection.
  */
 import { collection, query, where, limit, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { SMALL_ACCOUNT_MAX, LARGE_PREVIEW, dialCodes } from "@/lib/contactsData";
+import { TASKS_MAX } from "@/lib/accountStats";
 import { countScoped, listScopedUpTo, newestScoped, scopeConditions } from "@/lib/tenantScope";
 import { searchSpecs } from "@/lib/contactListQuery";
 import { contactMatches, phoneLookupVariants, rankContacts } from "@/components/pipeline/modal/opportunityForm";
@@ -26,6 +28,17 @@ export async function loadScopedContacts({ max = SMALL_ACCOUNT_MAX, preview = LA
   }
   const contacts = await newestScoped("Contact", preview, [], { accountId });
   return { contacts, total, complete: false };
+}
+
+/** Task activities in reach: all of them while there are at most `max`, else the newest. -> { tasks, total, complete } */
+export async function loadScopedTasks({ max = TASKS_MAX } = {}) {
+  const isTask = [where("type", "==", "task")];
+  const total = await countScoped("Activity", isTask).catch(() => null);
+  if (total === null || total <= max) {
+    const tasks = await listScopedUpTo("Activity", max + 1, isTask);
+    if (tasks.length <= max) return { tasks, total: tasks.length, complete: true };
+  }
+  return { tasks: await newestScoped("Activity", max, isTask), total, complete: false };
 }
 
 /** Contacts in reach whose name, email, phone or company starts with `term`, best matches first. */

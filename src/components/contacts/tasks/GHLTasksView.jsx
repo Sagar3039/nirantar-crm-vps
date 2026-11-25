@@ -35,6 +35,8 @@ import { listScoped } from "@/lib/tenantScope";
 import { loadAccountDeals, loadDealsForAccounts, seesEveryDeal } from "@/components/pipeline/forecast/dealReads";
 import { listAssignees } from "@/lib/crmApi";
 import { viewTask } from "@/lib/taskFields";
+import { loadTasks as loadAccountTasks } from "@/lib/accountStats";
+import { loadScopedTasks } from "@/lib/scopedContacts";
 import { EmptyState, StatusPill } from "@/components/app/kit";
 import TaskDrawer from "./TaskDrawer";
 import ManageFieldsModal from "./ManageFieldsModal";
@@ -84,9 +86,9 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
   // Primary data states
   const [tasks, setTasks] = useState([]);
+  const [olderTasks, setOlderTasks] = useState(null); // set when there are more task activities than are loaded
   const [loading, setLoading] = useState(true);
   const [teamMembers, setTeamMembers] = useState([]);
-  const [contactsList, setContactsList] = useState(propContacts || []);
   const [opportunitiesList, setOpportunitiesList] = useState([]);
   const [companiesList, setCompaniesList] = useState([]);
 
@@ -151,7 +153,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
     }
   };
 
-  // 1. Fetch auxiliary data (Team, Contacts, Opportunities, Companies)
+  // 1. Fetch auxiliary data (Team, Opportunities, Companies; the task window looks contacts up itself)
   useEffect(() => {
     let isMounted = true;
 
@@ -179,18 +181,6 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         }
       }
 
-      // Contacts
-      if (!propContacts || propContacts.length === 0) {
-        try {
-          const res = accountId
-            ? await _getDocs("Contact", { sub_account_id: accountId })
-            : await listScoped("Contact");
-          if (isMounted) setContactsList(res || []);
-        } catch (e) {
-          console.warn("Could not load contacts for tasks:", e);
-        }
-      }
-
       // Opportunities (staff limited to "only assigned data" read only the ones they own or follow)
       try {
         let res;
@@ -215,23 +205,23 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
     loadAuxData();
     return () => { isMounted = false; };
-  }, [accountId, propContacts, user]);
+  }, [accountId, user]);
 
   // 2. Fetch Tasks (from Activity with type: 'task' and Task collections)
   const loadTasks = async () => {
     setLoading(true);
     try {
-      let activities = [];
-      let directTasks = [];
-
-      if (accountId) {
-        activities = await _getDocs("Activity", { sub_account_id: accountId, type: "task" }).catch(() => []);
-        directTasks = await _getDocs("Task", { sub_account_id: accountId }).catch(() => []);
-      } else {
-        const allActs = await listScoped("Activity").catch(() => []);
-        activities = (allActs || []).filter(a => a.type === "task");
-        directTasks = await listScoped("Task").catch(() => []);
-      }
+      // Task activities only (imports write one activity per contact): all of them, or the newest when there are thousands.
+      const none = { tasks: [], total: 0, complete: true };
+      const loaded = await (accountId ? loadAccountTasks(accountId) : loadScopedTasks()).catch((e) => {
+        console.warn("Could not load task activities:", e?.code || e);
+        return none;
+      });
+      const activities = loaded.tasks;
+      const directTasks = accountId
+        ? await _getDocs("Task", { sub_account_id: accountId }).catch(() => [])
+        : await listScoped("Task").catch(() => []);
+      setOlderTasks(loaded.complete ? null : { shown: loaded.tasks.length, total: loaded.total });
 
       // Combine and deduplicate
       const map = new Map();
@@ -1277,7 +1267,10 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
       {/* Pagination */}
       <div className="flex shrink-0 select-none items-center justify-between border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
-        <span className="tabular-nums">{filteredTasks.length} {filteredTasks.length === 1 ? "task" : "tasks"}</span>
+        <span className="tabular-nums">
+          {filteredTasks.length} {filteredTasks.length === 1 ? "task" : "tasks"}
+          {olderTasks && ` · newest ${olderTasks.shown.toLocaleString()}${olderTasks.total ? ` of ${olderTasks.total.toLocaleString()}` : ""} loaded`}
+        </span>
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2">
             <span>Rows per page</span>
@@ -1324,7 +1317,8 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         onSave={handleSaveTask}
         taskToEdit={editingTask}
         teamMembers={teamMembers}
-        contactsList={contactsList}
+        accountId={accountId}
+        contactsList={propContacts}
         opportunitiesList={opportunitiesList}
         companiesList={companiesList}
       />

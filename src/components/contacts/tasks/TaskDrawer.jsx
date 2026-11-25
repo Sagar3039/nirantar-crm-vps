@@ -28,6 +28,8 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { useContactPicker } from "@/hooks/useContactPicker";
+import { totalLabel } from "@/lib/accountStatsModel";
 
 // Standard time options in 30-min increments
 const TIME_OPTIONS = [
@@ -60,13 +62,23 @@ const WEEK_DAYS = [
   { key: "S2", label: "Saturday", display: "S" }
 ];
 
+const contactHasText = (c, text) => {
+  const q = text.toLowerCase();
+  return `${c.first_name || ""} ${c.last_name || ""} ${c.name || ""}`.toLowerCase().includes(q) || (c.email || "").toLowerCase().includes(q) || (c.phone || "").includes(q);
+};
+
+/**
+ * Add / edit a task. accountId: the sub-account whose contacts can be linked (none = every sub-account in reach);
+ * contactsList: contacts the page already has.
+ */
 export default function TaskDrawer({
   isOpen,
   onClose,
   onSave,
   taskToEdit = null,
   teamMembers = [],
-  contactsList = [],
+  accountId = null,
+  contactsList = null,
   opportunitiesList = [],
   companiesList = [],
   // The date / time inputs are in the viewer's own zone, so that is the zone named in the label.
@@ -96,6 +108,9 @@ export default function TaskDrawer({
   const [associatedObjects, setAssociatedObjects] = useState([]);
   const [activeAssociateType, setActiveAssociateType] = useState(null); // 'contacts' | 'opportunities' | 'companies' | null
   const [objectSearch, setObjectSearch] = useState("");
+  const contactPicker = useContactPicker(accountId, {
+    query: objectSearch, enabled: isOpen && activeAssociateType === "contacts", everywhere: !accountId, seed: contactsList, match: contactHasText, max: 20,
+  });
 
   // History for description undo/redo
   const [descHistory, setDescHistory] = useState([]);
@@ -797,13 +812,14 @@ export default function TaskDrawer({
                   </div>
 
                   <ul className="max-h-44 divide-y divide-line overflow-y-auto">
+                    {activeAssociateType === "contacts" && contactPicker.options.length === 0 && (contactPicker.loading || contactPicker.searching) && (
+                      <li role="status" className="px-3 py-2 text-[12.5px] text-ink-3">{contactPicker.loading ? "Loading contacts…" : "Searching…"}</li>
+                    )}
+                    {activeAssociateType === "contacts" && !contactPicker.complete && !contactPicker.loading && !objectSearch.trim() && (
+                      <li className="px-3 py-1.5 text-[12px] text-ink-4">Newest of {totalLabel(contactPicker)} contacts. Search to find anyone else.</li>
+                    )}
                     {activeAssociateType === "contacts" && (
-                      contactsList
-                        .filter(c => {
-                          const fullName = `${c.first_name || ""} ${c.last_name || ""} ${c.name || ""}`.toLowerCase();
-                          return fullName.includes(objectSearch.toLowerCase()) || (c.email || "").toLowerCase().includes(objectSearch.toLowerCase());
-                        })
-                        .slice(0, 20)
+                      contactPicker.options
                         .map(c => (
                           <li key={c.id}>
                             <button type="button" onClick={() => handleAddAssociation("contact", c)} className={pickerRow}>

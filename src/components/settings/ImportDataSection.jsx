@@ -7,8 +7,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { collection, query, where, getDocs, onSnapshot } from "firebase/firestore";
+import { collection, query, where, limit, getDocs, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { forgetContactCount } from "@/lib/contactsData";
 import { parseContactsCsvReport } from "@/utils/csvHelper";
 import { normalizeAction } from "@/lib/bulkActionModel";
 import { runBackgroundImport } from "@/lib/backgroundImport";
@@ -52,6 +53,9 @@ function fmtDate(ts) {
   });
 }
 
+/** Import history entries read at most. */
+const HISTORY_MAX = 500;
+
 export default function ImportDataSection({ accountId }) {
   const fileInputRef = useRef(null);
 
@@ -60,7 +64,6 @@ export default function ImportDataSection({ accountId }) {
   const [dragActive, setDragActive] = useState(false);
   const [csvPreview, setCsvPreview] = useState(null);
   const [importing, setImporting] = useState(false);
-  const [existingContacts, setExistingContacts] = useState([]);
 
   // History State
   const [history, setHistory] = useState([]);
@@ -68,20 +71,6 @@ export default function ImportDataSection({ accountId }) {
   const [sourceFilter, setSourceFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedLog, setSelectedLog] = useState(null);
-
-  // Load existing contacts for deduplication check (again after each import, so a second file dedupes against it)
-  const [contactsVersion, setContactsVersion] = useState(0);
-  useEffect(() => {
-    if (!accountId) return;
-    const q = query(collection(db, "Contact"), where("sub_account_id", "==", accountId));
-    getDocs(q)
-      .then((snap) => {
-        setExistingContacts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      })
-      .catch((err) => {
-        console.warn("Could not preload contacts for deduplication:", err);
-      });
-  }, [accountId, contactsVersion]);
 
   // Load persistent import history from Firestore Activity collection
   useEffect(() => {
@@ -91,7 +80,8 @@ export default function ImportDataSection({ accountId }) {
     const q = query(
       collection(db, "Activity"),
       where("sub_account_id", "==", accountId),
-      where("type", "==", "import")
+      where("type", "==", "import"),
+      limit(HISTORY_MAX)
     );
 
     const unsubscribe = onSnapshot(
@@ -226,8 +216,8 @@ export default function ImportDataSection({ accountId }) {
       accountId,
       fileName,
       onComplete: () => {
-        // Import history updates live; the contact list used for duplicate checks is reloaded.
-        setContactsVersion((v) => v + 1);
+        // Import history updates live; the import itself looks up the existing contacts it needs (backgroundImport.js).
+        forgetContactCount(accountId);
       }
     });
   };

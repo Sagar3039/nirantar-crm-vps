@@ -69,6 +69,8 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator
 } from "@/components/ui/dropdown-menu";
+import { latestActivities } from "@/lib/contactsData";
+import { loadAccountActivities } from "@/lib/accountStats";
 import { TIME_OPTIONS, TIMEZONES, defaultCalendarTimezone, ianaOfScheduleZone } from "./calendar/constants";
 import { overrideError, zoneMismatch } from "@/components/calendar/calendarModel";
 import {
@@ -83,6 +85,9 @@ import {
 import WeeklyHoursEditor from "./calendar/WeeklyHoursEditor";
 import CalendarEditorDialog, { CALENDAR_TYPES, typeLabel } from "./calendar/CalendarEditorDialog";
 import { listCalendarConnections } from "@/lib/calendarSyncApi";
+
+/** Activity types written for appointments (booked, rescheduled, cancelled, reminders) and calendar sync. */
+const CALENDAR_ACTIVITY_TYPES = ["meeting", "appointment", "calendar", "calendar_sync", "calendar_event", "sync"];
 
 /** <option>s for a native select, plus the current value if it is not one of them (so it still shows). */
 function optionsWithCurrent(options, value, labelFor = (v) => v) {
@@ -389,13 +394,11 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     setLoadingLogs(true);
     setActivityModalOpen(true);
     try {
-      const q = query(
-        collection(db, "Activity"),
-        where("sub_account_id", "==", accountId)
-      );
-      const snap = await getDocs(q);
-      const logs = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
+      // Every activity of a small account; of a large one the newest entries plus the newest appointment entries.
+      const { activities, complete } = await loadAccountActivities(accountId, { preview: 500 });
+      const booked = complete ? [] : await latestActivities(accountId, { types: CALENDAR_ACTIVITY_TYPES, max: 200 }).catch(() => []);
+      const entries = [...new Map([...activities, ...booked].map((a) => [a.id, a])).values()];
+      const logs = entries
         .filter((a) => Boolean(a.appointment_id) || (a.type || "").toLowerCase().includes("calendar") || (a.title || "").toLowerCase().includes("calendar") || (a.type || "").toLowerCase().includes("sync"))
         .sort((a, b) => new Date(b.created_date || b.created_at || 0) - new Date(a.created_date || a.created_at || 0))
         .slice(0, 200);

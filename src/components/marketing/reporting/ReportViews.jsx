@@ -5,8 +5,7 @@ import {
   Users, GitBranch, DollarSign, LineChart as LineChartIcon, Megaphone, Download, CalendarCheck, Phone, Mail,
   Target, PhoneMissed, Clock, Percent, MessageSquare, XCircle, Trophy, Timer, PhoneIncoming, PhoneOutgoing,
 } from "lucide-react";
-import { collection, query, where, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { loadOfType } from "@/lib/accountStats";
 import { cn } from "@/lib/utils";
 import { formatCallDuration } from "@/lib/callUtils";
 import { Button } from "@/components/ui/button";
@@ -389,15 +388,9 @@ function CallLogSection({ accountId }) {
   useEffect(() => {
     if (!accountId) return;
     setLoading(true);
-    const q = query(
-      collection(db, "Activity"),
-      where("sub_account_id", "==", accountId),
-      where("type", "==", "call")
-    );
-    getDocs(q)
-      .then((snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
+    loadOfType(accountId, "call", { max: 300 })
+      .then(({ items }) => {
+        const list = items
           .sort((a, b) => new Date(b.created_date || b.created_at || b.timestamp || 0) - new Date(a.created_date || a.created_at || a.timestamp || 0))
           .slice(0, 100);
         setCalls(list);

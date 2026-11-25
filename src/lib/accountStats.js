@@ -4,11 +4,11 @@
  *   countContactsWhere / countActivities     how many match (aggregation, nothing downloaded)
  *   contactStatusCounts / newContactTotals   the numbers behind "Contacts by Status" and "new vs prior 30 days"
  *   loadAccountActivities                    every activity of a small account; a bounded, useful slice of a large one
- *   loadTasks                                task activities (all while there are few, else the newest)
+ *   loadOfType / loadTasks                   activities of one type (all while there are few, else the newest)
  *   contactActivities / activityQueries      one contact's timeline, bounded
  *   contactNeighbours                        the contact before / after this one (newest first) with two 1-document reads
  *   possibleDuplicates                       contacts a duplicate check has to look at
- *   forEachTaggedContactPage                 contacts with a tag, page by page
+ *   countTags / forEachTaggedContactPage     how many contacts carry each tag; the contacts with a tag, page by page
  */
 import {
   collection, query, where, orderBy, limit, startAfter, getDocs, documentId, getCountFromServer,
@@ -17,7 +17,7 @@ import { db } from "@/lib/firebase";
 import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
 import { tagForms } from "@/lib/contactListQuery";
 import { SMALL_ACCOUNT_MAX, findContactsByKeys, isLargeAccount, latestActivities, loadAccountContacts } from "@/lib/contactsData";
-import { createdWindow, duplicatePhoneForms, periodWindows, statusCountsFrom, statusForms, STATUS_KEYS } from "@/lib/accountStatsModel";
+import { createdWindow, duplicatePhoneForms, inBatches, periodWindows, statusCountsFrom, statusForms, STATUS_KEYS } from "@/lib/accountStatsModel";
 
 const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 const isMissingIndex = (err) => String(err?.code || "").includes("failed-precondition");
@@ -88,18 +88,25 @@ export async function loadAccountActivities(accountId, { max = SMALL_ACCOUNT_MAX
 export const TASKS_MAX = 2000;
 
 /**
- * Task activities (Activity, type "task") of a sub-account: all of them while there are at most `max`, else the newest
- * `max`. -> { tasks, total, complete }
+ * Activities of one type ("call", "note", ...) of a sub-account: all of them while there are at most `max`, else the
+ * newest `max`. -> { items, total, complete }; total is null when there are more but they could not be counted.
  */
-export async function loadTasks(accountId, { max = TASKS_MAX } = {}) {
-  if (!accountId) return { tasks: [], total: 0, complete: true };
-  const all = docsOf(await getDocs(scoped("Activity", accountId, where("type", "==", "task"), limit(max + 1))));
-  if (all.length <= max) return { tasks: all, total: all.length, complete: true };
-  const [tasks, total] = await Promise.all([
-    latestActivities(accountId, { types: ["task"], max }),
-    countActivities(accountId, where("type", "==", "task")).catch(() => null),
+export async function loadOfType(accountId, type, { max }) {
+  if (!accountId) return { items: [], total: 0, complete: true };
+  const isType = where("type", "==", type);
+  const all = docsOf(await getDocs(scoped("Activity", accountId, isType, limit(max + 1))));
+  if (all.length <= max) return { items: all, total: all.length, complete: true };
+  const [items, total] = await Promise.all([
+    latestActivities(accountId, { types: [type], max }),
+    countActivities(accountId, isType).catch(() => null),
   ]);
-  return { tasks, total, complete: false };
+  return { items, total, complete: false };
+}
+
+/** Task activities (Activity, type "task"). -> { tasks, total, complete } */
+export async function loadTasks(accountId, { max = TASKS_MAX } = {}) {
+  const { items, total, complete } = await loadOfType(accountId, "task", { max });
+  return { tasks: items, total, complete };
 }
 
 /** How many tasks are still open (status "pending", or none written). Counted by Firestore above `max` tasks. */
@@ -173,6 +180,20 @@ export async function possibleDuplicates(accountId, { email, phone } = {}) {
 
 /** How many contacts carry this tag (any of its usual spellings). */
 export const countTagged = (accountId, tag) => countContactsWhere(accountId, where("tags", "array-contains-any", tagForms(tag)));
+
+/** How many contacts carry each of these tags, in the same order (null = could not be counted). onProgress(done, total). */
+export async function countTags(accountId, tags, onProgress) {
+  let done = 0;
+  return inBatches(tags, 10, async (tag) => {
+    const n = await countTagged(accountId, tag).catch((err) => {
+      console.warn("Contacts with a tag could not be counted:", err?.code || err?.message);
+      return null;
+    });
+    done += 1;
+    onProgress?.(done, tags.length);
+    return n;
+  });
+}
 
 /**
  * Calls `onPage(documentSnapshots)` for every page of contacts that carry the tag, until there are no more. Pages are

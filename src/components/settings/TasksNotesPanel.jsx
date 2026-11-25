@@ -7,14 +7,20 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { toast } from "sonner";
 import { Search, Plus, CheckSquare, StickyNote, Loader2 } from "lucide-react";
 import { auth } from "@/lib/firebase";
-import { _getDocs, _addDoc } from "@/lib/firestoreCrud";
+import { _addDoc } from "@/lib/firestoreCrud";
+import { loadOfType } from "@/lib/accountStats";
 
-function Widget({ title, icon: Icon, items, loading, search, setSearch, onCreate, placeholder, renderTitle }) {
+/** The widgets list at most this many tasks / notes (the newest). */
+const LIST_MAX = 1000;
+const NONE = { items: [], complete: true, total: 0 };
+
+function Widget({ title, icon: Icon, items, note, loading, search, setSearch, onCreate, placeholder, renderTitle }) {
   return (
     <section className="panel p-5 flex flex-col">
       <div className="flex items-center gap-2 mb-3">
         <Icon aria-hidden="true" className="w-4 h-4 text-ink-4" />
         <h2 className="text-[14px] font-semibold text-ink">{title}</h2>
+        {note && <span className="text-[12px] tabular-nums text-ink-3">{note}</span>}
       </div>
       <div className="flex items-center gap-2 mb-3">
         <div className="flex items-center gap-2 flex-1 border border-line rounded-lg px-2.5 h-8 bg-surface-1 transition-colors hover:border-line-2 focus-within:ring-2 focus-within:ring-primary/60">
@@ -60,9 +66,12 @@ function Widget({ title, icon: Icon, items, loading, search, setSearch, onCreate
   );
 }
 
+const cutNote = (r) => (r.complete ? "" : `Newest ${r.items.length.toLocaleString()}${r.total ? ` of ${r.total.toLocaleString()}` : ""}`);
+
 export default function TasksNotesPanel({ accountId }) {
   const [tasks, setTasks] = useState([]);
   const [notes, setNotes] = useState([]);
+  const [cut, setCut] = useState({ tasks: "", notes: "" });
   const [loading, setLoading] = useState(true);
   const [taskSearch, setTaskSearch] = useState("");
   const [noteSearch, setNoteSearch] = useState("");
@@ -76,11 +85,12 @@ export default function TasksNotesPanel({ accountId }) {
     setLoading(true);
     try {
       const [t, n] = await Promise.all([
-        _getDocs("Activity", { sub_account_id: accountId, type: "task" }, "-created_date", 100).catch(() => []),
-        _getDocs("Activity", { sub_account_id: accountId, type: "note" }, "-created_date", 100).catch(() => [])
+        loadOfType(accountId, "task", { max: LIST_MAX }).catch(() => NONE),
+        loadOfType(accountId, "note", { max: LIST_MAX }).catch(() => NONE)
       ]);
-      setTasks(t || []);
-      setNotes(n || []);
+      setTasks(t.items);
+      setNotes(n.items);
+      setCut({ tasks: cutNote(t), notes: cutNote(n) });
     } finally {
       setLoading(false);
     }
@@ -104,6 +114,7 @@ export default function TasksNotesPanel({ accountId }) {
         title: taskForm.title,
         description: taskForm.description,
         sub_account_id: accountId,
+        created_date: new Date().toISOString(),
         status: "pending"
       });
       setTaskForm({ title: "", description: "" });
@@ -149,6 +160,7 @@ export default function TasksNotesPanel({ accountId }) {
         title="Tasks"
         icon={CheckSquare}
         items={filteredTasks}
+        note={cut.tasks}
         loading={loading}
         search={taskSearch}
         setSearch={setTaskSearch}
@@ -160,6 +172,7 @@ export default function TasksNotesPanel({ accountId }) {
         title="Notes"
         icon={StickyNote}
         items={filteredNotes}
+        note={cut.notes}
         loading={loading}
         search={noteSearch}
         setSearch={setNoteSearch}

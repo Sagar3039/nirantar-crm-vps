@@ -162,7 +162,14 @@ export async function newestScoped(coll, max, conds = [], { accountId = null } =
 /** At most `max` documents per query of this person's scope, in no particular order (equality filters need no index). */
 export async function listScopedUpTo(coll, max, conds = [], { accountId = null } = {}) {
   const parts = await Promise.all(
-    (await scopeConditions(accountId)).map((scope) => getDocs(query(collection(db, coll), ...scope, ...conds, limit(max))).then(docsOf))
+    (await scopeConditions(accountId)).map((scope) =>
+      getDocs(query(collection(db, coll), ...scope, ...conds, limit(max)))
+        .then(docsOf)
+        .catch((err) => {
+          console.warn(`Scoped read of ${coll} failed:`, err?.code || err?.message);
+          return [];
+        })
+    )
   );
   return parts.flat();
 }
