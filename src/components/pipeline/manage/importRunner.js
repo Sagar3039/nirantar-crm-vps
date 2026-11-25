@@ -12,7 +12,9 @@ import { collection, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { dealWriteFields, fetchDeals } from "@/lib/pipelineOps";
 import { startBrowserBulkAction } from "@/lib/bulkActions";
-import { contactDocFor, createPatch, updatePatch, mergeRows, withoutUndefined, importErrorReason as errorReason } from "./importModel";
+import { findContactsByKeys, forgetContactCount } from "@/lib/contactsData";
+import { chunk as parts, duplicatePhoneForms } from "@/lib/accountStatsModel";
+import { contactDocFor, createPatch, emailKey, importContactKeys, updatePatch, mergeRows, withoutUndefined, importErrorReason as errorReason } from "./importModel";
 
 const CHUNK = 400; // Firestore batches hold up to 500 writes
 
@@ -29,6 +31,29 @@ export async function loadDealsForImport(accountId, uid, restricted = false) {
   const limited = Boolean(restricted && uid);
   const deals = await fetchDeals({ accountId, uid, restricted: limited });
   return { deals, limited };
+}
+
+/**
+ * The existing contacts the rows of a file refer to, looked up by email and then by phone (a large sub-account's contact
+ * list is never downloaded). onProgress(done, total) counts emails and phones looked up.
+ */
+export async function findImportContacts(accountId, rows, onProgress) {
+  const found = new Map();
+  const { emails, phones: allPhones } = importContactKeys(rows);
+  let done = 0;
+  let total = emails.length + allPhones.length;
+  const look = async (list, size, keysOf) => {
+    for (const part of parts(list, size)) {
+      (await findContactsByKeys(accountId, keysOf(part))).forEach((c) => found.set(c.id, c));
+      done += part.length;
+      onProgress?.(done, total);
+    }
+  };
+  await look(emails, 300, (part) => ({ emails: part }));
+  const { phones } = importContactKeys(rows, new Set([...found.values()].map((c) => emailKey(c.email)).filter(Boolean)));
+  total = emails.length + phones.length;
+  await look(phones, 100, (part) => ({ phones: part.flatMap(duplicatePhoneForms) }));
+  return [...found.values()];
 }
 
 /**
@@ -114,6 +139,8 @@ export async function runOpportunityImport(plan, meta, onProgress) {
     }
     tick(chunk.length);
   }
+
+  if (contactsCreated) forgetContactCount(meta.accountId);
 
   // 2. Opportunities
   const pipelineById = new Map((meta.pipelines || []).map((p) => [p.id, p]));

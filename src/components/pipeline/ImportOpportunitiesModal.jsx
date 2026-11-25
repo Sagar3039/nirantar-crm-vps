@@ -28,7 +28,8 @@ import {
   buildReportCsv,
   buildTemplateCsv
 } from "./manage/importModel";
-import { runOpportunityImport, loadDealsForImport, newImportBatchId } from "./manage/importRunner";
+import { runOpportunityImport, loadDealsForImport, findImportContacts, newImportBatchId } from "./manage/importRunner";
+import { loadAccountContacts } from "@/lib/contactsData";
 import { isOpportunityCustomField } from "./modal/opportunityForm";
 
 const STEPS = [
@@ -63,7 +64,8 @@ const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? 
  * (first 5 rows and what will happen to each row) -> import with progress -> summary with a downloadable report.
  *
  * Props: open, onOpenChange, activePipeline (default pipeline for rows without one), accountId, agencyId, contacts
- * (existing contacts; loaded here when not passed), onImportComplete. Optional: pipelines, subAccount, assignees
+ * (every existing contact; when not passed they are loaded here, or - in a large sub-account - looked up by the emails and
+ * phones in the file), onImportComplete. Optional: pipelines, subAccount, assignees
  * (loaded here when not passed), currency (else the sub-account's).
  */
 export default function ImportOpportunitiesModal({
@@ -97,7 +99,9 @@ export default function ImportOpportunitiesModal({
   const [skipAutomation, setSkipAutomation] = useState(false);
   const [dateOrderChoice, setDateOrderChoice] = useState(null); // null = detect
 
-  const [lookups, setLookups] = useState({ pipelines: null, subAccount: null, assignees: null, customFields: [], contacts: null });
+  // lookups.contacts: every contact of the sub-account (null: not loaded, or too many to load - see contactMatch).
+  const [lookups, setLookups] = useState({ pipelines: null, subAccount: null, assignees: null, customFields: [], contacts: null, tooManyContacts: false });
+  const [contactMatch, setContactMatch] = useState({ rows: null, contacts: null, failed: false, done: 0, total: 0 });
   const [existing, setExisting] = useState({ loading: false, deals: null, limited: false, failed: false });
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [outcome, setOutcome] = useState(null); // { results, counts }
@@ -108,7 +112,6 @@ export default function ImportOpportunitiesModal({
   }, [pipelinesProp, lookups.pipelines, activePipeline]);
   const subAccount = subAccountProp || lookups.subAccount;
   const assignees = useMemo(() => assigneesProp || lookups.assignees || [], [assigneesProp, lookups.assignees]);
-  const contactList = useMemo(() => contacts || lookups.contacts || [], [contacts, lookups.contacts]);
   const currency = currencyProp || currencyFor(subAccount);
   const allowDuplicates = subAccount?.opportunity_settings?.allow_duplicate_opportunities === true;
   const dupMode = duplicateMode || (allowDuplicates ? "create" : "skip");
@@ -165,9 +168,9 @@ export default function ImportOpportunitiesModal({
         .catch(() => null);
     }
     if (!contacts) {
-      getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId)))
-        .then((snap) => set({ contacts: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
-        .catch(() => set({ contacts: [] }));
+      loadAccountContacts(accountId, { preview: 1 })
+        .then((res) => set(res.complete ? { contacts: res.contacts, tooManyContacts: false } : { contacts: null, tooManyContacts: true }))
+        .catch(() => set({ contacts: null, tooManyContacts: true })); // look the file's contacts up instead
     }
     return () => { cancelled = true; };
   }, [open, accountId]);
@@ -207,8 +210,25 @@ export default function ImportOpportunitiesModal({
       forceOwner
     });
   }, [inReview, dataRows, mapping, pipelines, defaultPipeline, defaultStageId, defaultStages, assignees, lookups.customFields, dateOrder, forceOwner]);
+
+  // A sub-account with too many contacts to load: look up the ones the file mentions, by email and phone.
+  const lookUp = open && inReview && !contacts && lookups.tooManyContacts && rows.length > 0;
+  useEffect(() => {
+    if (!lookUp || contactMatch.rows === rows) return undefined;
+    let cancelled = false;
+    setContactMatch({ rows, contacts: null, failed: false, done: 0, total: 0 });
+    findImportContacts(accountId, rows, (done, total) => { if (!cancelled) setContactMatch((m) => ({ ...m, done, total })); })
+      .then((list) => { if (!cancelled) setContactMatch((m) => ({ ...m, contacts: list })); })
+      .catch((err) => {
+        console.warn("Existing contacts could not be looked up:", err?.code || err?.message);
+        if (!cancelled) setContactMatch((m) => ({ ...m, contacts: [], failed: true }));
+      });
+    return () => { cancelled = true; };
+  }, [lookUp, rows, accountId]);
+  const contactList = contacts || lookups.contacts || (contactMatch.rows === rows ? contactMatch.contacts : null);
+
   const plan = useMemo(
-    () => (inReview && existing.deals ? planImport(rows, { contacts: contactList, deals: existing.deals, duplicateMode: dupMode, createContacts }) : null),
+    () => (inReview && existing.deals && contactList ? planImport(rows, { contacts: contactList, deals: existing.deals, duplicateMode: dupMode, createContacts }) : null),
     [inReview, rows, contactList, existing.deals, dupMode, createContacts]
   );
   const summary = useMemo(() => (plan ? summarizePlan(plan) : null), [plan]);
@@ -557,6 +577,7 @@ export default function ImportOpportunitiesModal({
                 <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3">
                   <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
                   Checking your existing contacts and opportunities…
+                  {lookUp && contactMatch.total > 0 && <span className="tabular-nums">{contactMatch.done.toLocaleString()} of {contactMatch.total.toLocaleString()}</span>}
                 </div>
               ) : (
                 <>
@@ -567,6 +588,12 @@ export default function ImportOpportunitiesModal({
                     <Stat label="Problems" value={summary.fail} danger={summary.fail > 0} />
                     <Stat label="New contacts" value={summary.newContacts} muted />
                   </div>
+                  {lookUp && contactMatch.failed && (
+                    <p role="alert" className="flex items-start gap-1.5 text-[12.5px] text-amber-300">
+                      <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      Existing contacts couldn&apos;t be checked, so rows may create contacts you already have. Go back and try again.
+                    </p>
+                  )}
                   {(existing.limited || existing.failed) && (
                     <p className="flex items-start gap-1.5 text-[12.5px] text-amber-300">
                       <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
