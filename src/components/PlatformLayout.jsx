@@ -4,7 +4,7 @@ import PageLoader from "@/components/PageLoader";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Building2, Shield, Users, Settings,
-  Globe, LogOut, ChevronDown, ArrowRight, Search, Menu, ChevronLeft, CornerUpLeft, Lightbulb
+  Globe, LogOut, ChevronDown, ArrowRight, Search, Menu, ChevronLeft, CornerUpLeft, Headset, Lightbulb
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
@@ -21,6 +21,7 @@ import {
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import QuickNotesWidget from "./QuickNotesWidget";
+import HelpMenu from "@/components/help/HelpMenu";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
 import { useNoIndex } from "@/hooks/usePageHead";
 
@@ -29,6 +30,7 @@ const platformNavItems = [
   { label: "Agencies", icon: Shield, path: "/platform/agencies" },
   { label: "Sub-Accounts", icon: Building2, path: "/platform/sub-accounts" },
   { label: "Users & Roles", icon: Users, path: "/platform/users" },
+  { label: "Customer Support", icon: Headset, path: "/platform/support" },
   { label: "Suggestions", icon: Lightbulb, path: "/platform/suggestions" },
   { label: "Platform Settings", icon: Settings, path: "/platform/settings" },
 ];
@@ -283,6 +285,7 @@ export default function PlatformLayout() {
             <span aria-hidden="true" className="mx-1 hidden h-5 w-px bg-line sm:block" />
 
             <QuickNotesWidget />
+            <HelpMenu supportPath="/platform/support" suggestionsPath="/ideas" />
 
             {user && (
               <DropdownMenu>
@@ -318,10 +321,6 @@ export default function PlatformLayout() {
                   <DropdownMenuItem onClick={() => navigate("/platform/settings")} className="flex cursor-pointer items-center gap-2 text-[13px]">
                     <Settings aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                     <span>Platform Settings</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate("/ideas", { state: { suggest: true, from: location.pathname } })} className="flex cursor-pointer items-center gap-2 text-[13px]">
-                    <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                    <span>Suggest an Improvement</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={logout} className="flex cursor-pointer items-center gap-2 text-[13px] text-red-300 focus:text-red-300">

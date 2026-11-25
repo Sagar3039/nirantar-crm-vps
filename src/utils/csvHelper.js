@@ -705,11 +705,11 @@ export function importWriteError(err) {
 }
 
 /**
- * Up to 2,000 rows go out at once, then 40 a second: the triggers that follow every contact (audit log, lead score,
+ * The first 200 rows go out at once, then 40 a second: the triggers that follow every contact (audit log, lead score,
  * workflows) keep up with about 35-40 a second, and a faster import would hold up other people's workflows.
  * 75,000 rows take about half an hour.
  */
-export const IMPORT_PACE = Object.freeze({ perSecond: 40, burst: 2000 });
+export const IMPORT_PACE = Object.freeze({ perSecond: 40, burst: 200 });
 
 /** Saves import operations ({ kind: "create" | "update", id, data }) to Firestore, 200 in one batched write. */
 const firestoreImportWriter = {

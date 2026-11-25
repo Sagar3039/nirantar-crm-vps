@@ -11,7 +11,7 @@ import StartTrialScreen from "@/components/billing/StartTrialScreen";
 import { AGENCY_ROUTE_FEATURE } from "@/lib/planAccess";
 import {
   LayoutDashboard, Building2, GitBranch, Settings, ChevronDown, PuzzleIcon,
-  Globe, BookOpen, Handshake, Lightbulb, Link2, ExternalLink,
+  Globe, BookOpen, Handshake, Link2, ExternalLink,
   Camera, Menu, ChevronLeft,
   LogOut, Shield, Check, Lock, Rocket
 } from "lucide-react";
@@ -24,6 +24,7 @@ import QuickNotesWidget from "./QuickNotesWidget";
 import Dialer from "./Dialer";
 import NavSearchBar from "./search/NavSearchBar";
 import NotificationBell from "./notifications/NotificationBell";
+import HelpMenu from "@/components/help/HelpMenu";
 import useAgencyBranding, { useApplyBranding } from "@/components/settings/agency/useAgencyBranding";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
 import { agencyMenuLinks, customLinkPath, isSafeUrl } from "@/components/settings/agency/customLinks";
@@ -61,7 +62,6 @@ const expansionNavItems = [
   { label: "Add-Ons", icon: PuzzleIcon, path: "/add-ons" },
   { label: "Affiliate Portal", icon: Handshake, path: "/affiliate" },
   { label: "Template Library", icon: BookOpen, path: "/templates" },
-  { label: "Ideas", icon: Lightbulb, path: "/ideas" },
 ];
 
 /**
@@ -408,6 +408,7 @@ export default function Layout() {
             {labEnabled(agency, "agency_header_dialer") && <Dialer />}
             {labEnabled(agency, "agency_quick_notes") && <QuickNotesWidget />}
             <NotificationBell />
+            <HelpMenu supportPath="/support" suggestionsPath="/ideas" />
 
             {user && (
               <DropdownMenu>
@@ -441,10 +442,6 @@ export default function Layout() {
                   <DropdownMenuItem onClick={() => navigate("/settings")} className="flex cursor-pointer items-center gap-2 text-[13px]">
                     <Settings aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                     <span>Agency Settings</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate("/ideas", { state: { suggest: true, from: location.pathname } })} className="flex cursor-pointer items-center gap-2 text-[13px]">
-                    <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                    <span>Suggest an Improvement</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={logout} className="flex cursor-pointer items-center gap-2 text-[13px] text-red-300 focus:text-red-300">

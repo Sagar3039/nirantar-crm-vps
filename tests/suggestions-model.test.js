@@ -177,13 +177,20 @@ describe('wiring', () => {
     assert.match(app, /<Route path="\/ideas" element={<Ideas \/>} \/>/);
   });
 
-  it('menus: sub-account sidebar (every role, plan and feature switch) and the three user menus', () => {
+  it('the "?" help menu in every top bar, beside notifications: Customer Support and Suggest an Improvement', () => {
+    const help = read('src/components/help/HelpMenu.jsx');
+    assert.match(help, /label: "Customer Support"/);
+    assert.match(help, /label: "Suggest an Improvement"/);
+    assert.match(help, /suggest: true, from: pathname/);
+    assert.match(help, /aria-label="Help"/);
+    assert.match(read('src/components/SubAccountLayout.jsx'), /<NotificationBell \/>\s*<HelpMenu supportPath=\{`\/account\/\$\{accountId\}\/support`\} suggestionsPath=\{`\/account\/\$\{accountId\}\/suggestions`\} \/>/);
+    assert.match(read('src/components/Layout.jsx'), /<NotificationBell \/>\s*<HelpMenu supportPath="\/support" suggestionsPath="\/ideas" \/>/);
+    assert.match(read('src/components/PlatformLayout.jsx'), /<HelpMenu supportPath="\/platform\/support" suggestionsPath="\/ideas" \/>/);
     const sub = read('src/components/SubAccountLayout.jsx');
-    assert.equal(sub.match(/\{suggestionsRow\((true|false)\)\}/g).length, 2, 'desktop and mobile');
-    assert.match(sub, /segment !== "suggestions"/, 'the enabled_features switch never hides it');
-    for (const f of ['SubAccountLayout', 'Layout', 'PlatformLayout']) {
-      assert.match(read(`src/components/${f}.jsx`), /Suggest an Improvement/, f);
-      assert.match(read(`src/components/${f}.jsx`), /suggest: true, from: location\.pathname/, f);
+    assert.match(sub, /segment !== "suggestions" && segment !== "support"/, 'the enabled_features switch never hides them');
+    // One place only: not in the sidebars or the user menus any more.
+    for (const f of ['SubAccountLayout', 'Layout']) {
+      assert.doesNotMatch(read(`src/components/${f}.jsx`), /Suggest an Improvement|suggestionsRow|label: "Ideas"/, f);
     }
     assert.match(read('src/components/PlatformLayout.jsx'), /label: "Suggestions", icon: Lightbulb, path: "\/platform\/suggestions"/);
   });

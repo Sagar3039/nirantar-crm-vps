@@ -2326,7 +2326,9 @@ export default function AccountContacts() {
             {/* Pagination */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
               <p className="tabular-nums">
-                {listTotal === 0
+                {large && largeList.total === null && paginatedContacts.length > 0
+                  ? <>Showing the first <span className="text-ink-2">{paginatedContacts.length}</span> matches</>
+                  : listTotal === 0
                   ? "No contacts"
                   : <>Showing <span className="text-ink-2">{rangeStart}–{rangeEnd}</span> of <span className="text-ink-2">{listTotal.toLocaleString()}</span></>}
               </p>
