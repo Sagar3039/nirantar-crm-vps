@@ -553,6 +553,16 @@
       "label": "Suggestion Comment Deleted",
       "kind": "delete"
     },
+    "suggestion.note_added": {
+      "module": "settings",
+      "label": "Suggestion Note Added",
+      "kind": "create"
+    },
+    "suggestion.note_deleted": {
+      "module": "settings",
+      "label": "Suggestion Note Deleted",
+      "kind": "delete"
+    },
     "suggestion.exported": {
       "module": "settings",
       "label": "Suggestions Exported",

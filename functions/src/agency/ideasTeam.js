@@ -214,7 +214,7 @@ function createIdeasTeam({ db, board, audit = async () => {}, now = () => Date.n
     return { idea: row(after), notified };
   }
 
-  async function note({ viewer, profile = null, ideaId, body }) {
+  async function note({ viewer, caller, profile = null, ideaId, body }) {
     const text = M.plainText(body, { multiline: true });
     if (!text) throw bad("Write a note first.");
     if (text.length > LIMITS.noteMax) throw bad(`A note can be at most ${LIMITS.noteMax} characters.`);
@@ -222,14 +222,18 @@ function createIdeasTeam({ db, board, audit = async () => {}, now = () => Date.n
     const ref = col("IdeaNote").doc();
     const doc = { idea_id: d.id, body: text, created_by: viewer.uid, created_by_name: M.profileName(profile) || null, created_at: iso() };
     await ref.set(doc);
+    await log(caller, "suggestion.note_added", d, `Internal note on "${d.title}"`);
     return { note: { id: ref.id, body: text, author: doc.created_by_name || M.TEAM_NAME, mine: true, created_at: doc.created_at } };
   }
 
-  async function removeNote({ noteId }) {
+  async function removeNote({ caller, noteId }) {
     if (!idOk(noteId)) throw bad("Choose a note.");
     const ref = col("IdeaNote").doc(noteId);
-    if (!(await ref.get()).exists) throw new IdeaError("not-found", "This note no longer exists.");
+    const snap = await ref.get();
+    if (!snap.exists) throw new IdeaError("not-found", "This note no longer exists.");
+    const ideaId = snap.data().idea_id;
     await ref.delete();
+    await log(caller, "suggestion.note_deleted", { id: ideaId, title: null }, "An internal note on a suggestion was deleted");
     return { ok: true, id: noteId };
   }
 

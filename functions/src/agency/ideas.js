@@ -25,6 +25,7 @@ const { IdeaError, bad, LIMITS } = M;
 const SCAN_BATCH = 40;
 const MAX_SCAN = 400;
 const SEARCH_CANDIDATES = 200;
+const SIMILAR_CANDIDATES = 80;
 const COMMENT_PAGE = 30;
 /** People told about one status change or team reply, at most. */
 const MAX_NOTIFIED = 500;
@@ -259,12 +260,12 @@ function createIdeasService({ db, now = () => Date.now(), notifier = null, files
     }
   }
 
-  /** Posts whose keywords contain any of the search words (the SEARCH_CANDIDATES with the most votes). */
-  async function searchDocs(text, board) {
+  /** Posts whose keywords contain any of the search words (the `limit` with the most votes). */
+  async function searchDocs(text, board, limit = SEARCH_CANDIDATES) {
     const list = M.searchWords(text);
     if (!list.length) return [];
     const snap = await ideas().where("board", "==", board).where("keywords", "array-contains-any", M.searchTokens(list))
-      .orderBy("votes", "desc").limit(SEARCH_CANDIDATES).get();
+      .orderBy("votes", "desc").limit(limit).get();
     return snap.docs.map(docOf);
   }
 
@@ -319,7 +320,7 @@ function createIdeasService({ db, now = () => Date.now(), notifier = null, files
     const text = [M.plainText(data.title).slice(0, 160), ...tags].filter(Boolean).join(" ");
     const list = M.meaningfulWords(M.searchWords(text));
     if (!list.length) return { items: [] };
-    const docs = (await searchDocs(list.map((w) => w.raw).join(" "), "live")).filter((d) => d.id !== data.exceptId);
+    const docs = (await searchDocs(list.map((w) => w.raw).join(" "), "live", SIMILAR_CANDIDATES)).filter((d) => d.id !== data.exceptId);
     return { items: await presentList(M.similarIdeas(docs, text), viewer) };
   }
 
@@ -663,10 +664,10 @@ function createIdeasService({ db, now = () => Date.now(), notifier = null, files
         const cur = await ref.get();
         if (cur.exists && count > 1) {
           // created_at stays, so the bell entry is raised without another push.
-          await ref.set({ ...cur.data(), title: `${count} new suggestions`, body: `Latest: ${idea.title}`.slice(0, 300), read: false });
+          await ref.set({ ...cur.data(), title: `${count} new suggestions`, body: `Latest: ${idea.title}`.slice(0, 300), link: "/platform/suggestions", read: false });
         } else {
           await notifier.writeNotification(d.id, {
-            type: "suggestion_new", title: `New suggestion: ${idea.title}`, body: M.plainText(idea.body).slice(0, 200), link: "/platform/suggestions", record_id: idea.id,
+            type: "suggestion_new", title: `New suggestion: ${idea.title}`, body: M.plainText(idea.body).slice(0, 200), link: `/platform/suggestions?s=${idea.id}`, record_id: idea.id,
           }, id, { user: { ...d.data(), uid: d.id } });
         }
       }

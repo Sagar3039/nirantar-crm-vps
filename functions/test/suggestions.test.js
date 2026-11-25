@@ -382,7 +382,7 @@ test("status changes and team replies reach the author, voters and followers; un
 
 test("platform admins get one entry an hour for new suggestions, however many are posted", async () => {
   await post("staffA", "First idea of the hour");
-  assert.deepEqual([bell("pa").length, bell("pa2").length, bell("pa")[0].title, bell("pa")[0].link], [1, 1, "New suggestion: First idea of the hour", "/platform/suggestions"]);
+  assert.deepEqual([bell("pa").length, bell("pa2").length, bell("pa")[0].title, bell("pa")[0].link], [1, 1, "New suggestion: First idea of the hour", `/platform/suggestions?s=${mem.ids("Idea")[0]}`]);
   const at = bell("pa")[0].created_at;
   for (const k of [...mem.store.keys()].filter((x) => x.startsWith("Notification/"))) put(k, { ...get(k), read: true });
   await post("adminA", "Second idea of the hour");
@@ -414,6 +414,8 @@ test("console: status, priority, assignee, pins, release, notes; every change is
   const { note } = await call("pa", "admin_note", { ideaId: idea.id, body: "Ask about the API limits" });
   assert.equal((await call("pa2", "admin_get", { ideaId: idea.id })).notes[0].body, "Ask about the API limits");
   await call("pa2", "admin_delete_note", { noteId: note.id });
+  assert.deepEqual([...mem.store.values()].filter((v) => /^suggestion\.note/.test(v.action || "")).map((v) => v.action), ["suggestion.note_added", "suggestion.note_deleted"]);
+  assert.ok(!JSON.stringify([...mem.store.values()].filter((v) => /^suggestion\.note/.test(v.action || ""))).includes("API limits"), "the note itself is not copied into the audit log");
   assert.deepEqual((await call("pa", "admin_get", { ideaId: idea.id })).notes, []);
   assert.deepEqual((await call("pa", "admin_people")).people, ["Sagar Platform", "Second Admin"]);
   for (const [i, t] of ["one", "two", "three", "four", "five"].entries()) seedIdea(`pin${i}`, { title: `Pinned ${t}`, pinned: i < 4 });

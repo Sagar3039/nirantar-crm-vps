@@ -188,22 +188,24 @@ function meaningfulWords(list) {
   return rest.length ? rest : list || [];
 }
 
+/** A text as { set (words and their stems), list (distinct words) }, so hundreds of posts are ranked quickly. */
+function wordIndex(...texts) {
+  const list = [...new Set(texts.flatMap(words))];
+  return { list, set: new Set(list.flatMap((w) => [w, stem(w)])) };
+}
 /** 2 = the word itself, 1 = a word starting with it, 0 = not there. */
-function wordHit(docWords, w) {
-  let best = 0;
-  for (const d of docWords) {
-    if (d === w.raw || stem(d) === w.stem) return 2;
-    if (w.raw.length >= 2 && (d.startsWith(w.raw) || (w.stem.length >= MIN_PREFIX && d.startsWith(w.stem)))) best = 1;
-  }
-  return best;
+function wordHit(index, w) {
+  if (index.set.has(w.raw) || index.set.has(w.stem)) return 2;
+  const prefix = w.stem.length >= MIN_PREFIX ? w.stem : w.raw;
+  return index.list.some((d) => d.startsWith(prefix) || d.startsWith(w.raw)) ? 1 : 0;
 }
 
 /** How well a post matches the search words: { score, coverage (0..1), inTitle (words found in the title or tags) }. */
 function matchIdea(idea, list, { phrase = "" } = {}) {
   if (!list.length) return { score: 0, coverage: 0, inTitle: 0 };
-  const title = words(idea.title);
-  const tags = (idea.tags || []).flatMap(words);
-  const body = words(idea.body);
+  const title = wordIndex(idea.title);
+  const tags = wordIndex(...(idea.tags || []));
+  const body = wordIndex(String(idea.body || "").slice(0, 2000));
   let score = 0;
   let hits = 0;
   let inTitle = 0;
