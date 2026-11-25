@@ -219,7 +219,7 @@ test("workspace: the daily job deletes nothing before the date, and everything o
   assert.deepStrictEqual(left.map(([k]) => k), [], "nothing of the workspace is left");
   assert.ok(!db.store.has("ChatSession/cs1/messages/m1"), "subcollections go with their parent");
   assert.ok(!db.store.has("PaySettings/s1"), "the payment connection is deleted by id");
-  assert.deepStrictEqual(purged, ["accounts/s1/", "exports/s1/"], "uploaded files and export zips are deleted");
+  assert.deepStrictEqual(purged, ["accounts/s1/", "exports/s1/", "support/s1/"], "uploaded files, export zips and support screenshots are deleted");
   assert.ok(db.store.has("AuditLog/old"), "the audit trail is kept");
   for (const k of ["SubAccount/s2", "Contact/c2", "PaySettings/s2", "PayInvoice/inv2", "PayTransaction/tx2", "ChatSession/cs2", "ChatSession/cs2/messages/m1", "Contact/cb", "SubAccount/b1"]) {
     assert.ok(db.store.has(k), `${k} belongs to someone else and is untouched`);
@@ -318,7 +318,7 @@ test("lifecycle: files that cannot be deleted do not stop the purge, and are rep
   const events = db.ids("BillingEvent").map((id) => db.store.get(`BillingEvent/${id}`));
   const failed = events.find((e) => e.type === "sub_account.files_not_deleted");
   assert.deepStrictEqual(failed.data, { sub_account: "s1", prefixes: ["accounts/s1/"] });
-  assert.deepStrictEqual(events.find((e) => e.type === "sub_account.purged").data.files, { prefixes: 1, failed: 1 });
+  assert.deepStrictEqual(events.find((e) => e.type === "sub_account.purged").data.files, { prefixes: 2, failed: 1 });
 });
 
 // ------------------------------------------------------------------- agency ----
@@ -373,7 +373,7 @@ test("agency: after the date the existing purge deletes the agency, its workspac
     assert.ok(!db.store.has(k), `${k} is gone`);
   }
   for (const k of ["Agency/B", "SubAccount/b1", "Contact/cb", "Users/u_owner_b", "Users/u_staff_b", "Users/u_platform"]) assert.ok(db.store.has(k), `${k} is untouched`);
-  assert.deepStrictEqual(purged.sort(), ["accounts/s1/", "accounts/s2/", "exports/s1/", "exports/s2/"]);
+  assert.deepStrictEqual(purged.sort(), ["accounts/s1/", "accounts/s2/", "exports/s1/", "exports/s2/", "support/s1/", "support/s2/"]);
   assert.ok(authUsers.log.some(([op, uid]) => op === "delete" && uid === "u_owner"));
   const req = db.store.get("AccountDeletionRequest/agency_A");
   assert.strictEqual(req.status, "purged");
@@ -620,6 +620,18 @@ test("staff login: the sign-in, profile and personal tokens go; every record the
   assert.deepStrictEqual([entry.metadata.name, entry.metadata.email, entry.metadata.login], ["Sam Staff", "staff@acme.test", "deleted"]);
   assert.strictEqual(bell("u_owner").length, 1);
   await assert.rejects(svc.deleteStaffLogin({ targetUid: "u_staff", caller: caller("u_admin"), viaAccountId: "s1" }), (e) => e.code === "not-found");
+});
+
+test("staff login: what they asked Nirantar support goes with the login, other people's requests stay", async () => {
+  const { svc, caller, db, audits } = setup();
+  db.store.set("SupportRequest/r1", { created_by: "u_staff", subject: "Mine", sub_account_id: "s1", status: "open" });
+  db.store.set("SupportMessage/m1", { request_id: "r1", kind: "user", internal: false, body: "Help", created_by: "u_staff", files: [] });
+  db.store.set("SupportMessage/m2", { request_id: "r1", kind: "note", internal: true, body: "About them", created_by: "u_platform", files: [] });
+  db.store.set("SupportRequest/r2", { created_by: "u_admin", subject: "Theirs", sub_account_id: "s1", status: "open" });
+  db.store.set("SupportMessage/m3", { request_id: "r2", kind: "user", internal: false, body: "Other", created_by: "u_admin", files: [] });
+  await svc.deleteStaffLogin({ targetUid: "u_staff", caller: caller("u_admin"), viaAccountId: "s1" });
+  assert.deepStrictEqual([db.ids("SupportRequest"), db.ids("SupportMessage")], [["r2"], ["m3"]]);
+  assert.strictEqual(audits()[0].metadata.support_requests_deleted, 1);
 });
 
 test("staff login: a login that is also a course member is kept (sessions ended); a missing login is fine", async () => {

@@ -78,6 +78,9 @@ const Ideas = lazyWithRetry(() => import('./pages/Ideas'));
 const AccountSuggestions = lazyWithRetry(() => import('./pages/account/AccountSuggestions'));
 const SuggestionLink = lazyWithRetry(() => import('./pages/SuggestionLink'));
 const PlatformSuggestions = lazyWithRetry(() => import('./pages/platform/PlatformSuggestions'));
+const SupportPage = lazyWithRetry(() => import('./pages/SupportPage'));
+const SupportLink = lazyWithRetry(() => import('./pages/SupportLink'));
+const PlatformSupport = lazyWithRetry(() => import('./pages/platform/PlatformSupport'));
 const Notifications = lazyWithRetry(() => import('./pages/Notifications'));
 const MarketingPage = lazyWithRetry(() => import('./pages/LandingPage').then((m) => ({ default: m.MarketingPage })));
 const Login = lazyWithRetry(() => import('./pages/Login'));
@@ -224,6 +227,7 @@ const AuthenticatedApp = () => {
           <Route path="sub-accounts" element={<PlatformSubAccounts />} />
           <Route path="users" element={<PlatformUsers />} />
           <Route path="suggestions" element={<PlatformSuggestions />} />
+          <Route path="support" element={<PlatformSupport />} />
           <Route path="settings" element={<PlatformSettings />} />
         </Route>
       </Route>
@@ -251,6 +255,7 @@ const AuthenticatedApp = () => {
           <Route path="/affiliate" element={<AffiliatePortal />} />
           <Route path="/templates" element={<TemplateLibrary />} />
           <Route path="/ideas" element={<Ideas />} />
+          <Route path="/support" element={<SupportPage />} />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/custom/:linkId" element={<CustomLinkFrame />} />
@@ -293,11 +298,14 @@ const AuthenticatedApp = () => {
         <Route path="mobile-app" element={<AccountMobileApp />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="suggestions" element={<AccountSuggestions />} />
+        <Route path="support" element={<SupportPage />} />
         <Route path="custom/:linkId" element={<CustomLinkFrame />} />
       </Route>
       {/* Share links and notifications about a suggestion: opens the board of whoever follows it */}
       <Route path="/suggestions" element={<SuggestionLink />} />
       <Route path="/suggestions/:ideaId" element={<SuggestionLink />} />
+      {/* Notifications about a support request: opens the reader's own support page */}
+      <Route path="/support/:requestId" element={<SupportLink />} />
       {/* Exact GoHighLevel URL format support */}
       <Route path="/v2/location/:accountId/contacts/import" element={<LocationImportRedirect />} />
       <Route path="*" element={<PageNotFound />} />

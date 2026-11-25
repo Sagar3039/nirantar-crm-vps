@@ -14,7 +14,8 @@
  *   one staff login           deleteStaffLogin
  *       Removes the sign-in, the profile and that person's own connected mailbox / calendar tokens. It never touches a
  *       record they created or were assigned: those stay in the workspace exactly as they are. What they wrote on the
- *       platform-wide suggestions board becomes anonymous (agency/ideasErasure.js).
+ *       platform-wide suggestions board becomes anonymous (agency/ideasErasure.js); their support requests are deleted
+ *       (support/erasure.js).
  *
  * Legal hold: while any call recording of the workspace (or of any workspace of the agency) is on legal hold, a
  * deletion cannot be requested. The hold has to be released first, on purpose, by an admin (audited). Both sides
@@ -27,6 +28,7 @@
 const core = require("../billing/core");
 const { DELETION_REQUESTS } = require("../billing/lifecycle");
 const { eraseUserFromIdeas } = require("../agency/ideasErasure");
+const { eraseUserFromSupport } = require("../support/erasure");
 
 class DeletionError extends Error {
   constructor(code, message) {
@@ -59,7 +61,7 @@ function windowLabel(hours) {
 
 function createDeletionService({
   db, lifecycle, clock = () => Date.now(), notifier = null, writeAudit = async () => null, sendEmail = null, auth = null,
-  removeFile = null, // (Storage path) => deletes that file: the person's suggestion screenshots
+  removeFile = null, // (Storage path) => deletes that file: the person's suggestion and support screenshots
 }) {
   const col = (n) => db.collection(n);
   const iso = (ms) => new Date(ms).toISOString();
@@ -467,6 +469,7 @@ function createDeletionService({
     };
     // Suggestions board: their posts and comments stay, without their name; their votes and follows go.
     const board = await eraseUserFromIdeas(db, uid, { removeFile });
+    const support = await eraseUserFromSupport(db, uid, { removeFile }); // their requests, with every message and screenshot
     await col("Users").doc(uid).delete();
 
     const name = personLabel(target, uid);
@@ -478,7 +481,7 @@ function createDeletionService({
         // The audit entry is what still says who this uid was, for records that name it.
         name: target.display_name || target.full_name || null, email: target.email || null, role: target.role || null,
         workspaces: Array.isArray(target.assigned_subaccounts) ? target.assigned_subaccounts.slice(0, 20) : [],
-        login, ...removed, suggestions_made_anonymous: board.posts + board.comments,
+        login, ...removed, suggestions_made_anonymous: board.posts + board.comments, support_requests_deleted: support.requests,
       },
     });
     await tellAgencyOwners(target.agency_id, {

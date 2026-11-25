@@ -1418,6 +1418,10 @@ service cloud.firestore {
     match /IdeaComment/{docId} { allow read, write: if false; }
     match /IdeaNote/{docId} { allow read, write: if false; }
     match /IdeaTag/{docId} { allow read, write: if false; }
+    // Customer support: only through the `support` callable (functions/src/support). A request is private to the person
+    // who sent it and the support team; a thread also holds the team's internal notes.
+    match /SupportRequest/{docId} { allow read, write: if false; }
+    match /SupportMessage/{docId} { allow read, write: if false; }
 
     // ---- Billing (prototype, mock provider) ------------------------------
     // Written ONLY by Cloud Functions (Admin SDK) so a customer can never edit

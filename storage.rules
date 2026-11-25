@@ -193,6 +193,12 @@ service firebase.storage {
       allow read, write: if false;
     }
 
+    // Screenshots of support requests: private, no link. Only the `support` function opens them, for the person who sent
+    // them and the support team (functions/src/support/service.js).
+    match /support/{allPaths=**} {
+      allow read, write: if false;
+    }
+
     // Everything else (including the old composer path attachments/**) is closed.
     match /{allPaths=**} {
       allow read, write: if false;

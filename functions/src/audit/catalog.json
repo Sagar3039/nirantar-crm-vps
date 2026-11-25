@@ -568,6 +568,36 @@
       "label": "Suggestions Exported",
       "kind": "event"
     },
+    "support.replied": {
+      "module": "settings",
+      "label": "Support Reply",
+      "kind": "update"
+    },
+    "support.status_changed": {
+      "module": "settings",
+      "label": "Support Request Status Changed",
+      "kind": "update"
+    },
+    "support.updated": {
+      "module": "settings",
+      "label": "Support Request Updated",
+      "kind": "update"
+    },
+    "support.note_added": {
+      "module": "settings",
+      "label": "Support Note Added",
+      "kind": "create"
+    },
+    "support.note_deleted": {
+      "module": "settings",
+      "label": "Support Note Deleted",
+      "kind": "delete"
+    },
+    "support.exported": {
+      "module": "settings",
+      "label": "Support Requests Exported",
+      "kind": "event"
+    },
     "custom_field.created": {
       "module": "custom_fields",
       "label": "Custom Field Created",
@@ -943,7 +973,8 @@
     "subaccount": "subaccounts",
     "bulk_action": "bulk_actions",
     "social": "social",
-    "suggestion": "settings"
+    "suggestion": "settings",
+    "support": "settings"
   },
   "actorTypes": {
     "user": "Web User",

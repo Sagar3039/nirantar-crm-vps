@@ -89,7 +89,7 @@ const visit = async (url, { labels, extra, settings = false } = {}) => {
 
 // ---- agency level ----
 const AGENCY = ['Agency Dashboard', 'Sub-Accounts', 'Account Snapshots'];
-const agencyRoutes = ['/dashboard', '/contacts', '/contacts/import', '/pipelines', '/campaigns', '/automations', '/reports', '/sub-accounts', '/sub-accounts/acc1/config', '/prospecting' /* removed page: redirects to the dashboard */, '/snapshots', '/reselling', '/add-ons', '/affiliate', '/templates', '/ideas', '/custom/link1', '/team'];
+const agencyRoutes = ['/dashboard', '/contacts', '/contacts/import', '/pipelines', '/campaigns', '/automations', '/reports', '/sub-accounts', '/sub-accounts/acc1/config', '/prospecting' /* removed page: redirects to the dashboard */, '/snapshots', '/reselling', '/add-ons', '/affiliate', '/templates', '/ideas', '/support', '/custom/link1', '/team'];
 for (const r of agencyRoutes) await visit(r, { labels: AGENCY, settings: r === '/team' }); // /team redirects into Settings
 for (const tab of ['my-profile', 'company', 'team', 'billing', 'phone', 'email-services', 'api-keys', 'stripe']) {
   await visit(`/settings?tab=${tab}`, { labels: AGENCY, settings: true, extra: () => (document.querySelector('[role="alert"]') || settingsMenu()?.textContent.includes('My Profile') ? [] : ['Settings menu missing']) });
@@ -97,7 +97,7 @@ for (const tab of ['my-profile', 'company', 'team', 'billing', 'phone', 'email-s
 
 // ---- sub-account level ----
 const SUB = ['Launchpad', 'Dashboard', 'Conversations', 'Contacts'];
-const subRoutes = ['launchpad', 'dashboard', 'conversations', 'calendars', 'contacts', 'contacts/import', 'contacts/c1', 'opportunities', 'payments', 'ai-agents', 'marketing', 'automation', 'automation/wf1', 'automation/does-not-exist', 'sites', 'reputation', 'reporting', 'phone-system', 'recordings', 'memberships', 'media-storage', 'app-marketplace', 'mobile-app', 'suggestions'];
+const subRoutes = ['launchpad', 'dashboard', 'conversations', 'calendars', 'contacts', 'contacts/import', 'contacts/c1', 'opportunities', 'payments', 'ai-agents', 'marketing', 'automation', 'automation/wf1', 'automation/does-not-exist', 'sites', 'reputation', 'reporting', 'phone-system', 'recordings', 'memberships', 'media-storage', 'app-marketplace', 'mobile-app', 'suggestions', 'support'];
 for (const r of subRoutes) await visit(`/account/acc1/${r}`, { labels: SUB });
 for (const tab of ['business-profile', 'my-profile', 'billing', 'my-staff', 'calendars', 'integrations', 'tags']) {
   await visit(`/account/acc1/settings-account?tab=${tab}`, { labels: SUB, settings: true, extra: () => (document.querySelector('[role="alert"]') || settingsMenu()?.textContent.includes('Business Profile') ? [] : ['Settings menu missing']) });

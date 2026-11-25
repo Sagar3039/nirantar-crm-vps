@@ -1271,3 +1271,67 @@ status to Released in the console (with the version and a release-note link): th
 3. Start typing a similar title in the form: "Already suggested - vote instead?" appears.
 4. As a platform admin: change its status with a note; the author and the voter get a bell entry that opens the post.
 5. Merge a duplicate; its votes move once each. Export the CSV.
+
+## Customer support (requests, the team's inbox, contact details)
+
+What "Customer Support" in the **?** menu opens: who to contact, a message to the Nirantar support team, and the person's
+own requests with the answers. Platform admins answer them in **Platform → Support**.
+
+| Who | Where |
+|---|---|
+| Sub-account users (admin, staff, viewer) | `/account/{id}/support` |
+| Agency owners, platform admins | `/support` |
+| Platform admins (the inbox) | `/platform/support` |
+| Notifications | `/support/{requestId}` - names no account, opens the reader's own page |
+| Contact details | **Platform → Platform Settings → Customer support** |
+
+### What a deploy adds
+
+1. `firebase deploy --only firestore:indexes` - 8 new indexes (5 SupportRequest, 3 SupportMessage). **First**: until they
+   are built, the lists and the inbox answer with an error.
+2. Functions: `support` (new, us-west1, at most 3 instances). For data rights also `accountDeletion` and `lifecycleTick`;
+   `ideas` so that a suggestion posted from the support page keeps its page name.
+3. Hosting (`npm run build`, then `--only hosting`): pages, inbox, settings section, `/support` noindex headers.
+4. Rules: `--only firestore:rules,storage`. They only close the new collections and `support/**` explicitly (both were
+   closed by default already).
+
+No environment variables, no secrets, no scheduled job.
+
+### Contact card
+
+`SystemSettings/platform_config.support_contact` = `{ email, phone, whatsapp, help_url, hours }`, written by the settings
+page (the older `supportEmail` key is still removed on save). Browsers other than a platform admin's cannot read that
+document: the callable's `config` action hands out the checked values (a full e-mail address, a phone number, WhatsApp
+digits, an https link). People of a sub-account see their agency's support e-mail first (Settings → Company → White Label).
+Nothing set up: no card. When a support e-mail is set **and** the platform has its own e-mail sender (see 3b above), a new
+request is also e-mailed there; a failure never holds the request up.
+
+### Data
+
+- `SupportRequest` (one request: topic, subject, status, who sent it and from where) and `SupportMessage` (its thread:
+  messages, status lines, the team's internal notes). Both closed to browsers; everything goes through the callable.
+- **Privacy.** A request is private to the person who sent it and the platform admins: not to their colleagues, admins or
+  agency. Internal notes carry `internal: true` and no query made for a requester can return one. Recorded with a request:
+  the page without ids (`/account/:id/contacts/:id`), the app build and the browser.
+- **Screenshots** are in Storage under `support/{sub-account or ~}/{request}/` without any download link; the callable
+  streams one to its sender or a platform admin after checking again.
+- **Audit log.** Replies, notes, status, priority, assignee and exports are logged (agency `platform`, `support.*`) with the
+  request number only, never the subject, the text or the person.
+- **Data rights.** Deleting a login deletes that person's requests with every message, note, screenshot and bell entry; a
+  deleted platform admin's answers stay without a name. A purged sub-account takes the requests sent from it. Requests are
+  left out of workspace exports (they are personal).
+
+### Limits (functions/src/support/api.js, model.js)
+
+5 new requests and 60 replies a day per person, 12 screenshots a day (3 per message, 1.5 MB each, PNG / JPG / WebP checked
+by content). The same message twice within ten minutes is refused. Platform admins get one notification an hour for new
+requests and replies, however many there are.
+
+### Check
+
+1. Platform Settings → Customer support: fill in the details, save. As a sub-account viewer: **?** → Customer Support shows
+   them, the agency's address first.
+2. Send a message with a screenshot. As a colleague: it is nowhere to be seen. As a platform admin: the bell, then
+   Platform → Support → open it, add an internal note, reply.
+3. As the viewer: the bell opens the request, the note is not there; reply, mark it solved, reply again: it is open again.
+4. Export the CSV; look at the audit log (agency `platform`).
