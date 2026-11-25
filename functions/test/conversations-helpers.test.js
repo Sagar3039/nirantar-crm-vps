@@ -103,6 +103,46 @@ test("headers, html to text, stable ids", () => {
   assert.notEqual(H.stableId("email_in", "a"), H.stableId("email_in", "b"));
 });
 
+test("quoted history: wrapped Gmail lines, Outlook blocks, other languages, answers below the quote", () => {
+  const strip = (lines) => H.stripQuotedReply(lines.join("\r\n"));
+  assert.equal(strip(["Yes!", "", "On Thu, Nov 26, 2026 at 10:00 AM Acme Realty", "<reply+abcdefghabcdefghabcdefgh@in.example.com> wrote:", "", "> Shall we?"]), "Yes!");
+  assert.equal(strip(["Yes!", "", "On Thu, 26 Nov 2026 at 10:00,", "Acme Realty <hello@acme.com>", "wrote:", "> Shall we?"]), "Yes!");
+  assert.equal(strip(["Ja", "", "Am 26.11.2026 um 10:00 schrieb Acme:", "> Frage?"]), "Ja");
+  assert.equal(strip(["Oui", "", "Le jeu. 26 nov. 2026 à 10:00, Acme <a@b.co> a écrit :", "> Question ?"]), "Oui");
+  assert.equal(strip(["Yes", "", "________________________________", "From: Acme <a@b.co>", "Sent: Thursday", "To: Ann", "Subject: Quote", "", "Shall we?"]), "Yes");
+  assert.equal(strip(["Yes", "", "From: Acme <a@b.co>", "Sent: Thursday", "Subject: Quote", "", "Shall we?"]), "Yes");
+  assert.equal(strip(["Yes", "", "*From:* Acme <a@b.co>", "*Date:* Thursday", "", "Shall we?"]), "Yes");
+  assert.equal(strip(["Yes", "-----Original Message-----", "Old"]), "Yes");
+  assert.equal(strip(["On Thu, 26 Nov 2026, Acme wrote:", "> Shall we?", "", "Yes, below the quote."]), "Yes, below the quote.");
+  assert.equal(strip(["> Which colour?", "Blue", "> How many?", "Two"]), "Blue\nTwo");
+  // not history
+  assert.equal(strip(["Here is the address.", "From: the station, walk left"]), "Here is the address.\nFrom: the station, walk left");
+  assert.equal(strip(["On Monday I am away.", "As I wrote:", "call me"]), "On Monday I am away.\nAs I wrote:\ncall me");
+  assert.equal(strip(["---------- Forwarded message ---------", "From: Z <z@z.co>"]), "---------- Forwarded message ---------\nFrom: Z <z@z.co>");
+  assert.equal(strip(["On Thu, Acme wrote:", "> only a quote"]), "On Thu, Acme wrote:\r\n> only a quote", "nothing left: the whole text");
+  const started = Date.now();
+  H.stripQuotedReply(`${"Am x schrieb y\n".repeat(4000)}${"On ".repeat(20000)}`);
+  assert.ok(Date.now() - started < 2000);
+});
+
+test("addresses are read from a bounded piece of a header", () => {
+  const started = Date.now();
+  assert.deepEqual(H.extractAddresses(`Ann <Ann@x.com>, ${"a".repeat(2000000)}`), ["ann@x.com"]);
+  assert.ok(Date.now() - started < 2000);
+});
+
+test("plainEmailError: our sentences pass, provider text never does", () => {
+  const say = (message, extra = {}) => H.plainEmailError(Object.assign(new Error(message), extra));
+  assert.equal(say("Wallet balance is too low, so sending is paused."), "Wallet balance is too low, so sending is paused.");
+  assert.equal(say("AWS SES: x", { userMessage: "The email service isn't available right now." }), "The email service isn't available right now.");
+  for (const raw of ["AWS SES: Email address is on the suppression list for your account", "SendGrid: Maximum credits exceeded", "Gmail API: Backend Error", "MessageRejected: Sending paused for this account", "connect ETIMEDOUT 1.2.3.4:443"]) {
+    assert.match(say(raw), /email service refused it or didn't answer/, raw);
+  }
+  assert.match(say("Email address is not verified. The following identities failed the check in region AP-SOUTHEAST-2: a@b.co"), /sender address isn't verified/);
+  assert.match(say("internal"), /Try again in a moment/);
+  assert.match(H.plainEmailError(null), /couldn't be sent/);
+});
+
 test("validateSchedule: channel, time window, body, email subject", () => {
   const now = Date.parse("2026-11-15T10:00:00Z");
   const ok = H.validateSchedule({ channel: "SMS", send_at: "2026-11-15T11:00:00Z", body: " hi " }, now);

@@ -228,6 +228,34 @@ test("scheduled send: refused when the person who scheduled it lost access", asy
   assert.equal(sent.sms.length, 0);
 });
 
+test("scheduled send: the per-minute limit waits; an empty wallet fails at once and says so; provider text is never stored", async () => {
+  seed();
+  const emailModule = require("../src/email");
+  const { HttpsError } = require("firebase-functions/v2/https");
+  const base = { sub_account_id: "s1", contact_id: "c1", created_by: "u1", created_by_name: "Agent One", attachments: [], status: "scheduled", channel: "email", to: "ann@x.com", subject: "S", body: "B", send_at: "2026-01-01T10:00:00.000Z" };
+  const now = { nowIso: "2026-01-01T10:00:30.000Z" };
+  const perform = emailModule.performEmailSend;
+  const run = async (err, over = {}) => {
+    store.set("ScheduledMessage/w1", { ...base, ...over });
+    emailModule.performEmailSend = async () => { throw err; };
+    return [await runDueScheduledMessages(now), store.get("ScheduledMessage/w1")];
+  };
+  try {
+    let [r, m] = await run(new HttpsError("resource-exhausted", "Too many email requests for this account (60/min limit)."));
+    assert.deepEqual([r.retried, m.status, m.rate_limited], [1, "scheduled", 1]);
+    [r, m] = await run(new HttpsError("resource-exhausted", "Too many email requests for this account (60/min limit)."), { rate_limited: 60 });
+    assert.deepEqual([r.failed, m.status], [1, "failed"]);
+    [r, m] = await run(new HttpsError("resource-exhausted", "Wallet balance is too low, so sending is paused. Add funds in Settings."));
+    assert.deepEqual([r.failed, m.status], [1, "failed"]);
+    assert.match(m.error, /Wallet balance is too low/);
+    [r, m] = await run(new HttpsError("invalid-argument", "AWS SES: User: arn:aws:iam::1:user/x is not authorized"));
+    assert.equal(m.status, "failed");
+    assert.doesNotMatch(m.error, /AWS|arn:|iam/);
+  } finally {
+    emailModule.performEmailSend = perform;
+  }
+});
+
 // ---- scheduleMessage: the same send permissions as a live send; only the author or an admin changes a message ----
 
 const { scheduleMessage } = require("../src/conversations/scheduled").cloudFunctions;

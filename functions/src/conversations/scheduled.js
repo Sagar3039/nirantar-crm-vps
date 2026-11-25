@@ -15,11 +15,12 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { db } = require("../lib/admin");
 const { requireActiveUser, requireAccountAccess, loadSubAccount, isAdminOf, canSendMessages, assertCanSendMessages } = require("../lib/guard");
 const { MAILBOX_SECRETS } = require("../mailbox");
-const { validateSchedule, cleanAttachments, isChannelDnd, dndRefusalMessage, userCanAccessSubAccount } = require("./helpers");
+const { validateSchedule, cleanAttachments, isChannelDnd, dndRefusalMessage, userCanAccessSubAccount, plainEmailError } = require("./helpers");
 
 const COLL = "ScheduledMessage";
 const MAX_PENDING_PER_CONTACT = 50;
 const BATCH = 40;
+const MAX_RATE_LIMITED = 60; // sweeps (minutes) a message may wait for the send limit
 
 function contactName(c) {
   return `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.email || c.phone || "";
@@ -180,6 +181,12 @@ async function sendOne(msg) {
   return { activityId: res.activityId || null };
 }
 
+/**
+ * The per-minute send limit (lib/rateLimit.js), which clears by itself. A wallet that can't pay has the same error code
+ * but needs a person: that message fails and says so instead of waiting here forever.
+ */
+const isRateLimit = (err) => err?.code === "resource-exhausted" && /^too many /i.test(String(err?.message || ""));
+
 /** One sweep: sends every due message (bounded). Exported for tests. */
 async function runDueScheduledMessages({ nowIso = new Date().toISOString(), batch = BATCH } = {}) {
   const snap = await db.collection(COLL).where("status", "==", "scheduled").where("send_at", "<=", nowIso).orderBy("send_at").limit(batch).get();
@@ -192,13 +199,14 @@ async function runDueScheduledMessages({ nowIso = new Date().toISOString(), batc
       await d.ref.update({ status: "sent", sent_at: new Date().toISOString(), activity_id: activityId, error: null });
       result.sent++;
     } catch (err) {
-      if (err?.code === "resource-exhausted") {
+      if (isRateLimit(err) && (Number(msg.rate_limited) || 0) < MAX_RATE_LIMITED) {
         // Rate limited this minute: put it back, the next sweep sends it.
-        await d.ref.update({ status: "scheduled", claimed_at: null });
+        await d.ref.update({ status: "scheduled", claimed_at: null, rate_limited: (Number(msg.rate_limited) || 0) + 1 });
         result.retried++;
         continue;
       }
-      await d.ref.update({ status: "failed", error: String(err?.message || "Failed to send").slice(0, 500), failed_at: new Date().toISOString() });
+      const reason = msg.channel === "email" ? plainEmailError(err) : String(err?.message || "Failed to send");
+      await d.ref.update({ status: "failed", error: reason.slice(0, 500), failed_at: new Date().toISOString() });
       result.failed++;
     }
   }
