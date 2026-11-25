@@ -196,9 +196,9 @@ function createCustomSchemaService({ db, clock = () => new Date() }) {
     });
   }
 
-  const saveField = ({ input, ...rest }) => saveOne("field", { ...rest, data: cleanFieldInput(input), keyFor: (d) => N.customFieldKey(d.field_name, d.object_type) });
-  const saveValue = ({ input, ...rest }) => saveOne("value", { ...rest, data: cleanValueInput(input), keyFor: (d) => N.customValueKey(d.name) });
-  const saveFolder = ({ input, ...rest }) => saveOne("folder", { ...rest, data: cleanFolderInput(input), keyFor: null });
+  const saveField = async ({ input, ...rest }) => saveOne("field", { ...rest, data: cleanFieldInput(input), keyFor: (d) => N.customFieldKey(d.field_name, d.object_type) });
+  const saveValue = async ({ input, ...rest }) => saveOne("value", { ...rest, data: cleanValueInput(input), keyFor: (d) => N.customValueKey(d.name) });
+  const saveFolder = async ({ input, ...rest }) => saveOne("folder", { ...rest, data: cleanFolderInput(input), keyFor: null });
 
   /**
    * The default fields (and, with `folders`, the default folders) of a sub-account that has none. Any existing field
