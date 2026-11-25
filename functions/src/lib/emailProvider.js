@@ -41,12 +41,8 @@ function determineProvider(settings = {}) {
     return defaultProvider;
   }
 
-  // If SENDGRID_API_KEY is present and no AWS credentials, fallback to SendGrid, otherwise SES
-  if (process.env.SENDGRID_API_KEY && !process.env.AWS_ACCESS_KEY_ID && !process.env.AWS_SES_REGION) {
-    return "sendgrid";
-  }
-
-  return "ses";
+  // SES only when AWS is set up; otherwise SendGrid (whose missing key is reported in words people can act on).
+  return process.env.AWS_ACCESS_KEY_ID || process.env.AWS_SES_REGION ? "ses" : "sendgrid";
 }
 
 /**

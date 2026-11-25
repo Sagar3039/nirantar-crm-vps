@@ -302,7 +302,7 @@ test("public: book -> contact + mapped field + appointment + token; slot then ta
   assert.equal(appt.manage_base_url, "http://localhost:5173");
   const contact = [...store.entries()].find(([k]) => k.startsWith("Contact/"))[1];
   assert.equal(contact.custom_fields.cfCompany, "Initech");
-  assert.ok(sent.email.some((m) => m.to === "lee@x.com" && m.text.includes(`/appointment/${encodeURIComponent(res.manage_token)}`)));
+  assert.ok(sent.email.some((m) => [].concat(m.to).includes("lee@x.com") && m.text.includes(`/appointment/${encodeURIComponent(res.manage_token)}`)));
   assert.ok(sent.email.some((m) => Array.isArray(m.to) && m.to.includes("host@acme.com")), "assigned user notified");
   assert.equal(sent.sms.length, 1);
   assert.deepEqual(sent.pushes, [res.appointment_id]);
