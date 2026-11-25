@@ -3,7 +3,8 @@
  *
  *   FormSubmission    created          -> form_submitted (+ survey_submitted for multi-step forms)
  *   CampaignRecipient opened/clicked/bounced flips -> email_opened / email_clicked / email_bounced
- *                                         (tracking.js pixel + click redirect, sendgridEvents webhook)
+ *                                         (opens / clicks: tracking.js pixel and links, the one source for email with a
+ *                                         recipient row; bounces: growth/emailEvents.js, whichever service sent it)
  *   PayTransaction    status succeeded -> payment_received (+ order_submitted for payment links / checkout)
  *                     refunded_cents up -> payment_refunded
  *   PayInvoice        status sent      -> invoice_sent;  status paid -> invoice_paid

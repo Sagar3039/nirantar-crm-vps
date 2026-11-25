@@ -108,7 +108,8 @@ stub("../src/lib/rateLimit.js", { enforceRateLimit: async () => {} });
 stub("../src/lib/credentialsStore.js", { getTwilioCredDoc: async () => ({ default_country_code: "1" }), getEmailSettingsDoc: async () => ({}) });
 stub("../src/twilioMessaging.js", { deliverSms: async () => ({ sid: "SM1", formattedTo: "+1", isWhatsApp: false }) });
 stub("../src/mailbox.js", { MAILBOX_SECRETS: [], resolveSendingMailbox: async () => null, sendFromMailbox: async () => ({}) });
-stub("../src/email.js", { resolveDefaultSender: async () => ({ name: "T", email: "t@x.com", hasSendGrid: true }), sendEmailInternal: async () => ({ success: true }) });
+require("./helpers/fakeSender").fakeSender({ fromName: "T", fromEmail: "t@x.com" });
+stub("../src/email.js", { sendEmailInternal: async () => ({ success: true }) });
 
 const engine = require("../src/automation/engine");
 const emit = require("../src/automation/emit");

@@ -116,9 +116,9 @@ stub("../src/mailbox.js", {
   resolveSendingMailbox: async () => ({ provider: "google", email: "owner@x.com" }),
   sendFromMailbox: async (mb, m) => { sent.email.push({ ...m, via: "mailbox" }); return { from: "owner@x.com", provider: "google", id: "gm1" }; },
 });
+require("./helpers/fakeSender").fakeSender();
 stub("../src/email.js", {
-  resolveDefaultSender: async () => ({ name: "Sub One Team", email: "team@subone.com", hasSendGrid: true }),
-  sendEmailInternal: async (m) => { sent.email.push({ ...m, via: "sendgrid" }); return { success: true, id: "sg1", from: "team@subone.com" }; },
+  sendEmailInternal: async (m) => { sent.email.push({ ...m, via: "service" }); return { success: true, id: "ses1", provider: "ses", from: "team@subone.com" }; },
 });
 
 const engine = require("../src/automation/engine");

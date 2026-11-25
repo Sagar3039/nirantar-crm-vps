@@ -79,11 +79,10 @@ stub("../src/mailbox.js", {
   resolveSendingMailbox: async () => (mailboxState.connected ? { provider: "gmail" } : null),
   sendFromMailbox: async (mb, m) => { sent.email.push(m); return { from: "owner@x.com", provider: "gmail" }; },
 });
-// Platform sender (SendGrid) + default sender resolution: sub-account settings, then agency default.
-const senderState = { defaults: { name: "Sub One Team", email: "team@subone.com", hasSendGrid: true } };
+// The sub-account's email service (lib/emailSender.js), and sendEmailInternal on top of it.
+const emailService = require("./helpers/fakeSender").fakeSender();
 stub("../src/email.js", {
-  resolveDefaultSender: async () => senderState.defaults,
-  sendEmailInternal: async (m) => { sent.email.push({ ...m, via: "sendgrid" }); return { success: true, id: "sg1", from: m.from || senderState.defaults.email }; },
+  sendEmailInternal: async (m) => { sent.email.push({ ...m, via: "service" }); return { success: true, id: "ses1", provider: "ses", from: m.from || "team@subone.com" }; },
 });
 
 const runner = require("../src/automation/runner");
@@ -92,7 +91,7 @@ const engine = require("../src/automation/engine");
 function reset() {
   store.clear(); sent.sms.length = 0; sent.email.length = 0;
   mailboxState.connected = true;
-  senderState.defaults = { name: "Sub One Team", email: "team@subone.com", hasSendGrid: true };
+  emailService.reset();
 }
 function seed() {
   reset();
@@ -748,27 +747,38 @@ test("workflow email without a from name uses the sub-account / agency default s
   await runner.processEvents([created()], "evSender1");
   assert.strictEqual(sent.email[0].fromName, "Sub One Team", "mailbox send uses the configured sender name");
 
-  // no synchronized mailbox: falls back to the platform sender instead of failing
+  // no synchronized mailbox: the sub-account's email service carries it
   reset(); seed();
   mailboxState.connected = false;
   store.set("EmailTemplate/e1", { sub_account_id: "s1", subject: "Hello", body: "Body" });
   putWf(wf({ steps: [{ id: "b", kind: "action", type: "send_email", config: { template_id: "e1", from_name: "Promo Desk" } }] }));
   const [r] = await runner.processEvents([created()], "evSender2");
   assert.strictEqual(r.status, "success");
-  assert.strictEqual(sent.email[0].via, "sendgrid");
+  assert.strictEqual(sent.email[0].via, "service");
   assert.strictEqual(sent.email[0].senderName, "Promo Desk");
   assert.strictEqual(sent.email[0].subAccountId, "s1");
+  // SES events find it by its recipient row; its links are tracked by the CRM only; one-click unsubscribe works
+  const [rowId, row] = [...store.entries()].find(([k]) => k.startsWith("CampaignRecipient/"));
+  assert.deepStrictEqual(sent.email[0].tags, { recipient_id: rowId.split("/")[1] });
+  assert.strictEqual(sent.email[0].category, "workflow");
+  assert.strictEqual(sent.email[0].disableTracking, true);
+  assert.match(sent.email[0].headers["List-Unsubscribe"], /^<https:\/\/.+\/unsubscribe\/[0-9a-f]{36}>$/);
+  assert.strictEqual(sent.email[0].headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
+  assert.deepStrictEqual([row.status, row.provider, row.provider_message_id, row.delivered, row.email_account], ["sent", "ses", "ses1", false, "platform"]);
+  const act = [...store.entries()].find(([k, v]) => k.startsWith("Activity/") && v.type === "email")[1];
+  assert.deepStrictEqual([act.email_provider, act.provider_message_id, act.email_account], ["ses", "ses1", "platform"]);
 
   // nothing configured anywhere: a clear step failure, nothing sent
   reset(); seed();
   mailboxState.connected = false;
-  senderState.defaults = { name: "Nirantar CRM", email: "", hasSendGrid: false };
+  emailService.set({ ready: false, problem: "Email isn't set up for this account yet." });
   store.set("EmailTemplate/e1", { sub_account_id: "s1", subject: "Hello", body: "Body" });
   putWf(wf({ steps: [{ id: "b", kind: "action", type: "send_email", config: { template_id: "e1" } }] }));
   const [r3] = await runner.processEvents([created()], "evSender3");
   assert.strictEqual(r3.status, "failed");
   assert.strictEqual(sent.email.length, 0);
-  assert.match(getRun("evSender3_0_w1").steps[0].message, /no synchronized mailbox and no email sending service/);
+  assert.match(getRun("evSender3_0_w1").steps[0].message, /no synchronized mailbox, and the sub-account's email service cannot send: Email isn't set up for this account yet\./);
+  assert.doesNotMatch(getRun("evSender3_0_w1").steps[0].message, /SendGrid/);
 });
 
 test("Wait relative to the appointment start parks until that time; a passed time continues immediately", async () => {
