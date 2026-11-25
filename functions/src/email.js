@@ -8,7 +8,7 @@ const { enforceRateLimit } = require("./lib/rateLimit");
 const { MAILBOX_SECRETS, resolveSendingMailbox, sendFromMailbox } = require("./mailbox");
 const { db } = require("./lib/admin");
 const crypto = require("node:crypto");
-const { isChannelDnd, dndRefusalMessage, cleanAttachments, replyRouteToken, buildReplyToAddress, normalizeDomain } = require("./conversations/helpers");
+const { isChannelDnd, dndRefusalMessage, cleanAttachments, replyRouteToken, buildReplyToAddress } = require("./conversations/helpers");
 
 const EMAIL_RATE_LIMIT_PER_MINUTE = 60;
 
@@ -117,18 +117,18 @@ async function sendEmailInternal({ to, cc, bcc, subject, text, html, subAccountI
   return { success: true, id: result.id, provider: result.provider, from: result.from, to: recipientList };
 }
 
-/** Domain that receives replies through SendGrid Inbound Parse (wave/conversations.js emailInbound). Optional. */
+/** Domain that receives contacts' replies ("" when replies can't come back). */
 function inboundEmailDomain() {
-  return normalizeDomain(process.env.INBOUND_EMAIL_DOMAIN || "");
+  return require("./conversations/inboundDomain").getInboundDomain();
 }
 
 /**
  * Reply-To address that routes a contact's reply back into this sub-account's inbox:
- * reply+<token>@INBOUND_EMAIL_DOMAIN, where EmailReplyRoute/<token> = { sub_account_id, contact_id }. Returns null
- * (no Reply-To added) when INBOUND_EMAIL_DOMAIN is not configured.
+ * reply+<token>@<inbound domain>, where EmailReplyRoute/<token> = { sub_account_id, contact_id }. Returns null
+ * (no Reply-To added) when inbound email is not configured.
  */
 async function replyToForContact(accountId, contactId) {
-  const domain = inboundEmailDomain();
+  const domain = await inboundEmailDomain();
   if (!domain || !accountId || !contactId) return null;
   const token = replyRouteToken(accountId, contactId, process.env.INBOUND_EMAIL_WEBHOOK_KEY || "");
   await db.collection("EmailReplyRoute").doc(token).set(
@@ -256,9 +256,12 @@ async function performEmailSend(scopedAccountId, sender, data = {}) {
     }
   }
 
+  // Our answer lands in the contact's thread. The Activity's id travels with the email, so delivery events find it.
+  const headers = contact && scopedAccountId ? await require("./conversations/emailThread").threadHeadersFor(scopedAccountId, contact.id, subject) : {};
+  const activityRef = db.collection("Activity").doc();
   try {
     const result = mailbox
-      ? await sendFromMailbox(mailbox, { to: recipientList, subject, text, html, replyTo, fromName: senderName, attachments: files })
+      ? await sendFromMailbox(mailbox, { to: recipientList, subject, text, html, replyTo, fromName: senderName, attachments: files, headers })
       : await sendEmailInternal({
           to,
           cc,
@@ -270,10 +273,12 @@ async function performEmailSend(scopedAccountId, sender, data = {}) {
           from,
           replyTo,
           attachments: files,
+          headers,
           category: "conversation",
+          tags: { message_ref: activityRef.id },
         });
 
-    const activityRef = await db.collection("Activity").add({
+    await activityRef.set({
       type: "email",
       title: subject.trim(),
       description: text || require("./mailbox").htmlToText(html) || "",

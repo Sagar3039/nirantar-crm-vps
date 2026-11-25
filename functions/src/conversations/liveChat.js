@@ -502,7 +502,7 @@ function createLiveChat(overrides = {}) {
 
   // ---- agent replies (channels.deliverOutbound)
   async function replyToFor(accountId, contactId) {
-    const domain = String(dep("inboundEmailDomain")() || "");
+    const domain = String((await dep("inboundEmailDomain")()) || "");
     if (!domain) return null;
     const token = replyRouteToken(accountId, contactId, env().INBOUND_EMAIL_WEBHOOK_KEY || "");
     await db().collection("EmailReplyRoute").doc(token).set({ sub_account_id: accountId, contact_id: contactId, updated_at: iso() }, { merge: true });

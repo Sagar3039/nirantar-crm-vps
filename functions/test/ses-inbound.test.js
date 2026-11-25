@@ -380,10 +380,9 @@ test("S3 notifications: the message is fetched with the platform's own keys from
   ses.deps.awsFetch = async (args) => { calls.push(args); return new Response(raw, { headers: { "content-length": String(raw.length) } }); };
   const r = await post(received({ action: { type: "S3", topicArn: TOPIC, bucketName: "nirantar-inbound-123", objectKey: "inbound/abc+1=/x" } }));
   assert.equal(r.body.status, "stored");
-  assert.deepEqual(calls, [{
-    service: "s3", region: REGION, method: "GET", url: "https://nirantar-inbound-123.s3.ap-southeast-2.amazonaws.com/inbound/abc%2B1%3D/x",
-    credentials: { accessKeyId: "AKIATEST", secretAccessKey: "secret" },
-  }]);
+  const { credentials, ...asked } = calls[0];
+  assert.deepEqual([calls.length, asked], [1, { service: "s3", region: REGION, method: "GET", url: "https://nirantar-inbound-123.s3.ap-southeast-2.amazonaws.com/inbound/abc%2B1%3D/x" }]);
+  assert.deepEqual(await credentials(), { accessKeyId: "AKIATEST", secretAccessKey: "secret" });
   assert.equal(activities()[0].description, "Yes please!");
 });
 

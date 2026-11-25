@@ -18,7 +18,7 @@ const DOMAIN = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}
 const TOPIC = /^arn:aws(?:-[a-z]+)*:sns:([a-z0-9-]+):(\d{12}):[A-Za-z0-9_-]{1,256}$/;
 
 const deps = {
-  settings: () => require("../lib/credentialsStore").getEmailSettingsDoc(null),
+  settings: () => require("../lib/credentialsStore").getPlatformEmailRecord(),
   resolveMx: (domain) => dns.promises.resolveMx(domain),
   // DNS is only looked up by the deployed functions, never by tests or the emulator.
   checkMx: () => Boolean(process.env.K_SERVICE),
@@ -33,6 +33,12 @@ const cleanDomain = (value) => {
 /** Domain of SendGrid Inbound Parse (emailInbound), when one is configured. */
 const envInboundDomain = () => cleanDomain(process.env.INBOUND_EMAIL_DOMAIN);
 
+/** The platform's AWS sign-in: its IAM role, else its keys, else null. */
+function platformCredentials(record) {
+  const { hasSesRole, hasSesKeys, providerFor } = require("../lib/emailProvider");
+  return hasSesRole(record) || hasSesKeys(record) ? providerFor("ses", record, { platform: true }).credentials : null;
+}
+
 async function loadInboundConfig() {
   const doc = await deps.settings();
   const own = doc && !doc.agency_id ? doc : null; // a legacy default owned by an agency is not the platform's
@@ -46,7 +52,7 @@ async function loadInboundConfig() {
     topicArn: TOPIC.test(topicArn) ? topicArn : "",
     region: TOPIC.exec(topicArn)?.[1] || ses.region || process.env.AWS_SES_REGION || process.env.AWS_REGION || "ap-southeast-2",
     bucket: String(ses.inbound_bucket || "").trim(),
-    credentials: ses.access_key_id && ses.secret_access_key ? { accessKeyId: ses.access_key_id, secretAccessKey: ses.secret_access_key } : null,
+    credentials: platformCredentials(own),
   };
 }
 
