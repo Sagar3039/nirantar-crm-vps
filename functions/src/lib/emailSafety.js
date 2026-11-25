@@ -36,6 +36,8 @@ async function authLink(kind, email, continueUrl, { newEmail = null } = {}) {
     return (await make()) || null;
   } catch (err) {
     console.warn(`Could not create a ${kind} link: ${err?.code || err?.message}`);
+    // The app's address is missing from Firebase's authorized domains: the link still works, it just doesn't lead back.
+    if (err?.code === "auth/unauthorized-continue-uri" && continueUrl && kind !== "sign_in") return authLink(kind, email, null, { newEmail });
     return null;
   }
 }

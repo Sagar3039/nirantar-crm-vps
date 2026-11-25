@@ -45,7 +45,7 @@ export default function AcceptInvitation() {
   // Restricted invites need a verified email: after a password sign-up we email a verification link and wait here.
   const [needsVerify, setNeedsVerify] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
-  const [verifyMail, setVerifyMail] = useState("idle"); // "idle" | "sent" | "failed"
+  const [verifyMail, setVerifyMail] = useState("idle"); // "idle" | "sent" | "failed" | "verified" (nothing to send)
 
   // 1. Fetch and validate invitation details
   const fetchInvite = useCallback(async () => {
@@ -94,8 +94,8 @@ export default function AcceptInvitation() {
     try {
       const { sent, alreadyVerified } = await sendVerificationEmail(window.location.href);
       if (!sent && !alreadyVerified) throw new Error("Could not send the verification email. Try again in a few minutes.");
-      setVerifyMail("sent");
-      if (again) toast.success(alreadyVerified ? "Your email is already verified. Choose continue." : "Verification email sent again");
+      setVerifyMail(sent ? "sent" : "verified");
+      if (again && sent) toast.success("Verification email sent again");
     } catch (err) {
       console.warn("Could not send verification email:", err?.code || err?.message);
       setVerifyMail((was) => (was === "sent" ? was : "failed"));
@@ -355,6 +355,8 @@ export default function AcceptInvitation() {
                     This invitation is restricted to one address, so we need to confirm it is yours.{" "}
                     {verifyMail === "sent" ? (
                       <>Open the verification link we emailed to <strong>{user.email}</strong>, then come back and continue.</>
+                    ) : verifyMail === "verified" ? (
+                      <><strong>{user.email}</strong> is already verified. Choose continue.</>
                     ) : verifyMail === "failed" ? (
                       <>We couldn&apos;t email a verification link to <strong>{user.email}</strong>. Choose Resend email to try again.</>
                     ) : (

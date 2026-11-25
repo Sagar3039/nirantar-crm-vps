@@ -134,6 +134,7 @@ async function platformSender(platformSettings = deps.platformSettings) {
 }
 
 const sendOptions = (senderName, category) => ({ ...(senderName ? { senderName } : {}), ...(category ? { category } : {}) });
+const CATEGORY = { password: "password_reset", sign_in: "portal_sign_in", verify_email: "verify_email", change_email: "change_email" };
 
 /**
  * Deliver a one-time credential to `to` (see the file comment).
@@ -148,8 +149,6 @@ const sendOptions = (senderName, category) => ({ ...(senderName ? { senderName }
  *   senderName      display name
  *   send / platformSettings  overrides (memberships routes its sends through its own test hook)
  */
-const CATEGORY = { password: "password_reset", sign_in: "portal_sign_in", verify_email: "verify_email", change_email: "change_email" };
-
 async function deliverCredentialEmail({
   to, kind = "password", category = CATEGORY[kind], continueUrl = null, makeLink, linkMessage, idToken = null, newEmail = null,
   notice = null, noticeSubAccountId = null, senderName, send = deps.send, platformSettings = deps.platformSettings,
@@ -158,16 +157,16 @@ async function deliverCredentialEmail({
   if (await platformSender(platformSettings)) {
     try {
       const link = await makeLink();
-      if (link) {
-        const msg = await linkMessage(link);
-        await send({ to, ...msg, ...sendOptions(senderName, category), platformSender: true, disableTracking: true });
+      const msg = link ? await linkMessage(link) : null;
+      if (msg) {
+        await send({ to, ...msg, ...sendOptions(senderName, category), platformSender: true, disableTracking: true })
+          .catch((err) => { noteOutcome("platform", false); throw err; });
         noteOutcome("platform", true);
         noteOutcome("link", true);
         return { sent: true, delivery: "platform_email", error: null, notice_sent: false };
       }
       platformError = "Could not create the one-time link.";
     } catch (err) {
-      noteOutcome("platform", false);
       platformError = err?.userMessage || err?.message || String(err);
     }
     console.warn(`[credentialMail] platform sender failed for ${maskEmail(to)}, using Firebase Auth's email: ${platformError}`);

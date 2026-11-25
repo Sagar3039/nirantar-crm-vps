@@ -179,6 +179,18 @@ test("confirm address: a link never lands on somebody else's site", async () => 
   }
 });
 
+test("a link still goes out when our own address is not an authorized domain yet", async () => {
+  addUser("u1", "pat@a.com");
+  const real = adminAuth.generatePasswordResetLink;
+  adminAuth.generatePasswordResetLink = async (email, settings) => {
+    if (settings) throw Object.assign(new Error("Domain not allowlisted"), { code: "auth/unauthorized-continue-uri" });
+    return real(email, settings);
+  };
+  try { assert.deepEqual(await forgot("pat@a.com"), { ok: true, sent: true }); } finally { adminAuth.generatePasswordResetLink = real; }
+  assertOursWithLink(sentEmails[0], { to: "pat@a.com", category: "password_reset", senderName: "Agency A" });
+  assert.equal(oobCalls.length, 0);
+});
+
 test("confirm address: Firebase's own email for the person who is signed in", async () => {
   addUser("u1", "pat@a.com", { emailVerified: false });
   platformSender = null;

@@ -52,7 +52,7 @@ async function enforceDailyLimit(bucket, key, limitPerDay, { cost = 1, message =
   if (!ok) throw new HttpsError("resource-exhausted", message || `The daily limit of ${limitPerDay} is reached. Try again tomorrow.`);
 }
 
-/** A stable key for an address: the address itself is never written in a document id or field. */
+/** A stable key for an address (email or IP): the address itself is never written in a document id or field. */
 const hashKey = (value) => crypto.createHash("sha256").update(String(value)).digest("hex").slice(0, 32);
 
 /**
@@ -66,7 +66,7 @@ const hashKey = (value) => crypto.createHash("sha256").update(String(value)).dig
 async function enforceSendLimits({ bucket, key, cooldownMs = 0, max, windowMs, ip = "", ipBucket = "ip", ipMax = 15, what = "code", target = "email address" }) {
   const now = Date.now();
   const refs = [db.collection("RateLimits").doc(`${bucket}_${key}`)];
-  if (ip) refs.push(db.collection("RateLimits").doc(`${ipBucket}_${String(ip).replace(/[^a-zA-Z0-9]/g, "_")}`));
+  if (ip) refs.push(db.collection("RateLimits").doc(`${ipBucket}_${hashKey(ip)}`));
   await db.runTransaction(async (tx) => {
     const snaps = await Promise.all(refs.map((r) => tx.get(r)));
     const [mine, network] = snaps.map((s) => ((s.exists && s.data().history) || []).filter((ts) => now - ts < windowMs));
