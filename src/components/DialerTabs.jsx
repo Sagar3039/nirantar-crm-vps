@@ -30,19 +30,13 @@ import { carryOverflow } from "@/components/recordings/recordingsQuery";
 import { activityRecordingSid, mergeUniqueById } from "@/lib/recordingPlayback";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser } from "@/lib/permissions";
+import { useContactPicker } from "@/hooks/useContactPicker";
+import { SMALL_ACCOUNT_MAX } from "@/lib/contactsData";
+import { totalLabel } from "@/lib/accountStatsModel";
 
 
 import { confirmAction } from "@/components/app/confirm";
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, '==', v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
+
 const _addDoc = async (coll, data) => {
   const ref = await addDoc(collection(db, coll), data);
   return { id: ref.id, ...data };
@@ -109,10 +103,8 @@ const newestFirst = (a, b) => String(b.created_date || "").localeCompare(String(
 async function fetchRecentCalls(accountId, cursor) {
   const base = [where("sub_account_id", "==", accountId), where("type", "==", "call")];
   try {
-    const parts = [...base, orderBy("created_date", "desc")];
-    if (cursor) parts.push(startAfter(cursor));
-    parts.push(limit(RECENTS_PAGE));
-    const snap = await getDocs(query(collection(db, "Activity"), ...parts));
+    const after = cursor ? [startAfter(cursor)] : [];
+    const snap = await getDocs(query(collection(db, "Activity"), ...base, orderBy("created_date", "desc"), ...after, limit(RECENTS_PAGE)));
     return {
       items: snap.docs.map((d) => ({ id: d.id, ...d.data() })),
       cursor: snap.docs.length ? snap.docs[snap.docs.length - 1] : null,
@@ -289,34 +281,31 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
   );
 }
 
+/** Contacts that can be called, and the text filter over a loaded list. */
+const hasPhone = (c) => Boolean(c.phone);
+const matchesNameOrPhone = (c, text) => `${c.first_name || ""} ${c.last_name || ""} ${c.phone || ""}`.toLowerCase().includes(text.toLowerCase());
+
 export function ContactsTab({ accountId, onDial, isExpanded }) {
-  const [contacts, setContacts] = useState(null);
   const [q, setQ] = useState("");
+  // The whole list of a small sub-account; the newest contacts and a search in a large one.
+  const picker = useContactPicker(accountId, { query: q, match: matchesNameOrPhone, filter: hasPhone, max: SMALL_ACCOUNT_MAX });
 
-  useEffect(() => {
-    if (!accountId) return;
-    _getDocs("Contact", { sub_account_id: accountId })
-      .then(setContacts)
-      .catch(() => setContacts([]));
-  }, [accountId]);
+  if (picker.loading) return <TabLoading label="Loading contacts…" />;
 
-  if (contacts === null) return <TabLoading label="Loading contacts…" />;
-
-  const filtered = contacts
-    .filter((c) => c.phone)
-    .filter((c) => {
-      if (!q.trim()) return true;
-      const s = `${c.first_name || ""} ${c.last_name || ""} ${c.phone || ""}`.toLowerCase();
-      return s.includes(q.toLowerCase());
-    });
+  const filtered = picker.options;
 
   return (
     <div className="flex h-full flex-col">
       <div className="pb-2">
         <SearchInput value={q} onChange={setQ} placeholder="Search contacts…" className="min-w-0" />
+        {!picker.complete && !q.trim() && filtered.length > 0 && (
+          <p className="px-1 pt-1.5 text-[11.5px] text-ink-4">Newest of {totalLabel(picker)} contacts. Search to find anyone else.</p>
+        )}
       </div>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-        {filtered.length === 0 ? (
+        {filtered.length === 0 && picker.searching ? (
+          <TabLoading label="Searching…" />
+        ) : filtered.length === 0 ? (
           <EmptyTab
             icon={q.trim() ? Search : Users}
             label={q.trim() ? "No matching contacts" : "No contacts with phone numbers"}
@@ -560,17 +549,22 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
   );
 }
 
+/** "Import Missed" looks through this many missed calls at most. */
+const MISSED_CALLS_MAX = 500;
+
 export function QueueTab({ accountId, onDial, isExpanded }) {
   const [queue, setQueue] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddDrawer, setShowAddDrawer] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [contacts, setContacts] = useState([]);
   const [manualName, setManualName] = useState("");
   const [manualPhone, setManualPhone] = useState("");
   const [importing, setImporting] = useState(false);
 
   const storageKey = `nirantar_dialer_queue_${accountId || "default"}`;
+
+  const picker = useContactPicker(accountId, { query: searchQuery, enabled: showAddDrawer, preload: false, match: matchesNameOrPhone, filter: hasPhone, max: 5 });
+  const filteredContacts = searchQuery.trim() ? picker.options : [];
 
   // Load saved queue
   useEffect(() => {
@@ -598,13 +592,6 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
     }
   };
 
-  // Pre-load contacts for quick search
-  useEffect(() => {
-    if (!accountId) return;
-    _getDocs("Contact", { sub_account_id: accountId })
-      .then(setContacts)
-      .catch(() => setContacts([]));
-  }, [accountId]);
 
   const addToQueue = (item) => {
     const cleanNum = (item.phone || "").replace(/\D/g, "");
@@ -663,7 +650,8 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
         query(
           collection(db, "Activity"),
           where("sub_account_id", "==", accountId),
-          where("status", "==", "missed")
+          where("status", "==", "missed"),
+          limit(MISSED_CALLS_MAX)
         )
       ).catch(() => ({ docs: [] }));
 
@@ -701,17 +689,6 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
     }
   };
 
-  const filteredContacts = useMemo(() => {
-    if (!searchQuery.trim()) return [];
-    const q = searchQuery.toLowerCase();
-    return contacts
-      .filter((c) => c.phone)
-      .filter((c) => {
-        const full = `${c.first_name || ""} ${c.last_name || ""} ${c.phone || ""}`.toLowerCase();
-        return full.includes(q);
-      })
-      .slice(0, 5);
-  }, [contacts, searchQuery]);
 
   if (loading) return <TabLoading label="Loading queue…" />;
 
@@ -781,6 +758,9 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
             className="min-w-0"
           />
 
+          {searchQuery.trim() && filteredContacts.length === 0 && (picker.loading || picker.searching) && (
+            <p role="status" className="px-1 text-[12px] text-ink-4">Searching…</p>
+          )}
           {filteredContacts.length > 0 && (
             <ul className="max-h-28 divide-y divide-line overflow-y-auto rounded-lg border border-line bg-surface-1">
               {filteredContacts.map((c) => (

@@ -7,11 +7,11 @@ import {
 import { cn } from "@/lib/utils";
 import { PageHeader, PageTabs, Segmented, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
-import {
-  collection, query, where, getDocs, doc,
-  updateDoc, getDoc, writeBatch
-} from "firebase/firestore";
+import { doc, updateDoc, getDoc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { isLargeAccount, loadAccountContacts } from "@/lib/contactsData";
+import { countTagged, countTags, forEachTaggedContactPage } from "@/lib/accountStats";
+import { chunk, retagged, tagsOfContacts } from "@/lib/accountStatsModel";
 import { captureSnapshot, isPermissionDenied } from "@/utils/versionHistory";
 import {
   Dialog,
@@ -124,6 +124,9 @@ export default function TagsManager({ accountId }) {
   });
   const [categoryForm, setCategoryForm] = useState({ name: "", description: "" });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // A sub-account too large to list every contact: how many there are, and how many tags have been counted so far.
+  const [largeTotal, setLargeTotal] = useState(null);
+  const [counting, setCounting] = useState(null); // { done, total }
 
   // Load ACTUAL tags present on this sub-account and its contacts
   useEffect(() => {
@@ -145,45 +148,33 @@ export default function TagsManager({ accountId }) {
           "firstseg", "apollo", "client", "f-followup", "client lead", "leak", "scheduled"
         ]);
 
-        // 2. Fetch all Contacts for this sub-account to extract actual tag counts
-        const contactTagsMap = new Map();
+        // 2. The tags on the contacts and how many contacts have each. Small sub-account: from its whole list. Large one:
+        //    the saved tags plus those on the newest contacts, each counted by Firestore.
+        let contactTagsMap = new Map();
         try {
-          const contactQuery = query(collection(db, "Contact"), where("sub_account_id", "==", accountId));
-          const contactSnap = await getDocs(contactQuery);
-
-          contactSnap.docs.forEach(d => {
-            const c = d.data();
-            const cTags = c.tags || [];
-            const cCreated = c.created_date || c.created_at;
-            const cUpdated = c.updated_date || c.updated_at || cCreated;
-
-            cTags.forEach(rawTag => {
-              if (!rawTag || typeof rawTag !== "string") return;
-              const trimmed = rawTag.trim();
-              if (!trimmed) return;
-              const lower = trimmed.toLowerCase();
-
-              if (!contactTagsMap.has(lower)) {
-                contactTagsMap.set(lower, {
-                  name: trimmed,
-                  count: 1,
-                  earliestDate: cCreated,
-                  latestDate: cUpdated
-                });
-              } else {
-                const existing = contactTagsMap.get(lower);
-                existing.count++;
-                if (cCreated && (!existing.earliestDate || new Date(cCreated) < new Date(existing.earliestDate))) {
-                  existing.earliestDate = cCreated;
-                }
-                if (cUpdated && (!existing.latestDate || new Date(cUpdated) > new Date(existing.latestDate))) {
-                  existing.latestDate = cUpdated;
-                }
-              }
+          const { contacts, total, complete } = await loadAccountContacts(accountId);
+          contactTagsMap = tagsOfContacts(contacts);
+          if (!isCancelled) setLargeTotal(complete ? null : total);
+          if (!complete) {
+            const saved = [...(subData?.tags_meta || []).map(m => m?.name), ...(subData?.tags || [])];
+            for (const name of saved) {
+              const trimmed = typeof name === "string" ? name.trim() : "";
+              if (trimmed && !contactTagsMap.has(trimmed.toLowerCase())) contactTagsMap.set(trimmed.toLowerCase(), { name: trimmed });
+            }
+            const keys = [...contactTagsMap.keys()];
+            const counts = await countTags(accountId, keys.map(k => contactTagsMap.get(k).name), (done, all) => {
+              if (!isCancelled) setCounting({ done, total: all });
             });
-          });
+            // A tag nobody has is left out (as when the list is read); one that could not be counted stays, without a number.
+            keys.forEach((k, i) => {
+              if (counts[i] === 0) contactTagsMap.delete(k);
+              else contactTagsMap.get(k).count = counts[i];
+            });
+          }
         } catch (cErr) {
           console.warn("Could not query contacts:", cErr);
+        } finally {
+          if (!isCancelled) setCounting(null);
         }
 
         // 3. Build unified list of ACTUAL tags
@@ -341,34 +332,40 @@ export default function TagsManager({ accountId }) {
 
   // Contacts helper: rename or remove tag across all contacts in this sub-account
   const updateContactsTag = async (oldTagName, newTagName = null) => {
-    try {
-      const q = query(collection(db, "Contact"), where("sub_account_id", "==", accountId));
-      const snap = await getDocs(q);
-      const batch = writeBatch(db);
-      let count = 0;
-
-      snap.docs.forEach(d => {
-        const data = d.data();
-        const contactTags = data.tags || [];
-        const hasTag = contactTags.some(t => t.toLowerCase() === oldTagName.toLowerCase());
-
-        if (hasTag) {
-          let updatedTags;
-          if (newTagName) {
-            updatedTags = contactTags.map(t => t.toLowerCase() === oldTagName.toLowerCase() ? newTagName : t);
-          } else {
-            updatedTags = contactTags.filter(t => t.toLowerCase() !== oldTagName.toLowerCase());
-          }
-          batch.update(d.ref, { tags: updatedTags });
-          count++;
-        }
-      });
-
-      if (count > 0) {
+    const toastId = `tag-contacts-${oldTagName.toLowerCase()}`;
+    let changed = 0;
+    let progressShown = false;
+    // Firestore takes at most 500 writes per batch.
+    const save = async (contacts) => {
+      const updates = contacts
+        .map(c => ({ id: c.id, tags: retagged(c.tags, oldTagName, newTagName) }))
+        .filter(u => u.tags);
+      for (const part of chunk(updates, 400)) {
+        const batch = writeBatch(db);
+        part.forEach(u => batch.update(doc(db, "Contact", u.id), { tags: u.tags }));
         await batch.commit();
+        changed += part.length;
       }
+    };
+    try {
+      if (!(await isLargeAccount(accountId))) {
+        const { contacts, complete } = await loadAccountContacts(accountId);
+        if (complete) {
+          await save(contacts);
+          return;
+        }
+      }
+      // Large sub-account: page through the contacts that carry the tag, a few hundred at a time.
+      const total = await countTagged(accountId, oldTagName).catch(() => null);
+      await forEachTaggedContactPage(accountId, oldTagName, async (docs) => {
+        await save(docs.map(d => ({ id: d.id, ...d.data() })));
+        progressShown = true;
+        toast.loading(`${newTagName ? "Renaming" : "Removing"} "${oldTagName}" on contacts: ${changed.toLocaleString()}${total ? ` of ${total.toLocaleString()}` : ""}`, { id: toastId });
+      });
+      if (progressShown) toast.success(`"${oldTagName}" ${newTagName ? "renamed" : "removed"} on ${changed.toLocaleString()} contact${changed === 1 ? "" : "s"}`, { id: toastId });
     } catch (err) {
       console.warn("Failed to update contacts tag:", err);
+      if (progressShown || changed) toast.error(`Stopped after ${changed.toLocaleString()} contacts: "${oldTagName}" is still on the others. Try again.`, { id: toastId });
     }
   };
 
@@ -1156,7 +1153,7 @@ export default function TagsManager({ accountId }) {
       `"${((t.parent_name ? `${t.parent_name} > ` : "") + t.name).replace(/"/g, '""')}"`,
       `"${t.color || DEFAULT_TAG_COLOR}"`,
       `"${(t.category_name || "").replace(/"/g, '""')}"`,
-      t.contact_count || 0,
+      t.contact_count ?? "",
       `"${(t.description || "").replace(/"/g, '""')}"`,
       `"${t.created_at || ""}"`,
       `"${t.updated_at || ""}"`
@@ -1215,8 +1212,14 @@ export default function TagsManager({ accountId }) {
         <StatCard label="Top-Level Tags" value={stats.roots} />
         <StatCard label="Sub-Tags" value={stats.subTags} />
         <StatCard label="Categories" value={stats.categories} />
-        <StatCard label="Contacts Tagged" value={stats.contacts} />
+        <StatCard label="Contacts Tagged" value={`${stats.contacts.toLocaleString()}${tags.some(t => t.contact_count === null) ? "+" : ""}`} />
       </StatGrid>
+
+      {largeTotal !== null && !loading && (
+        <p className="text-[12.5px] text-ink-3">
+          This sub-account has {largeTotal.toLocaleString()} contacts: the counts are exact, and a tag that is only on older contacts and not in this list yet shows up once you create it here.
+        </p>
+      )}
 
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-line">
         <PageTabs
@@ -1414,7 +1417,9 @@ export default function TagsManager({ accountId }) {
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24 gap-3">
               <Loader2 aria-hidden="true" className="w-7 h-7 animate-spin text-blue-400" />
-              <p className="text-xs text-ink-3">Loading sub-account tags & hierarchy…</p>
+              <p className="text-xs text-ink-3 tabular-nums" role="status">
+                {counting ? `Counting contacts per tag: ${counting.done.toLocaleString()} of ${counting.total.toLocaleString()}…` : "Loading sub-account tags & hierarchy…"}
+              </p>
             </div>
           ) : activeTab === "tags" ? (
             /* TAGS TABLE (Tree or Flat View) */

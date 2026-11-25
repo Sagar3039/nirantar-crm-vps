@@ -1,10 +1,19 @@
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
-import { collection, query, where, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { useContactPicker } from "@/hooks/useContactPicker";
 
 const contactLabel = (c) =>
   `${c?.first_name || ""} ${c?.last_name || ""}`.trim() || c?.name || c?.email || c?.phone || c?.label || "Contact";
+
+const MIN_CHARS = 2;
+const matchesText = (c, text) => {
+  const lower = text.toLowerCase();
+  return (c.first_name || "").toLowerCase().includes(lower) ||
+    (c.last_name || "").toLowerCase().includes(lower) ||
+    `${c.first_name || ""} ${c.last_name || ""}`.toLowerCase().includes(lower) ||
+    (c.email || "").toLowerCase().includes(lower) ||
+    (c.phone || "").includes(lower);
+};
 
 /**
  * Multi-select contact search. Controlled when `selected` is passed (the parent's list is the
@@ -12,11 +21,11 @@ const contactLabel = (c) =>
  */
 export default function AsyncContactPicker({ accountId, onChange, selected }) {
   const [q, setQ] = useState("");
-  const [matches, setMatches] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const debounceRef = useRef(null);
-  const requestRef = useRef(0);
   const [internalSel, setInternalSel] = useState(() => (Array.isArray(selected) ? selected : []));
+  // A small sub-account's whole list (loaded once someone types), a Firestore search in a large one.
+  const picker = useContactPicker(accountId, { query: q, minChars: MIN_CHARS, preload: false, max: 20, match: matchesText });
+  const matches = picker.options;
+  const loading = picker.loading || picker.searching;
 
   const isControlled = selected !== undefined;
   const sel = isControlled ? (Array.isArray(selected) ? selected : []) : internalSel;
@@ -31,41 +40,7 @@ export default function AsyncContactPicker({ accountId, onChange, selected }) {
     sync(next);
   };
 
-  useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    const val = q.trim();
-    const requestId = ++requestRef.current;
-    if (val.length < 2 || !accountId) {
-      setMatches([]);
-      setLoading(false);
-      return undefined;
-    }
-    debounceRef.current = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const snap = await getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId)));
-        if (requestId !== requestRef.current) return; // a newer search superseded this one
-        const lower = val.toLowerCase();
-        setMatches(
-          snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((c) =>
-            (c.first_name || "").toLowerCase().includes(lower) ||
-            (c.last_name || "").toLowerCase().includes(lower) ||
-            `${c.first_name || ""} ${c.last_name || ""}`.toLowerCase().includes(lower) ||
-            (c.email || "").toLowerCase().includes(lower) ||
-            (c.phone || "").includes(lower)
-          ).slice(0, 20)
-        );
-      } catch (err) {
-        if (requestId === requestRef.current) setMatches([]);
-        console.warn("AsyncContactPicker: search query failed:", err);
-      } finally {
-        if (requestId === requestRef.current) setLoading(false);
-      }
-    }, 300);
-    return () => clearTimeout(debounceRef.current);
-  }, [q, accountId]);
-
-  const show = q.trim().length >= 2;
+  const show = q.trim().length >= MIN_CHARS;
 
   return (
     <div className="space-y-2">

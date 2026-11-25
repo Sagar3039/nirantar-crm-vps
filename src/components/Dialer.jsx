@@ -8,19 +8,11 @@ import { HoldAudioManager } from "@/utils/holdAudio";
 import { renderTemplate } from "@/lib/templateRender";
 import { listScoped } from "@/lib/tenantScope";
 import { afterCallPatch, newCallActivity, phoneLookupCandidates } from "@/lib/callLog";
+import { loadAccountContacts } from "@/lib/contactsData";
 
 // --- Web Audio tone helpers ---
 
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, '==', v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
+
 const _addDoc = async (coll, data) => {
   const ref = await addDoc(collection(db, coll), data);
   return { id: ref.id, ...data };
@@ -325,8 +317,9 @@ function InCallView({
 
   useEffect(() => {
     if (!accountId) return;
-    _getDocs("Contact", { sub_account_id: accountId })
-      .then((res) => setQuickContacts((res || []).filter((c) => c.phone)))
+    // Three quick-pick chips: the newest contacts are enough in a large sub-account.
+    loadAccountContacts(accountId, { preview: 30 })
+      .then((res) => setQuickContacts(res.contacts.filter((c) => c.phone)))
       .catch(() => {});
   }, [accountId]);
 

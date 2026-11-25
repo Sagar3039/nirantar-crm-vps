@@ -14,7 +14,7 @@
  *   SubAccount { business_currency, lost_reasons, opportunity_settings: { allow_duplicate_opportunities } }
  *   OpportunityView { sub_account_id, agency_id, owner_uid, name, shared, filters, sort, created_at }  (saved filters)
  */
-import { collection, query, where, onSnapshot, getDocs, writeBatch, doc, getCountFromServer } from "firebase/firestore";
+import { collection, query, where, limit, onSnapshot, getDocs, writeBatch, doc, getCountFromServer } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { currencyForAccount } from "@/lib/localeDefaults";
 
@@ -223,10 +223,10 @@ export function isRestrictedUser(user, accountId) {
 
 /**
  * One-time read of a sub-account's deals that works for restricted users too (owner + follower queries merged).
- * `conds` are extra equality filters, e.g. [["contact_id", id]] or [["pipeline_id", id]].
+ * `conds` are extra equality filters, e.g. [["contact_id", id]] or [["pipeline_id", id]]. `max`: read at most this many.
  */
-export async function fetchDeals({ accountId, uid = null, restricted = false, conds = [] }) {
-  const base = [where("sub_account_id", "==", accountId), ...conds.map(([f, v]) => where(f, "==", v))];
+export async function fetchDeals({ accountId, uid = null, restricted = false, conds = [], max = null }) {
+  const base = [where("sub_account_id", "==", accountId), ...conds.map(([f, v]) => where(f, "==", v)), ...(max ? [limit(max)] : [])];
   const queries = restricted && uid
     ? [query(collection(db, "Deal"), ...base, where("owner_id", "==", uid)), query(collection(db, "Deal"), ...base, where("follower_ids", "array-contains", uid))]
     : [query(collection(db, "Deal"), ...base)];

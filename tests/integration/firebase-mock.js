@@ -61,10 +61,16 @@ export const query = (ref, ...cs) => ({
 });
 export const getDocs = async (q) => snapshot(matches(q));
 export const getCountFromServer = async (q) => ({ data: () => ({ count: matchKeys(q).length }) });
-export const getAggregateFromServer = async (q) => ({ data: () => ({ count: matchKeys(q).length }) });
-export const count = () => ({}), sum = () => ({}), average = () => ({});
+// getAggregateFromServer(q, { n: count(), v: sum("value") }) answers under the caller's own names.
+export const count = () => ({ __agg: 'count' }), sum = (f) => ({ __agg: 'sum', f }), average = (f) => ({ __agg: 'average', f });
+export const getAggregateFromServer = async (q, spec = {}) => {
+  const keys = matchKeys(q);
+  const total = (f) => keys.reduce((n, k) => n + (Number(valueOf(k, f)) || 0), 0);
+  const of = (a) => (a?.__agg === 'sum' ? total(a.f) : a?.__agg === 'average' ? (keys.length ? total(a.f) / keys.length : null) : keys.length);
+  return { data: () => ({ count: keys.length, ...Object.fromEntries(Object.entries(spec).map(([k, a]) => [k, of(a)])) }) };
+};
 export const arrayRemove = (...v) => v, serverTimestamp = () => new Date().toISOString(), increment = (n) => n;
-export const getDoc = async (r) => ({ id: r.__id, exists: () => store.has(keyOf(r)), data: () => clone(store.get(keyOf(r))) });
+export const getDoc = async (r) => ({ id: r.__id, ref: r, exists: () => store.has(keyOf(r)), data: () => (store.has(keyOf(r)) ? clone(store.get(keyOf(r))) : undefined) });
 export const onSnapshot = (q, ...args) => {
   // Real SDK forms: (ref, next, error), (ref, options, next, error) and (ref, { next, error }).
   if (args[0] && typeof args[0] === 'object' && typeof args[0].next !== 'function' && typeof args[1] === 'function') args.shift();

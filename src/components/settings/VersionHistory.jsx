@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
-import { _getDocs, _deleteDoc } from "@/lib/firestoreCrud";
+import { _deleteDoc } from "@/lib/firestoreCrud";
+import { SMALL_ACCOUNT_MAX, countContacts, loadAccountContacts } from "@/lib/contactsData";
 import { confirmAction } from "@/components/app/confirm";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser } from "@/lib/permissions";
@@ -107,8 +108,14 @@ export default function VersionHistory() {
       if (scope === "settings") {
         result = await captureSettingsSnapshotResult(accountId, "Manual settings snapshot");
       } else {
-        const res = await _getDocs("Contact", { sub_account_id: accountId });
-        result = await captureContactsSnapshotResult(accountId, res || [], `Manual snapshot (${(res || []).length} contacts)`);
+        // A snapshot is one document (1 MB at most), so a large sub-account can't have one: say so instead of reading it all.
+        const total = await countContacts(accountId);
+        const list = total !== null && total > SMALL_ACCOUNT_MAX ? null : await loadAccountContacts(accountId);
+        if (!list?.complete) {
+          toast.error(`${total ? `${total.toLocaleString()} contacts are` : "There are"} too many contacts for one snapshot. Export them from Contacts to keep a copy.`);
+          return;
+        }
+        result = await captureContactsSnapshotResult(accountId, list.contacts, `Manual snapshot (${list.contacts.length} contacts)`);
       }
       // Success only when a snapshot doc was actually written.
       if (result?.snapshot) {

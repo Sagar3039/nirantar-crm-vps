@@ -16,6 +16,7 @@ import {
   collection,
   query,
   where,
+  limit,
   getDocs,
   addDoc,
   deleteDoc,
@@ -27,9 +28,15 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { currencyFor, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { loadAccountDeals } from "@/components/pipeline/forecast/dealReads";
+import { getContactsByIds } from "@/lib/contactsData";
+import { countContactsWhere } from "@/lib/accountStats";
+import { chunk, inBatches } from "@/lib/accountStatsModel";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
+
+/** Up to this many referred contacts are read; above that only the ones with a won opportunity. */
+const REFERRED_MAX = 2000;
 
 const rateOf = (aff) => (Number(String(aff.commissionRate ?? "20").replace(/[^0-9.]/g, "")) || 0) / 100;
 
@@ -45,19 +52,31 @@ const rateOf = (aff) => (Number(String(aff.commissionRate ?? "20").replace(/[^0-
 async function withLiveStats(list, accountId, user = null) {
   try {
     const codes = Array.from(new Set(list.map((a) => a.code).filter(Boolean)));
-    const contactsByCode = {};
-    for (let i = 0; i < codes.length; i += 30) {
-      const snap = await getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where("referred_by", "in", codes.slice(i, i + 30))));
-      snap.docs.forEach((d) => { (contactsByCode[d.data().referred_by] ||= []).push(d.id); });
+    // Referrals are counted by Firestore; the referred contacts themselves are only read when there are few.
+    const counts = await inBatches(codes, 8, (code) => countContactsWhere(accountId, where("referred_by", "==", code)));
+    const referrals = Object.fromEntries(codes.map((code, i) => [code, counts[i]]));
+    const fewReferrals = counts.reduce((a, b) => a + b, 0) <= REFERRED_MAX;
+    const codeOf = new Map(); // contact id -> the code it came with
+    if (fewReferrals) {
+      for (const part of chunk(codes, 30)) {
+        const snap = await getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where("referred_by", "in", part), limit(REFERRED_MAX)));
+        snap.docs.forEach((d) => codeOf.set(d.id, d.data().referred_by));
+      }
     }
     const won = await loadAccountDeals(user, accountId, [["status", "won"]]);
     const partialSales = Boolean(user?.uid) && isRestrictedUser(user, accountId);
-    const wonByContact = {};
-    won.forEach((v) => { wonByContact[v.contact_id] = (wonByContact[v.contact_id] || 0) + (Number(v.value) || 0); });
+    if (!fewReferrals) {
+      const buyers = await getContactsByIds(accountId, won.map((v) => v.contact_id));
+      buyers.forEach((c) => { if (c.referred_by) codeOf.set(c.id, c.referred_by); });
+    }
+    const salesByCode = {};
+    won.forEach((v) => {
+      const code = codeOf.get(v.contact_id);
+      if (code) salesByCode[code] = (salesByCode[code] || 0) + (Number(v.value) || 0);
+    });
     return list.map((a) => {
-      const ids = contactsByCode[a.code] || [];
-      const sales = ids.reduce((n, id) => n + (wonByContact[id] || 0), 0);
-      return { ...a, referrals: ids.length, salesGenerated: sales, earnings: Math.round(sales * rateOf(a) * 100) / 100, partialSales };
+      const sales = salesByCode[a.code] || 0;
+      return { ...a, referrals: referrals[a.code] || 0, salesGenerated: sales, earnings: Math.round(sales * rateOf(a) * 100) / 100, partialSales };
     });
   } catch (err) {
     console.error("Could not compute affiliate statistics:", err);

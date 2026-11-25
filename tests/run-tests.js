@@ -93,6 +93,10 @@ const waveFiles = [
   'contact-import-custom-fields.test.js',
   // No duplicate custom fields / custom values / folders: naming rules, browser and server copies in step, no direct creates.
   'custom-field-names.test.js',
+  // Large sub-accounts (78,000 contacts): no screen reads a whole Contact / Activity collection (static scan of src), and
+  // the counts, windows, tags and lookups the screens use instead.
+  'no-unbounded-contact-reads.test.js',
+  'account-stats.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

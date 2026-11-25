@@ -256,6 +256,23 @@ export function phoneKey(v) {
   return digits.length >= 7 ? digits.slice(-10) : "";
 }
 
+/**
+ * What to look existing contacts up by: every email and phone in the file once, as typed (rows with problems are not
+ * imported, so they are left out). `matchedEmails` (lower case): rows whose email already found a contact need no phone.
+ */
+export function importContactKeys(rows = [], matchedEmails = new Set()) {
+  const emails = new Map();
+  const phones = new Map();
+  for (const row of rows) {
+    if (row?.errors?.length) continue;
+    const e = emailKey(row.contact?.email);
+    const p = phoneKey(row.contact?.phone);
+    if (e && !emails.has(e)) emails.set(e, String(row.contact.email).trim());
+    if (p && !(e && matchedEmails.has(e)) && !phones.has(p)) phones.set(p, String(row.contact.phone).trim());
+  }
+  return { emails: [...emails.values()], phones: [...phones.values()] };
+}
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /* ── Rows ───────────────────────────────────────────────────────────────────────────────────── */

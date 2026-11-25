@@ -1,30 +1,19 @@
-import { useEffect, useRef, useState } from "react";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { useState } from "react";
 import { X } from "lucide-react";
-import { db } from "@/lib/firebase";
 import { SearchInput } from "@/components/app/kit";
+import { useContactPicker } from "@/hooks/useContactPicker";
 
 const nameOf = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || c.phone || "Contact";
+const matchesText = (c, text) => {
+  const needle = text.toLowerCase();
+  return [c.first_name, c.last_name, `${c.first_name || ""} ${c.last_name || ""}`, c.email, c.phone].some((v) => String(v || "").toLowerCase().includes(needle));
+};
 
 /** Controlled multi-select of the sub-account's contacts. `value` is an array of contact objects. */
 export default function ContactMultiPicker({ accountId, value, onChange, channel }) {
   const [q, setQ] = useState("");
-  const [all, setAll] = useState(null);
-  const loadingRef = useRef(false);
-
-  useEffect(() => {
-    if (q.trim().length < 2 || all || loadingRef.current) return;
-    loadingRef.current = true;
-    getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId)))
-      .then((snap) => setAll(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
-      .catch(() => setAll([]))
-      .finally(() => { loadingRef.current = false; });
-  }, [q, all, accountId]);
-
-  const needle = q.trim().toLowerCase();
-  const matches = needle.length < 2 || !all ? [] : all.filter((c) =>
-    [c.first_name, c.last_name, c.email, c.phone].some((v) => String(v || "").toLowerCase().includes(needle))
-  ).slice(0, 25);
+  const { options: matches, loading, searching } = useContactPicker(accountId, { query: q, minChars: 2, preload: false, max: 25, match: matchesText });
+  const needle = q.trim();
   const selectedIds = new Set(value.map((c) => c.id));
   const toggle = (c) => onChange(selectedIds.has(c.id) ? value.filter((x) => x.id !== c.id) : [...value, c]);
   const unreachable = (c) => (channel === "email" ? !c.email : !c.phone) || c.dnd_settings?.all || c.dnd_settings?.[channel];
@@ -34,7 +23,7 @@ export default function ContactMultiPicker({ accountId, value, onChange, channel
       <SearchInput value={q} onChange={setQ} placeholder="Search contacts by name, email or phone…" />
       {needle.length >= 2 ? (
         <ul className="max-h-48 overflow-y-auto rounded-lg border border-line bg-surface-1">
-          {!all ? (
+          {loading || searching ? (
             <li className="px-3 py-2 text-[12.5px] text-ink-3">Searching…</li>
           ) : matches.length === 0 ? (
             <li className="px-3 py-2 text-[12.5px] text-ink-3">No contacts match “{q}”.</li>

@@ -24,17 +24,29 @@ import { prepareStages, defaultPipelineOf, dealProbability, dealClosedAt, status
 import { WidgetNote } from "@/components/pipeline/forecast/ForecastWidgets";
 import { DataTable } from "@/components/marketing/reporting/ReportViews";
 import { currencyOf, sharedCurrency } from "@/components/marketing/reporting/reportData";
+import { loadScopedContacts } from "@/lib/scopedContacts";
+import { countScoped, newestScoped } from "@/lib/tenantScope";
+import { newContactTotals } from "@/lib/accountStats";
+import { totalLabel } from "@/lib/accountStatsModel";
 
 /** Activity types shown under "Calls & SMS" in the activity stream (every messaging channel; "message" is legacy). */
 const MESSAGE_ACTIVITY_TYPES = new Set([...CONVERSATION_ACTIVITY_TYPES.filter((t) => t !== "call"), "message"]);
 
-const DONUT_COLORS = {
-  lead: "#3b82f6",       // Blue
-  prospect: "#3b82f6",   // Purple
-  customer: "#10b981",   // Emerald
-  churned: "#ef4444",    // Red
-  unqualified: "#94a3b8" // Slate
-};
+/**
+ * The contacts behind this page: every contact in reach while there are few, else only the newest (recent lists) with the
+ * "new vs. previous 30 days" trend counted by Firestore. created = { current, previous } or null when not countable.
+ */
+async function loadContactsForDashboard() {
+  const res = await loadScopedContacts({ preview: 20 });
+  if (res.complete) return { ...res, created: null };
+  const created = await newContactTotals((...conds) => countScoped("Contact", conds)).catch((err) => {
+    console.warn("Dashboard: new contacts could not be counted:", err?.code || err?.message);
+    return null;
+  });
+  return { ...res, created };
+}
+
+const NO_CONTACTS = { contacts: [], total: 0, complete: true, created: null };
 
 const dealValue = (d) => Number(d?.value) || 0;
 const isoOf = (rec, fields) => recordDate(rec, fields)?.toISOString() || "";
@@ -86,7 +98,8 @@ const DAY = 24 * 60 * 60 * 1000;
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user, activeAgencyId, setActiveAgencyId } = useAuth();
-  const [contacts, setContacts] = useState([]);
+  const [contactNumbers, setContactNumbers] = useState(NO_CONTACTS);
+  const contacts = contactNumbers.contacts;
   const [deals, setDeals] = useState([]);
   const [activities, setActivities] = useState([]);
   const [pipelines, setPipelines] = useState([]);
@@ -104,17 +117,17 @@ export default function Dashboard() {
     // staff limited to "only assigned data" get their own / followed deals there (firestore.rules refuse the rest).
     const everyDeal = seesEveryDeal(user);
     Promise.all([
-      // Full scoped lists (no 300 cap) for charts and trends; headline totals come from aggregations below.
-      _listDocs("Contact").catch(() => []),
+      // Headline totals come from aggregations below; contacts / activities only fill the recent lists and the trend.
+      loadContactsForDashboard().catch(() => NO_CONTACTS),
       everyDeal
         ? _listDocs("Deal").then((rows) => ({ rows, error: null, failed: 0 }), (error) => ({ rows: [], error, failed: 1 }))
         : Promise.resolve(null),
-      _listDocs("Activity").catch(() => []),
+      newestScoped("Activity", 100).catch(() => []),
       _listDocs("Pipeline").catch(() => []),
       _listDocs("SubAccount").catch(() => []),
     ]).then(async ([c, dealRead, a, p, s]) => {
       let subAccsList = Array.isArray(s) ? s : [];
-      let contactsList = Array.isArray(c) ? c : [];
+      let contactsList = c.contacts;
       let dealRes = dealRead;
       if (!dealRes) {
         const ids = (Array.isArray(s) ? s : []).map((acc) => acc.id);
@@ -149,7 +162,7 @@ export default function Dashboard() {
         activitiesList = activitiesList.filter((item) => scopedSubAccountIds.has(item.sub_account_id));
       }
 
-      setContacts([...contactsList].sort(byNewest(CREATED_FIELDS)));
+      setContactNumbers({ ...c, contacts: [...contactsList].sort(byNewest(CREATED_FIELDS)), total: c.complete ? contactsList.length : c.total });
       setDeals([...dealsList].sort(byNewest(["updated_at", "updated_date", ...CREATED_FIELDS])));
       setActivities([...activitiesList].sort(byNewest(CREATED_FIELDS)).slice(0, 100));
       setPipelines(pipelinesList);
@@ -191,21 +204,22 @@ export default function Dashboard() {
     const openDealsCount = t ? Math.max(0, totalDealsCount - wonDealsCount - lostDealsCount - abandonedDealsCount) : openDeals.length;
     const revenueWon = t ? t.wonValue : wonDeals.reduce((s, d) => s + dealValue(d), 0);
     const pipelineValue = t ? Math.max(0, t.dealValue - t.wonValue - t.lostValue - t.abandonedValue) : openDeals.reduce((s, d) => s + dealValue(d), 0);
-    const totalContactsCount = serverTotals ? serverTotals.contactCount : contacts.length;
+    const totalContacts = serverTotals ? serverTotals.contactCount.toLocaleString() : totalLabel(contactNumbers);
 
     // Win rate = won / (won + lost); abandoned opportunities are left out (shown on their own).
     const closedCount = wonDealsCount + lostDealsCount;
     const winRate = closedCount > 0 ? Math.round((wonDealsCount / closedCount) * 100) : 0;
 
     // Real trends: last 30 days vs the 30 days before (null = no baseline, so no trend is shown).
-    const contactsTrend = trendOf(periodTotals(contacts, { fields: CREATED_FIELDS }));
+    const newContacts = contactNumbers.complete ? periodTotals(contacts, { fields: CREATED_FIELDS }) : contactNumbers.created;
+    const contactsTrend = newContacts ? trendOf(newContacts) : null;
     const revenueTrend = trendOf(periodTotals(wonDeals, { fields: DEAL_CLOSED_FIELDS, amount: dealValue }));
     const pipelineTrend = trendOf(periodTotals(deals, { fields: CREATED_FIELDS, amount: dealValue }));
 
     return {
       pipelineValue,
       revenueWon,
-      totalContactsCount,
+      totalContacts,
       openOpportunitiesCount: openDealsCount,
       winRate,
       contactsTrend,
@@ -217,7 +231,7 @@ export default function Dashboard() {
       openDealsCount,
       totalDealsCount
     };
-  }, [contacts, deals, serverTotals]);
+  }, [contactNumbers, deals, serverTotals]);
 
   // --- Dynamic Revenue Trajectory Chart Data ---
   const revenueChartData = useMemo(() => {
@@ -313,35 +327,6 @@ export default function Dashboard() {
     return [...rows.values()].filter((r) => r.open || r.won).sort((a, b) => b.openValue - a.openValue || b.wonValue - a.wonValue);
   }, [deals, pipelines, subAccounts]);
 
-  // --- Contact Lifecycle Donut Data ---
-  const contactStatusData = useMemo(() => {
-    const counts = {
-      lead: 0,
-      prospect: 0,
-      customer: 0,
-      churned: 0,
-      unqualified: 0
-    };
-
-    contacts.forEach(c => {
-      const st = (c.status || "lead").toLowerCase();
-      if (counts[st] !== undefined) {
-        counts[st]++;
-      } else {
-        counts.lead++;
-      }
-    });
-
-    const total = contacts.length || 1;
-
-    return [
-      { name: "Leads", key: "lead", value: counts.lead, color: DONUT_COLORS.lead, pct: Math.round((counts.lead / total) * 100) },
-      { name: "Prospects", key: "prospect", value: counts.prospect, color: DONUT_COLORS.prospect, pct: Math.round((counts.prospect / total) * 100) },
-      { name: "Customers", key: "customer", value: counts.customer, color: DONUT_COLORS.customer, pct: Math.round((counts.customer / total) * 100) },
-      { name: "Churned", key: "churned", value: counts.churned, color: DONUT_COLORS.churned, pct: Math.round((counts.churned / total) * 100) },
-      { name: "Unqualified", key: "unqualified", value: counts.unqualified, color: DONUT_COLORS.unqualified, pct: Math.round((counts.unqualified / total) * 100) },
-    ].filter(item => item.value > 0 || contacts.length === 0);
-  }, [contacts]);
 
   // --- Unified Activity Stream ---
   const activityStream = useMemo(() => {
@@ -608,7 +593,7 @@ export default function Dashboard() {
         />
         <StatCard
           label="Contacts"
-          value={metrics.totalContactsCount.toLocaleString()}
+          value={metrics.totalContacts}
           trend={metrics.contactsTrend || undefined}
           hint={metrics.contactsTrend ? "new vs. previous 30 days" : "Added across all accounts"}
           icon={Users}

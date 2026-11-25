@@ -43,7 +43,8 @@ import { listScopedAsSnap } from "@/lib/tenantScope";
 import { db, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { cn } from "@/lib/utils";
-import { dealSearchParts, digitsOf, isEmailLike, isPhoneLike, mergeById, rankItems } from "./searchUtils";
+import { useContactPicker } from "@/hooks/useContactPicker";
+import { SOURCE_MAX, dealSearchParts, digitsOf, isEmailLike, isPhoneLike, mergeById, rankItems } from "./searchUtils";
 import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { defaultCurrency } from "@/lib/localeDefaults";
 
@@ -605,8 +606,17 @@ export default function NavSearchBar({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
 
+  // Contacts: the whole list while there are few (filtered here), else a Firestore search of what is typed.
+  const isSubAccount = scope === "subaccount";
+  const contactPicker = useContactPicker(isSubAccount ? accountId : null, {
+    query: debouncedQuery, enabled: isOpen, everywhere: scope === "agency", minChars: 2, max: 25, debounceMs: 0,
+  });
+  const contactItems = useMemo(() => {
+    const docs = contactPicker.complete ? contactPicker.contacts : mergeById(contactPicker.options, contactPicker.contacts);
+    return docs.map((c) => (isSubAccount ? contactItem(c.id, c, accountId) : contactItem(c.id, c, c.sub_account_id || null, "ac_")));
+  }, [contactPicker.complete, contactPicker.contacts, contactPicker.options, isSubAccount, accountId]);
+
   // Dynamic Data
-  const [subAccountContacts, setSubAccountContacts] = useState([]);
   const [subAccountOpportunities, setSubAccountOpportunities] = useState([]);
   const [subAccountAppointments, setSubAccountAppointments] = useState([]);
   const [subAccountTeam, setSubAccountTeam] = useState([]);
@@ -616,7 +626,6 @@ export default function NavSearchBar({
 
   const [agencySubAccounts, setAgencySubAccounts] = useState([]);
   const [agencyTeam, setAgencyTeam] = useState([]);
-  const [agencyContacts, setAgencyContacts] = useState([]);
   const [agencyPipelines, setAgencyPipelines] = useState([]);
 
   // Which scope the loaded lists belong to, and when they were loaded (they are refreshed after CACHE_TTL_MS).
@@ -642,14 +651,12 @@ export default function NavSearchBar({
 
   /* ── Switching sub-account / agency: drop the previous scope's results at once ── */
   useEffect(() => {
-    setSubAccountContacts([]);
     setSubAccountOpportunities([]);
     setSubAccountAppointments([]);
     setSubAccountTeam([]);
     setLiveContacts([]);
     setAgencySubAccounts([]);
     setAgencyTeam([]);
-    setAgencyContacts([]);
     setAgencyPipelines([]);
     setLoadError("");
     cacheKeyRef.current = "";
@@ -675,15 +682,14 @@ export default function NavSearchBar({
     const stillCurrent = () => currentKeyRef.current === key;
     try {
       if (scope === "subaccount" && accountId) {
-        const [contactsSnap, oppsSnap, dealsSnap, apptsSnap, staffList, pipelinesSnap] = await Promise.all([
-          soft(getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId)))),
+        const [oppsSnap, dealsSnap, apptsSnap, staffList, pipelinesSnap] = await Promise.all([
           // Staff limited to "only assigned data" may only read deals they own or follow (firestore.rules).
           isRestrictedUser(user, accountId)
             ? Promise.resolve({ docs: [] })
-            : soft(getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId)))),
-          soft(fetchDeals({ accountId, uid: user?.uid, restricted: isRestrictedUser(user, accountId) })
+            : soft(getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX)))),
+          soft(fetchDeals({ accountId, uid: user?.uid, restricted: isRestrictedUser(user, accountId), max: SOURCE_MAX })
             .then((rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) }))),
-          soft(getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId)))),
+          soft(getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX)))),
           // The team list is admin-only on the server, so staff / viewers skip the call and get no Team results.
           ["staff", "viewer"].includes(user?.subaccount_access?.[accountId]?.role || user?.role) && !user?.isPlatformAdmin
             ? Promise.resolve([])
@@ -694,8 +700,6 @@ export default function NavSearchBar({
         if (!stillCurrent()) return;
         // Deals store pipeline_id only: names for the result subtitles.
         const pipelineNames = Object.fromEntries((pipelinesSnap?.docs || []).map((p) => [p.id, p.data().name || ""]));
-
-        const contacts = (contactsSnap.docs || []).map((d) => contactItem(d.id, d.data(), accountId));
 
         const deals = [];
         const seenDealIds = new Set();
@@ -761,7 +765,6 @@ export default function NavSearchBar({
 
         const team = (staffList || []).map((m) => teamItem(m.uid || m.id || m.email, m, `/account/${accountId}/settings-account?tab=my-staff`));
 
-        setSubAccountContacts(contacts);
         setSubAccountOpportunities(deals);
         setSubAccountAppointments(appts);
         setSubAccountTeam(team);
@@ -778,10 +781,9 @@ export default function NavSearchBar({
           teamQ = query(teamQ, where("agency_id", "==", targetAgencyId));
         }
 
-        const [subAccSnap, teamSnap, agencyContactsSnap, pipelinesSnap] = await Promise.all([
-          soft(getDocs(subAccQ)),
-          soft(getDocs(teamQ)),
-          soft(listScopedAsSnap("Contact")),
+        const [subAccSnap, teamSnap, pipelinesSnap] = await Promise.all([
+          soft(getDocs(query(subAccQ, limit(SOURCE_MAX)))),
+          soft(getDocs(query(teamQ, limit(SOURCE_MAX)))),
           soft(listScopedAsSnap("Pipeline"))
         ]);
         if (!stillCurrent()) return;
@@ -806,12 +808,6 @@ export default function NavSearchBar({
 
         const team = (teamSnap.docs || []).map((d) => teamItem(d.id, d.data(), "/settings?tab=team"));
 
-        // Every loaded contact is searchable (the results are capped, not the list); each opens in its sub-account.
-        const contacts = (agencyContactsSnap.docs || []).map((d) => {
-          const data = d.data();
-          return contactItem(d.id, data, data.sub_account_id || null, "ac_");
-        });
-
         const pipelines = (pipelinesSnap.docs || []).map((d) => {
           const data = d.data();
           const name = data.name || "Sales Pipeline";
@@ -832,7 +828,6 @@ export default function NavSearchBar({
 
         setAgencySubAccounts(subAccounts);
         setAgencyTeam(team);
-        setAgencyContacts(contacts);
         setAgencyPipelines(pipelines);
       }
       if (failed) setLoadError("Some results couldn't be loaded.");
@@ -852,10 +847,11 @@ export default function NavSearchBar({
     if (isOpen) loadData();
   }, [isOpen, loadData]);
 
-  /* ── Live contact lookup while typing (sub-account): exact email / phone, no composite index needed ── */
+  /* ── Live contact lookup while typing (sub-account whose list is loaded): finds a contact created since, by exact email /
+        phone, no composite index needed. A large sub-account's contacts are searched in Firestore anyway. ── */
   useEffect(() => {
     const q = debouncedQuery.trim();
-    if (scope !== "subaccount" || !accountId || !isOpen || q.length < 3 || !(isEmailLike(q) || isPhoneLike(q))) {
+    if (scope !== "subaccount" || !accountId || !isOpen || !contactPicker.complete || q.length < 3 || !(isEmailLike(q) || isPhoneLike(q))) {
       setLiveContacts([]);
       setLiveSearching(false);
       return undefined;
@@ -876,7 +872,7 @@ export default function NavSearchBar({
       if (!cancelled) setLiveSearching(false);
     });
     return () => { cancelled = true; };
-  }, [debouncedQuery, scope, accountId, isOpen]);
+  }, [debouncedQuery, scope, accountId, isOpen, contactPicker.complete]);
 
   /* ── Keyboard Shortcut listener (Ctrl+K / Cmd+K) ─────────────── */
   useEffect(() => {
@@ -907,7 +903,7 @@ export default function NavSearchBar({
     if (scope === "subaccount") {
       const pages = SUB_ACCOUNT_PAGES(accountId || "default");
       return [
-        ...mergeById(subAccountContacts, liveContacts),
+        ...mergeById(contactItems, liveContacts),
         ...subAccountOpportunities,
         ...subAccountTeam,
         ...subAccountAppointments,
@@ -917,7 +913,7 @@ export default function NavSearchBar({
       return [
         ...agencySubAccounts,
         ...agencyTeam,
-        ...agencyContacts,
+        ...contactItems,
         ...agencyPipelines,
         ...AGENCY_PAGES
       ];
@@ -925,14 +921,13 @@ export default function NavSearchBar({
   }, [
     scope,
     accountId,
-    subAccountContacts,
+    contactItems,
     liveContacts,
     subAccountOpportunities,
     subAccountTeam,
     subAccountAppointments,
     agencySubAccounts,
     agencyTeam,
-    agencyContacts,
     agencyPipelines
   ]);
 
@@ -981,7 +976,7 @@ export default function NavSearchBar({
   }, [allItems, debouncedQuery, activeCategory, scope]);
 
   const typing = queryText.trim() !== debouncedQuery.trim();
-  const busy = loading || liveSearching || typing;
+  const busy = loading || liveSearching || typing || contactPicker.loading || contactPicker.searching;
 
   /* ── Group Results by Category ────────────────────────────────── */
   // Keyboard order must equal display order, so the flat list is rebuilt from the groups.
@@ -1029,7 +1024,7 @@ export default function NavSearchBar({
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (!isOpen) return;
-      if (typing) {
+      if (typing || (contactPicker.searching && selectedIndex === 0)) {
         // Enter right after typing: search the text now and open the best match, never a stale one.
         pendingEnterRef.current = true;
         setDebouncedQuery(queryText);
@@ -1046,12 +1041,12 @@ export default function NavSearchBar({
     setSelectedIndex(0);
   }, [debouncedQuery, activeCategory]);
 
-  // Finish an Enter pressed while the debounce was pending.
+  // Finish an Enter pressed while the debounce (or the contact search of what was typed) was pending.
   useEffect(() => {
-    if (!pendingEnterRef.current || typing) return;
+    if (!pendingEnterRef.current || typing || contactPicker.searching) return;
     pendingEnterRef.current = false;
     if (orderedResults[0]) handleSelect(orderedResults[0]);
-  }, [typing, orderedResults]);
+  }, [typing, contactPicker.searching, orderedResults]);
 
   // Keep selectedIndex valid
   useEffect(() => {
@@ -1193,14 +1188,15 @@ export default function NavSearchBar({
             ))}
           </div>
 
-          {loadError && (
+          {(loadError || contactPicker.failed) && (
             <div role="alert" className="flex items-center gap-2 border-b border-line px-3 py-1.5 text-[12px] text-amber-300">
-              <span className="min-w-0 flex-1 truncate">{loadError}</span>
+              <span className="min-w-0 flex-1 truncate">{loadError || "Some results couldn't be loaded."}</span>
               <button
                 type="button"
                 onMouseDown={(e) => {
                   e.preventDefault();
                   cacheKeyRef.current = "";
+                  contactPicker.reload();
                   loadData();
                 }}
                 className="flex-shrink-0 rounded px-1.5 font-medium text-ink-2 hover:bg-surface-3 hover:text-ink"
