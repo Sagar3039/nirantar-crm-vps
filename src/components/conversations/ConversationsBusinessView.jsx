@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import {
   Building2,
   Plus,
@@ -22,6 +22,14 @@ import {
   Page, PageHeader, Section, Toolbar, SearchInput, EmptyState, StatusPill, StatGrid, StatCard, Field, FormDialog,
 } from "@/components/app/kit";
 import { conversationReadState } from "@/lib/conversationReadModel";
+import useContactSearch from "@/components/conversations/useContactSearch";
+import { contactsOfCompany } from "@/components/conversations/companyContacts";
+
+/** Businesses drawn at a time, and contacts offered at a time in the pickers. */
+const ROWS_STEP = 100;
+const PICKER_ROWS = 100;
+
+const contactText = (c) => `${c.first_name || ""} ${c.last_name || ""} ${c.phone || ""} ${c.email || ""} ${c.company || ""}`.toLowerCase();
 
 const th = "h-9 px-4 text-left text-[12px] font-medium text-ink-3";
 const td = "px-4 py-2.5 align-top";
@@ -29,6 +37,8 @@ const td = "px-4 py-2.5 align-top";
 export default function ConversationsBusinessView({
   accountId,
   contacts = [],
+  contactsComplete = true, // false: these are only the loaded contacts of many; searching asks the server
+  onContactsFound, // (contacts) => contacts found on the server, to be added to `contacts`
   messages = {},
   // (contactId) => unread messages, from the inbox (same receipts as its badge); else the shared read model.
   unreadOf = null,
@@ -56,6 +66,15 @@ export default function ConversationsBusinessView({
     selectedContactIds: [],
   });
   const [saving, setSaving] = useState(false);
+  const [shown, setShown] = useState(ROWS_STEP);
+  const [pickSearch, setPickSearch] = useState("");
+
+  const { results: searchHits } = useContactSearch(accountId, search, { enabled: !contactsComplete, max: 50 });
+  const { results: pickHits } = useContactSearch(accountId, pickSearch, { enabled: !contactsComplete && (showAddModal || Boolean(showAddContactModal)), max: 50 });
+  useEffect(() => { if (searchHits.length) onContactsFound?.(searchHits); }, [searchHits, onContactsFound]);
+  useEffect(() => { if (pickHits.length) onContactsFound?.(pickHits); }, [pickHits, onContactsFound]);
+  useEffect(() => { setPickSearch(""); }, [showAddModal, showAddContactModal]);
+  useEffect(() => { setShown(ROWS_STEP); }, [search]);
 
   // Group contacts by Business / Company
   const businessList = useMemo(() => {
@@ -146,6 +165,16 @@ export default function ConversationsBusinessView({
     return contacts.filter((c) => !(c.company || c.business_name || "").trim());
   }, [contacts]);
 
+  // Contacts offered in the pickers: the ones matching what was typed, the ticked ones first.
+  const pickTerm = pickSearch.trim().toLowerCase();
+  const matchesPick = (c) => !pickTerm || contactText(c).includes(pickTerm) || pickHits.some((h) => h.id === c.id);
+  const ticked = new Set(bForm.selectedContactIds);
+  const assignable = showAddModal
+    ? [...contacts.filter((c) => ticked.has(c.id)), ...contacts.filter((c) => !ticked.has(c.id) && matchesPick(c))].slice(0, Math.max(PICKER_ROWS, ticked.size))
+    : [];
+  const linkable = showAddContactModal ? unlinkedContacts.filter(matchesPick).slice(0, PICKER_ROWS) : [];
+  const showPickSearch = !contactsComplete || contacts.length > PICKER_ROWS;
+
   // Open modal for creating new business
   const handleOpenAddModal = () => {
     setBForm({
@@ -166,7 +195,20 @@ export default function ConversationsBusinessView({
   };
 
   // Open modal for editing business
-  const handleOpenEditModal = (b) => {
+  const handleOpenEditModal = async (known) => {
+    let b = known;
+    if (!contactsComplete) {
+      // Everyone who works there, also contacts that are not loaded: renaming a business renames it on all of them.
+      try {
+        const rest = await contactsOfCompany(accountId, known.name, 500);
+        onContactsFound?.(rest);
+        b = { ...known, contacts: [...new Map([...rest, ...known.contacts].map((c) => [c.id, c])).values()] };
+      } catch (err) {
+        console.warn("Contacts of this business:", err?.code || err?.message);
+        toast.error("Could not load this business's contacts. Check your connection and try again.");
+        return;
+      }
+    }
     setEditingBusiness(b);
     setBForm({
       name: b.name,
@@ -347,7 +389,7 @@ export default function ConversationsBusinessView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {filteredBusinesses.map((b) => {
+                {filteredBusinesses.slice(0, shown).map((b) => {
                   const primaryContact = b.contacts[0];
                   return (
                     <tr key={b.name} className="transition-colors hover:bg-surface-2">
@@ -491,7 +533,17 @@ export default function ConversationsBusinessView({
                 })}
               </tbody>
             </table>
+            {filteredBusinesses.length > shown && (
+              <div className="border-t border-line px-4 py-2 text-center">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setShown((n) => n + ROWS_STEP)}>Show more businesses</Button>
+              </div>
+            )}
           </div>
+        )}
+        {!contactsComplete && (
+          <p className="border-t border-line px-5 py-2.5 text-[12.5px] text-ink-3">
+            Businesses of the contacts in your inbox are listed. Search to find any other business.
+          </p>
         )}
       </Section>
 
@@ -575,14 +627,19 @@ export default function ConversationsBusinessView({
               <span>Assign Contacts</span>
               <span className="text-[12px] font-normal text-ink-3 tabular-nums">{bForm.selectedContactIds.length} selected</span>
             </legend>
+            {showPickSearch && (
+              <SearchInput size="sm" className="mb-1.5" value={pickSearch} onChange={setPickSearch} placeholder="Search contacts…" aria-label="Search contacts to assign" />
+            )}
             <div className="max-h-44 overflow-y-auto rounded-lg border border-line-2 bg-surface-1">
-              {contacts.length === 0 ? (
-                <p className="px-3 py-3 text-[12.5px] text-ink-3">No contacts in this account yet. Add contacts first, then assign them here.</p>
+              {assignable.length === 0 ? (
+                <p className="px-3 py-3 text-[12.5px] text-ink-3">
+                  {contacts.length === 0 && contactsComplete ? "No contacts in this account yet. Add contacts first, then assign them here." : "No contacts match. Search by name, phone or email."}
+                </p>
               ) : (
                 <div className="divide-y divide-line">
-                  {contacts.map((c) => {
+                  {assignable.map((c) => {
                     const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
-                    const isChecked = bForm.selectedContactIds.includes(c.id);
+                    const isChecked = ticked.has(c.id);
                     return (
                       <label
                         key={c.id}
@@ -624,16 +681,21 @@ export default function ConversationsBusinessView({
             <DialogTitle className="text-[15px] font-semibold text-ink">Add Contact to {showAddContactModal}</DialogTitle>
             <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">Pick an existing contact to link to this business.</DialogDescription>
           </div>
+          {showPickSearch && (
+            <div className="border-b border-line px-5 py-3">
+              <SearchInput size="sm" value={pickSearch} onChange={setPickSearch} placeholder="Search contacts…" aria-label="Search contacts to link" />
+            </div>
+          )}
           <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-            {unlinkedContacts.length === 0 ? (
+            {linkable.length === 0 ? (
               <EmptyState
                 compact
                 icon={Users}
-                title="No unassigned contacts"
-                body="Every contact already belongs to a business. Edit a business to move contacts between them."
+                title={pickTerm || !contactsComplete ? "No contacts match" : "No unassigned contacts"}
+                body={pickTerm || !contactsComplete ? "Search by name, phone or email. Only contacts without a business are listed." : "Every contact already belongs to a business. Edit a business to move contacts between them."}
               />
             ) : (
-              unlinkedContacts.map((c) => {
+              linkable.map((c) => {
                 const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
                 return (
                   <div

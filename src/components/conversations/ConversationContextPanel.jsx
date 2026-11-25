@@ -9,7 +9,7 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
-  collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc
+  collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc, limit, orderBy
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { requestDialer } from "@/lib/dialerStore";
@@ -19,6 +19,8 @@ import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { useAuth } from "@/lib/AuthContext";
 import ContactChannels from "@/components/conversations/ContactChannels";
+import useContactSearch from "@/components/conversations/useContactSearch";
+import { contactsOfCompany } from "@/components/conversations/companyContacts";
 import { CHAT_DND_TOGGLES, hasContactChannels } from "@/lib/conversationChannels";
 import { defaultCurrency, phoneExampleE164 } from "@/lib/localeDefaults";
 
@@ -152,6 +154,8 @@ export default function ConversationContextPanel({
   onClose,
   visible = true,
   allContacts = [],
+  contactsComplete = true, // false: allContacts are only the loaded ones of many; look businesses up on the server
+  onContactsFound, // (contacts) => contacts found on the server, to be added to allContacts
   teamMembers = [],
   currentUser = null,
   onDelete,
@@ -327,13 +331,18 @@ export default function ConversationContextPanel({
     // Load internal notes
     const loadNotes = async () => {
       try {
-        const q = query(
+        const notesOf = (...rest) => getDocs(query(
           collection(db, "Activity"),
           where("contact_id", "==", contact.id),
           where("sub_account_id", "==", accountId),
-          where("type", "==", "note")
-        );
-        const snap = await getDocs(q);
+          where("type", "==", "note"),
+          ...rest,
+          limit(100)
+        ));
+        const snap = await notesOf(orderBy("created_date", "desc")).catch((err) => {
+          if (!String(err?.code || "").includes("failed-precondition")) throw err;
+          return notesOf(); // the index is still building
+        });
         const noteList = snap.docs
           .map(d => ({ id: d.id, ...d.data() }))
           .sort((a, b) => new Date(b.created_date || 0).getTime() - new Date(a.created_date || 0).getTime());
@@ -372,6 +381,20 @@ export default function ConversationContextPanel({
   /* ── Derived Business & Colleagues Data ────── */
 
   const currentCompanyName = (form.company || form.business_name || "").trim();
+
+  // A large sub-account: the businesses and colleagues to offer come from the server.
+  const { results: companyHits } = useContactSearch(accountId, businessSearchQuery, { enabled: !contactsComplete && showBusinessDialog, max: 50 });
+  useEffect(() => { if (companyHits.length) onContactsFound?.(companyHits); }, [companyHits, onContactsFound]);
+  useEffect(() => {
+    if (contactsComplete || tab !== "Business" || !currentCompanyName) return undefined;
+    let alive = true;
+    const timer = setTimeout(() => {
+      contactsOfCompany(accountId, currentCompanyName)
+        .then((list) => { if (alive) onContactsFound?.(list); })
+        .catch((err) => console.warn("Team at this business:", err?.code || err?.message));
+    }, 400);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [accountId, contactsComplete, currentCompanyName, tab, onContactsFound]);
 
   // List of existing companies in account
   const existingCompanies = useMemo(() => {
@@ -1439,7 +1462,7 @@ export default function ConversationContextPanel({
                       {filteredExistingCompanies.length === 0 ? (
                         <div className="text-center py-4 text-[11px] text-muted-foreground">
                           {existingCompanies.length === 0
-                            ? "No companies found in this account yet."
+                            ? (contactsComplete ? "No companies found in this account yet." : "Type a company name to find it.")
                             : "No companies matching your search."}
                           <button
                             type="button"

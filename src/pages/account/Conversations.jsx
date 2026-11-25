@@ -1782,6 +1782,7 @@ export default function Conversations() {
                         visible={showContextPanel}
                         allContacts={canonicalContacts}
                         contactsComplete={!largeList}
+                        onContactsFound={addContacts}
                         teamMembers={teamMembers}
                         currentUser={user || auth.currentUser}
                         onDelete={deleteConversation}
@@ -1818,6 +1819,7 @@ export default function Conversations() {
                 accountId={accountId}
                 contacts={canonicalContacts}
                 contactsComplete={!largeList}
+                onContactsFound={addContacts}
                 messages={canonicalMessages}
                 unreadOf={(cid) => readStateOf(contactById.get(cid) || { id: cid }).unreadMessages}
                 onSelectContact={(c) => {

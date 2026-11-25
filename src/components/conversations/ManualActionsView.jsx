@@ -1,8 +1,11 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Check, Trash2, Plus, CheckCircle2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { _getDocs, _updateDoc, _deleteDoc, _addDoc } from "@/lib/firestoreCrud";
-import { auth } from "@/lib/firebase";
+import { collection, getCountFromServer, getDocs, limit, orderBy, query, startAfter, where } from "firebase/firestore";
+import { _updateDoc, _deleteDoc, _addDoc } from "@/lib/firestoreCrud";
+import { auth, db } from "@/lib/firebase";
+import { getContactsByIds, loadAccountContacts } from "@/lib/contactsData";
+import useContactSearch from "@/components/conversations/useContactSearch";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, Toolbar, NativeSelect, EmptyState, StatusPill, Pagination, FormDialog, Field, SearchInput, fieldClass } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
@@ -14,7 +17,9 @@ const contactLabel = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() 
 
 /** "New Manual Action": a pending task Activity (type "task") for a person to call or text a contact. */
 function NewManualActionDialog({ open, onOpenChange, accountId, assignees, members = [], onCreated }) {
+  // Every contact of a small sub-account; the newest ones of a large one, where `search` asks the server.
   const [contacts, setContacts] = useState([]);
+  const [complete, setComplete] = useState(true);
   const [loadingContacts, setLoadingContacts] = useState(false);
   const [search, setSearch] = useState("");
   const [contactId, setContactId] = useState("");
@@ -30,17 +35,28 @@ function NewManualActionDialog({ open, onOpenChange, accountId, assignees, membe
     if (!open) return;
     setSearch(""); setContactId(""); setKind("call"); setAssignee(me?.email || ""); setDueDate(""); setNotes(""); setError("");
     setLoadingContacts(true);
-    _getDocs("Contact", { sub_account_id: accountId })
-      .then((list) => setContacts((list || []).sort((a, b) => contactLabel(a).localeCompare(contactLabel(b)))))
+    loadAccountContacts(accountId, { preview: 200 })
+      .then((res) => {
+        setContacts([...res.contacts].sort((a, b) => contactLabel(a).localeCompare(contactLabel(b))));
+        setComplete(res.complete);
+      })
       .catch(() => setContacts([]))
       .finally(() => setLoadingContacts(false));
   }, [open, accountId, me?.email]);
 
+  const { results: hits, searching } = useContactSearch(accountId, search, { enabled: open && !complete, max: 50 });
+  // Found contacts stay known, so the chosen one is still there after the search text changes.
+  useEffect(() => {
+    if (!hits.length) return;
+    setContacts((prev) => [...new Map([...prev, ...hits].map((c) => [c.id, c])).values()].sort((a, b) => contactLabel(a).localeCompare(contactLabel(b))));
+  }, [hits]);
+
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = q ? contacts.filter((c) => `${contactLabel(c)} ${c.phone || ""} ${c.email || ""}`.toLowerCase().includes(q)) : contacts;
+    const found = new Set(hits.map((c) => c.id));
+    const list = q ? contacts.filter((c) => found.has(c.id) || c.id === contactId || `${contactLabel(c)} ${c.phone || ""} ${c.email || ""}`.toLowerCase().includes(q)) : contacts;
     return list.slice(0, 200);
-  }, [contacts, search]);
+  }, [contacts, search, hits, contactId]);
 
   const assigneeOptions = useMemo(() => Array.from(new Set([me?.email, ...members.map((m) => m.email), ...assignees].filter(Boolean))), [assignees, members, me?.email]);
 
@@ -90,7 +106,7 @@ function NewManualActionDialog({ open, onOpenChange, accountId, assignees, membe
         <SearchInput size="sm" value={search} onChange={setSearch} placeholder="Search contacts…" aria-label="Search contacts" />
         <Field label="Contact" required error={error}>
           <NativeSelect value={contactId} onChange={(e) => { setContactId(e.target.value); setError(""); }}>
-            <option value="">{loadingContacts ? "Loading contacts…" : matches.length ? "Choose a contact…" : "No contacts match"}</option>
+            <option value="">{loadingContacts ? "Loading contacts…" : searching ? "Searching…" : matches.length ? "Choose a contact…" : "No contacts match"}</option>
             {matches.map((c) => <option key={c.id} value={c.id}>{contactLabel(c)}{c.phone ? ` · ${c.phone}` : ""}</option>)}
           </NativeSelect>
         </Field>
@@ -117,6 +133,33 @@ function NewManualActionDialog({ open, onOpenChange, accountId, assignees, membe
 }
 
 const PAGE_SIZE = 10;
+/** Pending tasks read at a time (a workflow can queue one for every contact); "Load more" reads the next ones. */
+const TASK_PAGE = 300;
+
+const pendingTasks = (accountId, ...rest) => query(
+  collection(db, "Activity"),
+  where("sub_account_id", "==", accountId), where("type", "==", "task"), where("status", "==", "pending"),
+  ...rest
+);
+/**
+ * All pending tasks when one page holds them; otherwise the oldest first, page by page (without its index, still
+ * building, in no particular order). `more`: there are others after the last one.
+ */
+async function readTasks(accountId, after) {
+  if (!after) {
+    const all = await getDocs(pendingTasks(accountId, limit(TASK_PAGE + 1)));
+    if (all.docs.length <= TASK_PAGE) return { docs: all.docs, more: false };
+  }
+  const page = (...order) => getDocs(pendingTasks(accountId, ...order, ...(after ? [startAfter(after)] : []), limit(TASK_PAGE)));
+  const snap = await page(orderBy("created_date", "asc")).catch((err) => {
+    if (!String(err?.code || "").includes("failed-precondition")) throw err;
+    return page();
+  });
+  return { docs: snap.docs, more: snap.docs.length >= TASK_PAGE };
+}
+
+const millis = (v) => (v?.seconds ? v.seconds * 1000 : new Date(v).getTime()) || 0;
+const byDue = (a, b) => millis(a.due_date || a.created_date) - millis(b.due_date || b.created_date);
 
 const th = "h-9 px-4 text-left text-[12px] font-medium text-ink-3";
 const td = "h-11 px-4";
@@ -130,6 +173,9 @@ export default function ManualActionsView({ accountId }) {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [showNew, setShowNew] = useState(false);
+  const [more, setMore] = useState({ after: null, loading: false }); // after: the last task read when there are others
+  const [total, setTotal] = useState(null); // every pending task of the sub-account, counted when not all are loaded
+  const [contacts, setContacts] = useState(() => new Map()); // the contacts of the tasks on screen (null: gone)
 
   // Filters
   const [workflowFilter, setWorkflowFilter] = useState("all");
@@ -142,14 +188,40 @@ export default function ManualActionsView({ accountId }) {
     return () => { alive = false; };
   }, [accountId]);
 
-  const load = async () => {
-    setLoading(true);
-    const acts = await _getDocs("Activity", { sub_account_id: accountId, type: "task", status: "pending" });
-    setTasks((acts || []).sort((a, b) => new Date((a.due_date || a.created_date)?.seconds ? (a.due_date || a.created_date).seconds * 1000 : (a.due_date || a.created_date)) - new Date((b.due_date || b.created_date)?.seconds ? (b.due_date || b.created_date).seconds * 1000 : (b.due_date || b.created_date))));
+  const accountRef = useRef(accountId);
+  accountRef.current = accountId;
+  /** Reads the first tasks, or the ones after `after`. */
+  const load = async (after = null) => {
+    if (after) setMore((m) => ({ ...m, loading: true }));
+    else setLoading(true);
+    try {
+      const res = await readTasks(accountId, after);
+      if (accountRef.current !== accountId) return;
+      const found = res.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setTasks((prev) => [...new Map([...(after ? prev : []), ...found].map((t) => [t.id, t])).values()].sort(byDue));
+      const last = res.more ? res.docs[res.docs.length - 1] : null;
+      setMore({ after: last, loading: false });
+      if (last && !after) {
+        getCountFromServer(pendingTasks(accountId))
+          .then((c) => { if (accountRef.current === accountId) setTotal(Number(c.data().count) || 0); })
+          .catch(() => setTotal(null));
+      }
+    } catch (err) {
+      if (accountRef.current !== accountId) return;
+      console.warn("Manual actions:", err?.code || err?.message);
+      toast.error("Could not load the manual actions. Check your connection and try again.");
+      setMore((m) => ({ ...m, loading: false }));
+    }
     setLoading(false);
   };
 
-  useEffect(() => { load(); }, [accountId]);
+  useEffect(() => {
+    setTasks([]);
+    setTotal(null);
+    setMore({ after: null, loading: false });
+    setContacts(new Map());
+    load();
+  }, [accountId]);
 
   // Tasks from the Tasks page / contact page carry assignee_id / assigned_to (uid) and no owner_email: resolve every form.
   const assigneeOf = (t) => taskAssignee(t, members);
@@ -182,6 +254,22 @@ export default function ManualActionsView({ accountId }) {
 
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
+  // The contacts of the tasks on screen, by id: their names as they are now (tasks may have been saved without one).
+  const pageContactIds = paginated.map((t) => t.contact_id).filter((id) => id && !contacts.has(id)).join("|");
+  useEffect(() => {
+    if (!accountId || !pageContactIds) return undefined;
+    let alive = true;
+    const ids = [...new Set(pageContactIds.split("|"))];
+    getContactsByIds(accountId, ids).then((found) => {
+      if (alive) setContacts((prev) => new Map([...prev, ...ids.map((id) => [id, found.get(id) || null])]));
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [accountId, pageContactIds]);
+  const contactNameOf = (t) => {
+    const c = contacts.get(t.contact_id);
+    return c ? contactLabel(c) : t.contact_name || "—";
+  };
+
   const complete = async (t) => {
     await _updateDoc("Activity", t.id, { status: "completed" });
     setTasks(p => p.filter(x => x.id !== t.id));
@@ -189,7 +277,7 @@ export default function ManualActionsView({ accountId }) {
   };
 
   const remove = async (t) => {
-    if (!(await confirmAction({ title: "Delete this manual action?", description: `The ${typeOf(t) === "Task" ? "" : `${typeOf(t) === "SMS" ? "SMS" : "call"} `}task for ${t.contact_name || "this contact"} is removed. This cannot be undone.`, confirmText: "Delete Action", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: "Delete this manual action?", description: `The ${typeOf(t) === "Task" ? "" : `${typeOf(t) === "SMS" ? "SMS" : "call"} `}task for ${contacts.get(t.contact_id) ? contactNameOf(t) : t.contact_name || "this contact"} is removed. This cannot be undone.`, confirmText: "Delete Action", tone: "danger" }))) return;
     await _deleteDoc("Activity", t.id);
     setTasks(p => p.filter(x => x.id !== t.id));
   };
@@ -258,7 +346,7 @@ export default function ManualActionsView({ accountId }) {
               <tbody className="divide-y divide-line">
                 {paginated.map(t => (
                   <tr key={t.id} className="transition-colors hover:bg-surface-2">
-                    <td className={`${td} font-medium text-ink`}>{t.contact_name || "—"}</td>
+                    <td className={`${td} font-medium text-ink`}>{contactNameOf(t)}</td>
                     <td className={`${td} text-ink-2`}>{workflowOf(t)}</td>
                     <td className={`${td} text-ink-2`}>{assigneeOf(t).name}</td>
                     <td className={td}>
@@ -288,6 +376,14 @@ export default function ManualActionsView({ accountId }) {
         )}
 
         <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
+        {more.after && (
+          <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
+            <p>The {tasks.length.toLocaleString()} oldest pending actions{total ? ` of ${total.toLocaleString()}` : ""} are loaded.</p>
+            <Button type="button" variant="outline" size="sm" disabled={more.loading} onClick={() => load(more.after)}>
+              {more.loading ? "Loading…" : "Load more"}
+            </Button>
+          </div>
+        )}
       </Section>
 
       <NewManualActionDialog
@@ -296,7 +392,7 @@ export default function ManualActionsView({ accountId }) {
         accountId={accountId}
         assignees={assignees}
         members={members}
-        onCreated={() => load()}
+        onCreated={(task) => setTasks((p) => [...p.filter((t) => t.id !== task.id), task].sort(byDue))}
       />
     </Page>
   );
