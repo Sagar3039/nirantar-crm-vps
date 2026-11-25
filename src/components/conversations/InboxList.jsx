@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Star,
   Search,
@@ -21,6 +21,7 @@ import {
   Facebook,
   Instagram,
   ChevronDown,
+  Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { unreadBadge } from "@/lib/conversationReadModel";
@@ -74,6 +75,9 @@ const TABS = [
   { id: "Starred", label: "Starred" },
 ];
 
+/** Rows drawn at a time; scrolling to the end (or "Show more") draws the next ones. */
+const ROWS_STEP = 60;
+
 function ToolbarButton({ label, onClick, className, children }) {
   return (
     <Tooltip>
@@ -105,9 +109,15 @@ export default function InboxList({
   checked,
   onToggleCheck,
   onToggleCheckAll,
-  starred,
+  starred, // Set of conversation ids
   onToggleStar,
   unreadCount,
+  loading = false, // the first messages are still on their way
+  failed = false, // they could not be read
+  searching = false, // the server is looking for contacts that are not loaded
+  hasOlder = false,
+  loadingOlder = false,
+  onLoadOlder,
   search,
   setSearch,
   onToggleRead,
@@ -127,8 +137,18 @@ export default function InboxList({
   onClearSelection,
   className,
 }) {
-  const allChecked = items.length > 0 && items.every((i) => checked.includes(i.contact.id));
+  const checkedIds = useMemo(() => new Set(checked), [checked]);
+  const allChecked = items.length > 0 && items.every((i) => checkedIds.has(i.contact.id));
   const isBulkActive = checked.length > 0;
+
+  const [rowLimit, setRowLimit] = useState(ROWS_STEP);
+  useEffect(() => { setRowLimit(ROWS_STEP); }, [tab, search, channelFilter, sortBy]);
+  const visible = useMemo(() => items.slice(0, rowLimit), [items, rowLimit]);
+  const showMore = () => setRowLimit((n) => n + ROWS_STEP);
+  const onScroll = (e) => {
+    const el = e.currentTarget;
+    if (visible.length < items.length && el.scrollTop + el.clientHeight > el.scrollHeight - 400) showMore();
+  };
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -138,7 +158,7 @@ export default function InboxList({
           <div className="flex items-center justify-between px-1">
             <h2 className="text-[13px] font-semibold text-ink">
               Inbox
-              <span className="ml-1.5 font-normal text-ink-4 tabular-nums">{items.length}</span>
+              <span className="ml-1.5 font-normal text-ink-4 tabular-nums" title={hasOlder ? "Loaded conversations. There are older ones." : undefined}>{items.length}{hasOlder ? "+" : ""}</span>
             </h2>
             {onOpenGroups && (
               <button
@@ -290,14 +310,20 @@ export default function InboxList({
         )}
 
         {/* Conversation rows */}
-        <div className="flex-1 overflow-y-auto">
-          {items.length === 0 ? (
+        <div className="flex-1 overflow-y-auto" onScroll={onScroll}>
+          {items.length === 0 && (loading || searching) ? (
+            <p role="status" className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-ink-3">
+              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {loading ? "Loading conversations…" : "Searching contacts…"}
+            </p>
+          ) : items.length === 0 ? (
             <EmptyState
               compact
               icon={search || channelFilter !== "all" ? SearchX : Inbox}
-              title={search ? "No Matching Conversations" : channelFilter !== "all" ? `No ${channelLabel(channelFilter)} Conversations` : tab === "Unread" ? "You're All Caught Up" : tab === "Starred" ? "No Starred Conversations" : "No Conversations Yet"}
+              title={failed ? "Conversations Could Not Be Loaded" : search ? "No Matching Conversations" : channelFilter !== "all" ? `No ${channelLabel(channelFilter)} Conversations` : tab === "Unread" ? "You're All Caught Up" : tab === "Starred" ? "No Starred Conversations" : "No Conversations Yet"}
               body={
-                search
+                failed
+                  ? "Check your connection and reload the page. If it keeps happening, ask an administrator whether you have access to this sub-account."
+                  : search
                   ? "Try a different name, phone number or message text."
                   : channelFilter !== "all"
                     ? "Nothing here on this channel. Choose All channels to see every conversation."
@@ -308,15 +334,15 @@ export default function InboxList({
               className="px-6"
             />
           ) : (
-            items.map(({ contact: c, last, isUnread: itemIsUnread, unreadMessages }) => {
+            visible.map(({ contact: c, last, isUnread: itemIsUnread, unreadMessages }) => {
               const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || "Unnamed Contact";
               const isSelected = selectedId === c.id || (Array.isArray(c._allIds) && c._allIds.includes(selectedId));
               const initials = name.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
               // The read state comes from the shared model. The open conversation is no exception: opening it does not read it.
               const isUnread = itemIsUnread !== undefined ? itemIsUnread : Boolean(last && (last.isIncoming || last.from === "contact") && !last.read);
               const channelType = last?.type || "sms";
-              const isChecked = checked.includes(c.id);
-              const isStarred = starred.includes(c.id);
+              const isChecked = checkedIds.has(c.id);
+              const isStarred = starred.has(c.id);
               const badge = unreadBadge({ isUnread, unreadMessages });
 
               return (
@@ -433,6 +459,26 @@ export default function InboxList({
                 </div>
               );
             })
+          )}
+          {visible.length < items.length ? (
+            <button
+              type="button"
+              onClick={showMore}
+              className="block w-full py-3 text-center text-[12.5px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+            >
+              Show {Math.min(ROWS_STEP, items.length - visible.length)} more
+            </button>
+          ) : hasOlder && !loading && (
+            <button
+              type="button"
+              data-load-older=""
+              onClick={onLoadOlder}
+              disabled={loadingOlder}
+              className="flex w-full items-center justify-center gap-2 py-3 text-[12.5px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-60"
+            >
+              {loadingOlder && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />}
+              {loadingOlder ? "Loading…" : "Load older conversations"}
+            </button>
           )}
         </div>
       </div>

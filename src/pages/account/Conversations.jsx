@@ -44,19 +44,24 @@ import { requestDialer } from "@/lib/dialerStore";
 import { sendConversationEmail, sendConversationSms, scheduleConversationMessage, sendChannelMessage } from "@/lib/conversationMessaging";
 import { friendlySendError } from "@/lib/errorMessage";
 import {
-  INBOX_MESSAGE_TYPES, COMPOSER_CHANNEL_TYPE, CHANNEL_LABELS, MAX_CHANNEL_TEXT, MAX_CHANNEL_ATTACHMENTS,
+  COMPOSER_CHANNEL_TYPE, CHANNEL_LABELS, MAX_CHANNEL_TEXT, MAX_CHANNEL_ATTACHMENTS,
   isChatComposerChannel, reachableChatChannels, defaultComposerChannel, channelContactId, isChannelDnd,
   channelSendErrorMessage, threadMatchesChannelFilter, mergeChannelFields,
 } from "@/lib/conversationChannels";
 import { useConversationStates, useConversationPrefs, saveConversationPrefs, writeConversationRead, writeConversationUnread, writeConversationStar } from "@/lib/useConversationState";
 import { effectiveReceipt, starredIds } from "@/lib/conversationStateModel";
 import { renderTemplate } from "@/lib/templateRender";
+import { dialCodes } from "@/lib/contactsData";
+import { messagesFrom, threadTarget } from "@/lib/inboxWindow";
+import { phoneLookupVariants } from "@/components/pipeline/modal/opportunityForm";
+import useInboxMessages, { allThreadMessageIds, useThreadMessages } from "@/components/conversations/useInboxMessages";
+import useInboxContacts from "@/components/conversations/useInboxContacts";
+import useContactSearch from "@/components/conversations/useContactSearch";
 import BulkTagModal from "@/components/contacts/BulkTagModal";
 import {
   collection,
   query,
   where,
-  getDocs,
   doc,
   deleteDoc,
   updateDoc,
@@ -69,17 +74,6 @@ import { listAssignees } from "@/lib/crmApi";
 import { assigneeLabel, isAssignedTo } from "@/lib/assignees";
 
 /* ── Firestore helpers ─────────────────────────── */
-
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, "==", v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-};
 
 const _addDoc = async (coll, data) => {
   const ref = await addDoc(collection(db, coll), data);
@@ -349,8 +343,16 @@ function loadContextPanelVisible() {
   } catch { return true; }
 }
 
-/** Contacts reloads for an Activity whose contact isn't loaded yet: the first after 1.5s, one retry 5s after that. */
-const CONTACT_RELOAD_DELAYS_MS = [1500, 5000];
+/** The conversations "Group by Question" looks at: the newest ones (grouping compares every one with every group). */
+const GROUP_ROWS = 600;
+
+/** The phone number / email a conversation that is not a saved contact (yet) is known by. */
+const phoneKeyOf = (c) => {
+  if (c?.phone) return normalizePhoneKey(c.phone);
+  const id = String(c?.id || "");
+  return id.startsWith("phone_") ? id.slice(6) : isPhoneNumber(id) ? normalizePhoneKey(id) : "";
+};
+const emailKeyOf = (c) => normalizeEmailKey(c?.email || (String(c?.id || "").includes("@") ? c.id : ""));
 
 /* ═══════════════════════════════════════════════════
    MAIN COMPONENT
@@ -374,13 +376,16 @@ export default function Conversations() {
     prevDefaultRef.current = defaultNumber;
   }, [phoneNumbers, defaultNumber, selectedNumber]);
 
-  const [contacts, setContacts] = useState([]);
+  const location = useLocation();
+  // Saved messages: the newest ones live, older ones on request - never all of them (components/conversations/useInboxMessages).
+  const inbox = useInboxMessages(accountId, activityToMessage);
+  // { contactId: bubbles that are still sending or failed to send }
+  const [pending, setPending] = useState({});
   // The sub-account's team (crmListAssignees): who can own a conversation / contact.
   const [assignees, setAssignees] = useState([]);
   const [snippetsList, setSnippetsList] = useState([]);
   const [selected, setSelected] = useState(null);
   const [message, setMessage] = useState("");
-  const [messages, setMessages] = useState({});
   const [msgSending, setMsgSending] = useState(false);
   const [msgError, setMsgError] = useState("");
   const [channel, setChannel] = useState("SMS");
@@ -390,7 +395,11 @@ export default function Conversations() {
   const [currentView, setCurrentView] = useState("Conversations");
   const [inboxTab, setInboxTab] = useState("Recent");
   const [checked, setChecked] = useState([]);
-  const { states: convStates, uid: myUid } = useConversationStates(accountId);
+  const stateIds = useMemo(
+    () => Object.keys(inbox.messages).map((k) => (isPhoneNumber(k) ? `phone_${normalizePhoneKey(k)}` : k)),
+    [inbox.messages]
+  );
+  const { states: convStates, uid: myUid } = useConversationStates(accountId, stateIds);
   const starred = useMemo(() => starredIds(convStates, myUid), [convStates, myUid]);
   const [attachments, setAttachments] = useState([]); // uploaded files waiting to be sent with the next message
   const [composerFocusKey, setComposerFocusKey] = useState(0); // bump to focus the composer (context panel buttons)
@@ -421,7 +430,27 @@ export default function Conversations() {
   const [showBulkWorkflow, setShowBulkWorkflow] = useState(false);
   const [showGroups, setShowGroups] = useState(false);
 
-  const location = useLocation();
+  // A link to one conversation: ?contactId=... - also of a contact whose messages are not among the loaded ones.
+  const deepLinkId = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    return params.get("contactId") || params.get("contact") || "";
+  }, [location.search]);
+  const wantedContactIds = useMemo(() => [deepLinkId, ...starred.slice(0, 300)].filter(Boolean), [deepLinkId, starred]);
+  const book = useInboxContacts(accountId, inbox.messages, { messagesLoaded: inbox.loaded, wantIds: wantedContactIds });
+  const { contacts, setContacts, add: addContacts } = book;
+  // A large sub-account's contacts are not all here: the list shows conversations, the search box asks the server.
+  const largeList = book.loaded && !book.complete;
+  const { results: searchHits, searching } = useContactSearch(accountId, search, { enabled: largeList, max: 30 });
+  useEffect(() => { addContacts(searchHits); }, [searchHits, addContacts]);
+
+  // Another sub-account: nothing of the previous one stays open.
+  const hasAutoSelected = useRef(false);
+  useEffect(() => {
+    hasAutoSelected.current = false;
+    setSelected(null);
+    setPending({});
+    setChecked([]);
+  }, [accountId]);
 
   useEffect(() => {
     setUser(auth.currentUser || null);
@@ -435,13 +464,14 @@ export default function Conversations() {
 
   /* ── Canonical Contact & Message Unification ─── */
 
-  const { canonicalContacts, aliasToCanonicalMap, phoneToCanonicalMap, emailToCanonicalMap } = useMemo(() => {
+  const { canonicalContacts, contactById, aliasToCanonicalMap, phoneToCanonicalMap, emailToCanonicalMap } = useMemo(() => {
     const phoneMap = new Map();
     const emailMap = new Map();
     const aliasMap = new Map();
     const canonicalList = [];
 
-    contacts.forEach((rawC) => {
+    // By id, whatever order they were loaded in: the same one of several duplicates always stands for the person.
+    [...contacts].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).forEach((rawC) => {
       const c = sanitizeContact(rawC);
       const pKey = normalizePhoneKey(c.phone);
       const eKey = normalizeEmailKey(c.email);
@@ -522,6 +552,7 @@ export default function Conversations() {
 
     return {
       canonicalContacts: canonicalList,
+      contactById: new Map(canonicalList.map((c) => [c.id, c])),
       aliasToCanonicalMap: aliasMap,
       phoneToCanonicalMap: phoneMap,
       emailToCanonicalMap: emailMap,
@@ -533,13 +564,8 @@ export default function Conversations() {
 
     const resolveCanonicalId = (rawId, msg) => {
       // 1. Direct contact_id check from activity record
-      if (msg?.contact_id) {
-        if (aliasToCanonicalMap.has(msg.contact_id)) {
-          return aliasToCanonicalMap.get(msg.contact_id);
-        }
-        if (canonicalContacts.some(c => c.id === msg.contact_id)) {
-          return msg.contact_id;
-        }
+      if (msg?.contact_id && aliasToCanonicalMap.has(msg.contact_id)) {
+        return aliasToCanonicalMap.get(msg.contact_id);
       }
 
       // 2. Direct rawId check in alias map
@@ -569,51 +595,66 @@ export default function Conversations() {
       return rawId;
     };
 
-    Object.entries(messages).forEach(([rawId, thread]) => {
-      (thread || []).forEach((msg) => {
+    // A conversation's messages are one saved list (already in order) unless duplicates or a number were merged into it.
+    const mixed = new Set();
+    const collect = (rawId, thread) => {
+      for (const msg of thread || []) {
         const canonId = resolveCanonicalId(rawId, msg);
-        if (!result[canonId]) result[canonId] = [];
-        result[canonId].push(msg);
-      });
-    });
-
-    Object.keys(result).forEach((cid) => {
-      const seenMsgIds = new Set();
-      const deduped = [];
-      result[cid].forEach((m) => {
-        const mKey = m.id || `${m.timestamp}_${m.text}`;
-        if (!seenMsgIds.has(mKey)) {
-          seenMsgIds.add(mKey);
-          deduped.push(m);
+        const list = result[canonId];
+        if (!list) result[canonId] = [msg];
+        else {
+          if (list.length && (list[list.length - 1].timestamp || 0) > (msg.timestamp || 0)) mixed.add(canonId);
+          list.push(msg);
         }
-      });
-      deduped.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
-      result[cid] = deduped;
-    });
+      }
+    };
+    Object.entries(inbox.messages).forEach(([rawId, thread]) => collect(rawId, thread));
+    Object.entries(pending).forEach(([rawId, bubbles]) => collect(rawId, bubbles));
+    mixed.forEach((cid) => result[cid].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)));
 
     return result;
-  }, [messages, aliasToCanonicalMap, phoneToCanonicalMap, emailToCanonicalMap, canonicalContacts]);
+  }, [inbox.messages, pending, aliasToCanonicalMap, phoneToCanonicalMap, emailToCanonicalMap]);
 
-  const activeSelected = useMemo(() => {
-    if (!selected) return null;
-    const canonId = aliasToCanonicalMap.get(selected.id) || selected.id;
-    const pKey = normalizePhoneKey(selected.phone || selected.id);
-    const eKey = normalizeEmailKey(selected.email || selected.id);
+  /** The merged contact someone belongs to (by id, else by phone number, else by email), or null. */
+  const findCanonical = useCallback((c) => {
+    if (!c) return null;
+    const pKey = phoneKeyOf(c);
+    const eKey = emailKeyOf(c);
+    return contactById.get(aliasToCanonicalMap.get(c.id) || c.id)
+      || (pKey && phoneToCanonicalMap.get(pKey))
+      || (eKey && emailToCanonicalMap.get(eKey))
+      || null;
+  }, [contactById, aliasToCanonicalMap, phoneToCanonicalMap, emailToCanonicalMap]);
 
-    const found = canonicalContacts.find((c) =>
-      c.id === canonId ||
-      (Array.isArray(c._allIds) && (c._allIds.includes(selected.id) || c._allIds.includes(canonId))) ||
-      (pKey && normalizePhoneKey(c.phone) === pKey) ||
-      (eKey && normalizeEmailKey(c.email) === eKey)
-    ) || selected;
-
-    return sanitizeContact(found);
-  }, [selected, aliasToCanonicalMap, canonicalContacts]);
+  const activeSelected = useMemo(() => (selected ? sanitizeContact(findCanonical(selected) || selected) : null), [selected, findCanonical]);
 
   const selectedThreadMessages = useMemo(() => {
     if (!activeSelected) return [];
     return canonicalMessages[activeSelected.id] || [];
   }, [activeSelected, canonicalMessages]);
+
+  /** What to read for a conversation's whole history (its contact records, and its number for messages without one). */
+  const targetOf = useCallback((c, threadMessages) => threadTarget(c, threadMessages, {
+    saved: contactById.has(c?.id),
+    phoneVariants: (p) => phoneLookupVariants(p, dialCodes()),
+  }), [contactById]);
+  // Wait for the list of contacts: a stand-in for a contact that is still loading would be read twice.
+  const activeTarget = useMemo(
+    () => (activeSelected && book.loaded ? targetOf(activeSelected, selectedThreadMessages) : null),
+    [activeSelected, selectedThreadMessages, targetOf, book.loaded]
+  );
+  const openThread = useThreadMessages(inbox, accountId, activeTarget);
+
+  // The contact records a conversation's messages are saved under.
+  const recordIdsOf = useCallback((c) => (
+    c?._unsaved ? [...new Set((canonicalMessages[c.id] || []).map((m) => m.contact_id).filter(Boolean))] : c?._allIds || [c?.id]
+  ), [canonicalMessages]);
+  // What the chat shows: the history without holes (customers' messages can be loaded without the answers to them).
+  const { floorOf } = inbox;
+  const shownMessages = useMemo(
+    () => messagesFrom(selectedThreadMessages, openThread.loading ? floorOf(recordIdsOf(activeSelected)) : openThread.floorMs),
+    [selectedThreadMessages, openThread.loading, openThread.floorMs, floorOf, recordIdsOf, activeSelected]
+  );
 
   // Website chat / Facebook / Instagram channels the open conversation can be answered on (composer buttons).
   const chatChannels = useMemo(
@@ -635,16 +676,17 @@ export default function Conversations() {
     setChannel((cur) => defaultComposerChannel(activeSelected, selectedThreadMessages, cur));
   }, [activeSelected, selectedThreadMessages]);
 
-  // Auto-select contact if ?contactId= is in URL
+  // Open the conversation of a ?contactId= link, once per link (contacts keep arriving; they must not reopen it).
+  const deepLinkKey = deepLinkId ? `${location.key}|${accountId}|${deepLinkId}` : "";
+  const deepLinkOpened = useRef("");
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const targetCid = params.get("contactId");
-    if (targetCid && canonicalContacts.length > 0) {
-      const canonId = aliasToCanonicalMap.get(targetCid) || targetCid;
-      const match = canonicalContacts.find((c) => c.id === canonId || (Array.isArray(c._allIds) && c._allIds.includes(targetCid)));
-      if (match) setSelected(match);
-    }
-  }, [location.search, canonicalContacts, aliasToCanonicalMap]);
+    if (!deepLinkKey || deepLinkOpened.current === deepLinkKey) return;
+    const match = contactById.get(aliasToCanonicalMap.get(deepLinkId) || deepLinkId);
+    if (!match) return;
+    deepLinkOpened.current = deepLinkKey;
+    setSelected(match);
+  }, [deepLinkKey, deepLinkId, contactById, aliasToCanonicalMap]);
+  const deepLinkWaiting = Boolean(deepLinkKey) && deepLinkOpened.current !== deepLinkKey && !book.missing(deepLinkId);
 
   // Mirror stars to this browser for pages that still read the old localStorage list (ContactDetail), and move a
   // pre-Firestore starred list into ConversationState once.
@@ -693,62 +735,7 @@ export default function Conversations() {
     });
   }, []);
 
-  /* ── Load contacts, staff, snippets ──────────── */
-
-  // Contact ids the last contacts load returned (null until the first load for this account finishes),
-  // how many reloads already ran for each unknown contact id (an Activity pointing at a deleted contact must not
-  // reload forever), the contact ids the latest Activity snapshot mentions, and the timer of the scheduled reload.
-  const knownContactIdsRef = useRef(null);
-  const contactReloadAttemptsRef = useRef(new Map());
-  const activityContactIdsRef = useRef(new Set());
-  const contactReloadTimerRef = useRef(null);
-  // The sub-account on screen now: a contacts load that finishes after a switch must not overwrite the new list.
-  const currentAccountIdRef = useRef(accountId);
-  currentAccountIdRef.current = accountId;
-
-  const loadContactsAndSnippets = useCallback(async () => {
-    const forAccount = accountId;
-    try {
-      const [cList, snipList] = await Promise.all([
-        _getDocs("Contact", { sub_account_id: forAccount }),
-        _getDocs("Snippet", { sub_account_id: forAccount }).catch(() => [])
-      ]);
-      if (currentAccountIdRef.current !== forAccount) return;
-      knownContactIdsRef.current = new Set((cList || []).map((c) => c.id));
-      setContacts(cList || []);
-      setSnippetsList(snipList || []);
-    } catch (err) {
-      if (currentAccountIdRef.current !== forAccount) return;
-      console.warn("Failed to load contacts:", err);
-      if (!knownContactIdsRef.current) knownContactIdsRef.current = new Set();
-    }
-  }, [accountId]);
-
-  // An Activity points at a contact we have not loaded (created elsewhere, or deleted): reload the contacts, at most
-  // CONTACT_RELOAD_DELAYS_MS.length times per unknown id (1.5s, then 5s later in case the Contact write lagged),
-  // instead of on every Activity snapshot. An id only counts as tried once its reload has finished.
-  const reloadForUnknownContacts = useCallback(() => {
-    const check = () => {
-      const known = knownContactIdsRef.current;
-      // The first load is still running, or a reload is already on its way: both check again when they finish.
-      if (!known || contactReloadTimerRef.current) return;
-      const attempts = contactReloadAttemptsRef.current;
-      const batch = [...activityContactIdsRef.current].filter(
-        (id) => !known.has(id) && (attempts.get(id) || 0) < CONTACT_RELOAD_DELAYS_MS.length
-      );
-      if (batch.length === 0) return;
-      const delay = Math.min(...batch.map((id) => CONTACT_RELOAD_DELAYS_MS[attempts.get(id) || 0]));
-      const handle = setTimeout(async () => {
-        await loadContactsAndSnippets();
-        if (contactReloadTimerRef.current !== handle) return; // account switched / page left meanwhile
-        contactReloadTimerRef.current = null;
-        batch.forEach((id) => attempts.set(id, (attempts.get(id) || 0) + 1));
-        check(); // still unknown -> one more, later try
-      }, delay);
-      contactReloadTimerRef.current = handle;
-    };
-    check();
-  }, [loadContactsAndSnippets]);
+  /* ── Load staff, snippets ──────────── */
 
   useEffect(() => {
     let cancelled = false;
@@ -795,74 +782,6 @@ export default function Conversations() {
     return base.filter((m) => m?.id || m?.uid);
   }, [assignees, staffList]);
 
-  /* ── Real-time messages via onSnapshot ───────── */
-
-  useEffect(() => {
-    let cancelled = false;
-    knownContactIdsRef.current = null;
-    contactReloadAttemptsRef.current = new Map();
-    activityContactIdsRef.current = new Set();
-    contactReloadTimerRef.current = null;
-    loadContactsAndSnippets().then(() => { if (!cancelled) reloadForUnknownContacts(); });
-
-    // Real-time listener for Activity collection (texts, WhatsApp, email, calls, notes, website chat, Facebook, Instagram)
-    const validTypes = INBOX_MESSAGE_TYPES;
-    const q = query(
-      collection(db, "Activity"),
-      where("sub_account_id", "==", accountId)
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      // Process all docs from the snapshot
-      const allDocs = snapshot.docs
-        .map(d => ({ id: d.id, ...d.data() }))
-        .filter(a => validTypes.includes(a.type));
-
-      const msgsByContact = {};
-      allDocs.forEach((a) => {
-        const isIncoming = activityIsInbound(a);
-        const partyNumber = isIncoming ? (a.from_number || a.to_number) : (a.to_number || a.from_number);
-        const rawCid = a.contact_id || partyNumber;
-        if (!rawCid) return;
-        if (!msgsByContact[rawCid]) msgsByContact[rawCid] = [];
-        msgsByContact[rawCid].push(activityToMessage(a));
-      });
-
-      Object.keys(msgsByContact).forEach((contactId) => {
-        msgsByContact[contactId].sort((a, b) => a.timestamp - b.timestamp);
-      });
-
-      setMessages((prev) => {
-        const merged = { ...msgsByContact };
-        // Preserve optimistic "sending" / "failed" messages
-        Object.keys(prev).forEach((cid) => {
-          const pending = (prev[cid] || []).filter(
-            (m) => m.status === "sending" || m.status === "failed"
-          );
-          if (pending.length > 0) {
-            merged[cid] = [...(merged[cid] || []), ...pending].sort(
-              (a, b) => a.timestamp - b.timestamp
-            );
-          }
-        });
-        return merged;
-      });
-
-      // Reload contacts if new contact_ids appear (once per id, debounced; never from inside a state updater)
-      activityContactIdsRef.current = new Set(allDocs.map((a) => a.contact_id).filter(Boolean));
-      reloadForUnknownContacts();
-    }, (err) => {
-      console.error("Activity listener error:", err);
-    });
-
-    return () => {
-      cancelled = true;
-      clearTimeout(contactReloadTimerRef.current);
-      contactReloadTimerRef.current = null; // a reload already running sees this and stops
-      unsubscribe();
-    };
-  }, [accountId, loadContactsAndSnippets, reloadForUnknownContacts]);
-
   // Real-time listener for Snippets in this sub-account
   useEffect(() => {
     if (!accountId) return;
@@ -895,11 +814,11 @@ export default function Conversations() {
   const senderLabel = (u) => u?.displayName || u?.email?.split("@")[0] || "Agent";
 
   const addOptimistic = (contactId, bubble) =>
-    setMessages((prev) => ({ ...prev, [contactId]: [...(prev[contactId] || []), bubble] }));
+    setPending((prev) => ({ ...prev, [contactId]: [...(prev[contactId] || []), bubble] }));
   const dropOptimistic = (contactId, id) =>
-    setMessages((prev) => ({ ...prev, [contactId]: (prev[contactId] || []).filter((m) => m.id !== id) }));
+    setPending((prev) => ({ ...prev, [contactId]: (prev[contactId] || []).filter((m) => m.id !== id) }));
   const failOptimistic = (contactId, id, error) =>
-    setMessages((prev) => ({ ...prev, [contactId]: (prev[contactId] || []).map((m) => (m.id === id ? { ...m, status: "failed", error } : m)) }));
+    setPending((prev) => ({ ...prev, [contactId]: (prev[contactId] || []).map((m) => (m.id === id ? { ...m, status: "failed", error } : m)) }));
 
   /** Everything a send or a schedule needs, validated. Returns null (and shows the error) when something is missing. */
   const buildOutgoing = () => {
@@ -1156,21 +1075,31 @@ export default function Conversations() {
 
   /* ── Delete Conversation ─────────────────────── */
 
+  /** Deletes every message of these conversations, also the ones that are not loaded, and their unsent bubbles. */
+  const deleteThreads = async (conversations) => {
+    for (const c of conversations) {
+      const thread = canonicalMessages[c.id] || [];
+      const ids = await allThreadMessageIds(accountId, targetOf(c, thread));
+      thread.forEach((m) => { if (typeof m.id === "string") ids.add(m.id); });
+      const list = [...ids];
+      for (let i = 0; i < list.length; i += 100) {
+        const part = list.slice(i, i + 100);
+        await Promise.all(part.map((id) => _deleteDoc("Activity", id)));
+        inbox.forget(part);
+      }
+      setPending((prev) => withoutKeys(prev, [c.id, ...(c._allIds || [])]));
+    }
+  };
+
   const deleteConversation = async () => {
     if (!activeSelected || !(await confirmAction({ title: "Delete this conversation?", description: "All messages in this conversation are permanently deleted. The contact is kept.", confirmText: "Delete Conversation" }))) return;
-    const thread = canonicalMessages[activeSelected.id] || [];
-    await Promise.all(
-      thread.filter((m) => typeof m.id === "string").map((m) => _deleteDoc("Activity", m.id))
-    );
-    const allIds = activeSelected._allIds || [activeSelected.id];
-    setMessages((prev) => {
-      const next = { ...prev };
-      allIds.forEach((cid) => {
-        delete next[cid];
-      });
-      return next;
-    });
-    toast.success("Conversation deleted");
+    try {
+      await deleteThreads([activeSelected]);
+      toast.success("Conversation deleted");
+    } catch (err) {
+      console.error("Delete conversation:", err);
+      toast.error("Could not delete the whole conversation. Check your connection and permissions, then try again.");
+    }
   };
 
   /* ── Read / Unread ───────────────────────────── */
@@ -1182,46 +1111,73 @@ export default function Conversations() {
   // Every id one conversation is known by (merged contact docs, phone aliases).
   const idsForConversation = useCallback((contactId) => {
     const canonId = aliasToCanonicalMap.get(contactId) || contactId;
-    const c = canonicalContacts.find((x) => x.id === canonId);
+    const c = contactById.get(canonId);
     return { canonId, ids: Array.from(new Set([canonId, contactId, ...(c?._allIds || [])])) };
-  }, [aliasToCanonicalMap, canonicalContacts]);
+  }, [aliasToCanonicalMap, contactById]);
 
-  /** Marks one conversation read for the team. Resolves to the number of shared updates that could not be saved. */
-  const markConversationAsRead = useCallback(async (contactId) => {
-    if (!contactId) return 0;
-    const { canonId, ids } = idsForConversation(contactId);
-    const now = Date.now();
-    const thread = canonicalMessages[canonId];
+  // A conversation's shared / device read state, whichever of its merged contact docs it was saved under.
+  const readStateOf = useCallback((c) => {
+    const ids = c._allIds?.length ? c._allIds : [c.id];
+    const newest = (of) => Math.max(0, ...ids.map((id) => Number(of(id)) || 0));
+    const opts = {
+      receipt: newest((id) => effectiveReceipt(readReceipts[id], convStates[id], myUid)),
+      localManualAt: newest((id) => manualUnreadLocal[id]),
+      dismissedManualAt: newest((id) => manualSeen[id]),
+    };
+    const thread = canonicalMessages[c.id] || [];
+    const known = messagesFrom(thread, floorOf(recordIdsOf(c)));
+    const state = conversationReadState(known, opts);
+    // An older customer message may be unread, or answered by a message that is not loaded: not unread until we know.
+    return known === thread || state.unread ? state : { ...state, uncertain: conversationReadState(thread, opts).unread };
+  }, [canonicalMessages, readReceipts, convStates, myUid, manualUnreadLocal, manualSeen, floorOf, recordIdsOf]);
 
-    // "I have seen everything up to this message" - a message time, so a wrong computer clock cannot matter.
-    const seenUpTo = receiptAfterReading(thread, 0);
-    if (seenUpTo > 0) {
+  /** Marks conversations read for the team. Resolves to the number of shared updates that could not be saved. */
+  const markConversationsAsRead = useCallback(async (contactIds) => {
+    const jobs = contactIds.filter(Boolean).map((contactId) => {
+      const { canonId, ids } = idsForConversation(contactId);
+      const thread = canonicalMessages[canonId];
+      return {
+        canonId, ids, thread,
+        // "I have seen everything up to this message" - a message time, so a wrong computer clock cannot matter.
+        seenUpTo: receiptAfterReading(thread, 0),
+        // Which manual-unread flag was dismissed, so it stays dismissed here even if the shared clear fails.
+        dismissed: manualFlagSeen(thread, manualUnreadLocal[canonId]),
+      };
+    });
+    if (!jobs.length) return 0;
+
+    const stamp = (field) => Object.fromEntries(jobs.filter((j) => j[field] > 0).flatMap((j) => j.ids.map((id) => [id, j[field]])));
+    const seen = stamp("seenUpTo");
+    if (Object.keys(seen).length) {
       setReadReceipts((prev) => {
-        const next = withKeys(prev, ids, seenUpTo);
+        const next = { ...prev, ...seen };
         saveReadReceipts(accountId, next);
         return next;
       });
     }
-    // Remember which manual-unread flag was dismissed, so it stays dismissed here even if the shared clear fails.
-    const dismissed = manualFlagSeen(thread, manualUnreadLocal[canonId]);
-    if (dismissed > 0) {
+    const dismissed = stamp("dismissed");
+    if (Object.keys(dismissed).length) {
       setManualSeen((prev) => {
-        const next = withKeys(prev, ids, dismissed);
+        const next = { ...prev, ...dismissed };
         saveManualSeen(accountId, next);
         return next;
       });
     }
     setManualUnreadLocal((prev) => {
-      const next = withoutKeys(prev, ids);
+      const next = withoutKeys(prev, jobs.flatMap((j) => j.ids));
       if (next !== prev) saveManualUnread(accountId, next);
       return next;
     });
 
-    if (seenUpTo > 0) writeConversationRead(accountId, canonId, convStates[canonId], seenUpTo);
-    const failed = await writeActivityPatches(buildMarkReadWrites(thread, new Date(now).toISOString()));
+    jobs.forEach((j) => { if (j.seenUpTo > 0) writeConversationRead(accountId, j.canonId, convStates[j.canonId], j.seenUpTo); });
+    const nowIso = new Date().toISOString();
+    const writes = jobs.flatMap((j) => buildMarkReadWrites(j.thread, nowIso));
+    const failed = await writeActivityPatches(writes);
     if (failed.length) console.warn("Some read updates could not be saved for the team:", failed.length);
+    if (failed.length < writes.length) inbox.patch(writes.filter((x) => !failed.includes(x)));
     return failed.length;
-  }, [accountId, idsForConversation, canonicalMessages, manualUnreadLocal, convStates]);
+  }, [accountId, idsForConversation, canonicalMessages, manualUnreadLocal, convStates, inbox.patch]);
+  const markConversationAsRead = useCallback((contactId) => markConversationsAsRead([contactId]), [markConversationsAsRead]);
 
   /** Applies a planMarkUnread() plan: this device first, then the shared flag. Resolves to failed shared writes. */
   const applyMarkUnread = async (plan, nowMs) => {
@@ -1235,6 +1191,7 @@ export default function Conversations() {
     plan.done.forEach((cid) => writeConversationUnread(accountId, cid, convStates[cid]));
     // 3. the shared flag, so teammates and other devices see it
     const failed = await writeActivityPatches(plan.writes);
+    if (failed.length < plan.writes.length) inbox.patch(plan.writes.filter((x) => !failed.includes(x)));
     // 4. anyone who could not save it (read-only access, offline) still gets "unread" on this device
     const failedIds = failed.map((w) => w.conversationId);
     setManualUnreadLocal((prev) => {
@@ -1262,6 +1219,7 @@ export default function Conversations() {
   /** Opens a conversation the person picked. It stays unread unless they turned on "mark read when I open them". */
   const openConversation = (c) => {
     if (!c) return;
+    if (!c._unsaved) addContacts([c]); // found by a search or a picker
     setSelected(c);
     if (conversationPrefs.mark_read_on_open && c.id) markConversationAsRead(c.id);
   };
@@ -1276,7 +1234,7 @@ export default function Conversations() {
   const handleBulkMarkRead = async () => {
     if (checked.length === 0) return;
     const ids = [...checked];
-    const failed = (await Promise.all(ids.map((cid) => markConversationAsRead(cid)))).reduce((a, n) => a + n, 0);
+    const failed = await markConversationsAsRead(ids);
     const label = `${ids.length} conversation${ids.length === 1 ? "" : "s"}`;
     if (failed) toast.warning(`Marked ${label} as read on this device. ${failed} update${failed === 1 ? "" : "s"} could not be shared with the team.`);
     else toast.success(`Marked ${label} as read`);
@@ -1300,8 +1258,8 @@ export default function Conversations() {
 
   const handleBulkStar = async () => {
     if (checked.length === 0) return;
-    const allCheckedStarred = checked.every((id) => starred.includes(id));
-    const results = await Promise.all(checked.map((id) => writeConversationStar(accountId, id, convStates[id], !allCheckedStarred)));
+    const allCheckedStarred = checked.every((id) => starredConversations.has(id));
+    const results = await Promise.all(checked.map((id) => setStar(id, !allCheckedStarred)));
     const failed = results.filter((ok) => !ok).length;
     const label = `${checked.length} conversation${checked.length === 1 ? "" : "s"}`;
     if (failed) toast.error(`Could not update ${failed} of ${label}. Check your connection and try again.`);
@@ -1314,30 +1272,7 @@ export default function Conversations() {
     if (!(await confirmAction({ title: checked.length === 1 ? "Delete 1 conversation?" : `Delete ${checked.length} conversations?`, description: "All messages with the selected contacts are permanently deleted. The contacts are kept.", confirmText: "Delete Conversations" }))) return;
 
     try {
-      const deletePromises = [];
-      checked.forEach((cid) => {
-        const thread = canonicalMessages[cid] || [];
-        thread.forEach((m) => {
-          if (typeof m.id === "string") {
-            deletePromises.push(_deleteDoc("Activity", m.id));
-          }
-        });
-      });
-
-      await Promise.all(deletePromises);
-
-      setMessages((prev) => {
-        const next = { ...prev };
-        checked.forEach((cid) => {
-          const c = canonicalContacts.find((item) => item.id === cid);
-          const allIds = c?._allIds || [cid];
-          allIds.forEach((id) => {
-            delete next[id];
-          });
-        });
-        return next;
-      });
-
+      await deleteThreads(checked.map((cid) => rowById.get(cid)?.contact || { id: cid, _allIds: [cid] }));
       toast.success(`Deleted messages for ${checked.length} conversations`);
       setChecked([]);
     } catch (err) {
@@ -1347,7 +1282,7 @@ export default function Conversations() {
 
   const handleBulkExport = () => {
     if (checked.length === 0) return;
-    const targetContacts = canonicalContacts.filter((c) => checked.includes(c.id));
+    const targetContacts = checked.map((id) => contactById.get(id)).filter(Boolean);
     if (targetContacts.length === 0) return toast.error("No contacts found to export");
     downloadCsvFile(exportContactsToCsv(targetContacts), "selected_conversations.csv");
     toast.success(`Exported ${targetContacts.length} contacts to CSV`);
@@ -1362,7 +1297,7 @@ export default function Conversations() {
     try {
       const allTargetDocIds = [];
       checked.forEach((cid) => {
-        const c = canonicalContacts.find((item) => item.id === cid);
+        const c = contactById.get(cid);
         if (c?._allIds?.length) allTargetDocIds.push(...c._allIds);
         else allTargetDocIds.push(cid);
       });
@@ -1376,9 +1311,8 @@ export default function Conversations() {
         )
       );
 
-      setContacts((prev) =>
-        prev.map((c) => (allTargetDocIds.includes(c.id) ? { ...c, assigned_to: selectedStaffId } : c))
-      );
+      const assigned = new Set(allTargetDocIds);
+      setContacts((prev) => prev.map((c) => (assigned.has(c.id) ? { ...c, assigned_to: selectedStaffId } : c)));
 
       toast.success(`Assigned ${checked.length} contacts to ${assigneeLabel(selectedStaffId, teamMembers, "team member")}`);
       setShowAssignModal(false);
@@ -1393,10 +1327,10 @@ export default function Conversations() {
   const bulkTagContacts = () => {
     const ids = new Set();
     checked.forEach((cid) => {
-      const c = canonicalContacts.find((item) => item.id === cid);
+      const c = contactById.get(cid);
       (c?._allIds?.length ? c._allIds : [cid]).forEach((id) => ids.add(id));
     });
-    return [...ids].map((id) => contacts.find((c) => c.id === id)).filter(Boolean);
+    return contacts.filter((c) => ids.has(c.id));
   };
 
   // BulkTagModal writes to Firestore itself; this keeps the open page's copy of the contacts in step.
@@ -1420,11 +1354,7 @@ export default function Conversations() {
       const lastMsg = thread[thread.length - 1] || null;
 
       // Being open on screen does not make it read (the open conversation is no exception).
-      const { unread: isUnread, unreadMessages } = conversationReadState(canonicalMessages[c.id], {
-        receipt: effectiveReceipt(readReceipts[c.id], convStates[c.id], myUid),
-        localManualAt: manualUnreadLocal[c.id],
-        dismissedManualAt: manualSeen[c.id],
-      });
+      const { unread: isUnread, unreadMessages, uncertain } = readStateOf(c);
 
       rows.push({
         contact: c,
@@ -1432,12 +1362,13 @@ export default function Conversations() {
         count: thread.length,
         isUnread,
         unreadMessages,
+        uncertain,
       });
     });
 
     // 2. Include any messages that didn't match an existing canonical contact (synthetic entries)
     Object.keys(canonicalMessages).forEach((cid) => {
-      if (canonicalContacts.some((c) => c.id === cid)) return;
+      if (contactById.has(cid)) return;
 
       const thread = (canonicalMessages[cid] || []).filter((m) => m.type !== "note");
       const lastMsg = thread[thread.length - 1];
@@ -1473,13 +1404,10 @@ export default function Conversations() {
         email: eKey ? (lastMsg.contact_email || cid) : "",
         sub_account_id: accountId,
         _allIds: [cid],
+        _unsaved: true, // not a contact (or one that is still being looked up)
       });
 
-      const { unread: isUnread, unreadMessages } = conversationReadState(canonicalMessages[cid], {
-        receipt: effectiveReceipt(readReceipts[cid], convStates[cid], myUid),
-        localManualAt: manualUnreadLocal[cid],
-        dismissedManualAt: manualSeen[cid],
-      });
+      const { unread: isUnread, unreadMessages, uncertain } = readStateOf(syntheticContact);
 
       rows.push({
         contact: syntheticContact,
@@ -1487,13 +1415,24 @@ export default function Conversations() {
         count: thread.length,
         isUnread,
         unreadMessages,
+        uncertain,
       });
     });
 
     return rows;
-  }, [canonicalContacts, canonicalMessages, accountId, readReceipts, convStates, myUid, manualUnreadLocal, manualSeen, phoneToCanonicalMap, emailToCanonicalMap]);
+  }, [canonicalContacts, contactById, canonicalMessages, accountId, readStateOf, phoneToCanonicalMap, emailToCanonicalMap]);
+  const rowById = useMemo(() => new Map(allRows.map((r) => [r.contact.id, r])), [allRows]);
+
+  // Starred conversations (a star saved on a merged duplicate counts for the conversation).
+  const starredConversations = useMemo(() => new Set(starred.map((id) => aliasToCanonicalMap.get(id) || id)), [starred, aliasToCanonicalMap]);
+
+  // Not every conversation is loaded: a search may then also list contacts whose messages are not.
+  const openEnded = largeList || inbox.hasOlder;
+  const searchHitIds = useMemo(() => new Set(searchHits.map((c) => aliasToCanonicalMap.get(c.id) || c.id)), [searchHits, aliasToCanonicalMap]);
+  const activeId = activeSelected?.id;
 
   const items = useMemo(() => {
+    const term = search.trim().toLowerCase();
     const filtered = allRows.filter((r) => {
       // Owners are uids; legacy email / name owners still count as "mine".
       if (railFilter === "mine" && !isAssignedTo(r.contact.assigned_to, myself, teamMembers)) return false;
@@ -1506,23 +1445,18 @@ export default function Conversations() {
       }
       if (!threadMatchesChannelFilter(canonicalMessages[r.contact.id], channelFilter)) return false;
 
-      if (search.trim()) {
-        const q = search.trim().toLowerCase();
-        const lastText = r.last?.body || r.last?.message || "";
-        const corpus = `${r.contact.first_name || ""} ${r.contact.last_name || ""} ${r.contact.phone || ""} ${r.contact.email || ""} ${r.contact.company || ""} ${r.contact.business_name || ""} ${lastText}`.toLowerCase();
-        if (!corpus.includes(q)) {
-          const thread = canonicalMessages[r.contact.id] || [];
-          const matchesThread = thread.some((m) => (m.body || m.message || "").toLowerCase().includes(q));
-          if (!matchesThread) return false;
-        }
+      if (term && !searchHitIds.has(r.contact.id)) {
+        const corpus = `${r.contact.first_name || ""} ${r.contact.last_name || ""} ${r.contact.phone || ""} ${r.contact.email || ""} ${r.contact.company || ""} ${r.contact.business_name || ""}`.toLowerCase();
+        if (!corpus.includes(term) && !(canonicalMessages[r.contact.id] || []).some((m) => String(m.text || "").toLowerCase().includes(term))) return false;
       }
 
       // Unread means unread: opening a conversation keeps it here; it leaves this list when it is marked read (or
       // replied to), while its chat stays open on the right.
       if (inboxTab === "Unread") return r.isUnread;
-      if (inboxTab === "Recent") return r.count > 0;
-      if (inboxTab === "Starred") return starred.includes(r.contact.id);
-      return true;
+      if (inboxTab === "Recent") return r.count > 0 || (term && openEnded);
+      if (inboxTab === "Starred") return starredConversations.has(r.contact.id);
+      // All: every contact - in a large sub-account only the conversations (and what is searched for or open).
+      return !largeList || term || (canonicalMessages[r.contact.id] || []).length > 0 || r.contact.id === activeId;
     });
 
     if (sortBy === "oldest") {
@@ -1536,7 +1470,19 @@ export default function Conversations() {
       });
     }
     return filtered.sort((a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0));
-  }, [allRows, inboxTab, starred, railFilter, channelFilter, sortBy, search, myself, teamMembers, canonicalMessages]);
+  }, [allRows, inboxTab, starredConversations, railFilter, channelFilter, sortBy, search, searchHitIds, openEnded, largeList, activeId, myself, teamMembers, canonicalMessages]);
+
+  // The last messages of conversations that need them: whether an older customer message is unread (see readStateOf),
+  // and what a starred conversation from before everything that is loaded last said.
+  const { loadTails, floorMs } = inbox;
+  useEffect(() => {
+    if (!floorMs) return;
+    const ids = [];
+    for (const r of allRows) {
+      if (r.uncertain || (!r.last && inboxTab === "Starred" && starredConversations.has(r.contact.id))) ids.push(...recordIdsOf(r.contact));
+    }
+    if (ids.length) loadTails(ids);
+  }, [allRows, floorMs, inboxTab, starredConversations, recordIdsOf, loadTails]);
 
   const unreadCount = useMemo(() => countUnreadConversations(allRows), [allRows]);
 
@@ -1552,19 +1498,19 @@ export default function Conversations() {
   const handleMarkAllRead = async () => {
     const ids = allRows.filter((r) => r.isUnread).map((r) => r.contact.id);
     if (ids.length === 0) return;
-    const failed = (await Promise.all(ids.map((cid) => markConversationAsRead(cid)))).reduce((a, n) => a + n, 0);
+    const failed = await markConversationsAsRead(ids);
     const label = `${ids.length} conversation${ids.length === 1 ? "" : "s"}`;
     if (failed) toast.warning(`Marked ${label} as read on this device. ${failed} update${failed === 1 ? "" : "s"} could not be shared with the team.`);
     else toast.success(`Marked ${label} as read`);
   };
 
   // Is the conversation open right now unread? Opening it does not change that; the header offers "Mark as read".
-  const activeIsUnread = Boolean(activeSelected && allRows.find((r) => r.contact.id === activeSelected.id)?.isUnread);
+  const activeIsUnread = Boolean(activeSelected && rowById.get(activeSelected.id)?.isUnread);
 
   /** Sets one conversation read or unread (does nothing when it already is). */
   const setConversationRead = async (contactId, read) => {
     const { canonId } = idsForConversation(contactId);
-    const isUnread = Boolean(allRows.find((r) => r.contact.id === canonId)?.isUnread);
+    const isUnread = Boolean(rowById.get(canonId)?.isUnread);
     if (read && isUnread) {
       const failed = await markConversationAsRead(canonId);
       if (failed) toast.warning("Marked as read on this device. The update could not be shared with the team.");
@@ -1577,7 +1523,7 @@ export default function Conversations() {
   /** The manual choice: read -> unread or unread -> read, for one conversation. */
   const toggleConversationRead = (contactId) => {
     const { canonId } = idsForConversation(contactId);
-    return setConversationRead(canonId, Boolean(allRows.find((r) => r.contact.id === canonId)?.isUnread));
+    return setConversationRead(canonId, Boolean(rowById.get(canonId)?.isUnread));
   };
 
   // Keyboard: Shift+I marks the open conversation read, Shift+U unread (Gmail style; never while typing, see
@@ -1607,10 +1553,15 @@ export default function Conversations() {
   );
 
   // Conversations whose latest customer message asks the same thing, e.g. "What is the franchise?"
-  const questionGroups = useMemo(
-    () => (inboxTab === "Starred" ? [] : groupSimilarMessages(items, canonicalMessages)),
-    [items, canonicalMessages, inboxTab]
-  );
+  // Worked out a moment after the list last changed, not on every message that comes in.
+  const [questionGroups, setQuestionGroups] = useState([]);
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setQuestionGroups(inboxTab === "Starred" ? [] : groupSimilarMessages(items.slice(0, GROUP_ROWS), canonicalMessages)),
+      300
+    );
+    return () => clearTimeout(timer);
+  }, [items, canonicalMessages, inboxTab]);
 
   const openBulkChannel = (setter, what) => {
     if (bulkSelection.contacts.length === 0) {
@@ -1629,8 +1580,16 @@ export default function Conversations() {
     toast.success(`Selected ${group.size} conversations about "${group.label}". Pick an action from the bar.`);
   };
 
+  /** Stars a conversation, or takes the star off every merged contact doc it was saved on. */
+  const setStar = async (id, on) => {
+    if (on) return writeConversationStar(accountId, id, convStates[id], true);
+    const { ids } = idsForConversation(id);
+    const results = await Promise.all(ids.filter((x) => starred.includes(x)).map((x) => writeConversationStar(accountId, x, convStates[x], false)));
+    return results.every(Boolean);
+  };
+
   const toggleStar = async (id) => {
-    const ok = await writeConversationStar(accountId, id, convStates[id], !starred.includes(id));
+    const ok = await setStar(id, !starredConversations.has(id));
     if (!ok) toast.error("Could not update the star. Check your connection and try again.");
   };
 
@@ -1644,30 +1603,22 @@ export default function Conversations() {
   }, [activeSelected]);
 
   // Auto-select the first recent conversation on initial load if none selected (it stays unread, like any opened one)
-  const hasAutoSelected = useRef(false);
   useEffect(() => {
-    if (!hasAutoSelected.current && !selected && items.length > 0) {
+    if (!hasAutoSelected.current && !selected && items.length > 0 && book.ready && !deepLinkWaiting) {
       hasAutoSelected.current = true;
       setSelected(items[0].contact);
     }
-  }, [items, selected]);
+  }, [items, selected, book.ready, deepLinkWaiting]);
 
   // If selected is a synthetic contact or phone alias, upgrade to real canonical contact once contacts load
   useEffect(() => {
-    if (selected && canonicalContacts.length > 0) {
-      const pKey = normalizePhoneKey(selected.phone || selected.id);
-      const eKey = normalizeEmailKey(selected.email || selected.id);
-      const match = canonicalContacts.find(c =>
-        c.id === selected.id ||
-        (Array.isArray(c._allIds) && c._allIds.includes(selected.id)) ||
-        (pKey && normalizePhoneKey(c.phone) === pKey) ||
-        (eKey && normalizeEmailKey(c.email) === eKey)
-      );
-      if (match && (match.id !== selected.id || (!selected.email && match.email) || (!selected.phone && match.phone))) {
-        setSelected(match);
-      }
-    }
-  }, [canonicalContacts, selected]);
+    const match = findCanonical(selected);
+    if (match && (match.id !== selected.id || (!selected.email && match.email) || (!selected.phone && match.phone))) setSelected(match);
+  }, [findCanonical, selected]);
+
+  const loadOlderConversations = async () => {
+    if (!(await inbox.loadOlder())) toast.error("Could not load older conversations. Check your connection and try again.");
+  };
 
   /* ═══ RENDER ═══════════════════════════════════ */
 
@@ -1743,9 +1694,15 @@ export default function Conversations() {
                     onToggleCheckAll={() =>
                       setChecked((c) => (c.length === items.length ? [] : items.map((i) => i.contact.id)))
                     }
-                    starred={starred}
+                    starred={starredConversations}
                     onToggleStar={toggleStar}
                     unreadCount={unreadCount}
+                    loading={!inbox.loaded}
+                    failed={Boolean(inbox.error)}
+                    searching={searching}
+                    hasOlder={inbox.hasOlder}
+                    loadingOlder={inbox.loadingOlder}
+                    onLoadOlder={loadOlderConversations}
                     onToggleRead={toggleConversationRead}
                     onBulkMarkRead={handleBulkMarkRead}
                     onBulkMarkUnread={handleBulkMarkUnread}
@@ -1770,7 +1727,10 @@ export default function Conversations() {
                 <ResizablePanel defaultSize={showContextPanel && activeSelected ? 48 : 74} minSize={25} className="h-full min-h-0 flex flex-col overflow-hidden">
                   <ChatThread
                     contact={activeSelected}
-                    messages={selectedThreadMessages}
+                    messages={shownMessages}
+                    loadingMessages={openThread.loading}
+                    hasOlder={openThread.hasOlder}
+                    onLoadOlder={openThread.loadOlder}
                     message={message}
                     setMessage={setMessage}
                     onSend={sendMessage}
@@ -1781,7 +1741,7 @@ export default function Conversations() {
                     focusKey={composerFocusKey}
                     sending={msgSending}
                     error={msgError}
-                    starred={activeSelected ? starred.includes(activeSelected.id) : false}
+                    starred={activeSelected ? starredConversations.has(activeSelected.id) : false}
                     onToggleStar={() => activeSelected && toggleStar(activeSelected.id)}
                     isUnread={activeIsUnread}
                     onToggleRead={() => activeSelected && toggleConversationRead(activeSelected.id)}
@@ -1838,6 +1798,8 @@ export default function Conversations() {
                         onClose={toggleContextPanel}
                         visible={showContextPanel}
                         allContacts={canonicalContacts}
+                        contactsComplete={!largeList}
+                        onContactsFound={addContacts}
                         teamMembers={teamMembers}
                         currentUser={user || auth.currentUser}
                         onDelete={deleteConversation}
@@ -1873,18 +1835,16 @@ export default function Conversations() {
               <ConversationsBusinessView
                 accountId={accountId}
                 contacts={canonicalContacts}
+                contactsComplete={!largeList}
+                onContactsFound={addContacts}
                 messages={canonicalMessages}
-                unreadOf={(cid) => conversationReadState(canonicalMessages[cid], {
-                  receipt: effectiveReceipt(readReceipts[cid], convStates[cid], myUid),
-                  localManualAt: manualUnreadLocal[cid],
-                  dismissedManualAt: manualSeen[cid],
-                }).unreadMessages}
+                unreadOf={(cid) => readStateOf(contactById.get(cid) || { id: cid }).unreadMessages}
                 onSelectContact={(c) => {
                   openConversation(c);
                   setCurrentView("Conversations");
                 }}
                 onContactUpdated={handleContactUpdated}
-                onRefresh={loadContactsAndSnippets}
+                onRefresh={book.reload}
               />
             </div>
           ) : currentView === "Manual Actions" ? (
@@ -1901,7 +1861,13 @@ export default function Conversations() {
             </div>
           ) : currentView === "Analytics" ? (
             <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
-              <ConversationsAnalyticsView contacts={canonicalContacts} messages={canonicalMessages} />
+              <ConversationsAnalyticsView
+                accountId={accountId}
+                contacts={canonicalContacts}
+                totalContacts={largeList ? book.total : canonicalContacts.length}
+                messages={canonicalMessages}
+                partial={inbox.hasOlder}
+              />
             </div>
           ) : (
             <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
@@ -1918,7 +1884,9 @@ export default function Conversations() {
         {/* MODAL 1: New Conversation */}
         {showNew && (
           <NewConversationModal
-            contacts={canonicalContacts}
+            accountId={accountId}
+            contacts={largeList ? book.recent : canonicalContacts}
+            contactsComplete={!largeList}
             onPick={openConversation}
             onClose={() => setShowNew(false)}
           />
