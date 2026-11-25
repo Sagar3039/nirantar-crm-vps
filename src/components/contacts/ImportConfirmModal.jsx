@@ -1,6 +1,8 @@
+import { useMemo } from "react";
 import { Check, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FormDialog, StatusPill } from "@/components/app/kit";
+import useAbandonGuard from "@/components/import/useAbandonGuard";
 
 const STATUS_LABELS = {
   lead: "Lead",
@@ -47,13 +49,21 @@ function ImportStepper({ steps, current }) {
 }
 
 export default function ImportConfirmModal({ open, contacts, fileName, onConfirm, onCancel, importing }) {
+  const total = contacts.length;
+  const { withEmail, withPhone, withCompany } = useMemo(() => ({
+    withEmail: contacts.filter(c => c.email).length,
+    withPhone: contacts.filter(c => c.phone).length,
+    withCompany: contacts.filter(c => c.company).length,
+  }), [contacts]);
+  const { confirmLeave } = useAbandonGuard({
+    active: Boolean(open) && total > 0,
+    running: Boolean(importing),
+    description: `Nothing has been imported yet. “${fileName || "The file"}” (${total.toLocaleString("en-US")} row${total !== 1 ? "s" : ""}) will be discarded.`,
+    cancelText: "Keep Reviewing",
+  });
   if (!open) return null;
 
-  const total = contacts.length;
   const preview = contacts.slice(0, 5);
-  const withEmail = contacts.filter(c => c.email).length;
-  const withPhone = contacts.filter(c => c.phone).length;
-  const withCompany = contacts.filter(c => c.company).length;
   const stats = [
     ["Total Contacts", total],
     ["With Email", withEmail],
@@ -64,7 +74,7 @@ export default function ImportConfirmModal({ open, contacts, fileName, onConfirm
   return (
     <FormDialog
       open={open}
-      onOpenChange={(v) => { if (!v && !importing) onCancel?.(); }}
+      onOpenChange={async (v) => { if (!v && !importing && await confirmLeave()) onCancel?.(); }}
       title="Review Contact Import"
       description="Check the preview below before adding these records."
       onSubmit={onConfirm}

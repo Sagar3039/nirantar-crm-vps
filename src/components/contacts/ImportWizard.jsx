@@ -9,15 +9,19 @@ import ContentAreaOverlay from "@/components/ContentAreaOverlay";
 import FieldPicker from "@/components/import/FieldPicker";
 import { toast } from "sonner";
 import {
-  parseRFC4180Csv,
+  parseCsvFile,
   downloadCsvFile
 } from "@/utils/csvHelper";
 import {
-  contactImportFields, autoMapContactColumns, buildContactImportRecords, mappedCustomFields, ambiguousDateColumns
+  contactImportFields, autoMapContactColumns, buildContactImportRecordsAsync, mappedCustomFields, ambiguousDateColumns, shortDateSample
 } from "@/lib/contactImportModel";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { runBackgroundImport } from "@/lib/backgroundImport";
+import { loadAccountContacts } from "@/lib/contactsData";
+import useAbandonGuard from "@/components/import/useAbandonGuard";
+
+const num = (n) => Number(n || 0).toLocaleString("en-US");
 
 // Sample CSV for download
 const SAMPLE_CSV = `First Name,Last Name,Email,Phone,Business Name,Job Title,Status,Contact Source,Tags,Street Address,City,State,Postal Code,Country,Website
@@ -210,44 +214,23 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
 // ─────────────────────────────────────────────────────────────
 function StepUpload({
   file,
-  setFile,
+  rowCount,
+  reading,
   importMode,
   setImportMode,
-  onFileParsed
+  onFileChosen,
+  onFileRemoved
 }) {
   const fileInputRef = useRef(null);
   const [dragActive, setDragActive] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-
-  const processFile = useCallback(
-    (selectedFile) => {
-      if (!selectedFile) return;
-      if (!selectedFile.name.toLowerCase().endsWith(".csv")) {
-        toast.error("Please upload a valid .csv file");
-        return;
-      }
-      if (selectedFile.size > 30 * 1024 * 1024) {
-        toast.error("File size exceeds 30 MB");
-        return;
-      }
-      setFile(selectedFile);
-
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const text = e.target?.result;
-        if (text) onFileParsed(text, selectedFile.name);
-      };
-      reader.readAsText(selectedFile);
-    },
-    [setFile, onFileParsed]
-  );
 
   const handleDrop = (e) => {
     e.preventDefault();
     e.stopPropagation();
     setDragActive(false);
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      processFile(e.dataTransfer.files[0]);
+      onFileChosen(e.dataTransfer.files[0]);
     }
   };
 
@@ -294,7 +277,8 @@ function StepUpload({
           accept=".csv,text/csv"
           className="hidden"
           onChange={(e) => {
-            if (e.target.files?.[0]) processFile(e.target.files[0]);
+            if (e.target.files?.[0]) onFileChosen(e.target.files[0]);
+            e.target.value = ""; // choosing the same file again reads it again
           }}
         />
 
@@ -330,14 +314,16 @@ function StepUpload({
               </div>
               <div>
                 <p className="text-xs font-semibold text-ink">{file.name}</p>
-                <p className="text-[11px] text-ink-3">
-                  {(file.size / 1024).toFixed(1)} KB &bull; CSV
+                <p className="text-[11px] text-ink-3 tabular-nums" role="status">
+                  {reading
+                    ? `Reading the file… ${reading.percent}% (${num(reading.rows)} rows)`
+                    : `${(file.size / 1024).toFixed(1)} KB • CSV${rowCount ? ` • ${num(rowCount)} rows` : ""}`}
                 </p>
               </div>
             </div>
             <button aria-label="Remove file"
               type="button"
-              onClick={() => setFile(null)}
+              onClick={onFileRemoved}
               className="p-1.5 text-ink-3 hover:text-red-500 hover:bg-surface-1 rounded-lg transition-colors cursor-pointer"
               title="Remove file"
             >
@@ -354,7 +340,9 @@ function StepUpload({
           <div className="relative">
             <button
               type="button"
+              aria-expanded={dropdownOpen}
               onClick={() => setDropdownOpen(!dropdownOpen)}
+              onKeyDown={(e) => { if (e.key === "Escape" && dropdownOpen) { e.preventDefault(); setDropdownOpen(false); } }}
               className="w-full flex items-center justify-between border border-blue-400/80 ring-2 ring-blue-500/10 rounded-lg px-3.5 py-2.5 bg-surface-1 text-xs text-ink font-medium text-left cursor-pointer"
             >
               <span>{IMPORT_MODES.find((m) => m.value === importMode)?.label}</span>
@@ -417,13 +405,7 @@ function StepMap({
 
   // Short dates that read either way (03/04/1990) in a mapped date column: ask which way round they are.
   const ambiguousCols = useMemo(() => ambiguousDateColumns(csvRows, columnMappings, fields), [csvRows, columnMappings, fields]);
-  const ambiguousSample = useMemo(() => {
-    for (const i of ambiguousCols) {
-      const v = csvRows.map((r) => String(r?.[i] ?? "").trim()).find((x) => /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(x));
-      if (v) return v;
-    }
-    return "";
-  }, [ambiguousCols, csvRows]);
+  const ambiguousSample = useMemo(() => shortDateSample(csvRows, ambiguousCols), [ambiguousCols, csvRows]);
 
   const pickerFooter = (
     <div className="flex items-center justify-between gap-2 text-[11.5px]">
@@ -859,6 +841,9 @@ function StepVerify({
                       handleAddTag();
                     } else if (e.key === "Backspace" && !tagInput && selectedTags.length > 0) {
                       handleRemoveTag(selectedTags[selectedTags.length - 1]);
+                    } else if (e.key === "Escape" && tagDropdownOpen) {
+                      e.preventDefault(); // closes the suggestions, not the import
+                      setTagDropdownOpen(false);
                     }
                   }}
                   placeholder={selectedTags.length === 0 ? "Select tags" : "Add tag…"}
@@ -917,7 +902,7 @@ function StepVerify({
                 {file?.name || "contacts-all.csv"}
               </p>
               <p className="text-[11px] text-ink-3 mt-0.5">
-                {file ? (file.size < 1024 ? `${file.size} B` : `${(file.size / 1024).toFixed(0)} KB`) : "2 KB"} • uploaded
+                {file ? (file.size < 1024 ? `${file.size} B` : `${(file.size / 1024).toFixed(0)} KB`) : "2 KB"} • {num(csvRows.length)} rows
               </p>
             </div>
           </div>
@@ -1033,6 +1018,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
 
   // Step 2: Upload file & mode
   const [file, setFile] = useState(null);
+  const [reading, setReading] = useState(null); // { percent, rows } while the file is read
   const [importMode, setImportMode] = useState("create_update"); // Default: Create and update contacts
 
   // Step 3: Headers, rows & mappings
@@ -1069,20 +1055,18 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       .catch((err) => console.warn("Could not load automations for import:", err))
       .finally(() => setLoadingWorkflows(false));
 
-    getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId)))
-      .then((snap) => {
-        const tagSet = new Set();
-        snap.docs.forEach((d) => {
-          const tArr = d.data()?.tags;
-          if (Array.isArray(tArr)) {
-            tArr.forEach((t) => {
-              if (t && typeof t === "string") tagSet.add(t.trim());
-            });
-          }
-        });
-        setAvailableTags(Array.from(tagSet).sort());
-      })
-      .catch((err) => console.warn("Could not load contact tags for import:", err));
+    // Tags to suggest: the saved ones, and those on the contacts (on the newest few of a large sub-account).
+    Promise.allSettled([
+      getDocs(query(collection(db, "Tag"), where("sub_account_id", "==", accountId))),
+      loadAccountContacts(accountId)
+    ]).then(([saved, loaded]) => {
+      const tagSet = new Set();
+      const add = (t) => { if (typeof t === "string" && t.trim()) tagSet.add(t.trim()); };
+      if (saved.status === "fulfilled") saved.value.docs.forEach((d) => add(d.data()?.name));
+      if (loaded.status === "fulfilled") loaded.value.contacts.forEach((c) => (Array.isArray(c.tags) ? c.tags : []).forEach(add));
+      else console.warn("Could not load contact tags for import:", loaded.reason);
+      setAvailableTags(Array.from(tagSet).sort());
+    });
   }, [accountId]);
 
   // This sub-account's custom fields (Settings > Custom Fields). Only Contact ones become mapping targets.
@@ -1111,14 +1095,19 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   // "auto": each date column is read day first unless its own values show month first; "dmy" / "mdy": the user's pick.
   const [dateOrder, setDateOrder] = useState("auto");
 
-  // Handle parsed CSV text
-  const handleFileParsed = useCallback((text) => {
-    const parsed = parseRFC4180Csv(text);
-    if (!parsed || parsed.length < 2) {
-      toast.error("CSV file appears to be empty or missing data rows");
-      return;
-    }
+  // Reading a file: 30 MB / 160,000 rows are read piece by piece; a newer file (or removing it) stops the older one.
+  const readToken = useRef(0);
+  const clearFile = useCallback(() => {
+    readToken.current += 1;
+    setFile(null);
+    setReading(null);
+    setCsvHeaders([]);
+    setCsvRows([]);
+    setColumnMappings({});
+    setSkipEmpty({});
+  }, []);
 
+  const handleRowsParsed = useCallback((parsed) => {
     const headers = parsed[0];
     const dataRows = parsed.slice(1);
 
@@ -1139,6 +1128,39 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
     setColumnMappings(autoMappings);
     setSkipEmpty(autoSkip);
   }, [fields]);
+
+  const chooseFile = useCallback(async (selected) => {
+    if (!selected) return;
+    if (!selected.name.toLowerCase().endsWith(".csv")) {
+      toast.error("Please upload a valid .csv file");
+      return;
+    }
+    if (selected.size > 30 * 1024 * 1024) {
+      toast.error("File size exceeds 30 MB");
+      return;
+    }
+    clearFile();
+    const token = readToken.current;
+    const stale = () => token !== readToken.current;
+    setFile(selected);
+    setReading({ percent: 0, rows: 0 });
+    try {
+      const parsed = await parseCsvFile(selected, { isCancelled: stale, onProgress: (p) => { if (!stale()) setReading(p); } });
+      if (!parsed || stale()) return;
+      if (parsed.length < 2) {
+        toast.error("CSV file appears to be empty or missing data rows");
+        clearFile();
+        return;
+      }
+      handleRowsParsed(parsed);
+      setReading(null);
+    } catch (err) {
+      if (stale()) return;
+      console.warn("The import file could not be read:", err);
+      toast.error("The file could not be read. Try saving it as CSV again.");
+      clearFile();
+    }
+  }, [clearFile, handleRowsParsed]);
 
   // Custom fields loaded (or refreshed) after the file was read: match the columns nobody has set yet, and drop
   // mappings to fields that no longer exist. A column set to "Do not import" ("") is left alone.
@@ -1169,7 +1191,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       case 1:
         return selectedObjects.length > 0;
       case 2:
-        return Boolean(file && csvRows.length > 0);
+        return Boolean(file && csvRows.length > 0 && !reading);
       case 3: {
         const mappedVals = new Set(Object.values(columnMappings).filter(Boolean));
         const hasIdentity = ["first_name", "email", "full_name", "phone", "id"].some((k) => mappedVals.has(k));
@@ -1181,12 +1203,34 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       default:
         return false;
     }
-  }, [currentStep, selectedObjects, file, csvRows, csvHeaders, columnMappings, dontImportUnmapped, consentAgreed]);
+  }, [currentStep, selectedObjects, file, reading, csvRows, csvHeaders, columnMappings, dontImportUnmapped, consentAgreed]);
+
+  // A file was chosen: leaving now (Cancel, X, Escape, Back, another page, closing the tab) asks first.
+  const dirty = Boolean(file);
+  const { confirmLeave, release } = useAbandonGuard({
+    active: dirty,
+    description: `Nothing has been imported yet. “${file?.name || "The file"}”${csvRows.length ? ` (${num(csvRows.length)} rows)` : ""}${currentStep > 2 ? " and the column mapping" : ""} will be discarded.`
+  });
+  const requestClose = useCallback(async () => {
+    if (await confirmLeave()) onClose?.();
+  }, [confirmLeave, onClose]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      // Menus, pickers and dialogs close themselves first (they prevent the default).
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      if (e.target?.closest?.('select, [role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
+      if (variant === "page" && !dirty) return; // a page with nothing on it yet: Escape does nothing
+      requestClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [requestClose, dirty, variant]);
 
   // Contact records from the mapped columns (contactImportModel.buildContactImportRecords): standard fields at the
   // top level, custom values in custom_fields[<field id>] in their type. Each record carries `_row` (its line in the
   // file; the header is line 1) and `_warnings` for values left out; rows with nothing mapped are `invalid`.
-  const buildRecords = useCallback(() => buildContactImportRecords({
+  const buildRecords = useCallback((progress) => buildContactImportRecordsAsync({
     rows: csvRows,
     mapping: columnMappings,
     fields,
@@ -1194,17 +1238,31 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
     dateOrder,
     accountId,
     fileName: file?.name || "contacts-import.csv",
-  }), [csvRows, columnMappings, fields, skipEmpty, dateOrder, accountId, file]);
+  }, progress), [csvRows, columnMappings, fields, skipEmpty, dateOrder, accountId, file]);
 
-  // Execute import into Firestore
   // Execute import in the background so user is never blocked
-  const executeImport = () => {
-    const { records: contactsToImport, invalid: invalidRows } = buildRecords();
+  const [preparing, setPreparing] = useState(null); // percent while the rows are prepared
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; readToken.current += 1; };
+  }, []);
+  const executeImport = async () => {
+    if (preparing !== null) return;
+    setPreparing(0);
+    const built = await buildRecords({
+      isCancelled: () => gone.current,
+      onProgress: (done, total) => setPreparing(Math.round((done / Math.max(total, 1)) * 100))
+    });
+    if (!built) return; // cancelled meanwhile
+    const { records: contactsToImport, invalid: invalidRows } = built;
     if (contactsToImport.length === 0) {
+      setPreparing(null);
       toast.error("No valid records found to import");
       return;
     }
 
+    release();
     runBackgroundImport({
       contactsToImport,
       invalidRows,
@@ -1254,7 +1312,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
           </div>
           <button aria-label="Close import"
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
           >
             <X aria-hidden="true" className="h-4 w-4" />
@@ -1273,7 +1331,8 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
           <StepStart
             selectedObjects={selectedObjects}
             setSelectedObjects={setSelectedObjects}
-            onViewBulkActions={() => {
+            onViewBulkActions={async () => {
+              if (!(await confirmLeave())) return;
               onClose?.();
               onViewBulkActions?.();
             }}
@@ -1283,10 +1342,12 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
         {currentStep === 2 && (
           <StepUpload
             file={file}
-            setFile={setFile}
+            rowCount={csvRows.length}
+            reading={reading}
             importMode={importMode}
             setImportMode={setImportMode}
-            onFileParsed={handleFileParsed}
+            onFileChosen={chooseFile}
+            onFileRemoved={clearFile}
           />
         )}
 
@@ -1339,7 +1400,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       {/* Footer Navigation Bar */}
       <div className="flex flex-shrink-0 items-center justify-between gap-4 border-t border-line px-6 py-3 lg:px-8">
         <div>
-          <Button type="button" variant="outline" size="sm" onClick={currentStep === 1 ? onClose : handleBack}>
+          <Button type="button" variant="outline" size="sm" onClick={currentStep === 1 ? requestClose : handleBack}>
             Back
           </Button>
         </div>
@@ -1382,12 +1443,12 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
             </label>
           )}
 
-          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+          <Button type="button" variant="ghost" size="sm" onClick={requestClose}>
             Cancel
           </Button>
 
-          <Button type="button" size="sm" disabled={!canProceed} onClick={handleNext}>
-            {currentStep === 4 ? "Start Import" : "Continue"}
+          <Button type="button" size="sm" disabled={!canProceed || preparing !== null} onClick={handleNext}>
+            {preparing !== null ? `Preparing… ${preparing}%` : currentStep === 4 ? "Start Import" : "Continue"}
           </Button>
         </div>
       </div>

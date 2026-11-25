@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { Loader2, CheckCircle2, AlertCircle, X, ChevronDown, ChevronUp } from "lucide-react";
-import { useBackgroundImport } from "@/lib/backgroundImport";
+import { confirmAction } from "@/components/app/confirm";
+import { cancelActiveImport, importPhaseLine, useBackgroundImport } from "@/lib/backgroundImport";
 
 export default function BackgroundImportPopup() {
   const { importJob, dismiss } = useBackgroundImport();
   const [minimized, setMinimized] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const jobId = importJob?.id;
+  useEffect(() => setCancelling(false), [jobId]);
 
   // Auto-dismiss 8 seconds after completion
   useEffect(() => {
@@ -24,10 +28,26 @@ export default function BackgroundImportPopup() {
   const isImporting = importJob.status === "importing";
   const isCompleted = importJob.status === "completed";
   const isError = importJob.status === "error";
+  const phase = importPhaseLine(importJob);
+
+  const cancel = async () => {
+    const n = (v) => Number(v || 0).toLocaleString("en-US");
+    const ok = await confirmAction({
+      title: "Cancel this import?",
+      description: importJob.done > 0
+        ? `${n(importJob.done)} of ${n(importJob.total)} rows are already imported and stay. The rest will not be imported.`
+        : "Nothing has been imported yet. No contacts will be added.",
+      confirmText: "Yes, Cancel Import",
+      cancelText: "Keep Importing",
+    });
+    if (!ok) return;
+    setCancelling(true);
+    cancelActiveImport();
+  };
 
   if (minimized) {
     return (
-      <div className="fixed bottom-5 right-5 z-[9999] flex items-center gap-2 bg-surface-1 border border-line/90 shadow-xl rounded-full px-3 py-1.5 text-xs select-none animate-in fade-in slide-in-from-bottom-2">
+      <div className="fixed bottom-5 right-5 z-[55] flex items-center gap-2 bg-surface-1 border border-line/90 shadow-xl rounded-full px-3 py-1.5 text-xs select-none animate-in fade-in slide-in-from-bottom-2">
         {isImporting && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 text-blue-400 animate-spin" />}
         {isCompleted && <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" />}
         {isError && <AlertCircle aria-hidden="true" className="w-3.5 h-3.5 text-red-400" />}
@@ -50,7 +70,7 @@ export default function BackgroundImportPopup() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-5 right-5 z-[9999] w-80 max-w-[calc(100vw-2.5rem)] bg-surface-1 border border-line/90 shadow-2xl rounded-xl p-3.5 text-xs select-none animate-in fade-in slide-in-from-bottom-3 duration-200"
+      className="fixed bottom-5 right-5 z-[55] w-80 max-w-[calc(100vw-2.5rem)] bg-surface-1 border border-line/90 shadow-2xl rounded-xl p-3.5 text-xs select-none animate-in fade-in slide-in-from-bottom-3 duration-200"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
@@ -91,14 +111,17 @@ export default function BackgroundImportPopup() {
           >
             <ChevronDown aria-hidden="true" className="w-3.5 h-3.5" />
           </button>
-          <button aria-label="Close"
-            type="button"
-            onClick={dismiss}
-            className="p-1 rounded text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors cursor-pointer"
-            title="Close"
-          >
-            <X aria-hidden="true" className="w-3.5 h-3.5" />
-          </button>
+          {/* A running import is never hidden by closing its popup: it can be minimised, or cancelled below. */}
+          {!isImporting && (
+            <button aria-label="Close"
+              type="button"
+              onClick={dismiss}
+              className="p-1 rounded text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors cursor-pointer"
+              title="Close"
+            >
+              <X aria-hidden="true" className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -112,12 +135,15 @@ export default function BackgroundImportPopup() {
             />
           </div>
           <div className="flex items-center justify-between text-[11px] text-ink-3 mt-1.5 font-mono">
-            <span>{importJob.done} of {importJob.total} contacts</span>
+            <span>{phase || `${importJob.done.toLocaleString("en-US")} of ${importJob.total.toLocaleString("en-US")} contacts`}</span>
             <span className="font-semibold text-blue-400">{importJob.progress}%</span>
           </div>
-          <p className="text-[11px] text-ink-3 italic mt-1">
-            Running in background. You can keep working.
-          </p>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <p className="text-[11px] text-ink-3 italic">
+              {cancelling ? "Stopping after the current batch…" : "You can keep working. Keep this tab open."}
+            </p>
+            {!cancelling && <button type="button" onClick={cancel} className="shrink-0 text-[11.5px] text-red-300 hover:underline">Cancel</button>}
+          </div>
         </div>
       )}
 

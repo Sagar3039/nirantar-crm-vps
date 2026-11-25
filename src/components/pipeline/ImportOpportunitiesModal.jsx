@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NativeSelect, StatusPill } from "@/components/app/kit";
 import FieldPicker from "@/components/import/FieldPicker";
+import useAbandonGuard from "@/components/import/useAbandonGuard";
 import { cn } from "@/lib/utils";
 import { parseRFC4180Csv, downloadCsvFile } from "@/utils/csvHelper";
 import { listAssignees } from "@/lib/crmApi";
@@ -344,8 +345,16 @@ export default function ImportOpportunitiesModal({
       cells: e.row.cells
     }));
 
-  const handleOpenChange = (v) => {
+  // A file was chosen and nothing is imported yet: Cancel, X, Escape, a click outside, another page or closing the tab
+  // ask first. While it imports the window can't be closed, and closing the tab asks.
+  const { confirmLeave } = useAbandonGuard({
+    active: open && (step === "map" || step === "review"),
+    running: open && step === "importing",
+    description: `Nothing has been imported yet. “${file?.name || "The file"}” (${plural(dataRows.length, "row")}) and the column matches will be discarded.`
+  });
+  const handleOpenChange = async (v) => {
     if (!v && step === "importing") return; // never close mid-import
+    if (!v && !(await confirmLeave())) return;
     if (!v) reset();
     onOpenChange(v);
   };
