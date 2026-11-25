@@ -50,8 +50,10 @@ const adminPath = require.resolve(path.join(__dirname, "../src/lib/admin"));
 require.cache[adminPath] = { id: adminPath, filename: adminPath, loaded: true, exports: { db, admin: { auth: () => adminAuth } } };
 
 const { resolveOrCreateOtpUser, computeAuthConfig } = require("../src/otp");
+let platformSender = null;
+require("../src/lib/credentialMail").deps.platformSettings = async () => platformSender;
 
-test.beforeEach(() => { store.clear(); authUsers.clear(); });
+test.beforeEach(() => { store.clear(); authUsers.clear(); platformSender = null; });
 
 test("typing a victim's e-mail with YOUR phone never logs you in as the victim", async () => {
   authUsers.set("victim", { uid: "victim", email: "ceo@corp.com" }); // password / Google account, no phone
@@ -95,7 +97,7 @@ test("authConfig: 'make me admin' is offered only on a brand-new install; SMS of
   const t0 = Date.now() + 10 * 60 * 1000; // bypass the 60s cache between calls
   delete process.env.TWILIO_ACCOUNT_SID; delete process.env.TWILIO_AUTH_TOKEN; delete process.env.TWILIO_VERIFY_SERVICE_SID;
   let cfg = await computeAuthConfig(t0);
-  assert.deepEqual(cfg, { sms_enabled: false, needs_bootstrap: true });
+  assert.deepEqual(cfg, { sms_enabled: false, email_code_enabled: false, needs_bootstrap: true });
   store.set("Users/root", { role: "platform_admin", status: "active" });
   cfg = await computeAuthConfig(t0 + 120000);
   assert.equal(cfg.needs_bootstrap, false);
@@ -106,5 +108,19 @@ test("authConfig: 'make me admin' is offered only on a brand-new install; SMS of
   process.env.TWILIO_ACCOUNT_SID = "AC1"; process.env.TWILIO_AUTH_TOKEN = "t"; process.env.TWILIO_VERIFY_SERVICE_SID = "VA1";
   cfg = await computeAuthConfig(t0 + 360000);
   assert.equal(cfg.sms_enabled, true);
+  assert.equal(cfg.email_code_enabled, false);
+  platformSender = { provider: "ses" }; // the platform can send email: sign-in codes by email are offered
+  cfg = await computeAuthConfig(t0 + 480000);
+  assert.equal(cfg.email_code_enabled, true);
   delete process.env.TWILIO_ACCOUNT_SID; delete process.env.TWILIO_AUTH_TOKEN; delete process.env.TWILIO_VERIFY_SERVICE_SID;
+});
+
+test("two-step verification: a texted code cannot replace the authenticator app", async () => {
+  authUsers.set("totp", { uid: "totp", phoneNumber: "+15550007777", email: "t@x.com", multiFactor: { enrolledFactors: [{ factorId: "totp" }] } });
+  store.set("Users/totp", { email: "t@x.com", phone_number: "+15550007777", role: "staff", agency_id: "agA", status: "active" });
+  await assert.rejects(resolveOrCreateOtpUser("+15550007777", { mode: "login" }), (err) => {
+    assert.equal(err.code, "failed-precondition");
+    assert.equal(err.details.reason, "two_factor_required");
+    return /authenticator app/.test(err.message);
+  });
 });

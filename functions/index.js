@@ -50,6 +50,7 @@ const bulk = require("./src/bulkMessaging");
 const recordings = require("./src/recordings");
 const smsWebhooks = require("./src/smsWebhooks");
 const otp = require("./src/otp");
+const authEmails = require("./src/authEmail");
 const automation = require("./src/automation/triggers");
 const subAccountTriggers = require("./src/subAccountTriggers");
 const billingApi = require("./src/billing/api");
@@ -59,8 +60,8 @@ const calendarBooking = require("./src/calendarBooking");
 const accessRequests = require("./src/access/requestAccess");
 
 module.exports = {
-  // OTP Authentication (Twilio Verify)
-  authConfig: otp.authConfig, // public: is SMS set up? does the app still need its first admin?
+  // One-time code sign-in: SMS (Twilio Verify) or email (platform email service)
+  authConfig: otp.authConfig, // public: are SMS / email codes set up? does the app still need its first admin?
   sendOtp: otp.sendOtp,
   verifyOtp: otp.verifyOtp,
   linkPhoneNumber: otp.linkPhoneNumber,
@@ -76,6 +77,7 @@ module.exports = {
   inviteSubAccountStaff: authUsers.inviteSubAccountStaff,
   resendStaffInvite: authUsers.resendStaffInvite,
   requestPasswordReset: authUsers.requestPasswordReset, // branded "forgot password" email (System Emails)
+  authEmail: authEmails.authEmail, // confirm / change address, member portal sign-in link, security notices
   createSubAccountInvite: authUsers.createSubAccountInvite,
   getSubAccountInvite: authUsers.getSubAccountInvite,
   acceptSubAccountInvite: authUsers.acceptSubAccountInvite,

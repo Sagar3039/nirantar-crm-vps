@@ -172,6 +172,10 @@
     "src/otp.js",
     "authConfig"
   ],
+  "authEmail": [
+    "src/authEmail.js",
+    "authEmail"
+  ],
   "authOtpSend": [
     "src/otp.js",
     "authOtpSend"

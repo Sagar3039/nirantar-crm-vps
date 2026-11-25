@@ -58,7 +58,7 @@ const db = {
 };
 const authUsers = new Map();
 const adminAuth = {
-  getUserByEmail: async (e) => { const u = [...authUsers.values()].find((x) => x.email === e); if (!u) throw new Error("not found"); return u; },
+  getUserByEmail: async (e) => { const u = [...authUsers.values()].find((x) => x.email === e); if (!u) throw Object.assign(new Error("not found"), { code: "auth/user-not-found" }); return u; },
   createUser: async (p) => { const uid = `uid${++seq}`; const u = { uid, ...p }; authUsers.set(uid, u); return u; },
   updateUser: async (uid, p) => { authUsers.set(uid, { ...authUsers.get(uid), ...p }); return authUsers.get(uid); },
   generatePasswordResetLink: async (email) => { if (noResetLink) throw new Error("link service down"); return `https://reset.example/?oobCode=ONE-TIME&email=${encodeURIComponent(email)}`; },
@@ -70,6 +70,7 @@ let platformSender = { api_key: "SG.platform" }; // null: production today (no p
 stubMod("src/email", { sendEmailInternal: async (m) => { sentEmails.push(m); return true; }, platformEmailSettings: async () => platformSender, saveEmailSettings: async () => ({}), getEmailStatus: async () => ({}) });
 // Firebase Auth's own email service (accounts:sendOobCode) is recorded, never called.
 const oobCalls = [];
+require("../src/lib/credentialMail").deps.wait = async () => {}; // the public answer is not held back in tests
 require("../src/lib/credentialMail").deps.fetch = async (url, init) => {
   oobCalls.push(JSON.parse(init.body));
   return { ok: true, status: 200, json: async () => ({ email: JSON.parse(init.body).email }) };
@@ -391,7 +392,7 @@ test("addTeamMember: the set-password email goes through the platform sender wit
   assert.equal(sentEmails[0].platformSender, true);
   assert.equal(sentEmails[0].disableTracking, true);
   assert.equal(sentEmails[0].subAccountId, undefined, "never the sub-account's own SendGrid");
-  assert.equal(res.delivery, "platform_sendgrid");
+  assert.equal(res.delivery, "platform_email");
   assert.equal(oobCalls.length, 0);
 });
 
@@ -464,7 +465,7 @@ test("invites: the agency's invite template cannot send a new member's set-passw
 
   sentEmails.length = 0;
   const res = await authFns.inviteSubAccountStaff.run({ auth: { uid: "owner", token: { email: "o@a.com" } }, data: { accountId: "S1", email: "staff2@a.com", firstName: "Sam", role: "staff" } });
-  assert.equal(res.delivery, "platform_sendgrid");
+  assert.equal(res.delivery, "platform_email");
   assert.equal(sentEmails.length, 1);
   assertLinkOnlyReachesTheInbox(sentEmails[0], "staff2@a.com");
 });
