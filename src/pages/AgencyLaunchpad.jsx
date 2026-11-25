@@ -4,7 +4,7 @@ import {
   Rocket, CheckCircle2, Circle, ArrowRight, ShieldCheck,
   Building2, Phone, Mail, Globe, CreditCard, Sparkles, Camera
 } from "lucide-react";
-import { Page, PageHeader, Section, Segmented } from "@/components/app/kit";
+import { Page, PageHeader, Segmented } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
 import { _getDoc, _listDocs } from "@/lib/firestoreCrud";

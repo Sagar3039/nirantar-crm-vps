@@ -25,7 +25,8 @@ import {
   ArrowUpDown,
   Columns,
   CheckCircle2,
-  Ban
+  Ban,
+  Users
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -541,7 +542,7 @@ export default function AccountCalendars() {
           toast.success("Time blocked successfully");
         }
         setIsModalOpen(false);
-        loadData();
+        // The appointments listener shows it; nothing to reload.
       } catch (err) {
         console.error("Failed to save blocked time:", err);
         toast.error("Failed to save blocked time");

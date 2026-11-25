@@ -14,7 +14,7 @@ import {
   ChevronRight, Calendar, FileText, DollarSign,
   Users, Clock, Edit3, Check, Pin, Trash2, Building2, Globe,
   Plus, ExternalLink, X, ArrowLeft, ChevronLeft, Star, Mail, Phone, MessageSquare, PhoneCall, PanelRight,
-  MessagesSquare, Facebook, Instagram, UserPlus, Zap, RotateCw, AlertCircle
+  MessagesSquare, Facebook, Instagram, UserPlus, Zap, RotateCw
 } from "lucide-react";
 import { PageTabs, Segmented, StatusPill, EmptyState } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
