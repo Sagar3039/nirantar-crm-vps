@@ -86,7 +86,8 @@ const DENIED_ENOUGH = 25;
  * Saves `count` operations in batches. makeOp(i) -> { kind, ... } or { kind, noop: true } (nothing to save).
  *   commit(ops)   saves them all or none; without it every operation is saved on its own
  *   saveOne(op)   saves one: used for a batch that was refused, so a bad row fails alone with its own reason
- * A batch is tried again after a transient error (the same operations: ids are made beforehand, so nothing is doubled).
+ * A batch that was refused although each of its operations is accepted alone was too much for one request: the next ones
+ * are half as large. A batch is tried again after a transient error (the same operations: ids are made beforehand, so nothing is doubled).
  * When that keeps failing the run stops: `fatal` is that error, what was saved stays saved.
  * onResult(i, { ok, kind, op?, error? }) per operation; onBatch(size) after each batch; shouldStop() is asked before each.
  * -> { stopped, fatal }
@@ -101,19 +102,24 @@ export async function saveInBatches(count, makeOp, {
   let next = 0;
   let stopped = false;
   let fatal = null;
+  let perBatch = batchSize;
 
   const done = ({ i, op }) => { worked.add(op.kind); onResult(i, { ok: true, kind: op.kind, op }); };
   const fail = ({ i, op }, error) => onResult(i, { ok: false, kind: op.kind, op, error });
 
-  const saveSingles = (list) => runPool(list, singles, async (item) => {
+  const saveSingles = (list, onFail) => runPool(list, singles, async (item) => {
     const no = refused(item.op.kind);
-    if (no) return fail(item, no);
+    if (no) {
+      onFail();
+      return fail(item, no);
+    }
     try {
       await withRetry(() => saveOne(item.op), opts);
     } catch (error) {
       // Still no connection: the run stops. ("internal" can be about this one row: it fails alone.)
       if (isTransientError(error) && !String(error.code).includes("internal")) throw error;
       if (String(error?.code || "").includes("permission-denied")) denied.set(item.op.kind, { n: (denied.get(item.op.kind)?.n || 0) + 1, error });
+      onFail();
       return fail(item, error);
     }
     return done(item);
@@ -136,7 +142,9 @@ export async function saveInBatches(count, makeOp, {
         if (isTransientError(error) && !String(error.code).includes("internal")) throw error;
       }
     }
-    await saveSingles(live);
+    let failed = 0;
+    await saveSingles(live, () => { failed += 1; });
+    if (commit && !failed) perBatch = Math.max(10, Math.min(perBatch, Math.floor(live.length / 2)));
   };
 
   const lane = async () => {
@@ -146,7 +154,7 @@ export async function saveInBatches(count, makeOp, {
         return;
       }
       const from = next;
-      next = Math.min(count, from + batchSize);
+      next = Math.min(count, from + perBatch);
       const size = next - from;
       const group = [];
       for (let i = from; i < from + size; i++) group.push({ i, op: makeOp(i) });

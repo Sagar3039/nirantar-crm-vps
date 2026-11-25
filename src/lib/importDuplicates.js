@@ -97,15 +97,19 @@ function hash53(str, seed) {
   return 4294967296 * (2097151 & b) + (a >>> 0);
 }
 
+/** What differs between two runs of the same file: the dates, the tags the import adds, the resolved owner. */
+const NOT_THE_ROW = new Set(["created_date", "updated_at", "created_by_id", "created_by_name", "created_source", "import_file", "tags", "assigned_to"]);
+
 /**
  * A row without an email or phone can't be recognised by them when an import that stopped half-way is run again. It gets
- * its contact id from the file name, its line and its name instead (row._import_id), so the same row of the same file is
- * the same contact the second time.
+ * its contact id from the file name, its line and its values instead (row._import_id), so the same row of the same file
+ * is the same contact the second time.
  */
 export function stampImportIds(rows, lines, { accountId = "", fileName = "" } = {}) {
   rows.forEach((row, i) => {
     if (importEmailKey(row.email) || importPhoneKey(row.phone)) return;
-    const key = JSON.stringify([accountId, fileName, lines[i], row.first_name || "", row.last_name || "", row.company || ""].map((v) => String(v ?? "").trim().toLowerCase()));
+    const values = Object.entries(row).filter(([k]) => !k.startsWith("_") && !NOT_THE_ROW.has(k)).sort(([a], [b]) => (a < b ? -1 : 1));
+    const key = JSON.stringify([accountId, fileName, lines[i], values]);
     row._import_id = [1, 2].map((seed) => hash53(key, seed).toString(36).padStart(11, "0")).join("");
   });
 }

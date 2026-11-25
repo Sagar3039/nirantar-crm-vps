@@ -184,6 +184,20 @@ describe('batched saving', () => {
     assert.equal(res.errors, 300);
   });
 
+  it('batches that are too much for one request are halved, not saved one by one for ever', async () => {
+    const db = fakeDb({ inFlight: 1 });
+    const commit = db.write.commit;
+    db.write.commit = async (ops) => {
+      if (ops.length > 60) throw err('permission-denied');
+      await commit(ops);
+    };
+    const res = await batchImportContacts(people(1000), null, [], null, { write: db.write });
+    assert.equal(res.imported, 1000);
+    assert.equal(res.errors, 0);
+    assert.equal(db.log.singles, 300, 'a batch of 200 and one of 100, then batches of 50');
+    assert.deepEqual([...new Set(db.log.sizes)], [50]);
+  });
+
   it('withRetry: only transient errors are tried again', async () => {
     assert.ok(isTransientError(err('unavailable')) && isTransientError(err('firestore/deadline-exceeded')));
     assert.ok(!isTransientError(err('permission-denied')) && !isTransientError(new Error('x')));
@@ -378,6 +392,9 @@ describe('running an interrupted import again', () => {
     const other = rows();
     stampImportIds(other, lines(other), { accountId: 'acc1', fileName: 'other.csv' });
     assert.notEqual(other[300]._import_id, list[300]._import_id, 'another file is another import');
+    const ids2 = (extra) => { const r = rows().map((x) => ({ ...x, ...extra })); stampImportIds(r, lines(r), { accountId: 'acc1', fileName: 'leads.csv' }); return r.slice(300).map((x) => x._import_id); };
+    assert.deepEqual(ids2({ tags: ['import_2'], created_date: '2030-01-01', updated_at: 'x', import_file: 'leads.csv' }), ids, 'the tags and dates of another run do not matter');
+    assert.notDeepEqual(ids2({ city: 'Pune' }), ids, 'other values: another contact');
     const db = fakeDb();
     await batchImportContacts(list, null, [], null, { write: db.write });
     assert.ok([...db.docs.values()].every((d) => !Object.keys(d).some((k) => k.startsWith('_'))));
