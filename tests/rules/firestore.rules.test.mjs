@@ -363,7 +363,7 @@ describe('firestore.rules (emulator)', { skip }, () => {
         await assertFails(ref(as(who), 'SubAccountInvitations', 'inv2').set({ token: 'x' }));
         await assertFails(ref(as(who), 'TwilioCredentials', 'S1').get());
         await assertFails(ref(as(who), 'TwilioCredentials', 'S1').update({ auth_token: 'x' }));
-        for (const c of ['EmailSettings', 'OAuthConnections', 'OAuthStates', 'CalendarConnections']) await assertFails(ref(as(who), c, 'x').get());
+        for (const c of ['EmailSettings', 'EmailDomain', 'OAuthConnections', 'OAuthStates', 'CalendarConnections']) await assertFails(ref(as(who), c, 'x').get());
       }
       await assertFails(ref(anon(), 'SubAccountInvitations', 'inv1').get());
     });

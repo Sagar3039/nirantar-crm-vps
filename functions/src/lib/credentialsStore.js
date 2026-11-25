@@ -224,7 +224,7 @@ async function deleteTwilioCredDoc(docId) {
   await db.collection(TWILIO_COLLECTION).doc(docId).delete();
 }
 
-// ---- Email (SendGrid), same per-sub-account / agency-default pattern ----
+// ---- Email accounts (AWS SES / SendGrid), same per-sub-account / agency-default pattern ----
 
 async function getEmailSettingsExact(accountId) {
   const snap = await db
@@ -268,6 +268,39 @@ async function getEmailSettingsDoc(accountId) {
   return getEmailSettingsExact(AGENCY_DEFAULT);
 }
 
+/** The PLATFORM's own record: the "agency_default" one no agency owns. */
+async function getPlatformEmailRecord() {
+  const snap = await db.collection(EMAIL_COLLECTION).where("sub_account_id", "==", AGENCY_DEFAULT).limit(5).get();
+  const doc = snap.docs.find((d) => !d.data().agency_id);
+  return doc ? { id: doc.id, ...doc.data() } : null;
+}
+
+/**
+ * The records an email of this workspace can use, each exactly as stored (nothing inherited into another):
+ * { own, agency, platform }. accountId null: only the platform's; an "agency_default:<id>" key: own = that record.
+ */
+async function loadEmailRecords(accountId, { agencyId = null } = {}) {
+  if (!accountId || accountId === AGENCY_DEFAULT) return { own: null, agency: null, platform: await getPlatformEmailRecord() };
+  if (isAgencyDefaultKey(accountId)) return { own: await getEmailSettingsExact(accountId), agency: null, platform: null };
+  const [own, scoped] = await Promise.all([getEmailSettingsExact(accountId), agencyId ? getEmailSettingsExact(agencyDefaultKey(agencyId)) : null]);
+  if (scoped || !agencyId) return { own, agency: scoped, platform: null };
+  // Older data: the agency's record saved under the bare key.
+  const legacy = await getEmailSettingsExact(AGENCY_DEFAULT);
+  return { own, agency: legacy?.agency_id === agencyId ? legacy : null, platform: null };
+}
+
+/** The platform's record, created on first save. `patch` values of undefined are left alone. */
+async function savePlatformEmailRecord(patch) {
+  const existing = await getPlatformEmailRecord();
+  const data = { ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)), updated_at: new Date().toISOString() };
+  if (existing) await db.collection(EMAIL_COLLECTION).doc(existing.id).update(data);
+  else await db.collection(EMAIL_COLLECTION).add({ sub_account_id: AGENCY_DEFAULT, ...data });
+  return getPlatformEmailRecord();
+}
+
+/** Fields that may be emptied; every other blank value means "keep what is saved". */
+const CLEARABLE_EMAIL_FIELDS = new Set(["reply_to"]);
+
 async function upsertEmailSettingsDoc(accountId, fields, agencyId = null) {
   const existing = await getEmailSettingsDoc(accountId);
   const patch = { updated_at: new Date().toISOString() };
@@ -275,11 +308,12 @@ async function upsertEmailSettingsDoc(accountId, fields, agencyId = null) {
     patch.agency_id = agencyId;
   }
   for (const [key, value] of Object.entries(fields)) {
-    if (value !== undefined && value !== null && value !== "") patch[key] = value;
+    if (value !== undefined && value !== null && (value !== "" || CLEARABLE_EMAIL_FIELDS.has(key))) patch[key] = value;
   }
 
   // Merge nested ses config if both existing and patch have it
-  if (existing?.ses && patch.ses && typeof patch.ses === "object") {
+  // (the workspace's own one: an inherited record's keys are never copied into it).
+  if (existing?.ses && existing.sub_account_id === accountId && patch.ses && typeof patch.ses === "object") {
     patch.ses = { ...existing.ses, ...patch.ses };
   }
 
@@ -314,4 +348,8 @@ module.exports = {
   deleteTwilioCredDoc,
   getEmailSettingsDoc,
   upsertEmailSettingsDoc,
+  getEmailSettingsExact,
+  getPlatformEmailRecord,
+  savePlatformEmailRecord,
+  loadEmailRecords,
 };

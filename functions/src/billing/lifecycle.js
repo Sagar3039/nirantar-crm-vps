@@ -26,7 +26,7 @@ const TENANT_COLLECTIONS = [
   "BookingCalendar", "BrandSettings", "BulkAction", "CalendarConnections", "CalendarEquipment", "CalendarGroup",
   "CalendarPreferences", "CalendarRoom", "CalendarSchedule", "CalendarServiceMenu", "CallRecording", "Campaign",
   "CampaignRecipient", "Company", "Contact", "Conversation", "CountdownTimer", "CustomField", "CustomValue", "Deal",
-  "Document", "EmailSettings", "EmailTemplate", "Folder", "MediaFile", "Membership", "Message", "OAuthConnections",
+  "Document", "EmailDomain", "EmailSettings", "EmailTemplate", "Folder", "MediaFile", "Membership", "Message", "OAuthConnections",
   "Opportunity", "PayInvoice", "PayLink", "PayProduct", "PaySubscription", "PayTransaction", "Payment", "Pipeline",
   "QuickNote", "Review", "Site", "SmartList", "SmsTemplate", "Snippet", "SubAccountInvitations", "Tag", "TagCategory",
   "Task", "TriggerLink", "TriggerLinkClick", "TwilioCredentials", "VersionSnapshot", "SaasSubscription",

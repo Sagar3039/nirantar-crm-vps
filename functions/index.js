@@ -36,6 +36,7 @@ setGlobalOptions({
 }
 
 const email = require("./src/email");
+const platformEmail = require("./src/platformEmail");
 const mailbox = require("./src/mailbox");
 const authUsers = require("./src/auth");
 const agencies = require("./src/agencies");
@@ -114,6 +115,8 @@ module.exports = {
   sendEmail: email.sendEmail,
   saveEmailSettings: email.saveEmailSettings,
   getEmailStatus: email.getEmailStatus,
+  sendTestEmail: email.sendTestEmail, // "Send test email" on Email Services
+  platformEmail: platformEmail.platformEmail, // Platform Settings > Email (AWS SES)
   validateSendGridKey: email.validateSendGridKey, // "Test Connection" without sending a real email
   validateSesCredentials: email.validateSesCredentials, // Test AWS SES connection and quota
   createEmailIdentity: email.createEmailIdentity, // Start Easy DKIM for a domain

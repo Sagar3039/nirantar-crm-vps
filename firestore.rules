@@ -1372,6 +1372,8 @@ service cloud.firestore {
     // ---- Secret-bearing settings -----------------------------------------
     match /TwilioCredentials/{docId} { allow read, write: if false; }
     match /EmailSettings/{docId} { allow read, write: if false; }
+    // Sending domains of workspaces on the platform's AWS account, with their ownership tokens (Cloud Functions only).
+    match /EmailDomain/{docId} { allow read, write: if false; }
     // OAuthConnections: per-user Gmail/Outlook mailbox tokens (AES-GCM
     // encrypted). OAuthStates: short-lived OAuth state + PKCE verifiers.
     // Only Cloud Functions (Admin SDK) ever read or write these.

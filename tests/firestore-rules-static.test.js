@@ -104,7 +104,7 @@ describe('firestore.rules - an email address alone never grants access', () => {
 });
 
 describe('firestore.rules - secrets and server-owned data are closed to the browser', () => {
-  const CLOSED = ['SubAccountInvitations', 'TwilioCredentials', 'EmailSettings', 'OAuthConnections', 'OAuthStates', 'CalendarConnections', 'WhatsAppConnection', 'WhatsAppTemplate', 'WhatsAppThread', 'MediaConnection',
+  const CLOSED = ['SubAccountInvitations', 'TwilioCredentials', 'EmailSettings', 'EmailDomain', 'OAuthConnections', 'OAuthStates', 'CalendarConnections', 'WhatsAppConnection', 'WhatsAppTemplate', 'WhatsAppThread', 'MediaConnection',
     // Social Planner: encrypted sign-ins, OAuth states, pending sign-ins, client invite links, RSS dedupe
     'SocialCredential', 'SocialOAuthState', 'SocialPending', 'SocialInvite', 'SocialRssItem',
     'CustomSchemaLock']; // keeps custom field / custom value names unique

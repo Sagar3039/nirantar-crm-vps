@@ -668,6 +668,10 @@
     "src/wave/payments.js",
     "paymentsStripeWebhook"
   ],
+  "platformEmail": [
+    "src/platformEmail.js",
+    "platformEmail"
+  ],
   "pollMailboxInbound": [
     "src/conversations/inboundEmail.js",
     "cloudFunctions.pollMailboxInbound"
@@ -827,6 +831,10 @@
   "sendTemplateTest": [
     "src/marketing.js",
     "sendTemplateTest"
+  ],
+  "sendTestEmail": [
+    "src/email.js",
+    "sendTestEmail"
   ],
   "sendgridEvents": [
     "src/growth/emailEvents.js",

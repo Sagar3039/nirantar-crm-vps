@@ -64,6 +64,7 @@ const EXCLUDED_COLLECTIONS = {
   // Credentials: never leave the server, whoever asks.
   TwilioCredentials: "Phone provider credentials (secret).",
   EmailSettings: "Email provider API key (secret).",
+  EmailDomain: "Sending-domain ownership tokens (secret).",
   OAuthConnections: "Each person's connected Gmail / Outlook mailbox tokens (secret, personal).",
   CalendarConnections: "Each person's connected calendar tokens and API keys (secret, personal).",
   MediaConnection: "Each person's connected Google Drive / Canva tokens for Media Storage imports (secret, personal).",

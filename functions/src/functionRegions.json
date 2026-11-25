@@ -185,7 +185,9 @@
     "verifyOtp",
     "socialInvite",
     "customSchema",
-    "support"
+    "support",
+    "platformEmail",
+    "sendTestEmail"
   ],
   "_http_outside_central": [
     "metaOAuthCallback",

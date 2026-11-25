@@ -1,85 +1,44 @@
 /**
- * Email Provider Factory & Router.
- * Dynamically resolves AWS SES or Twilio SendGrid based on tenant configuration,
- * platform defaults, or emergency environment overrides.
+ * Which provider an EmailSettings record sends with, and the client for it. Only lib/emailSender.js decides whose record
+ * carries an email; nothing else in the codebase picks a provider.
  */
 const SesV2EmailProvider = require("./sesProvider");
 const SendGridEmailProvider = require("./sendgridProvider");
+const { roleCredentials, ROLE_ARN } = require("./awsRequest");
 
-/**
- * Determine which provider to use given EmailSettings document and environment overrides.
- *
- * @param {Object} [settings] - EmailSettings document from Firestore
- * @returns {"ses" | "sendgrid"}
- */
-function determineProvider(settings = {}) {
-  // Emergency global killswitch / override
-  const forced = (process.env.FORCE_EMAIL_PROVIDER || "").trim().toLowerCase();
-  if (forced === "sendgrid" || forced === "ses") {
-    return forced;
-  }
+const hasSesKeys = (r) => Boolean(r?.ses?.access_key_id && r?.ses?.secret_access_key);
+const hasSesRole = (r) => r?.ses?.auth_mode === "role" && ROLE_ARN.test(String(r?.ses?.role_arn || ""));
+const named = (r) => String(r?.provider || "").trim().toLowerCase();
 
-  // Explicit provider in tenant settings
-  if (settings?.provider) {
-    const p = String(settings.provider).trim().toLowerCase();
-    if (p === "ses" || p === "sendgrid") return p;
-  }
-
-  // If tenant has explicit SendGrid key but no provider field, treat as SendGrid
-  if (settings?.api_key) {
-    return "sendgrid";
-  }
-
-  // If tenant has explicit SES credentials configured
-  if (settings?.ses?.access_key_id || settings?.ses?.auth_mode === "byo_keys") {
-    return "ses";
-  }
-
-  // Default platform preference (default to AWS SES if AWS credentials exist, else SendGrid)
-  const defaultProvider = (process.env.DEFAULT_EMAIL_PROVIDER || "").trim().toLowerCase();
-  if (defaultProvider === "sendgrid" || defaultProvider === "ses") {
-    return defaultProvider;
-  }
-
-  // SES only when AWS is set up; otherwise SendGrid (whose missing key is reported in words people can act on).
-  return process.env.AWS_ACCESS_KEY_ID || process.env.AWS_SES_REGION ? "ses" : "sendgrid";
+/** A workspace's or agency's OWN account: "ses" (own AWS keys) | "sendgrid" (own key) | null (sends with the default). */
+function ownProvider(record) {
+  if (!record || record.mode === "platform") return null;
+  const provider = named(record);
+  if (provider === "ses") return hasSesKeys(record) ? "ses" : null;
+  if (provider === "sendgrid") return record.api_key ? "sendgrid" : null;
+  if (record.api_key) return "sendgrid";
+  return hasSesKeys(record) ? "ses" : null;
 }
 
-/**
- * Instantiate the correct EmailProvider instance.
- *
- * @param {Object} [settings] - EmailSettings document
- * @returns {SesV2EmailProvider | SendGridEmailProvider}
- */
-function resolveEmailProvider(settings = {}) {
-  const providerType = determineProvider(settings);
+/** The PLATFORM's account: AWS SES (IAM role or keys), else the older SendGrid key, else null. */
+function platformProvider(record) {
+  if (hasSesRole(record) || hasSesKeys(record)) return "ses";
+  return record?.api_key || process.env.SENDGRID_API_KEY ? "sendgrid" : null;
+}
 
-  if (providerType === "ses") {
-    return new SesV2EmailProvider({
-      accessKeyId: settings?.ses?.access_key_id,
-      secretAccessKey: settings?.ses?.secret_access_key,
-      region: settings?.ses?.region || process.env.AWS_SES_REGION || process.env.AWS_REGION,
-      configurationSet: settings?.ses?.configuration_set || process.env.AWS_SES_CONFIGURATION_SET,
-    });
+/** The client that sends with this record. `platform`: the platform's record (role sign-in, its configuration sets). */
+function providerFor(kind, record, { platform = false } = {}) {
+  if (kind === "sendgrid") return new SendGridEmailProvider({ apiKey: record?.api_key || (platform ? process.env.SENDGRID_API_KEY : null) });
+  const s = record?.ses || {};
+  const region = s.region || SesV2EmailProvider.DEFAULT_REGION;
+  const sets = {
+    configurationSet: s.configuration_set || SesV2EmailProvider.TRACKING_SET,
+    privateConfigurationSet: s.private_configuration_set || (platform ? SesV2EmailProvider.PRIVATE_SET : null),
+  };
+  if (platform && hasSesRole(record)) {
+    return new SesV2EmailProvider({ region, ...sets, credentials: roleCredentials({ roleArn: s.role_arn, region }), cacheKey: s.role_arn });
   }
-
-  return new SendGridEmailProvider({
-    apiKey: settings?.api_key || process.env.SENDGRID_API_KEY,
-  });
+  return new SesV2EmailProvider({ region, ...sets, accessKeyId: s.access_key_id, secretAccessKey: s.secret_access_key });
 }
 
-/**
- * Direct send helper that resolves provider and dispatches.
- */
-async function dispatchEmail(settings, sendParams) {
-  const provider = resolveEmailProvider(settings);
-  return provider.send(sendParams);
-}
-
-module.exports = {
-  determineProvider,
-  resolveEmailProvider,
-  dispatchEmail,
-  SesV2EmailProvider,
-  SendGridEmailProvider,
-};
+module.exports = { ownProvider, platformProvider, providerFor, hasSesKeys, hasSesRole, SesV2EmailProvider, SendGridEmailProvider };
