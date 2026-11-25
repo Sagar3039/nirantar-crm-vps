@@ -11,13 +11,15 @@
  *   status, sent_at / delivered_at / read_at / failed_at   send paths + webhooks (smsWebhooks.js applyTwilioStatus,
  *                                                       sms/queue.js applyStatusToActivity, whatsapp/webhook.js)
  *   error / error_message / error_code                  plain reason (server) / provider code (Twilio, Meta, MSG91)
- *   provider_sid / provider_message_id, provider, email_provider   Twilio SID, wamid, MSG91 request id, email ids
+ *   provider_sid / provider_message_id, provider, email_provider, email_account   Twilio SID, wamid, MSG91 request id,
+ *                                                       email ids; whose email account carried it (platform | customer)
  *   from_number / to_number / from_email / to_email / contact_email / reply_to   the two ends of the message
  *   sender_* / owner_*, automation_*, bulk_action_id, campaign_id, ai_generated / ai_agent_id, scheduled_message_id
  *   dlt_template_id (MSG91), whatsapp_template (Meta template sends), attachments, title (email subject)
- *   Email opens / clicks / bounces live on the CampaignRecipient row of a workflow / bulk / campaign email (SendGrid
- *   events, tracking pixel) and are passed in as `recipient`. Per-message cost is not readable in the browser
- *   (UsageEvent / WalletTransaction are server-only), so it is not shown.
+ *   Email opens / clicks / bounces / spam reports live on the CampaignRecipient row of a workflow / bulk / campaign email
+ *   (tracking pixel and links, the email service's reports) and are passed in as `recipient`; a one-to-one email keeps
+ *   its own (opened_at, clicked_at, bounce_type, spam_reported_at, delayed_at - functions/src/growth/emailEvents.js).
+ *   Per-message cost is not readable in the browser (UsageEvent / WalletTransaction are server-only), so it is not shown.
  */
 import { smsSegments } from "./bulkMessagingModel.js";
 import { bulkActionUrl } from "./bulkActionModel.js";
@@ -30,7 +32,9 @@ export const MESSAGE_META_FIELDS = [
   "type", "direction", "status", "created_date", "updated_date",
   "sent_at", "delivered_at", "read_at", "failed_at", "queued_until",
   "error", "error_code", "error_message", "delivery_error_code",
-  "provider", "provider_sid", "provider_message_id", "email_provider", "call_sid",
+  "provider", "provider_sid", "provider_message_id", "email_provider", "email_account", "call_sid",
+  "opened_at", "last_opened_at", "open_count", "clicked_at", "last_clicked_at", "click_count",
+  "bounce_type", "spam_reported_at", "unsubscribed_at", "delayed_at", "delay_reason",
   "from_number", "to_number", "from_email", "to_email", "contact_email", "reply_to", "cc", "bcc",
   "contact_id", "contact_name", "sender_id", "sent_by_uid", "sender_name", "sender_email", "owner_name", "owner_email",
   "automated", "ai_generated", "ai_agent_id",
@@ -141,7 +145,9 @@ export function providerOf(src) {
     const p = clean(src.email_provider).toLowerCase();
     if (p === "google" || p === "gmail") return { key: "google", label: "Gmail" };
     if (p === "microsoft" || p === "outlook") return { key: "microsoft", label: "Outlook" };
-    if (p === "sendgrid") return { key: "sendgrid", label: "SendGrid" };
+    if (p === "ses") return { key: "ses", label: "AWS SES" };
+    // Named only when it is the workspace's own account (older records do not say whose it was).
+    if (p === "sendgrid") return { key: "sendgrid", label: src.email_account === "customer" ? "SendGrid" : "Email service" };
     return null;
   }
   if (type === "live_chat") return { key: "live_chat", label: "Website chat widget" };
@@ -300,20 +306,32 @@ export function statusTimeline(src, recipient = null) {
   if (sent) steps.push({ key: "sent", label: "Sent", at: sentAt || (queued ? null : created), tone: "neutral" });
 
   const deliveredAt = toMs(src.delivered_at) || toMs(recipient?.delivered_at);
+  const delayedAt = toMs(recipient?.delayed_at) || toMs(src.delayed_at);
+  if (delayedAt && !deliveredAt && !failed && !recipient?.bounced) {
+    steps.push({ key: "delayed", label: "Delayed, still trying", at: delayedAt, tone: "amber", detail: clean(recipient?.delay_reason || src.delay_reason) });
+  }
   if (deliveredAt || status === "delivered" || status === "read") steps.push({ key: "delivered", label: "Delivered", at: deliveredAt, tone: "green" });
   const readAt = toMs(src.read_at);
   if (readAt || status === "read") steps.push({ key: "read", label: "Read", at: readAt, tone: "green" });
 
-  if (recipient && (recipient.opened || recipient.opened_at)) {
-    steps.push({ key: "opened", label: "Opened", at: toMs(recipient.opened_at), tone: "green", count: Number(recipient.open_count) || 1, lastAt: toMs(recipient.last_opened_at) });
+  // A workflow / bulk / campaign email keeps these on its recipient row, a one-to-one email on itself.
+  const seen = recipient || (type === "email" ? src : null);
+  if (seen && (seen.opened || seen.opened_at)) {
+    steps.push({ key: "opened", label: "Opened", at: toMs(seen.opened_at), tone: "green", count: Number(seen.open_count) || 1, lastAt: toMs(seen.last_opened_at) });
   }
-  if (recipient && (recipient.clicked || recipient.clicked_at)) {
-    steps.push({ key: "clicked", label: "Link clicked", at: toMs(recipient.clicked_at), tone: "green", count: Number(recipient.click_count) || 1, lastAt: toMs(recipient.last_clicked_at) });
+  if (seen && (seen.clicked || seen.clicked_at)) {
+    steps.push({ key: "clicked", label: "Link clicked", at: toMs(seen.clicked_at), tone: "green", count: Number(seen.click_count) || 1, lastAt: toMs(seen.last_clicked_at) });
   }
-  if (recipient?.bounced) steps.push({ key: "bounced", label: "Bounced", at: toMs(recipient.bounced_at), tone: "red", detail: clean(recipient.bounce_reason) });
-  if (failed) {
+  if (seen && (seen.unsubscribed || seen.unsubscribed_at)) steps.push({ key: "unsubscribed", label: "Unsubscribed", at: toMs(seen.unsubscribed_at), tone: "amber" });
+  if (seen && (seen.spam_reported || seen.spam_reported_at)) steps.push({ key: "spam", label: "Reported as spam", at: toMs(seen.spam_reported_at), tone: "red" });
+  if (recipient?.bounced) {
+    steps.push({ key: "bounced", label: recipient.hard_bounced === false ? "Bounced (temporary)" : "Bounced", at: toMs(recipient.bounced_at), tone: "red", detail: clean(recipient.bounce_reason) });
+  }
+  // A bounced email's own "not delivered" says the same as its recipient row's bounce.
+  if (failed && !(recipient?.bounced && status === "undelivered")) {
+    const bounced = type === "email" && status === "undelivered" ? clean(src.bounce_type) : "";
     steps.push({
-      key: "failed", label: status === "undelivered" ? "Not delivered" : "Failed", tone: "red",
+      key: "failed", label: bounced ? (bounced === "Permanent" ? "Bounced" : "Bounced (temporary)") : status === "undelivered" ? "Not delivered" : "Failed", tone: "red",
       at: toMs(src.failed_at) || (sent ? null : created),
       detail: deliveryFailureText(src), code: clean(src.error_code || src.delivery_error_code),
     });
@@ -433,6 +451,7 @@ export function resendPlan(message, { contact = null, chatChannels = [] } = {}) 
   }
   if (type === "email") {
     if (src.automated || src.automation_id || src.campaign_id || src.bulk_action_id || src.ai_generated) return null;
+    if (src.bounce_type === "Permanent") return null; // the address is dead (and on Do Not Disturb): sending again bounces again
     if (!contact?.email || !clean(src.title) || !text) return null;
     if (files.some((a) => !a?.path || !a?.url)) return null;
     return { channel: type };

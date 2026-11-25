@@ -1,8 +1,8 @@
 /**
  * Conversations "⋮" message menu - the parts that talk to Firebase (the pure rules are in messageInfoModel.js).
  *
- *   loadMessageExtras(src, accountId)   read-only: the email's CampaignRecipient row (opens / clicks / bounce, written
- *                                       by SendGrid events and the tracking pixel) and the bulk action / campaign that
+ *   loadMessageExtras(src, accountId)   read-only: the email's CampaignRecipient row (opens / clicks / bounce, written by
+ *                                       the tracking pixel and the email service's reports) and the bulk action / campaign that
  *                                       sent it ({ kind, id, name }). Anything this person may not read is skipped.
  *   resendMessage({...})                sends a failed message again through the same callables as the composer
  *                                       (sendSms / sendEmail / sendChannelMessage): the server checks permission, Do

@@ -166,10 +166,10 @@ describe('WhatsApp', () => {
 });
 
 describe('email', () => {
-  it('a campaign email opened and clicked (CampaignRecipient), SendGrid, subject, the campaign as sender', () => {
+  it('a campaign email opened and clicked (CampaignRecipient), AWS SES, subject, the campaign as sender', () => {
     const m = fromActivity('e1', {
       type: 'email', direction: 'outbound', status: 'sent', title: 'November offers', description: 'Hello', contact_id: 'c1',
-      from_email: 'hello@brand.com', email_provider: 'sendgrid', campaign_id: 'camp1', sender_name: 'Ravi', created_date: iso(T0),
+      from_email: 'hello@brand.com', email_provider: 'ses', campaign_id: 'camp1', sender_name: 'Ravi', created_date: iso(T0),
     });
     const recipient = { opened: true, opened_at: iso(T0 + 600_000), open_count: 3, last_opened_at: iso(T0 + 7200_000), clicked: true, clicked_at: iso(T0 + 660_000), click_count: 1, delivered_at: iso(T0 + 5000) };
     const info = I.buildMessageInfo({ message: m, accountId: 'acc1', recipient, origin: { kind: 'campaign', id: 'camp1', name: 'Diwali blast' } });
@@ -177,7 +177,7 @@ describe('email', () => {
     assert.deepEqual(info.timeline.map((s) => [s.key, s.at]), [['sent', T0], ['delivered', T0 + 5000], ['opened', T0 + 600_000], ['clicked', T0 + 660_000]]);
     assert.equal(step(info, 'opened').count, 3);
     assert.equal(step(info, 'opened').lastAt, T0 + 7200_000);
-    assert.deepEqual(info.provider, { key: 'sendgrid', label: 'SendGrid' });
+    assert.deepEqual(info.provider, { key: 'ses', label: 'AWS SES' });
     assert.equal(detail(info, 'subject').value, 'November offers');
     assert.deepEqual(row(info, 'from'), { key: 'from', label: 'From', value: 'hello@brand.com', hint: 'Your sender address' });
     assert.deepEqual(info.sender, { kind: 'campaign', label: 'Diwali blast', detail: 'Campaign sent by Ravi' });
@@ -195,6 +195,37 @@ describe('email', () => {
     assert.equal(info.link.label, 'Open Bulk Action');
     assert.deepEqual(step(info, 'bounced'), { key: 'bounced', label: 'Bounced', at: T0 + 1000, tone: 'red', detail: '550 mailbox unavailable' });
     assert.deepEqual(info.failure, { reason: '550 mailbox unavailable', code: '' });
+    // the conversation entry is marked not delivered too: one step, not two
+    const marked = { ...m, meta: { ...m.meta, provider_message_id: '0108019a-2', status: 'undelivered', error: '550 mailbox unavailable', bounce_type: 'Permanent' } };
+    const both = I.buildMessageInfo({ message: marked, recipient: { bounced: true, hard_bounced: false, bounced_at: iso(T0 + 1000), bounce_reason: 'Mailbox full' } });
+    assert.deepEqual(both.timeline.map((s) => [s.key, s.label]), [['sent', 'Sent'], ['bounced', 'Bounced (temporary)']]);
+  });
+
+  it('SendGrid is named only when it is the workspace\'s own account', () => {
+    const of = (extra) => I.buildMessageInfo({ message: fromActivity('e9', { type: 'email', direction: 'outbound', status: 'sent', title: 'Hi', description: 'x', email_provider: 'sendgrid', created_date: iso(T0), ...extra }) }).provider.label;
+    assert.equal(of({ email_account: 'customer' }), 'SendGrid');
+    assert.equal(of({ email_account: 'platform' }), 'Email service');
+    assert.equal(of({}), 'Email service');
+  });
+
+  it('a one-to-one email keeps its own reports: delayed, delivered, opened, clicked, reported, bounced', () => {
+    const own = (extra) => fromActivity('e8', { type: 'email', direction: 'outbound', status: 'sent', title: 'Quote', description: 'Hi', email_provider: 'ses', provider_message_id: '0108019a-1', created_date: iso(T0), ...extra });
+    const late = I.buildMessageInfo({ message: own({ delayed_at: iso(T0 + 60_000), delay_reason: 'MailboxFull' }) });
+    assert.deepEqual(late.timeline.map((s) => s.key), ['sent', 'delayed']);
+    assert.equal(step(late, 'delayed').detail, 'MailboxFull');
+    const read = I.buildMessageInfo({ message: own({ status: 'delivered', delayed_at: iso(T0 + 60_000), delivered_at: iso(T0 + 90_000), opened_at: iso(T0 + 100_000), open_count: 2, clicked_at: iso(T0 + 120_000), click_count: 1, spam_reported_at: iso(T0 + 200_000) }) });
+    assert.deepEqual(read.timeline.map((s) => [s.key, s.at]), [['sent', T0], ['delivered', T0 + 90_000], ['opened', T0 + 100_000], ['clicked', T0 + 120_000], ['spam', T0 + 200_000]]);
+    assert.equal(step(read, 'opened').count, 2);
+    assert.equal(step(read, 'spam').label, 'Reported as spam');
+    assert.deepEqual(read.providerId, { label: 'Message ID', value: '0108019a-1' });
+    const dead = own({ status: 'undelivered', failed_at: iso(T0 + 5000), error: "The email address doesn't exist.", bounce_type: 'Permanent' });
+    const info = I.buildMessageInfo({ message: dead });
+    assert.equal(step(info, 'failed').label, 'Bounced');
+    assert.equal(info.failure.reason, "The email address doesn't exist.");
+    assert.equal(I.resendPlan(dead, { contact }), null, 'the address is dead');
+    const full = own({ status: 'undelivered', failed_at: iso(T0 + 5000), error: "The recipient's mailbox is full.", bounce_type: 'Transient' });
+    assert.equal(step(I.buildMessageInfo({ message: full }), 'failed').label, 'Bounced (temporary)');
+    assert.deepEqual(I.resendPlan(full, { contact }), { channel: 'email' });
   });
 
   it('incoming email: from their address to our mailbox; Reply sets up the email composer with "Re:"', () => {
