@@ -98,6 +98,8 @@ const waveFiles = [
   // the counts, windows, tags and lookups the screens use instead.
   'no-unbounded-contact-reads.test.js',
   'account-stats.test.js',
+  // Large contact imports: batched saves, duplicate check by the file's keys, re-running an interrupted import, CSV reader.
+  'contact-import-large.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

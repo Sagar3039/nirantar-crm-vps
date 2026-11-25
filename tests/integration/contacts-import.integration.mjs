@@ -8,6 +8,11 @@
  *   created contacts get custom values in custom_fields[<field id>] in their type; an existing contact is updated one
  *   field path at a time (other custom values untouched); values that don't fit are left out and listed with their
  *   row in the Bulk Action (outcome "warning"), the row itself is imported
+ *   once a file was chosen, every way out asks first (Cancel, X, Escape, Back on step 1, a link, navigate(), browser
+ *   Back, closing the tab); nothing is asked before that, or when the import was started. The same for the review
+ *   windows of quick contact / company imports and the opportunity import, and for cancelling a running import
+ *   a large sub-account (over 2,000 contacts) is never downloaded: only the file's own matches are read; contacts are
+ *   saved in batches; a large import's smart list holds its tag, not thousands of ids
  * Run: node tests/integration/contacts-import.integration.mjs   (also part of `npm run test:pages`)
  */
 import { JSDOM } from 'jsdom';
@@ -49,14 +54,15 @@ const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
 const { default: ImportWizard } = await server.ssrLoadModule('/src/components/contacts/ImportWizard.jsx');
-const { MemoryRouter } = await server.ssrLoadModule('react-router-dom');
+const { MemoryRouter, BrowserRouter, Routes, Route, Link, useNavigate, useLocation } = await server.ssrLoadModule('react-router-dom');
+const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.jsx');
 const h = React.createElement;
 
 const results = [];
 const check = (name, ok, detail = '') => results.push([ok ? 'PASS' : 'FAIL', name, ok ? '' : detail]);
 const settle = async (n = 10) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 15)); }); };
 const text = (el = document.body) => el.textContent.replace(/\s+/g, ' ');
-const click = async (el) => { await act(async () => { el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); }); await settle(); };
+const click = async (el) => { await act(async () => { el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); }); await settle(); };
 const btn = (label, root = document.body) => [...root.querySelectorAll('button')].find((b) => b.textContent.replace(/\s+/g, ' ').trim() === label || b.getAttribute('aria-label') === label);
 const typeInto = async (input, value) => {
   await act(async () => {
@@ -177,9 +183,260 @@ const warnings = (action?.errors || []).filter((e) => e.outcome === 'warning');
 check('bulk action: completed, 1 created, 1 updated, 1 row with values left out', action?.status === 'completed' && action?.stats?.created === 1 && action?.stats?.updated === 1 && action?.stats?.warnings === 1 && action?.stats?.failed === 0, JSON.stringify(action?.stats) + action?.status);
 check('bulk action: each value left out is listed with its row and reason', warnings.length === 2 && warnings.every((e) => e.row === 3) && warnings.some((e) => /Anniversary/.test(e.reason)) && warnings.some((e) => /VIP/.test(e.reason)), JSON.stringify(action?.errors));
 
+await act(async () => root.unmount());
+
+// ---- cancelling ------------------------------------------------------------------------------------------------
+let ui = null;
+const mount = async (el) => {
+  document.body.innerHTML = '<div id="root"></div>';
+  ui = createRoot(document.getElementById('root'));
+  await act(async () => { ui.render(h(React.Fragment, null, el, h(ConfirmHost))); });
+  await settle();
+};
+const unmount = async () => { await act(async () => ui.unmount()); };
+const dialog = () => document.querySelector('[data-confirm-host]');
+const asked = () => Boolean(dialog()) && text(dialog()).includes('Cancel this import?');
+const answer = async (label) => { await click(btn(label, dialog())); };
+const key = async (k, el = document.activeElement || document.body) => {
+  await act(async () => { el.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); });
+  await settle(4);
+};
+const closingTabAsks = () => { const e = new w.Event('beforeunload', { cancelable: true }); w.dispatchEvent(e); return e.defaultPrevented; };
+const chooseFile = async (csv = CSV, name = 'leads.csv') => {
+  const el = document.querySelector('input[type="file"]');
+  Object.defineProperty(el, 'files', { value: [new w.File([csv], name, { type: 'text/csv' })], configurable: true });
+  await act(async () => { el.dispatchEvent(new w.Event('change', { bubbles: true })); });
+  await settle(15);
+};
+
+let closes = 0;
+const IMPORT = '/account/acc1/contacts/import';
+function ImportPage() {
+  const navigate = useNavigate();
+  return h('div', null, h(Link, { to: '/account/acc1/opportunities' }, 'Opportunities'),
+    h('button', { onClick: () => navigate('/account/acc1/calendar') }, 'Calendar shortcut'),
+    h('button', { onClick: () => navigate(`${IMPORT}?tip=1`) }, 'Same page'),
+    h(ImportWizard, { variant: 'page', accountId: 'acc1', onClose: () => { closes += 1; navigate('/account/acc1/contacts'); }, onComplete: () => {} }));
+}
+function Other() { const l = useLocation(); return h('div', null, `AT ${l.pathname}`, h(Link, { to: IMPORT }, 'Open import')); }
+const app = h(BrowserRouter, null, h(Routes, null, h(Route, { path: IMPORT, element: h(ImportPage) }), h(Route, { path: '*', element: h(Other) })));
+const path = () => w.location.pathname;
+w.history.replaceState(null, '', '/account/acc1/contacts');
+await mount(app);
+const openImport = async () => { await click([...document.querySelectorAll('a')].find((a) => a.textContent === 'Open import')); };
+const onImport = () => path() === IMPORT && text().includes('Import Data');
+
+await openImport();
+check('cancel: the import page is open', onImport(), path());
+check('cancel: nothing entered: closing the tab is not held', !closingTabAsks());
+await key('Escape', document.body);
+check('cancel: nothing entered: Escape on the page does nothing', onImport() && !dialog());
+await click(btn('Cancel'));
+check('cancel: nothing entered: Cancel closes without a question', closes === 1 && path() === '/account/acc1/contacts' && !dialog(), `${closes} ${path()}`);
+
+await openImport();
+await click(btn('Continue'));
+await chooseFile();
+check('cancel: the file and its rows are shown', text().includes('leads.csv') && text().includes('2 rows'), text().slice(0, 600));
+await click(btn('Cancel'));
+check('cancel: with a file chosen, Cancel asks', asked() && onImport(), text(dialog() || document.body).slice(0, 200));
+check('cancel: it says what is lost', text(dialog()).includes('Nothing has been imported yet') && text(dialog()).includes('leads.csv') && text(dialog()).includes('2 rows') && text(dialog()).includes('will be discarded'), text(dialog()));
+check('cancel: buttons "Yes, Cancel Import" and "Keep Editing"', Boolean(btn('Yes, Cancel Import', dialog())) && Boolean(btn('Keep Editing', dialog())));
+check('cancel: the question is a dialog on top, with the keyboard inside', dialog().getAttribute('role') === 'alertdialog' && dialog().className.includes('z-[60]') && dialog().contains(document.activeElement), `${dialog().className} ${document.activeElement?.outerHTML?.slice(0, 80)}`);
+await answer('Keep Editing');
+check('cancel: Keep Editing keeps everything', !dialog() && onImport() && text().includes('leads.csv') && closes === 1);
+await click(btn('Close import'));
+check('cancel: X asks', asked());
+await key('Escape', dialog());
+check('cancel: Escape in the question keeps editing', !dialog() && onImport());
+await key('Escape', document.body);
+check('cancel: Escape in the wizard asks', asked());
+await answer('Keep Editing');
+await click(btn('Back'));
+check('cancel: Back to step 1 does not ask', !dialog() && text().includes('What are you importing?'));
+await click(btn('Back'));
+check('cancel: Back out of step 1 asks', asked());
+await answer('Keep Editing');
+await click(btn('View bulk actions'));
+check('cancel: leaving for the bulk actions asks', asked());
+await answer('Keep Editing');
+
+await click([...document.querySelectorAll('a')].find((a) => a.textContent === 'Opportunities'));
+check('cancel: a link to another page asks and the page stays', asked() && onImport(), path());
+await answer('Keep Editing');
+await click(btn('Calendar shortcut'));
+check('cancel: navigate() to another page asks and the page stays', asked() && onImport(), path());
+await answer('Keep Editing');
+await click(btn('Same page'));
+check('cancel: the same page with another ?query is not held', !dialog() && onImport() && w.location.search === '?tip=1', w.location.href);
+await act(async () => { w.history.go(-2); }); // past the ?query entry, off the page
+await settle(12);
+check('cancel: browser Back asks and the page stays', asked() && onImport() && w.location.search === '?tip=1', `${w.location.href} ${Boolean(dialog())}`);
+await answer('Keep Editing');
+check('cancel: closing or reloading the tab is held', closingTabAsks());
+
+await click(btn('Continue'));
+await click(btn('Continue'));
+check('cancel: on the mapping step', text().includes('Mapped columns'));
+await click([...document.querySelectorAll('button[aria-haspopup="listbox"]')][0]);
+check('cancel: the field picker is open', Boolean(document.querySelector('[role="listbox"]')));
+await key('Escape', document.querySelector('input[aria-label="Search fields"]'));
+check('cancel: Escape closes the field picker, not the import', !dialog() && !document.querySelector('[role="listbox"]') && onImport());
+await click(btn('Cancel'));
+check('cancel: the mapping is named as lost too', asked() && text(dialog()).includes('the column mapping'), text(dialog() || document.body).slice(0, 300));
+await answer('Keep Editing');
+
+await act(async () => { w.history.go(-2); });
+await settle(12);
+check('cancel: browser Back asks again', asked() && onImport());
+await answer('Yes, Cancel Import');
+await settle(12);
+check('cancel: Yes after browser Back goes back', path() === '/account/acc1/contacts' && text().includes('AT /account/acc1/contacts'), path());
+check('cancel: nothing is held afterwards', !closingTabAsks());
+
+await openImport();
+await click(btn('Continue'));
+await chooseFile();
+await click(btn('Remove file'));
+await click(btn('Cancel'));
+check('cancel: with the file removed again nothing is asked', !dialog() && path() === '/account/acc1/contacts' && closes === 2, `${closes} ${path()}`);
+await openImport();
+await click(btn('Continue'));
+await chooseFile();
+await click([...document.querySelectorAll('a')].find((a) => a.textContent === 'Opportunities'));
+await answer('Yes, Cancel Import');
+check('cancel: Yes after a link goes where the link leads', path() === '/account/acc1/opportunities', path());
+await openImport();
+await click(btn('Continue'));
+await chooseFile();
+await click(btn('Cancel'));
+await answer('Yes, Cancel Import');
+check('cancel: Yes closes the import', closes === 3 && path() === '/account/acc1/contacts', `${closes} ${path()}`);
+check('cancel: no contact was written by any of it', ![...store.entries()].some(([k, v]) => k.startsWith('Contact/') && v.import_file === 'leads.csv' && v.email !== 'asha@x.com'));
+await unmount();
+
+// The overlay opened on another page
+closes = 0;
+await mount(h(MemoryRouter, null, h(ImportWizard, { accountId: 'acc1', onClose: () => { closes += 1; } })));
+await key('Escape', document.body);
+check('cancel: overlay with nothing entered: Escape closes it', closes === 1 && !dialog());
+await click(btn('Continue'));
+await chooseFile();
+await key('Escape', document.body);
+check('cancel: overlay with a file: Escape asks', asked() && closes === 1);
+await answer('Yes, Cancel Import');
+check('cancel: overlay: Yes closes it', closes === 2);
+await unmount();
+
+// Review windows: contacts quick import, companies, opportunities
+for (const [what, mod, props] of [
+  ['contacts review', '/src/components/contacts/ImportConfirmModal.jsx', { contacts: [{ first_name: 'A', email: 'a@x.com' }] }],
+  ['companies review', '/src/components/contacts/ImportCompanyConfirmModal.jsx', { companies: [{ name: 'Acme' }] }],
+]) {
+  const { default: Review } = await server.ssrLoadModule(mod);
+  let cancelled = 0;
+  const el = (extra = {}) => h(MemoryRouter, null, h(Review, { open: true, fileName: 'quick.csv', onConfirm: () => {}, onCancel: () => { cancelled += 1; }, ...props, ...extra }));
+  await mount(el());
+  const own = () => [...document.querySelectorAll('[role="dialog"]')][0];
+  await click(btn('Cancel', own()));
+  check(`cancel: ${what}: Cancel asks`, asked() && text(dialog()).includes('quick.csv') && cancelled === 0, text(dialog() || document.body).slice(0, 200));
+  await answer('Keep Reviewing');
+  await key('Escape', own());
+  check(`cancel: ${what}: Escape asks`, asked() && cancelled === 0);
+  await answer('Keep Reviewing');
+  check(`cancel: ${what}: it stays open and closing the tab is held`, Boolean(own()) && closingTabAsks());
+  await click(btn('Close', own()) || [...own().querySelectorAll('button')].find((b) => b.textContent.trim() === 'Close'));
+  check(`cancel: ${what}: X asks`, asked());
+  await answer('Yes, Cancel Import');
+  check(`cancel: ${what}: Yes closes it`, cancelled === 1);
+  await unmount();
+  await mount(el({ importing: true }));
+  await click(btn('Cancel', own()));
+  check(`cancel: ${what}: while it imports it can't be closed, and closing the tab is held`, !dialog() && cancelled === 1 && closingTabAsks());
+  await unmount();
+}
+
+const { default: ImportOpportunitiesModal } = await server.ssrLoadModule('/src/components/pipeline/ImportOpportunitiesModal.jsx');
+const oppOpens = [];
+const pipeline = { id: 'pl1', name: 'Sales', stages: [{ id: 's1', name: 'New' }] };
+await mount(h(MemoryRouter, null, h(ImportOpportunitiesModal, { open: true, onOpenChange: (v) => oppOpens.push(v), accountId: 'acc1', activePipeline: pipeline, pipelines: [pipeline], contacts: [], assignees: [], subAccount: { id: 'acc1' } })));
+await click(btn('Cancel'));
+check('cancel: opportunities with nothing chosen: no question', !dialog() && oppOpens.join() === 'false', oppOpens.join());
+await chooseFile('Opportunity Name,Value\nDeal one,100\n', 'deals.csv');
+check('cancel: opportunities: the columns step', text().includes('Match your columns'), text().slice(0, 200));
+await click(btn('Cancel'));
+check('cancel: opportunities: Cancel asks', asked() && text(dialog()).includes('deals.csv') && oppOpens.length === 1, text(dialog() || document.body).slice(0, 200));
+await answer('Keep Editing');
+check('cancel: opportunities: Keep Editing keeps the file', text().includes('Match your columns') && closingTabAsks());
+await key('Escape', document.querySelector('[role="dialog"]'));
+check('cancel: opportunities: Escape asks', asked());
+await answer('Yes, Cancel Import');
+check('cancel: opportunities: Yes closes it', oppOpens.length === 2 && oppOpens[1] === false);
+await unmount();
+
+// ---- a large sub-account, a running import -----------------------------------------------------------------------
+store.clear();
+for (let i = 0; i < 2600; i++) {
+  store.set(`Contact/old${String(i).padStart(5, '0')}`, { sub_account_id: 'big', first_name: `Old ${i}`, email: `old${i}@x.com`, phone: `+91 98${String(i).padStart(8, '0').slice(0, 3)} ${String(i).padStart(8, '0').slice(3)}`, tags: ['seeded'], created_date: `2026-01-01T00:00:${String(i % 60).padStart(2, '0')}.000Z` });
+}
+const bg = await server.ssrLoadModule('/src/lib/backgroundImport.js');
+const { forgetContactCount, countContacts } = await server.ssrLoadModule('/src/lib/contactsData.js');
+const { default: BackgroundImportPopup } = await server.ssrLoadModule('/src/components/contacts/BackgroundImportPopup.jsx');
+const { cancelActiveImport } = bg;
+forgetContactCount();
+check('large: the count is cached', (await countContacts('big')) === 2600);
+Object.assign(mock.reads, { docs: 0, byColl: {}, largest: 0 });
+await mount(h(MemoryRouter, null, h(ImportWizard, { accountId: 'big', onClose: () => {} })));
+check('large: opening the wizard does not read every contact', (mock.reads.byColl.Contact || 0) <= 300, JSON.stringify(mock.reads));
+await unmount();
+
+Object.assign(mock.reads, { docs: 0, byColl: {}, largest: 0 });
+const rowsOf = (list) => list.map((r, i) => ({ status: 'lead', tags: [], sub_account_id: 'big', ...r, _row: i + 2 }));
+const small = await act(async () => bg.runBackgroundImport({
+  accountId: 'big', fileName: 'small.csv', importMode: 'create_update',
+  contactsToImport: rowsOf([{ first_name: 'ById', email: 'x@x.com', _contact_id: 'old00007' }, { first_name: 'ByMail', email: 'OLD9@x.com' }, { first_name: 'ByPhone', phone: '9800000012' }, { first_name: 'New', email: 'new@x.com' }, { first_name: 'Only a name' }]),
+}));
+check('large: matched by Contact ID, email and phone (last 10 digits), the rest created', small?.updated === 3 && small?.imported === 2 && store.get('Contact/old00007').first_name === 'ById' && store.get('Contact/old00009').first_name === 'ByMail' && store.get('Contact/old00012').first_name === 'ByPhone', JSON.stringify({ ...small, at: [store.get('Contact/old00007'), store.get('Contact/old00012')] }));
+check('large: only a sample and the matches were read', mock.reads.byColl.Contact <= 310 && mock.reads.largest <= 300, JSON.stringify(mock.reads));
+check('large: the cached count was dropped', (await countContacts('big')) === 2602, String(await countContacts('big')));
+const again = await act(async () => bg.runBackgroundImport({ accountId: 'big', fileName: 'small.csv', importMode: 'create', contactsToImport: rowsOf([{ first_name: 'New', email: 'new@x.com' }, { first_name: 'Two', email: 'two@x.com' }, { first_name: 'x' }, { first_name: 'y' }, { first_name: 'Only a name' }]) }));
+check('large: the same file again adds nothing twice (also a row with only a name)', again?.skippedDuplicates === 2 && again?.imported === 3, JSON.stringify(again));
+
+const many = Array.from({ length: 5200 }, (_, i) => ({ first_name: `N${i}`, email: `n${i}@big.com` }));
+Object.assign(mock.reads, { docs: 0, byColl: {}, largest: 0 });
+const phases = new Set();
+const unsubscribe = bg.subscribeImport((j) => { if (bg.importPhaseLine(j)) phases.add(bg.importPhaseLine(j).replace(/[\d,]+ of/, 'N of')); });
+let held = false;
+const running = bg.runBackgroundImport({ accountId: 'big', fileName: 'many.csv', importMode: 'create', contactsToImport: rowsOf(many), createSmartList: true, smartListName: 'Many' });
+await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+held = closingTabAsks();
+const big = await act(async () => running);
+unsubscribe();
+check('large: 5,200 contacts imported, with one id each', big?.imported === 5200 && new Set(big.createdIds).size === 5200 && big.createdIds.every((id) => store.has(`Contact/${id}`)), JSON.stringify({ ...big, createdIds: big?.createdIds?.length }));
+check('large: the duplicate check shows its progress', [...phases].some((x) => x === 'Checking for duplicates… N of 5,200'), [...phases].join(' | '));
+check('large: closing the tab is held while it runs, not after', held && !closingTabAsks(), String(held));
+const smart = [...store.entries()].find(([k, v]) => k.startsWith('SmartList/') && v.name === 'Many')?.[1];
+check('large: its smart list holds the tag, not thousands of ids', smart?.tag === 'import_many' && !('contact_ids' in smart), JSON.stringify(smart).slice(0, 200));
+check('large: every new contact carries that tag', big.createdIds.length === 5200 && big.createdIds.every((id) => store.get(`Contact/${id}`).tags.includes('import_many')));
+
+// Cancelling a running import from the popup (imports started outside a sub-account page)
+w.history.replaceState(null, '', '/contacts');
+await mount(h(MemoryRouter, null, h(BackgroundImportPopup)));
+let result;
+await act(async () => { result = bg.runBackgroundImport({ accountId: 'big', fileName: 'cancel.csv', importMode: 'create', contactsToImport: rowsOf(Array.from({ length: 20000 }, (_, i) => ({ first_name: `Z${i}`, email: `z${i}@z.com` }))) }); await new Promise((r) => setTimeout(r, 60)); });
+for (let i = 0; i < 40 && !btn('Cancel'); i++) await settle(1);
+check('running: the popup offers Cancel and no X that would hide a running import', Boolean(btn('Cancel')) && !btn('Close'), text().slice(0, 300));
+await act(async () => { btn('Cancel').dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await new Promise((r) => setTimeout(r, 5)); });
+check('running: it asks first', asked() && Boolean(btn('Keep Importing', dialog())) && Boolean(btn('Yes, Cancel Import', dialog())), text(dialog() || document.body).slice(0, 300));
+await act(async () => { btn('Keep Importing', dialog()).dispatchEvent(new w.MouseEvent('click', { bubbles: true })); });
+check('running: Keep Importing goes on', bg.getActiveImport()?.status === 'importing', JSON.stringify(bg.getActiveImport()?.status));
+await act(async () => { cancelActiveImport(); });
+const stopped = await act(async () => result);
+check('running: a cancelled import stops early and says so', stopped?.cancelled === true && stopped.imported < 20000, JSON.stringify({ ...stopped, createdIds: stopped?.createdIds?.length }));
+await unmount();
+
 check('no React errors', errors.length === 0, errors.join(' | '));
 
-await act(async () => root.unmount());
 await server.close();
 for (const [s, name, detail] of results) console.log(`${s}  ${name}${detail ? `\n      ${detail}` : ''}`);
 const failed = results.filter(([s]) => s === 'FAIL').length;

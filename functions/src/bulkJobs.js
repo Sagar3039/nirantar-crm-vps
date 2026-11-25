@@ -554,7 +554,8 @@ async function closeBrowserJob(actionId, { cancelled = false, now = Date.now(), 
     const beat = Date.parse(a.heartbeat_at || a.updated_at || a.created_at);
     if (Number.isFinite(beat) && now - beat < staleMs) return false;
     const s = a.stats || {};
-    const reason = `Stopped before it finished: the browser tab running it was closed or went offline. ${s.processed || 0} of ${a.total || 0} were done; the rest were not processed.`;
+    const again = a.type === "contacts_import" && a.params?.mode !== "create_all" ? " Import the same file again to finish: rows that were already imported are recognised and not added twice." : "";
+    const reason = `Stopped before it finished: the browser tab running it was closed or went offline. ${s.processed || 0} of ${a.total || 0} were done; the rest were not processed.${again}`;
     const completedAt = new Date(now).toISOString();
     tx.update(ref, {
       status: cancelled ? "cancelled" : "failed", interrupted: true, last_error: reason,

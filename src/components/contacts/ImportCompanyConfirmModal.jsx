@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FormDialog, StatusPill } from "@/components/app/kit";
+import useAbandonGuard from "@/components/import/useAbandonGuard";
 
 const STEPS = ["Upload File", "Review", "Import"];
 
@@ -52,9 +53,15 @@ export default function ImportCompanyConfirmModal({
 }) {
   const [duplicateStrategy, setDuplicateStrategy] = useState("skip"); // 'skip' | 'update' | 'create_all'
 
+  const total = companies.length;
+  const { confirmLeave } = useAbandonGuard({
+    active: Boolean(open) && total > 0,
+    running: Boolean(importing),
+    description: `Nothing has been imported yet. “${fileName || "The file"}” (${total.toLocaleString("en-US")} row${total !== 1 ? "s" : ""}) will be discarded.`,
+    cancelText: "Keep Reviewing",
+  });
   if (!open) return null;
 
-  const total = companies.length;
   const preview = companies.slice(0, 5);
   const withWebsite = companies.filter((c) => c.website).length;
   const withPhone = companies.filter((c) => c.phone || c.business_phone).length;
@@ -76,7 +83,7 @@ export default function ImportCompanyConfirmModal({
   return (
     <FormDialog
       open={open}
-      onOpenChange={(v) => { if (!v && !importing) onCancel?.(); }}
+      onOpenChange={async (v) => { if (!v && !importing && await confirmLeave()) onCancel?.(); }}
       title="Review Company Import"
       description="Check the preview and choose how to handle duplicates before importing."
       onSubmit={() => onConfirm(duplicateStrategy)}

@@ -4,6 +4,7 @@ import { AlertCircle, Ban, CheckCircle2, ChevronDown, ChevronUp, Layers, Loader2
 import { toast } from "sonner";
 import { controlBulkAction } from "@/lib/bulkMessagingApi";
 import { isLocalBulkAction, requestLocalCancel, useBulkActionTray } from "@/lib/bulkActions";
+import { importPhaseLine, useBackgroundImport } from "@/lib/backgroundImport";
 import { bulkActionUrl, canCancel, isMessaging, progressOf, scheduleLine, statusMeta, summaryLine, trayItems } from "@/lib/bulkActionModel";
 import { canPause, canResume } from "@/lib/bulkMessagingModel";
 import { confirmAction } from "@/components/app/confirm";
@@ -41,6 +42,7 @@ function StatusIcon({ view }) {
 export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
   const navigate = useNavigate();
   const { items } = useBulkActionTray(accountId);
+  const { importJob } = useBackgroundImport(); // the contact import this tab runs
   const [minimized, setMinimized] = useState(() => readJson(MIN_KEY, false));
   const [showAll, setShowAll] = useState(() => readJson(ALL_KEY, false));
   const [dismissed, setDismissed] = useState(() => readJson(dismissedKey(accountId), []));
@@ -163,7 +165,7 @@ export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
         {shown.map((v) => {
           const p = progressOf(v);
           const cancelable = canCancel(v, { local: isLocalBulkAction(v.id), now });
-          const plan = v.running ? scheduleLine(v, { now }) : "";
+          const plan = !v.running ? "" : importJob?.bulkActionId === v.id ? importPhaseLine(importJob) : scheduleLine(v, { now });
           return (
             <li key={v.id} className="px-3.5 py-2.5">
               <div className="flex items-start gap-2">
