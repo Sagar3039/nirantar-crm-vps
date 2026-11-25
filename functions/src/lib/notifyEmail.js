@@ -22,6 +22,7 @@
  */
 const crypto = require("node:crypto");
 const { renderEmail, brandOf, platformBrand, subjectLine } = require("./emailLayout");
+const { scrubAddresses } = require("./transactionalEmail");
 
 const COLL = "NotificationEmail";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -130,7 +131,7 @@ async function queueNotificationEmail(db, user, entry, dedupeId, mail = {}, now 
 }
 
 /** May this person still see this workspace? (access can end between the event and the email) */
-function belongsTo(user, accountId, sub) {
+function canSeeWorkspace(user, accountId, sub) {
   if (["platform_admin", "platformAdmin"].includes(user.role)) return true;
   const scoped = user.subaccount_access?.[accountId];
   if (scoped?.status === "suspended") return false;
@@ -226,7 +227,7 @@ function createNotificationMailer({
     const sub = first.sub_account_id ? await loadDoc(cache, "SubAccount", first.sub_account_id) : null;
     const person = user ? { ...user, uid: first.user_id } : null;
     const reason = !person || !wantsEmail(person, first.type) ? "switched_off"
-      : first.sub_account_id && (!sub || sub.status === "deleted" || sub.deleted === true || !belongsTo(person, first.sub_account_id, sub)) ? "no_access" : null;
+      : first.sub_account_id && (!sub || sub.status === "deleted" || sub.deleted === true || !canSeeWorkspace(person, first.sub_account_id, sub)) ? "no_access" : null;
     if (reason) {
       await settle(docs, { state: "skipped", reason, ...CLEARED });
       out.skipped += docs.length;
@@ -241,10 +242,10 @@ function createNotificationMailer({
     } catch (err) {
       const attempts = Math.max(...items.map((i) => Number(i.attempts) || 0)) + 1;
       const wait = RETRY_MS[attempts - 1];
-      await settle(docs, wait ? { attempts, due_at: iso(now() + wait) } : { attempts, state: "failed", reason: clip(err?.message, 200).replace(/[^\s@<>"'(),;:]+@[^\s@<>"'(),;:]+/g, "<email>"), ...CLEARED });
+      await settle(docs, wait ? { attempts, due_at: iso(now() + wait) } : { attempts, state: "failed", reason: scrubAddresses(err?.message), ...CLEARED });
       out.failed += docs.length;
       if (!wait) out.gave_up += docs.length;
-      out.error = String(err?.userMessage || err?.message || "send failed").replace(/[^\s@<>"'(),;:]+@[^\s@<>"'(),;:]+/g, "<email>").slice(0, 200);
+      out.error = scrubAddresses(err?.message || "send failed");
       return;
     }
     out.emails += 1;
@@ -297,5 +298,5 @@ function flushNotificationEmails(opts) {
 
 module.exports = {
   EMAIL_SWITCHES, OFF_BY_DEFAULT, COLL, WINDOW_MS, DIGEST_MAX,
-  switchOf, emailSwitchOn, wantsEmail, queueNotificationEmail, createNotificationMailer, flushNotificationEmails,
+  switchOf, emailSwitchOn, wantsEmail, canSeeWorkspace, queueNotificationEmail, createNotificationMailer, flushNotificationEmails,
 };

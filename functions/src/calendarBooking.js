@@ -33,8 +33,12 @@ const { PROVIDERS } = require("./calendar/providers");
 const { computeSlots, pickMember, busyFromAppointments, dayKeyIn, isValidTimeZone } = require("./calendar/availability");
 const core = require("./calendar/bookingCore");
 const mailbox = require("./mailbox");
+const { brandOf } = require("./lib/emailLayout");
+const { wantsEmail, canSeeWorkspace } = require("./lib/notifyEmail");
+const { contactRefuses, logNotSent } = require("./lib/transactionalEmail");
 
 const DAY = 86400000;
+const GUEST_BOOKINGS_PER_DAY = 100;
 const dateStr = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);
 const NOT_FOUND_MSG = "This booking calendar doesn't exist or is no longer taking bookings.";
 
@@ -475,14 +479,17 @@ async function loadPublicGroup(accountId, idOrSlug) {
 }
 
 const isDnd = (contact, channel) => Boolean(contact?.dnd_settings?.all || contact?.dnd_settings?.[channel]);
+/** A booking's emails go out even after an unsubscribe; "Do Not Disturb on all channels" holds unless they booked it themselves. */
+const refusesEmail = (contact, appt) => contactRefuses(contact, { asked: appt?.source === "public_booking" });
 
+/** Links in a booking's emails work as given: the manage link is a key to the booking, so it never passes a click tracker. */
 async function sendEmailSafe(payload, tag) {
   try {
     const { sendEmailInternal } = require("./email");
-    await sendEmailInternal(payload);
+    await sendEmailInternal({ category: "booking", disableTracking: true, ...payload });
     return true;
   } catch (err) {
-    console.warn(`[booking] ${tag} email not sent:`, err.message);
+    logNotSent(`booking ${tag}`, err);
     return false;
   }
 }
@@ -498,6 +505,46 @@ async function sendSmsSafe(accountId, to, message, tag) {
   }
 }
 
+/** The calendar invite attached to a booking's emails, so it can be added, moved or removed in any calendar app. */
+function inviteFile({ kind, appt, apptId, cfg, businessName, manageUrl = "" }) {
+  if (!apptId || !appt.start_time || !appt.end_time) return undefined;
+  const ics = core.buildIcs({
+    uid: apptId, start: appt.start_time, end: appt.end_time, title: appt.title || cfg.name || "Appointment",
+    description: [appt.meeting_url ? `Join: ${appt.meeting_url}` : "", manageUrl ? `Reschedule or cancel: ${manageUrl}` : ""].filter(Boolean).join("\n"),
+    location: appt.meeting_url || appt.location || "", url: manageUrl || "", organizerName: businessName,
+    status: kind === "cancelled" ? "CANCELLED" : "CONFIRMED", sequence: Number(appt.reschedule_count) || 0,
+  });
+  return [{ data: Buffer.from(ics, "utf8"), filename: "invite.ics", content_type: "text/calendar" }];
+}
+
+/**
+ * The people the booker added: one email each (nobody sees another guest's address), without the booker's answers,
+ * contact details or manage link. Returns how many went out.
+ */
+async function emailGuests(kind, { appt, apptId, cfg, owner, subAccount, offsetMin }) {
+  const guests = core.guestAddresses(appt);
+  if (!guests.length) return 0;
+  const businessName = subAccount?.name || subAccount?.business_name || "";
+  const msg = core.renderAppointmentMessage(`guest_${kind}`, {
+    calendarName: cfg.name || appt.calendar_title || "Appointment", businessName, contactName: appt.contact_name, hostName: owner?.name || "",
+    when: core.formatWhen(appt.start_time, appt.timezone || cfg.timezone), location: appt.meeting_url ? "" : appt.location, meetingUrl: appt.meeting_url || "",
+    offsetMin, brand: brandOf(subAccount),
+  });
+  // The event's own title names the booker; a guest's invite says only what the event is.
+  const attachments = kind === "reminder" ? undefined : inviteFile({ kind, appt: { ...appt, title: cfg.name || appt.calendar_title || "Appointment" }, apptId, cfg, businessName });
+  const sent = await Promise.all(guests.map((to) => sendEmailSafe({ to, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id, senderName: businessName || undefined, attachments }, `guest ${kind}`)));
+  return sent.filter(Boolean).length;
+}
+
+/** The hosts who get an email: still on the team of this workspace, with their switch for appointments on. */
+async function hostAddresses(hosts, accountId, subAccount) {
+  const docs = await Promise.all(hosts.map((m) => (m?.uid ? db.collection("Users").doc(m.uid).get().catch(() => null) : null)));
+  const out = docs.filter((d) => d?.exists).map((d) => ({ ...d.data(), uid: d.id }))
+    .filter((u) => wantsEmail(u, "appointment_booked") && canSeeWorkspace(u, accountId, subAccount || {}))
+    .map((u) => String(u.email).trim().toLowerCase());
+  return [...new Set(out)];
+}
+
 function answersForMessage(cfg, answers) {
   return cfg.form_fields
     .filter((f) => answers?.[f.id] !== undefined && answers[f.id] !== "")
@@ -505,10 +552,10 @@ function answersForMessage(cfg, answers) {
 }
 
 /**
- * Sends contact + host notifications for a booking event.
- * kind: "confirmation" | "rescheduled" | "cancelled"
+ * Tells everyone about a booking event: the person who booked (email, text), their guests, the hosts.
+ * kind: "confirmation" | "rescheduled" | "cancelled". A failed email never fails the booking.
  */
-async function notifyAppointment(kind, { appt, apptId, cfg, owner, members, subAccount, contact, manageUrl, reason }) {
+async function notifyAppointment(kind, { appt, apptId, cfg, owner, members, subAccount, contact, manageUrl, reason, guests = true }) {
   const businessName = subAccount?.name || subAccount?.business_name || "";
   const tz = appt.timezone || cfg.timezone;
   const base = {
@@ -522,51 +569,31 @@ async function notifyAppointment(kind, { appt, apptId, cfg, owner, members, subA
     manageUrl,
     reason,
     answers: answersForMessage(cfg, appt.answers),
+    brand: brandOf(subAccount),
   };
   const msg = core.renderAppointmentMessage(kind, base);
-  const sent = { email: false, sms: false, host: false };
-  // Guest email, guest SMS and host email go out together: the booking page waits for them, and one slow provider
-  // call shouldn't add to the others.
+  const sent = { email: false, sms: false, host: false, guests: 0 };
+  // Everyone's messages go out together: the booking page waits for them, and one slow provider call shouldn't add to
+  // the others.
   const jobs = [];
-  if (appt.contact_email && !isDnd(contact, "email")) {
-    // A calendar invite (.ics) so the guest can add, move or remove the event in any calendar app in one tap.
-    let attachments;
-    if (apptId && appt.start_time && appt.end_time) {
-      const ics = core.buildIcs({
-        uid: apptId, start: appt.start_time, end: appt.end_time, title: appt.title || cfg.name || "Appointment",
-        description: [appt.meeting_url ? `Join: ${appt.meeting_url}` : "", manageUrl ? `Reschedule or cancel: ${manageUrl}` : ""].filter(Boolean).join("\n"),
-        location: appt.meeting_url || appt.location || "", url: manageUrl || "", organizerName: businessName,
-        status: kind === "cancelled" ? "CANCELLED" : "CONFIRMED", sequence: Number(appt.reschedule_count) || 0,
-      });
-      attachments = [{ data: Buffer.from(ics, "utf8"), filename: "invite.ics", content_type: "text/calendar" }];
-    }
-    const emailRecipients = [appt.contact_email];
-    if (Array.isArray(appt.guests)) {
-      for (const g of appt.guests) {
-        if (typeof g === "string" && g.trim() && g !== appt.contact_email && core.EMAIL_RE.test(g.trim())) {
-          emailRecipients.push(g.trim());
-        }
-      }
-    }
-    jobs.push(sendEmailSafe({ to: emailRecipients, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id, senderName: businessName || undefined, attachments }, kind).then((ok) => { sent.email = ok; }));
+  if (appt.contact_email && !refusesEmail(contact, appt)) {
+    const attachments = inviteFile({ kind, appt, apptId, cfg, businessName, manageUrl });
+    jobs.push(sendEmailSafe({ to: appt.contact_email, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id, senderName: businessName || undefined, attachments }, kind).then((ok) => { sent.email = ok; }));
   }
+  if (guests) jobs.push(emailGuests(kind, { appt, apptId, cfg, owner, subAccount }).then((n) => { sent.guests = n; }));
   if (cfg.reminders.sms_enabled && appt.contact_phone && !isDnd(contact, "sms") && appt.sms_consent !== false) {
     jobs.push(sendSmsSafe(cfg.sub_account_id, appt.contact_phone, msg.sms, kind).then((ok) => { sent.sms = ok; }));
   }
   if (cfg.notify_assigned_user) {
     const hostKind = kind === "confirmation" ? "host_new" : `host_${kind}`;
-    const hostMsg = core.renderAppointmentMessage(hostKind, { ...base, when: core.formatWhen(appt.start_time, cfg.timezone) });
+    const hostMsg = core.renderAppointmentMessage(hostKind, {
+      ...base, when: core.formatWhen(appt.start_time, cfg.timezone), contactEmail: appt.contact_email, contactPhone: appt.contact_phone,
+      calendarUrl: appUrls.appUrl(`/account/${cfg.sub_account_id}/calendars`),
+    });
     // Each host's My Staff > Notification Settings (email + "appointment booked") applies too.
-    const hosts = (cfg.mode === "collective" ? members : [owner]).filter(Boolean);
-    const hostDocs = await Promise.all(hosts.map((m) => (m.uid ? db.collection("Users").doc(m.uid).get().catch(() => null) : null)));
-    const wants = (i) => {
-      const n = hostDocs[i]?.exists ? hostDocs[i].data().notifications || {} : {};
-      return n.email !== false && n.appointment_booked !== false;
-    };
-    const recipients = [...new Set(hosts.filter((m, i) => wants(i)).map((m) => m?.email).filter((e) => core.EMAIL_RE.test(e || "")))];
-    if (recipients.length) {
-      jobs.push(sendEmailSafe({ to: recipients, subject: hostMsg.subject, text: hostMsg.text, html: hostMsg.html, subAccountId: cfg.sub_account_id }, `host ${kind}`).then((ok) => { sent.host = ok; }));
-    }
+    jobs.push(hostAddresses((cfg.mode === "collective" ? members : [owner]).filter(Boolean), cfg.sub_account_id, subAccount)
+      .then((list) => Promise.all(list.map((to) => sendEmailSafe({ to, subject: hostMsg.subject, text: hostMsg.text, html: hostMsg.html, subAccountId: cfg.sub_account_id, senderName: businessName || undefined }, `host ${kind}`))))
+      .then((all) => { sent.host = all.some(Boolean); }));
   }
   await Promise.all(jobs);
   if (apptId) {
@@ -745,7 +772,11 @@ async function performBooking({ cfg, members, subAccount, accountId }, input) {
   ]);
 
   const manageUrl = manageUrlFor(input.baseUrl, token);
-  const sent = await notifyAppointment("confirmation", { appt: synced, apptId: apptRef.id, cfg, owner, members, subAccount, contact, manageUrl });
+  // Guest addresses on a public page are whatever a visitor typed: an account's calendars email guests for so many
+  // bookings a day, then only the booker.
+  const guests = !input.guests.length || input.source !== "public_booking"
+    || await hitLimit("pub_guest_mail", accountId, GUEST_BOOKINGS_PER_DAY, DAY).then(() => true, () => false);
+  const sent = await notifyAppointment("confirmation", { appt: synced, apptId: apptRef.id, cfg, owner, members, subAccount, contact, manageUrl, guests });
 
   return {
     success: true,
@@ -1075,8 +1106,10 @@ module.exports = {
   manageUrlFor,
   appBaseUrl,
   isDnd,
+  refusesEmail,
   sendEmailSafe,
   sendSmsSafe,
+  emailGuests,
   answersForMessage,
   claimSlotAndWrite,
   PRESET_CALENDARS,

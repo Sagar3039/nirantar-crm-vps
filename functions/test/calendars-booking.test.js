@@ -220,7 +220,7 @@ function seed() {
   store.clear();
   sent.email.length = 0; sent.sms.length = 0; sent.pushes.length = 0;
   store.set("SubAccount/s1", { name: "Acme Dental", agency_id: "ag1", timezone: "UTC" });
-  store.set("Users/u1", { email: "host@acme.com", display_name: "Hana Host" });
+  store.set("Users/u1", { email: "host@acme.com", display_name: "Hana Host", assigned_subaccounts: ["s1"] });
   store.set("BookingCalendar/cal1", {
     sub_account_id: "s1", name: "Consult", slug: "consult", active: true, calendar_type: "personal",
     members: [{ uid: "u1" }], availability_source: "custom", timezone: "UTC", hours: ALL_DAYS,
@@ -303,7 +303,10 @@ test("public: book -> contact + mapped field + appointment + token; slot then ta
   const contact = [...store.entries()].find(([k]) => k.startsWith("Contact/"))[1];
   assert.equal(contact.custom_fields.cfCompany, "Initech");
   assert.ok(sent.email.some((m) => [].concat(m.to).includes("lee@x.com") && m.text.includes(`/appointment/${encodeURIComponent(res.manage_token)}`)));
-  assert.ok(sent.email.some((m) => Array.isArray(m.to) && m.to.includes("host@acme.com")), "assigned user notified");
+  const hostMail = sent.email.find((m) => m.to === "host@acme.com");
+  assert.ok(hostMail, "assigned user notified");
+  assert.ok(hostMail.text.includes("Email: lee@x.com") && hostMail.text.includes("/account/s1/calendars") && !hostMail.text.includes("/appointment/"));
+  for (const m of sent.email) assert.deepEqual([m.category, m.disableTracking, m.subAccountId, m.senderName, Boolean(m.text)], ["booking", true, "s1", "Acme Dental", true]);
   assert.equal(sent.sms.length, 1);
   assert.deepEqual(sent.pushes, [res.appointment_id]);
 
@@ -361,6 +364,80 @@ test("reminders: sweep sends a due reminder once (idempotent) and respects DND",
   const second = await runReminderSweep();
   assert.equal(second.sent, 0);
   assert.equal(sent.email.length, 1);
+});
+
+/** Books the first free time with two guests; returns the manage token. */
+async function bookWithGuests(contact = {}) {
+  const av = await booking.getPublicBookingAvailability.run(req({ accountId: "s1", slug: "consult", from: TARGET_DAY, to: TARGET_DAY }));
+  return booking.createPublicBooking.run(req(bookingData(av.slots[0].start, {
+    contact: { name: "Lee Lead", email: "lee@x.com", phone: "+15550001111", answers: { company: "Secret Corp" }, guests: ["G1@x.com", "g2@x.com", "g1@x.com", "lee@x.com", "nonsense"], ...contact },
+  }), `7.7.7.${Math.floor(Math.random() * 250)}`));
+}
+
+test("guests: one email each, nobody sees another address, no answers, no contact details, no manage link", async () => {
+  seed();
+  const res = await bookWithGuests();
+  const guestMails = () => sent.email.filter((m) => ["g1@x.com", "g2@x.com"].includes(m.to));
+  assert.deepEqual(guestMails().map((m) => m.to).sort(), ["g1@x.com", "g2@x.com"]);
+  assert.ok(sent.email.every((m) => typeof m.to === "string"), "never one email to several people");
+  for (const m of guestMails()) {
+    const all = `${m.subject}${m.text}${m.html}${Buffer.from(m.attachments[0].data).toString("utf8")}`;
+    assert.match(m.subject, /^Invitation: Consult on /);
+    for (const secret of ["/appointment/", res.manage_token, "Secret Corp", "+15550001111", "lee@x.com", m.to === "g1@x.com" ? "g2@x.com" : "g1@x.com"]) assert.ok(!all.includes(secret), secret);
+    assert.ok(m.text.includes("Lee Lead added you as a guest"));
+  }
+  const booker = sent.email.find((m) => m.to === "lee@x.com");
+  assert.ok(booker.text.includes("/appointment/") && booker.text.includes("Secret Corp") && !/g1@x.com|g2@x.com/.test(booker.text + booker.html));
+  assert.equal(store.get(`Appointment/${res.appointment_id}`).notifications.confirmation.guests, 2);
+
+  sent.email.length = 0;
+  await booking.cancelAppointment.run(req({ token: res.manage_token, reason: "Private reason" }, "8.8.8.8"));
+  assert.deepEqual(guestMails().map((m) => m.subject.slice(0, 19)), ["Cancelled: Consult ", "Cancelled: Consult "]);
+  assert.ok(guestMails().every((m) => !m.text.includes("Private reason")));
+  assert.ok(sent.email.find((m) => m.to === "host@acme.com").text.includes("Private reason"));
+});
+
+test("guests: a name typed by a stranger can't carry a link to other people; too many guest bookings a day email the booker only", async () => {
+  seed();
+  await bookWithGuests({ name: "Prize https://evil.test/win now" });
+  const g = sent.email.find((m) => m.to === "g1@x.com");
+  assert.ok(!/evil\.test/.test(g.subject + g.text + g.html) && g.text.includes("Prize now added you"));
+
+  seed();
+  store.set(`RateLimits/pub_guest_mail_s1_${Math.floor(Date.now() / 86400000)}`, { count: 100 });
+  const res = await bookWithGuests();
+  assert.equal(res.confirmation_email_sent, true);
+  assert.deepEqual(sent.email.map((m) => m.to).sort(), ["host@acme.com", "lee@x.com"]);
+});
+
+test("a booking's emails: an unsubscribe does not stop them; hosts need their switch on and still be on the team", async () => {
+  seed();
+  store.set("Contact/cl", { sub_account_id: "s1", email: "lee@x.com", first_name: "Lee", dnd_settings: { email: true, all: true } });
+  store.set("Users/u1", { ...store.get("Users/u1"), assigned_subaccounts: ["other"] });
+  const res = await bookWithGuests();
+  assert.equal(res.confirmation_email_sent, true, "they booked it themselves");
+  assert.ok(!sent.email.some((m) => m.to === "host@acme.com"), "removed from the workspace: no customer details any more");
+
+  const apptOf = (source, dnd) => {
+    sent.email.length = 0;
+    store.set("Contact/cl", { sub_account_id: "s1", email: "lee@x.com", dnd_settings: dnd });
+    store.set("Appointment/rem", {
+      ...store.get(`Appointment/${res.appointment_id}`), source, contact_id: "cl", guests: ["g1@x.com"], reminders_sent: {}, sms_consent: false,
+      start_time: new Date(Date.now() + 50 * 60000).toISOString(), created_at: new Date(Date.now() - 3 * 86400000).toISOString(),
+    });
+  };
+  apptOf("booking", { email: true });
+  await runReminderSweep();
+  assert.deepEqual(sent.email.map((m) => m.to).sort(), ["g1@x.com", "lee@x.com"], "the reminder and the guest's own copy");
+  assert.ok(sent.email.find((m) => m.to === "lee@x.com").text.includes("/appointment/") && !sent.email.find((m) => m.to === "g1@x.com").text.includes("/appointment/"));
+  apptOf("booking", { all: true });
+  await runReminderSweep();
+  assert.deepEqual(sent.email.map((m) => m.to), ["g1@x.com"], "booked by the team for someone who wants no contact at all");
+
+  seed();
+  store.set("Users/u1", { ...store.get("Users/u1"), notifications: { appointment_booked: false } });
+  await bookWithGuests();
+  assert.ok(!sent.email.some((m) => m.to === "host@acme.com"));
 });
 
 test("slot lock: a time held by a live appointment can't be claimed twice; cancelled or moved holders free it", async () => {
