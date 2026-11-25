@@ -229,7 +229,8 @@ const defaultNotifier = createNotifier(() => require("./admin").db);
 function formatMoney(cents, currency = "usd") {
   const amount = (Number(cents) || 0) / 100;
   try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency: String(currency || "usd").toUpperCase() }).format(amount);
+    const cur = String(currency || "usd").toUpperCase();
+    return new Intl.NumberFormat(cur === "INR" ? "en-IN" : "en-US", { style: "currency", currency: cur }).format(amount);
   } catch {
     return `${amount.toFixed(2)} ${String(currency || "").toUpperCase()}`.trim();
   }

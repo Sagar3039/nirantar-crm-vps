@@ -154,6 +154,21 @@ test("a contact handed to someone (by a person or a workflow) is announced to th
   assert.equal(sent.email[0].subject, "2 contacts for you in Client One");
 });
 
+test("followers of a contact hear about it too: team members only, once, not the assignee or whoever did it", async () => {
+  seed();
+  store.set("Users/fol", { email: "fol@team.test", status: "active", assigned_subaccounts: ["s1"], notifications: { email_messages: true } });
+  store.set("Contact/c1", { sub_account_id: "s1", first_name: "Ann", assigned_to: "u1", followers: ["fol@team.test", "gone@team.test", "stranger@else.test", "pat@team.test"] });
+  const reply = { type: "inbound_message_received", subAccountId: "s1", contactId: "c1", record: { id: "a1", type: "sms", description: "Hi", created_date: "2026-11-18T09:15:00.000Z" } };
+  await notifyStaff([reply]);
+  await notifyStaff([reply]);
+  assert.deepStrictEqual(bell().map((d) => d.user_id).sort(), ["fol", "u1"]);
+  assert.deepStrictEqual(queued().map((q) => q.user_id), ["fol"]);
+  await notifyStaff([{ type: "opportunity_created", subAccountId: "s1", contactId: "c1", record: { id: "d1", title: "Deal", owner_id: "u1", created_by: "fol" } }]);
+  assert.equal(bell().filter((d) => d.type === "new_deal").length, 1, "not to whoever made it");
+  await notifyStaff([{ type: "opportunity_created", subAccountId: "s1", contactId: "c1", record: { id: "d2", title: "Deal 2", owner_id: "u1", import_batch_id: "b1" } }]);
+  assert.equal(bell().filter((d) => d.user_id === "fol" && d.type === "new_deal").length, 0, "imports stay quiet");
+});
+
 test("the booking calendar emails its own cancellations; a cancellation by the team is emailed here", async () => {
   seed();
   const cancelled = (record) => ({ type: "appointment_status_changed", subAccountId: "s1", record: { title: "Demo", owner_uid: "u1", status: "cancelled", booking_calendar_id: "cal", start_time: "2026-12-01T10:00:00.000Z", ...record } });

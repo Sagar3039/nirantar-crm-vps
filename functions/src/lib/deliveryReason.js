@@ -13,14 +13,14 @@ const clip = (s) => String(s || "").replace(/\s+/g, " ").trim().slice(0, MAX);
 function emailFailureReason(err) {
   if (err?.userMessage) return clip(err.userMessage);
   const raw = clip(err?.message);
-  const msg = raw.replace(/^SendGrid:\s*/i, "");
+  const msg = raw.replace(/^(SendGrid|AWS SES):\s*/i, "");
   if (/no sendgrid api key|no email sender configured|email (isn't|is not) set up/i.test(msg)) return "Email isn't set up for this account yet. Add a sender in Settings > Email Services.";
   if (/invalid recipient email/i.test(msg)) return "The email address isn't valid.";
   if (/not a valid email|the configured "from" address/i.test(msg)) return "The sender address in Settings > Email Services isn't valid.";
   if (/not permitted|verified (sender|domain)|sender identity/i.test(msg)) return "The sender address isn't verified with the email service. Verify it in Settings > Email Services.";
   if (/paused|locked|suspended|wallet|balance/i.test(msg)) return clip(msg);
   if (/timed? ?out|ETIMEDOUT|ECONNRESET|socket hang up|EAI_AGAIN|503|502|504/i.test(msg)) return "The email service didn't answer. Try again in a few minutes.";
-  if (/^SendGrid:/i.test(raw)) return clip(`The email service refused this email: ${msg}`);
+  if (/^(SendGrid|AWS SES):/i.test(raw)) return clip(`The email service refused this email: ${msg}`);
   return msg ? clip(msg) : "The email couldn't be sent.";
 }
 

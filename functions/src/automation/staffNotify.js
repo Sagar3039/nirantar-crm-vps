@@ -14,6 +14,9 @@
  * Every one of these is written to the top-bar bell and, by the same call, queued for email when the person's switch
  * (the name on the right) and the master switch `email` are on: lib/notify.js, lib/notifyEmail.js.
  *
+ * The contact's followers (Contact.followers, people with access to the sub-account only) get the same for their
+ * contact's replies, missed calls, appointments and opportunities.
+ *
  * Nobody assigned (or the assignee lost access): a new contact (not imported, not made by a workflow, not from a
  * form - the form_submitted entry covers those), a new opportunity, a booked appointment, a client reply or a missed
  * inbound call goes to the sub-account's admins instead (the agency owners when it has none) - in-app only, never
@@ -123,7 +126,7 @@ function validZone(tz) {
  * Title / body / in-app path of the bell entry for one notification. `unassigned`: the entry goes to the sub-account's
  * admins because nobody is assigned, so it never says "assigned to you".
  */
-function inAppEntry(kind, record, contact, subAccountId, contactId, { unassigned = false, timeZone = null } = {}) {
+function inAppEntry(kind, record, contact, subAccountId, contactId, { unassigned = false, following = false, timeZone = null } = {}) {
   const base = `/account/${subAccountId}`;
   const who = contact ? contactName(contact) : record.contact_name || "";
   if (kind === "contact_assigned") {
@@ -142,7 +145,7 @@ function inAppEntry(kind, record, contact, subAccountId, contactId, { unassigned
   }
   if (kind === "new_deal" || kind === "deal_assigned") {
     const label = kind === "new_deal" ? "New opportunity" : "Opportunity assigned to you";
-    const to = unassigned ? "Not assigned to anyone yet" : "Assigned to you";
+    const to = following ? "For a contact you follow" : unassigned ? "Not assigned to anyone yet" : "Assigned to you";
     return { title: `${label}: ${record.title || record.name || "Untitled"}`, body: `${to}${who ? ` · ${who}` : ""}`, link: `${base}/opportunities` };
   }
   if (kind === "appointment_booked" || kind === "appointment_cancelled") {
@@ -250,6 +253,22 @@ async function notifyUnassigned(kind, event, record, contact, subAccount, actor)
   return written.length ? "admins" : "no_assignee";
 }
 
+const FOLLOWED = new Set(["client_reply", "missed_call", "appointment_booked", "appointment_cancelled", "new_deal"]);
+const MAX_FOLLOWERS = 10;
+
+/** The contact's followers, minus the assignee and whoever did it. Never throws. */
+async function notifyFollowers(kind, event, record, contact, subAccount, skip) {
+  if (!FOLLOWED.has(kind) || !Array.isArray(contact?.followers) || !contact.followers.length || isBulkOrAutomated(record)) return;
+  const people = [];
+  for (const f of contact.followers.slice(0, MAX_FOLLOWERS)) {
+    const person = await assignee(f, event.subAccountId, subAccount).catch(() => null);
+    if (person) people.push(person);
+  }
+  if (!people.length) return;
+  // `follower` in the id: someone who follows a contact and is an admin told about unassigned items keeps one entry each.
+  await notify.notifyMany(people, bellEntry(kind, event, record, contact, subAccount, { following: true }), `${dedupePrefix(kind, event, record)}_follower`, { exclude: skip });
+}
+
 async function notifyOne(event) {
   const kind = KIND[event.type];
   const record = event.record;
@@ -281,6 +300,7 @@ async function notifyOne(event) {
     : kind === "deal_assigned" || kind === "contact_assigned" ? record.assigned_by || record.updated_by
       : record.created_by || record.created_by_id;
   const user = await assignee(who, event.subAccountId, subAccount);
+  await notifyFollowers(kind, event, record, contact, subAccount, [actor, user?.uid, user?.email]);
   if (!user) return notifyUnassigned(kind, event, record, contact, subAccount, actor);
   if (actor && (actor === user.uid || actor === user.email)) return "self";
   const prefs = prefsOf(user);
