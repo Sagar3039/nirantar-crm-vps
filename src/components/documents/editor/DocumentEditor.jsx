@@ -349,7 +349,7 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
           ) : (
             <div
               data-canvas-bg=""
-              className="doc-paper mx-auto w-full max-w-[816px] rounded-md bg-white px-5 py-10 text-[15px] text-zinc-800 shadow-[0_1px_2px_rgba(0,0,0,0.25),0_18px_48px_-16px_rgba(0,0,0,0.55)] [color-scheme:light] sm:px-12 sm:py-14 lg:px-16"
+              className="doc-paper mx-auto w-full max-w-[816px] rounded-md bg-white px-5 py-10 text-[15px] text-zinc-800 shadow-[0_1px_2px_rgba(0,0,0,0.25),0_18px_48px_-16px_var(--shade-55)] [color-scheme:light] sm:px-12 sm:py-14 lg:px-16"
             >
               <BlockCanvas ctx={ctx} />
             </div>

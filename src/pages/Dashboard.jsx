@@ -503,7 +503,7 @@ export default function Dashboard() {
     { name: "Open", value: metrics.openOpportunitiesCount },
     { name: "Other", value: Math.max(0, metrics.totalDealsCount - metrics.wonDealsCount - metrics.openOpportunitiesCount) },
   ];
-  const progressColors = ["#2563EB", "#60A5FA", "#23252a"];
+  const progressColors = ["#2563EB", "#60A5FA", "hsl(var(--line))"];
 
   const contactTone = (status) => {
     const s = String(status || "lead").toLowerCase();
@@ -630,10 +630,10 @@ export default function Dashboard() {
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={revenueChartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-                <CartesianGrid stroke="#23252a" vertical={false} />
-                <XAxis dataKey="label" stroke="#62666d" fontSize={11} tickLine={false} axisLine={false} dy={6} />
+                <CartesianGrid stroke="hsl(var(--line))" vertical={false} />
+                <XAxis dataKey="label" stroke="hsl(var(--ink-4))" fontSize={11} tickLine={false} axisLine={false} dy={6} />
                 <YAxis
-                  stroke="#62666d"
+                  stroke="hsl(var(--ink-4))"
                   fontSize={11}
                   tickLine={false}
                   axisLine={false}
@@ -641,7 +641,7 @@ export default function Dashboard() {
                   tickFormatter={(val) => formatCurrency(val)}
                 />
                 <Tooltip
-                  cursor={{ stroke: "#34343a" }}
+                  cursor={{ stroke: "hsl(var(--line-2))" }}
                   content={({ active, payload }) => {
                     if (active && payload && payload.length) {
                       const data = payload[0].payload;
@@ -666,7 +666,7 @@ export default function Dashboard() {
                   fill="#2563EB"
                   fillOpacity={0.08}
                   dot={false}
-                  activeDot={{ r: 4, fill: "#60A5FA", stroke: "#08090a", strokeWidth: 2 }}
+                  activeDot={{ r: 4, fill: "#60A5FA", stroke: "hsl(var(--canvas))", strokeWidth: 2 }}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -687,7 +687,7 @@ export default function Dashboard() {
                   innerRadius={66}
                   outerRadius={84}
                   stroke="none"
-                  fill="#1c1d1f"
+                  fill="hsl(var(--chart-track))"
                   dataKey="value"
                   isAnimationActive={false}
                 />
@@ -717,7 +717,7 @@ export default function Dashboard() {
             {progressData.map((p, i) => (
               <div key={p.name}>
                 <dt className="flex items-center gap-1.5 text-[12px] text-ink-3">
-                  <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: i === 2 ? "#34343a" : progressColors[i] }} />
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: i === 2 ? "hsl(var(--line-2))" : progressColors[i] }} />
                   {p.name}
                 </dt>
                 <dd className="mt-0.5 text-[14px] font-semibold tabular-nums text-ink">{p.value}</dd>

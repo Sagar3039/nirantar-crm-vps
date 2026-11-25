@@ -21,13 +21,13 @@ export const REPORT_TABS = [
   { key: "sales", label: "Opportunities & Sales" },
 ];
 
-const STATUS_COLORS = { lead: "#2563eb", prospect: "#93c5fd", customer: "#10b981", churned: "#ef4444", unqualified: "#94a3b8" };
-export const tick = { fill: "#8a8f98", fontSize: 11 };
+const STATUS_COLORS = { lead: "#2563eb", prospect: "hsl(var(--chart-pale))", customer: "#10b981", churned: "#ef4444", unqualified: "#94a3b8" };
+export const tick = { fill: "hsl(var(--ink-3))", fontSize: 11 };
 export const tooltipProps = {
-  contentStyle: { background: "#141516", border: "1px solid #34343a", borderRadius: 8, fontSize: 12, color: "#d0d6e0" },
-  labelStyle: { color: "#8a8f98" },
-  itemStyle: { color: "#f7f8f8" },
-  cursor: { fill: "rgba(255,255,255,0.03)", stroke: "#34343a" },
+  contentStyle: { background: "hsl(var(--popover))", border: "1px solid hsl(var(--line-2))", borderRadius: 8, fontSize: 12, color: "hsl(var(--ink-2))" },
+  labelStyle: { color: "hsl(var(--ink-3))" },
+  itemStyle: { color: "hsl(var(--ink))" },
+  cursor: { fill: "hsl(var(--ink) / 0.03)", stroke: "hsl(var(--line-2))" },
 };
 
 /** Tab + date range live in the URL (?tab=&range=&from=&to=) so a report can be bookmarked or shared. */
@@ -304,19 +304,19 @@ export function ReportBody({ tab, report, prefix = "report", linkBase = null }) 
           className="lg:col-span-2"
           title="Growth by Month"
           description="New contacts, value won (by the month it was won) and new pipeline value (by the month it was created)"
-          actions={<><ChartLegend items={[{ label: "Contacts", color: "#2563eb" }, { label: "Won value", color: "#10b981" }, { label: "New pipeline", color: "#8a8f98" }]} /><ExportButton filename={file("growth")} rows={monthly} columns={monthCols} /></>}
+          actions={<><ChartLegend items={[{ label: "Contacts", color: "#2563eb" }, { label: "Won value", color: "#10b981" }, { label: "New pipeline", color: "hsl(var(--ink-3))" }]} /><ExportButton filename={file("growth")} rows={monthly} columns={monthCols} /></>}
         >
           {monthly.some((m) => m.contacts || m.won || m.created) ? (
             <ResponsiveContainer width="100%" height={240}>
               <LineChart data={monthly} margin={{ top: 8, right: 0, left: -12, bottom: 0 }}>
-                <CartesianGrid stroke="#23252a" vertical={false} />
+                <CartesianGrid stroke="hsl(var(--line))" vertical={false} />
                 <XAxis dataKey="month" tick={tick} tickLine={false} axisLine={false} dy={6} />
                 <YAxis yAxisId="left" tick={tick} tickLine={false} axisLine={false} allowDecimals={false} />
                 <YAxis yAxisId="right" orientation="right" tick={tick} tickLine={false} axisLine={false} />
                 <Tooltip {...tooltipProps} formatter={(v, name) => (name === "Contacts" ? v : money(v))} />
                 <Line yAxisId="left" type="monotone" dataKey="contacts" stroke="#2563eb" strokeWidth={2} dot={monthly.length < 3 ? { r: 3, fill: "#2563eb", strokeWidth: 0 } : false} name="Contacts" />
                 <Line yAxisId="right" type="monotone" dataKey="won" stroke="#10b981" strokeWidth={2} dot={monthly.length < 3 ? { r: 3, fill: "#10b981", strokeWidth: 0 } : false} name="Won value" />
-                <Line yAxisId="right" type="monotone" dataKey="created" stroke="#8a8f98" strokeWidth={1.5} strokeDasharray="4 4" dot={monthly.length < 3 ? { r: 3, fill: "#8a8f98", strokeWidth: 0 } : false} name="New pipeline" />
+                <Line yAxisId="right" type="monotone" dataKey="created" stroke="hsl(var(--ink-3))" strokeWidth={1.5} strokeDasharray="4 4" dot={monthly.length < 3 ? { r: 3, fill: "hsl(var(--ink-3))", strokeWidth: 0 } : false} name="New pipeline" />
               </LineChart>
             </ResponsiveContainer>
           ) : (
@@ -330,7 +330,7 @@ export function ReportBody({ tab, report, prefix = "report", linkBase = null }) 
               <ResponsiveContainer width="100%" height={180}>
                 <PieChart>
                   <Pie data={statusData} cx="50%" cy="50%" innerRadius={52} outerRadius={72} dataKey="value" paddingAngle={2} stroke="none">
-                    {statusData.map((d) => <Cell key={d.name} fill={STATUS_COLORS[d.name] || "#62666d"} />)}
+                    {statusData.map((d) => <Cell key={d.name} fill={STATUS_COLORS[d.name] || "hsl(var(--chart-quiet))"} />)}
                   </Pie>
                   <Tooltip {...tooltipProps} />
                 </PieChart>
@@ -339,7 +339,7 @@ export function ReportBody({ tab, report, prefix = "report", linkBase = null }) 
                 {statusData.map((d) => (
                   <li key={d.name} className="flex items-center justify-between py-2 text-[13px]">
                     <span className="flex items-center gap-2 capitalize text-ink-2">
-                      <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: STATUS_COLORS[d.name] || "#62666d" }} />
+                      <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: STATUS_COLORS[d.name] || "hsl(var(--chart-quiet))" }} />
                       {d.name}
                     </span>
                     <span className="tabular-nums text-ink">{d.value}</span>
@@ -356,18 +356,18 @@ export function ReportBody({ tab, report, prefix = "report", linkBase = null }) 
           className="lg:col-span-3"
           title="Campaign Performance"
           description="Sent, opened and clicked per email / SMS campaign"
-          actions={camp.rows.length > 0 ? <ChartLegend items={[{ label: "Sent", color: "#34343a" }, { label: "Opened", color: "#2563eb" }, { label: "Clicked", color: "#93c5fd" }]} /> : null}
+          actions={camp.rows.length > 0 ? <ChartLegend items={[{ label: "Sent", color: "hsl(var(--line-2))" }, { label: "Opened", color: "#2563eb" }, { label: "Clicked", color: "hsl(var(--chart-pale))" }]} /> : null}
         >
           {camp.rows.length > 0 ? (
             <ResponsiveContainer width="100%" height={260}>
               <BarChart data={camp.rows} margin={{ top: 8, right: 0, left: -12, bottom: 0 }} barGap={2}>
-                <CartesianGrid stroke="#23252a" vertical={false} />
+                <CartesianGrid stroke="hsl(var(--line))" vertical={false} />
                 <XAxis dataKey="name" tick={tick} tickLine={false} axisLine={false} dy={6} />
                 <YAxis tick={tick} tickLine={false} axisLine={false} allowDecimals={false} />
                 <Tooltip {...tooltipProps} />
-                <Bar dataKey="sent" fill="#34343a" name="Sent" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="sent" fill="hsl(var(--line-2))" name="Sent" radius={[3, 3, 0, 0]} maxBarSize={28} />
                 <Bar dataKey="opened" fill="#2563eb" name="Opened" radius={[3, 3, 0, 0]} maxBarSize={28} />
-                <Bar dataKey="clicked" fill="#93c5fd" name="Clicked" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="clicked" fill="hsl(var(--chart-pale))" name="Clicked" radius={[3, 3, 0, 0]} maxBarSize={28} />
               </BarChart>
             </ResponsiveContainer>
           ) : (

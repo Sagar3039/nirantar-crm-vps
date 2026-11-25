@@ -62,7 +62,7 @@ function ValueInput({ def, cond, onChange, tagsList, idPrefix }) {
     return days ? (
       <input id={id} aria-label="Number of days" type="number" min="0" inputMode="numeric" className={cn(input, "tabular-nums")} placeholder="30" value={cond.value ?? ""} onChange={(e) => onChange(e.target.value)} />
     ) : (
-      <input id={id} aria-label="Date" type="date" className={cn(input, "tabular-nums [color-scheme:dark]")} value={cond.value || ""} onChange={(e) => onChange(e.target.value)} />
+      <input id={id} aria-label="Date" type="date" className={cn(input, "tabular-nums")} value={cond.value || ""} onChange={(e) => onChange(e.target.value)} />
     );
   }
   if (def.type === "number") {

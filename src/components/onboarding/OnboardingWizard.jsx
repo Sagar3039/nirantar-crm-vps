@@ -339,7 +339,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
 
   const LBL = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
   const FIELD =
-    "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-sm text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
+    "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-sm text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
   const StepHeading = ({ eyebrow, title, body }) => (
     <div>
       <p className="eyebrow">{eyebrow}</p>
@@ -349,7 +349,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4 sm:p-6 animate-in fade-in-0 duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-scrim p-4 sm:p-6 animate-in fade-in-0 duration-200">
       <div
         role="dialog"
         aria-modal="true"

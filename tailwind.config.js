@@ -1,3 +1,28 @@
+const plugin = require("tailwindcss/plugin");
+const palette = require("tailwindcss/colors");
+
+/**
+ * Colored text in both themes. A class such as text-red-300 is a light red made for the dark ground; on the light theme
+ * the same class is a dark red. Each shade below is a CSS variable: the Tailwind color itself on dark, a darker shade of
+ * the same hue on light (hues that look bright at a given shade go one step further, so text stays readable on white).
+ * Only text colors are mapped: tints (bg-red-500/10), borders and solid fills work on both grounds as they are.
+ */
+const TEXT_HUES = ["red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal", "cyan", "sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose"];
+const BRIGHT = new Set(["orange", "amber", "yellow", "lime", "green", "emerald", "teal", "cyan", "sky"]);
+const ON_LIGHT = { 50: 950, 100: 900, 200: 800, 300: 700, 400: 600, 500: 600 };
+const ON_LIGHT_BRIGHT = { 50: 950, 100: 950, 200: 900, 300: 800, 400: 700, 500: 700 };
+const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ");
+const textVars = { dark: {}, light: {} };
+const textColor = {};
+for (const hue of TEXT_HUES) {
+  textColor[hue] = {};
+  for (const [shade, onLight] of Object.entries(BRIGHT.has(hue) ? ON_LIGHT_BRIGHT : ON_LIGHT)) {
+    textColor[hue][shade] = `rgb(var(--t-${hue}-${shade}) / <alpha-value>)`;
+    textVars.dark[`--t-${hue}-${shade}`] = channels(palette[hue][shade]);
+    textVars.light[`--t-${hue}-${shade}`] = channels(palette[hue][onLight]);
+  }
+}
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
     darkMode: ["class"],
@@ -33,8 +58,10 @@ module.exports = {
   			},
   			line: {
   				DEFAULT: 'hsl(var(--line) / <alpha-value>)',
-  				'2': 'hsl(var(--line-2) / <alpha-value>)'
+  				'2': 'hsl(var(--line-2) / <alpha-value>)',
+  				'3': 'hsl(var(--line-3) / <alpha-value>)'
   			},
+  			scrim: 'rgb(var(--scrim))',
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
   			card: {
@@ -86,6 +113,7 @@ module.exports = {
   				ring: 'hsl(var(--sidebar-ring))'
   			}
   		},
+  		textColor,
   		keyframes: {
   			'accordion-down': {
   				from: {
@@ -110,5 +138,11 @@ module.exports = {
   		}
   	}
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    plugin(({ addBase }) => addBase({
+      ':root, [data-theme="dark"]': textVars.dark,
+      '[data-theme="light"]': textVars.light,
+    })),
+  ],
 }

@@ -146,7 +146,7 @@ export default function TasksTab({ idBase, accountId, agencyId, contact, deal, u
             <Input id={`${idBase}-task-title`} autoComplete="off" placeholder="e.g. Send the quote" value={title} onChange={(e) => setTitle(e.target.value)} />
           </Field>
           <Field label="Due date">
-            <Input id={`${idBase}-task-due`} type="date" value={due} onChange={(e) => setDue(e.target.value)} className="tabular-nums [color-scheme:dark]" />
+            <Input id={`${idBase}-task-due`} type="date" value={due} onChange={(e) => setDue(e.target.value)} className="tabular-nums" />
           </Field>
           <Field label="Assign to">
             <NativeSelect id={`${idBase}-task-assignee`} value={assignee} onChange={(e) => setAssignee(e.target.value)}>

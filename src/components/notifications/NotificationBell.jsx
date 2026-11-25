@@ -176,7 +176,7 @@ export default function NotificationBell({ className }) {
         align="end"
         sideOffset={6}
         aria-labelledby={headingId}
-        className="flex max-h-[min(75vh,560px)] w-[min(calc(100vw-2rem),400px)] flex-col overflow-hidden rounded-xl border-line-2 bg-surface-1 p-0 text-ink shadow-[0_16px_48px_rgb(0_0_0/0.5)]"
+        className="flex max-h-[min(75vh,560px)] w-[min(calc(100vw-2rem),400px)] flex-col overflow-hidden rounded-xl border-line-2 bg-surface-1 p-0 text-ink shadow-[0_16px_48px_var(--shade-50)]"
       >
         <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
           <h2 id={headingId} className="text-[13px] font-semibold text-ink">

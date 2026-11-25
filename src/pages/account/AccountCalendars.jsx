@@ -918,7 +918,7 @@ export default function AccountCalendars() {
                     aria-pressed={manageViewOpen}
                     onClick={() => setManageViewOpen(!manageViewOpen)}
                     title="Filter view"
-                    className={cn("px-2.5 2xl:px-3", manageViewOpen && "bg-surface-3 border-[#3e3e44]")}
+                    className={cn("px-2.5 2xl:px-3", manageViewOpen && "bg-surface-3 border-line-3")}
                   >
                     <SlidersHorizontal aria-hidden="true" className="!size-3.5" />
                     <span className="hidden 2xl:inline">Filter View</span>

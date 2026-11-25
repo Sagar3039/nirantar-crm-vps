@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Elements, CardElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
+import { useTheme } from "@/lib/theme";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +12,11 @@ import { Label } from "@/components/ui/label";
  * SetupIntent is confirmed in the browser (3-D Secure if the bank asks), and only the resulting pm_ id is handed
  * to `onSubmit({ payment_method_id, name })`. Card numbers never touch our app or servers.
  */
+// Stripe draws the card field in its own frame, so it cannot read the app's color variables.
+const CARD_STYLE = {
+  dark: { base: { fontSize: "14px", color: "#e6e8eb", "::placeholder": { color: "#6b7280" } }, invalid: { color: "#fca5a5" } },
+  light: { base: { fontSize: "14px", color: "#14161a", "::placeholder": { color: "#69707d" } }, invalid: { color: "#b91c1c" } },
+};
 const stripeCache = new Map();
 const stripeFor = (key) => {
   if (!stripeCache.has(key)) stripeCache.set(key, loadStripe(key));
@@ -18,6 +24,7 @@ const stripeFor = (key) => {
 };
 
 function Fields({ clientSecret, onSubmit, onCancel, cta }) {
+  const theme = useTheme();
   const stripe = useStripe();
   const elements = useElements();
   const [name, setName] = useState("");
@@ -50,7 +57,7 @@ function Fields({ clientSecret, onSubmit, onCancel, cta }) {
       <div className="space-y-1.5">
         <Label className="text-[12.5px] font-medium text-ink-2">Card</Label>
         <div className="rounded-lg border border-line bg-surface-1 px-3 py-2.5">
-          <CardElement options={{ hidePostalCode: false, style: { base: { fontSize: "14px", color: "#e6e8eb", "::placeholder": { color: "#6b7280" } }, invalid: { color: "#fca5a5" } } }} />
+          <CardElement options={{ hidePostalCode: false, style: CARD_STYLE[theme] }} />
         </div>
       </div>
       {error && <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{error}</p>}

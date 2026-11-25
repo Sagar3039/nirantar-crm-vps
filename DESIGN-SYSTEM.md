@@ -23,6 +23,21 @@ precisely: spacing, alignment, hierarchy), and Playwright CLI (check every scree
 | Strong hairline (inputs, hovered panel) | `border-line-2` | #34343a |
 | Accent (one only) | `bg-primary` / `text-blue-300/400` | #2563eb |
 
+### Light mode
+
+The table shows the dark values. The sun / moon in the top bar switches the whole CRM to light (`src/lib/theme.js` puts
+`data-theme="light"` on `<html>`; the same classes then take the light values in `src/index.css`). Landing, sign-in,
+booking, forms, published sites and the portal keep their own look. So, on every CRM screen:
+
+- Use the classes above, never a fixed dark hex (`bg-[#141516]`) or `hover:text-white` without a solid fill under it.
+- Coloured text: `text-red-300`, `text-amber-300`, `text-blue-400`... turn into a dark shade of the same hue in light mode
+  by themselves (`tailwind.config.js`). Tints (`bg-red-500/10`) and borders work in both as they are.
+- Chart parts: `hsl(var(--line))` grid, `hsl(var(--ink-3))` ticks, `hsl(var(--chart-pale))` / `--chart-quiet` series.
+- Overlays `bg-scrim`; floating panels `shadow-[0_16px_48px_var(--shade-50)]`; no `[color-scheme:dark]`.
+- A part that must stay dark in light mode: put `data-theme="dark"` on it.
+
+`tests/theme.test.js` fails on new dark-only colours.
+
 Status colours are for status only: emerald = success/active, amber = warning/pending, red = error/destructive.
 Never violet, purple, indigo or pink. Never a second accent. No coloured icon tiles (rainbow
 `bg-xxx-500/10` squares behind icons): icons are neutral `text-ink-3`/`text-ink-4`.

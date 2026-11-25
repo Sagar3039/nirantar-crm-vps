@@ -446,7 +446,7 @@ export default function TaskDrawer({
                             }}
                             className="flex cursor-pointer items-center gap-2 text-[13px]"
                           >
-                            <span aria-hidden="true" className="h-3 w-3 rounded-full border border-line-2" style={{ backgroundColor: c.value || "#62666d" }} />
+                            <span aria-hidden="true" className="h-3 w-3 rounded-full border border-line-2" style={{ backgroundColor: c.value || "hsl(var(--chart-quiet))" }} />
                             <span>{c.label}</span>
                           </DropdownMenuItem>
                         ))}
@@ -512,7 +512,7 @@ export default function TaskDrawer({
                   type="date"
                   value={dueDate}
                   onChange={e => setDueDate(e.target.value)}
-                  className="[color-scheme:dark] tabular-nums"
+                  className="tabular-nums"
                 />
               </Field>
               <Field label="Due Time">
@@ -627,7 +627,7 @@ export default function TaskDrawer({
                             aria-label="End date"
                             value={recurringEndsDate}
                             onChange={e => setRecurringEndsDate(e.target.value)}
-                            className={cn(smallField, "ml-1 [color-scheme:dark] tabular-nums")}
+                            className={cn(smallField, "ml-1 tabular-nums")}
                           />
                         )}
                       </div>

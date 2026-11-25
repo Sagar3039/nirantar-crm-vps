@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isAppHost } from "./src/lib/publicPaths.js";
 import { headHtml, SITE_ORIGIN } from "./src/lib/seo.js";
+import { themeBootScript } from "./src/lib/themeModel.js";
 import { appOrigin, ORIGIN_FILES, withOrigin } from "./src/lib/appUrls.js";
 import { MARKETING_META, AUTH_META, marketingHead, authHead } from "./src/pages/landing/meta.js";
 import { pageBody } from "./src/pages/landing/chrome.js";
@@ -150,7 +151,7 @@ export default function seoPlugin({ appHosts = "" } = {}) {
     transformIndexHtml: {
       order: "post",
       handler(html, ctx) {
-        const extra = [hostGuard(appHosts), ...fontPreloads(ctx.bundle)];
+        const extra = [hostGuard(appHosts), themeBootScript(), ...fontPreloads(ctx.bundle)];
         return html.replace(/(<meta name="viewport"[^>]*>)/i, `$1\n    ${extra.join("\n    ")}`);
       },
     },

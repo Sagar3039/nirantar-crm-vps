@@ -47,7 +47,7 @@ function LabeledField({ label, children, required, error, asDiv = false, action 
 }
 
 const lineInput =
-  "h-8 w-full rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
+  "h-8 w-full rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
 
 export default function ContactDetailsPanel({
   contact, form, formErrors, onFieldChange, onFieldCommit, onCustomValuesCommit,
@@ -240,7 +240,7 @@ export default function ContactDetailsPanel({
               {showFollowersMenu && (
                 <>
                   <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setShowFollowersMenu(false)} />
-                  <div className="absolute right-0 top-full z-50 mt-1 max-h-56 w-56 overflow-y-auto rounded-xl border border-line-2 bg-surface-2 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+                  <div className="absolute right-0 top-full z-50 mt-1 max-h-56 w-56 overflow-y-auto rounded-xl border border-line-2 bg-surface-2 p-1 shadow-[0_12px_32px_var(--shade-45)]">
                     <p className="eyebrow px-2.5 pb-1 pt-1.5">Followers</p>
                     {teamMembers.length === 0 ? (
                       <p className="px-2.5 py-2 text-[12.5px] text-ink-3">No other team members yet.</p>
@@ -315,7 +315,7 @@ export default function ContactDetailsPanel({
                   className={lineInput}
                 />
                 {tagsMeta.length > 0 && tagInput.trim() && (
-                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-44 space-y-0.5 overflow-y-auto rounded-xl border border-line-2 bg-surface-2 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-44 space-y-0.5 overflow-y-auto rounded-xl border border-line-2 bg-surface-2 p-1 shadow-[0_12px_32px_var(--shade-45)]">
                     {tagsMeta
                       .filter(m =>
                         !tags.some(t => t.toLowerCase() === m.name.toLowerCase()) &&

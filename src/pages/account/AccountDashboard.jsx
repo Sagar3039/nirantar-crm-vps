@@ -122,10 +122,10 @@ const _getDoc = async (coll, id) => {
 
 const DONUT_COLORS = {
   lead: "#3b82f6",
-  prospect: "#93c5fd",
+  prospect: "hsl(var(--chart-pale))",
   customer: "#10b981",
   churned: "#ef4444",
-  unqualified: "#62666d"
+  unqualified: "hsl(var(--chart-quiet))"
 };
 
 export default function AccountDashboard() {
@@ -445,7 +445,7 @@ export default function AccountDashboard() {
     { key: "calls_sms", label: "Calls & SMS" },
     { key: "deals", label: "Deals" },
   ];
-  const tickStyle = { fill: "#8a8f98", fontSize: 11 };
+  const tickStyle = { fill: "hsl(var(--ink-3))", fontSize: 11 };
 
   if (loading) {
     return (
@@ -544,11 +544,11 @@ export default function AccountDashboard() {
                     <stop offset="100%" stopColor="#2563eb" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid stroke="#23252a" vertical={false} />
+                <CartesianGrid stroke="hsl(var(--line))" vertical={false} />
                 <XAxis dataKey="label" tick={tickStyle} tickLine={false} axisLine={false} dy={6} />
                 <YAxis tick={tickStyle} tickLine={false} axisLine={false} width={56} tickFormatter={(val) => formatCurrency(val)} />
                 <Tooltip
-                  cursor={{ stroke: "#34343a" }}
+                  cursor={{ stroke: "hsl(var(--line-2))" }}
                   content={({ active, payload }) => {
                     if (active && payload && payload.length) {
                       const data = payload[0].payload;
@@ -570,7 +570,7 @@ export default function AccountDashboard() {
                   strokeWidth={2}
                   fill="url(#accountRevenueFill)"
                   dot={false}
-                  activeDot={{ r: 4, fill: "#2563eb", stroke: "#08090a", strokeWidth: 2 }}
+                  activeDot={{ r: 4, fill: "#2563eb", stroke: "hsl(var(--canvas))", strokeWidth: 2 }}
                 />
               </AreaChart>
             </ResponsiveContainer>

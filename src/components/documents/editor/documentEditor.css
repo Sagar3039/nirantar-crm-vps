@@ -4,6 +4,9 @@
  */
 
 /* ---- text on the paper ---- */
+/* The settings strip sits on the white paper but belongs to the app's theme. */
+.doc-settings { color-scheme: dark; }
+[data-theme="light"] .doc-settings { color-scheme: light; }
 .doc-paper .ql-container.ql-snow { border: 0; font-family: inherit; font-size: 15px; }
 .doc-paper .ql-editor { padding: 0; min-height: 1.65em; line-height: 1.65; color: #27272a; overflow-y: visible; }
 .doc-paper .ql-editor:focus-visible { outline: none; }
@@ -32,10 +35,10 @@
 .doc-qtoolbar.ql-toolbar.ql-snow button .ql-fill { fill: hsl(var(--ink-2)); }
 .doc-qtoolbar.ql-toolbar.ql-snow button:hover .ql-stroke,
 .doc-qtoolbar.ql-toolbar.ql-snow button:focus-visible .ql-stroke,
-.doc-qtoolbar.ql-toolbar.ql-snow button.ql-active .ql-stroke { stroke: #60a5fa; }
+.doc-qtoolbar.ql-toolbar.ql-snow button.ql-active .ql-stroke { stroke: rgb(var(--t-blue-400)); }
 .doc-qtoolbar.ql-toolbar.ql-snow button:hover .ql-fill,
 .doc-qtoolbar.ql-toolbar.ql-snow button:focus-visible .ql-fill,
-.doc-qtoolbar.ql-toolbar.ql-snow button.ql-active .ql-fill { fill: #60a5fa; }
+.doc-qtoolbar.ql-toolbar.ql-snow button.ql-active .ql-fill { fill: rgb(var(--t-blue-400)); }
 .doc-qtoolbar.ql-toolbar.ql-snow button.ql-active { background: hsl(var(--primary) / 0.15); }
 /* the merge-tag button is ours, not a Quill icon button */
 .doc-qtoolbar.ql-toolbar.ql-snow button.doc-mergetag-btn { width: auto; height: 28px; display: inline-flex; padding: 0 8px; color: hsl(var(--ink-2)); }

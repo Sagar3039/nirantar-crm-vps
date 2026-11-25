@@ -22,6 +22,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import QuickNotesWidget from "./QuickNotesWidget";
 import HelpMenu from "@/components/help/HelpMenu";
+import ThemeToggle from "@/components/theme/ThemeToggle";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
 import { useNoIndex } from "@/hooks/usePageHead";
 
@@ -286,6 +287,7 @@ export default function PlatformLayout() {
 
             <QuickNotesWidget />
             <HelpMenu supportPath="/platform/support" suggestionsPath="/ideas" />
+            <ThemeToggle />
 
             {user && (
               <DropdownMenu>

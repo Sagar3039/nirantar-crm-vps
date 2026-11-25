@@ -167,7 +167,7 @@ const COUNTRY_CODES = [
 ];
 
 const selectCls =
-  "h-8 cursor-pointer rounded-lg border border-line-2 bg-surface-3 px-2.5 text-[12.5px] text-ink-2 transition-colors hover:border-[#3e3e44] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-50";
+  "h-8 cursor-pointer rounded-lg border border-line-2 bg-surface-3 px-2.5 text-[12.5px] text-ink-2 transition-colors hover:border-line-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-50";
 /**
  * The agency co-owner role is "agency_owner" everywhere the backend checks it (functions/src/lib/guard.js,
  * firestore.rules). Older docs carry "agency_admin" / "admin" / "owner", which guard.js still accepts;
@@ -1148,7 +1148,7 @@ export default function Team({ inSettings = false }) {
                                     "inline-grid h-7 w-7 place-items-center rounded-md border transition-colors",
                                     isAssigned
                                       ? "border-primary bg-primary text-white hover:bg-[#3b76f6]"
-                                      : "border-line-2 bg-surface-3 text-ink-4 hover:border-[#3e3e44] hover:text-ink-2"
+                                      : "border-line-2 bg-surface-3 text-ink-4 hover:border-line-3 hover:text-ink-2"
                                   )}
                                 >
                                   {isAssigned ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <span aria-hidden="true" className="h-px w-2.5 bg-current" />}

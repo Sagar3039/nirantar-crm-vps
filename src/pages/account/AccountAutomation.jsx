@@ -546,10 +546,10 @@ export default function AccountAutomation() {
               {advActive && (
                 <Button variant="ghost" size="sm" onClick={() => setAdv({ trigger: "", from: "", to: "" })}><X aria-hidden="true" className="!size-3.5" /> Clear</Button>
               )}
-              <Button variant="outline" size="icon" className={cn("h-8 w-8", sort.key === "updated_at" && sort.dir === "desc" && "border-[#3e3e44] bg-surface-3")} title="Sort by recently updated" aria-label="Sort by recently updated" aria-pressed={sort.key === "updated_at" && sort.dir === "desc"} onClick={() => setSort({ key: "updated_at", dir: "desc" })}>
+              <Button variant="outline" size="icon" className={cn("h-8 w-8", sort.key === "updated_at" && sort.dir === "desc" && "border-line-3 bg-surface-3")} title="Sort by recently updated" aria-label="Sort by recently updated" aria-pressed={sort.key === "updated_at" && sort.dir === "desc"} onClick={() => setSort({ key: "updated_at", dir: "desc" })}>
                 <Clock aria-hidden="true" className="!size-3.5" />
               </Button>
-              <Button variant="outline" size="icon" className={cn("h-8 w-8", flat && "border-[#3e3e44] bg-surface-3")} title={flat ? "Show folders" : "Show all workflows in one list"} aria-label="Show all workflows in one list" aria-pressed={flat} onClick={() => setFlat((v) => !v)}>
+              <Button variant="outline" size="icon" className={cn("h-8 w-8", flat && "border-line-3 bg-surface-3")} title={flat ? "Show folders" : "Show all workflows in one list"} aria-label="Show all workflows in one list" aria-pressed={flat} onClick={() => setFlat((v) => !v)}>
                 <List aria-hidden="true" className="!size-3.5" />
               </Button>
             </div>

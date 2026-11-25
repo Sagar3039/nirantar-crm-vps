@@ -14,7 +14,7 @@ const buttonVariants = cva(
         destructive:
           "bg-red-500/15 text-red-300 border border-red-500/30 hover:bg-red-500/25",
         outline:
-          "border border-line-2 bg-surface-1 text-ink hover:bg-surface-3 hover:border-[#3e3e44]",
+          "border border-line-2 bg-surface-1 text-ink hover:bg-surface-3 hover:border-line-3",
         secondary:
           "bg-surface-3 text-ink hover:bg-surface-4",
         ghost: "text-ink-2 hover:bg-surface-3 hover:text-ink",

@@ -338,7 +338,7 @@ export default function EmailStatisticsView({
   }, [filteredCampaigns, tableSearchQuery, tableSortMetric]);
 
   const selectCls =
-    "h-8 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] text-ink transition-colors hover:border-[#3e3e44] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
+    "h-8 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] text-ink transition-colors hover:border-line-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
 
   return (
     <div className="flex flex-col gap-6">
@@ -474,11 +474,11 @@ export default function EmailStatisticsView({
           <div className="mt-4 h-[260px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={trendData} margin={{ top: 10, right: 8, left: -20, bottom: 0 }}>
-                <CartesianGrid stroke="#23252a" vertical={false} />
-                <XAxis dataKey="date" stroke="#62666d" fontSize={11} tickLine={false} axisLine={false} />
-                <YAxis stroke="#62666d" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(val) => `${val}%`} />
+                <CartesianGrid stroke="hsl(var(--line))" vertical={false} />
+                <XAxis dataKey="date" stroke="hsl(var(--ink-4))" fontSize={11} tickLine={false} axisLine={false} />
+                <YAxis stroke="hsl(var(--ink-4))" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(val) => `${val}%`} />
                 <RechartsTooltip
-                  cursor={{ stroke: "#34343a" }}
+                  cursor={{ stroke: "hsl(var(--line-2))" }}
                   content={({ active, payload, label }) => {
                     if (active && payload && payload.length) {
                       const data = payload[0].payload;
@@ -503,7 +503,7 @@ export default function EmailStatisticsView({
                   fill={metricColor}
                   fillOpacity={0.08}
                   dot={false}
-                  activeDot={{ r: 4, fill: metricColor, stroke: "#08090a", strokeWidth: 2 }}
+                  activeDot={{ r: 4, fill: metricColor, stroke: "hsl(var(--canvas))", strokeWidth: 2 }}
                 />
               </AreaChart>
             </ResponsiveContainer>

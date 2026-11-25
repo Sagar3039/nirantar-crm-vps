@@ -51,7 +51,7 @@ export default function LostReasonsEditor({ custom, text, inherited = [], onChan
             value={text}
             onChange={(e) => onChange({ text: e.target.value })}
             placeholder={"Price too high\nChose a competitor"}
-            className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] leading-5 text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+            className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] leading-5 text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
           />
           <p className="text-[12px] text-ink-3">One reason per line (up to 30). Leave it empty to use the account&apos;s list.</p>
         </div>

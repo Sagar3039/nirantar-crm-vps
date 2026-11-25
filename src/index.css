@@ -38,7 +38,8 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  /* Dark is the base look. [data-theme="dark"] re-declares it for a part of a page that stays dark in light mode. */
+  :root, [data-theme="dark"] {
     color-scheme: dark;
     /* the ladder (hex in comments): canvas #08090a, surfaces #0f1011 #141516 #18191a #1c1d1f */
     --canvas: 210 11% 3%;
@@ -46,13 +47,33 @@
     --surface-2: 210 4% 8%;
     --surface-3: 210 4% 10%;
     --surface-4: 220 5% 12%;
-    /* ink: #f7f8f8 #d0d6e0 #8a8f98 #62666d ; hairlines #23252a #34343a */
+    /* ink: #f7f8f8 #d0d6e0 #8a8f98 #62666d ; hairlines #23252a #34343a #3e3e44 */
     --ink: 180 7% 97%;
     --ink-2: 217 19% 85%;
     --ink-3: 219 6% 57%;
     --ink-4: 218 5% 41%;
     --line: 223 9% 15%;
     --line-2: 240 5% 21%;
+    --line-3: 240 5% 25.5%;
+    /* behind dialogs and drawers; shadows of floating panels; top-edge highlight of a panel */
+    --scrim: 0 0 0 / 0.7;
+    --shade-45: rgb(0 0 0 / 0.45);
+    --shade-50: rgb(0 0 0 / 0.5);
+    --shade-55: rgb(0 0 0 / 0.55);
+    --shade-70: rgb(0 0 0 / 0.7);
+    --edge: 255 255 255 / 0.03;
+    --edge-2: rgb(255 255 255 / 0.04);
+    /* workflow canvas: dot grid, amber notice, sticky notes */
+    --canvas-dot: 223 9% 15%;
+    --warn-ground: 39 38% 12%;
+    --note-yellow: 46 41% 16%;
+    --note-blue: 217 43% 17%;
+    --note-green: 138 37% 14%;
+    --note-pink: 326 38% 16%;
+    /* charts: pale series, quiet series, unfilled track (hsl) */
+    --chart-pale: 212 96% 78%;
+    --chart-quiet: 218 5% 41%;
+    --chart-track: 220 5% 12%;
 
     /* shadcn tokens mapped onto the ladder */
     --background: var(--canvas);
@@ -91,6 +112,49 @@
     --sidebar-ring: 221 83% 53%;
     --sidebar-width: 260px;
   }
+
+  /* Light mode of the CRM (src/lib/theme.js puts data-theme="light" on <html>; picked with the sun / moon in the top bar).
+     Same ladder, other direction: canvas a cool near-white, cards white, hover and chips a step darker. */
+  [data-theme="light"] {
+    color-scheme: light;
+    /* canvas #f6f7f9, surfaces #ffffff #f4f5f7 #ebedf1 #e1e4ea */
+    --canvas: 220 20% 97%;
+    --surface-1: 0 0% 100%;
+    --surface-2: 220 16% 96%;
+    --surface-3: 220 18% 93%;
+    --surface-4: 220 18% 90%;
+    /* ink: #14161a #363b45 #5b6270 #69707d ; hairlines #e3e5ea #d0d4dc #b4bac6 */
+    --ink: 220 13% 9%;
+    --ink-2: 220 12% 24%;
+    --ink-3: 220 10% 40%;
+    --ink-4: 219 9% 45%;
+    --line: 223 14% 90%;
+    --line-2: 220 15% 84%;
+    --line-3: 220 14% 74%;
+    --scrim: 20 24 33 / 0.45;
+    --shade-45: rgb(16 24 40 / 0.14);
+    --shade-50: rgb(16 24 40 / 0.16);
+    --shade-55: rgb(16 24 40 / 0.2);
+    --shade-70: rgb(16 24 40 / 0.22);
+    --edge: 16 24 40 / 0;
+    --edge-2: transparent;
+    --canvas-dot: 220 15% 84%;
+    --warn-ground: 48 100% 96%;
+    --note-yellow: 55 97% 88%;
+    --note-blue: 214 95% 93%;
+    --note-green: 141 84% 93%;
+    --note-pink: 326 78% 95%;
+    --chart-pale: 213 94% 68%;
+    --chart-quiet: 219 9% 56%;
+    --chart-track: 220 18% 90%;
+
+    --popover: var(--surface-1);
+    --muted: 220 16% 95%;
+    --sidebar-bg: var(--surface-1);
+  }
+  [data-theme] { color: hsl(var(--ink)); }
+  /* The switch itself: every color changes at once instead of each element fading on its own. */
+  html[data-theme-switching] *, html[data-theme-switching] *::before, html[data-theme-switching] *::after { transition: none !important; }
 }
 
 @layer base {
@@ -112,8 +176,10 @@
   :focus-visible { outline: 2px solid hsl(var(--primary) / 0.7); outline-offset: 2px; }
   table, [data-numeric], .stat-value { font-variant-numeric: tabular-nums; }
   [role="dialog"], [data-radix-scroll-area-viewport] { overscroll-behavior: contain; }
-  /* native controls on the dark ground (Windows draws them light otherwise) */
+  /* native controls on the theme's ground (Windows draws them light otherwise) */
   select, option { background-color: hsl(var(--surface-2)); color: hsl(var(--ink)); }
+  /* light mode: a text field with no background of its own takes the system's, which is not white on every Windows setup */
+  [data-theme="light"] :where(input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], [type="file"], [type="button"], [type="submit"], [type="reset"], [type="image"]), textarea) { background-color: hsl(var(--surface-1)); }
   input::placeholder, textarea::placeholder { color: hsl(var(--ink-4)); }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-thumb { background: hsl(var(--line-2)); border-radius: 999px; border: 2px solid hsl(var(--canvas)); }
@@ -131,7 +197,8 @@
 
 @layer components {
   /* Linear-style lifted panel: surface-1, hairline, faint top-edge highlight */
-  .panel { @apply rounded-xl border border-line bg-surface-1; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03); }
+  .panel { @apply rounded-xl border border-line bg-surface-1; box-shadow: inset 0 1px 0 rgb(var(--edge)); }
+  [data-theme="light"] .panel { box-shadow: 0 1px 2px rgb(16 24 40 / 0.04); }
   .panel-hover { transition: border-color .15s ease, background-color .15s ease, transform .15s ease; }
   .panel-hover:hover { @apply border-line-2 bg-surface-2; }
   a.panel-hover:hover, button.panel-hover:hover { transform: translateY(-2px); }

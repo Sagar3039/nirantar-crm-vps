@@ -28,7 +28,7 @@ export function BarRows({ rows, className }) {
           <div aria-hidden="true" className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
             <div
               className="h-full rounded-full transition-[width] duration-300"
-              style={{ width: `${Math.max(0, Math.min(100, r.pct || 0))}%`, backgroundColor: r.color || "var(--primary, #2563eb)" }}
+              style={{ width: `${Math.max(0, Math.min(100, r.pct || 0))}%`, backgroundColor: r.color || "hsl(var(--primary))" }}
             />
           </div>
         </li>

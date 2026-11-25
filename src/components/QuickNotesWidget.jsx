@@ -201,7 +201,7 @@ export default function QuickNotesWidget({ user: propUser }) {
         <div
           role="dialog"
           aria-label="Quick notes"
-          className="absolute right-0 top-full z-50 mt-2 flex max-h-[34rem] w-[22rem] flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.04)] animate-in fade-in slide-in-from-top-1 duration-150 sm:w-96"
+          className="absolute right-0 top-full z-50 mt-2 flex max-h-[34rem] w-[22rem] flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_-12px_var(--shade-70),inset_0_1px_0_var(--edge-2)] animate-in fade-in slide-in-from-top-1 duration-150 sm:w-96"
         >
           {/* Header */}
           <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3">

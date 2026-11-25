@@ -200,7 +200,7 @@ export function Toolbar({ children, className }) {
 
 /** Shared look for raw <input>/<select>/<textarea> when the ui primitives don't fit. */
 export const fieldClass =
-  "w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50";
+  "w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50";
 
 /** Search box: icon, clear button, 32px (sm) or 36px (md). onChange receives the string value. */
 export const SearchInput = forwardRef(function SearchInput(
