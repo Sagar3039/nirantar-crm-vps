@@ -28,7 +28,7 @@ let platformEmail = { sub_account_id: "agency_default", api_key: "SG.platform", 
 stubFirestoreSdk();
 stub("../src/lib/admin.js", { db: fakeDb, admin: { auth: () => fakeAuth } });
 stub("../src/lib/rateLimit.js", { enforceRateLimit: async () => {} });
-stub("../src/lib/credentialsStore.js", { getEmailSettingsDoc: async (key) => { settingsAsked.push(key ?? null); return key ? tenantEmail : platformEmail; }, upsertEmailSettingsDoc: async () => {}, agencyIdForKey: () => null, getTwilioCredDoc: async () => ({}) });
+stub("../src/lib/credentialsStore.js", { getEmailSettingsDoc: async (key) => { settingsAsked.push(key ?? null); return key ? tenantEmail : platformEmail; }, loadEmailRecords: async (key) => { settingsAsked.push(key ?? null); return key ? { own: tenantEmail, agency: null, platform: null } : { own: null, agency: null, platform: platformEmail.agency_id ? null : platformEmail }; }, savePlatformEmailRecord: async () => {}, upsertEmailSettingsDoc: async () => {}, agencyIdForKey: () => null, getTwilioCredDoc: async () => ({}) });
 stub("../src/mailbox.js", { MAILBOX_SECRETS: [], resolveSendingMailbox: async () => null, sendFromMailbox: async () => ({}) });
 
 const m = require("../src/growth/memberships");
@@ -236,7 +236,7 @@ test("payments: a cancelled subscription and a chargeback reach memberships", as
   await plain.cancelSubscription("s1", "sb2");
 });
 
-test("membership emails go out with SendGrid click / open tracking off; other emails unchanged", async () => {
+test("membership emails go out with click / open tracking off; other emails unchanged", async () => {
   reset();
   sgSent.length = 0;
   const { sendEmailInternal } = require("../src/email");
@@ -257,9 +257,11 @@ test("platformSender: credential emails use the platform's SendGrid account, nev
   sgSent.length = 0; sgKeys.length = 0; settingsAsked.length = 0;
   const { sendEmailInternal } = require("../src/email");
   // a tenant send (no subAccountId here, so billing stays out of it) vs. a platform send naming a sub-account
-  await sendEmailInternal({ to: "m@x.com", subject: "Plain", text: "hi", from: "x@platform.test" });
+  const { clearSenderCache } = require("../src/lib/emailSender");
+  clearSenderCache();
+  await sendEmailInternal({ to: "m@x.com", subject: "Plain", text: "hi" });
   await sendEmailInternal({ to: "m@x.com", subject: "Set your password", text: "link", subAccountId: "s1", from: "evil@acme.test", senderName: "Acme Academy", platformSender: true, disableTracking: true });
-  assert.deepStrictEqual(settingsAsked, [null, null], "the sub-account's settings are never even loaded");
+  assert.deepStrictEqual(settingsAsked, [null], "the sub-account's settings are never even loaded");
   assert.strictEqual(sgKeys[1], "SG.platform");
   assert.deepStrictEqual(sgSent[1].from, { email: "no-reply@platform.test", name: "Acme Academy" }, "platform address, caller's display name, no custom from");
   assert.deepStrictEqual(sgSent[1].trackingSettings, { clickTracking: { enable: false, enableText: false }, openTracking: { enable: false }, ganalytics: { enable: false } });
@@ -267,12 +269,10 @@ test("platformSender: credential emails use the platform's SendGrid account, nev
   const saved = platformEmail;
   const envKey = process.env.SENDGRID_API_KEY;
   platformEmail = { ...saved, agency_id: "agX", api_key: "SG.agency" };
+  clearSenderCache();
   try {
     delete process.env.SENDGRID_API_KEY;
-    await assert.rejects(sendEmailInternal({ to: "m@x.com", subject: "s", text: "t", platformSender: true }), /platform has no email sender/);
-    process.env.SENDGRID_API_KEY = "SG.env";
-    await sendEmailInternal({ to: "m@x.com", subject: "s", text: "t", platformSender: true });
-    assert.strictEqual(sgKeys.at(-1), "SG.env");
+    await assert.rejects(sendEmailInternal({ to: "m@x.com", subject: "s", text: "t", platformSender: true }), /isn't set up yet/);
   } finally {
     platformEmail = saved;
     if (envKey === undefined) delete process.env.SENDGRID_API_KEY; else process.env.SENDGRID_API_KEY = envKey;

@@ -913,7 +913,9 @@ async function computeAuthConfig(now = Date.now()) {
   } catch (e) {
     console.warn("[authConfig] admin check failed:", e.message);
   }
-  const value = { sms_enabled: smsEnabled, email_code_enabled: Boolean(await platformSender()), needs_bootstrap: needsBootstrap };
+  // Not offered while AWS only delivers to verified addresses: almost nobody would get the code.
+  const mail = await platformSender();
+  const value = { sms_enabled: smsEnabled, email_code_enabled: Boolean(mail && !mail.test_mode), needs_bootstrap: needsBootstrap };
   _authConfigCache = { at: now, value };
   return value;
 }

@@ -289,10 +289,10 @@ async function loadEmailRecords(accountId, { agencyId = null } = {}) {
   return { own, agency: legacy?.agency_id === agencyId ? legacy : null, platform: null };
 }
 
-/** The platform's record, created on first save. `patch` values of undefined are left alone. */
-async function savePlatformEmailRecord(patch) {
+/** The platform's record, created on first save. `patch` values of undefined are left alone. `touch: false`: not an edit by a person. */
+async function savePlatformEmailRecord(patch, { touch = true } = {}) {
   const existing = await getPlatformEmailRecord();
-  const data = { ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)), updated_at: new Date().toISOString() };
+  const data = { ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)), ...(touch ? { updated_at: new Date().toISOString() } : {}) };
   if (existing) await db.collection(EMAIL_COLLECTION).doc(existing.id).update(data);
   else await db.collection(EMAIL_COLLECTION).add({ sub_account_id: AGENCY_DEFAULT, ...data });
   return getPlatformEmailRecord();

@@ -1,6 +1,6 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const https = require("https");
-const { resolveSender, clearSenderCache, providerAccountUnavailable, loadContext, DEFAULT_SENDER_NAME, NOT_READY } = require("./lib/emailSender");
+const { resolveSender, clearSenderCache, providerAccountUnavailable, loadContext, platformInTestMode, DEFAULT_SENDER_NAME, NOT_READY } = require("./lib/emailSender");
 const { SesV2EmailProvider } = require("./lib/emailProvider");
 const { requireActiveUser, requireAccountAccess, requireString } = require("./lib/guard");
 const { getEmailSettingsDoc, upsertEmailSettingsDoc, agencyIdForKey } = require("./lib/credentialsStore");
@@ -48,13 +48,13 @@ function cleanMailHeaders(headers) {
 
 /**
  * The PLATFORM's own sender (AWS SES set up in Platform Settings > Email): { provider, from_email, sender_name, reply_to }
- * or null when the platform cannot send. One-time credential links only ever travel through it: whoever controls a
+ * or null when the platform cannot send. `test_mode`: AWS delivers only to verified addresses so far. One-time credential links only ever travel through it: whoever controls a
  * sub-account's or agency's own account can read what goes through that account.
  */
 async function platformEmailSettings() {
   const sender = await resolveSender(null, { platform: true });
   if (!sender.ready) return null;
-  return { provider: sender.provider, from_email: sender.fromEmail, sender_name: sender.fromName, reply_to: sender.replyTo };
+  return { provider: sender.provider, from_email: sender.fromEmail, sender_name: sender.fromName, reply_to: sender.replyTo, test_mode: await platformInTestMode() };
 }
 
 /**

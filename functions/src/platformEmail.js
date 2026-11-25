@@ -13,7 +13,7 @@ const { getPlatformEmailRecord, savePlatformEmailRecord } = require("./lib/crede
 const { providerFor, platformProvider, hasSesKeys, hasSesRole } = require("./lib/emailProvider");
 const { explainSesError, DEFAULT_REGION, TRACKING_SET, PRIVATE_SET } = require("./lib/sesProvider");
 const { awsQuery, xmlText, roleTrust, ROLE_ARN } = require("./lib/awsRequest");
-const { resolveSender, clearSenderCache, isValidEmail } = require("./lib/emailSender");
+const { resolveSender, clearSenderCache, rememberPlatformAccount, isValidEmail } = require("./lib/emailSender");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { appUrl } = require("./lib/appUrls");
 const { writeAudit } = require("./lib/audit");
@@ -94,7 +94,7 @@ async function save(data, caller) {
     delete ses.events_topic_arn;
     delete ses.inbound_topic_arn;
   }
-  const saved = await savePlatformEmailRecord({ ...patch, provider: "ses", ses });
+  const saved = await savePlatformEmailRecord({ ...patch, provider: "ses", ses, account: {} });
   clearSenderCache();
   await audit(caller, "Email (AWS SES) settings saved", { auth_mode: ses.auth_mode || null, region: ses.region || DEFAULT_REGION, keys_changed: Boolean(fields.access_key_id) });
   return view(saved);
@@ -131,6 +131,7 @@ async function check() {
   const client = clientOf(record);
   const account = await client.validateCredentials();
   if (!account.valid) return { valid: false, error: account.error, code: account.code };
+  await rememberPlatformAccount(account);
   const out = {
     valid: true,
     error: null,

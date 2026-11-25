@@ -146,6 +146,31 @@ async function resolveSender(subAccountId, { platform = false, from = null, send
   return sender;
 }
 
+const RECHECK_MS = 60 * 60 * 1000;
+
+/**
+ * Is the platform's AWS account still in the sandbox (it delivers only to verified addresses)? Remembered on the platform's
+ * record; while it is, AWS is asked again at most once an hour. False when the platform does not send with AWS or AWS
+ * can't be asked.
+ */
+async function platformInTestMode() {
+  const { platform } = await loadContext(null, null);
+  if (platformProvider(platform) !== "ses") return false;
+  const known = platform.account || {};
+  if (known.production_access === true) return false;
+  if (known.checked_at && Date.now() - Date.parse(known.checked_at) < RECHECK_MS) return known.production_access === false;
+  const state = await providerFor("ses", platform, { platform: true }).validateCredentials();
+  if (!state.valid) return known.production_access === false;
+  await rememberPlatformAccount(state);
+  return !state.productionAccess;
+}
+
+async function rememberPlatformAccount(state) {
+  const account = { production_access: state.productionAccess, sending_enabled: state.sendingEnabled, checked_at: new Date().toISOString() };
+  await require("./credentialsStore").savePlatformEmailRecord({ account }, { touch: false }).catch((err) => console.warn("[email] could not store the AWS account state:", err.message));
+  cache.delete("platform");
+}
+
 /** SendGrid answers that mean the account can't send at all (not a problem with this one message). */
 function providerAccountUnavailable(message, status) {
   if (status === 401 || status === 403) return true;
@@ -194,4 +219,4 @@ function explain(err, { kind, account, from, accountId }) {
 
 const messageRef = () => crypto.randomUUID().replace(/-/g, "");
 
-module.exports = { resolveSender, clearSenderCache, loadContext, pickCarrier, providerAccountUnavailable, isValidEmail, messageRef, DEFAULT_SENDER_NAME, NOT_READY };
+module.exports = { resolveSender, clearSenderCache, platformInTestMode, rememberPlatformAccount, loadContext, pickCarrier, providerAccountUnavailable, isValidEmail, messageRef, DEFAULT_SENDER_NAME, NOT_READY };
