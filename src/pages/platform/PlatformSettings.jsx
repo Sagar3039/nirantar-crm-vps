@@ -12,6 +12,7 @@ import MetaConnectAppSettings from "@/components/settings/integrations/MetaConne
 import WhatsAppPlatformSettings from "@/components/settings/integrations/WhatsAppPlatformSettings";
 import LeadAdsAppSettings from "@/components/settings/integrations/LeadAdsAppSettings";
 import SocialAppsSettings from "@/components/settings/integrations/SocialAppsSettings";
+import PlatformEmailSettings from "@/components/platform/PlatformEmailSettings";
 import PlatformTaxProfile from "@/components/billing/PlatformTaxProfile";
 import { EMPTY_CONTACT, LIMITS, contactErrors, contactForm, contactToSave } from "@/lib/supportModel";
 
@@ -110,7 +111,7 @@ export default function PlatformSettings() {
 
   return (
     <Page width="narrow">
-      <PageHeader title="Platform Settings" description="Sign-up policy, maintenance mode, customer support, the Facebook & Instagram app, the Social Planner apps and the platform's GST invoicing." />
+      <PageHeader title="Platform Settings" description="Sign-up policy, maintenance mode, customer support, email, the Facebook & Instagram app, the Social Planner apps and the platform's GST invoicing." />
 
       <form onSubmit={handleSave} noValidate className="flex flex-col gap-6" aria-busy={loading}>
         <Section title="Policies" flush>
@@ -191,7 +192,10 @@ export default function PlatformSettings() {
         </div>
       </form>
 
-      {/* Own form + save (callables, server-only storage): not part of the settings document above. */}
+      {/* Own forms + saves (callables, server-only storage): not part of the settings document above. */}
+      <div className="mt-6">
+        <PlatformEmailSettings />
+      </div>
       <div className="mt-6">
         <MetaConnectAppSettings />
       </div>

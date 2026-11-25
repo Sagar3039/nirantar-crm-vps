@@ -1,0 +1,95 @@
+import { useState } from "react";
+import { Loader2, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field } from "@/components/app/kit";
+import { createEmailIdentity, getEmailIdentityStatus } from "@/lib/emailService";
+import { userErrorMessage } from "@/lib/errorMessage";
+import { cleanDomain, domainState } from "@/lib/emailModel";
+import { DnsRecords, DomainPill, Live } from "./parts";
+
+/**
+ * A workspace's sending domain: enter it, add the DNS records, check. `onDomain` gets every new state
+ * ({ name, verified, records }). The domain is added to the account that carries the workspace's mail.
+ */
+export default function WorkspaceDomain({ accountId, domain, suggestion = "", onDomain, canEdit }) {
+  const [value, setValue] = useState(domain?.name || suggestion);
+  const [changing, setChanging] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const [result, setResult] = useState(null);
+  const asking = !domain || changing;
+
+  const run = async (action, fn) => {
+    setBusy(action);
+    setResult(null);
+    try {
+      setResult(await fn());
+    } catch (err) {
+      setResult({ ok: false, text: userErrorMessage(err) });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const add = () => {
+    const name = cleanDomain(value);
+    if (!name) { setError("Enter a domain, like yourbusiness.com."); return; }
+    setError("");
+    setValue(name);
+    run("add", async () => {
+      const next = domainState(await createEmailIdentity(accountId, name), name);
+      onDomain(next);
+      setChanging(false);
+      return { ok: true, text: next.verified ? `${name} is verified. You can send from it.` : "Add these records where your domain is managed, then check again." };
+    });
+  };
+
+  const check = () => run("check", async () => {
+    const next = domainState(await getEmailIdentityStatus(accountId, domain.name), domain.name);
+    onDomain({ ...next, records: next.records.length ? next.records : domain.records });
+    return next.verified
+      ? { ok: true, text: `${next.name} is verified. You can send from it.` }
+      : { ok: false, text: "Not verified yet. New DNS records can take from a few minutes to 72 hours to be seen." };
+  });
+
+  return (
+    <div className="space-y-3">
+      {asking ? (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <Field id="es-domain" label="Domain" error={error} className="min-w-0 flex-1">
+            <Input
+              value={value} onChange={(e) => { setValue(e.target.value); setError(""); }} disabled={!canEdit || Boolean(busy)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+              inputMode="url" autoComplete="off" spellCheck={false} placeholder="yourbusiness.com"
+            />
+          </Field>
+          {changing && <Button type="button" variant="ghost" onClick={() => { setChanging(false); setError(""); }} disabled={Boolean(busy)}>Cancel</Button>}
+          <Button type="button" variant="outline" onClick={add} disabled={!canEdit || Boolean(busy)}>
+            {busy === "add" && <Loader2 aria-hidden="true" className="animate-spin" />} Get DNS Records
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p className="min-w-0 break-all text-[13px] font-medium text-ink">{domain.name}</p>
+            <DomainPill domain={domain} />
+            <span className="ml-auto flex flex-wrap gap-2">
+              {canEdit && <Button type="button" size="sm" variant="ghost" onClick={() => { setValue(""); setResult(null); setChanging(true); }} disabled={Boolean(busy)}>Use Another Domain</Button>}
+              <Button type="button" size="sm" variant="outline" onClick={check} disabled={Boolean(busy)}>
+                {busy === "check" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <RefreshCw aria-hidden="true" />} Check Again
+              </Button>
+            </span>
+          </div>
+          {domain.verified && domain.records.length > 0 ? (
+            <details className="text-[12.5px] text-ink-3">
+              <summary className="cursor-pointer text-ink-2">Show the DNS records</summary>
+              <div className="mt-2"><DnsRecords records={domain.records} /></div>
+            </details>
+          ) : <DnsRecords records={domain.records} />}
+        </>
+      )}
+      <Live result={result} />
+    </div>
+  );
+}
