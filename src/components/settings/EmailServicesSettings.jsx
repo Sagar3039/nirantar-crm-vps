@@ -10,6 +10,7 @@ import WorkspaceDomain from "@/components/settings/email/WorkspaceDomain";
 import { useAuth } from "@/lib/AuthContext";
 import { getEmailStatus, saveEmailSettings, sendTestEmail, validateSendGridKey, validateSesCredentials } from "@/lib/emailService";
 import { userErrorMessage } from "@/lib/errorMessage";
+import { cn } from "@/lib/utils";
 import {
   IAM_CONSOLE_URL, activeOption, carrierLabel, domainOf, emailForm, emailFormErrors, emailOptions, emailPayload, emailStatus, emailSummary,
   iamPolicy, isEmail, senderLine, typedKeys,
@@ -197,13 +198,13 @@ function EmailServices({ accountId, canEdit }) {
       {status.problem && <Notice tone="red" role="alert"><p>{status.problem}</p></Notice>}
 
       <Section title="What recipients see" actions={<StatusPill tone={summary.tone}>{summary.label}</StatusPill>}>
-        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
+        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
           {[
-            ["From", summary.sender || "Nothing is sent yet"],
+            ["From", summary.sender || "Nothing is sent yet", "sm:col-span-2"],
             ["Replies go to", status.effective_reply_to || (summary.from ? "The from address" : "Not set")],
             ["Sent through", carrierLabel(status)],
-          ].map(([label, value]) => (
-            <div key={label} className="min-w-0">
+          ].map(([label, value, span]) => (
+            <div key={label} className={cn("min-w-0", span)}>
               <dt className="text-[12px] text-ink-3">{label}</dt>
               <dd className="mt-0.5 break-words text-[13px] text-ink">{value}</dd>
             </div>
@@ -310,7 +311,7 @@ function EmailServices({ accountId, canEdit }) {
           </Field>
           <Button type="submit" variant="outline" disabled={Boolean(busy)}>{busy === "test" ? spin("test") : <Send aria-hidden="true" />} {busy === "test" ? "Sending…" : "Send Test Email"}</Button>
         </form>
-        <div className="mt-3"><Live result={results.test} /></div>
+        <Live result={results.test} className="mt-3" />
       </Section>
     </div>
   );

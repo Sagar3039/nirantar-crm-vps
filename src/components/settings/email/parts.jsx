@@ -12,12 +12,12 @@ import { SANDBOX_TEXT, dnsRows, domainBadge, regionOptions, reviewNote, sesConso
 export function Block({ title, text, actions, children, className }) {
   return (
     <div className={cn("space-y-3 border-t border-line pt-5", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
           <h3 className="text-[13px] font-semibold text-ink">{title}</h3>
           {text && <p className="mt-0.5 text-[12.5px] leading-5 text-ink-3">{text}</p>}
         </div>
-        {actions}
+        {actions && <div className="shrink-0">{actions}</div>}
       </div>
       {children}
     </div>
@@ -79,12 +79,12 @@ export function RadioCard({ name, checked, onSelect, title, badge, text, disable
 }
 
 /** What an action answered. The region is always there, so screen readers hear its text change. `result`: { ok, text } */
-export function Live({ result }) {
+export function Live({ result, className }) {
   const Icon = result?.ok ? CheckCircle2 : XCircle;
   return (
     <div role="status" aria-live="polite">
       {result?.text ? (
-        <p className={cn("flex items-start gap-2 text-[12.5px] leading-5", result.ok ? "text-emerald-300" : "text-red-300")}>
+        <p className={cn("flex items-start gap-2 text-[12.5px] leading-5", result.ok ? "text-emerald-300" : "text-red-300", className)}>
           <Icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
           <span className="min-w-0 break-words">{result.text}</span>
         </p>

@@ -66,11 +66,11 @@ export default function ConversationProviders({ accountId }) {
             </li>
           )}
           <li className="flex items-center justify-between gap-4 py-3">
-            <div>
+            <div className="min-w-0">
               <p className="text-[13.5px] font-medium text-ink">Email</p>
-              <p className="text-[12.5px] text-ink-3">{mail.detail || "Its status could not be read."}{mail.ready ? ` (${mail.carrier})` : ""}</p>
+              <p className="break-words text-[12.5px] text-ink-3">{mail.detail || "Its status could not be read."}{mail.ready ? ` (${mail.carrier})` : ""}</p>
             </div>
-            <StatusPill tone={mail.tone}>{mail.label}</StatusPill>
+            <StatusPill tone={mail.tone} className="shrink-0">{mail.label}</StatusPill>
           </li>
           <li className="flex items-center justify-between gap-4 py-3 last:pb-0">
             <div>
@@ -89,7 +89,7 @@ export default function ConversationProviders({ accountId }) {
           ) : (
             <li>SMS, MMS, WhatsApp and calls go through Twilio.</li>
           )}
-          <li>Email goes from the sender&apos;s own connected Gmail / Outlook mailbox when they have one (they can pick which one in the composer), otherwise through this sub-account&apos;s email service{mail.from ? ` as ${mail.from}` : ""} (Settings → Email Services).</li>
+          <li className="break-words">Email goes from the sender&apos;s own connected Gmail / Outlook mailbox when they have one (they can pick which one in the composer), otherwise through this sub-account&apos;s email service{mail.from ? ` as ${mail.from}` : ""} (Settings → Email Services).</li>
         </ul>
       </Section>
     </>

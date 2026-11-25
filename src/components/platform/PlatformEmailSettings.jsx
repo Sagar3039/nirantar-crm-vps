@@ -351,8 +351,8 @@ export default function PlatformEmailSettings() {
               <Notice tone="amber"><p>All mail to {fromDomain} would come here instead of to your mailbox. Use a subdomain that gets no other mail, like reply.{fromDomain}.</p></Notice>
             )}
             <SetupSteps steps={steps.inbound} label="Replies steps" />
-            {mx.length > 0 && <DnsRecords records={mx} label="MX record" />}
             <Live result={results.inbound} />
+            <DnsRecords records={mx} label="MX record" />
           </Block>
         </>
       )}
