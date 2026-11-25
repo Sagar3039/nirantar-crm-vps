@@ -101,6 +101,8 @@ const waveFiles = [
   'account-stats.test.js',
   // Large contact imports: batched saves, duplicate check by the file's keys, re-running an interrupted import, CSV reader.
   'contact-import-large.test.js',
+  // Email (AWS SES): status in words, form checks, what is saved, DNS rows, IAM and trust policies, wording.
+  'email-model.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');
