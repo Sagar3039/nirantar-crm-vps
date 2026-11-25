@@ -1,10 +1,20 @@
-import { useEffect, useState, useMemo } from "react";
+/**
+ * Settings > Custom Values. No duplicates (src/lib/customFieldNames.js): the name is checked against the loaded list
+ * while it is typed, and again by the server when it is saved (src/lib/customSchema.js), which is also the only way to
+ * create or rename a value. Values that were duplicates before can still be edited and deleted.
+ */
+import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { PageHeader, PageTabs } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { _listDocs, _deleteDoc } from "@/lib/firestoreCrud";
+import { saveCustomValue, isDuplicateError, isGoneError } from "@/lib/customSchema";
+import { cleanName, customValueKey, findFolderNameDuplicate,findValueDuplicate, sameName, valueKeyOf } from "@/lib/customFieldNames";
+import { userErrorMessage } from "@/lib/errorMessage";
+import UniqueNameField from "@/components/settings/UniqueNameField";
+import useRefusedName from "@/components/settings/useRefusedName";
 import {
   Plus, Search, Copy, Trash2, ChevronDown,
   X, Check, Edit2, Folder as FolderIcon, Tag, Key, Type,
@@ -14,10 +24,10 @@ import { confirmAction } from "@/components/app/confirm";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
-function toKey(name) {
-  const slug = name.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
-  return `{{custom_values.${slug}}}`;
-}
+const EMPTY_FORM = { name: "", value: "", folder: "" };
+
+/** The merge tag a stored value answers to ("" for older values whose name makes no key). */
+const keyOf = (v) => v.unique_key || (valueKeyOf(v) ? `{{custom_values.${valueKeyOf(v)}}}` : "");
 
 function formatDate(str) {
   if (!str) return "";
@@ -42,21 +52,31 @@ export default function CustomValuesManager() {
 
   const [showValueModal, setShowValueModal] = useState(false);
   const [editingValue, setEditingValue] = useState(null);
-  const [form, setForm] = useState({ name: "", value: "", folder: "" });
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const nameRef = useRef(null);
+  const refused = useRefusedName();
 
   const [showFolderModal, setShowFolderModal] = useState(false);
   const [folderName, setFolderName] = useState("");
   const [editingFolder, setEditingFolder] = useState(null);
+  const folderNameRef = useRef(null);
+  const refusedFolder = useRefusedName();
 
   const [copied, setCopied] = useState(null);
+
+  const loadValues = useCallback(
+    async () => ((await _listDocs("CustomValue")) || []).filter(v => !v.sub_account_id || v.sub_account_id === accountId),
+    [accountId]
+  );
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
       try {
-        const res = await _listDocs("CustomValue", );
-        if (!cancelled) setValues((res || []).filter(v => !v.sub_account_id || v.sub_account_id === accountId));
+        const list = await loadValues();
+        if (!cancelled) setValues(list);
       } catch (err) {
         console.error(err);
         toast.error("Failed to load custom values");
@@ -65,7 +85,27 @@ export default function CustomValuesManager() {
       }
     })();
     return () => { cancelled = true; };
-  }, [accountId]);
+  }, [loadValues]);
+
+  /** Re-reads the list (a teammate or another tab may have added a value). A failed read keeps what is shown. */
+  const refresh = useCallback(async () => {
+    try {
+      const list = await loadValues();
+      if (list.length) setValues(list);
+    } catch (err) {
+      console.warn("Custom values could not be refreshed:", err?.code || err);
+    }
+  }, [loadValues]);
+
+  // The error under the name while it is typed: a duplicate in the list, or the one the server refused.
+  const clash = useMemo(
+    () => (showValueModal ? findValueDuplicate({ values, id: editingValue?.id || null, name: form.name, previous: editingValue }) : null),
+    [showValueModal, values, editingValue, form.name]
+  );
+  const nameError = clash?.message || refused.messageFor(form.name);
+  const formKey = editingValue && sameName(editingValue.name, form.name) && keyOf(editingValue)
+    ? keyOf(editingValue)
+    : form.name.trim() ? customValueKey(form.name) : "—";
 
   // Derive folders from values
   const folderList = useMemo(() => {
@@ -84,7 +124,7 @@ export default function CustomValuesManager() {
     return values.filter(v => {
       if (search.trim()) {
         const q = search.toLowerCase();
-        const hay = `${v.name || ""} ${v.value || ""} ${v.folder || ""} ${v.unique_key || toKey(v.name)}`.toLowerCase();
+        const hay = `${v.name || ""} ${v.value || ""} ${v.folder || ""} ${keyOf(v)}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -116,32 +156,55 @@ export default function CustomValuesManager() {
   // Value CRUD
   const openCreateValue = () => {
     setEditingValue(null);
-    setForm({ name: "", value: "", folder: "" });
+    setForm(EMPTY_FORM);
+    refused.clear();
     setShowValueModal(true);
+    refresh();
   };
   const openEditValue = (v) => {
     setEditingValue(v);
     setForm({ name: v.name || "", value: v.value || "", folder: v.folder || "" });
+    refused.clear();
     setShowValueModal(true);
+    refresh();
+  };
+  const closeValueModal = () => {
+    setShowValueModal(false);
+    setEditingValue(null);
+    setForm(EMPTY_FORM);
+    refused.clear();
   };
   const saveValue = async () => {
-    if (!form.name.trim()) { toast.error("Name is required"); return; }
+    if (saving) return;
+    if (!form.name.trim()) {
+      refused.refuse("Name is required.", form.name);
+      nameRef.current?.focus();
+      return;
+    }
+    if (nameError) { nameRef.current?.focus(); return; }
+    setSaving(true);
     try {
+      const record = await saveCustomValue({ accountId, id: editingValue?.id || null, data: form });
       if (editingValue) {
-        const updated = await _updateDoc("CustomValue", editingValue.id, { ...form });
-        setValues(p => p.map(v => v.id === editingValue.id ? updated : v));
+        setValues(p => p.map(v => v.id === record.id ? { ...v, ...record } : v));
         toast.success("Custom value updated");
       } else {
-        const created = await _addDoc("CustomValue", { ...form, sub_account_id: accountId });
-        setValues(p => [created, ...p]);
+        setValues(p => [record, ...p.filter(v => v.id !== record.id)]);
         toast.success("Custom value added");
       }
-      setShowValueModal(false);
-      setEditingValue(null);
-      setForm({ name: "", value: "", folder: "" });
+      closeValueModal();
     } catch (err) {
-      console.error(err);
-      toast.error("Failed to save custom value");
+      if (isDuplicateError(err)) {
+        refused.refuse(err.message, form.name);
+        nameRef.current?.focus();
+        refresh();
+      } else {
+        console.error(err);
+        toast.error(userErrorMessage(err, "Failed to save custom value"));
+        if (isGoneError(err)) refresh();
+      }
+    } finally {
+      setSaving(false);
     }
   };
   const deleteValue = async (v) => {
@@ -160,15 +223,18 @@ export default function CustomValuesManager() {
   const openCreateFolder = () => {
     setEditingFolder(null);
     setFolderName("");
+    refusedFolder.clear();
     setShowFolderModal(true);
+    refresh();
   };
   const saveFolder = () => {
-    if (!folderName.trim()) { toast.error("Folder name is required"); return; }
-    if (folderList.some(f => f.name === folderName.trim()) || emptyFolders.includes(folderName.trim())) {
-      toast.error("Folder already exists");
+    if (!folderName.trim()) {
+      refusedFolder.refuse("Folder name is required.", folderName);
+      folderNameRef.current?.focus();
       return;
     }
-    setEmptyFolders(p => [...p, folderName.trim()]);
+    if (folderError) { folderNameRef.current?.focus(); return; }
+    setEmptyFolders(p => [...p, cleanName(folderName)]);
     toast.success("Folder created");
     setShowFolderModal(false);
     setFolderName("");
@@ -186,6 +252,7 @@ export default function CustomValuesManager() {
     emptyFolders.forEach(n => names.add(n));
     return Array.from(names);
   }, [folderList, emptyFolders]);
+  const folderError = (showFolderModal && findFolderNameDuplicate(allFolders, folderName)?.message) || refusedFolder.messageFor(folderName);
 
   const foldersForView = useMemo(() => {
     const list = [];
@@ -289,7 +356,7 @@ export default function CustomValuesManager() {
                     </div>
                   </td></tr>
                 ) : paginated.map(v => {
-                  const key = v.unique_key || toKey(v.name);
+                  const key = keyOf(v);
                   return (
                     <tr key={v.id} className="hover:bg-surface-2 transition-colors group">
                       <td className="px-4 py-2.5 text-center">
@@ -305,8 +372,8 @@ export default function CustomValuesManager() {
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-1.5">
-                          <code className="text-xs text-ink-3 truncate max-w-[220px]">{key}</code>
-                          <button type="button" onClick={() => copyKey(key, v.id)} className="p-1 rounded hover:bg-surface-3 text-ink-3 hover:text-ink" title="Copy key">
+                          <code className="text-xs text-ink-3 truncate max-w-[220px]">{key || "—"}</code>
+                          <button type="button" onClick={() => copyKey(key, v.id)} disabled={!key} className="p-1 rounded hover:bg-surface-3 text-ink-3 hover:text-ink disabled:opacity-30" title="Copy key">
                             {copied === v.id ? <Check aria-hidden="true" className="w-3 h-3 text-emerald-400" /> : <Copy aria-hidden="true" className="w-3 h-3" />}
                           </button>
                         </div>
@@ -423,20 +490,19 @@ export default function CustomValuesManager() {
           <div className="bg-surface-1 rounded-xl w-full max-w-sm shadow-lg border border-line animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
               <h2 className="text-[13.5px] font-semibold text-ink">{editingValue ? "Edit custom value" : "Add custom value"}</h2>
-              <button aria-label="Close" type="button" onClick={() => { setShowValueModal(false); setEditingValue(null); }} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+              <button aria-label="Close" type="button" onClick={closeValueModal} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
                 <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
             <div className="px-5 py-4 space-y-3.5">
-              <div>
-                <label className="text-xs font-semibold mb-1 block text-ink">Name <span className="text-red-500">*</span></label>
-                <input
-                  placeholder="e.g. Support email"
-                  value={form.name}
-                  onChange={e => setForm(p => ({ ...p, name: e.target.value }))}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
-                />
-              </div>
+              <UniqueNameField
+                ref={nameRef}
+                label="Name"
+                placeholder="e.g. Support email"
+                value={form.name}
+                onChange={v => setForm(p => ({ ...p, name: v }))}
+                error={nameError}
+              />
               <div>
                 <label className="text-xs font-semibold mb-1 block text-ink">Value</label>
                 <input
@@ -458,12 +524,12 @@ export default function CustomValuesManager() {
                 </select>
               </div>
               <div className="bg-surface-2 rounded-lg px-3 py-2 text-xs text-ink-3">
-                <span className="font-semibold">Key:</span> <code className="text-ink">{form.name ? toKey(form.name) : "—"}</code>
+                <span className="font-semibold">Key:</span> <code className="text-ink">{formKey}</code>
               </div>
             </div>
             <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
-              <button type="button" onClick={() => { setShowValueModal(false); setEditingValue(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
-              <button type="button" onClick={saveValue} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90">{editingValue ? "Save changes" : "Add value"}</button>
+              <button type="button" onClick={closeValueModal} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
+              <button type="button" onClick={saveValue} disabled={saving || Boolean(nameError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{saving ? "Saving…" : editingValue ? "Save changes" : "Add value"}</button>
             </div>
           </div>
         </div>
@@ -480,19 +546,18 @@ export default function CustomValuesManager() {
               </button>
             </div>
             <div className="px-5 py-4 space-y-3.5">
-              <div>
-                <label className="text-xs font-semibold mb-1 block text-ink">Folder name <span className="text-red-500">*</span></label>
-                <input
-                  placeholder="e.g. Company info"
-                  value={folderName}
-                  onChange={e => setFolderName(e.target.value)}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
-                />
-              </div>
+              <UniqueNameField
+                ref={folderNameRef}
+                label="Folder name"
+                placeholder="e.g. Company info"
+                value={folderName}
+                onChange={setFolderName}
+                error={folderError}
+              />
             </div>
             <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
               <button type="button" onClick={() => { setShowFolderModal(false); setEditingFolder(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
-              <button type="button" onClick={saveFolder} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90">{editingFolder ? "Save changes" : "Create folder"}</button>
+              <button type="button" onClick={saveFolder} disabled={Boolean(folderError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{editingFolder ? "Save changes" : "Create folder"}</button>
             </div>
           </div>
         </div>

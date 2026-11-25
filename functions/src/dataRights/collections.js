@@ -98,6 +98,7 @@ const EXCLUDED_COLLECTIONS = {
   SocialRssItem: "Internal RSS feed markers (which feed items already became posts; the posts are in the SocialPost export).",
   // Daily counts only (contacts by source / status, calls, messages, appointments), recomputed from the records above.
   ReportRollup: "Internal report totals, worked out from the exported contacts, activity and appointments.",
+  CustomSchemaLock: "Internal locks that keep custom field and custom value names unique (the records are in CustomField / CustomValue).",
   BulkActionChunk: "Internal work lists of server bulk jobs (the contact ids still to process); the job itself is in BulkAction.",
   AccountExport: "Records of data exports like this one.",
   AuditExport: "Records of audit log CSV exports (the entries themselves are in AuditLog; the files expire after 7 days).",

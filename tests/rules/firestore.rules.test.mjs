@@ -962,12 +962,56 @@ describe('firestore.rules (emulator)', { skip }, () => {
     it('a suspended sub-account entry never passes', () => assertFails(ref(as('suspendedS1'), 'Contact', 'c1').delete()));
     it('Account Tools "custom fields": explicit grant opens custom field definitions; unticked closes values', async () => {
       const cf = { sub_account_id: 'S1', agency_id: 'A', name: 'F' };
-      await assertSucceeds(ref(as('toolsCustom'), 'CustomField', 'f1').set(cf));
-      await assertFails(ref(as('toolsNoCustom'), 'CustomField', 'f2').set(cf));
-      await assertFails(ref(as('staffS1'), 'CustomField', 'f3').set(cf));
-      await assertSucceeds(ref(as('adminS1'), 'CustomField', 'f4').set(cf));
-      await assertFails(ref(as('toolsNoCustom'), 'CustomValue', 'v1').set(cf));
-      await assertSucceeds(ref(as('staffS1'), 'CustomValue', 'v2').set(cf));
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        for (const id of ['f1', 'f2', 'f3', 'f4']) await ctx.firestore().collection('CustomField').doc(id).set(cf);
+        for (const id of ['v1', 'v2']) await ctx.firestore().collection('CustomValue').doc(id).set(cf);
+      });
+      await assertSucceeds(ref(as('toolsCustom'), 'CustomField', 'f1').update({ folder: 'Info' }));
+      await assertFails(ref(as('toolsNoCustom'), 'CustomField', 'f2').update({ folder: 'Info' }));
+      await assertFails(ref(as('staffS1'), 'CustomField', 'f3').update({ folder: 'Info' }));
+      await assertSucceeds(ref(as('adminS1'), 'CustomField', 'f4').update({ folder: 'Info' }));
+      await assertFails(ref(as('toolsNoCustom'), 'CustomValue', 'v1').update({ value: 'x' }));
+      await assertSucceeds(ref(as('staffS1'), 'CustomValue', 'v2').update({ value: 'x' }));
+    });
+    it('no duplicates: custom fields, values and field folders are created and renamed only by Cloud Functions', async () => {
+      const base = { sub_account_id: 'S1', agency_id: 'A' };
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await db.collection('CustomField').doc('f1').set({ ...base, field_name: 'Budget', object_type: 'Contact', unique_key: '{{contact.budget}}', field_type: 'text', folder: '' });
+        await db.collection('CustomValue').doc('v1').set({ ...base, name: 'Hours', value: '9-5' });
+        await db.collection('Folder').doc('d1').set({ ...base, name: 'Money', object_type: 'Contact' });
+        await db.collection('Folder').doc('w1').set({ ...base, name: 'Flows', folder_type: 'workflow' });
+      });
+      for (const who of ['pa', 'ownerA', 'adminS1', 'toolsCustom', 'staffS1']) {
+        await assertFails(ref(as(who), 'CustomField', 'new').set({ ...base, field_name: 'Budget', object_type: 'Contact' }));
+        await assertFails(ref(as(who), 'CustomValue', 'new').set({ ...base, name: 'Hours', value: '' }));
+        await assertFails(ref(as(who), 'Folder', 'new').set({ ...base, name: 'Money', object_type: 'Contact' }));
+        await assertFails(ref(as(who), 'CustomSchemaLock', 'S1').get());
+        await assertFails(ref(as(who), 'CustomSchemaLock', 'S1').set({ sub_account_id: 'S1', seq: 1 }));
+      }
+      // a rename, a new key, another object, hiding it from the check or moving it: never from a browser
+      for (const patch of [{ field_name: 'Other' }, { name: 'Other' }, { label: 'x' }, { object_type: 'Business' }, { unique_key: '{{contact.x}}' }, { field_key: 'x' }, { key: 'x' }, { deleted_at: 'now' }, { sub_account_id: 'S2' }]) {
+        await assertFails(ref(as('adminS1'), 'CustomField', 'f1').update(patch));
+        await assertFails(ref(as('pa'), 'CustomField', 'f1').update(patch));
+      }
+      for (const patch of [{ name: 'Other' }, { unique_key: '{{custom_values.x}}' }, { key: 'x' }, { deleted_at: 'now' }]) {
+        await assertFails(ref(as('adminS1'), 'CustomValue', 'v1').update(patch));
+      }
+      for (const patch of [{ name: 'Other' }, { object_type: 'Business' }, { folder_type: 'workflow' }]) {
+        await assertFails(ref(as('adminS1'), 'Folder', 'd1').update(patch));
+      }
+      await assertFails(ref(as('adminS1'), 'Folder', 'w1').update({ folder_type: null }));
+      // every other property, and deleting, as before (the same name written again is not a rename)
+      await assertSucceeds(ref(as('adminS1'), 'CustomField', 'f1').update({ field_name: 'Budget', field_type: 'number', folder: 'Money', options: ['a'] }));
+      await assertSucceeds(ref(as('adminS1'), 'CustomValue', 'v1').update({ value: '10-6', folder: 'Info' }));
+      await assertSucceeds(ref(as('adminS1'), 'Folder', 'd1').update({ color: 'red' }));
+      await assertSucceeds(ref(as('adminS1'), 'CustomField', 'f1').delete());
+      await assertSucceeds(ref(as('ownerA'), 'CustomValue', 'v1').delete());
+      await assertSucceeds(ref(as('adminS1'), 'Folder', 'd1').delete());
+      // workflow folders are still written by the app
+      await assertSucceeds(ref(as('adminS1'), 'Folder', 'w2').set({ ...base, name: 'Flows', folder_type: 'workflow', parent_id: null }));
+      await assertSucceeds(ref(as('adminS1'), 'Folder', 'w1').update({ name: 'Flows 2', parent_id: 'w2' }));
+      await assertSucceeds(ref(as('staffS1'), 'Folder', 'w1').update({ name: 'Flows 3' }));
     });
     it('Account Tools "URL redirects" unticked blocks redirects', async () => {
       await assertFails(ref(as('toolsCustom'), 'UrlRedirect', 'r1').set({ sub_account_id: 'S1', agency_id: 'A', path: '/a' }));
@@ -1237,9 +1281,17 @@ describe('firestore.rules (emulator)', { skip }, () => {
       const deal = { title: 'D', sub_account_id: 'S1', agency_id: 'A', status: 'open', value: 1, owner_id: 'adminS1', follower_ids: [], created_by: 'adminS1' };
       await assertSucceeds(ref(as('adminS1'), 'Deal', 'dStamp').set({ ...deal, ...stamp('adminS1') }));
       await assertFails(ref(as('adminS1'), 'Deal', 'dSpoof').set({ ...deal, ...stamp('staffS1') }));
-      for (const [coll, data] of [['Appointment', { title: 'x' }], ['Tag', { name: 'vip' }], ['CustomField', { name: 'f' }], ['Pipeline', { name: 'p' }], ['BookingCalendar', { name: 'c' }]]) {
+      for (const [coll, data] of [['Appointment', { title: 'x' }], ['Tag', { name: 'vip' }], ['Pipeline', { name: 'p' }], ['BookingCalendar', { name: 'c' }]]) {
         await assertSucceeds(ref(as('adminS1'), coll, `${coll}Ok`).set({ sub_account_id: 'S1', agency_id: 'A', ...data, ...stamp('adminS1') }));
         await assertFails(ref(as('adminS1'), coll, `${coll}Spoof`).set({ sub_account_id: 'S1', agency_id: 'A', ...data, ...stamp('ownerA') }));
+      }
+      // created only by Cloud Functions: the stamp on updates
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        for (const coll of ['CustomField', 'CustomValue']) await ctx.firestore().collection(coll).doc('stamped').set({ sub_account_id: 'S1', agency_id: 'A', name: 'f' });
+      });
+      for (const coll of ['CustomField', 'CustomValue']) {
+        await assertFails(ref(as('adminS1'), coll, 'stamped').update({ folder: 'x', ...stamp('ownerA') }));
+        await assertSucceeds(ref(as('adminS1'), coll, 'stamped').update({ folder: 'x', ...stamp('adminS1') }));
       }
       // the workflow builder's own `updated_by` works as before, copies included (workflows are not stamp-checked: their
       // rules are at the expression limit, so the audit trigger ignores browser stamps on them - functions tests)

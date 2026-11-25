@@ -89,7 +89,9 @@ test('Settings tabs open by the Account Tools box the rules check', async () => 
   assert.match(locks, /"custom-fields": \{\s+who: "account_tools",\s+sub: "custom_fields"/);
   assert.match(locks, /domains: \{\s+who: "account_tools",\s+sub: "domains"/);
   const rules = read('firestore.rules');
-  assert.match(rules, /staffBoxAllows\(request\.resource\.data, 'account_tools', 'custom_fields', true\)/);
+  assert.match(rules, /staffBoxAllows\(resource\.data, 'account_tools', 'custom_fields', true\)/);
+  // custom fields are created by the customSchema callable, behind the same box
+  assert.match(read('functions/src/customSchema/api.js'), /guard\.staffBoxGranted\(profile, accountId, "account_tools", "custom_fields"\)/);
   assert.match(rules, /staffBoxAllows\(request\.resource\.data, 'account_tools', 'domains', false\)/);
 });
 

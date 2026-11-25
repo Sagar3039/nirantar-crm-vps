@@ -1,10 +1,22 @@
-import { useEffect, useState, useMemo } from "react";
+/**
+ * Settings > Custom Fields: the fields and field folders of a sub-account.
+ *
+ * No duplicates (src/lib/customFieldNames.js says what one is): the name is checked against the loaded list while it is
+ * typed, and again by the server when it is saved (src/lib/customSchema.js, functions/src/customSchema), which is also
+ * the only way to create or rename a field or folder. Fields that were duplicates before can still be edited and deleted.
+ */
+import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { PageHeader, PageTabs, Segmented } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { _listDocs, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { saveCustomField, saveFieldFolder, seedFieldDefaults, isDuplicateError, isGoneError, isDeniedError } from "@/lib/customSchema";
+import { customFieldKey, fieldName, findFieldDuplicate, findFolderDuplicate, isFieldFolder, objectOf, sameName } from "@/lib/customFieldNames";
+import { userErrorMessage } from "@/lib/errorMessage";
+import UniqueNameField from "@/components/settings/UniqueNameField";
+import useRefusedName from "@/components/settings/useRefusedName";
 import {
   Plus, Search, Copy, Trash2, ChevronDown,
   X, Check, Edit2, Folder as FolderIcon, MoreVertical, Lock, Columns,
@@ -46,67 +58,7 @@ const SYSTEM_FIELDS = new Set([
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
-function toKey(name, objectType = "Contact") {
-  const slug = name.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
-  return `{{${objectType.toLowerCase()}.${slug}}}`;
-}
-
-const DEFAULT_FIELDS = [
-  // Contact (23)
-  { field_name: "First Name", field_type: "text", folder: "Contact", object_type: "Contact" },
-  { field_name: "Last Name", field_type: "text", folder: "Contact", object_type: "Contact" },
-  { field_name: "Email", field_type: "text", folder: "Contact", object_type: "Contact" },
-  { field_name: "Phone", field_type: "text", folder: "Contact", object_type: "Contact" },
-  { field_name: "Date Of Birth", field_type: "date", folder: "Contact", object_type: "Contact" },
-  { field_name: "Contact Source", field_type: "dropdown", folder: "Contact", object_type: "Contact" },
-  { field_name: "Contact Type", field_type: "dropdown", folder: "Contact", object_type: "Contact" },
-  { field_name: "Company LinkedIn URL", field_type: "text", folder: "Additional Info", object_type: "Contact" },
-  { field_name: "Company Size", field_type: "text", folder: "Additional Info", object_type: "Contact" },
-  { field_name: "Experience", field_type: "text", folder: "Additional Info", object_type: "Contact" },
-  { field_name: "Socials", field_type: "text", folder: "Additional Info", object_type: "Contact" },
-  { field_name: "Other URL", field_type: "text", folder: "Additional Info", object_type: "Contact" },
-  { field_name: "Industry", field_type: "text", folder: "Additional Info", object_type: "Contact" },
-  { field_name: "Designation", field_type: "text", folder: "Additional Info", object_type: "Contact" },
-  { field_name: "LinkedIn URL", field_type: "text", folder: "General Info", object_type: "Contact" },
-  { field_name: "Tags", field_type: "text", folder: "General Info", object_type: "Contact" },
-  { field_name: "Notes", field_type: "textarea", folder: "General Info", object_type: "Contact" },
-  { field_name: "Address", field_type: "text", folder: "General Info", object_type: "Contact" },
-  { field_name: "City", field_type: "text", folder: "General Info", object_type: "Contact" },
-  { field_name: "State", field_type: "text", folder: "General Info", object_type: "Contact" },
-  { field_name: "Country", field_type: "dropdown", folder: "Company Info", object_type: "Contact" },
-  { field_name: "Postal Code", field_type: "text", folder: "Company Info", object_type: "Contact" },
-  { field_name: "Website", field_type: "text", folder: "Company Info", object_type: "Contact" },
-  // Opportunity (10)
-  { field_name: "Deal Value", field_type: "number", folder: "Opportunity Details", object_type: "Opportunity" },
-  { field_name: "Probability", field_type: "number", folder: "Opportunity Details", object_type: "Opportunity" },
-  { field_name: "Close Date", field_type: "date", folder: "Opportunity Details", object_type: "Opportunity" },
-  { field_name: "Stage", field_type: "dropdown", folder: "Opportunity Details", object_type: "Opportunity" },
-  { field_name: "Source", field_type: "dropdown", folder: "Opportunity Details", object_type: "Opportunity" },
-  { field_name: "Lost Reason", field_type: "text", folder: "Opportunity Details", object_type: "Opportunity" },
-  { field_name: "Campaign", field_type: "text", folder: "Opportunity Details", object_type: "Opportunity" },
-  { field_name: "Assigned To", field_type: "text", folder: "Opportunity Details", object_type: "Opportunity" },
-  { field_name: "Created By", field_type: "text", folder: "Opportunity Details", object_type: "Opportunity" },
-  { field_name: "Opportunity Notes", field_type: "textarea", folder: "Opportunity Details", object_type: "Opportunity" },
-  // Business (10)
-  { field_name: "Business Name", field_type: "text", folder: "Company Info", object_type: "Business" },
-  { field_name: "Business Industry", field_type: "dropdown", folder: "Company Info", object_type: "Business" },
-  { field_name: "Employee Count", field_type: "number", folder: "Company Info", object_type: "Business" },
-  { field_name: "Annual Revenue", field_type: "number", folder: "Company Info", object_type: "Business" },
-  { field_name: "Business Website", field_type: "text", folder: "Company Info", object_type: "Business" },
-  { field_name: "Business Country", field_type: "dropdown", folder: "Company Info", object_type: "Business" },
-  { field_name: "Business Postal Code", field_type: "text", folder: "Company Info", object_type: "Business" },
-  { field_name: "Time Zone", field_type: "dropdown", folder: "Company Info", object_type: "Business" },
-  { field_name: "Currency", field_type: "dropdown", folder: "Company Info", object_type: "Business" },
-  { field_name: "Business Description", field_type: "textarea", folder: "Company Info", object_type: "Business" },
-];
-
-const DEFAULT_FOLDERS = [
-  { name: "Contact", object_type: "Contact" },
-  { name: "Opportunity Details", object_type: "Opportunity" },
-  { name: "General Info", object_type: "Contact" },
-  { name: "Additional Info", object_type: "Contact" },
-  { name: "Company Info", object_type: "Contact" },
-];
+const EMPTY_FIELD_FORM = { field_name: "", object_type: "Contact", folder: "", field_type: "text", options: [] };
 
 function formatDate(str) {
   if (!str) return "";
@@ -145,14 +97,28 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
 
   const [showFieldModal, setShowFieldModal] = useState(false);
   const [editingField, setEditingField] = useState(null);
-  const [form, setForm] = useState({ field_name: "", object_type: "Contact", folder: "", field_type: "text", options: [] });
+  const [form, setForm] = useState(EMPTY_FIELD_FORM);
   const [newOption, setNewOption] = useState("");
+  const [savingField, setSavingField] = useState(false);
+  const fieldNameRef = useRef(null);
+  const refusedField = useRefusedName();
 
   const [showFolderModal, setShowFolderModal] = useState(false);
   const [folderForm, setFolderForm] = useState({ name: "", object_type: "Contact" });
   const [editingFolderId, setEditingFolderId] = useState(null);
+  const [savingFolder, setSavingFolder] = useState(false);
+  const folderNameRef = useRef(null);
+  const refusedFolder = useRefusedName();
 
   const [copied, setCopied] = useState(null);
+
+  /** What the sub-account has now: { fields, folders, anyFolder }. Workflow folders share the collection. */
+  const loadRecords = useCallback(async () => {
+    const own = (list) => (list || []).filter(d => !d.sub_account_id || d.sub_account_id === accountId);
+    const [allFields, allFolders] = await Promise.all([_listDocs("CustomField"), _listDocs("Folder")]);
+    const folderDocs = own(allFolders);
+    return { fields: own(allFields), folders: folderDocs.filter(isFieldFolder), anyFolder: folderDocs.length > 0 };
+  }, [accountId]);
 
   // Load + seed
   useEffect(() => {
@@ -160,42 +126,23 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     (async () => {
       setLoading(true);
       try {
-        const allFields = await _listDocs("CustomField", );
-        const relevantFields = (allFields || []).filter(f => !f.sub_account_id || f.sub_account_id === accountId);
-
-        const allFolders = await _listDocs("Folder", );
-        const relevantFolders = (allFolders || []).filter(f => !f.sub_account_id || f.sub_account_id === accountId);
-
-        // First visit: create the default fields and folders. Only sub-account admins may write them (security
-        // rules), so for staff the seed is refused - they then see the list as it is, without an error.
-        const seed = async (rows, write) => {
+        let records = await loadRecords();
+        // First visit: the server adds the default fields and folders, once (two tabs, or a list that failed to load,
+        // never add a second set). Staff without the permission are refused and see the list as it is.
+        if (!cancelled && (records.fields.length === 0 || !records.anyFolder)) {
           try {
-            return await Promise.all(rows.map(write));
+            const seeded = await seedFieldDefaults(accountId);
+            if (seeded.fields || seeded.folders || records.fields.length === 0) records = await loadRecords();
           } catch (err) {
-            if (err?.code !== "permission-denied") throw err;
-            return [];
+            if (!isDeniedError(err)) {
+              console.error("Default custom fields could not be added:", err);
+              if (records.fields.length === 0) toast.error("The default fields could not be added. Refresh the page to try again.");
+            }
           }
-        };
-
-        if (relevantFields.length === 0 && !cancelled) {
-          const created = await seed(DEFAULT_FIELDS, (f) =>
-            _addDoc("CustomField", {
-              ...f,
-              unique_key: toKey(f.field_name, f.object_type),
-              sub_account_id: accountId,
-              created_date: new Date().toISOString()
-            })
-          );
-          if (!cancelled) setFields(created);
-        } else if (!cancelled) {
-          setFields(relevantFields);
         }
-
-        if (relevantFolders.length === 0 && !cancelled) {
-          const createdFolders = await seed(DEFAULT_FOLDERS, (f) => _addDoc("Folder", { ...f, sub_account_id: accountId }));
-          if (!cancelled) setFolders(createdFolders);
-        } else if (!cancelled) {
-          setFolders(relevantFolders);
+        if (!cancelled) {
+          setFields(records.fields);
+          setFolders(records.folders);
         }
       } catch (err) {
         console.error("Failed to load custom fields:", err);
@@ -205,13 +152,41 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
       }
     })();
     return () => { cancelled = true; };
-  }, [accountId]);
+  }, [accountId, loadRecords]);
+
+  /** Re-reads the list (a teammate or another tab may have added something). A failed read keeps what is shown. */
+  const refresh = useCallback(async () => {
+    try {
+      const records = await loadRecords();
+      if (records.fields.length) setFields(records.fields);
+      if (records.folders.length) setFolders(records.folders);
+    } catch (err) {
+      console.warn("Custom fields could not be refreshed:", err?.code || err);
+    }
+  }, [loadRecords]);
+
+  // The error under the name while it is typed: a duplicate in the list, or the one the server refused.
+  const fieldClash = useMemo(
+    () => (showFieldModal
+      ? findFieldDuplicate({ fields, id: editingField?.id || null, name: form.field_name, object: form.object_type, previous: editingField })
+      : null),
+    [showFieldModal, fields, editingField, form.field_name, form.object_type]
+  );
+  const fieldError = fieldClash?.message || refusedField.messageFor(form.field_name, form.object_type);
+  const editingFolder = useMemo(() => folders.find(f => f.id === editingFolderId) || null, [folders, editingFolderId]);
+  const folderClash = useMemo(
+    () => (showFolderModal
+      ? findFolderDuplicate({ folders, id: editingFolderId, name: folderForm.name, object: folderForm.object_type, previous: editingFolder })
+      : null),
+    [showFolderModal, folders, editingFolderId, editingFolder, folderForm.name, folderForm.object_type]
+  );
+  const folderError = folderClash?.message || refusedFolder.messageFor(folderForm.name, folderForm.object_type);
 
   // Counts per object type
   const counts = useMemo(() => {
     const c = { All: fields.length, Contact: 0, Opportunity: 0, Business: 0 };
     fields.forEach(f => {
-      const t = f.object_type || "Contact";
+      const t = objectOf(f);
       if (c[t] !== undefined) c[t]++;
     });
     return c;
@@ -220,7 +195,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   const folderCounts = useMemo(() => {
     const c = { All: folders.length, Contact: 0, Opportunity: 0, Business: 0 };
     folders.forEach(f => {
-      const t = f.object_type || "Contact";
+      const t = objectOf(f);
       if (c[t] !== undefined) c[t]++;
     });
     return c;
@@ -229,7 +204,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   // Fields filtered
   const filteredFields = useMemo(() => {
     return fields.filter(f => {
-      if (objectTab !== "All" && (f.object_type || "Contact") !== objectTab) return false;
+      if (objectTab !== "All" && objectOf(f) !== objectTab) return false;
       if (filterFieldType !== "all" && (f.field_type || "text") !== filterFieldType) return false;
       if (filterFolder !== "all" && (f.folder || "") !== filterFolder) return false;
       if (filterCreated !== "all") {
@@ -242,7 +217,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
       }
       if (search.trim()) {
         const q = search.toLowerCase();
-        const hay = `${f.field_name || ""} ${f.folder || ""} ${f.unique_key || ""}`.toLowerCase();
+        const hay = `${fieldName(f)} ${f.folder || ""} ${f.unique_key || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -268,7 +243,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   // Folders filtered
   const filteredFolders = useMemo(() => {
     return folders.filter(f => {
-      if (objectTab !== "All" && (f.object_type || "Contact") !== objectTab) return false;
+      if (objectTab !== "All" && objectOf(f) !== objectTab) return false;
       if (search.trim()) {
         if (!f.name?.toLowerCase().includes(search.toLowerCase())) return false;
       }
@@ -302,45 +277,60 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   // Field CRUD
   const openCreateField = () => {
     setEditingField(null);
-    setForm({ field_name: "", object_type: objectTab === "All" ? "Contact" : objectTab, folder: "", field_type: "text", options: [] });
+    setForm({ ...EMPTY_FIELD_FORM, object_type: objectTab === "All" ? "Contact" : objectTab });
+    refusedField.clear();
     setShowFieldModal(true);
+    refresh();
   };
   const openEditField = (f) => {
     setEditingField(f);
-    setForm({ field_name: f.field_name, object_type: f.object_type || "Contact", folder: f.folder || "", field_type: f.field_type || "text", options: f.options || [] });
+    setForm({ field_name: fieldName(f), object_type: objectOf(f), folder: f.folder || "", field_type: f.field_type || "text", options: f.options || [] });
+    refusedField.clear();
     setShowFieldModal(true);
+    refresh();
+  };
+  const closeFieldModal = () => {
+    setShowFieldModal(false);
+    setEditingField(null);
+    setForm(EMPTY_FIELD_FORM);
+    refusedField.clear();
   };
   const saveField = async () => {
-    if (!form.field_name.trim()) { toast.error("Field name is required"); return; }
+    if (savingField) return;
+    if (!form.field_name.trim()) {
+      refusedField.refuse("Field name is required.", form.field_name, form.object_type);
+      fieldNameRef.current?.focus();
+      return;
+    }
+    if (fieldError) { fieldNameRef.current?.focus(); return; }
+    setSavingField(true);
     try {
+      const record = await saveCustomField({ accountId, id: editingField?.id || null, data: form });
       if (editingField) {
-        const updated = await _updateDoc("CustomField", editingField.id, {
-          ...form,
-          unique_key: toKey(form.field_name, form.object_type)
-        });
-        setFields(p => p.map(f => f.id === editingField.id ? updated : f));
+        setFields(p => p.map(f => f.id === record.id ? { ...f, ...record } : f));
         toast.success("Field updated");
       } else {
-        const created = await _addDoc("CustomField", {
-          ...form,
-          unique_key: toKey(form.field_name, form.object_type),
-          sub_account_id: accountId,
-          created_date: new Date().toISOString()
-        });
-        setFields(p => [created, ...p]);
+        setFields(p => [record, ...p.filter(f => f.id !== record.id)]);
         toast.success("Field created");
       }
-      setShowFieldModal(false);
-      setEditingField(null);
-      setForm({ field_name: "", object_type: "Contact", folder: "", field_type: "text", options: [] });
+      closeFieldModal();
     } catch (err) {
-      console.error(err);
-      toast.error("Failed to save field");
+      if (isDuplicateError(err)) {
+        refusedField.refuse(err.message, form.field_name, form.object_type);
+        fieldNameRef.current?.focus();
+        refresh();
+      } else {
+        console.error(err);
+        toast.error(userErrorMessage(err, "Failed to save field"));
+        if (isGoneError(err)) refresh();
+      }
+    } finally {
+      setSavingField(false);
     }
   };
   const deleteField = async (f) => {
     if (SYSTEM_FIELDS.has(f.field_name)) { toast.error("System fields cannot be deleted"); return; }
-    if (!(await confirmAction({ title: `Delete field "${f.field_name}"?`, description: "The field is removed from forms and records. Data stored in it is no longer shown.", confirmText: "Delete Field" }))) return;
+    if (!(await confirmAction({ title: `Delete field "${fieldName(f)}"?`, description: "The field is removed from forms and records. Data stored in it is no longer shown.", confirmText: "Delete Field" }))) return;
     try {
       await _deleteDoc("CustomField", f.id);
       setFields(p => p.filter(x => x.id !== f.id));
@@ -350,11 +340,13 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     }
   };
   const moveField = async (f) => {
-    const folderName = await promptText({ title: `Move "${f.name || f.label || "field"}"`, label: "Folder", description: "Leave empty to move it out of any folder.", defaultValue: f.folder || "", required: false, confirmText: "Move Field" });
-    if (folderName === null) return;
+    const typed = await promptText({ title: `Move "${fieldName(f) || "field"}"`, label: "Folder", description: "Leave empty to move it out of any folder.", defaultValue: f.folder || "", required: false, confirmText: "Move Field" });
+    if (typed === null) return;
+    // A folder spelled a little differently is the one that exists, not a second one.
+    const existing = folders.find(x => objectOf(x) === objectOf(f) && sameName(x.name, typed));
     try {
-      const updated = await _updateDoc("CustomField", f.id, { folder: folderName.trim() });
-      setFields(p => p.map(x => x.id === f.id ? updated : x));
+      const updated = await _updateDoc("CustomField", f.id, { folder: existing ? existing.name : typed.trim() });
+      setFields(p => p.map(x => x.id === f.id ? { ...x, ...updated } : x));
       toast.success("Field moved");
     } catch (err) {
       toast.error("Failed to move field");
@@ -371,8 +363,8 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     const rows = [
       ["Field name", "Object", "Field type", "Folder", "Key", "Options", CREATED_LABEL],
       ...list.map(f => [
-        f.field_name || "",
-        f.object_type || "Contact",
+        fieldName(f),
+        objectOf(f),
         FIELD_TYPE_LABELS[f.field_type || "text"] || f.field_type || "",
         f.folder || "",
         f.unique_key || "",
@@ -416,34 +408,58 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   const openCreateFolder = () => {
     setEditingFolderId(null);
     setFolderForm({ name: "", object_type: objectTab === "All" ? "Contact" : objectTab });
+    refusedFolder.clear();
     setShowFolderModal(true);
+    refresh();
   };
   const openEditFolder = (f) => {
     setEditingFolderId(f.id);
-    setFolderForm({ name: f.name, object_type: f.object_type || "Contact" });
+    setFolderForm({ name: f.name || "", object_type: objectOf(f) });
+    refusedFolder.clear();
     setShowFolderModal(true);
+    refresh();
+  };
+  const closeFolderModal = () => {
+    setShowFolderModal(false);
+    setEditingFolderId(null);
+    setFolderForm({ name: "", object_type: "Contact" });
+    refusedFolder.clear();
   };
   const saveFolder = async () => {
-    if (!folderForm.name.trim()) { toast.error("Folder name is required"); return; }
+    if (savingFolder) return;
+    if (!folderForm.name.trim()) {
+      refusedFolder.refuse("Folder name is required.", folderForm.name, folderForm.object_type);
+      folderNameRef.current?.focus();
+      return;
+    }
+    if (folderError) { folderNameRef.current?.focus(); return; }
+    setSavingFolder(true);
     try {
+      const record = await saveFieldFolder({ accountId, id: editingFolderId, data: folderForm });
       if (editingFolderId) {
-        const updated = await _updateDoc("Folder", editingFolderId, { ...folderForm });
-        setFolders(p => p.map(f => f.id === editingFolderId ? updated : f));
+        setFolders(p => p.map(f => f.id === record.id ? { ...f, ...record } : f));
         toast.success("Folder updated");
       } else {
-        const created = await _addDoc("Folder", { ...folderForm, sub_account_id: accountId });
-        setFolders(p => [created, ...p]);
+        setFolders(p => [record, ...p.filter(f => f.id !== record.id)]);
         toast.success("Folder created");
       }
-      setShowFolderModal(false);
-      setEditingFolderId(null);
-      setFolderForm({ name: "", object_type: "Contact" });
+      closeFolderModal();
     } catch (err) {
-      toast.error("Failed to save folder");
+      if (isDuplicateError(err)) {
+        refusedFolder.refuse(err.message, folderForm.name, folderForm.object_type);
+        folderNameRef.current?.focus();
+        refresh();
+      } else {
+        console.error(err);
+        toast.error(userErrorMessage(err, "Failed to save folder"));
+        if (isGoneError(err)) refresh();
+      }
+    } finally {
+      setSavingFolder(false);
     }
   };
   const deleteFolder = async (f) => {
-    const count = fields.filter(x => (x.folder || "") === f.name && (x.object_type || "Contact") === (f.object_type || "Contact")).length;
+    const count = fields.filter(x => (x.folder || "") === f.name && objectOf(x) === objectOf(f)).length;
     if (count > 0) {
       toast.error(`Cannot delete folder with ${count} field(s). Move or delete fields first.`);
       return;
@@ -459,8 +475,14 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   };
 
   const folderOptions = folders
-    .filter(f => objectTab === "All" || (f.object_type || "Contact") === objectTab)
+    .filter(f => objectTab === "All" || objectOf(f) === objectTab)
     .map(f => f.name);
+
+  // The key the field will have: a field keeps its key until its name or object changes.
+  const storedKey = editingField?.unique_key || editingField?.field_key;
+  const formKey = storedKey && sameName(fieldName(editingField), form.field_name) && objectOf(editingField) === form.object_type
+    ? storedKey
+    : form.field_name.trim() ? customFieldKey(form.field_name, form.object_type) : "—";
 
   const visibleColCount = 3 + Object.values(columns).filter(Boolean).length; // checkbox + name + actions fixed + optional
   const totalColCount = 7;
@@ -657,7 +679,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[13px] font-medium text-ink">{f.field_name}</span>
+                          <span className="text-[13px] font-medium text-ink">{fieldName(f)}</span>
                           {isSystem && <Lock className="w-3 h-3 text-ink-3" title="System field" />}
                         </div>
                       </td>
@@ -728,7 +750,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                     </div>
                   </td></tr>
                 ) : paginatedFolders.map(f => {
-                  const count = fields.filter(x => (x.folder || "") === f.name && (x.object_type || "Contact") === (f.object_type || "Contact")).length;
+                  const count = fields.filter(x => (x.folder || "") === f.name && objectOf(x) === objectOf(f)).length;
                   return (
                     <tr key={f.id} className="hover:bg-blue-500/5 transition-colors">
                       <td className="px-4 py-2.5">
@@ -737,7 +759,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                             <FolderIcon aria-hidden="true" className="w-3.5 h-3.5" />
                           </span>
                           <span className="text-[13px] font-medium text-ink">{f.name}</span>
-                          <span className="text-[10px] text-ink-3 bg-surface-3 px-1.5 py-0.5 rounded-full">{f.object_type}</span>
+                          <span className="text-[10px] text-ink-3 bg-surface-3 px-1.5 py-0.5 rounded-full">{objectOf(f)}</span>
                         </div>
                       </td>
                       <td className="px-3 py-2.5 text-sm text-ink font-medium">{count}</td>
@@ -824,20 +846,19 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
           <div className="bg-surface-1 rounded-xl w-full max-w-md shadow-lg border border-line max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
               <h2 className="text-[13.5px] font-semibold text-ink">{editingField ? "Edit field" : "Create field"}</h2>
-              <button aria-label="Close" type="button" onClick={() => { setShowFieldModal(false); setEditingField(null); }} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+              <button aria-label="Close" type="button" onClick={closeFieldModal} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
                 <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
-              <div>
-                <label className="text-xs font-semibold mb-1 block text-ink">Field name <span className="text-red-500">*</span></label>
-                <input
-                  placeholder="e.g. Industry"
-                  value={form.field_name}
-                  onChange={e => setForm(p => ({ ...p, field_name: e.target.value }))}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
-                />
-              </div>
+              <UniqueNameField
+                ref={fieldNameRef}
+                label="Field name"
+                placeholder="e.g. Industry"
+                value={form.field_name}
+                onChange={v => setForm(p => ({ ...p, field_name: v }))}
+                error={fieldError}
+              />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-semibold mb-1 block text-ink">Object</label>
@@ -894,19 +915,19 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                 >
                   <option value="">No folder</option>
                   {folders
-                    .filter(f => (f.object_type || "Contact") === form.object_type)
+                    .filter(f => objectOf(f) === form.object_type)
                     .map(f => <option key={f.id} value={f.name}>{f.name}</option>)}
                 </select>
               </div>
 
               <div className="bg-surface-2 rounded-lg px-3 py-2 text-xs text-ink-3">
                 <span className="font-semibold">Key:</span>{" "}
-                <code className="text-ink">{form.field_name ? toKey(form.field_name, form.object_type) : "—"}</code>
+                <code className="text-ink">{formKey}</code>
               </div>
             </div>
             <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
-              <button type="button" onClick={() => { setShowFieldModal(false); setEditingField(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
-              <button type="button" onClick={saveField} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90">{editingField ? "Save changes" : "Create field"}</button>
+              <button type="button" onClick={closeFieldModal} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
+              <button type="button" onClick={saveField} disabled={savingField || Boolean(fieldError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{savingField ? "Saving…" : editingField ? "Save changes" : "Create field"}</button>
             </div>
           </div>
         </div>
@@ -918,20 +939,19 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
           <div className="bg-surface-1 rounded-xl w-full max-w-sm shadow-lg border border-line animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
               <h2 className="text-[13.5px] font-semibold text-ink">{editingFolderId ? "Edit folder" : "Create folder"}</h2>
-              <button aria-label="Close" type="button" onClick={() => { setShowFolderModal(false); setEditingFolderId(null); }} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+              <button aria-label="Close" type="button" onClick={closeFolderModal} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
                 <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
             <div className="px-5 py-4 space-y-3.5">
-              <div>
-                <label className="text-xs font-semibold mb-1 block text-ink">Folder name <span className="text-red-500">*</span></label>
-                <input
-                  placeholder="e.g. Additional Info"
-                  value={folderForm.name}
-                  onChange={e => setFolderForm(p => ({ ...p, name: e.target.value }))}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
-                />
-              </div>
+              <UniqueNameField
+                ref={folderNameRef}
+                label="Folder name"
+                placeholder="e.g. Additional Info"
+                value={folderForm.name}
+                onChange={v => setFolderForm(p => ({ ...p, name: v }))}
+                error={folderError}
+              />
               <div>
                 <label className="text-xs font-semibold mb-1 block text-ink">Object type</label>
                 <select
@@ -944,8 +964,8 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
               </div>
             </div>
             <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
-              <button type="button" onClick={() => { setShowFolderModal(false); setEditingFolderId(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
-              <button type="button" onClick={saveFolder} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90">{editingFolderId ? "Save changes" : "Create folder"}</button>
+              <button type="button" onClick={closeFolderModal} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
+              <button type="button" onClick={saveFolder} disabled={savingFolder || Boolean(folderError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{savingFolder ? "Saving…" : editingFolderId ? "Save changes" : "Create folder"}</button>
             </div>
           </div>
         </div>

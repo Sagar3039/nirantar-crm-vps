@@ -36,10 +36,11 @@ function makeDb() {
       add: async (d) => { const id = `auto${++n}`; store.set(`${coll}/${id}`, clone(d)); return { id }; },
       where: (...a) => query(coll).where(...a),
     }),
+    runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, d, o) => r.set(d, o) }),
   };
 }
 
-const all = (db, coll, sub) => [...db.store.entries()]
+const all =(db, coll, sub) => [...db.store.entries()]
   .filter(([k, v]) => k.startsWith(`${coll}/`) && (!sub || v.sub_account_id === sub))
   .map(([k, v]) => ({ id: k.slice(coll.length + 1), ...v }));
 

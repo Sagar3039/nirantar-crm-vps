@@ -356,6 +356,10 @@
     "src/wave/crm.js",
     "crmListContactPayments"
   ],
+  "customSchema": [
+    "src/customSchema/api.js",
+    "customSchema"
+  ],
   "deleteAgency": [
     "src/agencies.js",
     "deleteAgency"
