@@ -4,6 +4,12 @@ const { admin, db } = require("./lib/admin");
 const { ROLES, findUserDocByPhone, isAgencyOwner } = require("./lib/guard");
 const { getPlatformConfig, platformAccessDecision, resolveReferralCode } = require("./agency/platform");
 const { getTwilioCredDoc, listTwilioCredDocs, patchTwilioCredDoc } = require("./lib/credentialsStore");
+const { enforceSendLimits, enforceDailyLimit, hashKey } = require("./lib/rateLimit");
+const { issueLoginCode, redeemLoginCode, CODE_TTL_MS } = require("./lib/loginCodes");
+const { platformSender, sendAccountEmail, accountMailDown, holdAnswer } = require("./lib/credentialMail");
+const { lowerTrim, emailProven, loginWasUsed, hasSecondFactor } = require("./lib/loginIdentity");
+const { renderEmail } = require("./lib/emailLayout");
+const { clientIp } = require("./observability");
 
 // Rate limit configurations
 const OTP_SEND_COOLDOWN_MS = 30 * 1000; // 30 seconds minimum between sends per phone
@@ -12,6 +18,9 @@ const OTP_SEND_WINDOW_MS = 10 * 60 * 1000; // 10 minutes window
 const OTP_IP_MAX_PER_WINDOW = 15; // Max 15 sends per IP in 10 minutes
 const OTP_VERIFY_MAX_ATTEMPTS = 5; // Max 5 failed verify attempts per phone in 15 minutes
 const OTP_VERIFY_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes lockout
+const EMAIL_CODE_MAX_PER_DAY = 20; // Max 20 codes per address per day
+const EMAIL_CODE_IP_MAX_PER_WINDOW = 30; // Max 30 emailed codes per IP in 10 minutes
+const EMAIL_CODE_TRIES_PER_IP = 60; // Max 60 tried codes per IP in 10 minutes
 
 /**
  * Normalizes a phone number to standard E.164 format.
@@ -49,20 +58,6 @@ function normalizePhoneNumber(rawPhone, defaultCountryCode = "91") {
  */
 function isValidE164(phone) {
   return typeof phone === "string" && /^\+[1-9]\d{6,14}$/.test(phone);
-}
-
-/**
- * Extracts client IP from request for rate limiting.
- */
-function getClientIp(request) {
-  const raw =
-    request.rawRequest?.headers?.["x-forwarded-for"] ||
-    request.rawRequest?.headers?.["x-real-ip"] ||
-    request.rawRequest?.connection?.remoteAddress ||
-    request.rawRequest?.socket?.remoteAddress ||
-    request.rawRequest?.ip ||
-    "127.0.0.1";
-  return String(raw).split(",")[0].trim();
 }
 
 /**
@@ -134,92 +129,11 @@ async function getTwilioVerifyCredentials() {
   };
 }
 
-/**
- * Enforces transactional rate limiting for OTP sending.
- */
-async function enforceOtpSendRateLimit(phoneNumber, ip) {
-  const now = Date.now();
-  const phoneDocId = `send_${phoneNumber.replace(/\D/g, "")}`;
-  const ipDocId = `ip_${ip.replace(/[^a-zA-Z0-9]/g, "_")}`;
-
-  const phoneRef = db.collection("RateLimits").doc(phoneDocId);
-  const ipRef = db.collection("RateLimits").doc(ipDocId);
-
-  await db.runTransaction(async (tx) => {
-    const [phoneSnap, ipSnap] = await Promise.all([tx.get(phoneRef), tx.get(ipRef)]);
-
-    // Check phone-level rate limits
-    if (phoneSnap.exists) {
-      const pData = phoneSnap.data() || {};
-      const lastSent = pData.last_sent || 0;
-      const history = (pData.history || []).filter((ts) => now - ts < OTP_SEND_WINDOW_MS);
-
-      if (now - lastSent < OTP_SEND_COOLDOWN_MS) {
-        const waitSeconds = Math.ceil((OTP_SEND_COOLDOWN_MS - (now - lastSent)) / 1000);
-        throw new HttpsError(
-          "resource-exhausted",
-          `Please wait ${waitSeconds}s before requesting another OTP.`
-        );
-      }
-
-      if (history.length >= OTP_SEND_MAX_PER_WINDOW) {
-        throw new HttpsError(
-          "resource-exhausted",
-          "Too many OTP requests for this phone number. Please try again in 10 minutes."
-        );
-      }
-
-      tx.set(
-        phoneRef,
-        {
-          phone: phoneNumber,
-          last_sent: now,
-          history: [...history, now],
-          updated_at: new Date(now).toISOString(),
-        },
-        { merge: true }
-      );
-    } else {
-      tx.set(phoneRef, {
-        phone: phoneNumber,
-        last_sent: now,
-        history: [now],
-        created_at: new Date(now).toISOString(),
-        updated_at: new Date(now).toISOString(),
-      });
-    }
-
-    // Check IP-level rate limits
-    if (ipSnap.exists) {
-      const ipData = ipSnap.data() || {};
-      const ipHistory = (ipData.history || []).filter((ts) => now - ts < OTP_SEND_WINDOW_MS);
-
-      if (ipHistory.length >= OTP_IP_MAX_PER_WINDOW) {
-        throw new HttpsError(
-          "resource-exhausted",
-          "Too many OTP requests from this network. Please try again later."
-        );
-      }
-
-      tx.set(
-        ipRef,
-        {
-          ip,
-          history: [...ipHistory, now],
-          updated_at: new Date(now).toISOString(),
-        },
-        { merge: true }
-      );
-    } else {
-      tx.set(ipRef, {
-        ip,
-        history: [now],
-        created_at: new Date(now).toISOString(),
-        updated_at: new Date(now).toISOString(),
-      });
-    }
-  });
-}
+/** Limits for texting a code to a phone number. */
+const enforceOtpSendRateLimit = (phoneNumber, ip) => enforceSendLimits({
+  bucket: "send", key: phoneNumber.replace(/\D/g, ""), cooldownMs: OTP_SEND_COOLDOWN_MS, max: OTP_SEND_MAX_PER_WINDOW, windowMs: OTP_SEND_WINDOW_MS,
+  ip, ipMax: OTP_IP_MAX_PER_WINDOW, target: "phone number",
+});
 
 /**
  * Enforces and tracks failed OTP verification attempts to prevent brute-forcing.
@@ -278,7 +192,8 @@ async function checkVerificationLockout(phoneNumber) {
 /**
  * Core send OTP logic.
  */
-async function handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode }) {
+async function handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode, channel }) {
+  if (channel === "email") return sendEmailCode({ email, mode, ip: clientIp });
   const cleanEmail = email ? email.trim().toLowerCase() : null;
   let rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
 
@@ -342,7 +257,7 @@ async function handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode }
   }
 
   // Rate limiting check
-  await enforceOtpSendRateLimit(normalizedPhone, clientIp || "127.0.0.1");
+  await enforceOtpSendRateLimit(normalizedPhone, clientIp);
 
   const creds = await getTwilioVerifyCredentials();
   if (!creds.accountSid || !creds.authToken || !creds.verifyServiceSid) {
@@ -410,18 +325,67 @@ async function handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode }
   }
 }
 
+/** Platform Settings: maintenance mode (everyone but platform admins) and closed self sign-up. Throws when refused. */
+async function platformGate() {
+  const platformConfig = await getPlatformConfig(db);
+  return (opts) => {
+    const decision = platformAccessDecision(platformConfig, opts);
+    if (!decision.allowed) throw new HttpsError(decision.code, decision.message);
+  };
+}
+
+/**
+ * The last step of every sign-in with a one-time code, texted or emailed: what the platform allows, two-step
+ * verification, then the Firebase session token. `claims` never carries a role or an agency: access is always read from
+ * the Users profile, and a claim frozen into the token would outlive a role change or suspension.
+ */
+async function openCodeSession({ login, profile, gate, claims, isNewUser = false, phone = null }) {
+  // Maintenance mode keeps everyone but platform admins out (the profile is known now).
+  gate({ profile });
+  // A custom token skips the authenticator app, so a code must not be a way around it.
+  if (hasSecondFactor(login)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Two-step verification is on for this account. Sign in with your password and the code from your authenticator app.",
+      { reason: "two_factor_required" }
+    );
+  }
+  let customToken;
+  try {
+    customToken = await admin.auth().createCustomToken(login.uid, claims);
+  } catch (tokenErr) {
+    console.error("Firebase custom token creation error:", tokenErr);
+    if (tokenErr?.errorInfo?.code === "auth/insufficient-permission" || /signBlob/i.test(tokenErr.message || "")) {
+      throw new HttpsError(
+        "permission-denied",
+        "GCP Service Account missing 'Service Account Token Creator' IAM role. Please grant this role to your App Engine/Compute service account in Google Cloud IAM Console (IAM -> Edit Service Account -> Add 'Service Account Token Creator')."
+      );
+    }
+    throw new HttpsError("internal", "Failed to generate authentication session token: " + tokenErr.message);
+  }
+  return {
+    customToken,
+    uid: login.uid,
+    isNewUser,
+    user: {
+      uid: login.uid,
+      phone_number: phone || profile.phone_number || null,
+      email: profile.email || null,
+      display_name: profile.display_name || phone || profile.email || null,
+      role: profile.role || ROLES.AGENCY_OWNER,
+      agency_id: profile.agency_id || null,
+      status: profile.status || "active",
+    },
+  };
+}
+
 /**
  * Resolves or provisions a Firebase Auth User and Firestore User document
  * following Nirantar CRM's hierarchy and onboarding logic.
  */
 async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
   let firebaseUser = null;
-  // Platform Settings: maintenance mode (everyone but platform admins) and closed self sign-up.
-  const platformConfig = await getPlatformConfig(db);
-  const enforcePlatform = (opts) => {
-    const decision = platformAccessDecision(platformConfig, opts);
-    if (!decision.allowed) throw new HttpsError(decision.code, decision.message);
-  };
+  const enforcePlatform = await platformGate();
   const userEmail = extra.email ? extra.email.trim().toLowerCase() : null;
   const displayName = extra.displayName || (extra.firstName || extra.lastName ? `${extra.firstName || ""} ${extra.lastName || ""}`.trim() : null);
 
@@ -685,48 +649,129 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
     }
   }
 
-  // Maintenance mode keeps everyone but platform admins out (the profile is known now).
-  enforcePlatform({ profile: userProfile });
+  return openCodeSession({
+    login: firebaseUser, profile: userProfile, gate: enforcePlatform, claims: { phone: normalizedPhone }, isNewUser: !userSnap.exists, phone: normalizedPhone,
+  });
+}
 
-  // 6. Generate Firebase Custom Token for client authentication
-  let customToken;
+// --------------------------------------------------------------------------
+// Email codes (sign-in only: a code never creates an account)
+// --------------------------------------------------------------------------
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function cleanAddress(email) {
+  const address = lowerTrim(email);
+  if (address.length > 254 || !EMAIL_REGEX.test(address)) throw new HttpsError("invalid-argument", "Please enter a valid email address.");
+  return address;
+}
+
+/**
+ * The login an emailed code opens: an existing, enabled team login, or one with an invite waiting for its address
+ * (ensureUserProfile hands the invite over after sign-in). null for everyone else, member-portal customers included.
+ */
+async function emailCodeLogin(address) {
+  let login;
   try {
-    // No role / agency claims: access is always read from the Users profile, and a claim frozen into the token
-    // would outlive a role change or suspension (and default a role-less profile to agency_owner).
-    customToken = await admin.auth().createCustomToken(firebaseUser.uid, {
-      phone: normalizedPhone,
-    });
-  } catch (tokenErr) {
-    console.error("Firebase custom token creation error:", tokenErr);
-    if (tokenErr?.errorInfo?.code === "auth/insufficient-permission" || /signBlob/i.test(tokenErr.message || "")) {
-      throw new HttpsError(
-        "permission-denied",
-        "GCP Service Account missing 'Service Account Token Creator' IAM role. Please grant this role to your App Engine/Compute service account in Google Cloud IAM Console (IAM -> Edit Service Account -> Add 'Service Account Token Creator')."
-      );
-    }
-    throw new HttpsError("internal", "Failed to generate authentication session token: " + tokenErr.message);
+    login = await admin.auth().getUserByEmail(address);
+  } catch (err) {
+    if (err?.code === "auth/user-not-found") return null;
+    throw err;
   }
+  if (login.disabled) return null;
+  const own = await db.collection("Users").doc(login.uid).get();
+  if (own.exists) return { login, profile: own.data() || {} };
+  if (login.customClaims?.portal_login === true) return null;
+  const invited = await db.collection("Users").where("email", "==", address).limit(1).get();
+  return invited.empty ? null : { login, profile: invited.docs[0].data() || {} };
+}
 
+const lockedError = (minutes) => new HttpsError("resource-exhausted", `Too many wrong codes. Please try again in ${minutes} minute(s).`);
+
+/**
+ * Emails a sign-in code. The answer, the limits and the time it takes are the same for an address without a login.
+ */
+async function sendEmailCode({ email, mode, ip }) {
+  const startedAt = Date.now();
+  if (mode === "signup") throw new HttpsError("invalid-argument", "Email codes are for signing in to an existing account.");
+  const address = cleanAddress(email);
+  if (!(await platformSender())) {
+    throw new HttpsError("failed-precondition", "Email codes are not set up yet. Please sign in with your password.");
+  }
+  const key = hashKey(address);
+  await enforceSendLimits({
+    bucket: "send_email", key, cooldownMs: OTP_SEND_COOLDOWN_MS, max: OTP_SEND_MAX_PER_WINDOW, windowMs: OTP_SEND_WINDOW_MS,
+    ip, ipBucket: "send_email_ip", ipMax: EMAIL_CODE_IP_MAX_PER_WINDOW,
+  });
+  await enforceDailyLimit("login_code", key, EMAIL_CODE_MAX_PER_DAY, { message: "Too many codes for this email address today. Sign in with your password, or try again tomorrow." });
+
+  const issued = await issueLoginCode(address);
+  if (issued.lockedMinutes) throw lockedError(issued.lockedMinutes);
+  const found = await emailCodeLogin(address);
+  let sent = !accountMailDown("platform");
+  if (found) {
+    const { agencyName: brand } = await require("./auth").brandOfLogin(found.login.uid);
+    const res = await sendAccountEmail({
+      to: address, category: "login_code", senderName: brand,
+      mail: renderEmail({
+        subject: `Your ${brand} sign-in code`,
+        heading: "Your sign-in code",
+        intro: `Enter this code to sign in. It works once and expires in ${CODE_TTL_MS / 60000} minutes.`,
+        code: issued.code,
+        footer: "If you did not ask for this code, ignore this email and share the code with nobody.",
+      }, { brand }),
+    });
+    sent = res.sent;
+  }
+  await holdAnswer(startedAt);
+  if (!sent) throw new HttpsError("unavailable", "We couldn't send a code right now. Try again in a few minutes, or sign in with your password.");
   return {
-    customToken,
-    uid: firebaseUser.uid,
-    isNewUser: !userSnap.exists,
-    user: {
-      uid: firebaseUser.uid,
-      phone_number: normalizedPhone,
-      email: userProfile.email || null,
-      display_name: userProfile.display_name || normalizedPhone,
-      role: userProfile.role || ROLES.AGENCY_OWNER,
-      agency_id: userProfile.agency_id || null,
-      status: userProfile.status || "active",
-    },
+    success: true,
+    channel: "email",
+    status: "pending",
+    message: "If there is an account for this email address, we sent it a 6-digit code.",
+    expiresInSeconds: CODE_TTL_MS / 1000,
+    resendInSeconds: OTP_SEND_COOLDOWN_MS / 1000,
   };
+}
+
+const wrongCodeError = () => new HttpsError("invalid-argument", "That code is not right or has expired. Check the newest email, or ask for a new code.");
+
+/** Checks an emailed code and signs its login in (see openCodeSession). */
+async function verifyEmailCode({ email, code, ip }) {
+  const address = cleanAddress(email);
+  const digits = String(code ?? "").replace(/\D/g, "");
+  if (digits.length !== 6) throw new HttpsError("invalid-argument", "A 6-digit verification code is required.");
+  if (ip) await enforceSendLimits({ bucket: "login_code_try", key: hashKey(ip), max: EMAIL_CODE_TRIES_PER_IP, windowMs: OTP_SEND_WINDOW_MS, target: "network" });
+
+  const result = await redeemLoginCode(address, digits);
+  if (result.lockedMinutes) throw lockedError(result.lockedMinutes);
+  const found = result.ok ? await emailCodeLogin(address) : null;
+  if (!found) throw wrongCodeError();
+  const { login, profile } = found;
+  // Signed up with this address but never confirmed it: the login may be somebody else's (a typo, or a stranger who
+  // registered it first). The reset link confirms the address and replaces whatever password is on it.
+  const proven = emailProven(login, address);
+  if (!proven && loginWasUsed(login)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "This email address was never confirmed on its account, so a code cannot open it. Choose \"Forgot password\": the link we email you confirms the address and lets you set a new password.",
+      { reason: "email_not_confirmed" }
+    );
+  }
+  const session = await openCodeSession({ login, profile, gate: await platformGate(), claims: {} });
+  // A login an admin made and nobody has used yet: this code is what confirms its address.
+  if (!proven) {
+    await admin.auth().updateUser(login.uid, { emailVerified: true }).catch((err) => console.warn("[emailCode] address not marked as confirmed:", err?.code || err?.message));
+  }
+  return { success: true, customToken: session.customToken, isNewUser: session.isNewUser, user: session.user };
 }
 
 /**
  * Core verify OTP logic.
  */
-async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode, ref }) {
+async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode, ref, channel, clientIp }) {
+  if (channel === "email") return verifyEmailCode({ email, code, ip: clientIp });
   const cleanEmail = email ? email.trim().toLowerCase() : null;
   let rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
 
@@ -838,8 +883,9 @@ async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstNam
 
 /**
  * Public, read-only facts the sign-in pages need before anyone is signed in:
- *   sms_enabled     - can we text a login / verification code at all? (otherwise sign-up and
- *                     sign-in fall back to email + password, and phone verification is skipped)
+ *   sms_enabled     - can we text a login / verification code at all? (otherwise sign-up falls back to email +
+ *                     password, sign-in offers an email code, and phone verification is skipped)
+ *   email_code_enabled - can we email a sign-in code (the platform has an email service)?
  *   needs_bootstrap - has this install never had a platform admin? (only then is the
  *                     "I'm setting this up - make me admin" button shown)
  * Cached briefly per instance; never returns any credential.
@@ -867,7 +913,7 @@ async function computeAuthConfig(now = Date.now()) {
   } catch (e) {
     console.warn("[authConfig] admin check failed:", e.message);
   }
-  const value = { sms_enabled: smsEnabled, needs_bootstrap: needsBootstrap };
+  const value = { sms_enabled: smsEnabled, email_code_enabled: Boolean(await platformSender()), needs_bootstrap: needsBootstrap };
   _authConfigCache = { at: now, value };
   return value;
 }
@@ -876,20 +922,19 @@ async function computeAuthConfig(now = Date.now()) {
 const authConfig = onCall({ cors: true, maxInstances: 3 }, async () => computeAuthConfig());
 
 /**
- * Callable: Send OTP
+ * Callable: Send OTP (channel "email": a sign-in code by email, else by SMS)
  */
 const sendOtp = onCall({ cors: true }, async (request) => {
-  const { phoneNumber, countryCode, email, mode } = request.data || {};
-  const clientIp = getClientIp(request);
-  return handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode });
+  const { phoneNumber, countryCode, email, mode, channel } = request.data || {};
+  return handleSendOtp({ phoneNumber, countryCode, clientIp: clientIp(request.rawRequest), email, mode, channel });
 });
 
 /**
  * Callable: Verify OTP
  */
 const verifyOtp = onCall({ cors: true }, async (request) => {
-  const { phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode, ref } = request.data || {};
-  return handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode, ref });
+  const { phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode, ref, channel } = request.data || {};
+  return handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode, ref, channel, clientIp: clientIp(request.rawRequest) });
 });
 
 /**
@@ -1018,19 +1063,8 @@ const authOtpSend = onRequest(async (req, res) => {
   }
 
   try {
-    const { phoneNumber, countryCode } = req.body || {};
-    const clientIp =
-      req.headers["x-forwarded-for"] ||
-      req.headers["x-real-ip"] ||
-      req.connection?.remoteAddress ||
-      req.ip ||
-      "127.0.0.1";
-
-    const result = await handleSendOtp({
-      phoneNumber,
-      countryCode,
-      clientIp: String(clientIp).split(",")[0].trim(),
-    });
+    const { phoneNumber, countryCode, email, channel } = req.body || {};
+    const result = await handleSendOtp({ phoneNumber, countryCode, clientIp: clientIp(req), ...(channel === "email" ? { email, channel } : {}) });
     res.status(200).json(result);
   } catch (err) {
     const status = err.httpErrorCode?.status || 400;
@@ -1053,8 +1087,8 @@ const authOtpVerify = onRequest(async (req, res) => {
   }
 
   try {
-    const { phoneNumber, code, countryCode, mode } = req.body || {};
-    const result = await handleVerifyOtp({ phoneNumber, code, countryCode, mode });
+    const { phoneNumber, code, countryCode, mode, email, channel } = req.body || {};
+    const result = await handleVerifyOtp({ phoneNumber, code, countryCode, mode, clientIp: clientIp(req), ...(channel === "email" ? { email, channel } : {}) });
     res.status(200).json(result);
   } catch (err) {
     const status = err.httpErrorCode?.status || 400;

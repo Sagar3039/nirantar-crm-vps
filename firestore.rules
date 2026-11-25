@@ -1385,6 +1385,8 @@ service cloud.firestore {
     match /CalendarSecrets/{docId} { allow read, write: if false; }
     // Fixed-window counters for public endpoints (functions/src/lib/rateLimit.js).
     match /RateLimits/{docId} { allow read, write: if false; }
+    // Email sign-in codes (salted hashes, functions/src/lib/loginCodes.js). Functions only.
+    match /LoginCode/{docId} { allow read, write: if false; }
     // Reply-To routing tokens for inbound email (reply+<token>@INBOUND_EMAIL_DOMAIN).
     match /EmailReplyRoute/{docId} { allow read, write: if false; }
     // India SMS (functions/src/sms/): SMS provider choice + MSG91 auth key + delivery-report token, the DLT entity /

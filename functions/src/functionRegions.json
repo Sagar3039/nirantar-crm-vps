@@ -142,6 +142,7 @@
     "setRecordingLegalHold",
     "auditLogs",
     "authConfig",
+    "authEmail",
     "bootstrapFirstAdmin",
     "cancelAppointment",
     "createPublicBooking",

@@ -5,8 +5,9 @@
  * Pure: no DOM or Firebase, importable from Node tests.
  */
 
-// The Firebase callable SDK appends the HTTP status to every error message: "AI agents is not included ... [403]".
-const STATUS_SUFFIX = /\s*[[(][45]\d{2}[\])]\s*\.?\s*$/;
+// The Firebase callable SDK appends the HTTP status to every error message: "AI agents is not included ... [403]",
+// and "[0]" when there was no answer at all ("internal [0]").
+const STATUS_SUFFIX = /\s*(?:\[(?:0|[45]\d{2})\]|\([45]\d{2}\))\s*\.?\s*$/;
 // Firebase Auth / SDK errors: "Firebase: Some text (auth/some-code)."
 const FIREBASE_PREFIX = /^Firebase:\s*/i;
 const FIREBASE_CODE_SUFFIX = /\s*\((auth|functions|firestore|storage|app-check)\/[a-z0-9-]+\)\.?\s*$/i;

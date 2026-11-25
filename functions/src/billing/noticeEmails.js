@@ -1,8 +1,8 @@
 /**
- * Copy and layout of the billing emails (backlog B12). Pure: no Firestore, no network.
+ * Copy of the billing emails (backlog B12). Pure: no Firestore, no network.
  *
- * Every builder returns a spec { subject, heading, intro, rows, paras, cta, footer, bell } that render() turns into
- * { subject, html, text }; `bell` is the matching in-app entry (lib/notify.js) { title, body }.
+ * Every builder returns a spec { subject, heading, intro, rows, paras, cta, footer, bell } that render()
+ * (lib/emailLayout) turns into { subject, html, text }; `bell` is the matching in-app entry (lib/notify.js) { title, body }.
  *
  * Branding: `ctx.brand` is the name the reader knows. Platform -> agency emails carry the platform's name; emails to
  * a sub-account (SaaS client, client wallet) carry the AGENCY's name and nothing of the platform (white-label), unless
@@ -12,7 +12,6 @@ const core = require("./core");
 
 const TZ = "Asia/Kolkata"; // the platform's billing day (billingTick, lifecycleTick and reminders run on IST)
 
-const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clip = (v, n = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
 /** Minor units -> "₹12,000.00" / "$12.00" / "12.00 EUR" (Intl currency format; INR with Indian digit grouping). */
@@ -313,39 +312,8 @@ function reconciliation(ctx, report) {
   };
 }
 
-// ------------------------------------------------------------------- render ----
-/** spec -> { subject, html, text }. `origin` is the app's public origin for the call-to-action link. */
-function render(spec, { brand, origin }) {
-  const url = spec.cta?.path ? `${String(origin || "").replace(/\/+$/, "")}${spec.cta.path}` : null;
-  const rows = (spec.rows || []).filter((r) => r && r[1] !== undefined && r[1] !== null && r[1] !== "");
-  const html = [
-    '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1f2937;line-height:1.5;font-size:14px">',
-    `<p style="margin:0 0 16px;font-size:13px;color:#6b7280">${esc(brand)}</p>`,
-    `<h1 style="margin:0 0 12px;font-size:20px;color:#111827">${esc(spec.heading)}</h1>`,
-    `<p style="margin:0 0 16px">${esc(spec.intro)}</p>`,
-    rows.length
-      ? `<table role="presentation" style="border-collapse:collapse;width:100%;margin:0 0 16px">${rows.map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:6px 0;color:#111827">${esc(v)}</td></tr>`).join("")}</table>`
-      : "",
-    ...(spec.paras || []).map((p) => `<p style="margin:0 0 12px">${esc(p)}</p>`),
-    url ? `<p style="margin:20px 0"><a href="${esc(url)}" style="display:inline-block;background:#111827;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none">${esc(spec.cta.label)}</a></p>` : "",
-    spec.footer ? `<p style="margin:16px 0 0;font-size:12px;color:#6b7280">${esc(spec.footer)}</p>` : "",
-    "</div>",
-  ].join("");
-  const text = [
-    brand,
-    "",
-    spec.heading,
-    "",
-    spec.intro,
-    "",
-    ...rows.map(([k, v]) => `${k}: ${v}`),
-    ...(rows.length ? [""] : []),
-    ...(spec.paras || []).flatMap((p) => [p, ""]),
-    ...(url ? [`${spec.cta.label}: ${url}`, ""] : []),
-    ...(spec.footer ? [spec.footer] : []),
-  ].join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  return { subject: String(spec.subject).slice(0, 200), html, text };
-}
+// spec -> { subject, html, text }: the one email layout. `origin` is the app's public origin for the link.
+const { renderEmail: render } = require("../lib/emailLayout");
 
 module.exports = {
   formatMoney, formatMicros, formatDate, methodLabel, render,

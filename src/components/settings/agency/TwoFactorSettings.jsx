@@ -3,6 +3,7 @@ import { multiFactor, TotpMultiFactorGenerator } from "firebase/auth";
 import { toast } from "sonner";
 import { Copy } from "lucide-react";
 import { auth } from "@/lib/firebase";
+import { noticeSecurityChange } from "@/lib/accountEmails";
 import { FormDialog, Field, StatusPill } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,6 +66,7 @@ export default function TwoFactorSettings({ rowClassName }) {
       await multiFactor(user).enroll(assertion, "Authenticator app");
       setSetup(null);
       refresh();
+      noticeSecurityChange("two_factor_on");
       toast.success("Two-factor authentication is on");
     } catch (err) {
       setError(mfaErrorMessage(err));
@@ -84,6 +86,7 @@ export default function TwoFactorSettings({ rowClassName }) {
     try {
       await multiFactor(user).unenroll(factor);
       refresh();
+      noticeSecurityChange("two_factor_off");
       toast.success("Two-factor authentication is off");
     } catch (err) {
       toast.error(mfaErrorMessage(err));

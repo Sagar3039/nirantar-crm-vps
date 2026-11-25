@@ -2269,6 +2269,12 @@
       "indexes": []
     },
     {
+      "collectionGroup": "LoginCode",
+      "fieldPath": "expires_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "AutomationRun",
       "fieldPath": "expires_at",
       "ttl": true,

@@ -24,10 +24,11 @@
  * Sign-in links. A one-time Firebase sign-in link is minted only for a plain member account (see signInLinkAllowed /
  * mayMintSignInLink: no staff profile, no other identity for the address, no other claims, no other portal, never
  * signed in) and it is never a merge tag: the server appends it as a fixed block after the tenant's text. An email
- * carrying one goes out through the PLATFORM's sender (never the tenant's own SendGrid account, whose owner could read
+ * carrying one goes out through the PLATFORM's sender (never the tenant's own email account, whose owner could read
  * it) with click / open tracking off; without a platform sender Firebase Auth emails its own sign-in link and the
- * tenant's welcome follows without one (lib/credentialMail). Everyone else gets the portal URL and signs in there
- * (Firebase emails that link itself). Plain welcome / login emails use the tenant's email settings.
+ * tenant's welcome follows without one (lib/credentialMail). Everyone else gets the portal URL and asks for a link
+ * there (emailPortalLink: to their own mailbox, the same way). Plain welcome / login emails use the tenant's email
+ * settings.
  */
 const crypto = require("node:crypto");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
@@ -35,6 +36,7 @@ const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { admin, db } = require("../lib/admin");
 const { requireAccountAccess, requirePermission, requireString, loadSubAccount } = require("../lib/guard");
 const { enforceRateLimit } = require("../lib/rateLimit");
+const { renderEmail } = require("../lib/emailLayout");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ID_REGEX = /^[A-Za-z0-9_-]{1,128}$/;
@@ -50,6 +52,8 @@ const LIMITS = {
   claimPerEmailPerHour: 3,
   claimPerIpPerHour: 10,
   resendPerMemberPerHour: 3,
+  linkPerEmailPerHour: 6,
+  linkPerIpPerHour: 30,
   importRowsPerMinute: 400,
 };
 
@@ -357,7 +361,7 @@ async function hasStaffProfile(uid) {
  * (under ANY uid: invite placeholders, phone-only accounts whose profile e-mail was filled in, phone_* uids), a legacy
  * `User` invite, or a SubAccount whose agency-assigned owner_email it is and that has no owner yet.
  * auth.ensureUserProfile can hand any of those to a verified sign-in with the address, so the server never mints a
- * sign-in link for it (the member signs in through the portal, where Firebase emails the link itself).
+ * sign-in link for it on somebody else's say-so (the member asks for one on the portal: emailPortalLink).
  * Fails closed: a lookup error counts as "yes".
  */
 async function emailHasOtherIdentity(email) {
@@ -519,6 +523,8 @@ function portalBaseUrl() {
   return require("../lib/appUrls").appOrigin();
 }
 
+const portalName = (subAccount) => plainText(subAccount.name || subAccount.business_name, 80) || "Member Portal";
+
 /** Overridable in tests. */
 const welcomeDeps = {
   /** One-time sign-in link for the member portal. Throws when Firebase can't make one (the portal URL is sent then). */
@@ -527,7 +533,7 @@ const welcomeDeps = {
   },
   /**
    * email.sendEmailInternal. Plain welcome / login emails use the sub-account's email settings (then the agency
-   * default); a message carrying a sign-in link has platformSender: true (the platform's own SendGrid account).
+   * default); a message carrying a sign-in link has platformSender: true (the platform's own email service).
    */
   async send(message) {
     return require("../email").sendEmailInternal(message);
@@ -539,27 +545,22 @@ const welcomeDeps = {
 };
 
 /**
- * The fixed block after the tenant's text: the sign-in link (plain members only), a pointer to the separate sign-in
- * email Firebase Auth sent (`separateEmail`), or the portal URL.
+ * The fixed part after the tenant's text (emailLayout spec): the sign-in link (plain members only), a pointer to the
+ * separate sign-in email Firebase Auth sent (`separateEmail`), or the portal URL.
  */
 function loginBlock({ signInLink, portalUrl, email, separateEmail = false }) {
+  const expired = `If the link has expired, go to ${portalUrl} and enter this email address (${email}) to get a new one.`;
   if (signInLink) {
     return {
-      text: `Open your courses here (this link signs you in, no password needed):\n${signInLink}\n\nIf the link has expired, go to ${portalUrl} and enter this email address to get a new one.`,
-      html: `<p style="margin:20px 0 0">Open your courses here (this link signs you in, no password needed):<br><a href="${escHtml(signInLink)}">Sign in to your courses</a></p>`
-        + `<p style="margin:12px 0 0;color:#555">If the link has expired, go to <a href="${escHtml(portalUrl)}">${escHtml(portalUrl)}</a> and enter this email address to get a new one.</p>`,
+      paras: ["Open your courses with the button below. It signs you in, no password needed."],
+      cta: { label: "Open your courses", url: signInLink },
+      after: [expired],
     };
   }
-  if (separateEmail) {
-    return {
-      text: `We've sent you a separate email with a link that signs you in (no password needed). If it has expired, go to ${portalUrl} and enter this email address (${email}) to get a new one.`,
-      html: `<p style="margin:20px 0 0">We've sent you a separate email with a link that signs you in (no password needed).</p>`
-        + `<p style="margin:12px 0 0;color:#555">If it has expired, go to <a href="${escHtml(portalUrl)}">${escHtml(portalUrl)}</a> and enter this email address (${escHtml(email)}) to get a new one.</p>`,
-    };
-  }
+  if (separateEmail) return { paras: ["We've sent you a separate email with a link that signs you in (no password needed)."], after: [expired] };
   return {
-    text: `Sign in at ${portalUrl} with this email address (${email}) to open your courses.`,
-    html: `<p style="margin:20px 0 0">Sign in at <a href="${escHtml(portalUrl)}">${escHtml(portalUrl)}</a> with this email address (${escHtml(email)}) to open your courses.</p>`,
+    paras: [`Sign in at ${portalUrl} with this email address (${email}) to open your courses.`],
+    cta: { label: "Go to your courses", url: portalUrl },
   };
 }
 
@@ -567,18 +568,14 @@ function loginBlock({ signInLink, portalUrl, email, separateEmail = false }) {
  * Render subject + body (safe tags only) and append the login block. Pure apart from renderTemplate.
  * Returns { subject, text, html }.
  */
-function composeMemberEmail({ subjectTpl, bodyTpl, ctx, block }) {
+function composeMemberEmail({ subjectTpl, bodyTpl, ctx, block, brand }) {
   const { renderTemplate } = require("../lib/templateRender");
   const subject = plainText(renderTemplate(filterTemplateTags(subjectTpl), ctx), 200) || "Your membership access";
   const bodyText = renderTemplate(filterTemplateTags(bodyTpl), ctx).trim();
   // Escaped text; only https:// URLs become links (the tenant's own HTML is never interpreted).
   const bodyHtml = bodyText.split(/(https:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]])/g)
     .map((part, i) => (i % 2 ? `<a href="${escHtml(part)}">${escHtml(part)}</a>` : escHtml(part))).join("");
-  return {
-    subject,
-    text: `${bodyText}${bodyText ? "\n\n" : ""}${block.text}`,
-    html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5"><div style="white-space:pre-wrap">${bodyHtml}</div>${block.html}</div>`,
-  };
+  return renderEmail({ subject, body: { html: `<div style="white-space:pre-wrap">${bodyHtml}</div>`, text: bodyText }, ...block }, { brand });
 }
 
 /** May the server mint a sign-in link for this Auth user (signInLinkAllowed plus the profile / identity lookups)? */
@@ -602,8 +599,8 @@ async function linkAllowedForEmail(email, accountId) {
 /**
  * Welcome (kind "welcome": the offer's own subject / body or the default) or login reminder (kind "login") email.
  * `linkAllowed` decides between a sign-in link and the portal URL (see signInLinkAllowed). A sign-in link is a
- * credential (lib/credentialMail): with a platform sender, our email carries it through the platform's SendGrid
- * ("platform_sendgrid"); without one, Firebase Auth emails its own sign-in link and the tenant's welcome follows with no
+ * credential (lib/credentialMail): with a platform sender, our email carries it through the platform's email service
+ * ("platform_email"); without one, Firebase Auth emails its own sign-in link and the tenant's welcome follows with no
  * link, pointing at that email ("firebase_auth"). Otherwise the welcome carries the portal URL ("tenant").
  * `trustedNames: false` (anonymous free claims) keeps every name out of the email: "Hi there,". Never throws - the
  * grant itself already succeeded. Returns the outcome stored on the grant: { status, at, link, delivery }.
@@ -625,13 +622,13 @@ async function sendMemberEmail({ subAccount, offer = null, email, contactId = nu
       subAccountId: subAccount.id, subAccount, contact: safeContact, user: null, texts: [subjectTpl, bodyTpl],
       extra: { "membership.offer_name": plainText(offer?.name, 120) || "your membership", "membership.greeting": first ? `Hi ${first},` : "Hi there," },
     });
-    const compose = (signInLink, separateEmail = false) => composeMemberEmail({ subjectTpl, bodyTpl, ctx, block: loginBlock({ signInLink, portalUrl, email, separateEmail }) });
-    // Tracking off everywhere: SendGrid would otherwise rewrite links through a click-tracking domain.
+    const brand = portalName(subAccount);
+    const compose = (signInLink, separateEmail = false) => composeMemberEmail({ subjectTpl, bodyTpl, ctx, brand, block: loginBlock({ signInLink, portalUrl, email, separateEmail }) });
+    // Tracking off everywhere: links would otherwise be rewritten through a click-tracking domain.
     if (linkAllowed) {
       const { deliverCredentialEmail } = require("../lib/credentialMail");
       const res = await deliverCredentialEmail({
-        to: email, kind: "sign_in", continueUrl: portalUrl,
-        senderName: plainText(subAccount.name || subAccount.business_name, 80) || undefined,
+        to: email, kind: "sign_in", continueUrl: portalUrl, senderName: brand,
         makeLink: async () => safeUrl(await welcomeDeps.loginLink(email, portalUrl)) || null,
         linkMessage: (link) => ({ ...compose(link), subAccountId: subAccount.id }), // platformSender: the account id is ignored
         notice: () => ({ ...compose(null, true), disableTracking: true }),
@@ -644,12 +641,55 @@ async function sendMemberEmail({ subAccount, offer = null, email, contactId = nu
       }
       console.warn(`[memberships] sign-in email to ${email} not sent (${res.error}); sending the portal URL instead.`);
     }
-    await welcomeDeps.send({ to: email, ...compose(null), subAccountId: subAccount.id, disableTracking: true });
+    await welcomeDeps.send({ to: email, ...compose(null), subAccountId: subAccount.id, disableTracking: true, category: "membership" });
     return { status: "sent", at: iso(), link: "portal", delivery: "tenant" };
   } catch (err) {
     console.warn(`[memberships] ${kind} email to ${email} not sent:`, err?.message);
     return { status: "failed", error: String(err?.message || "Email failed").slice(0, 300), at: iso() };
   }
+}
+
+/**
+ * A member asking for a sign-in link on the portal's own sign-in screen (authEmail "member_link"; public). Only an
+ * active member of this portal is emailed, to their own address and through the platform's sender, so nobody else can
+ * read the link; every other address gets the same answer and no email. `url` is the portal page to come back to.
+ */
+async function emailPortalLink({ accountId, email: rawEmail, url, ip = "" }) {
+  const startedAt = Date.now();
+  const subAccount = await publicAccount(accountId);
+  const email = normalizeEmail(rawEmail);
+  if (!validEmail(email)) throw new HttpsError("invalid-argument", "Enter a valid email address.");
+  await assertMemberships(subAccount.id);
+  const { enforceSendLimits } = require("../lib/rateLimit");
+  await enforceSendLimits({
+    bucket: "member_link", key: hashKey(`${subAccount.id}|${email}`), cooldownMs: 30 * 1000, max: LIMITS.linkPerEmailPerHour, windowMs: HOUR_MS,
+    ip, ipBucket: "member_link_ip", ipMax: LIMITS.linkPerIpPerHour, what: "sign-in link",
+  });
+  const { deliverCredentialEmail, accountMailDown, holdAnswer } = require("../lib/credentialMail");
+  const member = await db.collection("Member").where("sub_account_id", "==", subAccount.id).where("email", "==", email).limit(1).get();
+  let sent = !accountMailDown("link");
+  if (!member.empty && member.docs[0].data().status !== "revoked") {
+    const portalUrl = `${portalBaseUrl()}/portal/${subAccount.id}`;
+    const back = require("../lib/appUrls").ownAppUrl(url);
+    const continueUrl = back && new URL(back).pathname === `/portal/${subAccount.id}` ? back : portalUrl;
+    const brand = portalName(subAccount);
+    const res = await deliverCredentialEmail({
+      to: email, kind: "sign_in", continueUrl, senderName: brand,
+      makeLink: async () => safeUrl(await welcomeDeps.loginLink(email, continueUrl)) || null,
+      linkMessage: (link) => renderEmail({
+        subject: `Sign in to ${brand}`,
+        heading: "Your sign-in link",
+        intro: `Use the button below to sign in to ${brand}. It works once and expires soon.`,
+        cta: { label: "Sign in", url: link },
+        footer: "If you did not ask to sign in, ignore this email.",
+      }, { brand }),
+      send: (m) => welcomeDeps.send(m),
+      platformSettings: () => welcomeDeps.platformSettings(),
+    });
+    sent = res.sent;
+  }
+  await holdAnswer(startedAt);
+  return { ok: true, sent };
 }
 
 /** Back-compat wrapper (welcome email of a grant). */
@@ -1545,6 +1585,7 @@ module.exports = {
   grantAccess,
   sendWelcomeEmail,
   sendMemberEmail,
+  emailPortalLink,
   welcomeDeps,
   revokeAccess,
   revokeForTransactions,

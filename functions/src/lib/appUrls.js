@@ -75,6 +75,29 @@ function ownWebOrigins(env = process.env) {
   return [...new Set([...configuredAppOrigins(env), ...hostingOrigins(env)])];
 }
 
+/**
+ * `raw` when it is a page of our own web app, else null. Where a link in an email lands may come from the browser, but
+ * it is never somebody else's site.
+ */
+function ownAppUrl(raw, env = process.env) {
+  let url;
+  try {
+    url = new URL(String(raw || ""));
+  } catch {
+    return null;
+  }
+  if (url.username || url.password || url.href.length > 1000) return null;
+  const local = env.FUNCTIONS_EMULATOR === "true" && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(url.origin);
+  const own = ownWebOrigins(env).some((o) => {
+    try {
+      return new URL(o).origin === url.origin;
+    } catch {
+      return false;
+    }
+  });
+  return local || own ? url.href : null;
+}
+
 /** Base URL of the functions deployed in `region` (no trailing slash). */
 function functionsOrigin(region = DEFAULT_REGION, env = process.env) {
   const r = String(region || DEFAULT_REGION);
@@ -92,5 +115,6 @@ module.exports = {
   appOrigin,
   appUrl,
   ownWebOrigins,
+  ownAppUrl,
   functionsOrigin,
 };

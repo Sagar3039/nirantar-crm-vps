@@ -320,10 +320,12 @@ test("a new grant sends one welcome email: sign-in link appended after the text,
   assert.strictEqual(msg.platformSender, true, "a sign-in link goes through the platform's sender, never the tenant's SendGrid");
   assert.strictEqual(msg.senderName, "Acme Academy");
   assert.strictEqual(msg.subject, "Your access to Starter");
-  assert.match(msg.text, /^Hi Jo,/);
+  assert.match(msg.text, /^Acme Academy\n\nHi Jo,/);
   assert.ok(msg.text.includes("from Acme Academy."));
   assert.ok(msg.text.indexOf("from Acme Academy.") < msg.text.indexOf("/portal/s1?signin=jo%40x.com"), "link block after the text");
-  assert.match(msg.html, /<a href="https?:\/\/[^"]+\/portal\/s1\?signin=jo%40x\.com">/);
+  assert.match(msg.html, /<a href="https?:\/\/[^"]+\/portal\/s1\?signin=jo%40x\.com"/);
+  assert.strictEqual(msg.category, "portal_sign_in");
+  assert.strictEqual(r.welcome_email.delivery, "platform_email");
   assert.ok(!(msg.text + msg.subject).includes("{{"), "no merge tag left");
   assert.strictEqual(docs("MemberAccess")[0].welcome_email.status, "sent");
 
@@ -361,13 +363,15 @@ test("TAKEOVER: an offer template cannot reference or move the sign-in link", as
   const link = "/portal/s1?signin=new%40x.com";
   assert.strictEqual(msg.subject, "Welcome Nia");
   assert.strictEqual(msg.text.split(link).length - 1, 1, "the link appears exactly once");
-  const [bodyPart] = msg.text.split("Open your courses here");
+  const [bodyPart] = msg.text.split("Open your courses with the button");
   assert.ok(!bodyPart.includes("signin="), "never inside the tenant's text");
   assert.ok(msg.html.includes("&lt;a href="), "tenant HTML is escaped, not interpreted");
   const hrefs = [...msg.html.matchAll(/href="([^"]+)"/g)].map((x) => x[1]);
   assert.ok(!hrefs.some((h) => h.includes("evil.example") && h.includes("signin")), "the link never lands in a tenant URL");
-  assert.deepStrictEqual(hrefs.filter((h) => h.includes("signin=")).map((h) => h.replace(/^https?:\/\/[^/]+/, "")), [link]);
-  assert.strictEqual((msg.html.match(/signin=new%40x\.com/g) || []).length, 1);
+  // the server's button and the plain link under it, nothing else
+  assert.deepStrictEqual(hrefs.filter((h) => h.includes("signin=")).map((h) => h.replace(/^https?:\/\/[^/]+/, "")), [link, link]);
+  assert.strictEqual((msg.html.match(/signin=new%40x\.com/g) || []).length, 3, "two hrefs and the visible link");
+  assert.ok(msg.html.indexOf("&lt;a href=") < msg.html.indexOf("signin="), "below the tenant's text");
 });
 
 test("TAKEOVER: staff, admins, other providers and other portals never get a server-minted sign-in link", async () => {
@@ -405,7 +409,7 @@ test("free claim: caller name never reaches the email; same answer shape; re-cla
   const r = await claim({ email: "claim@x.com", name: "Your account is locked, visit https://evil.example/fix" });
   assert.deepStrictEqual(r, { ok: true, success: true, welcome_sent: true });
   const msg = welcomeSent[0];
-  assert.match(msg.text, /^Hi there,/);
+  assert.match(msg.text, /^Acme\n\nHi there,/);
   assert.ok(!msg.text.includes("locked") && !msg.html.includes("locked") && !msg.subject.includes("locked"));
   assert.ok(!msg.text.includes("evil.example"));
   assert.strictEqual(memberOf("claim@x.com").name, "Your account is locked, visit", "kept on the Member (URL stripped)");

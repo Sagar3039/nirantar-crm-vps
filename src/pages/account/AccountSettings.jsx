@@ -39,6 +39,7 @@ import { Page, PageHeader, Section, StatusPill } from "@/components/app/kit";
 import { doc, getDoc } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
+import { noticeSecurityChange } from "@/lib/accountEmails";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { Eye, EyeOff, ShieldCheck, AlertCircle } from "lucide-react";
@@ -103,6 +104,7 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
         const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
         await reauthenticateWithCredential(auth.currentUser, credential);
         await updatePassword(auth.currentUser, newPassword);
+        noticeSecurityChange("password_changed");
         if (typeof clearMustChangePassword === "function") {
           await clearMustChangePassword();
         }

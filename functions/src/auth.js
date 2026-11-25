@@ -3,7 +3,9 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { admin, db } = require("./lib/admin");
 const { sendEmailInternal } = require("./email");
 const { escapeHtml, maskEmail, passwordSetupLink } = require("./lib/emailSafety");
-const { deliverCredentialEmail } = require("./lib/credentialMail");
+const { deliverCredentialEmail, accountMailDown, holdAnswer } = require("./lib/credentialMail");
+const { lowerTrim, EMAIL_PROVING_PROVIDERS, emailProven, loginWasUsed } = require("./lib/loginIdentity");
+const { renderEmail } = require("./lib/emailLayout");
 const { writeAudit } = require("./lib/audit");
 const { getPlatformConfig, platformAccessDecision, resolveReferralCode } = require("./agency/platform");
 const { buildSystemEmail } = require("./agency/systemEmails");
@@ -39,13 +41,6 @@ function generateTempPassword() {
 const BLOCKED_STATUSES = ["suspended", "removed", "disabled", "rejected", "deleted"];
 
 /**
- * Sign-in providers that verified the e-mail address they report. Not microsoft.com: an Entra ID tenant admin can
- * put any address on an account, so a Microsoft sign-in proves nothing about the mailbox.
- */
-const EMAIL_PROVING_PROVIDERS = ["google.com", "apple.com"];
-const lowerTrim = (v) => String(v || "").trim().toLowerCase();
-
-/**
  * May an EXISTING Firebase Auth account be given access because an admin typed this e-mail (and maybe phone)?
  * Anyone can create a password account for any address through the public Auth API, so a match on the address
  * alone would hand the access to whoever pre-registered it (account pre-hijack). Returns null when the account
@@ -60,12 +55,8 @@ const lowerTrim = (v) => String(v || "").trim().toLowerCase();
 function existingLoginProblem(authUser, { email, phone } = {}) {
   const want = lowerTrim(email);
   const providers = Array.isArray(authUser?.providerData) ? authUser.providerData : [];
-  const emailProven = Boolean(want) && lowerTrim(authUser?.email) === want && (
-    authUser.emailVerified === true
-    || providers.some((p) => EMAIL_PROVING_PROVIDERS.includes(p.providerId) && lowerTrim(p.email) === want)
-  );
   const phoneProven = Boolean(phone) && authUser?.phoneNumber === phone;
-  if (!emailProven && !phoneProven) return "unconfirmed";
+  if (!emailProven(authUser, want) && !phoneProven) return "unconfirmed";
   const foreignPhone = Boolean(authUser?.phoneNumber) && authUser.phoneNumber !== phone;
   const foreignProvider = providers.some((p) => {
     if (p.providerId === "password") return false;
@@ -109,18 +100,6 @@ async function loginHasVerifiedEmail(uid, authUser, email) {
     }
   }
   return Boolean(login) && login.emailVerified === true && lowerTrim(login.email) === lowerTrim(email);
-}
-
-/**
- * Has this Auth user ever been used? Signed in at least once, or signs in with anything besides the password this
- * app set when it created the account (Google, Apple, phone, ...). Such a login is the person's own: they are told
- * about new access, and never sent a set-password / reset link on someone else's say-so.
- */
-function loginWasUsed(login) {
-  if (!login) return false;
-  if (login.metadata?.lastSignInTime) return true;
-  const providers = Array.isArray(login.providerData) ? login.providerData : [];
-  return providers.some((p) => p?.providerId && p.providerId !== "password");
 }
 
 /**
@@ -171,6 +150,9 @@ async function profileIsUnowned(docId) {
     return err?.code === "auth/user-not-found";
   }
 }
+
+/** The name on account emails of people who belong to no agency. */
+const PLATFORM_NAME = "Nirantar CRM";
 
 const identityInUseError = (what) => new HttpsError(
   "failed-precondition",
@@ -572,6 +554,10 @@ const ensureUserProfile = onCall(async (request) => {
   };
   const isTokenEmailVerified = auth.token.email_verified === true;
   if (auth.token.email && isTokenEmailVerified && !existing.email) updatePayload.email = auth.token.email;
+  // A confirmed change of the sign-in address (authEmail change_email): the profile follows it.
+  const previousEmail = existing.pending_email && isTokenEmailVerified && lowerTrim(existing.pending_email) === lowerTrim(auth.token.email)
+    && lowerTrim(existing.email) !== lowerTrim(auth.token.email) ? existing.email : null;
+  if (previousEmail) Object.assign(updatePayload, { email: lowerTrim(auth.token.email), pending_email: null });
   if (auth.token.name && !existing.display_name) updatePayload.display_name = auth.token.name;
   if (auth.token.picture && !existing.photo_url) updatePayload.photo_url = auth.token.picture;
 
@@ -633,6 +619,7 @@ const ensureUserProfile = onCall(async (request) => {
   if (Object.keys(updatePayload).length > 1) {
     await db.collection("Users").doc(auth.uid).set(updatePayload, { merge: true });
   }
+  if (previousEmail) await require("./authEmail").sendSecurityNotice({ uid: auth.uid, to: previousEmail, event: "email_changed", newEmail: updatePayload.email });
   // Audit log: "Signed In", once per sign-in (the token's auth_time), for active team members.
   if (existing.status === "active" && auth.token?.auth_time) {
     await require("./audit/events").signedIn({ uid: auth.uid, profile: { ...existing, ...updatePayload }, authTime: auth.token.auth_time, provider: auth.token.firebase?.sign_in_provider || null, request });
@@ -1196,51 +1183,63 @@ const FIREBASE_RESET_HINT_HTML = "We've sent you a separate email titled <strong
 const FIREBASE_RESET_HINT_TEXT = "We've sent you a separate email titled \"Reset your password\". Open the link in it to choose your password";
 
 /**
+ * The button, the small print and the {{login_details}} block of an access email.
+ *   setupLink  our one-time link | "firebase": Firebase emails its own | null: an existing login, no credential
+ */
+function accessSteps(setupLink, email, loginUrl) {
+  const signIn = `then <a href="${escapeHtml(loginUrl)}">log in</a> with ${escapeHtml(email)}.`;
+  if (setupLink === "firebase") {
+    return {
+      detailsHtml: `<p>${FIREBASE_RESET_HINT_HTML}, ${signIn}</p>`,
+      spec: { paras: [`${FIREBASE_RESET_HINT_TEXT}, then log in with ${email}.`], cta: { label: "Log in", url: loginUrl } },
+    };
+  }
+  if (setupLink) {
+    return {
+      detailsHtml: `<p><a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link), ${signIn}</p>`,
+      spec: {
+        paras: ["Set your password to get started. The button is a one-time link."],
+        cta: { label: "Set your password", url: setupLink },
+        after: [`Then log in with ${email}: ${loginUrl}`],
+      },
+    };
+  }
+  return {
+    detailsHtml: `<p><a href="${escapeHtml(loginUrl)}">Log in</a> with ${escapeHtml(email)} to open it.</p>`,
+    spec: { paras: [`Log in with ${email} and your existing password.`], cta: { label: "Log in", url: loginUrl } },
+  };
+}
+
+/**
  * Emails a team member about their access.
  *   kind "new"    a one-time set-password link (never a password), delivered by credentialMail: the platform's own
- *                 SendGrid with our email, else Firebase Auth's own "Reset your password" email followed by a
- *                 link-free notice through the sub-account's sender. Never the tenant's SendGrid with a link.
+ *                 email service with our email, else Firebase Auth's own "Reset your password" email followed by a
+ *                 link-free notice through the sub-account's sender. Never the tenant's email account with a link.
  *   kind "added"  an existing login now has access to another sub-account: a notice only (their password is theirs),
  *                 through the sub-account's sender.
- * Returns { sent, error, delivery: "platform_sendgrid" | "firebase_auth" | "tenant" | null }. Never throws.
+ * Returns { sent, error, delivery: "platform_email" | "firebase_auth" | "tenant" | null }. Never throws.
  */
 async function sendStaffAccessEmail({ agencyId, accId, subAccount, email, fullName, role, kind }) {
   if (!email) return { sent: false, error: "No email address.", delivery: null };
   const subAccountName = (subAccount && (subAccount.name || subAccount.business_name)) || "your workspace";
   const roleDisplay = STAFF_ROLE_LABELS[role] || role;
   const loginUrl = staffLoginUrl();
-  const intro = kind === "added"
-    ? `You now have access to <strong>${escapeHtml(subAccountName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>.`
-    : `You've been added to <strong>${escapeHtml(subAccountName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>.`;
-  // setupLink: our one-time link | "firebase": Firebase emails its own | null: an existing login, no credential.
-  const compose = (setupLink) => {
-    const actionHtml = setupLink === "firebase"
-      ? `<p>${FIREBASE_RESET_HINT_HTML}, then <a href="${escapeHtml(loginUrl)}">log in</a> with ${escapeHtml(email)}.</p>`
-      : setupLink
-        ? `<p><a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link), then <a href="${escapeHtml(loginUrl)}">log in</a> with ${escapeHtml(email)}.</p>`
-        : `<p><a href="${escapeHtml(loginUrl)}">Log in</a> with ${escapeHtml(email)} to open it.</p>`;
-    const actionText = setupLink === "firebase"
-      ? `${FIREBASE_RESET_HINT_TEXT}, then log in: ${loginUrl}`
-      : setupLink ? `Set your password (one-time link): ${setupLink}\nThen log in: ${loginUrl}` : `Log in: ${loginUrl}`;
-    return buildSystemEmail(db, agencyId, "invite", {
+  const compose = async (setupLink) => {
+    const { detailsHtml, spec } = accessSteps(setupLink, email, loginUrl);
+    const heading = kind === "added" ? `You now have access to ${subAccountName}` : `You've been added to ${subAccountName}`;
+    const { subject, html, text } = await buildSystemEmail(db, agencyId, "invite", {
       invitee_name: fullName,
       sub_account_name: subAccountName,
       role: roleDisplay,
       link: setupLink && setupLink !== "firebase" ? setupLink : loginUrl,
-      login_details: actionHtml,
-    }, {
-      subject: kind === "added" ? `You now have access to ${subAccountName}` : `You've been added to ${subAccountName}`,
-      html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;">
-          <p>Hello ${escapeHtml(fullName)},</p>
-          <p>${intro}</p>
-          ${actionHtml}
-        </div>`,
-      text: `Hello ${fullName},\n\n${intro.replace(/<[^>]+>/g, "")}\n\n${actionText}`,
-    }, { credential: Boolean(setupLink && setupLink !== "firebase") }).then(({ subject, html, text }) => ({ subject, html, text }));
+      login_details: detailsHtml,
+    }, renderEmail({ subject: heading, heading, greeting: `Hello ${fullName},`, intro: `Your role is ${roleDisplay}.`, ...spec }, { brand: subAccountName }),
+    { credential: Boolean(setupLink && setupLink !== "firebase") });
+    return { subject, html, text };
   };
   if (kind === "new") {
     const res = await deliverCredentialEmail({
-      to: email, kind: "password", continueUrl: loginUrl, senderName: subAccountName,
+      to: email, kind: "password", category: "team_invite", continueUrl: loginUrl, senderName: subAccountName,
       makeLink: () => passwordSetupLink(email, loginUrl),
       linkMessage: (link) => compose(link),
       notice: () => compose("firebase"),
@@ -1249,11 +1248,11 @@ async function sendStaffAccessEmail({ agencyId, accId, subAccount, email, fullNa
     return { sent: res.sent, error: res.error, delivery: res.delivery };
   }
   try {
-    await sendEmailInternal({ to: email, ...(await compose(null)), senderName: subAccountName, subAccountId: accId });
+    await sendEmailInternal({ to: email, ...(await compose(null)), senderName: subAccountName, subAccountId: accId, category: "notification" });
     return { sent: true, error: null, delivery: "tenant" };
   } catch (err) {
     console.warn("Could not send staff access email:", err.message);
-    return { sent: false, error: err.message, delivery: null };
+    return { sent: false, error: err.userMessage || err.message, delivery: null };
   }
 }
 
@@ -1459,61 +1458,81 @@ const inviteSubAccountStaff = onCall(async (request) => {
     isNew: !reusedLogin,
     emailSent: welcome.sent,
     emailError: welcome.error,
-    // "platform_sendgrid": our email with the link | "firebase_auth": Firebase's "Reset your password" email (+ a
+    // "platform_email": our email with the link | "firebase_auth": Firebase's "Reset your password" email (+ a
     // link-free notice from the sub-account) | "tenant": a notice only (existing login) | null: nothing sent
     delivery: welcome.delivery || null,
     member: { id: targetUid, uid: targetUid, ...newUserData },
   };
 });
 
+const RESET_LIMITS = { cooldownMs: 30 * 1000, max: 5, windowMs: 15 * 60 * 1000, ipMax: 20 };
+
 /**
  * "Forgot password" with the agency's own branded email (Settings > System Emails > Password Reset), instead of
- * Firebase's generic one. Public and enumeration-safe: the answer is the same whether or not the address has an
- * account. { sent: false } only when this server can't send email at all, so the caller can fall back.
+ * Firebase's generic one. Public and enumeration-safe: limited per address and per network, and the answer is the same
+ * whether or not the address has an account. { sent: false } only while account emails can't be sent at all.
  */
 const requestPasswordReset = onCall(async (request) => {
-  const email = String(request.data?.email || "").trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpsError("invalid-argument", "Enter a valid email address.");
-  const { enforceRateLimit } = require("./lib/rateLimit");
-  const crypto = require("crypto");
-  await enforceRateLimit("pw_reset", crypto.createHash("sha256").update(email).digest("hex").slice(0, 24), 3);
+  const startedAt = Date.now();
+  const email = lowerTrim(request.data?.email);
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpsError("invalid-argument", "Enter a valid email address.");
+  const { enforceSendLimits, enforceDailyLimit, hashKey } = require("./lib/rateLimit");
+  const { clientIp } = require("./observability");
+  await enforceSendLimits({ bucket: "pw_reset", key: hashKey(email), ip: clientIp(request.rawRequest), ipBucket: "pw_reset_ip", what: "reset link", ...RESET_LIMITS });
+  await enforceDailyLimit("pw_reset_day", hashKey(email), 15, { message: "Too many reset links for this email address today. Try again tomorrow." });
 
   // No login for the address: say nothing different.
   let login = null;
   try {
     login = await admin.auth().getUserByEmail(email);
-  } catch { /* none */ }
-  if (!login?.uid) return { ok: true, sent: true };
+  } catch (err) {
+    if (err?.code !== "auth/user-not-found" && err?.code !== "auth/invalid-email") {
+      throw new HttpsError("unavailable", "We couldn't reach the sign-in service. Try again in a few minutes.");
+    }
+  }
+  let sent = !accountMailDown("link");
+  if (login?.uid && !login.disabled) sent = (await sendPasswordReset(login, email)).sent;
+  await holdAnswer(startedAt);
+  // Same shape whether or not the address has a login (no delivery channel in the answer: that would tell).
+  return { ok: true, sent };
+});
+
+/** Emails the reset link for `login`, whose address is `email`. Never throws. */
+async function sendPasswordReset(login, email) {
   // Branding comes from the profile OF THE LOGIN the link resets - never from whichever profile happens to carry the
   // address (anyone able to put an address on a profile in their agency would otherwise pick the template).
-  const profile = (await getUserDoc(login.uid).catch(() => null)) || {};
-  const agencyId = profile.agency_id || null;
-  let agencyName = "Nirantar";
-  if (agencyId) {
-    const ag = await db.collection("Agency").doc(agencyId).get().catch(() => null);
-    if (ag?.exists) agencyName = ag.data().name || agencyName;
-  }
+  const { profile, agencyId, agencyName } = await brandOfLogin(login.uid);
   const name = profile.display_name || profile.first_name || email.split("@")[0];
   const loginUrl = staffLoginUrl();
-  // A reset link is a credential (lib/credentialMail): the platform's own SendGrid with the agency's branded template,
-  // else Firebase Auth's own "Reset your password" email. Never the agency's own SendGrid account.
+  // A reset link is a credential (lib/credentialMail): the platform's own email service with the agency's branded
+  // template, else Firebase Auth's own "Reset your password" email. Never the agency's own email account.
   const res = await deliverCredentialEmail({
     to: email, kind: "password", continueUrl: loginUrl, senderName: agencyName,
     makeLink: () => passwordSetupLink(email, loginUrl),
     linkMessage: async (link) => {
-      const mail = await buildSystemEmail(db, agencyId, "password_reset", { invitee_name: name, agency_name: agencyName, link }, {
+      const { subject, html, text } = await buildSystemEmail(db, agencyId, "password_reset", { invitee_name: name, agency_name: agencyName, link }, renderEmail({
         subject: `Reset your ${agencyName} password`,
-        html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;"><p>Hi ${escapeHtml(name)},</p><p>Use the link below to choose a new password. It expires soon.</p><p><a href="${escapeHtml(link)}">Reset password</a></p><p>If you did not ask for this, ignore this email.</p></div>`,
-        text: `Hi ${name},\n\nReset your password: ${link}\n\nIf you did not ask for this, ignore this email.`,
-      }, { credential: true });
-      return { subject: mail.subject, html: mail.html, text: mail.text };
+        heading: "Reset your password",
+        greeting: `Hi ${name},`,
+        intro: "Use the button below to choose a new password. The link works once and expires in an hour.",
+        cta: { label: "Reset password", url: link },
+        footer: "If you did not ask for this, ignore this email. Your password stays the same.",
+      }, { brand: agencyName }), { credential: true });
+      return { subject, html, text };
     },
   });
   if (!res.sent) console.warn("[requestPasswordReset] reset email not sent:", res.error);
   else console.info(`[requestPasswordReset] reset email delivered via ${res.delivery}`);
-  // Same shape whether or not the address has a login (no delivery channel in the answer: that would tell).
-  return { ok: true, sent: res.sent };
-});
+  return res;
+}
+
+/** The profile of a login and the agency name its account emails carry. */
+async function brandOfLogin(uid) {
+  const profile = (await getUserDoc(uid).catch(() => null)) || {};
+  const agencyId = profile.agency_id || null;
+  const ag = agencyId ? await db.collection("Agency").doc(agencyId).get().catch(() => null) : null;
+  return { profile, agencyId, agencyName: (ag?.exists && ag.data().name) || PLATFORM_NAME };
+}
 
 /**
  * Re-sends the welcome email with a fresh one-time set-password link (GHL "Resend invite").
@@ -1546,7 +1565,7 @@ const resendStaffInvite = onCall(async (request) => {
     agencyId: subAccount?.agency_id || targetDoc.agency_id, accId, subAccount, email,
     fullName: targetDoc.display_name || email.split("@")[0], role, kind: "new",
   });
-  if (!res.sent) throw new HttpsError("failed-precondition", `Couldn't send the invite email. ${String(res.error || "Check Email Services in settings").replace(/\.+$/, "")}.`);
+  if (!res.sent) throw new HttpsError("failed-precondition", `Couldn't send the invite email. ${String(res.error || "Try again in a few minutes").replace(/\.+$/, "")}.`);
   await db.collection("Users").doc(targetUid).set({ invite_sent_at: new Date().toISOString(), must_change_password: false, invite_delivery: res.delivery }, { merge: true });
   await writeAudit({
     agencyId: subAccount?.agency_id || targetDoc.agency_id, subAccountId: accId, actor: caller, action: "team.invite_resent",
@@ -1801,37 +1820,29 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
   // A temporary password is never emailed.
   const ownerMail = async (setupLink) => {
     const viaFirebase = setupLink === "firebase";
+    const { spec } = accessSteps(setupLink, rawEmail, loginUrl);
     const passwordHtml = viaFirebase ? FIREBASE_RESET_HINT_HTML : `<a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link)`;
-    const passwordText = viaFirebase ? `Password: ${FIREBASE_RESET_HINT_TEXT}.` : `Set your password (one-time link): ${setupLink}`;
-    const mail = await buildSystemEmail(db, agencyId, "invite", {
+    const { subject, html, text } = await buildSystemEmail(db, agencyId, "invite", {
       invitee_name: fullName,
       sub_account_name: subAccountName,
       role: "Sub-Account Owner",
       link: viaFirebase ? loginUrl : setupLink,
       login_details: `<p><strong>Email:</strong> ${escapeHtml(rawEmail)}<br/><strong>Password:</strong> ${passwordHtml}<br/><a href="${escapeHtml(loginUrl)}">Log in</a></p>`,
-    }, {
+    }, renderEmail({
       subject: `Your ${subAccountName} owner login details`,
-      html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6; max-width:600px; margin:0 auto; padding:20px; border:1px solid #e2e8f0; border-radius:12px;">
-        <h2 style="color:#2563eb; margin-top:0;">Welcome to ${escapeHtml(subAccountName)}</h2>
-        <p>Hello ${escapeHtml(fullName)},</p>
-        <p>Your workspace is ready. You have been assigned as the Sub-Account Owner. Here are your sign-in credentials:</p>
-        <div style="background:#f8fafc; padding:15px; border-radius:8px; border:1px solid #cbd5e1; margin:20px 0;">
-          <p style="margin:5px 0;"><strong>Workspace:</strong> ${escapeHtml(subAccountName)}</p>
-          <p style="margin:5px 0;"><strong>Login URL:</strong> <a href="${loginUrl}">${loginUrl}</a></p>
-          <p style="margin:5px 0;"><strong>Email:</strong> ${escapeHtml(rawEmail)}</p>
-          <p style="margin:5px 0;"><strong>Password:</strong> ${passwordHtml}</p>
-        </div>
-        <p>When you log in for the first time, you will have the option to set your own password, or you can update it at any time in Settings.</p>
-        <p style="margin-top:25px;"><a href="${loginUrl}" style="background:#2563eb; color:#ffffff; padding:10px 20px; text-decoration:none; border-radius:6px; font-weight:bold; display:inline-block;">Sign In Now</a></p>
-      </div>`,
-      text: `Hello ${fullName},\n\nYour ${subAccountName} workspace is ready! Sign in as the sub-account owner:\n\nWorkspace: ${subAccountName}\nLogin: ${loginUrl}\nEmail: ${rawEmail}\n${passwordText}\n\nYou can change your password upon first login or later from Settings.`,
-    }, { credential: !viaFirebase });
-    return { subject: mail.subject, html: mail.html, text: mail.text };
+      heading: `Welcome to ${subAccountName}`,
+      greeting: `Hello ${fullName},`,
+      intro: "Your workspace is ready and you are its owner.",
+      rows: [["Workspace", subAccountName], ["Sign-in email", rawEmail], ["Login page", loginUrl]],
+      ...spec,
+      footer: "You can change your password any time in Settings.",
+    }, { brand: subAccountName }), { credential: !viaFirebase });
+    return { subject, html, text };
   };
-  // The set-password link is a credential (lib/credentialMail): platform SendGrid, else Firebase Auth's own email
-  // followed by the branded notice above (no link) through the sub-account's sender.
+  // The set-password link is a credential (lib/credentialMail): the platform's email service, else Firebase Auth's own
+  // email followed by the branded notice above (no link) through the sub-account's sender.
   const delivered = await deliverCredentialEmail({
-    to: rawEmail, kind: "password", continueUrl: loginUrl, senderName: subAccountName,
+    to: rawEmail, kind: "password", category: "owner_invite", continueUrl: loginUrl, senderName: subAccountName,
     makeLink: () => passwordSetupLink(rawEmail, loginUrl),
     linkMessage: (link) => ownerMail(link),
     notice: () => ownerMail("firebase"),
@@ -1867,7 +1878,7 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
     emailError,
     smsSent,
     smsError,
-    delivery: delivered.delivery, // "platform_sendgrid" | "firebase_auth" | null (see sendStaffAccessEmail)
+    delivery: delivered.delivery, // "platform_email" | "firebase_auth" | null (see sendStaffAccessEmail)
     // Only handed back when no e-mail reached the owner, so the agency can pass it on itself.
     tempPassword: emailSent ? undefined : tempPassword,
     uid: targetUid,
@@ -2250,7 +2261,7 @@ const addTeamMember = onCall(async (request) => {
     } catch {}
   }
 
-  // Attempt to send joining email via SendGrid
+  // Attempt to send the joining email
   let emailSent = false;
   let emailError = null;
 
@@ -2270,132 +2281,45 @@ const addTeamMember = onCall(async (request) => {
   //   setupLink: our one-time link (platform sender) | "firebase": Firebase emails its own "Reset your password"
   //   link (lib/credentialMail) | null: an existing login, no credential.
   const teamMail = async (setupLink) => {
-  const passwordHtml = !setupLink
-    ? "Use your existing password"
-    : setupLink === "firebase"
-      ? FIREBASE_RESET_HINT_HTML
-      : `<a href="${escapeHtml(setupLink)}" style="color:#2563eb;">Set your password</a>`;
-  const passwordText = !setupLink
-    ? "Password: use your existing password"
-    : setupLink === "firebase"
-      ? `Password: ${FIREBASE_RESET_HINT_TEXT}.`
-      : `Set your password (one-time link): ${setupLink}`;
-  const emailHtml = `
-  <!DOCTYPE html>
-  <html>
-  <head>
-    <meta charset="utf-8">
-    <title>Welcome to Nirantar CRM</title>
-  </head>
-  <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b;">
-    <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; padding: 32px 16px;">
-      <tr>
-        <td align="center">
-          <table width="100%" max-width="580" style="max-width: 580px; background-color: #ffffff; border-radius: 20px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);">
-            <!-- Header Banner -->
-            <tr>
-              <td style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); padding: 36px 32px; text-align: center;">
-                <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">Welcome to ${escapeHtml(agencyName)}</h1>
-                <p style="margin: 8px 0 0 0; color: #94a3b8; font-size: 13px;">Your team workspace on Nirantar CRM</p>
-              </td>
-            </tr>
-            
-            <!-- Body Content -->
-            <tr>
-              <td style="padding: 32px;">
-                <p style="font-size: 15px; line-height: 24px; margin-top: 0; color: #334155;">
-                  Hello <strong>${escapeHtml(fullName)}</strong>,
-                </p>
-                <p style="font-size: 14px; line-height: 22px; color: #475569;">
-                  You have been added to <strong>${escapeHtml(agencyName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>. Your account has been activated and is ready to use.
-                </p>
-
-                <!-- Credentials Card -->
-                <div style="background-color: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 14px; padding: 20px; margin: 24px 0;">
-                  <p style="margin: 0 0 12px 0; font-size: 12px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.5px;">
-                    Your Login Credentials
-                  </p>
-                  <table width="100%" cellpadding="4" cellspacing="0" style="font-size: 14px;">
-                    <tr>
-                      <td width="110" style="color: #64748b; font-weight: 600;">Email:</td>
-                      <td style="color: #0f172a; font-family: monospace; font-size: 14px; font-weight: 700;">${escapeHtml(cleanEmail)}</td>
-                    </tr>
-                    <tr>
-                      <td width="110" style="color: #64748b; font-weight: 600;">Password:</td>
-                      <td style="color: #2563eb; font-family: monospace; font-size: 15px; font-weight: 700;">${passwordHtml}</td>
-                    </tr>
-                    <tr>
-                      <td width="110" style="color: #64748b; font-weight: 600;">Role:</td>
-                      <td style="color: #0f172a; font-weight: 600;">${escapeHtml(roleDisplay)}</td>
-                    </tr>
-                  </table>
-                </div>
-
-                <!-- How to Log In -->
-                <div style="background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 14px 16px; border-radius: 8px; margin-bottom: 28px;">
-                  <p style="margin: 0; font-size: 12px; color: #1e40af; line-height: 18px;">
-                    <strong>Two Easy Ways to Log In:</strong><br/>
-                    1. <strong>Password Login</strong>: Enter your email and the password you set (or the one shown above).<br/>
-                    ${cleanPhone ? `2. <strong>OTP Login</strong>: Log in using your registered phone (${escapeHtml(cleanPhone)}) with a one-time SMS passcode.<br/>` : `2. <strong>OTP Login</strong>: You can also link your mobile number in Profile Settings for 1-click OTP logins.<br/>`}
-                  </p>
-                </div>
-
-                <!-- Call to Action Button -->
-                <div style="text-align: center; margin: 32px 0;">
-                  <a href="${loginUrl}" style="background-color: #2563eb; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 14px 32px; border-radius: 12px; display: inline-block; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);">
-                    Log In to Your CRM Account
-                  </a>
-                </div>
-
-                <p style="font-size: 12px; color: #94a3b8; line-height: 18px; text-align: center; margin-bottom: 0;">
-                  Tip: For security, you can change your password anytime after logging in via Settings &rarr; Profile.
-                </p>
-              </td>
-            </tr>
-
-            <!-- Footer -->
-            <tr>
-              <td style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 20px 32px; text-align: center; font-size: 11px; color: #94a3b8;">
-                &copy; ${new Date().getFullYear()} Nirantar CRM. This invitation was sent by ${escapeHtml(callerProfile.display_name || callerProfile.email)}.
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
-  </html>
-  `;
-  const mail = await buildSystemEmail(db, targetAgencyId, "invite", {
-    invitee_name: fullName,
-    sub_account_name: agencyName,
-    role: roleDisplay,
-    link: setupLink && setupLink !== "firebase" ? setupLink : loginUrl,
-    login_details: `<p><strong>Email:</strong> ${escapeHtml(cleanEmail)}<br/><strong>Password:</strong> ${passwordHtml}<br/><a href="${escapeHtml(loginUrl)}">Log in</a></p>`,
-  }, {
-    subject: `Welcome to ${agencyName} - Your Login Credentials`,
-    html: emailHtml,
-    text: `Hello ${fullName},\n\nYou have been added to ${agencyName} as a ${roleDisplay}.\n\nYour Login Credentials:\nEmail: ${cleanEmail}\n${passwordText}\nLogin URL: ${loginUrl}\n\nYou can log in using either your password or via OTP.\n\nBest regards,\n${agencyName}`,
-  }, { credential: Boolean(setupLink && setupLink !== "firebase") });
-  return { subject: mail.subject, html: mail.html, text: mail.text };
+    const ownLink = Boolean(setupLink && setupLink !== "firebase");
+    const { spec } = accessSteps(setupLink, cleanEmail, loginUrl);
+    const passwordHtml = !setupLink
+      ? "Use your existing password"
+      : ownLink ? `<a href="${escapeHtml(setupLink)}">Set your password</a>` : FIREBASE_RESET_HINT_HTML;
+    const { subject, html, text } = await buildSystemEmail(db, targetAgencyId, "invite", {
+      invitee_name: fullName,
+      sub_account_name: agencyName,
+      role: roleDisplay,
+      link: ownLink ? setupLink : loginUrl,
+      login_details: `<p><strong>Email:</strong> ${escapeHtml(cleanEmail)}<br/><strong>Password:</strong> ${passwordHtml}<br/><a href="${escapeHtml(loginUrl)}">Log in</a></p>`,
+    }, renderEmail({
+      subject: `Welcome to ${agencyName}`,
+      heading: `Welcome to ${agencyName}`,
+      greeting: `Hello ${fullName},`,
+      intro: `You have been added to ${agencyName} as a ${roleDisplay}. Your account is active and ready to use.`,
+      rows: [["Sign-in email", cleanEmail], ["Role", roleDisplay], ["Login page", loginUrl]],
+      ...spec,
+      footer: `This invitation was sent by ${callerProfile.display_name || callerProfile.email || agencyName}.`,
+    }, { brand: agencyName }), { credential: ownLink });
+    return { subject, html, text };
   };
 
   let delivery = null;
   if (isExisting) {
     // An existing login: a notice only (their password is theirs), through the usual sender.
     try {
-      await sendEmailInternal({ to: cleanEmail, ...(await teamMail(null)), senderName: agencyName, subAccountId: subAccountsList[0] || null });
+      await sendEmailInternal({ to: cleanEmail, ...(await teamMail(null)), senderName: agencyName, subAccountId: subAccountsList[0] || null, category: "notification" });
       emailSent = true;
       delivery = "tenant";
     } catch (err) {
       console.warn("Could not dispatch joining email:", err.message);
-      emailError = err.message;
+      emailError = err.userMessage || err.message;
     }
   } else {
-    // The set-password link is a credential (lib/credentialMail): platform SendGrid, else Firebase Auth's own email
-    // followed by the branded notice (no link) through the agency's / first sub-account's sender.
+    // The set-password link is a credential (lib/credentialMail): the platform's email service, else Firebase Auth's own
+    // email followed by the branded notice (no link) through the agency's / first sub-account's sender.
     const delivered = await deliverCredentialEmail({
-      to: cleanEmail, kind: "password", continueUrl: loginUrl, senderName: agencyName,
+      to: cleanEmail, kind: "password", category: "team_invite", continueUrl: loginUrl, senderName: agencyName,
       makeLink: () => passwordSetupLink(cleanEmail, loginUrl),
       linkMessage: (link) => teamMail(link),
       notice: () => teamMail("firebase"),
@@ -2426,7 +2350,7 @@ const addTeamMember = onCall(async (request) => {
     tempPassword: emailSent || !finalPassword ? undefined : finalPassword,
     emailSent,
     emailError,
-    delivery, // "platform_sendgrid" | "firebase_auth" | "tenant" (existing login, notice only) | null
+    delivery, // "platform_email" | "firebase_auth" | "tenant" (existing login, notice only) | null
   };
 });
 
@@ -2845,6 +2769,7 @@ const revokeSubAccountInvite = onCall(async (request) => {
 
 module.exports = {
   getUserDoc,
+  brandOfLogin,
   existingLoginProblem,
   EMAIL_PROVING_PROVIDERS,
   countActivePlatformAdmins,

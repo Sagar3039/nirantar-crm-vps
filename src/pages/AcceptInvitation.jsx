@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { httpsCallable } from "@/lib/callable";
-import { sendEmailVerification } from "firebase/auth";
 import {
   Building2,
   ShieldCheck,
@@ -16,6 +15,8 @@ import {
   RefreshCw
 } from "lucide-react";
 import { functions, auth } from "@/lib/firebase";
+import { sendVerificationEmail } from "@/lib/accountEmails";
+import { userErrorMessage } from "@/lib/errorMessage";
 import { useAuth, PENDING_INVITE_KEY } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { useNoIndex } from "@/hooks/usePageHead";
@@ -44,7 +45,7 @@ export default function AcceptInvitation() {
   // Restricted invites need a verified email: after a password sign-up we email a verification link and wait here.
   const [needsVerify, setNeedsVerify] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
-  const [verifyMailSent, setVerifyMailSent] = useState(false);
+  const [verifyMail, setVerifyMail] = useState("idle"); // "idle" | "sent" | "failed" | "verified" (nothing to send)
 
   // 1. Fetch and validate invitation details
   const fetchInvite = useCallback(async () => {
@@ -86,25 +87,21 @@ export default function AcceptInvitation() {
     fetchInvite();
   }, [fetchInvite]);
 
-  const sendVerificationMail = async () => {
-    if (!auth.currentUser || verifyMailSent) return;
-    try {
-      await sendEmailVerification(auth.currentUser);
-      setVerifyMailSent(true);
-    } catch (err) {
-      console.warn("Could not send verification email:", err);
-      toast.error("Could not send the verification email. Please try again in a minute.");
-    }
-  };
-
-  const resendVerification = async () => {
-    if (!auth.currentUser) return;
+  /** Emails the confirmation link (it returns to this page). The page only says "we emailed" once that worked. */
+  const sendVerificationMail = async ({ again = false } = {}) => {
+    if (!auth.currentUser || (verifyMail === "sent" && !again)) return;
     setVerifyBusy(true);
     try {
-      await sendEmailVerification(auth.currentUser);
-      toast.success("Verification email sent again");
+      const { sent, alreadyVerified } = await sendVerificationEmail(window.location.href);
+      if (!sent && !alreadyVerified) throw new Error("Could not send the verification email. Try again in a few minutes.");
+      setVerifyMail(sent ? "sent" : "verified");
+      if (again && sent) toast.success("Verification email sent again");
     } catch (err) {
-      toast.error(err?.code === "auth/too-many-requests" ? "Too many requests - wait a minute and try again." : "Could not send the verification email.");
+      console.warn("Could not send verification email:", err?.code || err?.message);
+      setVerifyMail((was) => (was === "sent" ? was : "failed"));
+      toast.error(err?.code === "auth/too-many-requests"
+        ? "Too many requests. Wait a minute and try again."
+        : userErrorMessage(err, "Could not send the verification email. Try again in a few minutes."));
     } finally {
       setVerifyBusy(false);
     }
@@ -140,8 +137,8 @@ export default function AcceptInvitation() {
       if (invite.email_restricted && !auth.currentUser.emailVerified) {
         await auth.currentUser.reload();
         if (!auth.currentUser.emailVerified) {
-          await sendVerificationMail();
           setNeedsVerify(true);
+          await sendVerificationMail();
           return;
         }
         await auth.currentUser.getIdToken(true); // refresh the token so the server sees email_verified
@@ -163,6 +160,7 @@ export default function AcceptInvitation() {
       console.error("Accept invite error:", err);
       if (err?.details?.reason === "email-not-verified") {
         setNeedsVerify(true);
+        await sendVerificationMail();
         return;
       }
       toast.error(err?.message || "Could not accept invitation link");
@@ -354,14 +352,22 @@ export default function AcceptInvitation() {
                   <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-amber-500/15 text-amber-200"><Mail className="h-4 w-4" /></div>
                   <p className="text-xs font-semibold text-amber-200">Verify your email to join</p>
                   <p className="text-[11px] leading-relaxed text-amber-200">
-                    This invitation is restricted to one address, so we need to confirm it is yours. Open the verification link we emailed to{" "}
-                    <strong>{user.email}</strong>, then come back and continue.
+                    This invitation is restricted to one address, so we need to confirm it is yours.{" "}
+                    {verifyMail === "sent" ? (
+                      <>Open the verification link we emailed to <strong>{user.email}</strong>, then come back and continue.</>
+                    ) : verifyMail === "verified" ? (
+                      <><strong>{user.email}</strong> is already verified. Choose continue.</>
+                    ) : verifyMail === "failed" ? (
+                      <>We couldn&apos;t email a verification link to <strong>{user.email}</strong>. Choose Resend email to try again.</>
+                    ) : (
+                      <>Sending a verification link to <strong>{user.email}</strong>…</>
+                    )}
                   </p>
                   <div className="flex items-center justify-center gap-2">
                     <button type="button" onClick={continueAfterVerify} disabled={verifyBusy} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[8px] bg-blue-600 px-3 text-[11px] font-semibold text-white hover:bg-[#3b76f6] disabled:opacity-50">
                       {verifyBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />} I&apos;ve verified - continue
                     </button>
-                    <button type="button" onClick={resendVerification} disabled={verifyBusy} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[8px] border border-amber-500/30 bg-[#0f1011] px-3 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50">
+                    <button type="button" onClick={() => sendVerificationMail({ again: true })} disabled={verifyBusy} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[8px] border border-amber-500/30 bg-[#0f1011] px-3 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50">
                       <RefreshCw className="h-3 w-3" /> Resend email
                     </button>
                   </div>

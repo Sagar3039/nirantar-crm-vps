@@ -1487,14 +1487,12 @@ export default function Team({ inSettings = false }) {
               <div>
                 {createdMemberResult?.emailSent ? (
                   <p>
-                    We sent a welcome email with sign-in details to{" "}
+                    We emailed the sign-in details to{" "}
                     <span className="font-medium text-ink-2">{createdMemberResult?.member?.email}</span>.
                   </p>
                 ) : (
                   <p className="mt-1 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-left text-[12.5px] text-amber-300">
-                    {/verified Sender Identity/i.test(createdMemberResult?.emailError || "")
-                      ? "The account is ready, but the welcome email was not sent because your SendGrid sender email is not verified. Share the details below with them, then verify the sender in Settings → Email Services."
-                      : `The account is ready, but the welcome email was not sent (${createdMemberResult?.emailError || "email service pending"}). Share the details below with them.`}
+                    The account is ready, but the welcome email was not sent{createdMemberResult?.emailError ? ` (${createdMemberResult.emailError.replace(/\.+$/, "")})` : ""}. Share the details below with them.
                   </p>
                 )}
               </div>

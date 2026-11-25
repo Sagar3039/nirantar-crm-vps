@@ -1,5 +1,3 @@
-const { admin } = require("./admin");
-
 /** Escapes text for use inside HTML (names and emails are typed by users and must not become markup). */
 function escapeHtml(value) {
   return String(value ?? "")
@@ -18,18 +16,33 @@ function maskEmail(email) {
 }
 
 /**
- * A one-time Firebase link where the person sets their own password, so the password itself never has to be emailed
- * or texted. Returns null if the link could not be made (callers then fall back to the old temporary password).
+ * A one-time Firebase link made on the server, so the email that carries it is ours:
+ *   "password"      set / reset the password (which also confirms the address)
+ *   "verify_email"  confirm the address
+ *   "change_email"  confirm `newEmail` and move the login to it
+ *   "sign_in"       sign in without a password; lands on `continueUrl`
+ * Returns null when it can't be made (the caller then uses Firebase's own email). The link is never logged.
  */
-async function passwordSetupLink(email, continueUrl) {
+async function authLink(kind, email, continueUrl, { newEmail = null } = {}) {
+  const settings = continueUrl ? { url: continueUrl, ...(kind === "sign_in" ? { handleCodeInApp: true } : {}) } : undefined;
   try {
-    const auth = admin.auth();
-    if (typeof auth.generatePasswordResetLink !== "function") return null;
-    return (await auth.generatePasswordResetLink(email, continueUrl ? { url: continueUrl } : undefined)) || null;
+    const auth = require("./admin").admin.auth();
+    const make = {
+      password: () => auth.generatePasswordResetLink(email, settings),
+      verify_email: () => auth.generateEmailVerificationLink(email, settings),
+      change_email: () => auth.generateVerifyAndChangeEmailLink(email, newEmail, settings),
+      sign_in: () => auth.generateSignInWithEmailLink(email, settings),
+    }[kind];
+    return (await make()) || null;
   } catch (err) {
-    console.warn("Could not create a password setup link:", err.message);
+    console.warn(`Could not create a ${kind} link: ${err?.code || err?.message}`);
+    // The app's address is missing from Firebase's authorized domains: the link still works, it just doesn't lead back.
+    if (err?.code === "auth/unauthorized-continue-uri" && continueUrl && kind !== "sign_in") return authLink(kind, email, null, { newEmail });
     return null;
   }
 }
 
-module.exports = { escapeHtml, maskEmail, passwordSetupLink };
+/** A one-time link where the person sets their own password, so a password itself is never emailed or texted. */
+const passwordSetupLink = (email, continueUrl) => authLink("password", email, continueUrl);
+
+module.exports = { escapeHtml, maskEmail, authLink, passwordSetupLink };

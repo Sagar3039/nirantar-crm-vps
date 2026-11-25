@@ -121,6 +121,7 @@ const NOT_WORKSPACE_DATA = [
   "BillingNotice", "BillingReconciliation", // billing e-mail idempotency records, reconciliation reports: ids and counts only
   "BillingCreditNote", "TaxDocCounter", // platform / agency credit notes and GST document-number counters (billing/gst.js)
   "OAuthStates", "CalendarSecrets", "RateLimits", "TenantLock", "MemberClaim", "SubAccountCreateLock",
+  "LoginCode", // email sign-in codes: salted hashes keyed by a hash of the address (no address, no code), gone within the hour
   "AccountDeletionRequest",
   "PushDevice", // a person's browsers that get push notifications (FCM tokens), keyed by user; removed with their login
   "messages", // ChatSession/{id}/messages, exported with ChatSession
