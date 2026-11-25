@@ -75,6 +75,9 @@ const AddOns = lazyWithRetry(() => import('./pages/AddOns'));
 const AffiliatePortal = lazyWithRetry(() => import('./pages/AffiliatePortal'));
 const TemplateLibrary = lazyWithRetry(() => import('./pages/TemplateLibrary'));
 const Ideas = lazyWithRetry(() => import('./pages/Ideas'));
+const AccountSuggestions = lazyWithRetry(() => import('./pages/account/AccountSuggestions'));
+const SuggestionLink = lazyWithRetry(() => import('./pages/SuggestionLink'));
+const PlatformSuggestions = lazyWithRetry(() => import('./pages/platform/PlatformSuggestions'));
 const Notifications = lazyWithRetry(() => import('./pages/Notifications'));
 const MarketingPage = lazyWithRetry(() => import('./pages/LandingPage').then((m) => ({ default: m.MarketingPage })));
 const Login = lazyWithRetry(() => import('./pages/Login'));
@@ -220,6 +223,7 @@ const AuthenticatedApp = () => {
           <Route path="agencies" element={<PlatformAgencies />} />
           <Route path="sub-accounts" element={<PlatformSubAccounts />} />
           <Route path="users" element={<PlatformUsers />} />
+          <Route path="suggestions" element={<PlatformSuggestions />} />
           <Route path="settings" element={<PlatformSettings />} />
         </Route>
       </Route>
@@ -288,8 +292,12 @@ const AuthenticatedApp = () => {
         <Route path="app-marketplace" element={<AccountAppMarketplace />} />
         <Route path="mobile-app" element={<AccountMobileApp />} />
         <Route path="notifications" element={<Notifications />} />
+        <Route path="suggestions" element={<AccountSuggestions />} />
         <Route path="custom/:linkId" element={<CustomLinkFrame />} />
       </Route>
+      {/* Share links and notifications about a suggestion: opens the board of whoever follows it */}
+      <Route path="/suggestions" element={<SuggestionLink />} />
+      <Route path="/suggestions/:ideaId" element={<SuggestionLink />} />
       {/* Exact GoHighLevel URL format support */}
       <Route path="/v2/location/:accountId/contacts/import" element={<LocationImportRedirect />} />
       <Route path="*" element={<PageNotFound />} />

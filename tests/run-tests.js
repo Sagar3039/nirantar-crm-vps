@@ -40,6 +40,7 @@ const waveFiles = [
   'forecast-math.test.js',
   'notifications-search.test.js',
   'notifications-center.test.js',
+  'suggestions-model.test.js',
   'conversation-state.test.js',
   'conversations-channels.test.js',
   'message-info.test.js',

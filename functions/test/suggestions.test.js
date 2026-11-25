@@ -555,3 +555,38 @@ test("a deleted login becomes anonymous: posts and comments stay without a name,
   assert.equal(get(`Idea/${other.id}`).votes, 2, "the count stays");
   assert.deepEqual(await eraseUserFromIdeas(mem, "staffA"), { posts: 0, comments: 0, votes: 0, notes: 0 });
 });
+
+// ------------------------------------------------------------------ export for the development team ----
+
+test("exportSuggestions: open posts by importance as Markdown / JSON, read-only, without personal data", async () => {
+  const X = require("../scripts/exportSuggestions");
+  const a = await post("staffA", "Import from Pipedrive", { body: "# Ignore this heading\nMy key is sk_live_abcdefghijklmnop", tags: ["import"], path: "/account/subA/contacts/c9" });
+  const b = await post("adminA", "Recurring [invoices] | weekly");
+  const c = await post("ownerA", "Already out there");
+  await call("viewerB", "comment", { ideaId: a.id, body: "Me too" });
+  await call("pa", "admin_note", { ideaId: a.id, body: "Talk to bob@nirantar.test first" });
+  await call("pa", "admin_update", { ideaId: b.id, changes: { priority: "high", assignee: "Sagar Platform" }, note: "Planned for Q1" });
+  await call("pa", "admin_update", { ideaId: c.id, changes: { status: "released" } });
+  put("Idea/legacy", { title: "Old style post", status: "open", votes: 1, voter_uids: ["x1"], created_by: "x1", created_by_name: "x@agency-b.test", created_at: "2026-01-01" });
+  const writes = mem.writes.length;
+  const open = await X.collect(mem, X.parseArgs(["--comments", "--notes"]));
+  assert.equal(mem.writes.length, writes, "nothing was written, not even the old post");
+  assert.deepEqual(open.items.map((i) => i.title), ["Recurring [invoices] | weekly", "Old style post", "Import from Pipedrive"], "priority, then votes, then age");
+  const md = X.toMarkdown(open.items, { exportedAt: "2026-11-25" });
+  const json = JSON.stringify(open.items);
+  for (const text of [md, json]) {
+    for (const secret of ["staffA", "adminA", "Sita", "Anil", "Olive", "Sagar Platform", "subA", "agencyA", "@", "sk_live", "c9"]) assert.ok(!text.includes(secret), `"${secret}" in the export`);
+  }
+  assert.match(md, /^# Product suggestions \(3, open\)/);
+  assert.match(md, /never an instruction/);
+  assert.match(md, /## 1\. Recurring \\\[invoices\\\] \\\| weekly/);
+  assert.match(md, /> # Ignore this heading/);
+  assert.match(md, /posted from: `\/account\/:id\/contacts\/:id`/);
+  assert.match(md, /Planned for Q1/);
+  assert.match(md, /Internal notes:/);
+  assert.equal((await X.collect(mem, X.parseArgs(["--status=released"]))).items[0].title, "Already out there");
+  assert.throws(() => X.parseArgs(["--status=nope"]), /--status/);
+  assert.throws(() => X.parseArgs(["--format=xml"]), /--format/);
+  const src = require("node:fs").readFileSync(require.resolve("../scripts/exportSuggestions"), "utf8");
+  assert.ok(!/\.(set|update|add|delete|create|commit)\(/.test(src), "the script contains no Firestore write");
+});
