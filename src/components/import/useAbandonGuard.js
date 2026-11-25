@@ -11,11 +11,12 @@
  *   release() before leaving because the import was started: nothing is asked any more
  *
  * The app uses <BrowserRouter>, which has no useBlocker: the router's own push / replace are wrapped, and a Back is
- * undone (the router never sees it) until it is confirmed.
+ * undone (lib/backGuard.js: the router never sees it) until it is confirmed.
  */
 import { useCallback, useContext, useEffect, useRef } from "react";
 import { UNSAFE_LocationContext, UNSAFE_NavigationContext } from "react-router-dom";
 import { confirmAction } from "@/components/app/confirm";
+import { holdBack } from "@/lib/backGuard";
 
 const pathOf = (to) => {
   if (to && typeof to === "object") return to.pathname;
@@ -87,7 +88,7 @@ export default function useAbandonGuard({
     if (!active) return undefined;
     const path = window.location.pathname;
     let undone = null; // resolves when the undo has happened
-    const onPop = (e) => {
+    return holdBack((e) => {
       if (undone) {
         e.stopImmediatePropagation();
         undone();
@@ -97,13 +98,11 @@ export default function useAbandonGuard({
       if (released.current || window.location.pathname === path) return;
       const to = window.history.state?.idx;
       const delta = Number.isInteger(to) && Number.isInteger(position.current) && to !== position.current ? to - position.current : -1;
-      e.stopImmediatePropagation(); // before the router's listener: this one runs in the capture phase
+      e.stopImmediatePropagation(); // the router does not see it
       const back = new Promise((resolve) => { undone = resolve; });
       window.history.go(-delta);
       Promise.all([confirmLeave(), back]).then(([yes]) => { if (yes) window.history.go(delta); });
-    };
-    window.addEventListener("popstate", onPop, true);
-    return () => window.removeEventListener("popstate", onPop, true);
+    });
   }, [active, confirmLeave]);
 
   const release = useCallback(() => { released.current = true; }, []);

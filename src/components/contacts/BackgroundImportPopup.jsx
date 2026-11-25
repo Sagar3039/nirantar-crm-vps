@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, CheckCircle2, AlertCircle, X, ChevronDown, ChevronUp } from "lucide-react";
 import { confirmAction } from "@/components/app/confirm";
+import "@/lib/backGuard"; // loaded with the app, before the router mounts (see there)
 import { cancelActiveImport, importPhaseLine, useBackgroundImport } from "@/lib/backgroundImport";
 
 export default function BackgroundImportPopup() {
