@@ -2223,6 +2223,42 @@
           "order": "ASCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "import_lists",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "created_date",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "import_lists",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "created_date",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [

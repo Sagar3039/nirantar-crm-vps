@@ -509,3 +509,18 @@ describe('pace of a large import (the triggers behind every contact must keep up
   });
   it('no pace: never waits', async () => { await createPacer()(1e9); });
 });
+
+describe('the smart list of an import', () => {
+  it('an updated contact is added to the list, keeps its other lists and gets no tag', () => {
+    const patch = buildImportUpdate({ first_name: 'A', email: 'a@x.com', tags: [], import_lists: ['import_b'] }, { id: '1', first_name: 'A', email: 'a@x.com', tags: ['vip'], import_lists: ['import_a'] });
+    assert.deepEqual(patch, { import_lists: ['import_b'] }); // written with arrayUnion
+  });
+  it('already in the list: nothing to write', () => {
+    assert.equal(buildImportUpdate({ email: 'a@x.com', import_lists: ['import_a'] }, { id: '1', email: 'a@x.com', import_lists: ['import_a'] }), null);
+  });
+  it('a list key never replaces the lists of a contact', async () => {
+    const ops = [];
+    await batchImportContacts([{ first_name: 'B', email: 'b@x.com', import_lists: ['import_b'] }], null, [{ id: '9', first_name: 'B', email: 'b@x.com', import_lists: ['import_a'] }], null, { mode: 'create_update', write: { newId: () => 'n', commit: async (o) => { ops.push(...o); }, saveOne: async () => {}, addToTags: (v) => ({ union: v }), batchSize: 10, inFlight: 1 } });
+    assert.deepEqual(ops[0].data?.import_lists ?? 'released', ops[0].data ? { union: ['import_b'] } : 'released');
+  });
+});

@@ -2,14 +2,14 @@
  * How the Contacts list of a LARGE sub-account gets one page (pure: no React, no Firebase).
  *
  * planContactList(spec) picks the cheapest way that gives the right answer:
- *   { kind: "indexed", filters: { status?, source?, tags? }, direction }  one page read straight from Firestore
+ *   { kind: "indexed", filters: { status?, source?, tags?, importList? }, direction }  one page straight from Firestore
  *   { kind: "ids", ids }                                                  a saved list of given contacts
  *   { kind: "server", spec }                                              the contactsQuery callable: search, smart-list
  *                                                                         conditions, any other sort, combined filters
  * spec: { search, status, listStatus (a default list: Leads, Customers, ...), source, tag, hasPhone, hasEmail, conditions (filter groups), list (SmartList doc) | null,
  *         listTag (an import list known only by its tag), sortField, sortDirection }
  */
-import { countConditions, filtersOf } from "./smartListFilter.js";
+import { countConditions, filtersOf, importListKey } from "./smartListFilter.js";
 
 const capitalise = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -84,6 +84,12 @@ export function planContactList(spec = {}) {
     const f = filtersOf(list);
     const ids = Array.isArray(list.contact_ids) ? list.contact_ids.filter(Boolean) : [];
     if (countConditions(f) > 0) return server;
+    const key = importListKey(list);
+    if (key) {
+      if (ids.length || Object.keys(filters).length) return server;
+      filters.importList = key;
+      return { kind: "indexed", filters, direction: s.sortDirection };
+    }
     if (ids.length) return Object.keys(filters).length ? server : { kind: "ids", ids };
   }
   // One narrowing filter has an index with the date; two at once do not.

@@ -98,7 +98,7 @@ function hash53(str, seed) {
 }
 
 /** What differs between two runs of the same file: the dates, the tags the import adds, the resolved owner. */
-const NOT_THE_ROW = new Set(["created_date", "updated_at", "created_by_id", "created_by_name", "created_source", "import_file", "tags", "assigned_to"]);
+const NOT_THE_ROW = new Set(["created_date", "updated_at", "created_by_id", "created_by_name", "created_source", "import_file", "tags", "import_lists", "assigned_to"]);
 
 /**
  * A row without an email or phone can't be recognised by them when an import that stopped half-way is run again. It gets
@@ -121,7 +121,7 @@ function slimmer(rows, mode) {
   const keys = new Set();
   const custom = new Set();
   if (mode === "create_update" || mode === "update") {
-    ["status", "source", "tags", "last_activity"].forEach((k) => keys.add(k));
+    ["status", "source", "tags", "import_lists", "last_activity"].forEach((k) => keys.add(k));
     const addPath = (p) => (p.startsWith("custom_fields.") ? custom.add(p.slice(14)) : keys.add(p));
     for (const row of rows) {
       for (const k of Object.keys(row)) if (!IMPORT_PROTECTED_FIELDS.has(k) && !k.startsWith("_")) addPath(k);

@@ -655,7 +655,7 @@ export default function AccountContacts() {
       hasEmail: filters.hasEmail,
       conditions: advancedConditions,
       list: saved,
-      // A list made by an import that is not (yet) in the saved lists is known by its tag.
+      // A list made by an older import that is not in the saved lists is known by the tag those imports added.
       listTag: !isDefault && activeSmartList !== "All" && !saved ? `import_${activeSmartList.toLowerCase().replace(/[^a-z0-9_-]/g, "_")}` : null,
       sortField,
       sortDirection

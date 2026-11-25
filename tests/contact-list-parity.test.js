@@ -42,6 +42,7 @@ const contacts = Array.from({ length: 400 }, (_, i) => ({
   city: i % 2 ? 'Kolkata' : undefined,
   created_date: new Date(Date.UTC(2026, 0, 1) + i * 3600e3 * 7).toISOString(),
   last_activity_at: i % 3 === 0 ? undefined : new Date(Date.UTC(2026, 5, 1) + ((i * 97) % 400) * 3600e3).toISOString(),
+  import_lists: i % 10 === 0 ? ['import_nov'] : i % 10 === 1 ? ['import_old', 'import_nov'] : undefined,
   dnd_settings: i % 11 === 0 ? { all: true } : i % 13 === 0 ? { sms: true } : undefined,
   custom_fields: { cf1: i % 4 ? String(i) : '', cf2: new Date(Date.UTC(2025, i % 12, 1)).toISOString().slice(0, 10), cf3: i % 2 ? 'Manager' : 'Owner' },
 }));
@@ -80,6 +81,9 @@ const SPECS = {
   'list of given contacts': { list: { id: 'l3', contact_ids: ['c0003', 'c0100', 'gone'] } },
   'given contacts plus a condition': { list: { id: 'l4', contact_ids: ['c0003'], filters: cond('status', 'is', 'churned') } },
   'import list known by its tag': { listTag: 'hot lead' },
+  'list of an import': { list: { id: 'l5', import_list: 'import_nov' } },
+  'list of an import plus a condition': { list: { id: 'l6', import_list: 'import_old', filters: cond('status', 'is', 'churned') } },
+  'list of an import inside a filter': { list: { id: 'l7', import_list: 'import_nov' }, status: 'customer' },
   'search inside a filtered list': { search: 'owner', status: 'lead', tag: 'vip' },
 };
 
@@ -166,6 +170,11 @@ describe('where a page of a large list comes from', () => {
     assert.deepEqual(planContactList({ tag: 'hot lead' }).filters.tags, ['hot lead', 'HOT LEAD', 'Hot lead', 'Hot Lead']);
     assert.equal(kind({ listTag: 'import_nov' }), 'indexed');
     assert.equal(kind({ list: { id: 'l', filters: null } }), 'indexed');
+  });
+  it('the list of an import: straight from the database, unless something narrows it', () => {
+    assert.deepEqual(planContactList({ list: { id: 'l', import_list: 'import_nov' } }), { kind: 'indexed', filters: { importList: 'import_nov' }, direction: 'desc' });
+    assert.equal(kind({ list: { id: 'l', import_list: 'import_nov' }, status: 'lead' }), 'server');
+    assert.equal(kind({ list: { id: 'l', import_list: 'import_nov', filters: cond('email', 'is', 'a') } }), 'server');
   });
   it('contradicting statuses: nothing to look for', () => assert.equal(kind({ listStatus: 'lead', status: 'customer' }), 'none'));
   it('given contacts: by id, unless something narrows them', () => {

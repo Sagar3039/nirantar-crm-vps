@@ -4,7 +4,7 @@
  *   AccountContacts.jsx (search, quick filters, sort), src/lib/smartListFilter.js (conditions),
  *   src/lib/contactListModel.js (last activity / DND / opportunity value sort), src/lib/crmModel.js (duplicates).
  */
-const { evaluateFilters, filtersOf, customFieldTypes } = require("../automation/smartListEval");
+const { evaluateFilters, filtersOf, importListKey, customFieldTypes } = require("../automation/smartListEval");
 const { lastActivityOf } = require("../lib/lastActivity");
 
 const low = (v) => String(v ?? "").trim().toLowerCase();
@@ -129,14 +129,15 @@ function buildMatcher(spec, { list = null, types = {}, members = [], now = Date.
   const digits = /^[\d\s()+.-]+$/.test(search) ? search.replace(/\D/g, "") : "";
   const listFilters = list ? filtersOf(list) : null;
   const listIds = list && Array.isArray(list.contact_ids) && list.contact_ids.length ? new Set(list.contact_ids.map(String)) : null;
+  const listKey = importListKey(list);
   const listConds = countConditions(listFilters) > 0;
   const hasTag = (c, t) => Array.isArray(c.tags) && c.tags.some((x) => low(x) === t);
   return (c) => {
     if (spec.listStatus && c.status !== spec.listStatus) return false;
     if (list) {
-      const inIds = listIds ? listIds.has(c.id) : false;
-      if (listIds) {
-        if (!inIds && !(listConds && matchesConditions(c, listFilters, ctx))) return false;
+      const inImport = Boolean(listIds?.has(c.id)) || Boolean(listKey && Array.isArray(c.import_lists) && c.import_lists.includes(listKey));
+      if (listIds || listKey) {
+        if (!inImport && !(listConds && matchesConditions(c, listFilters, ctx))) return false;
       } else if (!matchesConditions(c, listFilters, ctx)) return false;
     }
     if (listTag && !hasTag(c, listTag)) return false;

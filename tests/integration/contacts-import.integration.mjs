@@ -402,7 +402,7 @@ check('large: the cached count was dropped', (await countContacts('big')) === 26
 const again = await act(async () => bg.runBackgroundImport({ accountId: 'big', fileName: 'small.csv', importMode: 'create', contactsToImport: rowsOf([{ first_name: 'New', email: 'new@x.com' }, { first_name: 'Two', email: 'two@x.com' }, { first_name: 'x' }, { first_name: 'y' }, { first_name: 'Only a name' }]) }));
 check('large: the same file again adds nothing twice (also a row with only a name)', again?.skippedDuplicates === 2 && again?.imported === 3, JSON.stringify(again));
 
-const many = Array.from({ length: 5200 }, (_, i) => ({ first_name: `N${i}`, email: `n${i}@big.com` }));
+const many = Array.from({ length: 1200 }, (_, i) => ({ first_name: `N${i}`, email: `n${i}@big.com` }));
 Object.assign(mock.reads, { docs: 0, byColl: {}, largest: 0 });
 const phases = new Set();
 const unsubscribe = bg.subscribeImport((j) => { if (bg.importPhaseLine(j)) phases.add(bg.importPhaseLine(j).replace(/[\d,]+ of/, 'N of')); });
@@ -412,12 +412,12 @@ await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 held = closingTabAsks();
 const big = await act(async () => running);
 unsubscribe();
-check('large: 5,200 contacts imported, with one id each', big?.imported === 5200 && new Set(big.createdIds).size === 5200 && big.createdIds.every((id) => store.has(`Contact/${id}`)), JSON.stringify({ ...big, createdIds: big?.createdIds?.length }));
-check('large: the duplicate check shows its progress', [...phases].some((x) => x === 'Checking for duplicates… N of 5,200'), [...phases].join(' | '));
+check('large: 1,200 contacts imported, with one id each', big?.imported === 1200 && new Set(big.createdIds).size === 1200 && big.createdIds.every((id) => store.has(`Contact/${id}`)), JSON.stringify({ ...big, createdIds: big?.createdIds?.length }));
+check('large: the duplicate check shows its progress', [...phases].some((x) => x === 'Checking for duplicates… N of 1,200'), [...phases].join(' | '));
 check('large: closing the tab is held while it runs, not after', held && !closingTabAsks(), String(held));
 const smart = [...store.entries()].find(([k, v]) => k.startsWith('SmartList/') && v.name === 'Many')?.[1];
-check('large: its smart list holds the tag, not thousands of ids', smart?.tag === 'import_many' && !('contact_ids' in smart), JSON.stringify(smart).slice(0, 200));
-check('large: every new contact carries that tag', big.createdIds.length === 5200 && big.createdIds.every((id) => store.get(`Contact/${id}`).tags.includes('import_many')));
+check('large: its smart list knows its contacts by a key, not by thousands of ids or a tag', smart?.import_list === 'import_many' && !smart?.tag && !('contact_ids' in (smart || {})), JSON.stringify(smart || {}).slice(0, 200));
+check('large: every new contact is in that list and got no tag from the import', big.createdIds.length === 1200 && big.createdIds.every((id) => { const c = store.get(`Contact/${id}`); return c.import_lists?.[0] === 'import_many' && !(c.tags || []).some((t) => /^import/i.test(t)); }));
 
 // Cancelling a running import from the popup (imports started outside a sub-account page)
 w.history.replaceState(null, '', '/contacts');

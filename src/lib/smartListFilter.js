@@ -252,15 +252,19 @@ export function countConditions(filters) {
   return (filters?.groups || []).reduce((n, g) => n + (g?.conditions || []).filter((c) => c && c.field).length, 0);
 }
 
+/** The key an import's list stands for, or null: its contacts carry it in import_lists. */
+export const importListKey = (list) => (typeof list?.import_list === "string" && list.import_list ? list.import_list : null);
+
 /**
- * Does the contact belong to the saved list? Lists built from an import (contact_ids) include those
- * contacts plus anything the conditions match.
+ * Does the contact belong to the saved list? Lists built from an import (import_list; older ones: contact_ids) include
+ * those contacts plus anything the conditions match.
  */
 export function matchesSmartList(contact, list, catalog = STANDARD_FIELDS, now = Date.now()) {
   const filters = filtersOf(list);
   const ids = Array.isArray(list?.contact_ids) ? list.contact_ids : [];
-  if (ids.length) {
-    if (ids.includes(contact.id)) return true;
+  const key = importListKey(list);
+  if (ids.length || key) {
+    if (ids.includes(contact.id) || (key && Array.isArray(contact.import_lists) && contact.import_lists.includes(key))) return true;
     return countConditions(filters) > 0 && evaluateFilters(contact, filters, catalog, now);
   }
   return evaluateFilters(contact, filters, catalog, now);

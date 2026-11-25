@@ -125,15 +125,22 @@ function filtersOf(list) {
 
 const countConditions = (filters) => (filters?.groups || []).reduce((n, g) => n + (g?.conditions || []).filter((c) => c && c.field).length, 0);
 
-/** Does the contact belong to the saved list? Import lists (contact_ids) include those contacts plus condition matches. */
+/** The key an import's list stands for, or null: its contacts carry it in import_lists (src/lib/backgroundImport.js). */
+const importListKey = (list) => (typeof list?.import_list === "string" && list.import_list ? list.import_list : null);
+
+/**
+ * Does the contact belong to the saved list? Import lists (import_list; older ones: contact_ids) include those contacts
+ * plus condition matches.
+ */
 function matchesSmartList(contact, list, types = {}, now = Date.now()) {
   const filters = filtersOf(list);
   const ids = Array.isArray(list?.contact_ids) ? list.contact_ids : [];
-  if (ids.length) {
-    if (ids.includes(contact.id)) return true;
+  const key = importListKey(list);
+  if (ids.length || key) {
+    if (ids.includes(contact.id) || (key && Array.isArray(contact.import_lists) && contact.import_lists.includes(key))) return true;
     return countConditions(filters) > 0 && evaluateFilters(contact, filters, types, now);
   }
   return evaluateFilters(contact, filters, types, now);
 }
 
-module.exports = { customFieldTypes, contactValue, evaluateCondition, evaluateFilters, filtersOf, matchesSmartList };
+module.exports = { customFieldTypes, contactValue, evaluateCondition, evaluateFilters, filtersOf, importListKey, matchesSmartList };

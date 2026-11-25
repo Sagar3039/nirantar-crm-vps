@@ -535,7 +535,7 @@ export const importPhoneKey = (v) => {
 export const IMPORT_PROTECTED_FIELDS = new Set([
   "id", "_id", "sub_account_id", "agency_id",
   "created_date", "created_at", "created_source", "created_by_name", "created_by_id",
-  "import_file", "source", "status", "tags", "custom_fields",
+  "import_file", "source", "status", "tags", "custom_fields", "import_lists",
 ]);
 
 const isBlank = (v) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
@@ -568,7 +568,7 @@ export const fieldPathSafe = (key) => typeof key === "string" && key.length > 0 
 
 /**
  * The partial update an import row applies to an existing contact: every non-empty mapped field,
- * custom fields merged per key, tags added (never removed). Status / source are only filled when
+ * custom fields merged per key, tags and the import's list added (never removed). Status / source are only filled when
  * the existing contact has none, so an import cannot demote a customer back to "lead".
  * Custom fields are written one field path each (custom_fields.<id>), so values the file does not map stay as they
  * are; only when a key can't be a field path is the merged map written instead (never both: Firestore refuses a
@@ -617,6 +617,10 @@ export function buildImportUpdate(row, existing = {}) {
   const have = new Set((Array.isArray(existing.tags) ? existing.tags : []).map((t) => String(t).toLowerCase()));
   const newTags = (Array.isArray(row?.tags) ? row.tags : []).filter((t) => t && !have.has(String(t).toLowerCase()));
   if (newTags.length) patch.tags = newTags; // applied with arrayUnion
+  // The import's smart list (backgroundImport.js): added to the lists the contact is in already.
+  const inLists = new Set(Array.isArray(existing.import_lists) ? existing.import_lists : []);
+  const newLists = (Array.isArray(row?.import_lists) ? row.import_lists : []).filter((k) => k && !inLists.has(k));
+  if (newLists.length) patch.import_lists = newLists; // applied with arrayUnion
   return Object.keys(patch).length ? patch : null;
 }
 
@@ -787,12 +791,13 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
       const base = step.target.row;
       foldedInto.set(base, [...(foldedInto.get(base) || []), step.row]);
       const extra = buildImportUpdate(step.row, base) || {};
-      const { tags: extraTags, ...rest } = extra;
+      const { tags: extraTags, import_lists: extraLists, ...rest } = extra;
       for (const [k, v] of Object.entries(rest)) {
         if (k.startsWith("custom_fields.")) base.custom_fields = { ...(base.custom_fields || {}), [k.slice(14)]: v };
         else base[k] = v;
       }
       if (extraTags?.length) base.tags = Array.from(new Set([...(base.tags || []), ...extraTags]));
+      if (extraLists?.length) base.import_lists = Array.from(new Set([...(base.import_lists || []), ...extraLists]));
     } else if (step.action === "update") work.push(step);
   }
 
@@ -817,9 +822,10 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
     }
     const patch = buildImportUpdate(step.row, step.target);
     if (!patch) return { kind: "update", id: step.target.id, noop: true };
-    const { tags, ...fields } = patch;
+    const { tags, import_lists: lists, ...fields } = patch;
     const data = { ...fields, updated_at: now, last_import_file: importMeta?.fileName || step.row?.import_file || "" };
     if (tags?.length) data.tags = writer.addToTags(tags);
+    if (lists?.length) data.import_lists = writer.addToTags(lists);
     return { kind: "update", id: step.target.id, data };
   };
 

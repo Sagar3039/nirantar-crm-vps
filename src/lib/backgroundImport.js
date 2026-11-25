@@ -19,8 +19,6 @@ const SKIP_REASON = {
 
 /** enrollContactsInWorkflow accepts at most this many contacts per call (MAX_BULK_ENROLL). */
 const ENROLL_CHUNK = 500;
-/** A smart list of a larger import holds its tag only: that many contact ids do not fit in one document. */
-const SMART_LIST_MAX_IDS = 5000;
 /** How many contacts are read to learn how this sub-account writes phones (importDuplicates.storedFormats). */
 const FORMAT_SAMPLE = 300;
 /** The Bulk Action is marked alive this often, whatever the import is busy with (a silent one is closed as dead). */
@@ -281,15 +279,17 @@ export async function runBackgroundImport({
   const shouldStop = () => tracker.cancelRequested;
   let counts = null; // what is saved so far
   try {
-    // 1. The chosen tags, and the tag that defines the import's smart list
-    const smartListImportTag =
+    // 1. The tags the person chose (an import never adds one of its own), and the import's smart list: each contact
+    //    keeps the list's key in import_lists, which is how the list finds them (smartListFilter.matchesSmartList).
+    const importListKey =
       createSmartList && smartListName.trim()
         ? `import_${smartListName.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "_")}`
         : null;
-    const extraTags = [...(addTags && Array.isArray(selectedTags) ? selectedTags : []), ...(smartListImportTag ? [smartListImportTag] : [])];
-    if (extraTags.length > 0) {
+    const extraTags = addTags && Array.isArray(selectedTags) ? selectedTags : [];
+    if (extraTags.length > 0 || importListKey) {
       await eachInSlices(rows, (c) => {
-        c.tags = Array.from(new Set([...(c.tags || []), ...extraTags]));
+        if (extraTags.length > 0) c.tags = Array.from(new Set([...(c.tags || []), ...extraTags]));
+        if (importListKey) c.import_lists = [importListKey];
       });
     }
 
@@ -382,9 +382,7 @@ export async function runBackgroundImport({
           name: smartListName.trim(),
           sub_account_id: accountId,
           status: "all",
-          tag: smartListImportTag,
-          // The tag alone defines a large import's list: so many ids would not fit (a document holds 1 MiB).
-          ...(rows.length <= SMART_LIST_MAX_IDS ? { contact_ids: createdIds || [] } : {}),
+          import_list: importListKey,
           import_file: displayName,
           created_at: completedAt,
           updated_at: completedAt

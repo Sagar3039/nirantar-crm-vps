@@ -188,7 +188,7 @@ async function teamOf(accountId) {
 async function resultIds(accountId, t, spec) {
   const key = JSON.stringify(spec);
   const ctx = await contextFor(accountId, t, spec);
-  const listStamp = ctx.list ? JSON.stringify([ctx.list.filters || null, ctx.list.updated_at || null, (ctx.list.contact_ids || []).length]) : "";
+  const listStamp = ctx.list ? JSON.stringify([ctx.list.filters || null, ctx.list.updated_at || null, ctx.list.import_list || null, (ctx.list.contact_ids || []).length]) : "";
   const hit = t.results.get(key);
   // "within the last N days" moves with the clock: a kept result is used for two minutes at most.
   if (hit && hit.listStamp === listStamp && Date.now() - hit.at < 2 * 60 * 1000) return hit.ids;

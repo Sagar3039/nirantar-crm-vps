@@ -170,11 +170,12 @@ export async function findContactsByKeys(accountId, { emails = [], phones = [] }
 
 /* ---- lists ------------------------------------------------------------------------------------------------------ */
 
-function listConds({ status, source, tags }) {
+function listConds({ status, source, tags, importList }) {
   const conds = [];
   if (status) conds.push(where("status", "==", status));
   if (source) conds.push(where("source", "==", source));
   if (tags?.length) conds.push(where("tags", "array-contains-any", tags.slice(0, IN_LIMIT)));
+  if (importList) conds.push(where("import_lists", "array-contains", importList));
   return conds;
 }
 
@@ -182,8 +183,8 @@ function listConds({ status, source, tags }) {
  * One page of the contact list straight from Firestore (newest or oldest first), optionally one status / source / tag.
  * `after`: the cursor the previous page returned. -> { contacts, cursor, hasMore }
  */
-export async function contactsPage(accountId, { status, source, tags, direction = "desc", pageSize = 20, after = null } = {}) {
-  const conds = [...listConds({ status, source, tags }), orderBy("created_date", direction === "asc" ? "asc" : "desc")];
+export async function contactsPage(accountId, { status, source, tags, importList, direction = "desc", pageSize = 20, after = null } = {}) {
+  const conds = [...listConds({ status, source, tags, importList }), orderBy("created_date", direction === "asc" ? "asc" : "desc")];
   if (after) conds.push(startAfter(after));
   const snap = await getDocs(contactsOf(accountId, ...conds, limit(pageSize + 1)));
   const docs = snap.docs.slice(0, pageSize);
