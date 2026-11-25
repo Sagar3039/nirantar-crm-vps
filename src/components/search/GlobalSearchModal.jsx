@@ -38,13 +38,14 @@ import {
   Loader2,
   Compass
 } from "lucide-react";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { collection, query, where, getDocs, limit } from "firebase/firestore";
 import { listScopedAsSnap } from "@/lib/tenantScope";
 import { db } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
-import { formatMoney } from "@/lib/pipelineOps";
-import { dealSearchParts } from "./searchUtils";
+import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
+import { SOURCE_MAX, dealSearchParts, mergeById } from "./searchUtils";
 import { defaultCurrency } from "@/lib/localeDefaults";
+import { useContactPicker } from "@/hooks/useContactPicker";
 
 /* ── Static Navigation Catalogs ───────────────────────────────────── */
 
@@ -559,14 +560,37 @@ export default function GlobalSearchModal({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [loading, setLoading] = useState(false);
 
+  // Contacts: the whole list while there are few (filtered here), else a Firestore search of what is typed.
+  const isSubAccount = scope === "subaccount";
+  const contactPicker = useContactPicker(isSubAccount ? accountId : null, {
+    query: queryText, enabled: isOpen, everywhere: scope === "agency", minChars: 2, max: 25,
+  });
+  const contactItems = useMemo(() => {
+    const docs = contactPicker.complete ? contactPicker.contacts : mergeById(contactPicker.options, contactPicker.contacts);
+    return docs.map((data) => {
+      const fullName = `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || data.company || "Unnamed Contact";
+      return {
+        id: `${isSubAccount ? "c" : "ac"}_${data.id}`,
+        docId: data.id,
+        title: fullName,
+        subtitle: [data.email, data.phone, data.company].filter(Boolean).join(" • ") || "No contact info",
+        path: isSubAccount ? `/account/${accountId}/contacts/${data.id}` : data.sub_account_id ? `/account/${data.sub_account_id}/contacts/${data.id}` : "/contacts",
+        category: "Contacts",
+        categoryKey: "contacts",
+        type: "contact",
+        icon: Users,
+        keywords: [fullName, data.email, data.phone, data.company, ...(Array.isArray(data.tags) ? data.tags : [])].filter(Boolean)
+      };
+    });
+  }, [contactPicker.complete, contactPicker.contacts, contactPicker.options, isSubAccount, accountId]);
+
   // Dynamic Data Store
-  const [subAccountContacts, setSubAccountContacts] = useState([]);
   const [subAccountOpportunities, setSubAccountOpportunities] = useState([]);
   const [subAccountAppointments, setSubAccountAppointments] = useState([]);
 
   const [agencySubAccounts, setAgencySubAccounts] = useState([]);
   const [agencyTeam, setAgencyTeam] = useState([]);
-  const [agencyContacts, setAgencyContacts] = useState([]);
+
   const [agencyPipelines, setAgencyPipelines] = useState([]);
 
   // Cache tracker
@@ -583,39 +607,19 @@ export default function GlobalSearchModal({
     setLoading(true);
     try {
       if (scope === "subaccount" && accountId) {
-        // Query Contacts, Opportunities/Deals, Appointments
-        const [contactsSnap, oppsSnap, dealsSnap, apptsSnap, pipelinesSnap] = await Promise.all([
-          getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "Deal"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] })),
+        // Query Opportunities/Deals, Appointments
+        const restricted = isRestrictedUser(user, accountId);
+        const [oppsSnap, dealsSnap, apptsSnap, pipelinesSnap] = await Promise.all([
+          restricted ? { docs: [] } : getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX))).catch(() => ({ docs: [] })),
+          // Staff limited to "only assigned data" may only read deals they own or follow (firestore.rules).
+          fetchDeals({ accountId, uid: user?.uid, restricted, max: SOURCE_MAX })
+            .then((rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) }))
+            .catch(() => ({ docs: [] })),
+          getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX))).catch(() => ({ docs: [] })),
           getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] }))
         ]);
         // Deals store pipeline_id only: names for the result subtitles.
         const pipelineNames = Object.fromEntries((pipelinesSnap.docs || []).map((p) => [p.id, p.data().name || ""]));
-
-        const contacts = (contactsSnap.docs || []).map((d) => {
-          const data = d.data();
-          const fullName = `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || data.company || "Unnamed Contact";
-          return {
-            id: `c_${d.id}`,
-            docId: d.id,
-            title: fullName,
-            subtitle: [data.email, data.phone, data.company].filter(Boolean).join(" • ") || "No contact info",
-            path: `/account/${accountId}/contacts/${d.id}`,
-            category: "Contacts",
-            categoryKey: "contacts",
-            type: "contact",
-            icon: Users,
-            meta: {
-              email: data.email || "",
-              phone: data.phone || "",
-              company: data.company || "",
-              tags: Array.isArray(data.tags) ? data.tags : []
-            },
-            keywords: [fullName, data.email, data.phone, data.company, ...(Array.isArray(data.tags) ? data.tags : [])].filter(Boolean)
-          };
-        });
 
         // Merge Opportunities and Deals
         const deals = [];
@@ -680,7 +684,6 @@ export default function GlobalSearchModal({
           };
         });
 
-        setSubAccountContacts(contacts);
         setSubAccountOpportunities(deals);
         setSubAccountAppointments(appts);
         cacheKeyRef.current = currentKey;
@@ -697,10 +700,9 @@ export default function GlobalSearchModal({
           teamQ = query(teamQ, where("agency_id", "==", targetAgencyId));
         }
 
-        const [subAccSnap, teamSnap, agencyContactsSnap, pipelinesSnap] = await Promise.all([
-          getDocs(subAccQ).catch(() => ({ docs: [] })),
-          getDocs(teamQ).catch(() => ({ docs: [] })),
-          listScopedAsSnap("Contact"),
+        const [subAccSnap, teamSnap, pipelinesSnap] = await Promise.all([
+          getDocs(query(subAccQ, limit(SOURCE_MAX))).catch(() => ({ docs: [] })),
+          getDocs(query(teamQ, limit(SOURCE_MAX))).catch(() => ({ docs: [] })),
           listScopedAsSnap("Pipeline")
         ]);
 
@@ -740,23 +742,6 @@ export default function GlobalSearchModal({
           };
         });
 
-        const contacts = (agencyContactsSnap.docs || []).slice(0, 150).map((d) => {
-          const data = d.data();
-          const fullName = `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || data.company || "Agency Contact";
-          return {
-            id: `ac_${d.id}`,
-            docId: d.id,
-            title: fullName,
-            subtitle: [data.company, data.email, data.phone].filter(Boolean).join(" • ") || "Contact Record",
-            path: "/contacts",
-            category: "Contacts",
-            categoryKey: "contacts",
-            type: "contact",
-            icon: Users,
-            keywords: [fullName, data.company, data.email, data.phone].filter(Boolean)
-          };
-        });
-
         const pipelines = (pipelinesSnap.docs || []).map((d) => {
           const data = d.data();
           const name = data.name || "Sales Pipeline";
@@ -777,7 +762,6 @@ export default function GlobalSearchModal({
 
         setAgencySubAccounts(subAccounts);
         setAgencyTeam(team);
-        setAgencyContacts(contacts);
         setAgencyPipelines(pipelines);
         cacheKeyRef.current = currentKey;
       }
@@ -807,7 +791,7 @@ export default function GlobalSearchModal({
     if (scope === "subaccount") {
       const pages = SUB_ACCOUNT_PAGES(accountId || "default");
       return [
-        ...subAccountContacts,
+        ...contactItems,
         ...subAccountOpportunities,
         ...subAccountAppointments,
         ...pages
@@ -816,7 +800,7 @@ export default function GlobalSearchModal({
       return [
         ...agencySubAccounts,
         ...agencyTeam,
-        ...agencyContacts,
+        ...contactItems,
         ...agencyPipelines,
         ...AGENCY_PAGES
       ];
@@ -824,12 +808,11 @@ export default function GlobalSearchModal({
   }, [
     scope,
     accountId,
-    subAccountContacts,
+    contactItems,
     subAccountOpportunities,
     subAccountAppointments,
     agencySubAccounts,
     agencyTeam,
-    agencyContacts,
     agencyPipelines
   ]);
 
@@ -1007,7 +990,7 @@ export default function GlobalSearchModal({
             }
             className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-4"
           />
-          {loading && <Loader2 aria-label="Loading…" className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-ink-3" />}
+          {(loading || contactPicker.loading || contactPicker.searching) && <Loader2 aria-label="Loading…" className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-ink-3" />}
           {queryText && (
             <button
               aria-label="Clear input"

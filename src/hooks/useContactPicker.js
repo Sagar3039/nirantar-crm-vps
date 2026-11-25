@@ -3,7 +3,7 @@ import { SMALL_ACCOUNT_MAX, getContactsByIds, loadAccountContacts, searchContact
 import { loadScopedContacts, searchScopedContacts } from "@/lib/scopedContacts";
 import { contactMatches } from "@/components/pipeline/modal/opportunityForm";
 
-const EMPTY = { key: null, contacts: [], total: 0, complete: true, failed: false, at: 0 };
+const EMPTY = { key: null, contacts: [], total: 0, complete: true, failed: false, at: 0, nonce: 0 };
 const NONE = [];
 const FRESH_MS = 60 * 1000;
 
@@ -19,7 +19,7 @@ const FRESH_MS = 60 * 1000;
  *   match(contact, text)   how the whole list is filtered (default: name, email, phone, company)
  *   filter(contact)        which contacts may be listed at all (e.g. with a phone)
  *
- * -> { options, contacts, total, complete, loading, searching, failed, byId, remember(contact) }
+ * -> { options, contacts, total, complete, loading, searching, failed, byId, remember(contact), reload() }
  *    options = what to list now; contacts = everything loaded; byId = Map of every contact known here
  */
 export function useContactPicker(accountId, {
@@ -31,6 +31,8 @@ export function useContactPicker(accountId, {
   const [found, setFound] = useState({ key: null, term: "", contacts: NONE });
   const [extra, setExtra] = useState({ key: null, contacts: NONE });
   const [searching, setSearching] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
 
   const term = String(query || "").trim();
   const ready = base.key !== null && base.key === key;
@@ -38,18 +40,18 @@ export function useContactPicker(accountId, {
 
   useEffect(() => {
     if (!wanted) return undefined;
-    if (base.key === key && !base.failed && Date.now() - base.at < FRESH_MS) return undefined;
+    if (base.key === key && base.nonce === nonce && !base.failed && Date.now() - base.at < FRESH_MS) return undefined;
     let off = false;
     const load = accountId ? loadAccountContacts(accountId) : loadScopedContacts();
     load
-      .then((res) => { if (!off) setBase({ key, failed: false, at: Date.now(), ...res }); })
+      .then((res) => { if (!off) setBase({ key, nonce, failed: false, at: Date.now(), ...res }); })
       .catch((err) => {
         console.warn("Contacts for the picker could not be loaded:", err?.code || err?.message);
-        if (!off) setBase({ ...EMPTY, key, complete: false, failed: true, at: Date.now() });
+        if (!off) setBase({ ...EMPTY, key, nonce, complete: false, failed: true, at: Date.now() });
       });
     return () => { off = true; };
-    // Re-read when the picker opens again (wanted) or the account changes, not on every answer.
-  }, [key, wanted]);
+    // Re-read when the picker opens again (wanted), on reload() or when the account changes, not on every answer.
+  }, [key, wanted, nonce]);
 
   const seedIsAll = Boolean(seed?.length && ready && base.total !== null && seed.length >= base.total && base.total <= SMALL_ACCOUNT_MAX);
   const contacts = ready ? (seedIsAll ? seed : base.contacts) : (seed || NONE);
@@ -113,7 +115,7 @@ export function useContactPicker(accountId, {
   }, [contacts, complete, ready, term, found, key, max, minChars]);
 
   return {
-    options, contacts, byId, remember, complete,
+    options, contacts, byId, remember, reload, complete,
     total: ready ? base.total : null,
     loading: wanted && !ready,
     searching: searching || (live && !(found.key === key && found.term === term)),

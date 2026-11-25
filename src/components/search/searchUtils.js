@@ -1,5 +1,8 @@
 /** Pure helpers for the top-bar search (no React / Firebase, so tests can import them). */
 
+/** The search reads at most this many deals / appointments (contacts are searched in Firestore, never listed). */
+export const SOURCE_MAX = 2000;
+
 /** "+1 (555) 000-1111" -> "15550001111". */
 export const digitsOf = (value) => String(value || "").replace(/\D/g, "");
 
