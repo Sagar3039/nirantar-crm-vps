@@ -8,8 +8,13 @@
  *            that writes thousands of outbound messages cannot push the customers' replies out of the inbox
  *   older    pages read with "Load older conversations" (and messages newer ones pushed out of the window since)
  *   thread:… live: the newest messages of the conversation that is open (THREAD_PAGE at a time)
- *   tails    the last few messages of conversations listed for another reason (starred, an old unread customer message)
+ *   tails    the last few messages of conversations listed for another reason (starred, an old customer message that may
+ *            be unread)
  * The same message may be in several of them; groups() returns each one once.
+ *
+ * "inbound" leaves holes (the answers to those messages are not in it), so what is read or unread, and what an open
+ * conversation shows, only goes by the part of a conversation that has none: everything newer than its floor
+ * (conversationFloor).
  */
 export const INBOX_WINDOW = 1500;
 export const INBOX_INBOUND = 500;
@@ -42,11 +47,11 @@ export function createInboxStore(toMessage) {
     /**
      * Applies a snapshot of a live "newest `max`" query.
      *   ordered   newest first (false: the index is missing, so the documents are in no useful order)
-     *   keepInto  where messages go that newer ones pushed out of the window (null: forgotten; "Load older" reads them)
+     *   keep      (message) => the source that keeps a message newer ones pushed out of the list (null: forgotten)
      *   accept    which documents count (null: all)
      *   fresh     first snapshot of a new subscription: compare with everything held, not just with what changed
      */
-    live(name, snap, { max, ordered = true, keepInto = null, accept = null, fresh = false } = {}) {
+    live(name, snap, { max, ordered = true, keep = null, accept = null, fresh = false } = {}) {
       const known = sources.has(name);
       const cur = source(name);
       cache = null;
@@ -78,7 +83,8 @@ export function createInboxStore(toMessage) {
       const edge = full && ordered ? dateOf(snap.docs[snap.docs.length - 1].data()) : null;
       for (const m of gone) {
         if (full && (!ordered || dateOf({ created_date: m.rawDate }) <= edge)) {
-          if (keepInto && ordered) source(keepInto).set(m.id, m);
+          const to = ordered && keep ? keep(m) : null;
+          if (to) source(to).set(m.id, m);
         } else {
           drop(m.id);
         }
@@ -139,6 +145,23 @@ export function createInboxStore(toMessage) {
       return out;
     },
   };
+}
+
+/**
+ * The time from which a conversation is loaded without holes (0: from its beginning).
+ *   contactIds  its contact records (none: an unsaved number, taken as it is)
+ *   windowFloor every message newer than this is loaded (0: every message is)
+ *   held        Map(contact id -> time from which that contact's messages are loaded)
+ */
+export function conversationFloor(contactIds, windowFloor, held) {
+  if (!windowFloor || !contactIds?.length) return 0;
+  return Math.max(...contactIds.map((id) => Math.min(windowFloor, held.has(id) ? held.get(id) : windowFloor)));
+}
+
+/** The messages from `floor` on (unsent bubbles always count). The same array when that is all of them. */
+export function messagesFrom(thread, floor) {
+  if (!floor || !thread?.length || !(thread[0].timestamp < floor)) return thread || [];
+  return thread.filter((m) => typeof m.id !== "string" || m.timestamp >= floor);
 }
 
 /* ---- the open conversation --------------------------------------------------------------------------------------- */

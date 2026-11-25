@@ -141,8 +141,9 @@ export default function useInboxContacts(accountId, messages, { messagesLoaded =
         }
         const keys = job.complete ? { phones: [], emails: [] } : dueKeys(job);
         if (keys.phones.length || keys.emails.length) {
-          add(await findContactsByKeys(job.accountId, keys));
+          const found = await findContactsByKeys(job.accountId, keys);
           if (job.dead) return;
+          add(found);
           job.again = true;
         }
       } while (job.again);

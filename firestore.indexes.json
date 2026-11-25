@@ -1739,6 +1739,20 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "ConversationState",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "starred_by",
+          "arrayConfig": "CONTAINS"
+        }
+      ]
     }
   ],
   "fieldOverrides": [

@@ -6,17 +6,18 @@
  *   inbox.loaded          the first answer arrived          inbox.error   why the list could not be read
  *   inbox.hasOlder / loadingOlder / loadOlder()             "Load older conversations"
  *   inbox.floorMs         every message newer than this is loaded (0: every message is)
+ *   inbox.floorOf(ids)    ...and for the conversation of these contacts
  *   inbox.loadTails(ids)  the last few messages of these contacts
  *   inbox.forget(ids) / inbox.patch(writes)                 after deleting / updating messages
  *   const thread = useThreadMessages(inbox, accountId, target);   the open conversation (`target`: see threadTarget);
- *   thread.loading / thread.hasOlder / thread.loadOlder()         its messages arrive in inbox.messages
+ *   thread.loading / hasOlder / loadOlder() / floorMs             its messages arrive in inbox.messages
  * Every query has a limit. Without its index a query runs unordered, so the screen still works while one is building.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { collection, getDocs, limit, onSnapshot, orderBy, query, startAfter, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { INBOX_MESSAGE_TYPES } from "@/lib/conversationChannels";
-import { createInboxStore, INBOX_INBOUND, INBOX_WINDOW, TAIL_SIZE, THREAD_PAGE } from "@/lib/inboxWindow";
+import { conversationFloor, createInboxStore, INBOX_INBOUND, INBOX_WINDOW, TAIL_SIZE, THREAD_PAGE } from "@/lib/inboxWindow";
 
 const isMissingIndex = (err) => String(err?.code || "").includes("failed-precondition");
 const messageTypes = () => where("type", "in", INBOX_MESSAGE_TYPES);
@@ -29,6 +30,7 @@ const activities = (accountId, conds, ordered, ...rest) => query(
 );
 const lastOf = (snap) => snap.docs[snap.docs.length - 1] || null;
 const dateText = (d) => String(d?.data()?.created_date || "");
+const timeOf = (d) => Date.parse(dateText(d)) || 0;
 
 /** Live "newest `max`" query. onSnap(snapshot, ordered, first). */
 function watchNewest(accountId, conds, max, { ordered: startOrdered = true, fallback = true, metadata = false, onSnap, onError }) {
@@ -52,10 +54,10 @@ function watchNewest(accountId, conds, max, { ordered: startOrdered = true, fall
 
 async function readNewest(accountId, conds, max) {
   try {
-    return (await getDocs(activities(accountId, conds, true, limit(max)))).docs;
+    return { docs: (await getDocs(activities(accountId, conds, true, limit(max)))).docs, ordered: true };
   } catch (err) {
     if (!isMissingIndex(err)) throw err;
-    return (await getDocs(activities(accountId, conds, false, limit(max)))).docs;
+    return { docs: (await getDocs(activities(accountId, conds, false, limit(max)))).docs, ordered: false };
   }
 }
 
@@ -77,7 +79,7 @@ export async function allThreadMessageIds(accountId, target) {
   return ids;
 }
 
-const MAX_TAILS = 300;
+const MAX_TAILS = 800;
 const noOlder = () => ({ pages: 0, cursor: null, done: false, loading: false });
 
 export default function useInboxMessages(accountId, toMessage) {
@@ -85,7 +87,8 @@ export default function useInboxMessages(accountId, toMessage) {
   if (!box.current || box.current.accountId !== accountId) {
     box.current = {
       accountId, store: createInboxStore(toMessage), loaded: false, error: "", full: false, ordered: true, lastDoc: null,
-      older: noOlder(), thread: { key: "", waiting: 0, full: false }, tails: new Set(),
+      older: noOlder(), thread: { key: "", waiting: 0, floors: new Map() }, tails: new Set(),
+      held: new Map(), // contact id -> time from which that contact's messages are loaded without holes
     };
   }
   const b = box.current;
@@ -98,13 +101,14 @@ export default function useInboxMessages(accountId, toMessage) {
     const me = box.current;
     return watchNewest(accountId, [messageTypes()], INBOX_WINDOW, {
       onSnap: (snap, ordered, first) => {
-        const keep = me.older.pages > 0 || me.older.loading;
+        const paged = me.older.pages > 0 || me.older.loading;
         Object.assign(me, { loaded: true, error: "", ordered, full: snap.docs.length >= INBOX_WINDOW, lastDoc: lastOf(snap) });
-        me.store.live("window", snap, { max: INBOX_WINDOW, ordered, keepInto: keep ? "older" : null, fresh: first });
+        me.store.live("window", snap, { max: INBOX_WINDOW, ordered, fresh: first, keep: (m) => (paged ? "older" : me.held.has(m.contact_id) ? "tails" : null) });
         // A bulk send ran for hours while this page was open: back to the newest messages instead of growing for ever.
         if (me.store.size("older") > (me.older.pages + 1) * INBOX_WINDOW) {
           me.store.clear("older");
-          me.older = noOlder();
+          me.store.clear("tails");
+          Object.assign(me, { older: noOlder(), held: new Map(), tails: new Set() });
         }
         bump();
       },
@@ -157,10 +161,17 @@ export default function useInboxMessages(accountId, toMessage) {
     const todo = [...new Set(ids)].filter((id) => id && !id.includes("/") && !me.tails.has(id)).slice(0, Math.max(0, MAX_TAILS - me.tails.size));
     todo.forEach((id) => me.tails.add(id));
     for (let i = 0; i < todo.length; i += 10) {
-      const parts = await Promise.all(todo.slice(i, i + 10).map((id) =>
-        readNewest(me.accountId, [where("contact_id", "==", id), messageTypes()], TAIL_SIZE).catch(() => [])));
+      await Promise.all(todo.slice(i, i + 10).map(async (id) => {
+        try {
+          const { docs, ordered } = await readNewest(me.accountId, [where("contact_id", "==", id), messageTypes()], TAIL_SIZE);
+          me.store.add("tails", docs);
+          const complete = docs.length < TAIL_SIZE;
+          if (!me.held.has(id) && (ordered || complete)) me.held.set(id, complete ? 0 : timeOf(docs[docs.length - 1]));
+        } catch (err) {
+          console.warn("Conversation messages:", err?.code || err?.message);
+        }
+      }));
       if (box.current !== me) return;
-      me.store.add("tails", parts.flat());
       bump();
     }
   }, [bump]);
@@ -171,6 +182,8 @@ export default function useInboxMessages(accountId, toMessage) {
   // `rev` counts the changes inside the store.
   const messages = useMemo(() => b.store.groups(), [b, rev]);
   const hasOlder = b.older.pages > 0 ? !b.older.done : b.full;
+  const floorMs = hasOlder && b.ordered ? timeOf(b.older.cursor || b.lastDoc) : 0;
+  const floorOf = useCallback((ids) => conversationFloor(ids, floorMs, b.held), [b, floorMs, rev]); // rev: `held` changed
   return {
     messages,
     loaded: b.loaded,
@@ -178,7 +191,8 @@ export default function useInboxMessages(accountId, toMessage) {
     hasOlder,
     loadingOlder: b.older.loading,
     loadOlder,
-    floorMs: hasOlder && b.ordered ? Date.parse(dateText(b.older.cursor || b.lastDoc)) || 0 : 0,
+    floorMs,
+    floorOf,
     loadTails,
     forget,
     patch,
@@ -197,10 +211,9 @@ export function useThreadMessages({ box, bump }, accountId, target) {
   useEffect(() => {
     const me = box.current;
     const t = targetRef.current;
-    const thread = { key: targetKey, waiting: 0, full: false };
+    const thread = { key: targetKey, waiting: 0, floors: new Map() }; // floors: the lists that are full -> their oldest message
     me.thread = thread;
     if (!accountId || !t) return undefined;
-    const full = new Set();
     const waiting = new Set();
     const stops = [];
     const watch = (name, conds, { contactId = null, ordered: wantOrdered = true, accept = null } = {}) => {
@@ -211,12 +224,15 @@ export function useThreadMessages({ box, bump }, accountId, target) {
         onSnap: (snap, ordered, first) => {
           me.store.live(name, snap, { max: threadSize, ordered, accept, fresh: first });
           const isFull = snap.docs.length >= threadSize;
-          if (isFull) full.add(name); else full.delete(name);
+          if (isFull) thread.floors.set(name, ordered ? timeOf(lastOf(snap)) : 0); else thread.floors.delete(name);
           if (!snap.metadata?.fromCache) {
             waiting.delete(name);
-            if (contactId && (ordered || !isFull)) me.store.confirm(contactId, new Set(snap.docs.map((d) => d.id)), isFull ? dateText(lastOf(snap)) : null);
+            if (contactId && (ordered || !isFull)) {
+              me.store.confirm(contactId, new Set(snap.docs.map((d) => d.id)), isFull ? dateText(lastOf(snap)) : null);
+              me.held.set(contactId, isFull ? timeOf(lastOf(snap)) : 0);
+            }
           }
-          Object.assign(thread, { waiting: waiting.size, full: full.size > 0 });
+          thread.waiting = waiting.size;
           bump();
         },
         onError: (err) => {
@@ -243,5 +259,6 @@ export function useThreadMessages({ box, bump }, accountId, target) {
   }, []);
 
   const state = box.current.thread.key === targetKey ? box.current.thread : null;
-  return { loading: Boolean(target) && (!state || state.waiting > 0), hasOlder: Boolean(state?.full), loadOlder };
+  const floors = state ? [...state.floors.values()] : [];
+  return { loading: Boolean(target) && (!state || state.waiting > 0), hasOlder: floors.length > 0, floorMs: Math.max(0, ...floors), loadOlder };
 }

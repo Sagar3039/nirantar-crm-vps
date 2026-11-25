@@ -52,7 +52,7 @@ import { useConversationStates, useConversationPrefs, saveConversationPrefs, wri
 import { effectiveReceipt, starredIds } from "@/lib/conversationStateModel";
 import { renderTemplate } from "@/lib/templateRender";
 import { dialCodes } from "@/lib/contactsData";
-import { threadTarget } from "@/lib/inboxWindow";
+import { messagesFrom, threadTarget } from "@/lib/inboxWindow";
 import { phoneLookupVariants } from "@/components/pipeline/modal/opportunityForm";
 import useInboxMessages, { allThreadMessageIds, useThreadMessages } from "@/components/conversations/useInboxMessages";
 import useInboxContacts from "@/components/conversations/useInboxContacts";
@@ -645,6 +645,17 @@ export default function Conversations() {
   );
   const openThread = useThreadMessages(inbox, accountId, activeTarget);
 
+  // The contact records a conversation's messages are saved under.
+  const recordIdsOf = useCallback((c) => (
+    c?._unsaved ? [...new Set((canonicalMessages[c.id] || []).map((m) => m.contact_id).filter(Boolean))] : c?._allIds || [c?.id]
+  ), [canonicalMessages]);
+  // What the chat shows: the history without holes (customers' messages can be loaded without the answers to them).
+  const { floorOf } = inbox;
+  const shownMessages = useMemo(
+    () => messagesFrom(selectedThreadMessages, openThread.loading ? floorOf(recordIdsOf(activeSelected)) : openThread.floorMs),
+    [selectedThreadMessages, openThread.loading, openThread.floorMs, floorOf, recordIdsOf, activeSelected]
+  );
+
   // Website chat / Facebook / Instagram channels the open conversation can be answered on (composer buttons).
   const chatChannels = useMemo(
     () => (activeSelected ? reachableChatChannels(activeSelected, selectedThreadMessages) : []),
@@ -1108,12 +1119,17 @@ export default function Conversations() {
   const readStateOf = useCallback((c) => {
     const ids = c._allIds?.length ? c._allIds : [c.id];
     const newest = (of) => Math.max(0, ...ids.map((id) => Number(of(id)) || 0));
-    return conversationReadState(canonicalMessages[c.id], {
+    const opts = {
       receipt: newest((id) => effectiveReceipt(readReceipts[id], convStates[id], myUid)),
       localManualAt: newest((id) => manualUnreadLocal[id]),
       dismissedManualAt: newest((id) => manualSeen[id]),
-    });
-  }, [canonicalMessages, readReceipts, convStates, myUid, manualUnreadLocal, manualSeen]);
+    };
+    const thread = canonicalMessages[c.id] || [];
+    const known = messagesFrom(thread, floorOf(recordIdsOf(c)));
+    const state = conversationReadState(known, opts);
+    // An older customer message may be unread, or answered by a message that is not loaded: not unread until we know.
+    return known === thread || state.unread ? state : { ...state, uncertain: conversationReadState(thread, opts).unread };
+  }, [canonicalMessages, readReceipts, convStates, myUid, manualUnreadLocal, manualSeen, floorOf, recordIdsOf]);
 
   /** Marks conversations read for the team. Resolves to the number of shared updates that could not be saved. */
   const markConversationsAsRead = useCallback(async (contactIds) => {
@@ -1338,7 +1354,7 @@ export default function Conversations() {
       const lastMsg = thread[thread.length - 1] || null;
 
       // Being open on screen does not make it read (the open conversation is no exception).
-      const { unread: isUnread, unreadMessages } = readStateOf(c);
+      const { unread: isUnread, unreadMessages, uncertain } = readStateOf(c);
 
       rows.push({
         contact: c,
@@ -1346,6 +1362,7 @@ export default function Conversations() {
         count: thread.length,
         isUnread,
         unreadMessages,
+        uncertain,
       });
     });
 
@@ -1390,7 +1407,7 @@ export default function Conversations() {
         _unsaved: true, // not a contact (or one that is still being looked up)
       });
 
-      const { unread: isUnread, unreadMessages } = readStateOf(syntheticContact);
+      const { unread: isUnread, unreadMessages, uncertain } = readStateOf(syntheticContact);
 
       rows.push({
         contact: syntheticContact,
@@ -1398,6 +1415,7 @@ export default function Conversations() {
         count: thread.length,
         isUnread,
         unreadMessages,
+        uncertain,
       });
     });
 
@@ -1454,19 +1472,17 @@ export default function Conversations() {
     return filtered.sort((a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0));
   }, [allRows, inboxTab, starredConversations, railFilter, channelFilter, sortBy, search, searchHitIds, openEnded, largeList, activeId, myself, teamMembers, canonicalMessages]);
 
-  // Conversations listed although their newest messages may not be loaded (starred; an unread customer message from
-  // before everything else that is loaded): their last messages decide what the row says and whether it is unread.
+  // The last messages of conversations that need them: whether an older customer message is unread (see readStateOf),
+  // and what a starred conversation from before everything that is loaded last said.
   const { loadTails, floorMs } = inbox;
   useEffect(() => {
     if (!floorMs) return;
     const ids = [];
     for (const r of allRows) {
-      const old = (r.last?.timestamp || 0) < floorMs;
-      const needed = r.last ? r.isUnread : inboxTab === "Starred" && starredConversations.has(r.contact.id);
-      if (old && needed) ids.push(...(r.contact._allIds || [r.contact.id]));
+      if (r.uncertain || (!r.last && inboxTab === "Starred" && starredConversations.has(r.contact.id))) ids.push(...recordIdsOf(r.contact));
     }
     if (ids.length) loadTails(ids);
-  }, [allRows, floorMs, inboxTab, starredConversations, loadTails]);
+  }, [allRows, floorMs, inboxTab, starredConversations, recordIdsOf, loadTails]);
 
   const unreadCount = useMemo(() => countUnreadConversations(allRows), [allRows]);
 
@@ -1682,6 +1698,7 @@ export default function Conversations() {
                     onToggleStar={toggleStar}
                     unreadCount={unreadCount}
                     loading={!inbox.loaded}
+                    failed={Boolean(inbox.error)}
                     searching={searching}
                     hasOlder={inbox.hasOlder}
                     loadingOlder={inbox.loadingOlder}
@@ -1710,7 +1727,7 @@ export default function Conversations() {
                 <ResizablePanel defaultSize={showContextPanel && activeSelected ? 48 : 74} minSize={25} className="h-full min-h-0 flex flex-col overflow-hidden">
                   <ChatThread
                     contact={activeSelected}
-                    messages={selectedThreadMessages}
+                    messages={shownMessages}
                     loadingMessages={openThread.loading}
                     hasOlder={openThread.hasOlder}
                     onLoadOlder={openThread.loadOlder}

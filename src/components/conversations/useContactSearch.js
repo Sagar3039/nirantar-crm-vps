@@ -9,7 +9,8 @@ const NONE = [];
  */
 export default function useContactSearch(accountId, text, { enabled = true, max = 20, delay = 250 } = {}) {
   const term = enabled && accountId ? String(text || "").trim() : "";
-  const [state, setState] = useState({ term: "", results: NONE });
+  const key = `${accountId}|${term}`;
+  const [state, setState] = useState({ key: "", results: NONE });
   useEffect(() => {
     if (!term) return undefined;
     let alive = true;
@@ -18,10 +19,10 @@ export default function useContactSearch(accountId, text, { enabled = true, max 
         console.warn("Contact search:", err?.code || err?.message);
         return NONE;
       });
-      if (alive) setState({ term, results });
+      if (alive) setState({ key, results });
     }, delay);
     return () => { alive = false; clearTimeout(timer); };
-  }, [accountId, term, max, delay]);
-  const done = Boolean(term) && state.term === term;
+  }, [accountId, term, key, max, delay]);
+  const done = Boolean(term) && state.key === key;
   return { results: done ? state.results : NONE, searching: Boolean(term) && !done };
 }

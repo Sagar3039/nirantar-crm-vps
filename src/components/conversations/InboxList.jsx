@@ -113,6 +113,7 @@ export default function InboxList({
   onToggleStar,
   unreadCount,
   loading = false, // the first messages are still on their way
+  failed = false, // they could not be read
   searching = false, // the server is looking for contacts that are not loaded
   hasOlder = false,
   loadingOlder = false,
@@ -157,7 +158,7 @@ export default function InboxList({
           <div className="flex items-center justify-between px-1">
             <h2 className="text-[13px] font-semibold text-ink">
               Inbox
-              <span className="ml-1.5 font-normal text-ink-4 tabular-nums">{items.length}</span>
+              <span className="ml-1.5 font-normal text-ink-4 tabular-nums" title={hasOlder ? "Loaded conversations. There are older ones." : undefined}>{items.length}{hasOlder ? "+" : ""}</span>
             </h2>
             {onOpenGroups && (
               <button
@@ -318,9 +319,11 @@ export default function InboxList({
             <EmptyState
               compact
               icon={search || channelFilter !== "all" ? SearchX : Inbox}
-              title={search ? "No Matching Conversations" : channelFilter !== "all" ? `No ${channelLabel(channelFilter)} Conversations` : tab === "Unread" ? "You're All Caught Up" : tab === "Starred" ? "No Starred Conversations" : "No Conversations Yet"}
+              title={failed ? "Conversations Could Not Be Loaded" : search ? "No Matching Conversations" : channelFilter !== "all" ? `No ${channelLabel(channelFilter)} Conversations` : tab === "Unread" ? "You're All Caught Up" : tab === "Starred" ? "No Starred Conversations" : "No Conversations Yet"}
               body={
-                search
+                failed
+                  ? "Check your connection and reload the page. If it keeps happening, ask an administrator whether you have access to this sub-account."
+                  : search
                   ? "Try a different name, phone number or message text."
                   : channelFilter !== "all"
                     ? "Nothing here on this channel. Choose All channels to see every conversation."
