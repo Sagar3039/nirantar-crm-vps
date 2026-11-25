@@ -364,11 +364,11 @@ export default function OpportunityCard({
     if (!hasOwner && status === "open") {
       list.push({ label: "Unassigned", color: "bg-purple-500/15 text-purple-300 border-purple-500/30" });
     }
-    if (isRotten) {
+    if (stale) {
       list.push({ label: "Stale", color: "bg-red-500/15 text-red-300 border-red-500/30" });
     }
     return list;
-  }, [deal, status, isRotten]);
+  }, [deal, status, stale]);
 
   return (
     <article
