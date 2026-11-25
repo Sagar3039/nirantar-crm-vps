@@ -19,7 +19,6 @@ import {
   PlugZap,
   Lock,
   Globe,
-  Key,
   Copy,
   Check,
   ShieldCheck,

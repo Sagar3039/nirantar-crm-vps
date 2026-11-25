@@ -512,7 +512,7 @@ const saveEmailSettings = onCall(async (request) => {
 
   const activeProvider = saved.provider || "sendgrid";
   const isConnected = activeProvider === "ses"
-    ? Boolean(saved.ses?.access_key_id || process.env.AWS_ACCESS_KEY_ID || process.env.AWS_SES_REGION || true)
+    ? Boolean(saved.ses?.access_key_id || process.env.AWS_ACCESS_KEY_ID)
     : Boolean(saved.api_key);
 
   return {
@@ -546,7 +546,7 @@ const getEmailStatus = onCall(async (request) => {
   const settings = await getEmailSettingsDoc(accountKey);
   const activeProvider = settings?.provider || determineProvider(settings);
   const isConnected = activeProvider === "ses"
-    ? Boolean(settings?.ses?.access_key_id || process.env.AWS_ACCESS_KEY_ID || process.env.AWS_SES_REGION || true)
+    ? Boolean(settings?.ses?.access_key_id || process.env.AWS_ACCESS_KEY_ID)
     : Boolean(settings?.api_key);
 
   return {
