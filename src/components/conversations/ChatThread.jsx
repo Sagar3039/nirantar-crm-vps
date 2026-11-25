@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useMemo } from "react";
+import React, { useRef, useEffect, useLayoutEffect, useState, useMemo } from "react";
 import {
   MessageSquare,
   Phone,
@@ -147,6 +147,9 @@ const CHANNEL_BADGE = {
 export default function ChatThread({
   contact,
   messages = [],
+  loadingMessages = false, // the conversation's history is on its way
+  hasOlder = false, // there are older messages than the loaded ones
+  onLoadOlder,
   message = "",
   setMessage,
   onSend,
@@ -186,18 +189,25 @@ export default function ChatThread({
 }) {
   const navigate = useNavigate();
   const messagesContainerRef = useRef(null);
-  const prevContactIdRef = useRef(null);
+  const shownRef = useRef({ contactId: null, newestId: null, oldestId: null, height: 0 });
 
-  useEffect(() => {
-    if (messagesContainerRef.current) {
-      const isNewContact = prevContactIdRef.current !== contact?.id;
-      prevContactIdRef.current = contact?.id;
-      messagesContainerRef.current.scrollTo({
-        top: messagesContainerRef.current.scrollHeight,
-        behavior: isNewContact ? "auto" : "smooth"
-      });
+  // New messages scroll to the end; older ones added above keep the reader where they are (at the end, while the
+  // conversation is only being opened).
+  const oldestId = messages[0]?.id ?? null;
+  const newestId = messages[messages.length - 1]?.id ?? null;
+  useLayoutEffect(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const was = shownRef.current;
+    const isNewContact = was.contactId !== contact?.id;
+    if (!isNewContact && was.newestId === newestId && was.oldestId !== oldestId) {
+      const atEnd = was.height - el.scrollTop - el.clientHeight < 80;
+      el.scrollTop = atEnd ? el.scrollHeight : el.scrollTop + (el.scrollHeight - was.height);
+    } else if (isNewContact || was.newestId !== newestId || was.count !== messages.length) {
+      el.scrollTo({ top: el.scrollHeight, behavior: isNewContact ? "auto" : "smooth" });
     }
-  }, [contact?.id, messages?.length]);
+    shownRef.current = { contactId: contact?.id, newestId, oldestId, height: el.scrollHeight, count: messages.length };
+  }, [contact?.id, newestId, oldestId, messages.length]);
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -819,7 +829,22 @@ export default function ChatThread({
 
         {/* Messages */}
         <div ref={messagesContainerRef} className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">
-          {displayMessages.length === 0 ? (
+          {hasOlder && messages.length > 0 && (
+            <div className="text-center">
+              <button
+                type="button"
+                data-load-older-messages=""
+                onClick={onLoadOlder}
+                disabled={loadingMessages}
+                className="rounded-md px-3 py-1 text-[12.5px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-60"
+              >
+                {loadingMessages ? "Loading…" : "Load older messages"}
+              </button>
+            </div>
+          )}
+          {displayMessages.length === 0 && loadingMessages ? (
+            <p role="status" className="py-10 text-center text-[12.5px] text-ink-3">Loading messages…</p>
+          ) : displayMessages.length === 0 ? (
             <EmptyState
               className="h-full"
               icon={MessageCircle}

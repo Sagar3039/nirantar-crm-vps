@@ -2,7 +2,7 @@
  * Firestore-backed conversation state (read receipts + stars), shared by the team and every device.
  * Model + doc shape: src/lib/conversationStateModel.js.
  *
- *   useConversationStates(accountId)            -> { states: { [contactId]: doc }, uid } for the inbox
+ *   useConversationStates(accountId, ids)       -> { states: { [contactId]: doc }, uid } for the inbox
  *   useConversationStateDoc(accountId, contactId) -> { state, uid } for one conversation (e.g. ContactDetail)
  *   writeConversationRead / writeConversationUnread / writeConversationStar  -> fire-and-forget writers
  *   useConversationPrefs(uid) / saveConversationPrefs(uid, prefs)  -> the person's own inbox preferences
@@ -10,8 +10,8 @@
  * Writes use setDoc(merge) so a missing doc is created on first use. They never throw: a failed write (offline,
  * no permission) is logged and reported as `false`.
  */
-import { useEffect, useState } from "react";
-import { collection, doc, onSnapshot, query, setDoc, updateDoc, where } from "firebase/firestore";
+import { useEffect, useRef, useState } from "react";
+import { collection, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, setDoc, updateDoc, where } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { conversationStateId, conversationPrefsFrom, readPatch, unreadPatch, starPatch } from "@/lib/conversationStateModel";
 
@@ -42,28 +42,69 @@ export function writeConversationStar(accountId, contactId, state, starred) {
   return writePatch(accountId, contactId, starPatch(state, { accountId, contactId, uid: currentUid(), starred }));
 }
 
-/** Live map of every ConversationState doc of the sub-account, keyed by contact id. */
-export function useConversationStates(accountId) {
+/** The most recently changed states are live; a sub-account with more than this has the others looked up by id. */
+const LIVE_STATES = 1000;
+const ID_CHUNK = 30;
+
+/**
+ * ConversationState docs of the sub-account, keyed by contact id: the newest LIVE_STATES live (any older one that changes
+ * becomes one of them), everything this person starred, and the ones of the conversations on screen (`contactIds`).
+ */
+export function useConversationStates(accountId, contactIds = []) {
   const [states, setStates] = useState({});
+  const [partial, setPartial] = useState(false);
+  const asked = useRef(new Set());
+  const uid = currentUid();
+
+  const keep = useRef((docs) => {
+    const found = docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.contact_id);
+    if (found.length) setStates((prev) => ({ ...prev, ...Object.fromEntries(found.map((x) => [x.contact_id, x])) }));
+  }).current;
+
   useEffect(() => {
     setStates({});
+    setPartial(false);
+    asked.current = new Set();
     if (!accountId) return undefined;
-    const q = query(collection(db, COLL), where("sub_account_id", "==", accountId));
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        const next = {};
-        snap.docs.forEach((d) => {
-          const data = d.data();
-          if (data?.contact_id) next[data.contact_id] = { id: d.id, ...data };
-        });
-        setStates(next);
-      },
-      (err) => console.warn("ConversationState listener error:", err?.message || err)
-    );
-    return () => unsub();
-  }, [accountId]);
-  return { states, uid: currentUid() };
+    let stop = () => {};
+    const start = (ordered) => {
+      const q = query(collection(db, COLL), where("sub_account_id", "==", accountId), ...(ordered ? [orderBy("updated_at", "desc")] : []), limit(LIVE_STATES));
+      stop = onSnapshot(q, (snap) => {
+        keep(snap.docs);
+        if (snap.docs.length >= LIVE_STATES) setPartial(true);
+      }, (err) => {
+        if (ordered && String(err?.code || "").includes("failed-precondition")) start(false); // index still building
+        else console.warn("ConversationState listener error:", err?.message || err);
+      });
+    };
+    start(true);
+    return () => stop();
+  }, [accountId, keep]);
+
+  useEffect(() => {
+    if (!accountId || !partial || !uid) return undefined;
+    const q = query(collection(db, COLL), where("sub_account_id", "==", accountId), where("starred_by", "array-contains", uid), limit(500));
+    return onSnapshot(q, (snap) => keep(snap.docs), (err) => console.warn("Starred conversations:", err?.message || err));
+  }, [accountId, partial, uid, keep]);
+
+  useEffect(() => {
+    if (!accountId || !partial) return;
+    const mine = asked.current; // replaced when the sub-account changes
+    const todo = contactIds.filter((id) => id && !id.includes("/") && !states[id] && !mine.has(id));
+    todo.forEach((id) => mine.add(id));
+    const chunks = [];
+    for (let i = 0; i < todo.length; i += ID_CHUNK) chunks.push(todo.slice(i, i + ID_CHUNK).map((id) => conversationStateId(accountId, id)));
+    (async () => {
+      for (let i = 0; i < chunks.length && asked.current === mine; i += 8) {
+        const snaps = await Promise.all(chunks.slice(i, i + 8).map((ids) =>
+          getDocs(query(collection(db, COLL), where("sub_account_id", "==", accountId), where(documentId(), "in", ids))).catch(() => ({ docs: [] }))));
+        if (asked.current === mine) keep(snaps.flatMap((s) => s.docs));
+      }
+    })();
+    // `states` only decides what is worth asking for; asking again when it changes would never find more.
+  }, [accountId, partial, contactIds, keep]);
+
+  return { states, uid };
 }
 
 /** One conversation's state (null until loaded / when it does not exist). */

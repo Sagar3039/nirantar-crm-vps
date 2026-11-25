@@ -3,13 +3,18 @@ import { Building2, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { SearchInput, EmptyState } from "@/components/app/kit";
+import useContactSearch from "@/components/conversations/useContactSearch";
 
-export default function NewConversationModal({ contacts = [], onPick, onClose }) {
+/** `contactsComplete` false: `contacts` are only the newest of many - the server finds the others as you type. */
+export default function NewConversationModal({ accountId, contacts = [], contactsComplete = true, onPick, onClose }) {
   const [q, setQ] = useState("");
-  const list = contacts.filter(c => {
+  const term = q.trim().toLowerCase();
+  const { results, searching } = useContactSearch(accountId, q, { enabled: !contactsComplete, max: 50 });
+  const matches = contacts.filter(c => {
     const corpus = `${c.first_name || ""} ${c.last_name || ""} ${c.phone || ""} ${c.email || ""} ${c.company || ""} ${c.business_name || ""}`.toLowerCase();
-    return corpus.includes(q.trim().toLowerCase());
-  }).slice(0, 50);
+    return corpus.includes(term);
+  });
+  const list = [...new Map([...results, ...matches].map((c) => [c.id, c])).values()].slice(0, 50);
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -29,7 +34,9 @@ export default function NewConversationModal({ contacts = [], onPick, onClose })
           />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-          {list.length === 0 ? (
+          {list.length === 0 && searching ? (
+            <p role="status" className="py-8 text-center text-[12.5px] text-ink-3">Searching contacts…</p>
+          ) : list.length === 0 ? (
             <EmptyState
               compact
               icon={Users}
@@ -67,7 +74,8 @@ export default function NewConversationModal({ contacts = [], onPick, onClose })
         </div>
         <div className="flex items-center gap-2 border-t border-line px-5 py-3">
           <p className="mr-auto text-[12px] text-ink-3 tabular-nums">
-            {list.length === 50 ? "Showing first 50 matches" : `${list.length} contact${list.length === 1 ? "" : "s"}`}
+            {!contactsComplete && !term ? "Newest contacts. Type to find any other."
+              : list.length === 50 ? "Showing first 50 matches" : `${list.length} contact${list.length === 1 ? "" : "s"}`}
           </p>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
         </div>
