@@ -442,7 +442,7 @@ export function topUpCredited(pending, transactions = []) {
 
 /**
  * Who pays for each usage type (catalog.usage_billing from the server, billing/whoPays.js), in plain words; null when
- * the wallet pays. Usage on the customer's own Twilio / SendGrid is billed by that provider, not the wallet.
+ * the wallet pays. Usage on the customer's own Twilio / email account is billed by that provider, not the wallet.
  */
 export function usageBillingNote(kind) {
   if (kind === "own_provider") return "Billed by your own Twilio account, not the wallet";

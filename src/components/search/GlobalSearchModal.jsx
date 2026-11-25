@@ -286,13 +286,13 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   {
     id: "setting-email",
     title: "Settings: Email Services",
-    subtitle: "Configure SMTP, SendGrid, and custom sending domain",
+    subtitle: "From address, reply-to, your own domain or AWS account",
     path: `/account/${accountId}/settings-account?tab=email-services`,
     category: "Pages & Settings",
     categoryKey: "navigation",
     type: "setting",
     icon: Mail,
-    keywords: ["settings", "email services", "smtp", "sendgrid", "domain", "sending"]
+    keywords: ["settings", "email services", "email provider", "aws", "ses", "amazon", "smtp", "sendgrid", "domain", "dns", "dkim", "sending", "from address", "sender name", "reply-to", "test email"]
   },
   {
     id: "setting-phone",

@@ -8,6 +8,8 @@ import { Page, PageHeader, Segmented } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
 import { _getDoc, _listDocs } from "@/lib/firestoreCrud";
+import { getEmailStatus } from "@/lib/emailService";
+import { emailSummary } from "@/lib/emailModel";
 
 export default function AgencyLaunchpad() {
   const { user } = useAuth();
@@ -15,8 +17,10 @@ export default function AgencyLaunchpad() {
   const [loading, setLoading] = useState(true);
   const [agencyData, setAgencyData] = useState(null);
   const [subAccounts, setSubAccounts] = useState([]);
+  const [email, setEmail] = useState(null);
 
   useEffect(() => {
+    getEmailStatus("agency_default").then(setEmail).catch(() => setEmail(null));
     async function load() {
       try {
         const agencyId = user?.agency_id;
@@ -41,7 +45,7 @@ export default function AgencyLaunchpad() {
   // Status checks
   const hasPhone = Boolean(agencyData?.twilio?.account_sid || agencyData?.phone);
   const hasLogo = Boolean(wl.logo_light_url || wl.logo_dark_url || agencyData?.logo_url);
-  const hasEmail = Boolean(agencyData?.sendgrid?.api_key || agencyData?.email);
+  const mail = emailSummary(email);
   const hasSubAccount = subAccounts.length > 0;
   const hasWhiteLabelDomain = Boolean(wl.white_label_domain);
   const hasApiDomain = Boolean(wl.api_domain);
@@ -69,11 +73,13 @@ export default function AgencyLaunchpad() {
     },
     {
       id: "email",
-      title: "Set up Email Services",
-      desc: "Configure your SendGrid API key or SMTP provider for transactional emails, invites, and notifications.",
-      done: hasEmail,
-      link: "/settings?tab=email",
-      action: "Setup Email",
+      title: mail.ready ? "Check your Email Services" : "Set up Email Services",
+      desc: mail.ready
+        ? `Emails go out from ${mail.from}. Add your own domain so your clients see your address.${mail.tone === "green" ? "" : ` ${mail.detail}`}`
+        : mail.known ? mail.detail : "See where your agency's emails come from, or add your own domain so your clients see your address.",
+      done: mail.tone === "green",
+      link: "/settings?tab=email-services",
+      action: "Open Email Services",
       icon: Mail
     },
     {

@@ -9,6 +9,8 @@ import { useEffect, useMemo, useState } from "react";
 import { addDoc, collection, doc, updateDoc } from "firebase/firestore";
 import { toast } from "sonner";
 import { auth, db } from "@/lib/firebase";
+import { getEmailStatus } from "@/lib/emailService";
+import { emailSummary } from "@/lib/emailModel";
 import { FormDialog, Field, NativeSelect, Segmented, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import AsyncContactPicker from "./AsyncContactPicker";
@@ -60,6 +62,7 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
   const [f, setF] = useState(() => initialState(campaign));
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [emailStatus, setEmailStatus] = useState(null);
 
   useEffect(() => {
     if (open) {
@@ -67,6 +70,14 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
       setErrors({});
     }
   }, [open, campaign]);
+
+  useEffect(() => {
+    if (!open || !accountId) return undefined;
+    let alive = true;
+    getEmailStatus(accountId).then((s) => alive && setEmailStatus(s)).catch(() => alive && setEmailStatus(null));
+    return () => { alive = false; };
+  }, [open, accountId]);
+  const mail = emailSummary(emailStatus);
 
   const set = (patch) => setF((prev) => ({ ...prev, ...patch }));
   const setAb = (patch) => setF((prev) => ({ ...prev, ab: { ...prev.ab, ...patch } }));
@@ -208,10 +219,14 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Sender name"><input type="text" className={inputCls} value={f.from_name} onChange={(e) => set({ from_name: e.target.value })} placeholder="Your business" /></Field>
-              <Field label="Sender email" hint="Used for SendGrid sends; mailbox sends use your connected inbox.">
-                <input type="email" spellCheck={false} className={inputCls} value={f.from_email} onChange={(e) => set({ from_email: e.target.value })} placeholder="news@yourdomain.com" />
+              <Field label="Sender email" hint={mail.from ? `Leave empty to send from ${mail.from}. Another address must be on your verified domain. A connected mailbox always sends from its own address.` : "Must be on your verified domain. A connected mailbox always sends from its own address."}>
+                <input type="email" spellCheck={false} className={inputCls} value={f.from_email} onChange={(e) => set({ from_email: e.target.value })} placeholder={mail.from || "news@yourdomain.com"} />
               </Field>
             </div>
+
+            {mail.known && mail.tone !== "green" && !readOnly ? (
+              <p role="note" className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-200">{mail.detail} See Settings → Email Services.</p>
+            ) : null}
 
             <div className="rounded-xl border border-line p-4 space-y-3">
               <label className="flex items-center gap-2 text-[13px] font-medium text-ink">
