@@ -29,7 +29,7 @@ const deps = {
       const { billingService } = require("../../billing/hooks");
       const { getStripeGateway } = require("../../billing/stripe");
       const notify = {
-        email: ({ accountId, to, subject, html, text, replyTo }) => require("../../email").sendEmailInternal({ to, subject, html, text, subAccountId: accountId, replyTo }),
+        email: ({ accountId, to, subject, html, text, replyTo, senderName, category }) => require("../../email").sendEmailInternal({ to, subject, html, text, subAccountId: accountId, replyTo, senderName, category, disableTracking: true }),
         async sms({ accountId, to, message, contactId }) {
           const res = await require("../../twilioMessaging").deliverSms(accountId, { to, message });
           await db.collection("Activity").add({

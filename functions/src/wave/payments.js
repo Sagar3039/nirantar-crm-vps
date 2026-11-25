@@ -53,9 +53,10 @@ function callerOrigin(request) {
 const oauthRedirectUri = () => redirectUriFor("stripeConnect");
 
 const notify = {
-  async email({ accountId, to, subject, html, text, replyTo }) {
+  // A pay link is a key to the invoice, so it is sent exactly as given (no click tracking).
+  async email({ accountId, to, subject, html, text, replyTo, senderName, category }) {
     const { sendEmailInternal } = require("../email");
-    return sendEmailInternal({ to, subject, html, text, subAccountId: accountId, replyTo });
+    return sendEmailInternal({ to, subject, html, text, subAccountId: accountId, replyTo, senderName, category, disableTracking: true });
   },
   async sms({ accountId, to, message, contactId }) {
     const { deliverSms } = require("../twilioMessaging");

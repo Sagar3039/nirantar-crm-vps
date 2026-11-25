@@ -954,6 +954,7 @@ function SettingsTab({ accountId, status, onChanged }) {
     business: { ...s.business }, invoice_prefix: s.invoice_prefix, estimate_prefix: s.estimate_prefix, payment_terms_days: s.payment_terms_days, invoice_footer: s.invoice_footer || "",
     credit_note_prefix: s.credit_note_prefix || "CN", currency: s.currency || "usd",
     reminders: { enabled: s.reminders.enabled, offsets: s.reminders.offsets.join(", "), channels: { ...s.reminders.channels } },
+    receipts: { enabled: s.receipts?.enabled !== false },
     subscriptions: { retry_days: s.subscriptions.retry_days.join(", "), final_action: s.subscriptions.final_action },
     tax_rates: s.tax_rates.map((r) => ({ ...r })), default_tax_rate_id: s.default_tax_rate_id || "",
     gst: {
@@ -1115,6 +1116,13 @@ function SettingsTab({ accountId, status, onChanged }) {
             <label className="flex items-center gap-2"><Switch checked={form.reminders.channels.email} disabled={!isAdmin || !form.reminders.enabled} onCheckedChange={(v) => setForm({ ...form, reminders: { ...form.reminders, channels: { ...form.reminders.channels, email: v } } })} /> Email</label>
             <label className="flex items-center gap-2"><Switch checked={form.reminders.channels.sms} disabled={!isAdmin || !form.reminders.enabled} onCheckedChange={(v) => setForm({ ...form, reminders: { ...form.reminders, channels: { ...form.reminders.channels, sms: v } } })} /> SMS</label>
           </div>
+        </div>
+      </Panel>
+
+      <Panel title="Payment Receipts" desc="Emailed to the customer when an online payment goes through."
+        actions={saveBtn("rec", () => save("rec", { receipts: form.receipts }, "Receipt settings saved"))}>
+        <div className="border-t border-line pt-4">
+          <label className="flex items-center justify-between gap-3 text-[13px] text-ink-2">Email a receipt<Switch checked={form.receipts.enabled} disabled={!isAdmin} onCheckedChange={(v) => setForm({ ...form, receipts: { enabled: v } })} /></label>
         </div>
       </Panel>
 
