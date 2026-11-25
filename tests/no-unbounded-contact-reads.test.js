@@ -152,7 +152,7 @@ describe('query builders are always called with a limit', () => {
   for (const [file, builder] of [['src/components/conversations/useInboxMessages.js', 'activities'], ['src/components/conversations/ManualActionsView.jsx', 'pendingTasks']]) {
     it(file, () => {
       const src = withoutComments(readFileSync(path.join(root, file), 'utf8'));
-      const calls = [...src.matchAll(new RegExp(`(?<!const )\\b${builder}\\(`, 'g'))].map((m) => balanced(src, m.index + m[0].length - 1));
+      const calls = [...src.matchAll(new RegExp(`(?<!const )\\b${builder}\\(`, 'g'))].filter((m) => !src.slice(0, m.index).endsWith('getCountFromServer(')).map((m) => balanced(src, m.index + m[0].length - 1)); // a count downloads nothing
       assert.ok(calls.length > 1, 'builder not used');
       for (const c of calls) assert.match(c, /\blimit\(/, `${builder}${c.slice(0, 120)}`);
     });
