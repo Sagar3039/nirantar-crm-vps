@@ -1,4 +1,4 @@
-import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore";
+import { collection, query, where, orderBy, limit, getDocs, doc, getDoc, getCountFromServer } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
 /**
@@ -41,15 +41,30 @@ async function subAccountIdsInScope(user) {
   return Array.from(ids);
 }
 
+/**
+ * Collections that can hold 100,000+ documents per sub-account. Screens read them with countScoped / newestScoped (or
+ * contactsData.js, accountStats.js, scopedContacts.js), never with listScoped; should one slip through, the read is cut
+ * off here instead of freezing the browser (tests/no-unbounded-contact-reads.test.js keeps it from happening).
+ */
+const HUGE_COLLECTIONS = new Set(["Contact", "Activity"]);
+const HUGE_READ_MAX = 2000;
+const bounded = (coll) => {
+  if (!HUGE_COLLECTIONS.has(coll)) return [];
+  console.warn(`listScoped("${coll}") reads at most ${HUGE_READ_MAX} documents: use newestScoped / countScoped instead.`);
+  return [limit(HUGE_READ_MAX)];
+};
+
+const chunksOf = (ids, size = 30) => {
+  const out = [];
+  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
+  return out;
+};
+
 async function bySubAccountIds(coll, ids) {
   if (!ids || ids.length === 0) return [];
-  const chunks = [];
-  for (let i = 0; i < ids.length; i += 30) {
-    chunks.push(ids.slice(i, i + 30));
-  }
   const parts = await Promise.all(
-    chunks.map((chunk) =>
-      getDocs(query(collection(db, coll), where("sub_account_id", "in", chunk)))
+    chunksOf(ids).map((chunk) =>
+      getDocs(query(collection(db, coll), where("sub_account_id", "in", chunk), ...bounded(coll)))
         .then(docsOf)
         .catch((err) => {
           console.warn(`Scoped read of ${coll} failed:`, err?.code || err?.message);
@@ -91,9 +106,65 @@ export async function listScoped(coll) {
   if (routeMatch) return bySubAccountIds(coll, [routeMatch[1]]);
 
   if (user.isPlatformAdmin && !user.activeAgencyId) {
-    return docsOf(await getDocs(collection(db, coll)));
+    return docsOf(await getDocs(query(collection(db, coll), ...bounded(coll))));
   }
   return bySubAccountIds(coll, await subAccountIdsInScope(user));
+}
+
+/**
+ * The queries that together cover everything this person can reach (same scope as listScoped), as lists of where(...)
+ * clauses: [[]] = no restriction (platform admin), [] = nothing at all. `accountId`: only that sub-account.
+ */
+export async function scopeConditions(accountId = null) {
+  const user = ctx.user;
+  if (!user) return [];
+  if (accountId) return [[where("sub_account_id", "==", accountId)]];
+  const routeMatch = typeof window !== "undefined" ? window.location.pathname.match(/^\/account\/([^/]+)/) : null;
+  if (routeMatch) return [[where("sub_account_id", "==", routeMatch[1])]];
+  if (user.isPlatformAdmin && !user.activeAgencyId) return [[]];
+  return chunksOf(await subAccountIdsInScope(user)).map((ids) => [where("sub_account_id", "in", ids)]);
+}
+
+/** How many documents match in this person's scope (aggregation: nothing is downloaded). Throws when it can't count. */
+export async function countScoped(coll, conds = [], { accountId = null } = {}) {
+  const counts = await Promise.all(
+    (await scopeConditions(accountId)).map((scope) =>
+      getCountFromServer(query(collection(db, coll), ...scope, ...conds)).then((s) => Number(s.data().count) || 0))
+  );
+  return counts.reduce((a, b) => a + b, 0);
+}
+
+/**
+ * The newest `max` documents in this person's scope, newest first (by created_date). `conds`: extra where(...) clauses
+ * that have an index with sub_account_id and created_date. One part that can't be read never hides the others.
+ */
+export async function newestScoped(coll, max, conds = [], { accountId = null } = {}) {
+  const read = async (scope) => {
+    const base = [...scope, ...conds];
+    try {
+      return docsOf(await getDocs(query(collection(db, coll), ...base, orderBy("created_date", "desc"), limit(max))));
+    } catch (err) {
+      if (!String(err?.code || "").includes("failed-precondition")) throw err;
+      return docsOf(await getDocs(query(collection(db, coll), ...base, limit(max)))); // index still being built
+    }
+  };
+  const parts = await Promise.all(
+    (await scopeConditions(accountId)).map((scope) =>
+      read(scope).catch((err) => {
+        console.warn(`Scoped read of ${coll} failed:`, err?.code || err?.message);
+        return [];
+      })
+    )
+  );
+  return parts.flat().sort((a, b) => String(b.created_date || "").localeCompare(String(a.created_date || ""))).slice(0, max);
+}
+
+/** At most `max` documents per query of this person's scope, in no particular order (equality filters need no index). */
+export async function listScopedUpTo(coll, max, conds = [], { accountId = null } = {}) {
+  const parts = await Promise.all(
+    (await scopeConditions(accountId)).map((scope) => getDocs(query(collection(db, coll), ...scope, ...conds, limit(max))).then(docsOf))
+  );
+  return parts.flat();
 }
 
 /** Same as listScoped but shaped like a Firestore snapshot ({ docs: [{ id, data() }] }). */

@@ -1,0 +1,75 @@
+/** Pure helpers of accountStats.js / scopedContacts.js (no React, no Firebase, unit-tested). */
+
+export const STATUS_KEYS = ["lead", "prospect", "customer", "churned", "unqualified"];
+
+const DAY = 86400000;
+const capitalise = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+/** The spellings a status is stored in (statuses are compared whatever their case). */
+export const statusForms = (status) => [...new Set([status, capitalise(status), String(status).toUpperCase()])];
+
+/** The status chart: whatever is not one of the other statuses counts as a lead (as when the list is in the browser). */
+export function statusCountsFrom(total, others = {}) {
+  const out = Object.fromEntries(STATUS_KEYS.map((k) => [k, Number(others[k]) || 0]));
+  const rest = STATUS_KEYS.filter((k) => k !== "lead").reduce((n, k) => n + out[k], 0);
+  out.lead = Math.max(0, (Number(total) || 0) - rest);
+  return out;
+}
+
+/** The status chart from a list of contacts. */
+export function statusCountsOf(contacts = []) {
+  const out = Object.fromEntries(STATUS_KEYS.map((k) => [k, 0]));
+  for (const c of contacts) {
+    const st = String(c?.status || "lead").toLowerCase();
+    out[st === "lead" || out[st] === undefined ? "lead" : st] += 1;
+  }
+  return out;
+}
+
+export const createdWindow = (from, to) => ({ from: new Date(from).toISOString(), to: new Date(to).toISOString() });
+
+/** The two back-to-back windows of reportData.periodTotals: (now - days, now] and the `days` before it. */
+export function periodWindows(days = 30, now = new Date()) {
+  const end = now.getTime();
+  const mid = end - days * DAY;
+  return { current: { from: mid, to: end }, previous: { from: mid - days * DAY, to: mid } };
+}
+
+/** The forms of a phone a duplicate may be stored in: as typed, and its last 10 digits (a country code may be missing). */
+export function duplicatePhoneForms(phone) {
+  const typed = String(phone || "").trim();
+  if (!typed) return [];
+  const digits = typed.replace(/\D/g, "");
+  return [...new Set([typed, ...(digits.length > 10 ? [digits.slice(-10)] : [])])];
+}
+
+/**
+ * The contact before / after `id`: from the list order the person came from (`ids`), or null when the contact is not in
+ * that list (then the caller looks its neighbours up by date).
+ */
+export function neighboursInList(ids, id) {
+  const at = Array.isArray(ids) ? ids.indexOf(id) : -1;
+  if (at < 0) return null;
+  return { prevId: at > 0 ? ids[at - 1] : null, nextId: at < ids.length - 1 ? ids[at + 1] : null };
+}
+
+/** "78,883 contacts" / "2,000+ contacts" when only a first part of the list is known and it could not be counted. */
+export function totalLabel({ total, complete, contacts }) {
+  const n = Number(total) || 0;
+  const unknown = !complete && n <= (contacts?.length || 0);
+  return unknown ? `${n.toLocaleString()}+` : n.toLocaleString();
+}
+
+/** Splits `list` in parts of `size`. */
+export function chunk(list, size) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+/** Runs `job` over the items, at most `size` at a time, in order. */
+export async function inBatches(items, size, job) {
+  const out = [];
+  for (const part of chunk(items, size)) out.push(...(await Promise.all(part.map(job))));
+  return out;
+}

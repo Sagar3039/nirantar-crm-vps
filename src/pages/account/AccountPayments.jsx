@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { collection, getDocs, limit, query, where } from "firebase/firestore";
+import { collection, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
 import {
   Plus, Trash2, Pencil, Copy, Send, Ban, Loader2, FileText, Package, Link2, Repeat, Receipt, ExternalLink, Download, Banknote, Undo2,
@@ -24,6 +24,7 @@ import {
 import { confirmAction } from "@/components/app/confirm";
 import { paymentRecordView } from "@/lib/paymentDisplay";
 import { localDayKey } from "@/lib/localeDefaults";
+import { useContactPicker } from "@/hooks/useContactPicker";
 
 /* ================================================================ helpers */
 const TABS = [
@@ -93,28 +94,22 @@ const reportDelivery = (d) => {
 const Th = ({ children, right }) => <th className={cn(TH, right && "text-right")}>{children}</th>;
 
 /* ========================================================== contacts picker */
-function useContacts(accountId, enabled) {
-  const [list, setList] = useState(null);
-  useEffect(() => {
-    if (!enabled || list) return;
-    getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), limit(1000)))
-      .then((s) => setList(s.docs.map((d) => ({ id: d.id, ...d.data() }))))
-      .catch(() => setList([]));
-  }, [accountId, enabled, list]);
-  return list || [];
-}
 const contactName = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.email || c.phone || "Contact";
+const contactHasText = (c, text) => {
+  const s = text.toLowerCase();
+  return [contactName(c), c.email, c.phone].some((v) => String(v || "").toLowerCase().includes(s));
+};
 function ContactPicker({ accountId, value, onPick }) {
   const [q, setQ] = useState("");
-  const contacts = useContacts(accountId, true);
-  const matches = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    if (s.length < 2) return [];
-    return contacts.filter((c) => [contactName(c), c.email, c.phone].some((v) => String(v || "").toLowerCase().includes(s))).slice(0, 6);
-  }, [q, contacts]);
+  // Any contact can be found: the whole list of a small sub-account, a Firestore search in a large one.
+  const picker = useContactPicker(accountId, { query: q, minChars: 2, preload: false, max: 6, match: contactHasText });
+  const typed = q.trim().length >= 2;
+  const matches = typed ? picker.options : [];
+  const busy = picker.loading || picker.searching;
   return (
     <div className="space-y-1.5">
       <SearchInput value={q} onChange={setQ} placeholder={value ? "Change contact…" : "Search contacts by name, email or phone…"} size="sm" aria-label="Search contacts" />
+      {typed && matches.length === 0 && <p role="status" className="px-1 text-[12px] text-ink-3">{busy ? "Searching…" : "No contacts found"}</p>}
       {matches.length > 0 && (
         <ul className="max-h-44 overflow-y-auto rounded-lg border border-line bg-surface-2">
           {matches.map((c) => (

@@ -1,0 +1,49 @@
+/**
+ * Contacts across every sub-account a person can reach (agency pages: Contacts, the top-bar search, Tasks), however
+ * many there are. The single sub-account version is contactsData.js; same rule, nothing here reads a whole collection.
+ */
+import { collection, query, where, limit, getDocs } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { SMALL_ACCOUNT_MAX, LARGE_PREVIEW, dialCodes } from "@/lib/contactsData";
+import { countScoped, listScopedUpTo, newestScoped, scopeConditions } from "@/lib/tenantScope";
+import { searchSpecs } from "@/lib/contactListQuery";
+import { contactMatches, phoneLookupVariants, rankContacts } from "@/components/pipeline/modal/opportunityForm";
+
+const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+/**
+ * Every contact in reach while there are at most `max`, else the newest `preview`. -> { contacts, total, complete };
+ * total is null when the contacts could not be counted.
+ */
+export async function loadScopedContacts({ max = SMALL_ACCOUNT_MAX, preview = LARGE_PREVIEW, accountId = null } = {}) {
+  const total = await countScoped("Contact", [], { accountId }).catch((err) => {
+    console.warn("Contacts could not be counted:", err?.code || err?.message);
+    return null;
+  });
+  if (total !== null && total <= max) {
+    const contacts = await listScopedUpTo("Contact", max + 1, [], { accountId });
+    if (contacts.length <= max) return { contacts, total: contacts.length, complete: true };
+  }
+  const contacts = await newestScoped("Contact", preview, [], { accountId });
+  return { contacts, total, complete: false };
+}
+
+/** Contacts in reach whose name, email, phone or company starts with `term`, best matches first. */
+export async function searchScopedContacts(term, { max = 20, accountId = null } = {}) {
+  const t = String(term || "").trim();
+  if (!t) return [];
+  const scopes = await scopeConditions(accountId);
+  const specs = searchSpecs(t, (phone) => phoneLookupVariants(phone, dialCodes()));
+  const found = new Map();
+  await Promise.all(scopes.flatMap((scope) => specs.map(async ([field, v]) => {
+    try {
+      const q = query(collection(db, "Contact"), ...scope, where(field, ">=", v), where(field, "<=", `${v}`), limit(Math.max(max, 10)));
+      docsOf(await getDocs(q)).forEach((c) => found.set(c.id, c));
+    } catch (err) {
+      console.warn("Contact search:", field, err?.code || err?.message);
+    }
+  })));
+  const low = t.toLowerCase();
+  const matches = [...found.values()].filter((c) => contactMatches(c, t) || String(c.company || "").toLowerCase().startsWith(low));
+  return rankContacts(matches, t).slice(0, max);
+}

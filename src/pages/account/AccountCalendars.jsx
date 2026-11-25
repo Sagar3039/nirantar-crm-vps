@@ -25,7 +25,8 @@ import {
   ArrowUpDown,
   Columns,
   CheckCircle2,
-  Ban
+  Ban,
+  Users
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -94,6 +95,19 @@ import {
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { APPOINTMENT_SOURCE_LABELS, appointmentStart, appointmentTimeLabel, appointmentOwner } from "@/components/calendar/appointmentDisplay";
+import { getContactsByIds } from "@/lib/contactsData";
+import { totalLabel } from "@/lib/accountStatsModel";
+import { useContactPicker } from "@/hooks/useContactPicker";
+
+const contactHasText = (c, text) => {
+  const q = text.toLowerCase();
+  return (
+    `${c.first_name || ""} ${c.last_name || ""}`.toLowerCase().includes(q) ||
+    (c.email || "").toLowerCase().includes(q) ||
+    (c.phone || "").includes(q) ||
+    (c.company || "").toLowerCase().includes(q)
+  );
+};
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -165,7 +179,6 @@ export default function AccountCalendars() {
   const navigate = useNavigate();
 
   const [appointments, setAppointments] = useState([]);
-  const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // GoHighLevel Tab Navigation: 'calendar_view' | 'appointment_list' | 'calendar_settings'
@@ -211,6 +224,13 @@ export default function AccountCalendars() {
     status: "scheduled",
     assigned_to: ""
   });
+
+  // Contacts of the appointment window: the whole list of a small sub-account, newest + search in a large one.
+  const contactIds = useMemo(() => (form.contact_id ? [form.contact_id] : []), [form.contact_id]);
+  const contactPicker = useContactPicker(accountId, { query: contactSearch, enabled: isModalOpen, selectedIds: contactIds, match: contactHasText, max: 100 });
+  // The chosen contact stays in the list (the closed select shows its name) whatever is typed.
+  const chosen = contactPicker.byId.get(form.contact_id);
+  const contactChoices = chosen && !contactPicker.options.some((c) => c.id === chosen.id) ? [chosen, ...contactPicker.options] : contactPicker.options;
 
   const [customCalendars, setCustomCalendars] = useState([]);
   // Calendar preferences (Settings › Calendars › Preferences) + saved appointment views / columns.
@@ -260,17 +280,15 @@ export default function AccountCalendars() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [contactsRes, customCalsRes, prefSnap] = await Promise.all([
-        _getDocs("Contact", { sub_account_id: accountId }),
+      const [customCalsRes, prefSnap] = await Promise.all([
         _getDocs("BookingCalendar", { sub_account_id: accountId }).catch(() => []),
         getDoc(doc(db, "CalendarPreferences", accountId)).catch(() => null)
       ]);
-      setContacts(contactsRes || []);
       setCustomCalendars(customCalsRes || []);
       setCalPrefs(prefSnap?.exists?.() ? prefSnap.data() : {});
     } catch (err) {
       console.error("Failed to load calendar data:", err);
-      toast.error("Failed to load contacts and calendars");
+      toast.error("Failed to load calendars");
     } finally {
       setLoading(false);
     }
@@ -469,8 +487,14 @@ export default function AccountCalendars() {
     };
   }, [isModalOpen, bookingMode, bookingDate, form.booking_calendar_id, accountId]);
 
+  /** The chosen contact: one the picker knows, else read by id (an older contact of a large sub-account). */
+  const chosenContact = async () => {
+    if (!form.contact_id) return null;
+    return contactPicker.byId.get(form.contact_id) || (await getContactsByIds(accountId, [form.contact_id])).get(form.contact_id) || null;
+  };
+
   const handleCreateBooking = async () => {
-    const contact = contacts.find((c) => c.id === form.contact_id);
+    const contact = await chosenContact().catch(() => null);
     if (!contact) {
       toast.error("Pick the contact this appointment is for.");
       return;
@@ -541,7 +565,7 @@ export default function AccountCalendars() {
           toast.success("Time blocked successfully");
         }
         setIsModalOpen(false);
-        loadData();
+        fetchData();
       } catch (err) {
         console.error("Failed to save blocked time:", err);
         toast.error("Failed to save blocked time");
@@ -557,7 +581,7 @@ export default function AccountCalendars() {
     }
     setSaving(true);
     try {
-      const contact = contacts.find((c) => c.id === form.contact_id);
+      const contact = await chosenContact();
       const contactName = contact
         ? `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.email
         : "";
@@ -1796,12 +1820,13 @@ export default function AccountCalendars() {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <Label className="text-[12.5px] font-medium text-ink-2">Contact (CRM Lead / Client)</Label>
-                  {contacts.length > 8 && (
+                  {(contactPicker.contacts.length > 8 || !contactPicker.complete) && (
                     <input
                       type="search"
                       value={contactSearch}
                       onChange={(e) => setContactSearch(e.target.value)}
-                      placeholder="Filter contacts…"
+                      placeholder={contactPicker.complete ? "Filter contacts…" : "Search contacts…"}
+                      aria-label="Search contacts"
                       className="h-6 w-36 rounded border border-line-2 bg-surface-2 px-2 text-[11px] text-ink placeholder:text-ink-4 focus:outline-none focus:ring-1 focus:ring-primary/40"
                     />
                   )}
@@ -1815,25 +1840,21 @@ export default function AccountCalendars() {
                   </SelectTrigger>
                   <SelectContent className="max-h-56">
                     <SelectItem value="none">{bookingMode ? "Select a contact…" : "None (Internal Event)"}</SelectItem>
-                    {contacts
-                      .filter((c) => {
-                        if (!contactSearch.trim()) return true;
-                        const q = contactSearch.toLowerCase();
-                        return (
-                          `${c.first_name || ""} ${c.last_name || ""}`.toLowerCase().includes(q) ||
-                          (c.email || "").toLowerCase().includes(q) ||
-                          (c.phone || "").includes(q) ||
-                          (c.company || "").toLowerCase().includes(q)
-                        );
-                      })
-                      .slice(0, 100)
-                      .map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {`${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || c.email} {c.company ? `(${c.company})` : ""}
-                        </SelectItem>
-                      ))}
+                    {contactChoices.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {`${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || c.email || c.company || "Contact"} {c.company ? `(${c.company})` : ""}
+                      </SelectItem>
+                    ))}
+                    {contactPicker.searching && <div role="status" className="px-2 py-1.5 text-[12px] text-ink-3">Searching…</div>}
                   </SelectContent>
                 </Select>
+                {!contactPicker.complete && !contactPicker.loading && (
+                  <p className="text-[11.5px] text-ink-3">
+                    {contactSearch.trim()
+                      ? contactPicker.searching ? "Searching…" : `${contactPicker.options.length} found`
+                      : `Newest contacts of ${totalLabel(contactPicker)}. Type in the search box to find another one.`}
+                  </p>
+                )}
                 {bookingMode && (
                   <p className="text-[11.5px] text-ink-3">The contact needs an email address; the booking confirmation goes there.</p>
                 )}
