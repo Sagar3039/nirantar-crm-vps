@@ -3,7 +3,8 @@
  *
  * Two configuration sets: the tracking one (opens, clicks, deliveries, bounces) for normal mail, the private one (no
  * open / click tracking) for mail whose links must arrive exactly as written (password links, sign-in links, codes).
- * A configuration set that does not exist in the account is left out instead of failing the email.
+ * An account without the private set sends that mail with the tracking one, so bounces are still reported: its links carry
+ * ses:no-track, so they arrive as written either way. A set that does not exist is left out instead of failing the email.
  */
 const crypto = require("node:crypto");
 
@@ -20,12 +21,16 @@ const PRIVATE_SET = "nirantar-crm-private";
 
 const clients = new Map();
 
-/** One client per account and region: a new one per email would mean a new TLS connection per email. */
+/**
+ * One client per account and region: a new one per email would mean a new TLS connection per email. The SDK itself never
+ * retries (it would resend after a dropped connection, and the first copy may have gone out); _sendWithRetry repeats only
+ * what SES refused.
+ */
 function clientFor({ region, credentials, cacheKey }) {
   const key = `${region}|${cacheKey}`;
   let client = clients.get(key);
   if (!client) {
-    client = new (ses().SESv2Client)({ region, maxAttempts: 2, ...(credentials ? { credentials } : {}) });
+    client = new (ses().SESv2Client)({ region, maxAttempts: 1, ...(credentials ? { credentials } : {}) });
     clients.set(key, client);
     if (clients.size > 50) clients.delete(clients.keys().next().value);
   }
@@ -155,22 +160,21 @@ class SesV2EmailProvider {
       Content: content,
       ...(tags.length ? { EmailTags: tags } : {}),
     };
-    const res = await this._sendWithRetry(input, m.disableTracking ? this.privateSet : this.trackingSet);
+    const res = await this._sendWithRetry(input, m.disableTracking ? [this.privateSet, this.trackingSet] : [this.trackingSet]);
     return { success: true, id: res.MessageId, provider: "ses", from: m.from.email, to };
   }
 
-  /** Waits out SES's per-second limit; a configuration set the account does not have is left out (and remembered). */
-  async _sendWithRetry(input, set) {
+  /** Waits out SES's per-second limit; uses the first set the account has (missing ones are remembered). */
+  async _sendWithRetry(input, sets) {
     const { SendEmailCommand } = ses();
-    const known = `${this.region}|${this.cacheKey}|${set}`;
-    let useSet = set && !SesV2EmailProvider.missingSets.has(known) ? set : null;
+    const key = (set) => `${this.region}|${this.cacheKey}|${set}`;
     for (let attempt = 0; ; attempt++) {
+      const set = sets.find((s) => s && !SesV2EmailProvider.missingSets.has(key(s))) || null;
       try {
-        return await this.client.send(new SendEmailCommand({ ...input, ...(useSet ? { ConfigurationSetName: useSet } : {}) }));
+        return await this.client.send(new SendEmailCommand({ ...input, ...(set ? { ConfigurationSetName: set } : {}) }));
       } catch (err) {
-        if (useSet && missingSet(err)) {
-          SesV2EmailProvider.missingSets.add(known);
-          useSet = null;
+        if (set && missingSet(err)) {
+          SesV2EmailProvider.missingSets.add(key(set));
           continue;
         }
         if (attempt < 5 && explainSesError(err).code === "throttled") {

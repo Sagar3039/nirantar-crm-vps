@@ -217,6 +217,19 @@ test("SES busy: waits and sends once; a missing configuration set is left out an
   assert.equal(sends().length, 4, "not tried with the missing set again");
 });
 
+test("no private set in the account: untracked mail uses the tracking set (bounces are reported), links still untouched", async () => {
+  platformRole();
+  aws.on.SendEmailCommand = (input) => {
+    if (input.ConfigurationSetName === "nirantar-crm-private") throw awsError("NotFoundException", "Configuration set <nirantar-crm-private> does not exist.", 404);
+    return { MessageId: "ok" };
+  };
+  await email.sendEmailInternal({ to: "a@b.test", subject: "x", html: '<a class="b" href="https://app/reset">Go</a>', platformSender: true, disableTracking: true });
+  const last = sends().at(-1).input;
+  assert.equal(last.ConfigurationSetName, "nirantar-crm-events");
+  assert.match(last.Content.Simple.Body.Html.Data, /<a ses:no-track class="b" href="https:\/\/app\/reset">/);
+  assert.equal(aws.clients.every((c) => c.maxAttempts === 1), true, "the SDK never resends by itself");
+});
+
 test("names, headers and tags are safe", async () => {
   assert.equal(ses.formatAddress({ email: "a@b.test", name: 'Q "X"\r\nBcc: evil@x.test' }), '"Q \\"X\\" Bcc: evil@x.test" <a@b.test>');
   assert.match(ses.formatAddress({ email: "a@b.test", name: "निरंतर" }), /^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?= <a@b\.test>$/);

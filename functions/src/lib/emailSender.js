@@ -122,7 +122,7 @@ async function resolveSender(subAccountId, { platform = false, from = null, send
     fromEmail,
     fromName,
     replyTo,
-    settings: { from_email: ctx.own?.from_email || "", sender_name: ctx.own?.sender_name || "", reply_to: ctx.own?.reply_to || "", mode: ctx.own?.mode || null },
+    settings: { from_email: ctx.own?.from_email || "", sender_name: ctx.own?.sender_name || "", reply_to: ctx.own?.reply_to || "", mode: ctx.own?.mode || null, ses: { max_send_rate: carrier?.record?.account?.max_send_rate || null } },
     client: () => providerFor(carrier.kind, carrier.record, { platform: carrier.account === "platform" }),
     credentials: () => sender.client().credentials?.(),
   };
@@ -166,7 +166,7 @@ async function platformInTestMode() {
 }
 
 async function rememberPlatformAccount(state) {
-  const account = { production_access: state.productionAccess, sending_enabled: state.sendingEnabled, checked_at: new Date().toISOString() };
+  const account = { production_access: state.productionAccess, sending_enabled: state.sendingEnabled, max_send_rate: state.maxSendRate || null, checked_at: new Date().toISOString() };
   await require("./credentialsStore").savePlatformEmailRecord({ account }, { touch: false }).catch((err) => console.warn("[email] could not store the AWS account state:", err.message));
   cache.delete("platform");
 }
