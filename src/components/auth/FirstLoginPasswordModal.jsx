@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import { auth } from "@/lib/firebase";
+import { noticeSecurityChange } from "@/lib/accountEmails";
 import { updatePassword } from "firebase/auth";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ export default function FirstLoginPasswordModal() {
     try {
       if (!auth.currentUser) throw new Error("No active user session");
       await updatePassword(auth.currentUser, newPassword);
+      noticeSecurityChange("password_changed");
       await clearMustChangePassword();
       setDismissedInSession(true);
       toast.success("Password updated successfully! Welcome to your workspace.");

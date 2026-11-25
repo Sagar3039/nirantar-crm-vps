@@ -246,8 +246,8 @@ describe('start-up caching', () => {
   it('caches the public auth config for ten minutes', () => {
     const s = memory();
     assert.equal(B.readCachedAuthConfig(s, 1000), null);
-    B.writeCachedAuthConfig(s, { smsEnabled: true, needsBootstrap: false }, 1000);
-    assert.deepEqual(B.readCachedAuthConfig(s, 1000 + 60_000), { smsEnabled: true, needsBootstrap: false });
+    B.writeCachedAuthConfig(s, { smsEnabled: true, emailCodeEnabled: true, needsBootstrap: false }, 1000);
+    assert.deepEqual(B.readCachedAuthConfig(s, 1000 + 60_000), { smsEnabled: true, emailCodeEnabled: true, needsBootstrap: false });
     assert.equal(B.readCachedAuthConfig(s, 1000 + B.AUTH_CONFIG_TTL_MS + 1), null);
     s.setItem(B.AUTH_CONFIG_KEY, '{broken');
     assert.equal(B.readCachedAuthConfig(s, 1000), null);

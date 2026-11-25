@@ -4,7 +4,7 @@ import { onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signI
 import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
 import { httpsCallable } from "@/lib/callable";
 import { setTenantContext } from '@/lib/tenantScope';
-import { sendOtp as sendOtpApi, verifyOtp as verifyOtpApi, linkPhoneNumber as linkPhoneNumberApi } from '@/lib/otpService';
+import { sendOtp as sendOtpApi, verifyOtp as verifyOtpApi, linkPhoneNumber as linkPhoneNumberApi, sendEmailCode, verifyEmailCode } from '@/lib/otpService';
 import { queryClientInstance } from '@/lib/query-client';
 import { clearRecordingCache } from '@/lib/recordingService';
 import {
@@ -189,8 +189,8 @@ export const AuthProvider = ({ children }) => {
   // mount already see the current user.
   setTenantContext(user);
 
-  // Public facts from the server: is SMS set up? does the app still need its first admin?
-  // null until loaded. If it cannot be loaded we assume SMS is off so nobody gets stuck on a code
+  // Public facts from the server: are SMS / email codes set up? does the app still need its first admin?
+  // null until loaded. If it cannot be loaded we assume codes are off so nobody gets stuck on a code
   // that can never arrive. Only the screens that use it ask for it (requestAuthConfig: sign-in, "not registered",
   // and phone verification below), so it no longer sits on every page load; a loaded answer is cached for the tab.
   const [authConfig, setAuthConfig] = useState(() => readCachedAuthConfig(safeSession()));
@@ -203,11 +203,11 @@ export const AuthProvider = ({ children }) => {
     httpsCallable(functions, 'authConfig')({})
       .then((r) => {
         if (cancelled) return;
-        const cfg = { smsEnabled: Boolean(r.data?.sms_enabled), needsBootstrap: Boolean(r.data?.needs_bootstrap) };
+        const cfg = { smsEnabled: Boolean(r.data?.sms_enabled), emailCodeEnabled: Boolean(r.data?.email_code_enabled), needsBootstrap: Boolean(r.data?.needs_bootstrap) };
         writeCachedAuthConfig(safeSession(), cfg);
         setAuthConfig(cfg);
       })
-      .catch(() => { if (!cancelled) setAuthConfig({ smsEnabled: false, needsBootstrap: false }); });
+      .catch(() => { if (!cancelled) setAuthConfig({ smsEnabled: false, emailCodeEnabled: false, needsBootstrap: false }); });
     return () => { cancelled = true; };
   }, [authConfig, needsAuthConfig]);
 
@@ -554,6 +554,13 @@ export const AuthProvider = ({ children }) => {
     return { user: userCredential.user, isNewUser: result.isNewUser };
   };
 
+  /** Sign in with a code from sendEmailCode. The person's profile is not touched: a code never creates or renames it. */
+  const loginWithEmailCode = async (email, code) => {
+    const result = await verifyEmailCode(email, code);
+    if (!result?.customToken) throw new Error('Verification failed. No authentication token received.');
+    return signInWithCustomToken(auth, result.customToken);
+  };
+
   const logout = async (shouldRedirect = true) => {
     try {
       // Push notifications for this person stop on this browser (still signed in, so the server can be told).
@@ -596,7 +603,7 @@ export const AuthProvider = ({ children }) => {
       const { data } = await httpsCallable(functions, 'bootstrapFirstAdmin')({});
       // There is an admin now: the cached "needs bootstrap" answer is out of date.
       setAuthConfig((prev) => {
-        const next = { smsEnabled: Boolean(prev?.smsEnabled), needsBootstrap: false };
+        const next = { smsEnabled: Boolean(prev?.smsEnabled), emailCodeEnabled: Boolean(prev?.emailCodeEnabled), needsBootstrap: false };
         writeCachedAuthConfig(safeSession(), next);
         return next;
       });
@@ -705,6 +712,8 @@ export const AuthProvider = ({ children }) => {
       signupWithEmail,
       loginWithCustomToken,
       loginWithOtp,
+      loginWithEmailCode,
+      sendEmailCode,
       sendOtp,
       linkUserPhoneNumber,
       claimFirstAdmin,

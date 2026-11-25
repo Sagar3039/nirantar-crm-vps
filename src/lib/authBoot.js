@@ -4,7 +4,7 @@
  * Every full page load used to run, one after another: Auth's accounts:lookup -> the `authConfig` callable ->
  * a Firestore read of Users/{uid} -> the `ensureUserProfile` callable, and only then render. From India each step
  * is roughly a second. Now:
- *   - authConfig (is SMS on? does the app need its first admin?) is only fetched by the screens that use it
+ *   - authConfig (are SMS / email codes on? does the app need its first admin?) is only fetched by the screens that use it
  *     (sign-in, "not registered", phone verification) and cached for the tab session;
  *   - the Users read and ensureUserProfile start together;
  *   - a returning, active user whose profile ensureUserProfile already synced recently is shown the app from the
@@ -35,15 +35,17 @@ function writeJson(storage, key, value) {
   }
 }
 
-/** { smsEnabled, needsBootstrap } cached this session, or null when missing / older than the TTL. */
+/** { smsEnabled, emailCodeEnabled, needsBootstrap } cached this session, or null when missing / older than the TTL. */
 export function readCachedAuthConfig(storage, now = Date.now()) {
   const v = readJson(storage, AUTH_CONFIG_KEY);
   if (!v || typeof v.at !== "number" || now - v.at > AUTH_CONFIG_TTL_MS || now < v.at) return null;
-  return { smsEnabled: v.smsEnabled === true, needsBootstrap: v.needsBootstrap === true };
+  return { smsEnabled: v.smsEnabled === true, emailCodeEnabled: v.emailCodeEnabled === true, needsBootstrap: v.needsBootstrap === true };
 }
 
 export function writeCachedAuthConfig(storage, config, now = Date.now()) {
-  writeJson(storage, AUTH_CONFIG_KEY, { smsEnabled: Boolean(config?.smsEnabled), needsBootstrap: Boolean(config?.needsBootstrap), at: now });
+  writeJson(storage, AUTH_CONFIG_KEY, {
+    smsEnabled: Boolean(config?.smsEnabled), emailCodeEnabled: Boolean(config?.emailCodeEnabled), needsBootstrap: Boolean(config?.needsBootstrap), at: now,
+  });
 }
 
 /** True when ensureUserProfile succeeded for this uid within the TTL (in this browser). */

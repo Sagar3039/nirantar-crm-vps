@@ -22,9 +22,9 @@ import {
   Mic
 } from "lucide-react";
 import { httpsCallable } from "@/lib/callable";
-import { sendPasswordResetEmail } from "firebase/auth";
 import PhoneInput from "@/components/ui/phone-input";
-import { functions, auth, db } from "@/lib/firebase";
+import { functions, db } from "@/lib/firebase";
+import { requestPasswordReset } from "@/lib/accountEmails";
 import { useAuth } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -534,11 +534,9 @@ export default function SubAccountStaffManager({ accountId }) {
       return;
     }
     try {
-      // Branded reset email from this agency (System Emails); Firebase's own email if that can't be sent.
-      let sent = false;
-      try { sent = (await httpsCallable(functions, "requestPasswordReset")({ email: userForm.email })).data?.sent === true; } catch { /* fall back below */ }
-      if (!sent) await sendPasswordResetEmail(auth, userForm.email);
-      toast.success(`Password reset email sent to ${userForm.email}`);
+      const { sent } = await requestPasswordReset(userForm.email);
+      if (sent) toast.success(`We sent a password reset link to ${userForm.email}, if that is their sign-in email.`);
+      else toast.error("The reset email couldn't be sent right now. Try again in a few minutes.");
     } catch (err) {
       toast.error(`Could not send the reset email: ${cleanError(err, "try again in a moment")}.`);
     }
@@ -737,7 +735,7 @@ export default function SubAccountStaffManager({ accountId }) {
         if (res.data?.emailSent === false) {
           toast.warning(
             res.data?.isNew
-              ? `${fullName} was added, but the welcome email couldn't be sent. Check Email Services, then resend it.`
+              ? `${fullName} was added, but the welcome email couldn't be sent. Resend it in a few minutes.`
               : `${fullName} now has access, but the notification email couldn't be sent.`,
             res.data?.isNew && newId
               ? { duration: 12000, action: { label: "Resend Invite", onClick: () => resendInvite(newId, email) } }

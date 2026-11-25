@@ -18,6 +18,8 @@ import EmailSynchronizationSection from "@/components/settings/EmailSynchronizat
 import { auth, db } from "@/lib/firebase";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
+import { noticeSecurityChange } from "@/lib/accountEmails";
+import ChangeEmailDialog from "@/components/auth/ChangeEmailDialog";
 import { toast } from "sonner";
 import Team from "@/pages/Team";
 import AgencyBilling from "@/components/billing/AgencyBilling";
@@ -371,6 +373,7 @@ function MyProfile({ user, refreshUserProfile, logout }) {
         const credential = EmailAuthProvider.credential(auth.currentUser.email, passwords.current);
         await reauthenticateWithCredential(auth.currentUser, credential);
         await updatePassword(auth.currentUser, passwords.password);
+        noticeSecurityChange("password_changed");
         if (typeof clearMustChangePassword === "function") {
           await clearMustChangePassword();
         }
@@ -473,17 +476,20 @@ function MyProfile({ user, refreshUserProfile, logout }) {
               </div>
             </FieldRow>
 
-            <FieldRow label="Email" htmlFor="profile-email" description="Your sign-in email. Ask an administrator to change it.">
-              <Input
-                id="profile-email"
-                value={formData.email}
-                readOnly
-                type="email"
-                name="email"
-                autoComplete="email"
-                spellCheck={false}
-                className="bg-surface-2 text-ink-3"
-              />
+            <FieldRow label="Email" htmlFor="profile-email" description="The address you sign in with.">
+              <div className="flex gap-2">
+                <Input
+                  id="profile-email"
+                  value={formData.email}
+                  readOnly
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  spellCheck={false}
+                  className="bg-surface-2 text-ink-3"
+                />
+                <ChangeEmailDialog />
+              </div>
             </FieldRow>
 
             <FieldRow label="Phone" htmlFor="profile-phone" description="Set when you verify a number by SMS.">

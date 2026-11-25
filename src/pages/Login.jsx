@@ -13,9 +13,10 @@ import { Loader2, RotateCw, ArrowLeft, CheckCircle2, AlertCircle, ShieldCheck, L
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { sendPasswordResetEmail, sendEmailVerification, getMultiFactorResolver, TotpMultiFactorGenerator } from 'firebase/auth';
+import { getMultiFactorResolver, TotpMultiFactorGenerator } from 'firebase/auth';
 import { httpsCallable } from "@/lib/callable";
 import { auth, functions } from '@/lib/firebase';
+import { requestPasswordReset, sendVerificationEmail } from '@/lib/accountEmails';
 import { cn } from '@/lib/utils';
 
 import { COUNTRIES } from '@/utils/countries';
@@ -37,6 +38,8 @@ export default function Login({ defaultMode = 'login' }) {
     loginWithGoogle,
     sendOtp,
     loginWithOtp,
+    sendEmailCode,
+    loginWithEmailCode,
     loginWithEmail,
     signupWithEmail,
     linkUserPhoneNumber,
@@ -49,8 +52,9 @@ export default function Login({ defaultMode = 'login' }) {
   } = useAuth();
   // The sign-in screen is one of the few places that needs the public auth config (loaded on demand, cached).
   useEffect(() => { requestAuthConfig?.(); }, [requestAuthConfig]);
-  // Without SMS configured there is no OTP: everything happens with email + password.
+  // Codes by SMS and by email are offered only when they can actually be sent.
   const smsEnabled = authConfig?.smsEnabled === true;
+  const emailCodeEnabled = authConfig?.emailCodeEnabled === true;
   const navigate = useNavigate();
   const location = useLocation();
   // Title, description, canonical and share tags for /login and /signup (the build prerenders the same ones).
@@ -62,7 +66,7 @@ export default function Login({ defaultMode = 'login' }) {
     location.pathname === '/signup' || defaultMode === 'signup' ? 'signup' : 'login'
   );
 
-  // Method for login: 'password' | 'otp'
+  // Method: 'password' | 'email' (emailed code, sign-in only) | 'otp' (texted code)
   const [loginMethod, setLoginMethod] = useState('password');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -78,11 +82,13 @@ export default function Login({ defaultMode = 'login' }) {
   const [countryCode, setCountryCode] = useState('91');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otp, setOtp] = useState('');
+  const [codeChannel, setCodeChannel] = useState('sms'); // where the code being entered was sent: 'sms' | 'email'
 
   // Flow State
   const [step, setStep] = useState('form'); // 'form' | 'otp'
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [offerReset, setOfferReset] = useState(false); // the error is solved by a password reset link
   const [countdown, setCountdown] = useState(0);
   const [formattedPhone, setFormattedPhone] = useState('');
   // What we show: the server only returns a masked number when the user typed just an e-mail.
@@ -204,7 +210,11 @@ export default function Login({ defaultMode = 'login' }) {
   }
 
   const isSignUp = authMode === 'signup';
-  const method = smsEnabled ? loginMethod : 'password';
+  const methods = isSignUp
+    ? [['password', 'Sign up with Password', Lock], smsEnabled && ['otp', 'Sign up with OTP', Phone]].filter(Boolean)
+    : [['password', 'Password', Lock], emailCodeEnabled && ['email', 'Email me a code', Mail], smsEnabled && ['otp', 'Text me a code', Phone]].filter(Boolean);
+  const method = methods.some(([id]) => id === loginMethod) ? loginMethod : 'password';
+  const chooseMethod = (id) => { setLoginMethod(id); setError(null); setOfferReset(false); };
 
   /** GHL-style sign-up: name, email, password -> new agency (card + trial come next in the app). */
   const handlePasswordSignup = async (e) => {
@@ -220,7 +230,7 @@ export default function Login({ defaultMode = 'login' }) {
     try {
       const created = await signupWithEmail(cleanEmail, password, `${firstName.trim()} ${lastName.trim()}`.trim());
       // Confirm the address (needed later for invites restricted to it); never blocks sign-up.
-      if (created) sendEmailVerification(created).catch(() => {});
+      if (created) sendVerificationEmail().catch(() => {});
     } catch (err) {
       const code = err?.code || '';
       setError(
@@ -293,6 +303,7 @@ export default function Login({ defaultMode = 'login' }) {
       });
       setFormattedPhone(res?.phoneNumber || fullPhone || '');
       setPhoneHint(res?.phoneHint || res?.phoneNumber || fullPhone || '');
+      setCodeChannel('sms');
       setStep('otp');
       setOtp('');
       setCountdown(60);
@@ -305,6 +316,37 @@ export default function Login({ defaultMode = 'login' }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSendEmailCode = async (e) => {
+    if (e) e.preventDefault();
+    setError(null);
+    setOfferReset(false);
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError('Please enter a valid email address.'); return; }
+    setLoading(true);
+    try {
+      const res = await sendEmailCode(cleanEmail);
+      setCodeChannel('email');
+      setStep('otp');
+      setOtp('');
+      setCountdown(res?.resendInSeconds || 30);
+    } catch (err) {
+      setError(err.message || 'We could not send a code. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /** The code was right but cannot sign this person in: back to the form with what to do instead. */
+  const handleCodeRefused = (err) => {
+    if (err?.reason !== 'two_factor_required' && err?.reason !== 'email_not_confirmed') return false;
+    setStep('form');
+    setOtp('');
+    setLoginMethod('password');
+    setOfferReset(err.reason === 'email_not_confirmed');
+    setError(err.message);
+    return true;
   };
 
   const handleVerifyOtp = async (e) => {
@@ -326,6 +368,8 @@ export default function Login({ defaultMode = 'login' }) {
       if (isGoogleLinking) {
         // Link phone number to currently authenticated Google user
         await linkUserPhoneNumber(fullPhone, cleanOtp, countryCode);
+      } else if (codeChannel === 'email') {
+        await loginWithEmailCode(targetEmail, cleanOtp);
       } else {
         // Standard phone OTP login / signup
         await loginWithOtp(
@@ -336,7 +380,7 @@ export default function Login({ defaultMode = 'login' }) {
             email: targetEmail,
             firstName: firstName.trim(),
             lastName: lastName.trim(),
-            displayName: `${firstName.trim()} ${lastName.trim()}`.trim() || targetEmail,
+            displayName: `${firstName.trim()} ${lastName.trim()}`.trim() || (isSignUp ? targetEmail : undefined),
             // "Sign in" never creates an account; only "Sign up" does.
             mode: authMode,
             ...(authMode === 'signup' ? { ref: readReferral() } : {}),
@@ -344,6 +388,7 @@ export default function Login({ defaultMode = 'login' }) {
         );
       }
     } catch (err) {
+      if (handleCodeRefused(err)) return;
       setError(err.message || 'Invalid or expired verification code. Please try again.');
     } finally {
       setLoading(false);
@@ -352,6 +397,7 @@ export default function Login({ defaultMode = 'login' }) {
 
   const handleResendOtp = async () => {
     if (countdown > 0 || loading) return;
+    if (codeChannel === 'email') { await handleSendEmailCode(); return; }
     setError(null);
     setLoading(true);
     try {
@@ -385,6 +431,7 @@ export default function Login({ defaultMode = 'login' }) {
   const handlePasswordLogin = async (e) => {
     if (e) e.preventDefault();
     setError(null);
+    setOfferReset(false);
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setError('Please enter a valid email address.');
@@ -407,7 +454,7 @@ export default function Login({ defaultMode = 'login' }) {
         err.code === 'auth/wrong-password' ||
         err.code === 'auth/user-not-found'
       ) {
-        msg = 'Invalid email or password. Please check your credentials or log in with OTP.';
+        msg = methods.length > 1 ? 'Invalid email or password. Check them, or sign in with a code.' : 'Invalid email or password. Please check your credentials.';
       } else if (err.code === 'auth/too-many-requests') {
         msg = 'Access temporarily disabled due to many failed login attempts. Please reset your password or try again later.';
       }
@@ -426,16 +473,12 @@ export default function Login({ defaultMode = 'login' }) {
     }
     setSendingReset(true);
     try {
-      // The agency's branded reset email (Settings > System Emails); Firebase's own email if that can't be sent.
-      let sent = false;
-      try {
-        const res = await httpsCallable(functions, 'requestPasswordReset')({ email: cleanEmail });
-        sent = res?.data?.sent === true;
-      } catch (callErr) {
-        if (callErr?.code === 'functions/resource-exhausted' || /too many/i.test(callErr?.message || '')) throw callErr;
+      const { sent } = await requestPasswordReset(cleanEmail);
+      if (!sent) {
+        toast.error("We couldn't send the reset email right now. Try again in a few minutes.");
+        return;
       }
-      if (!sent) await sendPasswordResetEmail(auth, cleanEmail);
-      toast.success('Password reset link sent! Please check your email.');
+      toast.success(`If there is an account for ${cleanEmail}, we sent it a reset link. Check your inbox and spam folder.`);
       setForgotPasswordOpen(false);
       setForgotPasswordEmail('');
     } catch (err) {
@@ -554,12 +597,16 @@ export default function Login({ defaultMode = 'login' }) {
             </h1>
             <p className="mt-1 text-xs text-[#8a8f98] font-medium">
               {step === 'otp'
-                ? `Enter the 6-digit SMS code sent to ${phoneHint || formattedPhone}`
+                ? codeChannel === 'email'
+                  ? `If there is an account for ${email.trim()}, we sent it a 6-digit code. It expires in 10 minutes.`
+                  : `Enter the 6-digit SMS code sent to ${phoneHint || formattedPhone}`
                 : isGoogleLinking
                 ? `Connected as ${user?.email}. Enter your phone number to complete verification.`
                 : isSignUp
                 ? 'Enter your details to create your account.'
-                : method === 'otp' ? 'Enter your email or phone and we will text you a code.' : 'Sign in with your email and password.'}
+                : method === 'otp' ? 'Enter your email or phone and we will text you a code.'
+                : method === 'email' ? 'Enter your email and we will send you a code.'
+                : 'Sign in with your email and password.'}
             </p>
           </div>
 
@@ -580,13 +627,22 @@ export default function Login({ defaultMode = 'login' }) {
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-500" />
                 <div className="flex-1 space-y-1.5">
                   <p>{error}</p>
-                  {!isSignUp && !isGoogleLinking && method === 'otp' && (
+                  {!isSignUp && !isGoogleLinking && method !== 'password' && (
                     <button
                       type="button"
-                      onClick={() => { setLoginMethod('password'); setError(null); }}
+                      onClick={() => { chooseMethod('password'); setStep('form'); }}
                       className="font-bold text-[#7aa2ff] hover:text-[#9cbaff] underline cursor-pointer text-[11px] block mt-1"
                     >
                       Sign in with Password instead →
+                    </button>
+                  )}
+                  {offerReset && (
+                    <button
+                      type="button"
+                      onClick={() => { setForgotPasswordEmail(email); setForgotPasswordOpen(true); }}
+                      className="font-bold text-[#7aa2ff] hover:text-[#9cbaff] underline cursor-pointer text-[11px] block mt-1"
+                    >
+                      Email me a reset link →
                     </button>
                   )}
                 </div>
@@ -648,35 +704,26 @@ export default function Login({ defaultMode = 'login' }) {
                     </div>
                   </div>
 
-                  {/* Method Switcher (only when SMS codes can actually be sent) */}
-                  {smsEnabled && (
+                  {/* Method Switcher (only the codes that can actually be sent) */}
+                  {methods.length > 1 && (
                   <div className="flex p-1 bg-[#141516]/90 rounded-[8px] mb-4 border border-[#23252a]">
-                    <button
-                      type="button"
-                      onClick={() => { setLoginMethod('password'); setError(null); }}
-                      className={cn(
-                        "flex-1 py-2 text-xs font-bold rounded-[12px] transition-[color,background-color,border-color,opacity,transform,width] flex items-center justify-center gap-1.5 cursor-pointer",
-                        loginMethod === 'password'
-                          ? "bg-[#0f1011] text-[#f7f8f8] shadow-2xs"
-                          : "text-[#8a8f98] hover:text-white"
-                      )}
-                    >
-                      <Lock className="w-3.5 h-3.5 text-[#5b8dff]" />
-                      {isSignUp ? 'Sign up with Password' : 'Sign in with Password'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setLoginMethod('otp'); setError(null); }}
-                      className={cn(
-                        "flex-1 py-2 text-xs font-bold rounded-[12px] transition-[color,background-color,border-color,opacity,transform,width] flex items-center justify-center gap-1.5 cursor-pointer",
-                        loginMethod === 'otp'
-                          ? "bg-[#0f1011] text-[#f7f8f8] shadow-2xs"
-                          : "text-[#8a8f98] hover:text-white"
-                      )}
-                    >
-                      <Phone className="w-3.5 h-3.5 text-emerald-400" />
-                      {isSignUp ? 'Sign up with OTP' : 'Sign in with OTP'}
-                    </button>
+                    {methods.map(([id, label, Icon]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={method === id}
+                        onClick={() => chooseMethod(id)}
+                        className={cn(
+                          "flex-1 px-1 py-2 text-xs font-bold rounded-[12px] transition-[color,background-color,border-color,opacity,transform,width] flex items-center justify-center gap-1.5 cursor-pointer",
+                          method === id
+                            ? "bg-[#0f1011] text-[#f7f8f8] shadow-2xs"
+                            : "text-[#8a8f98] hover:text-white"
+                        )}
+                      >
+                        <Icon aria-hidden="true" className={cn("w-3.5 h-3.5 shrink-0", id === 'otp' ? "text-emerald-400" : "text-[#5b8dff]")} />
+                        {label}
+                      </button>
+                    ))}
                   </div>
                   )}
                 </>
@@ -754,6 +801,46 @@ export default function Login({ defaultMode = 'login' }) {
                       </span>
                     ) : (
                       'Sign In with Password'
+                    )}
+                  </button>
+                </form>
+              ) : !isSignUp && !isGoogleLinking && method === 'email' ? (
+                /* Emailed code */
+                <form onSubmit={handleSendEmailCode} className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="code-email" className="text-[11px] font-bold text-[#d0d6e0]">
+                      Email Address
+                    </Label>
+                    <div className="relative">
+                      <Input
+                        id="code-email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="colleague@yourcompany.com"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        required
+                        disabled={loading}
+                        className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] pl-9 pr-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
+                      />
+                      <Mail aria-hidden="true" className="w-4 h-4 text-[#8a8f98] absolute left-3 top-3 pointer-events-none" />
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-[#8a8f98] pt-0.5">
+                    We email a 6-digit code to the address you sign in with. No password needed.
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={loading || !email.trim()}
+                    className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-bold text-xs text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                  >
+                    {loading ? (
+                      <span className="flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin text-white" />
+                        Sending code...
+                      </span>
+                    ) : (
+                      'Email me a code'
                     )}
                   </button>
                 </form>
@@ -937,8 +1024,8 @@ export default function Login({ defaultMode = 'login' }) {
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div className="rounded-[8px] border border-[#23252a] bg-[#141516] p-3.5 text-xs text-[#d0d6e0] flex items-center justify-between">
                 <div>
-                  <p className="font-bold text-[#f7f8f8]">{phoneHint || formattedPhone}</p>
-                  <p className="text-[11px] text-[#8a8f98]">{isGoogleLinking ? user?.email : email}</p>
+                  {codeChannel === 'sms' && <p className="font-bold text-[#f7f8f8]">{phoneHint || formattedPhone}</p>}
+                  <p className={codeChannel === 'sms' ? "text-[11px] text-[#8a8f98]" : "font-bold text-[#f7f8f8] break-all"}>{isGoogleLinking ? user?.email : email}</p>
                 </div>
                 <button
                   type="button"
@@ -986,7 +1073,7 @@ export default function Login({ defaultMode = 'login' }) {
                 {loading ? (
                   <span className="flex items-center gap-2">
                     <Loader2 className="h-4 w-4 animate-spin text-white" />
-                    Verifying OTP...
+                    Checking code...
                   </span>
                 ) : (
                   'Verify & Continue'
@@ -1008,7 +1095,7 @@ export default function Login({ defaultMode = 'login' }) {
                       className="font-bold text-[#5b8dff] hover:text-[#9cbaff] underline flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                     >
                       <RotateCw className="h-3 w-3" />
-                      Resend OTP
+                      Resend code
                     </button>
                   </div>
                 )}
@@ -1020,7 +1107,7 @@ export default function Login({ defaultMode = 'login' }) {
                   className="text-xs text-[#8a8f98] hover:text-white flex items-center gap-1 mt-1 disabled:opacity-50 cursor-pointer"
                 >
                   <ArrowLeft className="h-3 w-3" />
-                  Change phone number
+                  {codeChannel === 'email' ? 'Use a different email' : 'Change phone number'}
                 </button>
               </div>
             </form>

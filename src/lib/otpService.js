@@ -1,5 +1,6 @@
 import { functions, db } from '@/lib/firebase';
 import { httpsCallable } from "@/lib/callable";
+import { userErrorMessage } from "@/lib/errorMessage";
 import { collection, query, where, getDocs } from 'firebase/firestore';
 
 /**
@@ -120,7 +121,33 @@ export async function verifyOtp(phoneNumber, code, countryCode = '91', extra = {
         'Cloud Function "verifyOtp" is not reachable. Please deploy backend functions using "firebase deploy --only functions".'
       );
     }
-    throw new Error(cleanErrorMessage(message));
+    throw Object.assign(new Error(cleanErrorMessage(message)), { reason: error?.details?.reason });
+  }
+}
+
+/** A callable error as a sentence to show, keeping why it was refused (`reason`). */
+function codeError(error, fallback) {
+  return Object.assign(new Error(userErrorMessage(error, fallback)), { code: error?.code, reason: error?.details?.reason });
+}
+
+/**
+ * Emails a 6-digit sign-in code. The answer is the same whether or not the address has an account.
+ * @returns {Promise<{expiresInSeconds: number, resendInSeconds: number}>}
+ */
+export async function sendEmailCode(email) {
+  try {
+    return (await httpsCallable(functions, 'sendOtp')({ channel: 'email', email, mode: 'login' })).data;
+  } catch (error) {
+    throw codeError(error, 'We could not reach the server. Check your connection and try again.');
+  }
+}
+
+/** Checks an emailed code; resolves to { customToken }. */
+export async function verifyEmailCode(email, code) {
+  try {
+    return (await httpsCallable(functions, 'verifyOtp')({ channel: 'email', email, code, mode: 'login' })).data;
+  } catch (error) {
+    throw codeError(error, 'We could not reach the server. Check your connection and try again.');
   }
 }
 

@@ -14,6 +14,7 @@ import {
   cooldownSecondsLeft,
   flattenCourse,
   isNoMemberError,
+  isTransientError,
   isValidEmail,
   normalizeEmail,
   paidOffersOf,
@@ -208,7 +209,16 @@ export default function MemberPortal() {
   const sendLink = async (address) => {
     // The link brings the member back to the course / lesson they were trying to open.
     const url = `${window.location.origin}/portal/${accountId}${portalSearch({ courseId, lessonId })}`;
-    await sendSignInLinkToEmail(portalAuth, address, { url, handleCodeInApp: true });
+    let sent;
+    try {
+      sent = (await portalCall("authEmail", { action: "member_link", accountId, email: address, url }))?.sent === true;
+    } catch (err) {
+      if (!isTransientError(err.code)) throw err;
+      // Our server cannot be reached: Firebase emails its own link.
+      await sendSignInLinkToEmail(portalAuth, address, { url, handleCodeInApp: true });
+      sent = true;
+    }
+    if (!sent) throw new Error("We couldn’t send the sign-in link right now. Try again in a few minutes.");
     markSent(address);
   };
 
@@ -227,7 +237,7 @@ export default function MemberPortal() {
     setFormError("");
     try {
       await sendLink(sentTo);
-      toast.success("New sign-in link sent.");
+      toast.success("Asked for a new sign-in link. Check your inbox.");
     } catch (err) {
       setFormError(signInError(err, "Could not send the link. Try again."));
     } finally {
@@ -367,7 +377,7 @@ export default function MemberPortal() {
                 <div role="status" className="flex items-start gap-3">
                   <Mail aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />
                   <p className="text-[13.5px] text-ink-2">
-                    Check <strong className="break-all text-ink">{sentTo}</strong> for your sign-in link and open it on this device. It can take a minute to arrive.
+                    If <strong className="break-all text-ink">{sentTo}</strong> has access here, we sent it a sign-in link. Open it on this device. It can take a minute to arrive.
                   </p>
                 </div>
                 {formError && <p role="alert" className="text-[12.5px] text-red-400">{formError}</p>}
