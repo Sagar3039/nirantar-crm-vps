@@ -1,193 +1,194 @@
 /**
- * AWS SES Event Webhook via Amazon SNS.
- * Receives delivery, bounce, complaint, open, and click events from an Amazon SNS topic
- * configured as an AWS SES v2 Configuration Set event destination.
+ * AWS SES events: what happened to every email sent through SES, published by SES to an SNS topic and posted here.
  *
  *   POST /webhooks/ses-events
+ *
+ * Order of checks: a well-formed message, a topic we listen to (sesTopics.js), SNS's signature (snsVerify.js), then the
+ * event is put into the CRM's words (normalizeSesEvent) and applied (emailEvents.applyEvent), which finds the email by
+ * our own record, never by what the event claims about itself.
+ *
+ *   Send              accepted by SES                 Reject / RenderingFailure   never sent
+ *   Delivery          delivered                       Bounce      Permanent: the address is dead (email DND)
+ *   DeliveryDelay     still trying                                Transient / Undetermined: this email only
+ *   Subscription      unsubscribed from everything    Complaint   reported as spam (email DND)
+ *   Open / Click      used only for email the CRM does not track itself (see emailEvents.js)
  */
-const https = require("node:https");
+const crypto = require("node:crypto");
 const { onRequest } = require("firebase-functions/v2/https");
-const { verifySnsSignature, isValidSigningCertUrl } = require("./snsVerify");
-const { applyEvent } = require("./emailEvents");
+const { parseTopicArn, verifySnsSignature, confirmSubscription } = require("./snsVerify");
+const { ownerOfTopic, claimPlatformTopic, ownerAllows, touchPlatform } = require("./sesTopics");
+const { applyEvent, RETRY_SOON } = require("./emailEvents");
+const { emailBounceReason } = require("../lib/deliveryReason");
+const { isImageProxy, isScannerAgent } = require("../tracking");
+
+const MAX_MESSAGE = 512 * 1024; // SNS messages are at most 256 KB
+
+/** "Jane <jane@x.com>" -> "jane@x.com" */
+const addressOf = (value) => {
+  const s = String(value || "");
+  return ((/<([^<>]+)>\s*$/.exec(s) || [])[1] || s).trim().toLowerCase();
+};
+const addressesOf = (list) => (Array.isArray(list) ? list.map((r) => addressOf(r?.emailAddress ?? r)).filter(Boolean) : []);
+
+/** Complaint reports that are not a person calling the email spam. */
+const NOT_A_COMPLAINT = new Set(["not-spam", "auth-failure"]);
+
+function unsubscribedFromAll(subscription) {
+  const prefs = subscription?.newTopicPreferences;
+  if (!prefs) return false;
+  if (prefs.unsubscribeAll === true) return true;
+  const topics = Array.isArray(prefs.topicSubscriptionStatus) ? prefs.topicSubscriptionStatus : [];
+  return topics.length > 0 && topics.every((t) => t?.subscriptionStatus === "OptOut");
+}
 
 /**
- * Normalizes an SES v2 event payload into the CRM's standard emailEvents schema.
- *
- * @param {Object} sesMessage - The parsed SES event message
- * @returns {Object|null}
+ * One SES event in the words emailEvents.applyEvent understands (same shape as a SendGrid event, plus provider /
+ * permanent / addresses / machine), or null for something we do not use.
  */
-function normalizeSesEvent(sesMessage) {
-  if (!sesMessage || typeof sesMessage !== "object") return null;
-  const { eventType, mail, bounce, complaint, delivery, open, click } = sesMessage;
-  if (!eventType || !mail) return null;
+function normalizeSesEvent(message) {
+  if (!message || typeof message !== "object") return null;
+  // Event publishing says eventType; an identity's own feedback notifications say notificationType.
+  const type = String(message.eventType || message.notificationType || "").replace(/\s+/g, "");
+  const mail = message.mail;
+  const messageId = String(mail?.messageId || "").trim();
+  if (!type || !messageId) return null;
 
-  const rawTags = mail.tags || {};
   const tags = {};
-  for (const [k, v] of Object.entries(rawTags)) {
-    tags[k.toLowerCase()] = Array.isArray(v) ? v[0] : String(v);
-  }
+  for (const [k, v] of Object.entries(mail.tags || {})) tags[k.toLowerCase()] = String((Array.isArray(v) ? v[0] : v) ?? "");
+  const detail = {
+    Send: message.send, Delivery: message.delivery, DeliveryDelay: message.deliveryDelay, Bounce: message.bounce, Complaint: message.complaint,
+    Reject: message.reject, RenderingFailure: message.failure, Open: message.open, Click: message.click, Subscription: message.subscription,
+  }[type] || {};
+  const at = [detail.timestamp, mail.timestamp].map((t) => Date.parse(t || "")).find(Number.isFinite) ?? Date.now();
 
-  const recipientId = tags.recipient_id || tags["x-nirantar-recipient-id"] || tags.recipientid || null;
-  const campaignId = tags.campaign_id || tags["x-nirantar-campaign-id"] || tags.campaignid || null;
-  const subAccountId = tags.sub_account_id || tags["x-nirantar-sub-account-id"] || null;
-  const messageId = String(mail.messageId || "").trim();
-  const timestamp = Math.floor(new Date(mail.timestamp || Date.now()).getTime() / 1000);
-
-  // Deterministic, unique idempotency key
-  const safeMessageId = messageId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 60);
-  const eventId = `ses_${safeMessageId}_${eventType.toLowerCase()}_${timestamp}`.slice(0, 120);
-
+  // The same event always has the same id, however often and through however many subscriptions SNS delivers it.
+  const key = [messageId, type, detail.feedbackId || detail.timestamp || "", detail.link || ""].join("|");
   const base = {
-    sg_event_id: eventId,
+    provider: "ses",
+    sg_event_id: `ses_${crypto.createHash("sha256").update(key).digest("hex").slice(0, 40)}`,
     sg_message_id: messageId,
-    recipient_id: recipientId,
-    campaign_id: campaignId,
-    sub_account_id: subAccountId,
-    timestamp,
+    recipient_id: tags.recipient_id || null,
+    campaign_id: tags.campaign_id || null,
+    sub_account_id: tags.sub_account_id || null,
+    category: tags.category || null,
+    message_ref: tags.message_ref || null,
+    sent_at: Date.parse(mail.timestamp || "") || null,
+    timestamp: at / 1000,
   };
 
-  switch (eventType) {
+  switch (type) {
+    case "Send":
+      return { ...base, event: "sent" };
     case "Delivery":
-      return {
-        ...base,
-        event: "delivered",
-      };
-
+      return { ...base, event: "delivered", addresses: addressesOf(detail.recipients) };
+    case "DeliveryDelay":
+      return { ...base, event: "delayed", reason: String(detail.delayedRecipients?.[0]?.diagnosticCode || detail.delayType || "").slice(0, 300) };
     case "Bounce": {
-      const isPermanent = bounce?.bounceType === "Permanent";
-      const diag = bounce?.bouncedRecipients?.[0]?.diagnosticCode || bounce?.bounceSubType || "Bounced";
+      const permanent = detail.bounceType === "Permanent";
       return {
-        ...base,
-        event: isPermanent ? "bounce" : "dropped",
-        type: bounce?.bounceType || "Permanent",
-        reason: String(diag).slice(0, 300),
+        ...base, event: "bounce", permanent, type: detail.bounceType || "Undetermined", sub_type: detail.bounceSubType || "",
+        addresses: addressesOf(detail.bouncedRecipients),
+        reason: emailBounceReason({ permanent, subType: detail.bounceSubType, diagnostic: detail.bouncedRecipients?.[0]?.diagnosticCode }),
       };
     }
-
     case "Complaint":
-      return {
-        ...base,
-        event: "spamreport",
-        reason: complaint?.complaintFeedbackType || "abuse",
-      };
-
+      if (NOT_A_COMPLAINT.has(String(detail.complaintFeedbackType || ""))) return null;
+      return { ...base, event: "spamreport", addresses: addressesOf(detail.complainedRecipients), reason: String(detail.complaintFeedbackType || "abuse").slice(0, 100) };
+    case "Reject":
+      return { ...base, event: "rejected", reason: `AWS SES refused to send this email${detail.reason ? ` (${String(detail.reason).slice(0, 200)})` : ""}.` };
+    case "RenderingFailure":
+      return { ...base, event: "rejected", reason: `AWS SES could not build this email${detail.errorMessage ? ` (${String(detail.errorMessage).slice(0, 200)})` : ""}.` };
+    case "Subscription":
+      return unsubscribedFromAll(detail) ? { ...base, event: "unsubscribe" } : null;
     case "Open":
-      return {
-        ...base,
-        event: "open",
-      };
-
+      return { ...base, event: "open", machine: isImageProxy(detail.userAgent) };
     case "Click":
-      return {
-        ...base,
-        event: "click",
-        url: click?.link || null,
-      };
-
+      return isScannerAgent(detail.userAgent) ? null : { ...base, event: "click", url: String(detail.link || "").slice(0, 2000) };
     default:
       return null;
   }
 }
 
-/**
- * Confirm SNS topic subscription by fetching SubscribeURL.
- */
-function confirmSubscription(subscribeUrl) {
-  return new Promise((resolve, reject) => {
-    https.get(subscribeUrl, { timeout: 10000 }, (res) => {
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        resolve(true);
-      } else {
-        reject(new Error(`Subscription confirmation returned HTTP ${res.statusCode}`));
-      }
-    }).on("error", reject);
-  });
+/** The SNS message of a request (SNS posts JSON as text/plain). */
+function readMessage(req) {
+  let body = req.body;
+  if (Buffer.isBuffer(req.rawBody) && req.rawBody.length) body = req.rawBody;
+  if (Buffer.isBuffer(body)) body = body.toString("utf8");
+  if (typeof body === "string") {
+    if (body.length > MAX_MESSAGE) return null;
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return null;
+    }
+  }
+  return body && typeof body === "object" && !Array.isArray(body) ? body : null;
 }
 
-/**
- * Request handler for SNS webhook POST.
- */
+/** Local development only: on Cloud Run (K_SERVICE is always set there) a message without a signature never passes. */
+const unsignedAllowed = () => process.env.SES_EVENTS_ALLOW_UNSIGNED === "true" && !process.env.K_SERVICE;
+
+async function handleNotification(payload, owner, res) {
+  let message;
+  try {
+    message = JSON.parse(payload.Message);
+  } catch {
+    return res.status(200).json({ status: "ignored" }); // SES says in plain text that it can reach a new topic
+  }
+  // A topic that lets "SES" publish lets every account's SES publish: only events of the topic's own AWS account count.
+  const sender = message?.mail?.sendingAccountId;
+  if (sender && String(sender) !== parseTopicArn(payload.TopicArn).accountId) {
+    console.warn("[sesEvents] ignored an event of another AWS account.");
+    return res.status(200).json({ status: "ignored" });
+  }
+  await touchPlatform(owner);
+  const event = normalizeSesEvent(message);
+  if (!event) return res.status(200).json({ status: "ignored" });
+  const outcome = await applyEvent(event, { allows: (subAccountId) => ownerAllows(owner, subAccountId) });
+  // The email's own record is not there yet: SNS delivers the event again in a moment.
+  if (outcome === RETRY_SOON) return res.status(503).json({ status: "retry" });
+  return res.status(200).json({ status: "ok", outcome, event: event.event });
+}
+
 async function sesEventsHandler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).send("Method Not Allowed");
   }
+  const payload = readMessage(req);
+  if (!payload) return res.status(400).send("Invalid message");
+  if (!["SubscriptionConfirmation", "Notification", "UnsubscribeConfirmation"].includes(payload.Type)) return res.status(400).send("Unsupported message type");
 
-  let payload;
   try {
-    if (typeof req.body === "object" && req.body !== null && !Buffer.isBuffer(req.body)) {
-      payload = req.body;
-    } else {
-      const rawText = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : String(req.body || "");
-      payload = JSON.parse(rawText);
+    const owner = await ownerOfTopic(payload.TopicArn);
+    if (!owner) {
+      console.warn("[sesEvents] refused a message from a topic that is not registered:", String(payload.TopicArn || "").slice(0, 200));
+      return res.status(403).send("Unknown topic");
     }
+    if (!unsignedAllowed() && !(await verifySnsSignature(payload))) {
+      console.warn("[sesEvents] refused a message without a valid SNS signature.");
+      return res.status(403).send("Invalid signature");
+    }
+    if (owner.kind === "first") {
+      if (!(await claimPlatformTopic(payload.TopicArn, owner.platform))) return res.status(403).send("Unknown topic");
+      console.log("[sesEvents] recorded the platform's event topic:", payload.TopicArn);
+    }
+
+    if (payload.Type === "Notification") return await handleNotification(payload, owner, res);
+    if (payload.Type === "UnsubscribeConfirmation") {
+      require("firebase-functions/logger").error("[sesEvents] The SNS subscription was removed: delivery, bounce and complaint reports have stopped for", payload.TopicArn);
+      return res.status(200).json({ status: "unsubscribed" });
+    }
+    await confirmSubscription(payload);
+    console.log("[sesEvents] confirmed the subscription of", payload.TopicArn);
+    return res.status(200).json({ status: "subscribed" });
   } catch (err) {
-    return res.status(400).send("Invalid JSON payload");
+    // SNS delivers it again.
+    console.error("[sesEvents] message not processed:", err?.message);
+    return res.status(500).send("Not processed");
   }
-
-  const allowUnsigned = process.env.SES_EVENTS_ALLOW_UNSIGNED === "true";
-  const type = payload?.Type;
-
-  // 1. Handle SubscriptionConfirmation
-  if (type === "SubscriptionConfirmation") {
-    if (!allowUnsigned) {
-      const valid = await verifySnsSignature(payload);
-      if (!valid) {
-        console.warn("[sesEvents] SubscriptionConfirmation signature verification failed");
-        return res.status(403).send("Invalid signature");
-      }
-    }
-
-    if (!payload.SubscribeURL || !isValidSigningCertUrl(payload.SubscribeURL)) {
-      return res.status(400).send("Invalid SubscribeURL");
-    }
-
-    try {
-      await confirmSubscription(payload.SubscribeURL);
-      console.log(`[sesEvents] Successfully confirmed SNS subscription for topic: ${payload.TopicArn}`);
-      return res.status(200).json({ status: "subscribed", topicArn: payload.TopicArn });
-    } catch (err) {
-      console.error("[sesEvents] Failed to confirm subscription:", err.message);
-      return res.status(500).send("Failed to confirm subscription");
-    }
-  }
-
-  // 2. Handle Notification
-  if (type === "Notification") {
-    if (!allowUnsigned) {
-      const valid = await verifySnsSignature(payload);
-      if (!valid) {
-        console.warn("[sesEvents] Notification signature verification failed");
-        return res.status(403).send("Invalid signature");
-      }
-    }
-
-    let sesMessage;
-    try {
-      sesMessage = typeof payload.Message === "string" ? JSON.parse(payload.Message) : payload.Message;
-    } catch (err) {
-      return res.status(400).send("Invalid SES Message JSON");
-    }
-
-    const normalized = normalizeSesEvent(sesMessage);
-    if (!normalized) {
-      // Ignored event types like "Send"
-      return res.status(200).json({ status: "ignored", eventType: sesMessage?.eventType });
-    }
-
-    const outcome = await applyEvent(normalized);
-    return res.status(200).json({ status: "ok", outcome, event: normalized.event });
-  }
-
-  return res.status(400).send(`Unsupported SNS message type: ${type}`);
 }
 
 const sesEvents = onRequest({ cors: false, timeoutSeconds: 30, invoker: "public" }, sesEventsHandler);
 
-module.exports = {
-  sesEvents,
-  sesEventsHandler,
-  normalizeSesEvent,
-  confirmSubscription,
-  cloudFunctions: { sesEvents },
-};
+module.exports = { sesEvents, sesEventsHandler, normalizeSesEvent, cloudFunctions: { sesEvents } };

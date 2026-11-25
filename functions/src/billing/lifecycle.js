@@ -61,6 +61,8 @@ const TENANT_COLLECTIONS = [
   "CustomSchemaLock",
   // Support requests sent from the sub-account and their threads (functions/src/support); screenshots: storagePrefixes
   "SupportRequest", "SupportMessage",
+  // Bulk email guard counters (growth/emailGuard.js) and campaigns being sent (marketing.js)
+  "EmailDailyStats", "CampaignDispatch",
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that

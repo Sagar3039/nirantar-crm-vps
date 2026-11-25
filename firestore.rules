@@ -1192,8 +1192,19 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // SendGrid Event Webhook idempotency log. Functions only.
+    // Email event receipts (SendGrid, AWS SES opens and clicks): each event counts once. Functions only.
     match /SendgridEvent/{docId} {
+      allow read, write: if false;
+    }
+
+    // Emails sent / bounced / reported per workspace per day: the bulk email guard (growth/emailGuard.js). Functions only.
+    match /EmailDailyStats/{docId} {
+      allow read, write: if false;
+    }
+
+    // Who is sending a campaign while it is being sent (marketing.js): the scheduler continues it as them. Functions
+    // only: a Campaign can be edited in the browser, so it cannot say who sends it.
+    match /CampaignDispatch/{campaignId} {
       allow read, write: if false;
     }
 

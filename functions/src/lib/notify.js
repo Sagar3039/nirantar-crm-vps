@@ -25,7 +25,8 @@
  * suggestion_update / suggestion_answer (agency/ideas.js: a suggestion they follow changed status / the team replied),
  * suggestion_new (platform admins: new suggestions, one entry an hour),
  * support_reply / support_status (support/service.js: the team answered their request / changed its status),
- * support_new (platform admins: new support messages, one entry an hour).
+ * support_new (platform admins: new support messages, one entry an hour),
+ * email_paused (growth/emailGuard.js: bulk email of a workspace is stopped for bounces or spam reports).
  */
 
 const NOTIFICATION_TYPES = Object.freeze([
@@ -34,6 +35,7 @@ const NOTIFICATION_TYPES = Object.freeze([
   "access_request", "access_request_resolved", "workflow", "document", "account_deletion",
   "suggestion_update", "suggestion_answer", "suggestion_new",
   "support_reply", "support_status", "support_new",
+  "email_paused",
 ]);
 
 const ADMIN_ROLES = ["sub_account_admin", "sub_account_owner", "subaccount_admin"];

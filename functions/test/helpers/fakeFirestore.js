@@ -37,17 +37,19 @@ function docRef(coll, id) {
   return {
     id,
     async get() { const d = store.get(key); return { id, exists: store.has(key), data: () => (d ? JSON.parse(JSON.stringify(d)) : undefined), ref: docRef(coll, id) }; },
-    async set(data) { store.set(key, JSON.parse(JSON.stringify(data))); },
+    async set(data, opts) { store.set(key, opts?.merge ? applyUpdate(store.get(key) || {}, data) : JSON.parse(JSON.stringify(data))); },
     async create(data) { if (store.has(key)) { const e = new Error("already exists"); e.code = 6; throw e; } store.set(key, JSON.parse(JSON.stringify(data))); },
     async update(upd) { if (!store.has(key)) throw new Error("not found"); store.set(key, applyUpdate(store.get(key), upd)); },
     async delete() { store.delete(key); },
   };
 }
-function query(coll, filters = [], lim = Infinity, order = []) {
+const fieldOf = (data, f) => (f in data ? data[f] : f.split(".").reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), data));
+function query(coll, filters = [], lim = Infinity, order = [], after = null) {
   return {
-    where: (f, op, v) => query(coll, [...filters, [f, op, v]], lim, order),
-    limit: (n) => query(coll, filters, n, order),
-    orderBy: (f, dir = "asc") => query(coll, filters, lim, [...order, [f, dir]]),
+    where: (f, op, v) => query(coll, [...filters, [f, op, v]], lim, order, after),
+    limit: (n) => query(coll, filters, n, order, after),
+    orderBy: (f, dir = "asc") => query(coll, filters, lim, [...order, [f, dir]], after),
+    startAfter: (doc) => query(coll, filters, lim, order, doc.id),
     // Aggregation: query.count().get() -> { data: () => ({ count }) } (limit applies, like Firestore).
     count: () => ({ async get() { const s = await query(coll, filters, lim, order).get(); return { data: () => ({ count: s.size }) }; } }),
     async get() {
@@ -55,7 +57,7 @@ function query(coll, filters = [], lim = Infinity, order = []) {
       for (const [key, data] of store) {
         if (!key.startsWith(`${coll}/`)) continue;
         const ok = filters.every(([f, op, v]) => {
-          const x = data[f];
+          const x = fieldOf(data, f);
           if (op === "==") return x === v;
           if (op === "<=") return x !== undefined && x !== null && x <= v;
           if (op === "<") return x !== undefined && x !== null && x < v;
@@ -70,7 +72,8 @@ function query(coll, filters = [], lim = Infinity, order = []) {
       for (const [f, dir] of [...order].reverse()) {
         docs.sort((a, b) => { const x = a.data()[f]; const y = b.data()[f]; const c = x === y ? 0 : x === undefined || x === null ? -1 : y === undefined || y === null ? 1 : x < y ? -1 : 1; return dir === "desc" ? -c : c; });
       }
-      const sliced = docs.slice(0, lim);
+      const from = after === null ? 0 : docs.findIndex((d) => d.id === after) + 1;
+      const sliced = docs.slice(from, from + lim);
       return { docs: sliced, empty: !sliced.length, size: sliced.length };
     },
   };
@@ -85,7 +88,7 @@ const fakeDb = {
   async runTransaction(fn) {
     return fn({
       get: (ref) => ref.get(),
-      set: (ref, data) => ref.set(data),
+      set: (ref, data, opts) => ref.set(data, opts),
       create: (ref, data) => ref.create(data),
       update: (ref, upd) => ref.update(upd),
       delete: (ref) => ref.delete(),
@@ -95,7 +98,7 @@ const fakeDb = {
   batch() {
     const ops = [];
     return {
-      set: (ref, data) => { ops.push(() => ref.set(data)); },
+      set: (ref, data, opts) => { ops.push(() => ref.set(data, opts)); },
       create: (ref, data) => { ops.push(() => ref.create(data)); },
       update: (ref, upd) => { ops.push(() => ref.update(upd)); },
       delete: (ref) => { ops.push(() => ref.delete()); },

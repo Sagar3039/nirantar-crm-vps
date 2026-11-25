@@ -37,7 +37,13 @@ function isHttpUrl(value) {
 }
 
 function segments(req) {
-  return String(req.path || "").split("/").filter(Boolean).map(decodeURIComponent);
+  return String(req.path || "").split("/").filter(Boolean).map((s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s; // a broken %-escape is just an address nobody has
+    }
+  });
 }
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -115,23 +121,54 @@ const trackLink = onRequest({ cors: false }, trackLinkHandler);
 
 // ---- Email opens / clicks --------------------------------------------------
 
-const BULK_FIELD = {
-  open_count: "stats.opened", click_count: "stats.clicked", unsubscribe_count: "stats.unsubscribed",
-  delivered_count: "stats.delivered", bounce_count: "stats.bounced", spam_count: "stats.spam", // from sendgridEvents
+const BULK_FIELDS = {
+  open_count: ["stats.opened"], click_count: ["stats.clicked"], unsubscribe_count: ["stats.unsubscribed"],
+  // what the email service reports (growth/emailEvents.js)
+  delivered_count: ["stats.delivered"], bounce_count: ["stats.bounced"], hard_bounce_count: ["stats.hard_bounced"], spam_count: ["stats.spam"],
+  sent_count: ["stats.sent", "stats.succeeded"], failed_count: ["stats.failed"],
 };
+/** The counters a drip batch keeps (BulkActionBatch), by the job's counter. */
+const BATCH_FIELDS = new Set(["opened", "clicked", "unsubscribed", "delivered", "bounced", "spam", "sent", "failed"]);
 
 /**
- * Campaign recipients bump the Campaign's counters; Bulk Action recipients bump the BulkAction's stats, and a drip
- * recipient (batch > 0) its batch's too (BulkActionBatch/<actionId>_b<n>).
+ * Campaign recipients change the Campaign's counters; Bulk Action recipients the BulkAction's stats, and a drip
+ * recipient (batch > 0) its batch's too (BulkActionBatch/<actionId>_b<n>). `by` can be negative (a delivery that
+ * turned out to be a bounce).
  */
-async function bumpCampaign(campaignId, field, recipient) {
+async function bumpCampaign(campaignId, field, recipient, by = 1) {
   if (!campaignId) return;
   const bulk = recipient?.parent_collection === "BulkAction";
-  await db.collection(bulk ? "BulkAction" : "Campaign").doc(campaignId).update({ [bulk ? BULK_FIELD[field] : field]: FieldValue.increment(1) }).catch(() => null);
-  if (bulk && Number(recipient?.batch) > 0 && BULK_FIELD[field]) {
-    await db.collection("BulkActionBatch").doc(`${campaignId}_b${Number(recipient.batch)}`).update({ [BULK_FIELD[field].replace("stats.", "")]: FieldValue.increment(1) }).catch(() => null);
-  }
+  const fields = bulk ? BULK_FIELDS[field] : [field];
+  if (!fields) return;
+  const inc = (names) => Object.fromEntries(names.map((f) => [f, FieldValue.increment(by)]));
+  await db.collection(bulk ? "BulkAction" : "Campaign").doc(campaignId).update(inc(fields)).catch(() => null);
+  const batch = bulk && Number(recipient?.batch) > 0 ? fields.map((f) => f.replace("stats.", "")).filter((f) => BATCH_FIELDS.has(f)) : [];
+  if (batch.length) await db.collection("BulkActionBatch").doc(`${campaignId}_b${Number(recipient.batch)}`).update(inc(batch)).catch(() => null);
 }
+
+const TIMELINE_LABEL = { open: "Opened", click: "Clicked a link in", bounce: "Bounced:", complaint: "Reported as spam:" };
+
+/** The contact's timeline shows the first open, the first click, a bounce and a spam report (GHL "Email opened" events). */
+async function emailTimeline(kind, recipientId, rec, { at, detail = "" } = {}) {
+  if (!TIMELINE_LABEL[kind] || !rec?.contact_id || !rec.sub_account_id) return;
+  const subject = String(rec.subject || rec.campaign_name || "").slice(0, 150);
+  await db.collection("Activity").add({
+    type: "email_event", event: kind === "complaint" ? "spamreport" : kind, contact_id: rec.contact_id, sub_account_id: rec.sub_account_id,
+    campaign_id: rec.campaign_id || null, recipient_id: recipientId, automated: true,
+    title: `${TIMELINE_LABEL[kind]} ${subject ? `"${subject}"` : "an email"}`,
+    description: String(detail || "").slice(0, 300),
+    created_date: at || new Date().toISOString(),
+  }).catch((err) => console.warn("[email] timeline entry not written:", err.message));
+}
+
+/**
+ * Mail services that fetch images for their users: Apple Mail (Privacy Protection loads every image once, opened or
+ * not, and only says "Mozilla/5.0"), Gmail, Yahoo. One fetch counts as an open; the proxy asking again does not.
+ */
+const IMAGE_PROXY_UA = /GoogleImageProxy|ggpht\.com|YahooMailProxy|DuckDuckGo-Favicons|ImageProxy/i;
+const isImageProxy = (ua) => String(ua || "").trim() === "Mozilla/5.0" || IMAGE_PROXY_UA.test(String(ua || ""));
+const isScannerAgent = (ua) => SCANNER_UA.test(String(ua || ""));
+const PROXY_REPEAT_MS = 10 * 60 * 1000;
 
 async function trackOpenHandler(req, res) {
   const [file] = segments(req);
@@ -139,12 +176,19 @@ async function trackOpenHandler(req, res) {
   try {
     if (recipientId && req.method !== "HEAD") {
       const ref = db.collection("CampaignRecipient").doc(recipientId);
-      const snap = await ref.get();
-      if (snap.exists) {
+      const proxied = isImageProxy(req.get("user-agent"));
+      const now = new Date().toISOString();
+      const first = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return null;
         const r = snap.data();
-        const now = new Date().toISOString();
-        await ref.update({ opened: true, open_count: FieldValue.increment(1), last_opened_at: now, ...(r.opened ? {} : { opened_at: now }) });
-        if (!r.opened) await bumpCampaign(r.campaign_id, "open_count", r);
+        if (proxied && r.opened && Date.now() - Date.parse(r.last_opened_at || 0) < PROXY_REPEAT_MS) return null;
+        tx.update(ref, { opened: true, open_count: FieldValue.increment(1), last_opened_at: now, ...(r.opened ? {} : { opened_at: now }) });
+        return r.opened ? null : r;
+      });
+      if (first) {
+        await bumpCampaign(first.campaign_id, "open_count", first);
+        await emailTimeline("open", recipientId, first, { at: now });
       }
     }
   } catch (err) {
@@ -166,14 +210,20 @@ async function trackClickHandler(req, res) {
     if (!snap.exists || !isHttpUrl(target)) return page(res, 404, "Link not found", "<h1>Link not found</h1><p>This link is no longer available.</p>");
 
     if (!isScanner(req)) {
-      const r = snap.data();
       const now = new Date().toISOString();
-      await ref.update({
-        clicked: true, click_count: FieldValue.increment(1), last_clicked_at: now,
-        ...(r.clicked ? {} : { clicked_at: now }),
-        ...(r.opened ? {} : { opened: true, opened_at: now, open_count: FieldValue.increment(1) }), // a click proves it was opened
+      const r = await db.runTransaction(async (tx) => {
+        const cur = (await tx.get(ref)).data() || {};
+        tx.update(ref, {
+          clicked: true, click_count: FieldValue.increment(1), last_clicked_at: now,
+          ...(cur.clicked ? {} : { clicked_at: now }),
+          ...(cur.opened ? {} : { opened: true, opened_at: now, open_count: FieldValue.increment(1) }), // a click proves it was opened
+        });
+        return cur;
       });
-      if (!r.clicked) await bumpCampaign(r.campaign_id, "click_count", r);
+      if (!r.clicked) {
+        await bumpCampaign(r.campaign_id, "click_count", r);
+        await emailTimeline("click", recipientId, r, { at: now, detail: target });
+      }
       if (!r.opened) await bumpCampaign(r.campaign_id, "open_count", r);
     }
     res.set("Cache-Control", "no-store").redirect(302, target);
@@ -192,6 +242,26 @@ async function findRecipientByToken(token) {
   return snap.empty ? null : snap.docs[0];
 }
 
+/** Email Do Not Disturb for the contact of this recipient row (its own sub-account's only); counted once. */
+async function unsubscribeRecipient(recDoc) {
+  const now = new Date().toISOString();
+  const first = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(recDoc.ref);
+    const rec = snap.exists ? snap.data() : recDoc.data();
+    const cref = rec.contact_id ? db.collection("Contact").doc(rec.contact_id) : null;
+    const contact = cref ? await tx.get(cref) : null;
+    if (contact?.exists && contact.data().sub_account_id === rec.sub_account_id) tx.update(cref, { "dnd_settings.email": true, email_unsubscribed_at: now });
+    if (!snap.exists || rec.unsubscribed) return null;
+    tx.update(recDoc.ref, { unsubscribed: true, unsubscribed_at: now });
+    return rec;
+  });
+  if (first) await bumpCampaign(first.campaign_id, "unsubscribe_count", first);
+}
+
+/**
+ * The link in the email (GET: a page that asks, its button POSTs) and the mail program's own Unsubscribe button
+ * (RFC 8058 one-click: a POST with "List-Unsubscribe=One-Click" in the body, no page, no cookies, no second step).
+ */
 async function unsubscribeHandler(req, res) {
   const [token] = segments(req);
   try {
@@ -200,16 +270,7 @@ async function unsubscribeHandler(req, res) {
     const rec = recDoc.data();
 
     if (req.method === "POST") {
-      const cref = db.collection("Contact").doc(rec.contact_id);
-      const cs = await cref.get();
-      if (cs.exists && cs.data().sub_account_id === rec.sub_account_id) {
-        const dnd = { ...(cs.data().dnd_settings || {}), email: true };
-        await cref.update({ dnd_settings: dnd, email_unsubscribed_at: new Date().toISOString() });
-      }
-      if (!rec.unsubscribed) {
-        await recDoc.ref.update({ unsubscribed: true, unsubscribed_at: new Date().toISOString() });
-        await bumpCampaign(rec.campaign_id, "unsubscribe_count", rec);
-      }
+      await unsubscribeRecipient(recDoc);
       return page(res, 200, "Unsubscribed", "<h1>You're unsubscribed</h1><p>You won't receive marketing emails from us any more.</p>");
     }
     if (req.method !== "GET" && req.method !== "HEAD") return res.status(405).send("Method not allowed");
@@ -284,27 +345,35 @@ const newToken = () => crypto.randomBytes(18).toString("hex");
 
 const OWN_PATHS = () => [directFunctionUrl("trackLink"), directFunctionUrl("trackClick"), directFunctionUrl("unsubscribe"), directFunctionUrl("trackOpen")];
 
+const unsubscribeUrl = (unsubToken) => `${directFunctionUrl("unsubscribe")}/${unsubToken}`;
+
+/** Headers of every marketing email: the mail program's own Unsubscribe button works with one click (RFC 2369, RFC 8058). */
+const unsubscribeHeaders = (unsubToken) => ({ "List-Unsubscribe": `<${unsubscribeUrl(unsubToken)}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
+
 /**
  * Prepare one recipient's email: every http(s) link goes through trackClick, an unsubscribe link and an
  * open pixel are added. Returns the new html / text and the list of destination urls (stored on the recipient).
+ * `track: false` adds the unsubscribe link only.
  */
-function instrumentEmail({ html, text, recipientId, unsubToken }) {
+function instrumentEmail({ html, text, recipientId, unsubToken, track = true }) {
   const links = [];
   const own = OWN_PATHS();
-  const unsubUrl = `${directFunctionUrl("unsubscribe")}/${unsubToken}`;
+  const unsubUrl = unsubscribeUrl(unsubToken);
   let out = String(html || "");
 
-  out = out.replace(/(<a\b[^>]*?\bhref\s*=\s*)(["'])(.*?)\2/gi, (match, pre, quote, url) => {
-    const decoded = url.replace(/&amp;/g, "&").trim();
-    if (!isHttpUrl(decoded) || own.some((p) => decoded.startsWith(p)) || links.length >= 50) return match;
-    links.push(decoded);
-    return `${pre}${quote}${directFunctionUrl("trackClick")}/${recipientId}/${links.length - 1}${quote}`;
-  });
+  if (track) {
+    out = out.replace(/(<a\b[^>]*?\bhref\s*=\s*)(["'])(.*?)\2/gi, (match, pre, quote, url) => {
+      const decoded = url.replace(/&amp;/g, "&").trim();
+      if (!isHttpUrl(decoded) || own.some((p) => decoded.startsWith(p)) || links.length >= 50) return match;
+      links.push(decoded);
+      return `${pre}${quote}${directFunctionUrl("trackClick")}/${recipientId}/${links.length - 1}${quote}`;
+    });
+  }
 
   const hasTag = /\{\{\s*unsubscribe_link\s*\}\}/i.test(out);
   out = out.replace(/\{\{\s*unsubscribe_link\s*\}\}/gi, unsubUrl);
   const footer = hasTag ? "" : `<p style="margin-top:24px;font-size:12px;color:#64748b">Don't want these emails? <a href="${unsubUrl}">Unsubscribe</a>.</p>`;
-  const pixel = `<img src="${directFunctionUrl("trackOpen")}/${recipientId}.gif" width="1" height="1" alt="" style="display:none">`;
+  const pixel = track ? `<img src="${directFunctionUrl("trackOpen")}/${recipientId}.gif" width="1" height="1" alt="" style="display:none">` : "";
   out = /<\/body>/i.test(out) ? out.replace(/<\/body>/i, `${footer}${pixel}</body>`) : `${out}${footer}${pixel}`;
 
   const plain = `${String(text || "").replace(/\{\{\s*unsubscribe_link\s*\}\}/gi, unsubUrl)}${hasTag ? "" : `\n\nUnsubscribe: ${unsubUrl}`}`;
@@ -314,4 +383,5 @@ function instrumentEmail({ html, text, recipientId, unsubToken }) {
 module.exports = {
   trackLink, trackOpen, trackClick, unsubscribe, countdownTimer, timerPage,
   handlers: { countdownTimer: countdownTimerHandler, trackLink: trackLinkHandler, trackOpen: trackOpenHandler, trackClick: trackClickHandler, unsubscribe: unsubscribeHandler },
-  instrumentEmail, newToken, isScanner, isHttpUrl, bumpCampaign };
+  instrumentEmail, unsubscribeHeaders, newToken, isScanner, isScannerAgent, isImageProxy, isHttpUrl, bumpCampaign, emailTimeline,
+};
