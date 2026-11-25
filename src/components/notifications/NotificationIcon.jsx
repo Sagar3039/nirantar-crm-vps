@@ -1,6 +1,6 @@
 import {
   Bell, Building2, CalendarCheck, CalendarX, CircleDollarSign, ClipboardList, CreditCard, FileText, GitBranch, KeyRound, LifeBuoy, Lightbulb,
-  MessageSquare, PhoneMissed, ShieldCheck, SquareCheck, Star, Trash2, UserCheck, UserPlus, Workflow,
+  MessageSquare, PhoneMissed, Share2, ShieldCheck, SquareCheck, Star, Trash2, Unplug, UserCheck, UserPlus, Workflow,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { categoryOf } from "./notificationUtils";
@@ -8,6 +8,7 @@ import { categoryOf } from "./notificationUtils";
 /** One icon per notification type (functions write these; "workflow" is the automation "Internal notification"). */
 const TYPE_ICON = {
   new_lead: UserPlus,
+  contact_assigned: UserCheck,
   new_deal: GitBranch,
   deal_assigned: UserCheck,
   appointment_booked: CalendarCheck,
@@ -18,6 +19,9 @@ const TYPE_ICON = {
   form_submitted: ClipboardList,
   payment_received: CircleDollarSign,
   payment_failed: CreditCard,
+  estimate_answered: FileText,
+  social_post_failed: Share2,
+  connection_lost: Unplug,
   review_received: Star,
   missed_call: PhoneMissed,
   subaccount_created: Building2,
@@ -53,6 +57,8 @@ const TONE = {
   payment_failed: "text-red-400",
   missed_call: "text-amber-400",
   appointment_cancelled: "text-amber-400",
+  social_post_failed: "text-amber-400",
+  connection_lost: "text-amber-400",
   account_deletion: "text-red-400",
 };
 

@@ -41,16 +41,14 @@ function privateFiles(getBucket) {
   };
 }
 
-/** From the platform's own sender, when there is one. The text is people's own: escaped, never markup. */
-async function mailSupportAddress({ to, requestId, subject, lines, replyTo }) {
+/** From the platform's own sender, when there is one. What people wrote is escaped by the layout, never markup. */
+async function mailSupport({ to, subject, title, intro, blocks, button, replyTo }) {
   const { platformEmailSettings, sendEmailInternal } = require("../email");
   if (!(await platformEmailSettings())) return;
-  const { escapeHtml } = require("../lib/emailSafety");
-  const url = require("../lib/appUrls").appUrl(`/platform/support?r=${requestId}`);
+  const { renderEmail, platformBrand, subjectLine } = require("../lib/emailLayout");
   await sendEmailInternal({
-    to, subject, platformSender: true, disableTracking: true, ...(replyTo ? { replyTo } : {}),
-    text: [...lines, "", `Answer it in the support inbox: ${url}`].join("\n"),
-    html: `<div style="font-family: sans-serif; line-height: 1.6; color: #333;">${lines.map(escapeHtml).join("<br/>")}<br/><br/><a href="${escapeHtml(url)}">Answer it in the support inbox</a></div>`,
+    to, subject: subjectLine(subject), platformSender: true, disableTracking: true, category: "support", ...(replyTo ? { replyTo } : {}),
+    ...renderEmail({ title, intro, blocks, brand: platformBrand(), button: { label: button.label, url: require("../lib/appUrls").appUrl(button.path) } }),
   });
 }
 
@@ -58,7 +56,7 @@ let _service = null;
 function service() {
   if (!_service) {
     _service = createSupportService({
-      db, notifier: require("../lib/notify"), files: privateFiles(() => admin.storage().bucket()), mailer: mailSupportAddress, audit: writeAudit,
+      db, notifier: require("../lib/notify"), files: privateFiles(() => admin.storage().bucket()), mailer: mailSupport, audit: writeAudit,
     });
   }
   return _service;

@@ -1478,6 +1478,11 @@ service cloud.firestore {
       allow create: if false;
     }
 
+    // Notification emails waiting to go out (functions/src/lib/notifyEmail.js). Server only.
+    match /NotificationEmail/{docId} {
+      allow read, write: if false;
+    }
+
     // Browsers that get push notifications (functions/src/push: the pushDevice callable writes them, the
     // pushOnNotificationWrite trigger reads them). The owner may read their own (the settings switch checks this
     // browser is still registered); nobody writes from the browser.

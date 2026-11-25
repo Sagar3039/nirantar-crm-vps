@@ -224,7 +224,8 @@ ${doc.notes ? `<tr><td style="padding-top:18px;font-size:12px;color:#666;white-s
  *   appUrl () => base URL of the web app used in links we send,
  *   wallClock () => real time in ms, for the daily job's time budget (tests move it; `clock` is the business date).
  */
-function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = defaultAppUrl, automation = automationEvents, memberships = membershipsHook, wallClock = () => Date.now() }) {
+function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = defaultAppUrl, automation = automationEvents, memberships = membershipsHook, wallClock = () => Date.now(),
+  estimateAnswered = null }) {
   const col = (t) => db.collection(COLL[t] || t);
   /** Who the audit log names for an invoice write: the payments callable's caller (audit/context.js), else {} = System. */
   const auditStamp = () => auditContext.currentStamp();
@@ -2016,6 +2017,8 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         ? { status: "accepted", accepted_at: now, accepted_name: signer, accepted_by: "customer" }
         : { status: "declined", declined_at: now, declined_reason: str(reason, 500) });
     });
+    // The team's bell and email. Never throws: the customer's answer is saved already.
+    if (estimateAnswered) await estimateAnswered(est.id, est, { accepted: accept, name: signer, reason: str(reason, 500), at: now });
     return { ok: true, status: accept ? "accepted" : "declined" };
   }
 

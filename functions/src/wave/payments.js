@@ -74,7 +74,7 @@ const notify = {
 
 let _svc = null;
 function svc() {
-  if (!_svc) _svc = createPaymentsService({ db, provider: getProvider(), billing: billingService(), stripe: getStripeGateway(), notify, appUrl: appBaseUrl });
+  if (!_svc) _svc = createPaymentsService({ db, provider: getProvider(), billing: billingService(), stripe: getStripeGateway(), notify, appUrl: appBaseUrl, estimateAnswered: (...a) => require("../lib/notifyEvents").estimateAnswered(...a) });
   return _svc;
 }
 

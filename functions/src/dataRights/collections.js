@@ -80,6 +80,7 @@ const EXCLUDED_COLLECTIONS = {
   // Private to one person.
   QuickNote: "Personal scratchpad notes, private to each team member.",
   Notification: "Each person's own bell notifications.",
+  NotificationEmail: "Each person's notification emails waiting to go out (removed 14 days later; the text goes as soon as it is sent).",
   AccessRequest: "Requests for access between team members.",
   // support/service.js. Deleted with the person's login (support/erasure.js) or with the workspace.
   SupportRequest: "Each person's own requests to Nirantar support, private to them.",

@@ -147,6 +147,22 @@ async function runTarget(post, tid, t0, now, writeTarget) {
   }
 }
 
+/** The person who made the post hears that it did not go out everywhere (bell and email). Never throws. */
+async function tellAuthor(post, targets, sum, at) {
+  if (!post.created_by) return;
+  const failed = Object.values(targets).filter((t) => t.status === "failed");
+  const names = [...new Set(failed.map((t) => model.RULES[t.network]?.label || t.network))].join(", ");
+  const sub = await db.collection("SubAccount").doc(String(post.sub_account_id)).get().catch(() => null);
+  await require("../lib/notify").writeNotification(post.created_by, {
+    type: "social_post_failed",
+    title: `Your post ${sum.published ? "did not go out everywhere" : "did not go out"}: ${names}`,
+    body: [String(post.text || "").replace(/\s+/g, " ").trim().slice(0, 80), failed[0]?.error || ""].filter(Boolean).join(" · ").slice(0, 300),
+    link: `/account/${post.sub_account_id}/marketing?tab=social`,
+    sub_account_id: post.sub_account_id || null, sub_account_name: sub?.exists ? sub.data().name || "" : "", agency_id: post.agency_id || null,
+    record_id: post.id,
+  }, `social_post_failed_${post.id}_${at}_${post.created_by}`);
+}
+
 /**
  * Publishes / polls everything due on one post. Safe to call from several places at once (only the lease holder
  * works). Returns { claimed, status }.
@@ -190,6 +206,7 @@ async function processPost(postId, { now = deps.now(), owner = crypto.randomByte
   if (sum.published && !post.first_published_at) patch.first_published_at = iso;
   if (!sum.active) patch.completed_at = iso;
   await ref.update(patch);
+  if (!sum.active && sum.failed) await tellAuthor(post, targets, sum, iso);
   return { claimed: true, status: sum.status, published: sum.published, failed: sum.failed };
 }
 

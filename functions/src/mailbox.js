@@ -308,6 +308,7 @@ async function revokeGoogleToken(token) {
 }
 
 async function markNeedsReauth(conn, message) {
+  await require("./lib/connectionLost").connectionLost(conn, { kind: "mailbox", label: PROVIDERS[conn.provider]?.label || "email" });
   await db
     .collection(CONNECTIONS)
     .doc(conn.id)

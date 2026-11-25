@@ -161,7 +161,7 @@ export default function PlatformSettings() {
 
         <Section title="Customer support" description="Shown on the Customer Support page of every workspace. Leave a field empty to hide it; with none set there is no contact card.">
           <div className="grid gap-4 sm:grid-cols-2">
-            {contactField("email", "Support email", "New requests are also e-mailed here when the platform has an e-mail sender.", { type: "email", placeholder: "care@example.com" })}
+            {contactField("email", "Support email", "New requests are also emailed here, and replies to the confirmation email arrive here.", { type: "email", placeholder: "care@example.com" })}
             {contactField("phone", "Phone", "", { type: "tel", placeholder: "+91 98765 43210" })}
             {contactField("whatsapp", "WhatsApp number", "With the country code.", { type: "tel", placeholder: "+91 98765 43210" })}
             {contactField("help_url", "Help centre link", "Starts with https://", { type: "url", inputMode: "url", placeholder: "https://help.example.com", maxLength: LIMITS.urlMax })}

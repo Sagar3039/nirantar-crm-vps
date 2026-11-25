@@ -9,6 +9,12 @@ const sent = { email: [], sms: [] };
 stub("../src/email.js", { sendEmailInternal: async (m) => { sent.email.push(m); } });
 stub("../src/twilioMessaging.js", { deliverSms: async (acc, m) => { sent.sms.push({ acc, ...m }); } });
 const { notifyStaff } = require("../src/automation/staffNotify");
+const { createNotificationMailer } = require("../src/lib/notifyEmail");
+
+const quiet = { warn() {}, error() {} };
+/** Sends the queued notification emails, as the minute job does (each of them on its own: a new window every time). */
+const deliver = () => createNotificationMailer({ db: fakeDb, send: async (m) => { sent.email.push(m); }, appOrigin: () => "https://app.test", logger: quiet }).flush();
+const queued = () => [...store].filter(([k, v]) => k.startsWith("NotificationEmail/") && v.type).map(([, v]) => v);
 
 function seed(notifications = {}) {
   store.clear();
@@ -30,20 +36,28 @@ test("assigned contact / deal / appointment email the assignee; switches and imp
     { type: "contact_created", subAccountId: "s1", record: { id: "c4", assigned_to: "u1", created_by: "u1" } },
   ]);
   assert.deepStrictEqual(r, ["email", "email", "email", "calendar_notifies", "skipped", "no_assignee", "self"]);
-  assert.deepStrictEqual(sent.email.map((m) => m.subject), ["New contact: Ann", "New opportunity: Big deal", "Appointment booked: Call"]);
-  assert.ok(sent.email[0].text.includes("/account/s1/contacts/c1"));
+  assert.equal(sent.email.length, 0, "nothing is sent while the event is handled");
+  await deliver();
+  assert.deepStrictEqual(sent.email.map((m) => m.subject).sort(), ["Appointment booked: Call", "New contact: Ann", "New opportunity: Big deal"]);
+  const lead = sent.email.find((m) => m.subject === "New contact: Ann");
+  assert.ok(lead.text.includes("https://app.test/account/s1/contacts/c1"));
+  assert.deepStrictEqual([lead.to, lead.subAccountId, lead.senderName, lead.category, lead.disableTracking], ["pat@team.test", "s1", "Client One", "notification", true]);
 
   seed({ new_deal: false });
-  assert.deepStrictEqual(await notifyStaff([{ type: "opportunity_created", subAccountId: "s1", record: { id: "d2", assigned_to: "u1" } }]), ["off"]);
+  assert.deepStrictEqual(await notifyStaff([{ type: "opportunity_created", subAccountId: "s1", record: { id: "d2", assigned_to: "u1" } }]), ["in_app"]);
   seed({ email: false });
-  assert.deepStrictEqual(await notifyStaff([{ type: "contact_created", subAccountId: "s1", record: { id: "c5", assigned_to: "u1" } }]), ["off"]);
+  assert.deepStrictEqual(await notifyStaff([{ type: "contact_created", subAccountId: "s1", record: { id: "c5", assigned_to: "u1" } }]), ["in_app"]);
+  assert.equal(queued().length, 0);
 });
 
 test("a reply texts the contact's assignee only when they switched SMS alerts on", async () => {
   seed();
   store.set("Contact/c1", { sub_account_id: "s1", first_name: "Ann", assigned_to: "u1" });
   const reply = { type: "inbound_message_received", subAccountId: "s1", contactId: "c1", record: { id: "a1", type: "sms", description: "Can we move it to 3pm?" } };
-  assert.deepStrictEqual(await notifyStaff([reply]), ["off"]);
+  assert.deepStrictEqual(await notifyStaff([reply]), ["in_app"]);
+  seed({ email_messages: true });
+  store.set("Contact/c1", { sub_account_id: "s1", first_name: "Ann", assigned_to: "u1" });
+  assert.deepStrictEqual(await notifyStaff([reply]), ["email"], "replies are emailed to people who switched that on");
   seed({ sms: true });
   store.set("Contact/c1", { sub_account_id: "s1", first_name: "Ann", assigned_to: "u1" });
   assert.deepStrictEqual(await notifyStaff([reply]), ["sms"]);
@@ -66,7 +80,7 @@ test("every notification also lands in the in-app bell (unless in_app is off), d
     { type: "appointment_status_changed", subAccountId: "s1", contactId: "c1", record: { id: "ap5", owner_uid: "u1", status: "cancelled", cancelled_by: "u1" } },
     { type: "contact_created", subAccountId: "s1", record: { id: "c2", assigned_to: "u1", created_source: "import" } },
   ]);
-  assert.deepStrictEqual(r, ["off", "calendar_notifies", "off", "in_app", "in_app", "ignored", "self", "skipped"]);
+  assert.deepStrictEqual(r, ["in_app", "calendar_notifies", "in_app", "in_app", "in_app", "ignored", "self", "skipped"]);
   const docs = bell();
   assert.deepStrictEqual(docs.map((d) => d.type).sort(), ["appointment_booked", "appointment_cancelled", "client_reply", "new_lead", "task_assigned"]);
   for (const d of docs) {
@@ -87,8 +101,9 @@ test("every notification also lands in the in-app bell (unless in_app is off), d
   assert.deepStrictEqual(await notifyStaff([
     { type: "contact_created", subAccountId: "s1", record: { id: "c5", assigned_to: "u1" } },
     { type: "task_added", subAccountId: "s1", contactId: "c1", record: { id: "t2", assignee_id: "u1" } },
-  ]), ["email", "off"]);
+  ]), ["email", "email"]);
   assert.equal(bell().length, 0);
+  assert.deepStrictEqual(queued().map((q) => q.type).sort(), ["new_lead", "task_assigned"], "the bell is off, the emails are not");
 });
 
 test("opportunities: owner_id comes first, re-assignment notifies the new owner, imports without workflows stay quiet", async () => {
@@ -105,8 +120,10 @@ test("opportunities: owner_id comes first, re-assignment notifies the new owner,
     { type: "opportunity_created", subAccountId: "s1", record: { id: "d4", title: "Imported", owner_id: "u1", skip_automation: true } },
   ]);
   assert.deepStrictEqual(r, ["email", "email", "self", "skipped"]);
-  assert.deepStrictEqual(sent.email.map((m) => [m.to, m.subject]), [["pat@team.test", "New opportunity: Big deal"], ["sam@team.test", "Opportunity assigned to you: Renewal"]]);
-  assert.ok(sent.email[1].text.includes("/account/s1/opportunities"));
+  await deliver();
+  const mails = sent.email.map((m) => [m.to, m.subject]).sort();
+  assert.deepStrictEqual(mails, [["pat@team.test", "New opportunity: Big deal"], ["sam@team.test", "Opportunity assigned to you: Renewal"]]);
+  assert.ok(sent.email.every((m) => m.text.includes("/account/s1/opportunities")));
   const entries = bell();
   assert.deepStrictEqual(entries.map((d) => d.type).sort(), ["deal_assigned", "new_deal"]);
   assert.strictEqual(entries.find((d) => d.type === "deal_assigned").title, "Opportunity assigned to you: Renewal");
@@ -114,7 +131,34 @@ test("opportunities: owner_id comes first, re-assignment notifies the new owner,
 
   // the "new opportunity" switch covers re-assignments too
   seed({ new_deal: false });
-  assert.deepStrictEqual(await notifyStaff([{ type: "opportunity_assigned", subAccountId: "s1", record: { id: "d5", owner_id: "u1" } }]), ["off"]);
+  assert.deepStrictEqual(await notifyStaff([{ type: "opportunity_assigned", subAccountId: "s1", record: { id: "d5", owner_id: "u1" } }]), ["in_app"]);
+});
+
+test("a contact handed to someone (by a person or a workflow) is announced to them, bulk actions and imports are not", async () => {
+  seed();
+  const handed = (record) => ({ type: "contact_assigned", subAccountId: "s1", contactId: "c1", record: { id: "c1", first_name: "Ann", phone: "+919800000000", assigned_to: "u1", ...record } });
+  assert.deepStrictEqual(await notifyStaff([
+    handed({ updated_by: "boss", updated_by_source: "web", updated_by_at: "2026-11-26T10:00:00.000Z" }),
+    handed({ updated_by: "wf1", updated_by_source: "workflow", updated_by_at: "2026-11-26T11:00:00.000Z" }),
+    handed({ updated_by: "u1", updated_by_source: "web" }),
+    handed({ updated_by: "boss", updated_by_source: "bulk_action" }),
+    handed({ assigned_to: "" }),
+  ]), ["email", "email", "self", "skipped", "no_assignee"]);
+  assert.equal(bell().length, 1, "one bell entry per contact");
+  assert.equal(queued().length, 2, "being handed it again later is another email");
+  // A redelivered trigger adds nothing.
+  await notifyStaff([handed({ updated_by: "boss", updated_by_source: "web", updated_by_at: "2026-11-26T10:00:00.000Z" })]);
+  assert.equal(queued().length, 2);
+  await deliver();
+  assert.equal(sent.email.length, 1, "together in one email");
+  assert.equal(sent.email[0].subject, "2 contacts for you in Client One");
+});
+
+test("the booking calendar emails its own cancellations; a cancellation by the team is emailed here", async () => {
+  seed();
+  const cancelled = (record) => ({ type: "appointment_status_changed", subAccountId: "s1", record: { title: "Demo", owner_uid: "u1", status: "cancelled", booking_calendar_id: "cal", start_time: "2026-12-01T10:00:00.000Z", ...record } });
+  assert.deepStrictEqual(await notifyStaff([cancelled({ id: "a1", cancelled_by: "contact" }), cancelled({ id: "a2", cancelled_by: "boss" })]), ["in_app", "email"]);
+  assert.equal(queued().length, 1);
 });
 
 test("website chat / Facebook / Instagram replies notify the assignee like texts (bell + opt-in SMS)", async () => {

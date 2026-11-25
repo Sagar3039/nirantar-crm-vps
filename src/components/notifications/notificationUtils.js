@@ -91,13 +91,13 @@ function oldestOf(list) {
  * on their prefix (see categoryOf) and then on "other".
  */
 export const NOTIFICATION_CATEGORIES = [
-  { key: "leads", label: "Leads", types: ["new_lead", "form_submitted"] },
+  { key: "leads", label: "Leads", types: ["new_lead", "contact_assigned", "form_submitted"] },
   { key: "messages", label: "Messages", types: ["client_reply", "missed_call"] },
   { key: "appointments", label: "Appointments", types: ["appointment_booked", "appointment_cancelled"] },
   { key: "tasks", label: "Tasks", types: ["task_assigned"] },
   { key: "opportunities", label: "Opportunities", types: ["new_deal", "deal_assigned"] },
   { key: "documents", label: "Documents", types: ["document"] },
-  { key: "payments", label: "Payments", types: ["payment_received", "payment_failed"] },
+  { key: "payments", label: "Payments", types: ["payment_received", "payment_failed", "estimate_answered"] },
   { key: "access", label: "Access requests", types: ["access_request", "access_request_resolved"] },
   { key: "suggestions", label: "Suggestions", types: ["suggestion_update", "suggestion_answer", "suggestion_new"] },
   { key: "support", label: "Support", types: ["support_reply", "support_status", "support_new"] },
@@ -368,8 +368,27 @@ export const STAFF_PREF_DEFAULTS = Object.freeze({
   new_lead: true,
   new_deal: true,
   appointment_booked: true,
+  email_tasks: true,
+  email_payments: true,
+  email_messages: false,
+  email_forms: false,
+  email_suggestions: false,
+  email_other: true,
   sms: false,
 });
+
+/** One switch per kind of email, under the master switch `email` (functions/src/lib/notifyEmail.js EMAIL_SWITCHES). */
+export const EMAIL_SWITCHES = Object.freeze([
+  { key: "new_lead", label: "Contacts assigned to me" },
+  { key: "new_deal", label: "Opportunities assigned to me" },
+  { key: "appointment_booked", label: "Appointments with me: booked or cancelled" },
+  { key: "email_tasks", label: "Tasks assigned to me" },
+  { key: "email_payments", label: "Payments and estimates", hint: "Payments received or failed, estimates accepted or declined. For admins.", adminOnly: true },
+  { key: "email_messages", label: "New messages and missed calls", hint: "At most one email an hour for each contact assigned to you." },
+  { key: "email_forms", label: "Form submissions", hint: "A form can also email a fixed list of people: see the form's settings." },
+  { key: "email_suggestions", label: "Suggestions I follow" },
+  { key: "email_other", label: "Everything else", hint: "Declined documents, posts that did not go out, lost connections, access requests and support answers." },
+]);
 
 export function staffPrefOn(prefs, key) {
   const v = prefs?.[key];

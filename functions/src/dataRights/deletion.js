@@ -465,6 +465,7 @@ function createDeletionService({
       calendar_connections: await deleteWhere("CalendarConnections", "uid", uid),
       media_connections: await deleteWhere("MediaConnection", "uid", uid), // their Google Drive / Canva for Media Storage
       notifications: await deleteWhere("Notification", "user_id", uid),
+      notification_emails: await deleteWhere("NotificationEmail", "user_id", uid),
       push_devices: await deleteWhere("PushDevice", "user_id", uid),
     };
     // Suggestions board: their posts and comments stay, without their name; their votes and follows go.

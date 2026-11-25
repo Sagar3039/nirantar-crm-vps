@@ -12,11 +12,11 @@
  */
 
 const PUSH_GROUPS = Object.freeze({
-  push_leads: ["new_lead", "form_submitted"],
+  push_leads: ["new_lead", "contact_assigned", "form_submitted"],
   push_messages: ["client_reply", "missed_call"],
   push_appointments: ["appointment_booked", "appointment_cancelled"],
   push_tasks: ["task_assigned"],
-  push_payments: ["payment_received", "payment_failed"],
+  push_payments: ["payment_received", "payment_failed", "estimate_answered"],
   push_deals: ["new_deal", "deal_assigned"],
 });
 const PUSH_OTHER = "push_other";

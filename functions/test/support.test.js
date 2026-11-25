@@ -354,15 +354,24 @@ test("e-mail to the support address: only for new requests, only when one is set
   assert.equal(mail.sent.length, 0);
   mail.settings = { provider: "sendgrid", api_key: "x" };
   const r = await send("ownerA", "<img src=x onerror=alert(1)>", { message: "Line one\n<b>bold</b> & more", screenshots: [shot] });
-  assert.equal(mail.sent.length, 1);
-  const m = mail.sent[0];
+  assert.equal(mail.sent.length, 2);
+  const copy = mail.sent.find((x) => x.to === "ownerA@login.test");
+  assert.deepEqual([copy.platformSender, copy.category, copy.replyTo, copy.subject], [true, "support", "care@nirantar.test", `[Support ${M.refOf(r.id)}] We got your request: <img src=x onerror=alert(1)>`]);
+  assert.ok(copy.text.includes(`/support/${r.id}`) && copy.text.includes("<b>bold</b>") && !/<img|<b>/.test(copy.html));
+  const m = mail.sent.find((x) => x.to === "care@nirantar.test");
   assert.deepEqual([m.to, m.platformSender, m.disableTracking, m.replyTo, m.subject], ["care@nirantar.test", true, true, "ownerA@login.test", `[Support ${M.refOf(r.id)}] <img src=x onerror=alert(1)>`]);
   assert.ok(m.text.includes("Olive Owner, ownerA@login.test (Bright Agency) sent a support request.") && m.text.includes("<b>bold</b>") && m.text.includes("1 screenshot"));
   assert.ok(m.text.includes(`/platform/support?r=${r.id}`));
   assert.ok(!/<img|<b>/.test(m.html) && m.html.includes("&lt;b&gt;bold&lt;/b&gt; &amp; more"), "what people wrote is never markup");
   await call("ownerA", "reply", { requestId: r.id, message: "More" });
-  await call("pa", "admin_reply", { requestId: r.id, message: "Thanks" });
-  assert.equal(mail.sent.length, 1);
+  put("Users/ownerA", { ...get("Users/ownerA"), email: "ownerA@login.test" });
+  const answer = "Thanks.\n\nThe second paragraph of a long answer.";
+  await call("pa", "admin_reply", { requestId: r.id, message: answer });
+  await call("pa", "admin_reply", { requestId: r.id, message: "One more thing" });
+  assert.equal(mail.sent.length, 2);
+  // The answers go out through the notification emails: one each, whole, from the platform.
+  const queued = all("NotificationEmail").filter((q) => q.type === "support_reply");
+  assert.deepEqual(queued.map((q) => [q.user_id, q.sub_account_id, q.text]).sort(), [["ownerA", null, "One more thing"], ["ownerA", null, answer]].sort());
   mail.error = new Error("SendGrid is down");
   assert.equal((await send("viewerB", "Still arrives")).status, "open");
 });

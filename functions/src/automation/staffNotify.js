@@ -1,21 +1,18 @@
 /**
  * Staff notifications from My Staff > Notification Settings (GHL "assigned user" notifications).
  *
- *   new contact assigned to them     -> email      (notifications.email + new_lead)
- *   new opportunity assigned to them -> email      (notifications.email + new_deal)
- *   opportunity re-assigned to them  -> email      (notifications.email + new_deal; owner changed on an existing deal)
- *   appointment booked for them      -> email      (notifications.email + appointment_booked)
- *                                       (booking-calendar appointments are announced by the calendar itself,
- *                                        which applies the same switches - see calendarBooking.notifyAppointment)
- *   their contact replied (SMS / WhatsApp / email / website chat / Facebook / Instagram)
- *                                    -> SMS to their phone (notifications.sms, off by default)
- *   task assigned to them            -> in-app only
- *   their appointment was cancelled  -> in-app only
- *   their contact's inbound call was missed -> in-app only (type missed_call)
+ *   new contact assigned to them / an existing one handed to them      new_lead
+ *   new opportunity assigned to them / re-assigned to them             new_deal
+ *   appointment booked for them, or theirs cancelled                   appointment_booked
+ *                                  (booking-calendar appointments booked, moved or cancelled on the booking page are
+ *                                   emailed by the calendar itself, with the same switches: calendarBooking.notifyAppointment)
+ *   task assigned to them                                              email_tasks
+ *   their contact replied (SMS / WhatsApp / email / website chat / Facebook / Instagram), or their contact's inbound
+ *   call was missed                                                    email_messages (off by default)
+ *   their contact replied -> also an SMS to their phone                sms (off by default)
  *
- * Every one of these (booking-calendar appointments too) also lands in the top-bar bell as a `Notification`
- * doc { user_id, sub_account_id, type, title, body, link, read:false, created_at } unless notifications.in_app
- * is false. Only server code creates them (lib/notify.js); the browser may flip `read` (firestore.rules).
+ * Every one of these is written to the top-bar bell and, by the same call, queued for email when the person's switch
+ * (the name on the right) and the master switch `email` are on: lib/notify.js, lib/notifyEmail.js.
  *
  * Nobody assigned (or the assignee lost access): a new contact (not imported, not made by a workflow, not from a
  * form - the form_submitted entry covers those), a new opportunity, a booked appointment, a client reply or a missed
@@ -26,17 +23,17 @@
  */
 const { db } = require("../lib/admin");
 const notify = require("../lib/notify");
+const { wantsEmail } = require("../lib/notifyEmail");
 
 const DEFAULTS = { email: true, sms: false, in_app: true, new_lead: true, new_deal: true, appointment_booked: true, unassigned: true };
 const prefsOf = (user) => ({ ...DEFAULTS, ...(user?.notifications || {}) });
-/** The My Staff switch that covers a kind (a re-assigned opportunity uses the "new opportunity" switch). */
-const PREF_KEY = { deal_assigned: "new_deal" };
 
 /** Who owns a deal: owner_id (current), then the fields older deals used. */
 const dealAssignee = (record) => record.owner_id || record.assigned_to || record.owner_uid || record.assigned_user_id;
 
 const KIND = {
   contact_created: "new_lead",
+  contact_assigned: "contact_assigned", // the contact's assigned user changed (by a person or a workflow)
   opportunity_created: "new_deal",
   opportunity_assigned: "deal_assigned", // owner changed on an existing opportunity (engine.detectDealEvents)
   appointment_created: "appointment_booked",
@@ -69,16 +66,9 @@ async function assignee(value, subAccountId, subAccount) {
   return member ? doc : null;
 }
 
-function message(kind, record, contact, link, timeZone = null) {
-  const name = (r) => `${r?.first_name || ""} ${r?.last_name || ""}`.trim() || r?.name || r?.email || r?.phone || "a contact";
-  if (kind === "new_lead") return { subject: `New contact: ${name(record)}`, text: `${name(record)} was added and assigned to you.\n\n${link}` };
-  if (kind === "new_deal") return { subject: `New opportunity: ${record.title || record.name || "Untitled"}`, text: `${record.title || record.name || "A new opportunity"} was assigned to you${contact ? ` (${name(contact)})` : ""}.\n\n${link}` };
-  if (kind === "deal_assigned") return { subject: `Opportunity assigned to you: ${record.title || record.name || "Untitled"}`, text: `${record.title || record.name || "An opportunity"} is now yours${contact ? ` (${name(contact)})` : ""}.\n\n${link}` };
-  if (kind === "appointment_booked") {
-    const when = whenText(record.start_time, timeZone);
-    return { subject: `Appointment booked: ${record.title || "Appointment"}`, text: `${record.title || "An appointment"}${when ? ` on ${when}` : ""} was booked for you.\n\n${link}` };
-  }
-  return { sms: `${name(contact)} replied ${REPLIED_ON[record.type] || "by SMS"}: "${String(record.description || "").slice(0, 120)}" ${link}` };
+/** The text to the assignee's phone when their contact replied. */
+function replyText(record, contact, link) {
+  return `${contactName(contact)} replied ${REPLIED_ON[record.type] || "by SMS"}: "${String(record.description || "").slice(0, 120)}" ${link}`.slice(0, 320);
 }
 
 /** How the reply arrived, for the staff SMS ("Jane replied on Facebook: ..."). */
@@ -136,6 +126,13 @@ function validZone(tz) {
 function inAppEntry(kind, record, contact, subAccountId, contactId, { unassigned = false, timeZone = null } = {}) {
   const base = `/account/${subAccountId}`;
   const who = contact ? contactName(contact) : record.contact_name || "";
+  if (kind === "contact_assigned") {
+    return {
+      title: `Contact assigned to you: ${contactName(record)}`,
+      body: "This contact is now yours.",
+      link: `${base}/contacts/${contactId || record.id}`,
+    };
+  }
   if (kind === "new_lead") {
     return {
       title: `New contact: ${contactName(record)}`,
@@ -210,15 +207,29 @@ function dedupePrefix(kind, event, record) {
   return `${kind}_${record.id || event.recordId || Date.now()}`;
 }
 
+/**
+ * The email part of an entry (lib/notify.js opts.email). false: the booking calendar emails its own appointments.
+ * A contact or an opportunity can be handed to the same person again later: that is another email, not the same one.
+ */
+function mailOf(kind, record) {
+  if (record.booking_calendar_id && (kind === "appointment_booked" || (kind === "appointment_cancelled" && record.cancelled_by === "contact"))) return false;
+  if (kind === "new_lead" || kind === "contact_assigned") {
+    const rows = [["Phone", record.phone], ["Email", record.email], ["Company", record.company], ["Source", record.source]].filter(([, v]) => v);
+    return kind === "new_lead" ? { rows } : { rows, id: `contact_assigned_${record.id}_${record.updated_by_at || record.updated_date || record.updated_at || ""}` };
+  }
+  if (kind === "deal_assigned") return { id: `deal_assigned_${record.id}_${record.updated_by_at || record.updated_date || record.updated_at || ""}` };
+  return {};
+}
+
 /** Imports and workflow-made records: never announced to the admins (an import would flood them). */
 const isBulkOrAutomated = (record) => Boolean(
   record.import_batch_id || ["import", "workflow_copy"].includes(record.created_source) || record.skip_automation === true
   || record.automation_meta || record.automation_run_id || record.automation_id || record.automated === true,
 );
 
-/** Writes the bell entry for the assignee. Never throws. */
+/** Writes the bell entry for the assignee and queues its email. Never throws. */
 async function writeInApp(user, kind, event, record, contact, subAccount) {
-  return notify.writeNotification(user.uid, bellEntry(kind, event, record, contact, subAccount), `${dedupePrefix(kind, event, record)}_${user.uid}`, { user });
+  return notify.writeNotification(user.uid, bellEntry(kind, event, record, contact, subAccount), `${dedupePrefix(kind, event, record)}_${user.uid}`, { user, email: mailOf(kind, record) });
 }
 
 /**
@@ -234,7 +245,7 @@ async function notifyUnassigned(kind, event, record, contact, subAccount, actor)
   if (!people.length) return "no_assignee";
   const written = await notify.notifyMany(
     people, bellEntry(kind, event, record, contact, subAccount, { unassigned: true }), dedupePrefix(kind, event, record),
-    { exclude: [actor], pref: "unassigned" },
+    { exclude: [actor], pref: "unassigned", email: false },
   );
   return written.length ? "admins" : "no_assignee";
 }
@@ -244,6 +255,8 @@ async function notifyOne(event) {
   const record = event.record;
   if (!kind || !record || !event.subAccountId) return "ignored";
   if (kind === "new_lead" && (record.created_source === "import" || record.automation_run_id)) return "skipped";
+  // Handed out by a bulk action or an import: the person doing it decides who gets hundreds of contacts, not news.
+  if (kind === "contact_assigned" && ["bulk_action", "import"].includes(record.updated_by_source)) return "skipped";
   // CSV import with "Don't trigger workflows for imported opportunities" (the engine does not emit this event either).
   if (kind === "new_deal" && record.skip_automation === true) return "skipped";
   if (kind === "appointment_cancelled" && String(record.status || "").toLowerCase() !== "cancelled") return "ignored";
@@ -253,7 +266,7 @@ async function notifyOne(event) {
   const subSnap = await db.collection("SubAccount").doc(event.subAccountId).get();
   const subAccount = subSnap.exists ? subSnap.data() : null;
   let contact = null;
-  if (event.contactId && kind !== "new_lead") {
+  if (event.contactId && kind !== "new_lead" && kind !== "contact_assigned") {
     const c = await db.collection("Contact").doc(event.contactId).get();
     if (c.exists && c.data().sub_account_id === event.subAccountId) contact = { id: c.id, ...c.data() };
   }
@@ -265,35 +278,25 @@ async function notifyOne(event) {
   // Nobody is told about their own action (for a cancellation that is whoever cancelled, not who booked it; for a
   // re-assignment whoever changed the owner). Records made in the app stamp created_by_id.
   const actor = kind === "appointment_cancelled" ? record.cancelled_by || record.updated_by
-    : kind === "deal_assigned" ? record.assigned_by || record.updated_by
+    : kind === "deal_assigned" || kind === "contact_assigned" ? record.assigned_by || record.updated_by
       : record.created_by || record.created_by_id;
   const user = await assignee(who, event.subAccountId, subAccount);
   if (!user) return notifyUnassigned(kind, event, record, contact, subAccount, actor);
   if (actor && (actor === user.uid || actor === user.email)) return "self";
   const prefs = prefsOf(user);
 
-  // The top-bar bell (My Staff > Notifications "in_app", on unless switched off). Independent of email / SMS.
-  const inApp = prefs.in_app !== false && await writeInApp(user, kind, event, record, contact, subAccount);
-  if (kind === "task_assigned" || kind === "appointment_cancelled" || kind === "missed_call") return inApp ? "in_app" : "off";
+  // The bell (My Staff > Notifications "in_app") and the email, each with its own switch.
+  const inApp = await writeInApp(user, kind, event, record, contact, subAccount);
   if (kind === "appointment_booked" && record.booking_calendar_id) return "calendar_notifies"; // the calendar emails the host
-
-  const path = kind === "new_deal" || kind === "deal_assigned" ? "opportunities" : kind === "appointment_booked" ? "calendars" : `contacts/${event.contactId || record.id}`;
-  const link = `${appUrl()}/account/${event.subAccountId}/${path}`;
-  const msg = message(kind, record, contact, link, subAccount?.timezone || null);
-
-  if (kind === "client_reply") {
-    if (prefs.sms !== true) return "off";
+  if (kind === "client_reply" && prefs.sms === true) {
     const phone = String(user.phone_number || user.phone || "").trim();
     if (!/^\+[1-9]\d{7,14}$/.test(phone)) return "no_phone";
-    await require("../twilioMessaging").deliverSms(event.subAccountId, { to: phone, message: msg.sms.slice(0, 320) });
+    const link = `${appUrl()}/account/${event.subAccountId}/contacts/${event.contactId || record.id}`;
+    await require("../twilioMessaging").deliverSms(event.subAccountId, { to: phone, message: replyText(record, contact, link) });
     return "sms";
   }
-  if (prefs.email === false || prefs[PREF_KEY[kind] || kind] === false || !user.email) return "off";
-  await require("../email").sendEmailInternal({
-    to: user.email, subject: msg.subject, text: msg.text, subAccountId: event.subAccountId,
-    senderName: subAccount?.name || undefined,
-  });
-  return "email";
+  const emailed = mailOf(kind, record) !== false && wantsEmail(user, kind);
+  return emailed ? "email" : inApp ? "in_app" : "off";
 }
 
 async function notifyStaff(events) {

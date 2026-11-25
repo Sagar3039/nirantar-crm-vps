@@ -99,6 +99,7 @@ async function seed() {
     await put('CallRecording', 'rec1', { sub_account_id: 'S1', agency_id: 'A' });
     await put('Notification', 'nMine', { user_id: 'staffS1', sub_account_id: 'S1', type: 'new_lead', title: 'x', read: false });
     await put('Notification', 'nAdmin', { user_id: 'adminS1', sub_account_id: 'S1', type: 'new_lead', title: 'x', read: false });
+    await put('NotificationEmail', 'neMine', { user_id: 'staffS1', sub_account_id: 'S1', title: 'x', state: 'waiting' });
     await put('PushDevice', 'pdMine', { user_id: 'staffS1', token: 'tok-staff', label: 'Chrome on Android' });
     await put('PushDevice', 'pdAdmin', { user_id: 'adminS1', token: 'tok-admin', label: 'Safari on iPhone' });
     await put('AccessRequest', 'ar1', { requester_uid: 'staffS1', recipients: ['adminS1'], sub_account_id: 'S1', agency_id: 'A', kind: 'role', key: 'payments', status: 'pending' });
@@ -708,6 +709,10 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('staffS1'), 'Notification', 'nMine').update({ title: 'changed' }));
       await assertFails(ref(as('staffS1'), 'Notification', 'nAdmin').delete());
       await assertSucceeds(ref(as('staffS1'), 'Notification', 'nMine').delete());
+      for (const who of ['staffS1', 'adminS1']) {
+        await assertFails(ref(as(who), 'NotificationEmail', 'neMine').get());
+        await assertFails(ref(as(who), 'NotificationEmail', 'neMine').update({ state: 'sent' }));
+      }
       // Already gone (cleared in another tab): deleting it again is fine, so a batch clear never fails on it.
       await assertSucceeds(ref(as('staffS1'), 'Notification', 'nMine').delete());
       await assertSucceeds(ref(as('staffS1'), 'Notification', 'neverExisted').delete());

@@ -16,7 +16,7 @@
  *                { type: "code", text }                              a one-time code in large type
  *                { type: "link", label, url }
  *   button     the one action (showUrl also prints the address, for links that must survive a broken button)
- *   footer     small print under the card: a line, or a list of lines
+ *   footer     small print under the card: a line, or a list of lines; a line may be { label, url }
  *   brand      whose email it is. Never the platform's name on a white-labelled email: pass the agency / workspace.
  *
  * Everything is plain text and is escaped here: callers never pass HTML. Links are http(s), mailto or tel; anything else
@@ -83,6 +83,9 @@ function agencyBrand(agency) {
   return { name: oneLine(agency?.name), logoUrl: imageUrl(agency?.logo_url || wl.logo_url), color: wl.primary_color || "" };
 }
 
+/** The platform's own brand, for emails that come from the platform itself. */
+const platformBrand = () => ({ name: String(process.env.BILLING_MERCHANT_NAME || "").trim() || "Nirantar CRM" });
+
 const P = "margin:0 0 14px;font-size:15px;line-height:1.6;color:#374151;";
 const linkTag = (url, label) => `<a href="${escapeHtml(url)}" style="color:#4338ca;word-break:break-word;">${html(label)}</a>`;
 const valueHtml = (v) => (safeUrl(v) ? linkTag(safeUrl(v), v) : html(v));
@@ -147,7 +150,9 @@ function renderEmail({ title = "", preheader = "", intro = "", blocks = [], butt
     .filter((b) => BLOCKS[b.type] && !BLOCKS[b.type].empty(b));
   const url = safeUrl(button?.url);
   const label = oneLine(button?.label) || "Open";
-  const small = listOf(footer);
+  const small = (Array.isArray(footer) ? footer : [footer])
+    .map((l) => (l && typeof l === "object" ? { label: oneLine(l.label), url: safeUrl(l.url) } : { label: clean(l) }))
+    .filter((l) => l.label);
   const name = oneLine(brand?.name);
   const logo = imageUrl(brand?.logoUrl);
   const color = buttonColor(brand?.color);
@@ -170,7 +175,7 @@ ${heading ? `<h1 style="margin:0 0 14px;font-size:20px;line-height:1.35;color:#1
 ${parts.map((b) => BLOCKS[b.type].html(b)).join("\n")}
 ${buttonHtml}
 </td></tr>
-${small.length ? `<tr><td style="padding:14px 4px 0;font-size:12px;line-height:1.5;color:#6b7280;">${small.map(html).join("<br>")}</td></tr>` : ""}
+${small.length ? `<tr><td style="padding:14px 4px 0;font-size:12px;line-height:1.5;color:#6b7280;">${small.map((l) => (l.url ? `<a href="${escapeHtml(l.url)}" style="color:#6b7280;">${html(l.label)}</a>` : html(l.label))).join("<br>")}</td></tr>` : ""}
 </table></td></tr></table></body></html>`;
 
   const text = [
@@ -179,10 +184,10 @@ ${small.length ? `<tr><td style="padding:14px 4px 0;font-size:12px;line-height:1
     ...paragraphs,
     ...parts.map((b) => BLOCKS[b.type].text(b)),
     url ? `${label}: ${url}` : "",
-    small.join("\n"),
+    small.map((l) => (l.url ? `${l.label}: ${l.url}` : l.label)).join("\n"),
   ].filter(Boolean).join("\n\n");
 
   return { html: out, text };
 }
 
-module.exports = { renderEmail, brandOf, agencyBrand, subjectLine, plainName, safeUrl, escapeHtml, buttonColor, DEFAULT_COLOR };
+module.exports = { renderEmail, brandOf, agencyBrand, platformBrand, subjectLine, plainName, safeUrl, escapeHtml, buttonColor, DEFAULT_COLOR };
