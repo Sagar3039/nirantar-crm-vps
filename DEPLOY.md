@@ -183,15 +183,15 @@ connections keep sending; inbound sync starts after the user reconnects (My Prof
 - Members of the portal carry the custom claim `member_of`; `ensureUserProfile` never creates a staff profile or an
   agency for them.
 
-### 3b. Who sends one-time credentials (set / reset-password links, member sign-in links)
+### 3b. Who sends account emails (set / reset-password, confirm / change address and member sign-in links, login codes)
 
-A one-time credential **never** goes through a sub-account's or agency's own SendGrid account (whoever runs that
+A one-time credential **never** goes through a sub-account's or agency's own email account (whoever runs that
 account can read what passes through it). `functions/src/lib/credentialMail.js` picks, per email:
 
 | Platform sender configured? | What the person receives | `delivery` returned / recorded |
 |---|---|---|
-| Yes: an `EmailSettings` doc with `sub_account_id: "agency_default"` and **no `agency_id`** (Settings -> Email as a platform admin), or `SENDGRID_API_KEY` in the functions environment (`functions/.env`; a Secret Manager secret only reaches functions that bind it, and none bind `SENDGRID_API_KEY` today) | Our branded email (agency System Email template) with the link, sent through the platform's SendGrid with click / open tracking off | `platform_sendgrid` |
-| No (production today), or the platform send fails | **Firebase Auth's own email** (Identity Toolkit `accounts:sendOobCode`): "Reset your password" for invites / owner setup / Add team member / Forgot password, "Sign in to ..." for member-portal sign-in links. Then, best effort, a branded notice **without any link** through the sub-account's (or agency's) normal sender, telling them to look for that email; skipped when the tenant has no sender | `firebase_auth` |
+| Yes (Platform Settings -> Email: AWS SES) | Our branded email (agency System Email template, else `functions/src/lib/emailLayout.js`) with a link made by the Admin SDK, sent through the platform's email service with click / open tracking off | `platform_email` (records from before November 2026 say `platform_sendgrid`) |
+| No, or the platform send fails | **Firebase Auth's own email** (Identity Toolkit `accounts:sendOobCode`): "Reset your password" for invites / owner setup / Add team member / Forgot password, "Sign in to ..." for member-portal sign-in links. Then, best effort, a branded notice **without any link** through the sub-account's (or agency's) normal sender, telling them to look for that email; skipped when the tenant has no sender | `firebase_auth` |
 
 - With `firebase_auth`, what people see is **Firebase Console -> Authentication -> Templates** (Password reset and
   Email address sign-in): set the sender name, subject, reply-to and the *project public-facing name* there. The links
@@ -203,11 +203,18 @@ account can read what passes through it). `functions/src/lib/credentialMail.js` 
   `src/lib/firebase.js`. Requests carry `Referer: https://<project>.firebaseapp.com/`; if that key's restrictions
   still refuse server calls, put an API key the functions may use in `FIREBASE_WEB_API_KEY`. Any other project
   (staging) **must** set `FIREBASE_WEB_API_KEY`.
-- **Recommended:** configure a platform SendGrid sender (either option in the table; the doc's `from_email` must be a
-  SendGrid-verified sender, or set `PLATFORM_FROM_EMAIL` with the env key) so these emails are branded and sent from
-  your own domain instead of Firebase's default `noreply@<project>.firebaseapp.com`.
+- **Recommended:** set up the platform's email service so these emails are branded and sent from your own domain instead
+  of Firebase's default `noreply@<project>.firebaseapp.com`.
+- The browser asks our server (`requestPasswordReset`, `authEmail`); it only uses Firebase's own email itself when the
+  server cannot be reached. Where a link lands must be one of the app's own origins (`APP_ORIGIN` / `APP_BASE_URL` /
+  the project's hosting domains) and in Firebase's *Authorized domains*.
+- **Email sign-in codes** ("Email me a code" on `/login`: `sendOtp` / `verifyOtp` and `/auth/otp/*` with
+  `channel: "email"`) go through the platform's email service only: `authConfig.email_code_enabled` is false without one
+  and the page does not offer them. `LoginCode/{hash}` keeps a salted hash for 10 minutes (TTL policy on `expires_at`).
+  A code never creates an account and never replaces an authenticator app; a login whose address was never confirmed is
+  sent to "Forgot password" instead.
 - Callables report the channel: `inviteSubAccountStaff` / `resendStaffInvite` / `addTeamMember` /
-  `assignSubAccountOwner` return `delivery` (`platform_sendgrid` | `firebase_auth` | `tenant` = notice only, for an
+  `assignSubAccountOwner` return `delivery` (`platform_email` | `firebase_auth` | `tenant` = notice only, for an
   existing login | `null` = nothing sent), and `Users.invite_delivery` records it. A membership grant stores it in
   `MemberAccess.welcome_email.delivery` (`welcome_notice: "sent" | "not_sent"` for the link-free welcome). No temporary
   password is ever emailed; `tempPassword` is only returned to the admin when nothing reached the person.
@@ -216,7 +223,7 @@ account can read what passes through it). `functions/src/lib/credentialMail.js` 
 
 - `firestore.indexes.json` declares a TTL policy on `SiteVisit.expires_at` (`fieldOverrides`, `ttl: true`), deployed
   with `firestore:indexes`. If your CLI version ignores it: Console -> Firestore -> TTL -> collection `SiteVisit`,
-  field `expires_at`. Without it the small dedupe markers just accumulate.
+  field `expires_at`. Without it the small dedupe markers just accumulate. The same for `LoginCode.expires_at`.
 - New composite indexes (ScheduledMessage, Appointment, FormSubmission, memberships, AuditLog, UrlRedirect, PayCoupon,
   Activity by type) are in `firestore.indexes.json`. Every query that uses one falls back to a slower path until the
   index finishes building.

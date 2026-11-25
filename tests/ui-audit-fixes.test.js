@@ -109,6 +109,7 @@ describe('plain error messages', () => {
 
   it('falls back when there is nothing readable', () => {
     assert.equal(userErrorMessage({ message: 'internal [500]' }, 'Try again.'), 'Try again.');
+    assert.equal(userErrorMessage({ message: 'internal [0]' }, 'Could not reach the server.'), 'Could not reach the server.', 'no answer at all');
     assert.equal(userErrorMessage('Saved? [409]'), 'Saved?');
   });
 
