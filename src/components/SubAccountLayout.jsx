@@ -35,6 +35,8 @@ import QuickNotesWidget from "./QuickNotesWidget";
 import BulkActionTray from "./bulk/BulkActionTray";
 import NotificationBell from "./notifications/NotificationBell";
 import HelpMenu from "@/components/help/HelpMenu";
+import ThemeToggle from "@/components/theme/ThemeToggle";
+import { useTheme } from "@/lib/theme";
 import NavSearchBar from "./search/NavSearchBar";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -216,6 +218,7 @@ const settingsNavSections = [
 ];
 
 export default function SubAccountLayout() {
+  const theme = useTheme();
   useNoIndex(); // signed-in or private screen: keep it out of search results
   const [collapsed, setCollapsed] = useState(() => {
     return localStorage.getItem("nexus_subaccount_sidebar_collapsed") === "true";
@@ -524,9 +527,9 @@ export default function SubAccountLayout() {
     return iconOnly ? withTooltip("settings", "Settings", el) : el;
   };
 
-  // White-label: the agency's dark-background logo and portal title (Agency.company_settings.white_label).
+  // White-label: the agency's logo for this background and its portal title (Agency.company_settings.white_label).
   const appName = (branding.portal_title || "").trim() || "Nirantar";
-  const logoUrl = branding.logo_dark_url || branding.logo_light_url || "";
+  const logoUrl = (theme === "light" ? branding.logo_light_url || branding.logo_dark_url : branding.logo_dark_url || branding.logo_light_url) || "";
   const brand = (
     <div className="flex min-w-0 items-center gap-2.5">
       {logoUrl ? (
@@ -720,6 +723,7 @@ export default function SubAccountLayout() {
             <QuickNotesWidget />
             <NotificationBell />
             <HelpMenu supportPath={`/account/${accountId}/support`} suggestionsPath={`/account/${accountId}/suggestions`} />
+            <ThemeToggle />
 
             {announcements.length > 0 && (
               <DropdownMenu>

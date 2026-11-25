@@ -21,7 +21,7 @@ export default function NoSubAccountAssigned() {
         </div>
 
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">No Sub-Accounts Assigned</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">No Sub-Accounts Assigned</h1>
           <p className="text-sm text-ink-3 mt-2">
             Your account is active, but an administrator has not assigned you to any sub-accounts yet.
           </p>
@@ -61,7 +61,7 @@ export default function NoSubAccountAssigned() {
           <Button
             variant="ghost"
             onClick={() => logout()}
-            className="rounded-xl text-ink-3 hover:text-white hover:bg-surface-4 text-xs gap-1.5"
+            className="rounded-xl text-ink-3 hover:text-ink hover:bg-surface-4 text-xs gap-1.5"
           >
             <LogOut aria-hidden="true" className="w-3.5 h-3.5" />
             Sign Out

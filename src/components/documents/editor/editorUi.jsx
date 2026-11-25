@@ -29,7 +29,7 @@ export const paperInputClass =
 /** The dark settings strip under a selected block. */
 export function SettingsBar({ label, children, className }) {
   return (
-    <div role="group" aria-label={label} className={cn("doc-settings mt-3 rounded-lg border border-line bg-surface-2 p-3 text-[13px] text-ink shadow-[0_8px_24px_rgba(0,0,0,0.25)] [color-scheme:dark]", className)}>
+    <div role="group" aria-label={label} className={cn("doc-settings mt-3 rounded-lg border border-line bg-surface-2 p-3 text-[13px] text-ink shadow-[0_8px_24px_rgba(0,0,0,0.25)]", className)}>
       {children}
     </div>
   );

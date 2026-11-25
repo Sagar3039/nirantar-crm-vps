@@ -1146,7 +1146,7 @@ export default function NavSearchBar({
       {isOpen && (
         <div
           ref={dropdownRef}
-          className="absolute left-0 top-full z-50 mt-1.5 flex max-h-[70vh] w-[min(calc(100vw-2rem),520px)] flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_16px_48px_rgb(0_0_0/0.5)] animate-in fade-in-0 zoom-in-95 duration-100"
+          className="absolute left-0 top-full z-50 mt-1.5 flex max-h-[70vh] w-[min(calc(100vw-2rem),520px)] flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_16px_48px_var(--shade-50)] animate-in fade-in-0 zoom-in-95 duration-100"
         >
           {/* Scope + filters */}
           <div className="flex items-center gap-2 border-b border-line px-3 py-2">

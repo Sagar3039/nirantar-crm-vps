@@ -100,7 +100,7 @@ export default function KanbanView({
                 isDragOver ? "border-primary/50 bg-primary/[0.04]" : "border-line"
               )}
             >
-              <div aria-hidden="true" className="h-[3px] shrink-0" style={{ background: st.color || "var(--line-2, #3f3f46)" }} />
+              <div aria-hidden="true" className="h-[3px] shrink-0" style={{ background: st.color || "hsl(var(--line-2))" }} />
               <header className="px-3 pb-2 pt-2">
                 <div className="flex h-7 items-center gap-2">
                   {selectMode && col.deals.length > 0 && (

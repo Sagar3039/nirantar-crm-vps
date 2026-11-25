@@ -211,7 +211,7 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
           value={settings.retentionDays}
           onChange={(e) => patch({ retentionDays: Number(e.target.value) })}
           aria-describedby="rec-retention-hint"
-          className="h-9 rounded-lg border border-line-2 bg-surface-1 px-3 text-sm text-ink transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+          className="h-9 rounded-lg border border-line-2 bg-surface-1 px-3 text-sm text-ink transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
         >
           {RETENTION_OPTIONS.some((o) => o.value === settings.retentionDays) ? null : (
             <option value={settings.retentionDays}>{settings.retentionDays} days</option>

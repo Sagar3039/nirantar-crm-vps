@@ -9,10 +9,10 @@ import { MAX_ZOOM, MIN_ZOOM, useCanvasViewport } from "./useCanvasViewport";
 import { useStepDrag } from "./useStepDrag";
 
 const NOTE_COLORS = {
-  yellow: { card: "border-amber-400/40 bg-[#3a3218] text-amber-50", dot: "bg-amber-300" },
-  blue: { card: "border-blue-400/40 bg-[#18263d] text-blue-50", dot: "bg-blue-300" },
-  green: { card: "border-emerald-400/40 bg-[#17321f] text-emerald-50", dot: "bg-emerald-300" },
-  pink: { card: "border-pink-400/40 bg-[#3a1a2c] text-pink-50", dot: "bg-pink-300" },
+  yellow: { card: "border-amber-400/40 bg-[hsl(var(--note-yellow))] text-amber-50", dot: "bg-amber-300" },
+  blue: { card: "border-blue-400/40 bg-[hsl(var(--note-blue))] text-blue-50", dot: "bg-blue-300" },
+  green: { card: "border-emerald-400/40 bg-[hsl(var(--note-green))] text-emerald-50", dot: "bg-emerald-300" },
+  pink: { card: "border-pink-400/40 bg-[hsl(var(--note-pink))] text-pink-50", dot: "bg-pink-300" },
 };
 
 /**
@@ -155,7 +155,7 @@ const CanvasSurface = forwardRef(function CanvasSurface({
       data-testid="canvas-viewport"
       data-canvas-viewport=""
       className={cn("relative h-full w-full touch-none select-none overflow-hidden bg-canvas", !cursor && "cursor-default")}
-      style={{ cursor, backgroundImage: "radial-gradient(circle, #23252a 1px, transparent 1px)", backgroundSize: `${dotSize}px ${dotSize}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
+      style={{ cursor, backgroundImage: "radial-gradient(circle, hsl(var(--canvas-dot)) 1px, transparent 1px)", backgroundSize: `${dotSize}px ${dotSize}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
     >
       <div
         ref={contentRef}
@@ -253,7 +253,7 @@ function StickyNote({ note, left, top, dragging, readOnly, onDragStart, onChange
                 aria-label={`Make the note ${key}`}
                 aria-pressed={(note.color || "yellow") === key}
                 onClick={() => onChange({ ...note, color: key })}
-                className={cn("h-3 w-3 rounded-full border border-black/30", t.dot, (note.color || "yellow") === key && "ring-2 ring-white/60")}
+                className={cn("h-3 w-3 rounded-full border border-black/30", t.dot, (note.color || "yellow") === key && "ring-2 ring-ink/60")}
               />
             ))}
             <button type="button" aria-label="Delete note" title="Delete note" onClick={onDelete} className="ml-0.5 rounded p-0.5 opacity-60 hover:bg-black/20 hover:opacity-100">

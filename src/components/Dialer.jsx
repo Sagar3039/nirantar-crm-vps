@@ -1549,7 +1549,7 @@ export default function Dialer({ accountId: propAccountId }) {
           role="dialog"
           aria-label="Phone dialer"
           className={cn(
-            "select-none overflow-visible rounded-xl border border-line-2 bg-surface-1 text-ink shadow-[0_24px_64px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.04)] transition-[width] duration-200 ease-out",
+            "select-none overflow-visible rounded-xl border border-line-2 bg-surface-1 text-ink shadow-[0_24px_64px_-12px_var(--shade-70),inset_0_1px_0_var(--edge-2)] transition-[width] duration-200 ease-out",
             isExpanded ? "w-[440px]" : "w-[340px]"
           )}
         >
@@ -1671,7 +1671,7 @@ export default function Dialer({ accountId: propAccountId }) {
 
                 {/* Caller ID menu */}
                 {showNumberPicker && (
-                  <div className="absolute left-2 right-2 top-full z-50 mt-1 flex max-h-80 flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.04)]">
+                  <div className="absolute left-2 right-2 top-full z-50 mt-1 flex max-h-80 flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_-12px_var(--shade-70),inset_0_1px_0_var(--edge-2)]">
                     <div className="flex items-center justify-between border-b border-line px-3 py-2">
                       <span className="text-[12.5px] font-semibold text-ink">Caller ID</span>
                       <button aria-label="Close caller ID menu" type="button" onClick={() => setShowNumberPicker(false)} className={headerIconBtn}>

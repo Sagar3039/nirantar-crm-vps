@@ -25,6 +25,8 @@ import Dialer from "./Dialer";
 import NavSearchBar from "./search/NavSearchBar";
 import NotificationBell from "./notifications/NotificationBell";
 import HelpMenu from "@/components/help/HelpMenu";
+import ThemeToggle from "@/components/theme/ThemeToggle";
+import { useTheme } from "@/lib/theme";
 import useAgencyBranding, { useApplyBranding } from "@/components/settings/agency/useAgencyBranding";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
 import { agencyMenuLinks, customLinkPath, isSafeUrl } from "@/components/settings/agency/customLinks";
@@ -117,7 +119,8 @@ export default function Layout() {
   const { agency, branding } = useAgencyBranding(user?.agency_id || null);
   useApplyBranding(branding);
   const appName = branding.app_name || branding.portal_title || "Nirantar";
-  const logoUrl = branding.logo_dark_url || branding.logo_light_url || "";
+  const theme = useTheme();
+  const logoUrl = (theme === "light" ? branding.logo_light_url || branding.logo_dark_url : branding.logo_dark_url || branding.logo_light_url) || "";
   const customLinks = labEnabled(agency, "agency_custom_links") ? agencyMenuLinks(agency).filter((l) => isSafeUrl(l.url)) : [];
 
   useEffect(() => {
@@ -409,6 +412,7 @@ export default function Layout() {
             {labEnabled(agency, "agency_quick_notes") && <QuickNotesWidget />}
             <NotificationBell />
             <HelpMenu supportPath="/support" suggestionsPath="/ideas" />
+            <ThemeToggle />
 
             {user && (
               <DropdownMenu>

@@ -819,7 +819,7 @@ export default function AccountWorkflowBuilder() {
               if (!(await flushSave())) { toast.error("Your changes aren't saved yet - fix that first."); return; }
               setTestOpen(true);
             }}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:border-[#3e3e44] hover:bg-surface-3"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:border-line-3 hover:bg-surface-3"
           >
             <FlaskConical aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> Test Workflow
           </button>
@@ -891,7 +891,7 @@ export default function AccountWorkflowBuilder() {
             <>
               {unpublishedChanges && (
                 <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center px-4 pt-3">
-                  <p className="pointer-events-auto inline-flex max-w-xl items-center gap-2 rounded-full border border-amber-500/30 bg-[#2a2213] px-3.5 py-1.5 text-[12px] text-amber-200">
+                  <p className="pointer-events-auto inline-flex max-w-xl items-center gap-2 rounded-full border border-amber-500/30 bg-[hsl(var(--warn-ground))] px-3.5 py-1.5 text-[12px] text-amber-200">
                     <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                     {canPublish ? "You're editing a draft. Contacts follow the live version until you press Publish changes." : "You're editing a draft. Contacts follow the live version until someone who can publish publishes your changes."}
                   </p>

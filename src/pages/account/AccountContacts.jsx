@@ -140,9 +140,9 @@ function ContactAvatar({ name = "", size = "sm" }) {
 }
 
 // Shared class strings for hand-rolled controls on this screen.
-const FIELD = "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
+const FIELD = "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
 const LABEL = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
-const MENU = "absolute z-40 rounded-xl border border-line-2 bg-surface-2 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.45)]";
+const MENU = "absolute z-40 rounded-xl border border-line-2 bg-surface-2 p-1 shadow-[0_12px_32px_var(--shade-45)]";
 const MENU_ITEM = "flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-ink-2 transition-colors hover:bg-surface-4 hover:text-ink focus-visible:outline-none focus-visible:bg-surface-4 [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0 [&>svg]:text-ink-3";
 const MENU_SEP = "my-1 h-px bg-line";
 const CHECKBOX = "h-3.5 w-3.5 cursor-pointer rounded border-line-2 accent-[#2563eb]";
@@ -152,7 +152,7 @@ function ContactsDialog({ title, description, children, footer, onClose, width =
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div aria-hidden="true" onClick={onClose} className="absolute inset-0 bg-black/60" />
-      <div role="dialog" aria-modal="true" aria-label={title} className={cn("relative w-full rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_rgba(0,0,0,0.5)] animate-in fade-in zoom-in-95 duration-150", width)}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={cn("relative w-full rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_var(--shade-50)] animate-in fade-in zoom-in-95 duration-150", width)}>
         <div className="flex items-start justify-between gap-4 px-5 pt-5">
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-ink">{title}</h2>

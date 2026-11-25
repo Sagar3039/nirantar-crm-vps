@@ -103,6 +103,8 @@ const waveFiles = [
   'account-stats.test.js',
   // Large contact imports: batched saves, duplicate check by the file's keys, re-running an interrupted import, CSV reader.
   'contact-import-large.test.js',
+  // Light / dark mode: which pages follow it, tokens of both themes, the toggle in every top bar, no dark-only colors.
+  'theme.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

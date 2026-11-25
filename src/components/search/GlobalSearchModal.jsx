@@ -968,7 +968,7 @@ export default function GlobalSearchModal({
         role="dialog"
         aria-modal="true"
         aria-label="Search"
-        className="relative flex max-h-[75vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_16px_48px_rgb(0_0_0/0.5)] animate-in zoom-in-95 duration-150"
+        className="relative flex max-h-[75vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_16px_48px_var(--shade-50)] animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Input */}

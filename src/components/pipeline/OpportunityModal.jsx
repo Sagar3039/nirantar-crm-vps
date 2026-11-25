@@ -743,7 +743,7 @@ export default function OpportunityModal({
                       type="date"
                       value={form.closeDate}
                       onChange={(e) => setField("closeDate", e.target.value)}
-                      className="tabular-nums [color-scheme:dark]"
+                      className="tabular-nums"
                     />
                   </Field>
 

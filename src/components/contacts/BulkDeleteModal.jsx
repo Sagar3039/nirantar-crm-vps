@@ -23,7 +23,7 @@ export default function BulkDeleteModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div role="alertdialog" aria-modal="true" aria-labelledby="bulk-delete-title" className="bg-surface-1 rounded-xl w-full max-w-md shadow-[0_24px_64px_rgba(0,0,0,0.5)] border border-line-2 p-5 animate-in zoom-in-95 duration-150 space-y-4">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="bulk-delete-title" className="bg-surface-1 rounded-xl w-full max-w-md shadow-[0_24px_64px_var(--shade-50)] border border-line-2 p-5 animate-in zoom-in-95 duration-150 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl border border-line bg-surface-2 text-ink-3 flex items-center justify-center">

@@ -354,7 +354,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
               </Field>
 
               <Field id="co-phone" label="Company phone">
-                <div className="flex h-9 items-center rounded-lg border border-line-2 bg-surface-1 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
+                <div className="flex h-9 items-center rounded-lg border border-line-2 bg-surface-1 transition-[border-color,box-shadow] hover:border-line-3 focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
                   <span aria-hidden="true" className="select-none pl-2.5 text-[14px]">{getCountryFlag(basicForm.phone_country_code)}</span>
                   <label htmlFor="co-phone-country" className="sr-only">Country code</label>
                   <select
@@ -730,7 +730,7 @@ function NativeSelect({ className, children, ...props }) {
     <div className="relative">
       <select
         {...props}
-        className={`h-9 w-full cursor-pointer appearance-none rounded-lg border border-line-2 bg-surface-1 pl-3 pr-8 text-[13.5px] text-ink transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 ${className || ""}`}
+        className={`h-9 w-full cursor-pointer appearance-none rounded-lg border border-line-2 bg-surface-1 pl-3 pr-8 text-[13.5px] text-ink transition-[border-color,box-shadow] hover:border-line-3 focus-visible:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 ${className || ""}`}
       >
         {children}
       </select>

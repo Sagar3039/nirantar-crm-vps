@@ -489,21 +489,21 @@ export default function ForecastTab({
       <Section
         title="Created vs Won"
         description="Opportunities created each month, and opportunities won each month (by the date they were won)"
-        actions={<ChartLegend items={[{ label: "Created", color: "#62666d" }, { label: "Won", color: "#10b981" }]} />}
+        actions={<ChartLegend items={[{ label: "Created", color: "hsl(var(--chart-quiet))" }, { label: "Won", color: "#10b981" }]} />}
       >
         {r.monthly.some((m) => m.created || m.won) ? (
           <>
             <div className="h-60 w-full" aria-hidden="true">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={r.monthly} margin={{ top: 8, right: 0, left: -16, bottom: 0 }} barGap={2}>
-                  <CartesianGrid stroke="#23252a" vertical={false} />
+                  <CartesianGrid stroke="hsl(var(--line))" vertical={false} />
                   <XAxis dataKey="month" tick={tick} tickLine={false} axisLine={false} dy={6} />
                   <YAxis tick={tick} tickLine={false} axisLine={false} allowDecimals={false} />
                   <Tooltip
                     {...tooltipProps}
                     formatter={(v, name, item) => [`${v} (${money(name === "Won" ? item?.payload?.wonValue : item?.payload?.createdValue)})`, name]}
                   />
-                  <Bar dataKey="created" name="Created" fill="#62666d" radius={[3, 3, 0, 0]} maxBarSize={26} />
+                  <Bar dataKey="created" name="Created" fill="hsl(var(--chart-quiet))" radius={[3, 3, 0, 0]} maxBarSize={26} />
                   <Bar dataKey="won" name="Won" fill="#10b981" radius={[3, 3, 0, 0]} maxBarSize={26} />
                 </BarChart>
               </ResponsiveContainer>

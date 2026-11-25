@@ -628,7 +628,7 @@ export default function CompaniesView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, city or industry…"
-              className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-8 text-[13px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+              className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-8 text-[13px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
             />
             {search && (
               <button aria-label="Clear search" type="button" onClick={() => setSearch("")} className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">

@@ -173,10 +173,10 @@ export default function AppointmentsTab({ idBase, accountId, agencyId, contact, 
           </Field>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Field label="Date" required>
-              <Input id={`${idBase}-appt-date`} type="date" value={form.date} onChange={set("date")} className="tabular-nums [color-scheme:dark]" />
+              <Input id={`${idBase}-appt-date`} type="date" value={form.date} onChange={set("date")} className="tabular-nums" />
             </Field>
             <Field label="Time">
-              <Input id={`${idBase}-appt-time`} type="time" value={form.time} onChange={set("time")} className="tabular-nums [color-scheme:dark]" />
+              <Input id={`${idBase}-appt-time`} type="time" value={form.time} onChange={set("time")} className="tabular-nums" />
             </Field>
             <Field label="Length">
               <NativeSelect id={`${idBase}-appt-duration`} value={form.duration} onChange={set("duration")}>

@@ -1,11 +1,12 @@
 "use client";
-import { useTheme } from "next-themes"
+import { useAppliedTheme } from "@/lib/theme"
 import { Toaster as Sonner } from "sonner"
 
 const Toaster = ({
   ...props
 }) => {
-  const { theme = "system" } = useTheme()
+  // The CRM's theme on its own pages; pages with their own look (booking, forms, sites) follow the visitor's device.
+  const theme = useAppliedTheme() || "system"
 
   return (
     (<Sonner

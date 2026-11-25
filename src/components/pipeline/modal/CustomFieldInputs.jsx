@@ -47,7 +47,7 @@ export default function CustomFieldInputs({ idBase, defs = [], values = {}, onCh
               value={value ?? ""}
               // Numbers are kept as typed ("1." while typing 1.5) and stored as numbers on save.
               onChange={(e) => onChange(cf, type === "number" ? e.target.value : normalizeCustomValue(cf, e.target.value))}
-              className={type === "date" ? "tabular-nums [color-scheme:dark]" : type === "number" ? "tabular-nums" : undefined}
+              className={type === "date" || type === "number" ? "tabular-nums" : undefined}
             />
           );
         }

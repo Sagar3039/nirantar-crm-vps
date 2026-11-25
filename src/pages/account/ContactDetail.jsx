@@ -1982,13 +1982,13 @@ export default function ContactDetail() {
                     placeholder="Task title…"
                     value={taskTitle}
                     onChange={e => setTaskTitle(e.target.value)}
-                    className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+                    className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                   />
                   <input
                     type="date"
                     value={taskDueDate}
                     onChange={e => setTaskDueDate(e.target.value)}
-                    className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+                    className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                   />
                   <button
                     type="button"
@@ -2075,7 +2075,7 @@ export default function ContactDetail() {
                     onChange={e => setNoteContent(e.target.value)}
                     readOnly={savingNote}
                     rows={3}
-                    className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 resize-none"
+                    className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 resize-none"
                   />
                   <button
                     type="button"
@@ -2344,7 +2344,7 @@ export default function ContactDetail() {
                   <button
                     type="button"
                     onClick={() => setShowApptModal(true)}
-                    className="flex items-center gap-1 px-2.5 py-1 bg-primary text-blue-400-foreground rounded-lg text-[13px] font-semibold hover:bg-primary/90 transition-colors cursor-pointer "
+                    className="flex items-center gap-1 px-2.5 py-1 bg-primary text-white rounded-lg text-[13px] font-semibold hover:bg-primary/90 transition-colors cursor-pointer "
                   >
                     <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Book Appointment
                   </button>
@@ -2421,7 +2421,7 @@ export default function ContactDetail() {
                       </button>
                       <button
                         type="submit"
-                        className="px-3.5 py-1 text-[13px] bg-primary text-blue-400-foreground font-semibold rounded-lg hover:bg-primary/90  cursor-pointer"
+                        className="px-3.5 py-1 text-[13px] bg-primary text-white font-semibold rounded-lg hover:bg-primary/90  cursor-pointer"
                       >
                         Save Appointment
                       </button>
@@ -2682,7 +2682,7 @@ export default function ContactDetail() {
                   <button
                     type="button"
                     onClick={() => setShowDocModal(true)}
-                    className="flex items-center gap-1 px-2.5 py-1 bg-primary text-blue-400-foreground rounded-lg text-[13px] font-semibold hover:bg-primary/90 transition-colors cursor-pointer "
+                    className="flex items-center gap-1 px-2.5 py-1 bg-primary text-white rounded-lg text-[13px] font-semibold hover:bg-primary/90 transition-colors cursor-pointer "
                   >
                     <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Document
                   </button>

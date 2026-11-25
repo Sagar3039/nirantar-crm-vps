@@ -19,7 +19,7 @@ export function Field({ label, hint, children, className }) {
 }
 
 const controlClass =
-  "w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-colors hover:border-[#3e3e44] focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:bg-surface-2 disabled:text-ink-3";
+  "w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-3 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:bg-surface-2 disabled:text-ink-3";
 
 export function TextInput({ className, ...props }) {
   return <input className={cn(controlClass, className)} {...props} />;

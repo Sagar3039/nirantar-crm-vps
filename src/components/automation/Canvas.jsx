@@ -58,7 +58,7 @@ function CountBadges({ counts }) {
   return (
     <span className="pointer-events-none absolute -top-2.5 left-3 z-10 flex gap-1">
       {counts.waiting > 0 && (
-        <span title={`${counts.waiting} contact${counts.waiting === 1 ? " is" : "s are"} waiting at this step`} className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-[#2a2213] px-1.5 py-px text-[10.5px] font-medium tabular-nums text-amber-300">
+        <span title={`${counts.waiting} contact${counts.waiting === 1 ? " is" : "s are"} waiting at this step`} className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-[hsl(var(--warn-ground))] px-1.5 py-px text-[10.5px] font-medium tabular-nums text-amber-300">
           <Hourglass aria-hidden="true" className="h-2.5 w-2.5" /> {fmt(counts.waiting)}<span className="sr-only"> waiting</span>
         </span>
       )}
@@ -78,7 +78,7 @@ function NodeCard({ tone, icon, title, subtitle, selected, hasIssue, highlight, 
       data-trigger-id={triggerId || undefined}
       data-node-kind={kind}
       onPointerDown={onPointerDown}
-      className={cn("group relative w-[300px] rounded-xl border bg-surface-1 transition-[border-color,background-color,opacity]", dragging && "opacity-40", onPointerDown && "cursor-grab active:cursor-grabbing", selected ? "border-primary ring-2 ring-primary/25" : highlight ? "border-amber-400/70 ring-2 ring-amber-400/25" : "border-line-2 hover:border-[#3e3e44] hover:bg-surface-2")}>
+      className={cn("group relative w-[300px] rounded-xl border bg-surface-1 transition-[border-color,background-color,opacity]", dragging && "opacity-40", onPointerDown && "cursor-grab active:cursor-grabbing", selected ? "border-primary ring-2 ring-primary/25" : highlight ? "border-amber-400/70 ring-2 ring-amber-400/25" : "border-line-2 hover:border-line-3 hover:bg-surface-2")}>
       <CountBadges counts={counts} />
       <button
         type="button"
@@ -234,7 +234,7 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
           onClick={onAddTrigger}
           className={cn(
             "flex h-[58px] items-center justify-center gap-2 rounded-xl border border-dashed text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
-            triggers.length ? "w-[180px] border-line-2 text-ink-3 hover:border-[#3e3e44] hover:text-ink" : "w-[300px] border-primary/40 bg-primary/5 text-blue-300 hover:bg-primary/10"
+            triggers.length ? "w-[180px] border-line-2 text-ink-3 hover:border-line-3 hover:text-ink" : "w-[300px] border-primary/40 bg-primary/5 text-blue-300 hover:bg-primary/10"
           )}
         >
           <Plus aria-hidden="true" className="h-4 w-4" /> {triggers.length ? "Add trigger" : "Add new trigger"}
