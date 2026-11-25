@@ -602,4 +602,4 @@ function createSupportService({ db, now = () => Date.now(), notifier = null, fil
   };
 }
 
-module.exports = { createSupportService, SupportError, folderOf };
+module.exports = { createSupportService };

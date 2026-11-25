@@ -28,7 +28,7 @@ export default function MessageList({ requestId, messages, loadingMore = false, 
         {messages.items.map((m) => (m.kind === "status" ? (
           <li key={m.id} className="flex items-center gap-2 px-5 py-2.5 text-[12px] text-ink-3">
             {m.status === "solved" ? <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-emerald-400" /> : <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />}
-            {statusLine(m, { mine: !team })} · <When at={m.created_at} />
+            <span>{statusLine(m, { mine: !team })} · <When at={m.created_at} /></span>
           </li>
         ) : (
           <li key={m.id} className={cn("px-5 py-3.5", m.kind === "team" && "bg-primary/[0.06]", m.kind === "note" && "bg-amber-500/[0.06]")}>

@@ -143,4 +143,4 @@ async function handleSupport(request) {
 // A thread with screenshots opens with a few calls at once, each instance serves one: a little above the default of 2.
 const support = onCall({ maxInstances: 3 }, handleSupport);
 
-module.exports = { support, handleSupport, privateFiles, mailSupportAddress };
+module.exports = { support, handleSupport };

@@ -132,7 +132,7 @@ export default function SupportPage() {
           <div hidden={Boolean(openId) || tab !== "new"}><SupportForm accountId={accountId || ""} fromPath={from.current} onSent={(r) => open(r.id)} onOpen={open} /></div>
           {!openId && tab === "requests" && <RequestList list={list} onOpen={open} onNew={() => go({ tab: "" })} />}
         </div>
-        {groups.length > 0 && <aside className="order-first min-w-0 lg:order-none" aria-label="Contact details"><ContactCard groups={groups} /></aside>}
+        {groups.length > 0 && <aside className={cn("min-w-0 lg:order-none", !openId && tab === "new" && "order-first")} aria-label="Contact details"><ContactCard groups={groups} /></aside>}
         {config.error && (
           <aside className="min-w-0" aria-label="Contact details">
             <Section>

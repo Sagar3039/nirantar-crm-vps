@@ -133,11 +133,12 @@ export default function RequestThread({ requestId, onBack }) {
       {back}
       <Section flush>
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[220px] flex-1">
             <h2 ref={heading} tabIndex={-1} className="break-words text-[17px] font-semibold leading-6 tracking-[-0.01em] text-ink outline-none">{request.subject}</h2>
-            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-3">
-              <RequestStatus status={request.status} /> {topicLabel(request.topic)} · Request {request.ref} · sent <When at={request.created_at} />
-            </p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <RequestStatus status={request.status} />
+              <p className="text-[12px] text-ink-3">{topicLabel(request.topic)} · Request {request.ref} · sent <When at={request.created_at} /></p>
+            </div>
           </div>
           {request.status !== "solved" && (
             <Button type="button" size="sm" variant="outline" onClick={solve} disabled={busy}>{busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : <CheckCircle2 aria-hidden="true" />} Mark Solved</Button>
