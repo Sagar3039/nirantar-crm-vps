@@ -26,6 +26,8 @@ export const getPlatformStatus = () => invoke("getPlatformStatus");
 export const getStorageUsage = (params = {}) => invoke("getStorageUsage", params);
 /** Suggestions board; use src/lib/suggestionsApi.js. */
 export const ideasApi = (action, data = {}) => invoke("ideas", { action, ...data });
+/** Customer support; use src/lib/supportApi.js. */
+export const supportApi = (action, data = {}) => invoke("support", { action, ...data });
 export const agencyAffiliate = (action = "get", data = {}) => invoke("agencyAffiliate", { action, ...data });
 
 /** Base URL of the public REST API (the `api` HTTP function). */
