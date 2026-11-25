@@ -25,7 +25,10 @@ import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
-import { listScoped } from "@/lib/tenantScope";
+import { where } from "firebase/firestore";
+import { listScoped, newestScoped } from "@/lib/tenantScope";
+import { loadScopedContacts, searchScopedContacts } from "@/lib/scopedContacts";
+import { totalLabel } from "@/lib/accountStatsModel";
 import { matchesSmartList } from "@/lib/smartListFilter";
 import {
   CONTACT_SORT_OPTIONS, CONTACT_STATUSES, EMPTY_CONTACT_FILTERS, countActiveContactFilters, contactTagOptions,
@@ -40,6 +43,10 @@ import { confirmAction, promptText } from "@/components/app/confirm";
 import { startContactsJob } from "@/lib/bulkActions";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
+/** Every contact in reach is listed up to SMALL_ACCOUNT_MAX of them; above that the newest LIST_MAX (filters and search ask Firestore). */
+const LIST_MAX = 500;
+const BUILT_IN_LISTS = { Leads: "lead", Customers: "customer", Prospects: "prospect", Churned: "churned" };
+const newestFirst = (a, b) => String(b.created_date || "").localeCompare(String(a.created_date || ""));
 
 const emptyForm = {
   first_name: "",
@@ -83,6 +90,8 @@ export default function ContactsTab() {
   const displayTz = resolveTimeZone(agency?.timezone);
   const tzLabel = timeZoneAbbr(displayTz);
   const [contacts, setContacts] = useState([]);
+  const [listInfo, setListInfo] = useState({ total: 0, complete: true, loaded: 0 });
+  const [finding, setFinding] = useState(false);
   const [smartLists, setSmartLists] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -137,11 +146,13 @@ export default function ContactsTab() {
   const load = async () => {
     setLoading(true);
     try {
-      const [data, slData, acts] = await Promise.all([
-        _listDocs("Contact", "-created_date", 500),
+      const [res, slData, acts] = await Promise.all([
+        loadScopedContacts({ preview: LIST_MAX }),
         _listDocs("SmartList", "-created_at", 50),
-        _listDocs("Activity", "-created_date", 1000).catch(() => [])
+        newestScoped("Activity", 1000).catch(() => [])
       ]);
+      const data = [...res.contacts].sort(newestFirst);
+      setListInfo({ total: res.total, complete: res.complete, loaded: data.length });
       const actMap = {};
       for (const a of (acts || [])) {
         if (!a.contact_id) continue;
@@ -176,6 +187,42 @@ export default function ContactsTab() {
     window.addEventListener("crm-contacts-updated", handleUpdate);
     return () => window.removeEventListener("crm-contacts-updated", handleUpdate);
   }, []);
+
+  // More contacts than are listed: the search box, the status lists / filter, the tag and the sub-account filter look
+  // through all of them in Firestore, and what they find joins the list (the filters below then apply as usual).
+  const findKey = listInfo.complete ? "" : JSON.stringify({
+    term: search.trim(),
+    status: filters.status !== "all" ? filters.status : BUILT_IN_LISTS[activeSmartList] || null,
+    tag: filters.tag !== "all" ? filters.tag : null,
+    sub: filters.subAccount !== "all" ? filters.subAccount : null,
+  });
+  useEffect(() => {
+    const spec = findKey ? JSON.parse(findKey) : {};
+    if (!spec.term && !spec.status && !spec.tag && !spec.sub) {
+      setFinding(false);
+      return undefined;
+    }
+    let off = false;
+    setFinding(true);
+    const timer = setTimeout(() => {
+      const conds = spec.tag ? [where("tags", "array-contains", spec.tag)] : spec.status ? [where("status", "==", spec.status)] : [];
+      const run = spec.term
+        ? searchScopedContacts(spec.term, { max: 200, accountId: spec.sub })
+        : newestScoped("Contact", LIST_MAX, conds, { accountId: spec.sub });
+      run
+        .then((list) => {
+          if (off || !list.length) return;
+          setContacts(prev => {
+            const have = new Set(prev.map(c => c.id));
+            const added = list.filter(c => !have.has(c.id));
+            return added.length ? [...prev, ...added] : prev;
+          });
+        })
+        .catch((err) => console.warn("Contacts could not be searched:", err?.code || err?.message))
+        .finally(() => { if (!off) setFinding(false); });
+    }, 300);
+    return () => { off = true; clearTimeout(timer); };
+  }, [findKey]);
 
   // Filter contacts
   const filtered = useMemo(() => {
@@ -451,7 +498,7 @@ export default function ContactsTab() {
         <div className="flex items-center gap-4">
           <h2 className="text-2xl font-semibold text-ink tracking-tight">Contacts</h2>
           <span className="bg-blue-500/10 text-blue-400 text-sm font-semibold px-3 py-1 rounded-full border border-blue-500/30">
-            {contacts.length} Contacts
+            {listInfo.complete ? contacts.length.toLocaleString() : totalLabel({ ...listInfo, contacts })} Contacts
           </span>
         </div>
         <div className="flex items-center gap-3">
@@ -761,7 +808,13 @@ export default function ContactsTab() {
       {/* Pagination Footer */}
       <div className="flex items-center justify-between px-6 py-4 border-t border-line bg-surface-1">
         <span className="text-[13px] font-medium text-ink-3">
-          {sorted.length > 0 ? `Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, sorted.length)} of ${sorted.length} contacts` : "0 contacts"}
+          {sorted.length > 0 ? `Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, sorted.length)} of ${sorted.length} contacts` : finding ? "Searching…" : "0 contacts"}
+          {!listInfo.complete && !loading && (
+            <span className="ml-2 font-normal">
+              {finding && sorted.length > 0 ? "Searching… " : ""}
+              Newest {listInfo.loaded.toLocaleString()} of {totalLabel({ ...listInfo, contacts })} are listed. Search, status, tag and sub-account filters look through all of them (up to {LIST_MAX} results); for a full list open a sub-account&apos;s Contacts page.
+            </span>
+          )}
         </span>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
@@ -875,7 +928,8 @@ export default function ContactsTab() {
       {showAddSmartListModal && (
         <AddSmartListPanel
           initialData={editingSmartList}
-          contacts={contacts}
+          contacts={listInfo.complete ? contacts : []}
+          availableTags={listInfo.complete ? undefined : tagOptions}
           onSave={handleSaveSmartList}
           onClose={() => {
             setShowAddSmartListModal(false);

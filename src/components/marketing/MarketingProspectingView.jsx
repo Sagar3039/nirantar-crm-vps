@@ -14,6 +14,7 @@ import {
   collection,
   query,
   where,
+  limit,
   getDocs,
   addDoc,
   deleteDoc,
@@ -23,9 +24,16 @@ import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
 import { toast } from "sonner";
+import { forgetContactCount, searchContacts } from "@/lib/contactsData";
+import { countContactsWhere } from "@/lib/accountStats";
+
+const PROSPECT_SOURCE = "Marketing Prospecting";
+/** At most this many prospects are listed; above that the search box asks Firestore. */
+const PROSPECTS_MAX = 1000;
 
 export default function MarketingProspectingView({ accountId }) {
   const [prospects, setProspects] = useState([]);
+  const [total, setTotal] = useState(null); // how many there are when not all are listed
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
@@ -50,16 +58,39 @@ export default function MarketingProspectingView({ accountId }) {
       const q = query(
         collection(db, "Contact"),
         where("sub_account_id", "==", accountId),
-        where("source", "==", "Marketing Prospecting")
+        where("source", "==", PROSPECT_SOURCE),
+        limit(PROSPECTS_MAX + 1)
       );
       const snap = await getDocs(q);
-      setProspects(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const more = snap.docs.length > PROSPECTS_MAX;
+      setTotal(more ? await countContactsWhere(accountId, where("source", "==", PROSPECT_SOURCE)).catch(() => snap.docs.length) : null);
+      setProspects(snap.docs.slice(0, PROSPECTS_MAX).map((d) => ({ id: d.id, ...d.data() })));
     } catch (err) {
       console.error("Error loading prospects:", err);
     } finally {
       setLoading(false);
     }
   };
+
+  // Not every prospect is listed: what is typed is also looked up in Firestore and joins the list.
+  useEffect(() => {
+    const term = searchQuery.trim();
+    if (total === null || term.length < 2) return undefined;
+    let off = false;
+    const timer = setTimeout(() => {
+      searchContacts(accountId, term, { max: 100 })
+        .then((list) => {
+          if (off) return;
+          setProspects((prev) => {
+            const have = new Set(prev.map((p) => p.id));
+            const added = list.filter((c) => c.source === PROSPECT_SOURCE && !have.has(c.id));
+            return added.length ? [...prev, ...added] : prev;
+          });
+        })
+        .catch((err) => console.warn("Prospect search failed:", err?.code || err?.message));
+    }, 300);
+    return () => { off = true; clearTimeout(timer); };
+  }, [accountId, searchQuery, total]);
 
   const handleAddProspect = async (e) => {
     e.preventDefault();
@@ -85,12 +116,15 @@ export default function MarketingProspectingView({ accountId }) {
         city: newCity.trim() || "",
         category: newCategory,
         tags: ["prospect", newCategory.toLowerCase().replace(/\s+/g, "-")],
-        source: "Marketing Prospecting",
+        source: PROSPECT_SOURCE,
         status: "lead",
         created_at: new Date().toISOString(),
+        // Every contact list sorts by created_date.
+        created_date: new Date().toISOString(),
       };
 
       const docRef = await addDoc(collection(db, "Contact"), newContact);
+      forgetContactCount(accountId);
       setProspects((prev) => [{ id: docRef.id, ...newContact }, ...prev]);
       toast.success("Prospect added directly to Contacts");
       setNewName("");
@@ -148,7 +182,11 @@ export default function MarketingProspectingView({ accountId }) {
         <div className="flex flex-col gap-3 border-b border-line px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-[14px] font-semibold text-ink">Discovered Prospects</h2>
-            <p className="text-xs text-ink-3">{prospects.length} leads in prospecting queue</p>
+            <p className="text-xs text-ink-3">
+              {total !== null
+                ? `${total.toLocaleString()} leads in prospecting queue · ${PROSPECTS_MAX.toLocaleString()} listed, search to find the others`
+                : `${prospects.length} leads in prospecting queue`}
+            </p>
           </div>
           <div className="relative w-full sm:w-64">
             <Search aria-hidden="true" className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" />
