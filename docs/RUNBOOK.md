@@ -34,6 +34,7 @@ Statements marked **not verified** were not tested on this project.
    | Stripe webhooks | `textPayload:"paymentsStripeWebhook" OR textPayload:"stripeWebhook"` |
    | Stripe silently off (mock billing) | `textPayload:"Stripe is not configured"` |
    | SendGrid webhooks | `textPayload:"sendgridEvents" OR textPayload:"emailInbound"` |
+   | Email received by AWS SES | `textPayload:"[sesInbound]"` |
    | Health check failures | `textPayload:"[healthz]"` |
 
    From the terminal: `FB functions:log --only voiceInbound -n 100 --project nirantarcrm`.
@@ -188,6 +189,10 @@ query in section 1.
   stored once, so SendGrid's retries are no-ops.
 - `emailInbound` (replies into Conversations): 200 and ignored when `INBOUND_EMAIL_DOMAIN` is not set, 403 on a wrong
   `?key=`, 429 when throttled and 500 on errors (SendGrid retries those); stored once per Message-ID.
+- `sesInbound` (the same through AWS SES + SNS): logs one word per message (`stored`, `duplicate`, `spam`, `virus`,
+  `no_route`, `unknown_route`, `contact_gone`, `not_our_domain`, ...). 403 = not the platform's topic or not signed by SNS;
+  429 / 503 are retried by SNS. "Reading the received message from S3 failed (HTTP 403)": the platform's AWS keys may not
+  read the inbound bucket. The raw messages stay in that bucket until its lifecycle rule removes them.
 
 ## 6. Rotate a leaked secret
 

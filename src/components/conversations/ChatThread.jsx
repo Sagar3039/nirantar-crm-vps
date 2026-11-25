@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
 import { toast } from "sonner";
 import { useConnectedMailboxes } from "@/hooks/useConnectedMailboxes";
+import { useWorkspaceEmail } from "@/hooks/useWorkspaceEmail";
 import {
   Tooltip,
   TooltipContent,
@@ -230,6 +231,8 @@ export default function ChatThread({
   const [menuBusy, setMenuBusy] = useState({ id: null, key: "" }); // a resend / link lookup in flight
 
   const mailboxHook = useConnectedMailboxes({ enabled: channel === "Email" });
+  // No connected mailbox: email goes out as the workspace.
+  const workspaceEmail = useWorkspaceEmail(accountId, { enabled: channel === "Email" && !mailboxHook.loading && mailboxHook.connections.length === 0 });
   // WhatsApp provider (Twilio or the WhatsApp Business Platform) decides the sender and the 24-hour window rule.
   const waStatus = useWhatsAppStatus(accountId).status;
   const waMeta = waStatus?.provider === "meta";
@@ -1048,7 +1051,11 @@ export default function ChatThread({
                         <span className="text-ink-4">{mailboxHook.connections[0].label}</span>
                       </span>
                     ) : (
-                      <span className="text-ink-3">System default (SendGrid)</span>
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ink-2">
+                        Workspace email
+                        {workspaceEmail?.address && <span className="truncate text-ink-4">{workspaceEmail.address}</span>}
+                        {workspaceEmail?.problem && <span className="text-amber-300">{workspaceEmail.problem}</span>}
+                      </span>
                     )
                   ) : (
                     <span className="text-ink-2 tabular-nums">{selectedNumber || defaultNumber || "Default"}</span>

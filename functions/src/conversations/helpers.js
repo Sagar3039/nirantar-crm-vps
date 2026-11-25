@@ -4,6 +4,7 @@
  * (functions/test/conversations-helpers.test.js).
  */
 const crypto = require("node:crypto");
+const { htmlToText } = require("../lib/inboundMime");
 
 // ---- Do Not Disturb ---------------------------------------------------------
 
@@ -191,7 +192,7 @@ function extractAddresses(value) {
   const out = [];
   const re = /[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
   for (const v of Array.isArray(value) ? value : [value]) {
-    const m = String(v || "").match(re);
+    const m = String(v || "").slice(0, 10000).match(re); // bounded: anyone can send us a header of any length
     if (m) out.push(...m.map((x) => x.toLowerCase()));
   }
   return Array.from(new Set(out));
@@ -278,30 +279,124 @@ function stableId(prefix, value) {
   return `${prefix}_${crypto.createHash("sha256").update(String(value)).digest("hex").slice(0, 32)}`;
 }
 
-function htmlToPlain(html) {
-  return String(html || "")
-    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+const htmlToPlain = (html) => htmlToText(html);
+
+// "On Mon, 3 Nov 2026 at 10:00, Ann wrote:" in the languages Gmail, Outlook and Apple Mail write it in.
+const ATTRIBUTION_START = /^(On|Le|Am|El|Il|Em|Op)\s/i;
+const ATTRIBUTION = /^(On\s.+\swrote|Le\s.+\sa écrit|Am\s.+\sschrieb.*|El\s.+\sescribió|Il\s.+\sha scritto|Em\s.+\sescreveu|Op\s.+\sschreef.*)\s*:$/i;
+
+/** How many lines from `i` are the "On ... wrote:" line above a quote (mail clients wrap it), 0 when there is none. */
+function attributionLines(lines, i) {
+  if (!ATTRIBUTION_START.test(lines[i].trim())) return 0;
+  let joined = "";
+  for (let n = 0; n < 4 && i + n < lines.length; n++) {
+    const part = lines[i + n].trim().slice(0, 400);
+    if (n > 0 && !part) return 0;
+    joined = joined ? `${joined} ${part}` : part;
+    // A wrapped line must also look like one (a date or an address), so a sentence that ends in "wrote:" stays.
+    if (joined.endsWith(":") && ATTRIBUTION.test(joined) && (n === 0 || /@|\b\d{4}\b|\d{1,2}[:.]\d{2}/.test(joined))) return n + 1;
+  }
+  return 0;
+}
+
+/** Outlook's header block: "From: ..." with "Sent: / Date: / To: / Subject:" right below it. */
+function isQuotedHeaderBlock(lines, i) {
+  if (!/^\*?From:\*?\s.+/i.test(lines[i].trim())) return false;
+  return lines.slice(i + 1, i + 5).some((l) => /^\*?(Sent|Date|To|Subject|Cc):\*?\s/i.test(l.trim()));
 }
 
 /** Strips the quoted history ("On Mon, X wrote:" / "> ..." / Outlook's "From:" block) from a reply's text. */
 function stripQuotedReply(text) {
   const lines = String(text || "").split(/\r?\n/);
   const out = [];
-  for (const line of lines) {
-    if (/^On .+wrote:\s*$/i.test(line.trim())) break;
-    if (/^-{2,}\s*Original Message\s*-{2,}/i.test(line.trim())) break;
-    if (/^From:\s.+/i.test(line.trim()) && out.length > 0) break;
+  const answered = () => out.some((l) => l.trim());
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    const n = attributionLines(lines, i);
+    // Below it is the old message - unless the reply comes after the quote, when only the quote goes.
+    if (n && answered()) break;
+    if (n) { i += n - 1; continue; }
+    if (/^-{2,}\s*Original Message\s*-{2,}/i.test(trimmed)) break;
+    if (/^_{10,}$/.test(trimmed) && [1, 2].some((d) => i + d < lines.length && isQuotedHeaderBlock(lines, i + d))) break;
+    if (answered() && isQuotedHeaderBlock(lines, i)) break;
     if (/^>/.test(line)) continue;
     out.push(line);
   }
   const result = out.join("\n").trim();
   return result || String(text || "").trim();
+}
+
+// ---- Automatic mail ------------------------------------------------------------------
+
+const AUTO_SUBJECT = /^\s*(automatic reply|auto[- ]?reply|auto(matic|mated)? response|out of (the )?office|abwesenheitsnotiz|automatische antwort|réponse automatique|respuesta automática|risposta automatica|resposta automática)\b/i;
+const BOUNCE_SUBJECT = /^\s*(undeliverable:|undelivered mail|delivery status notification|mail delivery (failed|subsystem)|delivery failure)/i;
+
+/**
+ * Was this email written by a machine? "bounce" (a delivery failure), "auto_reply" (out of office, autoresponder, read
+ * receipt, bulk mail) or "" for a person. `header(name)` returns a header's value or "". Such mail is kept in the
+ * conversation but never counts as the customer replying (no workflow, no AI agent answer - so no mail loops).
+ */
+function autoReplyKind({ header = () => "", subject = "", from = "", contentType = "" } = {}) {
+  const h = (name) => String(header(name) || "").trim().toLowerCase();
+  const type = String(contentType || "").toLowerCase();
+  if (/^\s*multipart\/report/.test(type)) return /delivery-status/.test(type) ? "bounce" : "auto_reply";
+  if (h("x-failed-recipients") || /^(mailer-daemon|postmaster|mail-daemon)@/i.test(String(from || "").trim()) || BOUNCE_SUBJECT.test(subject)) return "bounce";
+  const submitted = h("auto-submitted");
+  if (submitted && !/^no\b/.test(submitted)) return "auto_reply";
+  if (["x-autoreply", "x-auto-reply", "x-autorespond", "x-autoresponder"].some((n) => h(n) && h(n) !== "no")) return "auto_reply";
+  if (/\b(auto_?reply|auto-reply|bulk|junk)\b/.test(h("precedence"))) return "auto_reply";
+  return AUTO_SUBJECT.test(String(subject || "")) ? "auto_reply" : "";
+}
+
+// ---- Threading -------------------------------------------------------------------------
+
+/** "Re: FWD: Quote " -> "quote": the same conversation in the contact's mail client. */
+function baseSubject(subject) {
+  let s = String(subject || "").slice(0, 400).trim();
+  for (let i = 0; i < 10; i++) {
+    const next = s.replace(/^(re|fw|fwd|aw|wg|sv|antw|tr|res|rv)\s*(\[\d+\])?\s*:\s*/i, "");
+    if (next === s) break;
+    s = next;
+  }
+  return s.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+const MAX_REFERENCES = 850; // SES refuses header values over 870 characters
+
+/**
+ * In-Reply-To / References for an email that answers `inbound` (an inbound email Activity), or {} when its Message-ID
+ * is unknown. Keeps the thread's first message and as many of the latest ones as fit.
+ */
+function threadHeaders(inbound) {
+  const ids = (v) => String(v || "").match(/<[!-;=?-~]{1,400}>/g) || []; // printable ASCII, so any two always fit
+  const id = ids(inbound?.provider_message_id)[0];
+  if (!id) return {};
+  const [root, ...older] = [...new Set([...ids(inbound.email_references), ...ids(inbound.email_in_reply_to).slice(0, 1)])].filter((x) => x !== id);
+  const latest = [];
+  let size = id.length + (root ? root.length + 1 : 0);
+  for (const ref of older.reverse()) {
+    if (size + ref.length + 1 > MAX_REFERENCES) break;
+    latest.unshift(ref);
+    size += ref.length + 1;
+  }
+  return { "In-Reply-To": id, References: [root, ...latest, id].filter(Boolean).join(" ") };
+}
+
+// ---- Send failures -----------------------------------------------------------------------
+
+const PROVIDER_TEXT = /^(aws|amazon|ses|sendgrid|mailgun|postmark|smtp|gmail|microsoft|outlook|google|(messagerejected|accessdenied|throttling)\w*)\b[^:]{0,200}:|\barn:aws|amazonaws\.com/i;
+
+/** Why an email didn't go out, for the person who sent it: our own sentences as they are, never a provider's raw text. */
+function plainEmailError(err) {
+  if (err?.userMessage) return String(err.userMessage);
+  const raw = String(err?.message || "").replace(/\s+/g, " ").trim();
+  if (!raw || /^internal$/i.test(raw)) return "This email couldn't be sent. Try again in a moment.";
+  if (/not verified|verified sender|sender identity/i.test(raw)) return "This email couldn't be sent because the sender address isn't verified with the email service. Ask an admin to check Settings > Email Services.";
+  if (PROVIDER_TEXT.test(raw) || /ECONN|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|timed? ?out/i.test(raw)) {
+    return "This email couldn't be sent because the email service refused it or didn't answer. Try again, or ask an admin to check Settings > Email Services.";
+  }
+  return raw;
 }
 
 // ---- Scheduled messages ------------------------------------------------------------
@@ -387,6 +482,10 @@ module.exports = {
   stableId,
   htmlToPlain,
   stripQuotedReply,
+  autoReplyKind,
+  baseSubject,
+  threadHeaders,
+  plainEmailError,
   validateSchedule,
   userCanAccessSubAccount,
 };

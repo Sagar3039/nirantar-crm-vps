@@ -844,6 +844,10 @@
     "src/growth/sesEvents.js",
     "sesEvents"
   ],
+  "sesInbound": [
+    "src/conversations/sesInbound.js",
+    "cloudFunctions.sesInbound"
+  ],
   "setDefaultCountryCode": [
     "src/twilioCredentials.js",
     "setDefaultCountryCode"

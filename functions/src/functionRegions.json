@@ -187,7 +187,8 @@
     "customSchema",
     "support",
     "platformEmail",
-    "sendTestEmail"
+    "sendTestEmail",
+    "sesInbound"
   ],
   "_http_outside_central": [
     "metaOAuthCallback",
@@ -196,7 +197,8 @@
     "documentsPublic",
     "msg91Webhook",
     "whatsappWebhook",
-    "socialOAuthCallback"
+    "socialOAuthCallback",
+    "sesInbound"
   ],
   "_http_outside_central_comment": "New HTTPS endpoints that were never in us-central1 (nothing external points at an old URL), so they may live in another region. Existing webhooks must stay in us-central1."
 }

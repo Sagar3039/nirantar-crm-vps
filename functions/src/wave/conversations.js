@@ -5,6 +5,7 @@
  *   scheduleMessage        callable  - create / update / cancel a ScheduledMessage (composer "Schedule Send")
  *   sendScheduledMessages  scheduler - every minute, sends due ScheduledMessages via the live send paths
  *   emailInbound           HTTPS     - SendGrid Inbound Parse webhook (contact email replies -> Conversations)
+ *   sesInbound             HTTPS     - AWS SES email receiving, through SNS (contact email replies -> Conversations)
  *   pollMailboxInbound     scheduler - every 5 minutes, pulls contacts' emails from synced Gmail / Outlook inboxes
  *
  * The feature code lives in functions/src/conversations/; this file only merges the exports.
@@ -12,6 +13,7 @@
 const modules = [
   require("../conversations/scheduled"),
   require("../conversations/inboundEmail"),
+  require("../conversations/sesInbound"),
   require("../conversations/channels"), // sendChannelMessage: inbox replies on website chat / Facebook / Instagram
   require("../conversations/liveChat"), // website chat widget endpoints
   require("../conversations/meta"), // Facebook + Instagram connect, webhook

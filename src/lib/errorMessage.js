@@ -46,7 +46,8 @@ export function userErrorMessage(err, fallback = "Something went wrong. Try agai
   return clean;
 }
 
-const PROVIDER_PREFIX = /^(SendGrid|Mailgun|SMTP|Postmark|SES|Twilio|Gmail|Outlook|Microsoft Graph|Google)\b[^:]*:/i;
+const PROVIDER_PREFIX = /^(SendGrid|Mailgun|SMTP|Postmark|AWS|Amazon|SES|(MessageRejected|AccessDenied|Throttling)\w*|Twilio|Gmail|Outlook|Microsoft Graph|Google)\b[^:]*:/i;
+const PROVIDER_INTERNALS = /\barn:aws|amazonaws\.com/i;
 const PROVIDER_OUTAGE = /(credits? exceeded|quota|rate limit|too many requests|temporarily|unavailable|ECONN|ETIMEDOUT|ENOTFOUND|socket hang up|timed? ?out|service error|bad gateway|internal server error)/i;
 const PROVIDER_AUTH = /(api key|unauthori[sz]ed|forbidden|authenticat|permission to send|mail send permission|invalid credentials|20003)/i;
 const PROVIDER_SENDER = /(verified sender|sender identity|not verified|from address)/i;
@@ -63,7 +64,7 @@ export function friendlySendError(err, channel = "email") {
   const what = channel === "email" ? "This email" : channel === "whatsapp" ? "This WhatsApp message" : "This message";
   const service = channel === "email" ? "email service" : "messaging service";
   const settings = channel === "email" ? "Settings → Email Services" : "Settings → Phone Integration";
-  const fromProvider = PROVIDER_PREFIX.test(detail);
+  const fromProvider = PROVIDER_PREFIX.test(detail) || PROVIDER_INTERNALS.test(detail);
 
   if (!detail || /^(internal|unknown)$/i.test(detail)) {
     return { message: `${what} couldn't be sent. Try again in a moment.`, detail };

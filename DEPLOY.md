@@ -168,6 +168,12 @@ Stripe via Secret Manager instead of `.env`: set the secrets, then add
   events Delivered, Bounced, Dropped, Spam Reports, Unsubscribe, Group Unsubscribe, Opened, Clicked. Enable *Signed
   Event Webhook* and put the verification key in `SENDGRID_WEBHOOK_PUBLIC_KEY`.
 
+**AWS SES email receiving** (email replies land in Conversations): Platform Settings -> Email -> inbound domain sets up the
+SNS topic, the S3 bucket and the receipt rule in the platform's AWS account; add the MX record it shows
+(`10 inbound-smtp.<region>.amazonaws.com`) on a subdomain used for nothing else. Mail arrives at
+`https://<app>/webhooks/ses-inbound` (`sesInbound`). Outgoing email only carries a reply address on that domain once its
+MX record points at SES (`functions/src/conversations/inboundDomain.js`).
+
 **Google / Microsoft mailbox sync** (`pollMailboxInbound`, every 5 min): the Gmail connection now also requests
 `gmail.readonly` - a **restricted** scope: add it to the OAuth consent screen; production use needs Google
 verification (security assessment). Microsoft: add the delegated `Mail.Read` permission to the Azure app. Existing
@@ -223,7 +229,7 @@ account can read what passes through it). `functions/src/lib/credentialMail.js` 
 
 ### 5. Hosting rewrites added
 
-`/webhooks/email-inbound` -> `emailInbound`, `/webhooks/sendgrid-events` -> `sendgridEvents`,
+`/webhooks/email-inbound` -> `emailInbound`, `/webhooks/ses-inbound` -> `sesInbound` (us-west1), `/webhooks/sendgrid-events` -> `sendgridEvents`,
 `/api/sitesPublic/**` -> `sitesPublic`, `/api/submitForm` -> `submitForm`, `/api/**` -> `api` (public REST API,
 `/api/v1/contacts` ...). The SPA catch-all stays last.
 

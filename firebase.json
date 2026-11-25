@@ -86,6 +86,13 @@
         "function": "sesEvents"
       },
       {
+        "source": "/webhooks/ses-inbound",
+        "function": {
+          "functionId": "sesInbound",
+          "region": "us-west1"
+        }
+      },
+      {
         "source": "/api/sitesPublic/**",
         "function": "sitesPublic"
       },
