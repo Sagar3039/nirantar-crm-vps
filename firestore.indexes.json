@@ -1481,6 +1481,184 @@
           "order": "ASCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "created_date",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "created_date",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "created_date",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "created_date",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "source",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "created_date",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "source",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "created_date",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "tags",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "created_date",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "tags",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "created_date",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "company",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "Contact",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "updated_at",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "Activity",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sub_account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "created_date",
+          "order": "DESCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [

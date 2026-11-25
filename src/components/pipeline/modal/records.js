@@ -9,7 +9,8 @@ import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
 import { _addDoc, cleanData } from "@/lib/firestoreCrud";
 import { combineDeals } from "@/lib/crmModel";
 import { guessCountryCode, phoneExampleE164 } from "@/lib/localeDefaults";
-import { contactMatches, rankContacts, splitName, isOpportunityCustomField, phoneLookupVariants } from "./opportunityForm";
+import { searchContacts } from "@/lib/contactsData";
+import { splitName, isOpportunityCustomField, phoneLookupVariants } from "./opportunityForm";
 
 const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
@@ -60,75 +61,11 @@ export async function fetchContactDeals({ accountId, contactId, uid = null, rest
 
 /* ------------------------------------------------------------------ contact search ------------------------------------------------------------------ */
 
-// Prefix queries need Contact composite indexes (sub_account_id + first_name / last_name / email / phone). Until they
-// exist the first failure switches this session to the fallback: one read of the sub-account's contacts, cached.
-let prefixUnavailable = false;
-const fullListCache = new Map(); // accountId -> { at, promise }
-const FULL_LIST_TTL = 2 * 60 * 1000;
+// Shared with every other screen (bounded prefix queries, never the whole list): lib/contactsData.js.
+export { searchContacts };
 
-function allContacts(accountId) {
-  const hit = fullListCache.get(accountId);
-  if (hit && Date.now() - hit.at < FULL_LIST_TTL) return hit.promise;
-  const promise = listWhere("Contact", { sub_account_id: accountId }).catch((err) => {
-    fullListCache.delete(accountId);
-    throw err;
-  });
-  fullListCache.set(accountId, { at: Date.now(), promise });
-  return promise;
-}
-
-/** Lets a contact created in this session show up in fallback searches without waiting for the cache to expire. */
-export function rememberContact(accountId, contact) {
-  const hit = fullListCache.get(accountId);
-  if (hit && contact?.id) hit.promise = hit.promise.then((list) => [contact, ...list.filter((c) => c.id !== contact.id)]);
-}
-
-const capitalise = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-
-function prefixQuery(accountId, field, value, max) {
-  return query(
-    collection(db, "Contact"),
-    where("sub_account_id", "==", accountId),
-    where(field, ">=", value),
-    where(field, "<=", `${value}\uf8ff`),
-    limit(max)
-  );
-}
-
-/** Contacts of the sub-account whose name, email or phone starts with (or contains) `term`. Best matches first. */
-export async function searchContacts(accountId, term, { max = 8 } = {}) {
-  const t = String(term || "").trim();
-  if (!accountId || !t) return [];
-  if (!prefixUnavailable) {
-    try {
-      const specs = new Set();
-      const add = (field, v) => { if (v) specs.add(`${field}\u0000${v}`); };
-      const first = t.split(/\s+/)[0];
-      for (const v of [first, capitalise(first.toLowerCase())]) {
-        add("first_name", v);
-        add("last_name", v);
-      }
-      add("email", t.toLowerCase());
-      const digits = t.replace(/\D/g, "");
-      if (digits.length >= 3 && /^[\d\s()+.-]+$/.test(t)) {
-        for (const v of phoneLookupVariants(t, dialCodes())) add("phone", v);
-      }
-      const snaps = await Promise.all([...specs].map((s) => {
-        const [field, v] = s.split("\u0000");
-        return getDocs(prefixQuery(accountId, field, v, max));
-      }));
-      const found = new Map();
-      snaps.forEach((snap) => docsOf(snap).forEach((c) => found.set(c.id, c)));
-      return rankContacts([...found.values()].filter((c) => contactMatches(c, t)), t).slice(0, max);
-    } catch (err) {
-      // Missing index (failed-precondition) or anything else: fall back to the cached full list from now on.
-      prefixUnavailable = true;
-      if (!String(err?.code || "").includes("failed-precondition")) console.warn("Contact search fell back to a full read:", err?.code || err?.message);
-    }
-  }
-  const all = await allContacts(accountId);
-  return rankContacts(all.filter((c) => contactMatches(c, t)), t).slice(0, max);
-}
+/** Kept for callers that tell the search about a contact they just created (searches read Firestore directly now). */
+export function rememberContact() {}
 
 /** A few contacts to show before anything is typed (no ordering, so no index needed). */
 export async function firstContacts(accountId, max = 6) {

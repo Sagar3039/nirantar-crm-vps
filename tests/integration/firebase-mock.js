@@ -8,10 +8,36 @@ let auto = 0;
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const keyOf = (r) => `${r.__coll}/${r.__id}`;
 const snapDoc = (k) => { const [c, id] = [k.slice(0, k.indexOf('/')), k.slice(k.indexOf('/') + 1)]; return { id, data: () => clone(store.get(k)), exists: () => true, ref: { __coll: c, __id: id } }; };
-const matches = (q) => [...store.keys()].filter((k) => k.startsWith(`${q.__coll}/`)).filter((k) => (q.__wheres || []).every(({ f, op, v }) => {
-  const x = store.get(k)[f];
-  if (op === '==') return x === v; if (op === 'in') return v.includes(x); if (op === '!=') return x !== v; return true;
-})).map(snapDoc);
+const DOC_ID = '__name__';
+const fieldName = (f) => (f && typeof f === 'object' ? DOC_ID : f);
+const valueOf = (k, f) => (fieldName(f) === DOC_ID ? k.slice(k.indexOf('/') + 1) : store.get(k)[f]);
+const cmp = (a, b) => (a === b ? 0 : a < b ? -1 : 1);
+const test = (x, op, v) => {
+  if (op === '==') return x === v; if (op === 'in') return v.includes(x); if (op === '!=') return x !== v;
+  if (op === 'array-contains') return Array.isArray(x) && x.includes(v);
+  if (op === 'array-contains-any') return Array.isArray(x) && v.some((y) => x.includes(y));
+  if (['>', '>=', '<', '<='].includes(op)) { if (x === undefined || x === null || typeof x !== typeof v) return false; const c = cmp(x, v); return op === '>' ? c > 0 : op === '>=' ? c >= 0 : op === '<' ? c < 0 : c <= 0; }
+  return true;
+};
+// Every list read is counted: tests assert that no screen downloads a whole large collection.
+export const reads = { docs: 0, byColl: {}, largest: 0 };
+const matchKeys = (q) => {
+  let keys = [...store.keys()].filter((k) => k.startsWith(`${q.__coll}/`)).filter((k) => (q.__wheres || []).every(({ f, op, v }) => test(valueOf(k, f), op, v)));
+  const orders = q.__orders || [];
+  if (orders.length) {
+    keys = keys.filter((k) => orders.every((o) => valueOf(k, o.f) !== undefined));
+    keys.sort((a, b) => { for (const o of orders) { const c = cmp(valueOf(a, o.f), valueOf(b, o.f)); if (c) return o.dir === 'desc' ? -c : c; } return cmp(a, b); });
+  }
+  const after = (q.__cursors || []).find((c) => c.after)?.after;
+  if (after) { const at = keys.indexOf(keyOf(after.ref)); keys = at < 0 ? keys : keys.slice(at + 1); }
+  if (q.__limit) keys = keys.slice(0, q.__limit);
+  return keys;
+};
+const matches = (q) => {
+  const keys = matchKeys(q);
+  reads.docs += keys.length; reads.byColl[q.__coll] = (reads.byColl[q.__coll] || 0) + keys.length; reads.largest = Math.max(reads.largest, keys.length);
+  return keys.map(snapDoc);
+};
 const snapshot = (docs) => ({ docs, empty: !docs.length, size: docs.length, metadata: { fromCache: false, hasPendingWrites: false }, forEach: (fn) => docs.forEach(fn), docChanges: () => [] });
 const notify = () => listeners.forEach((l) => l());
 
@@ -24,11 +50,18 @@ export const connectAuthEmulator = () => {}; export const connectFirestoreEmulat
 export const collection = (_db, name) => ({ __coll: name });
 export const doc = (a, coll, id) => (coll === undefined ? { __coll: a.__coll, __id: `auto${++auto}` } : { __coll: coll, __id: id });
 export const where = (f, op, v) => ({ f, op, v });
-export const orderBy = () => ({}); export const limit = () => ({}); export const startAfter = () => ({}); export const limitToLast = () => ({});
-export const query = (ref, ...cs) => ({ ...ref, __wheres: cs.filter((c) => c && c.f) });
+export const orderBy = (f, dir = 'asc') => ({ __order: { f, dir } }); export const limit = (n) => ({ __limit: n }); export const startAfter = (snap) => ({ __cursor: snap?.ref ? { after: snap } : {} }); export const limitToLast = () => ({});
+export const documentId = () => new FieldPath(DOC_ID);
+export const query = (ref, ...cs) => ({
+  ...ref,
+  __wheres: [...(ref.__wheres || []), ...cs.filter((c) => c && c.f)],
+  __orders: [...(ref.__orders || []), ...cs.filter((c) => c && c.__order).map((c) => c.__order)],
+  __cursors: [...(ref.__cursors || []), ...cs.filter((c) => c && c.__cursor).map((c) => c.__cursor)],
+  __limit: cs.find((c) => c && c.__limit)?.__limit || ref.__limit,
+});
 export const getDocs = async (q) => snapshot(matches(q));
-export const getCountFromServer = async (q) => ({ data: () => ({ count: matches(q).length }) });
-export const getAggregateFromServer = async (q) => ({ data: () => ({ count: matches(q).length }) });
+export const getCountFromServer = async (q) => ({ data: () => ({ count: matchKeys(q).length }) });
+export const getAggregateFromServer = async (q) => ({ data: () => ({ count: matchKeys(q).length }) });
 export const count = () => ({}), sum = () => ({}), average = () => ({});
 export const arrayRemove = (...v) => v, serverTimestamp = () => new Date().toISOString(), increment = (n) => n;
 export const getDoc = async (r) => ({ id: r.__id, exists: () => store.has(keyOf(r)), data: () => clone(store.get(keyOf(r))) });
