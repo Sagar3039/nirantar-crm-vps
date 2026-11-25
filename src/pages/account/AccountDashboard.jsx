@@ -21,6 +21,9 @@ import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, g
 import { db } from "@/lib/firebase";
 import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
 import { CREATED_FIELDS, DEAL_CLOSED_FIELDS, recordDate, periodTotals, trendOf } from "@/components/marketing/reporting/reportData";
+import { forgetContactCount, loadAccountContacts } from "@/lib/contactsData";
+import { contactStatusCounts, countContactsWhere, countPendingTasks, loadAccountActivities, newContactTotals } from "@/lib/accountStats";
+import { statusCountsOf, totalLabel } from "@/lib/accountStatsModel";
 
 /** Activity types shown under "Calls & SMS" in the activity stream (every messaging channel; "message" is legacy). */
 const MESSAGE_ACTIVITY_TYPES = new Set([...CONVERSATION_ACTIVITY_TYPES.filter((t) => t !== "call"), "message"]);
@@ -60,6 +63,35 @@ async function loadServerTotals(accountId, { withDeals = true } = {}) {
   };
 }
 
+
+const isOpenTask = (a) => a.type === "task" && (a.status === "pending" || !a.status);
+
+/**
+ * The page's contact numbers. Small sub-account: worked out from its whole list. Large one: counted by Firestore, with
+ * only the newest contacts downloaded for the activity stream. status / created are null when they could not be counted.
+ */
+async function loadContactNumbers(accountId) {
+  const res = await loadAccountContacts(accountId, { preview: 20 });
+  if (res.complete) {
+    return { ...res, status: statusCountsOf(res.contacts), created: periodTotals(res.contacts, { fields: CREATED_FIELDS }) };
+  }
+  const known = res.total > res.contacts.length; // not counted (offline, no permission): no made-up chart
+  const soft = (p) => p.catch((err) => { console.warn("Dashboard: contacts could not be counted:", err?.code || err?.message); return null; });
+  const [status, created] = await Promise.all([
+    known ? soft(contactStatusCounts(accountId, res.total)) : null,
+    soft(newContactTotals((...conds) => countContactsWhere(accountId, ...conds))),
+  ]);
+  return { ...res, status, created };
+}
+
+/** The activity stream's entries and the number of open tasks (counted by Firestore when there are too many entries). */
+async function loadActivityNumbers(accountId) {
+  const { activities, complete } = await loadAccountActivities(accountId);
+  if (complete) return { activities, pendingTasks: activities.filter(isOpenTask).length };
+  return { activities, pendingTasks: await countPendingTasks(accountId).catch(() => null) };
+}
+
+const NO_CONTACTS = { contacts: [], total: 0, complete: true, status: statusCountsOf([]), created: { current: 0, previous: 0 } };
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -104,9 +136,11 @@ export default function AccountDashboard() {
   const restricted = Boolean(uid) && isRestrictedUser(user, accountId);
   const [dealsError, setDealsError] = useState("");
   const [funnelPipelineId, setFunnelPipelineId] = useState(null);
-  const [contacts, setContacts] = useState([]);
+  const [contactNumbers, setContactNumbers] = useState(NO_CONTACTS);
+  const contacts = contactNumbers.contacts;
   const [deals, setDeals] = useState([]);
   const [activities, setActivities] = useState([]);
+  const [pendingTasks, setPendingTasks] = useState(0);
   const [pipelines, setPipelines] = useState([]);
   const [campaigns, setCampaigns] = useState([]);
   const [account, setAccount] = useState(null);
@@ -119,26 +153,28 @@ export default function AccountDashboard() {
     if (!accountId) return;
     setLoading(true);
     setServerTotals(null);
+    forgetContactCount(accountId);
     loadServerTotals(accountId, { withDeals: !restricted })
       .then(setServerTotals)
       .catch((err) => console.warn("Dashboard totals aggregation failed; using loaded records:", err?.code || err?.message));
 
     Promise.all([
       _getDoc("SubAccount", accountId).catch(() => null),
-      _getDocs("Contact", { sub_account_id: accountId }).catch(() => []),
+      loadContactNumbers(accountId).catch(() => NO_CONTACTS),
       // Staff limited to "only assigned data" only read the deals they own or follow (firestore.rules).
       loadAccountDeals(user, accountId).then(
         (rows) => { setDealsError(""); return rows; },
         (err) => { console.warn("Dashboard: opportunities failed:", err?.code || err); setDealsError(dealLoadMessage(err)); return []; }
       ),
-      _getDocs("Activity", { sub_account_id: accountId }).catch(() => []),
+      loadActivityNumbers(accountId).catch(() => ({ activities: [], pendingTasks: 0 })),
       _getDocs("Pipeline", { sub_account_id: accountId }).catch(() => []),
       _getDocs("Campaign", { sub_account_id: accountId }).catch(() => []),
     ]).then(([accRes, c, d, a, p, camp]) => {
       if (accRes) setAccount(accRes);
-      setContacts(Array.isArray(c) ? [...c].sort(byNewest(CREATED_FIELDS)) : []);
+      setContactNumbers({ ...c, contacts: [...c.contacts].sort(byNewest(CREATED_FIELDS)) });
       setDeals(Array.isArray(d) ? [...d].sort(byNewest(["updated_at", "updated_date", ...CREATED_FIELDS])) : []);
-      setActivities(Array.isArray(a) ? [...a].sort(byNewest(CREATED_FIELDS)) : []);
+      setActivities([...a.activities].sort(byNewest(CREATED_FIELDS)));
+      setPendingTasks(a.pendingTasks);
       setPipelines(Array.isArray(p) && p.length > 0 ? p : []);
       // Social Planner posts share the Campaign collection (type "social"): not counted as campaigns.
       setCampaigns(Array.isArray(camp) ? camp.filter((x) => x && x.type !== "social" && !x.deleted_at) : []);
@@ -170,14 +206,14 @@ export default function AccountDashboard() {
     const openDealsCount = t ? Math.max(0, totalDealsCount - wonDealsCount - lostDealsCount - abandonedDealsCount) : openDeals.length;
     const revenueWon = t ? t.wonValue : wonDeals.reduce((s, d) => s + dealValue(d), 0);
     const pipelineValue = t ? Math.max(0, t.dealValue - t.wonValue - t.lostValue - t.abandonedValue) : openDeals.reduce((s, d) => s + dealValue(d), 0);
-    const totalContactsCount = serverTotals ? serverTotals.contactCount : contacts.length;
+    const totalContacts = serverTotals ? serverTotals.contactCount.toLocaleString() : totalLabel(contactNumbers);
 
     // Win rate = won / (won + lost); abandoned opportunities are left out (shown on their own).
     const closedCount = wonDealsCount + lostDealsCount;
     const winRate = closedCount > 0 ? Math.round((wonDealsCount / closedCount) * 100) : 0;
 
     // Real trends: last 30 days vs the 30 days before (null = no baseline, so no trend is shown).
-    const contactsTrend = trendOf(periodTotals(contacts, { fields: CREATED_FIELDS }));
+    const contactsTrend = contactNumbers.created ? trendOf(contactNumbers.created) : null;
     const revenueTrend = trendOf(periodTotals(wonDeals, { fields: DEAL_CLOSED_FIELDS, amount: dealValue }));
     // New pipeline: value of opportunities created in each window.
     const pipelineTrend = trendOf(periodTotals(deals, { fields: CREATED_FIELDS, amount: dealValue }));
@@ -185,7 +221,7 @@ export default function AccountDashboard() {
     return {
       pipelineValue,
       revenueWon,
-      totalContactsCount,
+      totalContacts,
       openOpportunitiesCount: openDealsCount,
       winRate,
       contactsTrend,
@@ -197,7 +233,7 @@ export default function AccountDashboard() {
       openDealsCount,
       totalDealsCount
     };
-  }, [contacts, deals, serverTotals]);
+  }, [contactNumbers, deals, serverTotals]);
 
   // --- Dynamic Revenue Chart Data ---
   const revenueChartData = useMemo(() => {
@@ -291,24 +327,9 @@ export default function AccountDashboard() {
 
   // --- Contact Lifecycle Donut Data ---
   const contactStatusData = useMemo(() => {
-    const counts = {
-      lead: 0,
-      prospect: 0,
-      customer: 0,
-      churned: 0,
-      unqualified: 0
-    };
-
-    contacts.forEach(c => {
-      const st = (c.status || "lead").toLowerCase();
-      if (counts[st] !== undefined) {
-        counts[st]++;
-      } else {
-        counts.lead++;
-      }
-    });
-
-    const total = contacts.length || 1;
+    const counts = contactNumbers.status;
+    if (!counts) return [];
+    const total = contactNumbers.total || 1;
 
     return [
       { name: "Leads", key: "lead", value: counts.lead, color: DONUT_COLORS.lead, pct: Math.round((counts.lead / total) * 100) },
@@ -316,8 +337,8 @@ export default function AccountDashboard() {
       { name: "Customers", key: "customer", value: counts.customer, color: DONUT_COLORS.customer, pct: Math.round((counts.customer / total) * 100) },
       { name: "Churned", key: "churned", value: counts.churned, color: DONUT_COLORS.churned, pct: Math.round((counts.churned / total) * 100) },
       { name: "Unqualified", key: "unqualified", value: counts.unqualified, color: DONUT_COLORS.unqualified, pct: Math.round((counts.unqualified / total) * 100) },
-    ].filter(item => item.value > 0 || contacts.length === 0);
-  }, [contacts]);
+    ].filter(item => item.value > 0 || contactNumbers.total === 0);
+  }, [contactNumbers]);
 
   // --- Unified Activity Stream ---
   const activityStream = useMemo(() => {
@@ -390,11 +411,6 @@ export default function AccountDashboard() {
     return stream.filter(s => s.category === activityFilter).slice(0, 10);
   }, [activities, deals, contacts, activityFilter, currency]);
 
-  const pendingTasks = useMemo(() => {
-    return activities
-      .filter(a => a.type === "task" && (a.status === "pending" || !a.status))
-      .sort((a, b) => new Date(a.due_date || 0) - new Date(b.due_date || 0));
-  }, [activities]);
 
   const formatRelativeTime = (isoString) => {
     if (!isoString) return "—";
@@ -490,7 +506,7 @@ export default function AccountDashboard() {
         <StatCard
           label="Contacts"
           icon={Users}
-          value={metrics.totalContactsCount.toLocaleString()}
+          value={metrics.totalContacts}
           trend={metrics.contactsTrend || undefined}
           hint={metrics.contactsTrend ? "new vs prior 30 days" : "in this account"}
           to={`/account/${accountId}/contacts`}
@@ -561,7 +577,8 @@ export default function AccountDashboard() {
           </div>
         </Section>
 
-        <Section title="Contacts by Status" description={`${contacts.length} contact${contacts.length === 1 ? "" : "s"} in this account`}>
+        <Section title="Contacts by Status" description={`${totalLabel(contactNumbers)} contact${contactNumbers.total === 1 ? "" : "s"} in this account`}>
+          {!contactNumbers.status && <div className="mb-3"><WidgetNote>The contacts could not be counted by status right now. Refresh to try again.</WidgetNote></div>}
           <div className="relative flex items-center justify-center">
             <div className="h-44 w-full">
               <ResponsiveContainer width="100%" height="100%">
@@ -588,7 +605,7 @@ export default function AccountDashboard() {
               </ResponsiveContainer>
             </div>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-[22px] font-semibold leading-none tabular-nums text-ink">{contacts.length}</span>
+              <span className="text-[22px] font-semibold leading-none tabular-nums text-ink">{totalLabel(contactNumbers)}</span>
               <span className="mt-1 text-[11.5px] text-ink-3">Contacts</span>
             </div>
           </div>
@@ -600,7 +617,7 @@ export default function AccountDashboard() {
                   {st.name}
                 </span>
                 <span className="tabular-nums text-ink">
-                  {st.value} <span className="ml-1 text-ink-3">{st.pct}%</span>
+                  {st.value.toLocaleString()} <span className="ml-1 text-ink-3">{st.pct}%</span>
                 </span>
               </li>
             ))}
@@ -684,7 +701,7 @@ export default function AccountDashboard() {
         <Section
           flush
           title="Recent Activity"
-          description={`${pendingTasks.length} pending task${pendingTasks.length === 1 ? "" : "s"}`}
+          description={pendingTasks === null ? "Calls, messages, tasks and deals" : `${pendingTasks.toLocaleString()} pending task${pendingTasks === 1 ? "" : "s"}`}
           actions={<Segmented items={activityItems} value={activityFilter} onChange={setActivityFilter} />}
           className="flex flex-col"
           bodyClassName="flex flex-1 flex-col"

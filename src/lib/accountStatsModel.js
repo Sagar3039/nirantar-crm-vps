@@ -53,11 +53,15 @@ export function neighboursInList(ids, id) {
   return { prevId: at > 0 ? ids[at - 1] : null, nextId: at < ids.length - 1 ? ids[at + 1] : null };
 }
 
-/** "78,883 contacts" / "2,000+ contacts" when only a first part of the list is known and it could not be counted. */
-export function totalLabel({ total, complete, contacts }) {
-  const n = Number(total) || 0;
-  const unknown = !complete && n <= (contacts?.length || 0);
-  return unknown ? `${n.toLocaleString()}+` : n.toLocaleString();
+/**
+ * The size of a contact list for people: "78,883", or "2,000+" when the list is cut off and could not be counted
+ * (contactsData.loadAccountContacts then reports the part it has as the total).
+ */
+export function totalLabel({ total, complete, contacts } = {}) {
+  const have = contacts?.length || 0;
+  if (complete) return (Number(total) || have).toLocaleString();
+  if (total === null || total === undefined) return `${have.toLocaleString()}+`;
+  return Number(total) > have ? Number(total).toLocaleString() : `${Math.max(have, 2000).toLocaleString()}+`;
 }
 
 /** Splits `list` in parts of `size`. */
