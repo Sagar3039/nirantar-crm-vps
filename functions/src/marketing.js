@@ -189,7 +189,7 @@ async function prepayEmail(accountId, account, originKey) {
 
 /**
  * Sends one email of a campaign (or of a bulk action: marketing is its email engine too).
- * `onReady({ links, subject })`: called when the email is about to go out, to claim the recipient's row; false = it was
+ * `onReady({ links, subject, email_account })`: called when the email is about to go out, to claim the recipient's row; false = it was
  * already sent. Returns { ok, reason, ... }, and for a failure that is not about this recipient:
  *   throttled: true        sent too fast, nothing was accepted: the same email can go out a moment later
  *   stop: "account" | "wallet"   nothing can be sent right now: stop the loop
@@ -210,7 +210,7 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
   const hooks = require("./billing/hooks");
   const pacer = service ? volume.pacerFor(service, accountId) : null;
   if (pacer) await pacer.take();
-  if (onReady && !(await onReady({ links, subject }))) return { ok: false, duplicate: true, reason: "already_sent", contactId: contact.id };
+  if (onReady && !(await onReady({ links, subject, email_account: service?.account || null }))) return { ok: false, duplicate: true, reason: "already_sent", contactId: contact.id };
 
   let result;
   if (mailbox) {
