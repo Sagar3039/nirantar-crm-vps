@@ -135,7 +135,7 @@ test("plainEmailError: our sentences pass, provider text never does", () => {
   const say = (message, extra = {}) => H.plainEmailError(Object.assign(new Error(message), extra));
   assert.equal(say("Wallet balance is too low, so sending is paused."), "Wallet balance is too low, so sending is paused.");
   assert.equal(say("AWS SES: x", { userMessage: "The email service isn't available right now." }), "The email service isn't available right now.");
-  for (const raw of ["AWS SES: Email address is on the suppression list for your account", "SendGrid: Maximum credits exceeded", "Gmail API: Backend Error", "MessageRejected: Sending paused for this account", "connect ETIMEDOUT 1.2.3.4:443"]) {
+  for (const raw of ["AWS SES: Email address is on the suppression list for your account", "SendGrid: Maximum credits exceeded", "Gmail API: Backend Error", "MessageRejected: Sending paused for this account", "AccessDeniedException: no", "User: arn:aws:iam::1:user/x is not authorized to perform: ses:SendEmail", "connect ETIMEDOUT 1.2.3.4:443"]) {
     assert.match(say(raw), /email service refused it or didn't answer/, raw);
   }
   assert.match(say("Email address is not verified. The following identities failed the check in region AP-SOUTHEAST-2: a@b.co"), /sender address isn't verified/);

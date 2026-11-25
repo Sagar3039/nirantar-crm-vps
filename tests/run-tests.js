@@ -69,6 +69,8 @@ const waveFiles = [
   'browser-compat.test.js',
   'razorpay-billing.test.js',
   'ui-audit-fixes.test.js',
+  // Email in Conversations: the workspace's sender in the composer, notes under received email, no raw provider text.
+  'workspace-email.test.js',
   'sms-dlt.test.js',
   'whatsapp-model.test.js',
   'lead-ads.test.js',

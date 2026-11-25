@@ -339,8 +339,8 @@ function guessBoundary(body) {
 // ---- bodies and attachments -------------------------------------------------------------------
 
 /** Control characters (tab and line breaks kept), and the marks that hide or reverse text in a file name. */
-const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u{feff}]/gu; // eslint-disable-line no-control-regex
-const NAME_MARKS = /[\x00-\x1f\x7f\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2066}-\u{2069}\u{feff}]/gu; // eslint-disable-line no-control-regex
+const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u{feff}]/gu;
+const NAME_MARKS = /[\x00-\x1f\x7f\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2066}-\u{2069}\u{feff}]/gu;
 
 const cleanText = (s) => String(s).replace(/\r\n?/g, "\n").replace(CONTROL, "");
 const cleanFileName = (name) => String(name || "").replace(NAME_MARKS, "").replace(/[\\/]+/g, "_").trim().slice(0, 200).toWellFormed();

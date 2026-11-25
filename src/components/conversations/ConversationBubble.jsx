@@ -19,6 +19,7 @@ import { getScopedUser } from "@/lib/permissions";
 import { canAccessRecordings } from "@/lib/recordingService";
 import { activityRecordingSid } from "@/lib/recordingPlayback";
 import { deliveryFailureText } from "@/lib/messageInfoModel";
+import { inboundEmailNote } from "@/lib/workspaceEmail";
 
 export { deliveryFailureText };
 
@@ -668,6 +669,7 @@ export default function ConversationBubble({
 
             <AttachmentList attachments={message.attachments} mediaUrl={message.mediaUrl} tone="in" />
           </div>
+          {isEmail && inboundEmailNote(message) && <p className="mt-1 text-[11.5px] leading-5 text-ink-4">{inboundEmailNote(message)}</p>}
         </div>
       </div>
     );

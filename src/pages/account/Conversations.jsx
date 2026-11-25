@@ -166,6 +166,8 @@ function activityToMessage(a) {
     visibility: a.visibility || "public",
     attachments: Array.isArray(a.attachments) ? a.attachments : [],
     from_email: a.from_email || "",
+    sender_verified: a.sender_verified, // false: a received email whose sender could not be verified
+    auto_reply: a.auto_reply || "", // a received email written by a machine (out of office, delivery failure)
     scheduled_message_id: a.scheduled_message_id || null,
     channel_thread_id: a.channel_thread_id || null, // website chat session / Facebook / Instagram thread
     meta: pickMessageMeta(a), // the stored fields as they are, for the "⋮" menu's Message Info (read-only)

@@ -251,7 +251,8 @@ async function sesInboundHandler(req, res) {
     console.log(`[sesInbound] ${r.outcome}`);
     return answer(r.status, r.outcome);
   } catch (err) {
-    console.error("[sesInbound] failed:", err?.message || err);
+    // An error-log alert: if it lasts, received mail is not reaching the inbox (S3 permissions, missing keys, ...).
+    require("firebase-functions/logger").error(`[sesInbound] failed: ${err?.message || err}`);
     return answer(503, "error"); // SNS delivers it again
   }
 }

@@ -385,7 +385,7 @@ function threadHeaders(inbound) {
 
 // ---- Send failures -----------------------------------------------------------------------
 
-const PROVIDER_TEXT = /^(aws|amazon|ses|sendgrid|mailgun|postmark|smtp|gmail|microsoft|outlook|google|messagerejected|accessdenied|throttling)\b[^:]{0,40}:/i;
+const PROVIDER_TEXT = /^(aws|amazon|ses|sendgrid|mailgun|postmark|smtp|gmail|microsoft|outlook|google|(messagerejected|accessdenied|throttling)\w*)\b[^:]{0,200}:|\barn:aws|amazonaws\.com/i;
 
 /** Why an email didn't go out, for the person who sent it: our own sentences as they are, never a provider's raw text. */
 function plainEmailError(err) {
