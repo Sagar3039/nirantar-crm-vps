@@ -15,6 +15,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import firebase from 'firebase/compat/app';
+import 'firebase/compat/firestore';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const EMULATOR = process.env.FIRESTORE_EMULATOR_HOST; // "127.0.0.1:8080" when started by `firebase emulators:exec`
@@ -258,6 +260,60 @@ describe('firestore.rules (emulator)', { skip }, () => {
       // Writing the stored values back unchanged (a whole-contact save) and other fields still work.
       await assertSucceeds(ref(as('staffS1'), 'Contact', 'c1').update({ name: 'edited', last_activity_at: at, last_activity_type: 'sms_inbound' }));
       await assertSucceeds(ref(as('staffS1'), 'Contact', 'c1').update({ last_activity: at }));
+    });
+  });
+
+  // src/utils/csvHelper.js saves 200 contacts per batched write. A batched write may make 20 document-access calls in
+  // all (repeats of the same document are free) and each write evaluates its own rule: 200 must pass for everyone.
+  describe('contact import: 200 contacts in one batched write', () => {
+    const N = 200;
+    const row = (i, extra = {}) => ({
+      first_name: `P${i}`, last_name: 'Import', email: `p${i}@example.com`, phone: `+91987654${String(i).padStart(4, '0')}`, company: 'Acme', job_title: 'Owner',
+      status: 'lead', source: 'import', tags: ['import_x', 'vip'], city: 'Pune', state: 'MH', country: 'India', custom_fields: { f1: 'a', f2: i, f3: true },
+      sub_account_id: 'S1', created_source: 'import', created_by_name: 'CSV import', created_by_id: null, import_file: 'leads.csv',
+      created_date: '2026-11-25T10:00:00.000Z', updated_at: '2026-11-25T10:00:00.000Z', ...extra,
+    });
+    const batchOf = (uid, n, fill) => {
+      const db = as(uid);
+      const batch = db.batch();
+      for (let i = 0; i < n; i++) fill(batch, db, i);
+      return batch.commit();
+    };
+    const creates = (uid, n = N, extra = {}) => batchOf(uid, n, (b, db, i) => b.set(ref(db, 'Contact', `imp_${uid}_${i}`), row(i, extra)));
+    const updates = (uid, n = N) => batchOf(uid, n, (b, db, i) => b.update(ref(db, 'Contact', `imp_staffS1_${i}`), { city: uid, 'custom_fields.f1': 'b', tags: ['x'], updated_at: '2026-11-25T11:00:00.000Z', last_import_file: 'b.csv' }));
+
+    it('every role that may import can: staff (plain, My Staff permissions, restricted), admins, owners, platform admin', async () => {
+      for (const who of ['staffS1', 'granularDel', 'restricted', 'ownerBinS1', 'scopedAdmin', 'adminS1', 'ownerA', 'staleOwnerA', 'pa', 'legacySubAdmin']) {
+        await assertSucceeds(creates(who));
+      }
+    });
+    it('200 updates, and creates with updates in one batch', async () => {
+      await assertSucceeds(creates('staffS1'));
+      await assertSucceeds(updates('staffS1'));
+      await assertSucceeds(updates('granularDel'));
+      await assertSucceeds(updates('adminS1'));
+      await assertSucceeds(batchOf('staffS1', N, (b, db, i) => (i % 2 ? b.set(ref(db, 'Contact', `mix${i}`), row(i)) : b.update(ref(db, 'Contact', `imp_staffS1_${i}`), { city: 'Delhi' }))));
+    });
+    it('one row that is not allowed refuses the whole batch (the importer then saves the rows one by one)', async () => {
+      await assertFails(batchOf('staffS1', 50, (b, db, i) => b.set(ref(db, 'Contact', `bad${i}`), row(i, i === 25 ? { sub_account_id: 'S2' } : {}))));
+      await assertFails(creates('staffNoPublish', 5), 'import switched off');
+      await assertFails(creates('staffNoCreate', 5));
+      await assertFails(creates('viewerS1', 5));
+      await assertFails(creates('staffS1', 5, { last_activity_at: '2026-11-25T10:00:00.000Z' }));
+    });
+    it('the duplicate check may look up 30 emails / phones or 10 ids of its own sub-account only', async () => {
+      await assertSucceeds(creates('staffS1', 40));
+      const mine = (uid, sub = 'S1') => as(uid).collection('Contact').where('sub_account_id', '==', sub);
+      const emails = Array.from({ length: 30 }, (_, i) => `p${i}@example.com`);
+      for (const who of ['staffS1', 'granularDel', 'adminS1', 'ownerA']) {
+        const snap = await assertSucceeds(mine(who).where('email', 'in', emails).get());
+        if (snap.size !== 30) throw new Error(`${who}: ${snap.size} matches`);
+        await assertSucceeds(mine(who).where('phone', 'in', ['+919876540001', '9876540001']).get());
+        await assertSucceeds(mine(who).where(firebase.firestore.FieldPath.documentId(), 'in', Array.from({ length: 10 }, (_, i) => `imp_staffS1_${i}`)).get());
+        await assertSucceeds(mine(who).limit(300).get());
+      }
+      await assertFails(mine('staffS1', 'S2').where('email', 'in', emails).get());
+      await assertFails(as('staffS1').collection('Contact').where('email', 'in', emails).get());
     });
   });
 

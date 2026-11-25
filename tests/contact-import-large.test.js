@@ -238,7 +238,7 @@ function reader(contacts) {
   const stats = { queries: 0, docs: 0, most: 0 };
   let under = 0;
   const whereIn = async (field, values) => {
-    assert.ok(values.length > 0 && values.length <= 30);
+    assert.ok(values.length > 0 && values.length <= (field === 'id' ? 10 : 30));
     stats.queries += 1;
     under += 1;
     stats.most = Math.max(stats.most, under);

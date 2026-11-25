@@ -10,8 +10,8 @@
 import { fieldPathSafe, importEmailKey, importPhoneKey, IMPORT_PROTECTED_FIELDS } from "../utils/csvHelper.js";
 import { runPool, withRetry, yieldToEventLoop } from "./importRun.js";
 
-/** Firestore "in" takes at most 30 values. */
-const IN_LIMIT = 30;
+/** Firestore "in" takes at most 30 values; firestore.rules refuses more than about 15 document ids in one query. */
+const IN_LIMIT = { id: 10, email: 30, phone: 30 };
 const MAX_PHONE_FORMATS = 6;
 
 /* ---- the forms a value may be stored in --------------------------------------------------------------------------- */
@@ -142,7 +142,7 @@ const contactIdOf = (row) => String(row?._contact_id ?? "").trim();
 
 /**
  * The existing contacts the rows may match, in id order (the order a full list comes in).
- *   whereIn(field, values)  the sub-account's contacts whose "id" / "email" / "phone" is one of at most 30 values
+ *   whereIn(field, values)  the sub-account's contacts whose "id" / "email" / "phone" is one of a few values (IN_LIMIT)
  *   sample()                some of its contacts (to learn how phones / emails are written there)
  * onProgress(rowsChecked, rows); shouldStop() true ends it early. A lost connection is waited out, then thrown: never
  * treated as "no duplicates".
@@ -160,7 +160,7 @@ export async function findExistingForImport(rows, {
   let shown = 0;
   const lookUp = async (field, values, chunksAfter) => {
     const chunks = [];
-    for (let i = 0; i < values.length; i += IN_LIMIT) chunks.push(values.slice(i, i + IN_LIMIT));
+    for (let i = 0; i < values.length; i += IN_LIMIT[field]) chunks.push(values.slice(i, i + IN_LIMIT[field]));
     const all = doneChunks + chunks.length + chunksAfter;
     await runPool(chunks, concurrency, async (chunk) => {
       for (const c of await withRetry(() => whereIn(field, chunk), opts)) found.set(c.id, slim(c));
@@ -177,7 +177,7 @@ export async function findExistingForImport(rows, {
   };
 
   // Contact IDs first, then emails, then phones: a row that is matched needs no further look-up (findMatch's order).
-  const guess = (list, perRow) => Math.ceil((list.length * perRow) / IN_LIMIT);
+  const guess = (list, perRow) => Math.ceil((list.length * perRow) / IN_LIMIT.email);
   const ids = unique(rows, (r) => [contactIdOf(r), r._import_id].filter(Boolean));
   let left = rows;
   const emails = () => unique(left, (r) => storedEmailForms(r.email, formats));
