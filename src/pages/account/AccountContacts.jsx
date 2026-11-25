@@ -48,16 +48,21 @@ import { confirmAction } from "@/components/app/confirm";
 import { sendReviewRequest, listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
-import { buildFieldCatalog, matchesSmartList, countConditions } from "@/lib/smartListFilter";
+import { buildFieldCatalog, countConditions } from "@/lib/smartListFilter";
 import SmartListConditions from "@/components/contacts/SmartListConditions";
-import { contactDndLabel, contactSortValue, isTrackedContactColumn } from "@/lib/contactListModel";
+import { contactDndLabel, isTrackedContactColumn } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
 import LastActivityCell from "@/components/contacts/LastActivityCell";
 import { stripServerContactFields, toMillis } from "@/lib/lastActivity";
 import { withActorStamp } from "@/lib/auditStamp";
-import { compareByLastActivity } from "@/lib/contactListModel";
+import { SMALL_ACCOUNT_MAX, countContacts, findContactsByKeys, forgetContactCount, latestActivities, loadAccountContacts } from "@/lib/contactsData";
+import { filterContacts, sortContacts } from "@/lib/contactListLocal";
+import { serverSpec } from "@/lib/contactListQuery";
+import { fetchCompactContacts, fetchFullContacts, queryContactFacets, queryContactIds, warmContacts } from "@/lib/contactsServer";
+import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
+import { useLargeContacts } from "@/components/contacts/useLargeContacts";
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -282,7 +287,12 @@ export default function AccountContacts() {
   const location = useLocation();
 
   // Core Data
+  // A small sub-account: every contact. A large one (over SMALL_ACCOUNT_MAX): only the contacts seen on screen so far,
+  // and the list itself comes page by page from useLargeContacts.
   const [contacts, setContacts] = useState([]);
+  const [large, setLarge] = useState(false);
+  const [accountTotal, setAccountTotal] = useState(0);
+  const [listVersion, setListVersion] = useState(0);
   const [customFields, setCustomFields] = useState([]);
   const contactCustomFields = useMemo(() => {
     const standard = new Set([
@@ -455,15 +465,32 @@ export default function AccountContacts() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Load Contacts & Custom Fields
+  // Load Contacts & Custom Fields. Never every contact (or every activity) of a large sub-account: 78,000 contacts
+  // froze the tab. Over SMALL_ACCOUNT_MAX the list is read page by page (useLargeContacts).
   const loadData = useCallback(async () => {
     if (!accountId) return;
     setLoading(true);
     try {
-      const [res, acts] = await Promise.all([
-        _getDocs("Contact", { sub_account_id: accountId }),
-        _getDocs("Activity", { sub_account_id: accountId }).catch(() => [])
+      const total = await countContacts(accountId, { fresh: true });
+      if (total !== null && total > SMALL_ACCOUNT_MAX) {
+        setLarge(true);
+        setAccountTotal(total);
+        setContacts([]);
+        setListVersion((v) => v + 1);
+        return;
+      }
+      const [{ contacts: res, complete, total: counted }, acts] = await Promise.all([
+        loadAccountContacts(accountId),
+        latestActivities(accountId, { max: SMALL_ACCOUNT_MAX }).catch(() => [])
       ]);
+      if (!complete) {
+        // More contacts than the count said (an import is running): show them page by page.
+        setLarge(true);
+        setAccountTotal(counted);
+        setContacts([]);
+        setListVersion((v) => v + 1);
+        return;
+      }
       const actMap = {};
       for (const a of (acts || [])) {
         if (!a.contact_id) continue;
@@ -482,6 +509,8 @@ export default function AccountContacts() {
         }
         return c;
       });
+      setLarge(false);
+      setAccountTotal(enriched.length);
       setContacts(enriched);
     } catch (err) {
       console.error("Failed to load contacts:", err);
@@ -552,6 +581,7 @@ export default function AccountContacts() {
     loadData();
 
     const handleUpdate = () => {
+      forgetContactCount(accountId);
       loadData();
       loadSmartLists();
     };
@@ -572,8 +602,23 @@ export default function AccountContacts() {
   const contactFieldDefs = useMemo(() => customFields.filter(cf => !cf.object_type || cf.object_type === "Contact"), [customFields]);
   // The team lets "Assigned To" smart-list conditions match uid, email and name owners alike.
   const fieldCatalog = useMemo(() => buildFieldCatalog(contactFieldDefs, { members: teamMembers }), [contactFieldDefs, teamMembers]);
-  const duplicateCount = useMemo(() => findDuplicateGroups(contacts).length, [contacts]);
-  const allAvailableTags = useMemo(() => [...new Set(contacts.flatMap((c) => c.tags || []).filter(Boolean))].sort(), [contacts]);
+  const duplicateCount = useMemo(() => (large ? 0 : findDuplicateGroups(contacts).length), [contacts, large]);
+  // Tags to filter by: from the contacts themselves, or (large sub-account) counted on the server when filters open.
+  const [serverTags, setServerTags] = useState(null);
+  const allAvailableTags = useMemo(() => {
+    const seen = new Set(contacts.flatMap((c) => c.tags || []).filter(Boolean));
+    (large ? serverTags || [] : []).forEach((t) => seen.add(t));
+    return [...seen].sort();
+  }, [contacts, large, serverTags]);
+  useEffect(() => { setServerTags(null); }, [accountId]);
+  useEffect(() => {
+    if (!large || !accountId || serverTags || !(showAdvancedFilters || showAddSmartListModal)) return undefined;
+    let alive = true;
+    queryContactFacets(accountId)
+      .then((r) => { if (alive) setServerTags((r.tags || []).map((t) => t.name)); })
+      .catch((err) => console.warn("Contact tags could not be listed:", err?.message));
+    return () => { alive = false; };
+  }, [large, accountId, serverTags, showAdvancedFilters, showAddSmartListModal]);
 
   // Apply saved sort and columns when a custom smart list is selected
   useEffect(() => {
@@ -596,96 +641,57 @@ export default function AccountContacts() {
     setSelectAllAcrossPages(false);
   }, [search, activeSmartList, filters, sortField, sortDirection]);
 
-  // Filtered & Sorted Contacts
-  const filteredContacts = useMemo(() => {
-    return contacts.filter(c => {
-      // 1. Smart List Filtering
-      if (activeSmartList === "Leads" && c.status !== "lead") return false;
-      if (activeSmartList === "Customers" && c.status !== "customer") return false;
-      if (activeSmartList === "Prospects" && c.status !== "prospect") return false;
-      if (activeSmartList === "Churned" && c.status !== "churned") return false;
+  // What the list shows: the chosen saved view, the quick filters, the conditions and the search.
+  const listSpec = useMemo(() => {
+    const isDefault = DEFAULT_SMART_LISTS.includes(activeSmartList);
+    const saved = isDefault ? null : customSmartLists.find(sl => sl.name === activeSmartList) || null;
+    return {
+      search,
+      status: filters.status,
+      listStatus: { Leads: "lead", Customers: "customer", Prospects: "prospect", Churned: "churned" }[activeSmartList] || null,
+      source: filters.source,
+      tag: filters.tag,
+      hasPhone: filters.hasPhone,
+      hasEmail: filters.hasEmail,
+      conditions: advancedConditions,
+      list: saved,
+      // A list made by an import that is not (yet) in the saved lists is known by its tag.
+      listTag: !isDefault && activeSmartList !== "All" && !saved ? `import_${activeSmartList.toLowerCase().replace(/[^a-z0-9_-]/g, "_")}` : null,
+      sortField,
+      sortDirection
+    };
+  }, [search, activeSmartList, customSmartLists, filters, advancedConditions, sortField, sortDirection]);
 
-      // Custom Smart List Match (condition groups; older flat lists are converted)
-      if (activeSmartList !== "All" && !DEFAULT_SMART_LISTS.includes(activeSmartList)) {
-        const customSL = customSmartLists.find(sl => sl.name === activeSmartList);
-        if (customSL) {
-          if (!matchesSmartList(c, customSL, fieldCatalog)) return false;
-        } else {
-          const fallbackTag = `import_${activeSmartList.toLowerCase().replace(/[^a-z0-9_-]/g, "_")}`;
-          const hasFallbackTag = (c.tags || []).some(t => t.toLowerCase() === fallbackTag);
-          if (!hasFallbackTag) return false;
-        }
-      }
+  // Small sub-account: filtered and sorted here.
+  const filteredContacts = useMemo(() => (large ? [] : filterContacts(contacts, listSpec, fieldCatalog)), [large, contacts, listSpec, fieldCatalog]);
+  const sortedContacts = useMemo(() => (large ? [] : sortContacts(filteredContacts, { sortField, sortDirection }, teamMembers)), [large, filteredContacts, sortField, sortDirection, teamMembers]);
+  // Large sub-account: one page at a time.
+  const largeList = useLargeContacts({ accountId, enabled: large && activeTab === "Contacts", spec: listSpec, page, pageSize, version: listVersion });
 
-      // 2. Advanced Filters
-      if (filters.status !== "all" && c.status !== filters.status) return false;
-      if (filters.source !== "all" && c.source !== filters.source) return false;
-      if (filters.tag !== "all" && !(c.tags || []).some(t => t.toLowerCase() === filters.tag.toLowerCase())) return false;
-      if (filters.hasPhone && !c.phone) return false;
-      if (filters.hasEmail && !c.email) return false;
-      if (advancedConditions && advancedConditions.groups?.some((g) => g.conditions?.length > 0)) {
-        if (!matchesSmartList(c, { filters: advancedConditions }, fieldCatalog)) return false;
-      }
-
-      // 3. Multi-Field Search (first_name, last_name, email, phone, company, job_title, tags)
-      if (search.trim()) {
-        const queryStr = search.trim().toLowerCase();
-        const tagsString = (c.tags || []).join(" ").toLowerCase();
-        const searchCorpus = [
-          c.first_name || "",
-          c.last_name || "",
-          c.email || "",
-          c.phone || "",
-          c.company || "",
-          c.job_title || "",
-          tagsString
-        ].join(" ").toLowerCase();
-
-        if (!searchCorpus.includes(queryStr)) return false;
-      }
-
-      return true;
+  // Rows shown stay known, so a selection made over several pages can be used.
+  useEffect(() => {
+    if (!large || !largeList.rows.length) return;
+    setContacts(prev => {
+      const by = new Map(prev.map(c => [c.id, c]));
+      largeList.rows.forEach(c => by.set(c.id, c));
+      return Array.from(by.values()).slice(-5000);
     });
-  }, [contacts, activeSmartList, customSmartLists, filters, search, fieldCatalog]);
-
-  // Sorted list
-  const sortedContacts = useMemo(() => {
-    return [...filteredContacts].sort((a, b) => {
-      // Contacts with no activity yet go last in either direction.
-      if (sortField === "last_activity_at") return compareByLastActivity(a, b, sortDirection);
-      let valA = a[sortField] ?? "";
-      let valB = b[sortField] ?? "";
-
-      if (sortField === "lead_score") {
-        // The scoring backend writes `score`; older / manual records use `lead_score`.
-        valA = Number(a.lead_score ?? a.score ?? 0) || 0;
-        valB = Number(b.lead_score ?? b.score ?? 0) || 0;
-      } else if (sortField === "assigned_to") {
-        valA = assigneeLabel(a.assigned_to, teamMembers).toLowerCase();
-        valB = assigneeLabel(b.assigned_to, teamMembers).toLowerCase();
-      } else if (sortField === "name") {
-        valA = `${a.first_name || ""} ${a.last_name || ""}`.trim().toLowerCase();
-        valB = `${b.first_name || ""} ${b.last_name || ""}`.trim().toLowerCase();
-      } else if (sortField === "dnd" || sortField === "linkedin_url" || sortField === "opportunity_value") {
-        valA = contactSortValue(a, sortField) ?? "";
-        valB = contactSortValue(b, sortField) ?? "";
-      } else if (typeof valA === "string") {
-        valA = valA.toLowerCase();
-        valB = String(valB).toLowerCase();
-      }
-
-      if (valA < valB) return sortDirection === "asc" ? -1 : 1;
-      if (valA > valB) return sortDirection === "asc" ? 1 : -1;
-      return 0;
-    });
-  }, [filteredContacts, sortField, sortDirection, teamMembers]);
+  }, [large, largeList.rows]);
 
   // Pagination Slice
-  const totalPages = Math.max(1, Math.ceil(sortedContacts.length / pageSize));
+  const listTotal = large ? (largeList.total ?? 0) : sortedContacts.length;
+  const listLoading = loading || (large && largeList.loading && !largeList.quick);
+  const totalPages = Math.max(1, Math.ceil(listTotal / pageSize));
   const paginatedContacts = useMemo(() => {
+    if (large) return largeList.rows;
     const start = (page - 1) * pageSize;
     return sortedContacts.slice(start, start + pageSize);
-  }, [sortedContacts, page, pageSize]);
+  }, [large, largeList.rows, sortedContacts, page, pageSize]);
+
+  // Contacts were deleted and this page no longer exists.
+  useEffect(() => {
+    if (large && largeList.total !== null && !largeList.loading && page > totalPages) setPage(totalPages);
+  }, [large, largeList.total, largeList.loading, page, totalPages]);
 
   // Column Sort Handler
   const handleSort = (field) => {
@@ -698,6 +704,34 @@ export default function AccountContacts() {
   };
 
   // Selection Handlers
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const selectedContacts = useMemo(() => contacts.filter(c => selectedSet.has(c.id)), [contacts, selectedSet]);
+  const [selectingAll, setSelectingAll] = useState(false);
+  // Selected contacts that are not on this device (Select All in a large sub-account), for the dialogs that need them.
+  const [fetchedSelection, setFetchedSelection] = useState(null);
+  useEffect(() => { setFetchedSelection(null); }, [selected]);
+  const bulkContacts = fetchedSelection || selectedContacts;
+
+  /** The selected contacts with the details a dialog needs (phone, email, Do Not Disturb); null when they can't be had. */
+  const loadSelectedContacts = async (max, what) => {
+    if (selectedContacts.length === selected.length) return selectedContacts;
+    if (fetchedSelection && fetchedSelection.length) return fetchedSelection;
+    if (selected.length > max) {
+      toast.error(`${what} can include at most ${max.toLocaleString()} contacts at a time (${selected.length.toLocaleString()} are selected). Filter the list or select fewer.`);
+      return null;
+    }
+    const id = toast.loading(`Getting ${selected.length.toLocaleString()} selected contacts…`);
+    try {
+      const rows = await fetchCompactContacts(accountId, { ids: selected });
+      toast.dismiss(id);
+      setFetchedSelection(rows);
+      return rows;
+    } catch (err) {
+      toast.error(err?.message || "The selected contacts could not be loaded.", { id });
+      return null;
+    }
+  };
+
   const toggleSelect = (id) => {
     setSelected(prev =>
       prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
@@ -707,7 +741,7 @@ export default function AccountContacts() {
 
   const toggleSelectPage = () => {
     const pageIds = paginatedContacts.map(c => c.id);
-    const allSelectedOnPage = pageIds.length > 0 && pageIds.every(id => selected.includes(id));
+    const allSelectedOnPage = pageIds.length > 0 && pageIds.every(id => selectedSet.has(id));
 
     if (allSelectedOnPage) {
       setSelected(prev => prev.filter(id => !pageIds.includes(id)));
@@ -717,9 +751,24 @@ export default function AccountContacts() {
     }
   };
 
-  const handleSelectAllAcrossPages = () => {
-    setSelected(sortedContacts.map(c => c.id));
-    setSelectAllAcrossPages(true);
+  const handleSelectAllAcrossPages = async () => {
+    if (!large) {
+      setSelected(sortedContacts.map(c => c.id));
+      setSelectAllAcrossPages(true);
+      return;
+    }
+    if (selectingAll) return;
+    setSelectingAll(true);
+    try {
+      const { ids = [], total = 0 } = largeList.plan?.kind === "ids" ? { ids: largeList.plan.ids, total: largeList.plan.ids.length } : await queryContactIds(accountId, serverSpec(listSpec));
+      setSelected(ids);
+      setSelectAllAcrossPages(true);
+      if (ids.length < total) toast.warning(`The first ${ids.length.toLocaleString()} of ${total.toLocaleString()} contacts are selected.`);
+    } catch (err) {
+      toast.error(err?.message || "The contacts could not be selected. Please try again.");
+    } finally {
+      setSelectingAll(false);
+    }
   };
 
   // Bulk Actions
@@ -737,7 +786,10 @@ export default function AccountContacts() {
     setDeletingBulk(true);
     try {
       await startBulkJob("delete", ids, null, { verb: "Deleting" });
-      setContacts(prev => prev.filter(c => !ids.includes(c.id)));
+      const gone = new Set(ids);
+      setContacts(prev => prev.filter(c => !gone.has(c.id)));
+      forgetContactCount(accountId);
+      if (large) setListVersion(v => v + 1);
       setSelected([]);
       setSelectAllAcrossPages(false);
       setShowBulkDeleteModal(false);
@@ -771,21 +823,20 @@ export default function AccountContacts() {
   const handleBulkSms = () => {
     if (!selected.length) return;
     if (!canBulk) return denied("send bulk messages");
-    setShowBulkSmsModal(true);
+    loadSelectedContacts(MAX_RECIPIENTS, "A bulk SMS").then((rows) => { if (rows) setShowBulkSmsModal(true); });
   };
 
   const handleBulkEmail = () => {
     if (!selected.length) return;
     if (!canBulk) return denied("send bulk messages");
-    setShowBulkEmailModal(true);
+    loadSelectedContacts(MAX_RECIPIENTS, "A bulk email").then((rows) => { if (rows) setShowBulkEmailModal(true); });
   };
 
   // CSV Export Handler
   const handleExportCsv = () => {
     if (!canExport) return denied("export contacts");
-    const targetContacts = selected.length > 0
-      ? contacts.filter(c => selected.includes(c.id))
-      : sortedContacts;
+    if (large) return exportLarge();
+    const targetContacts = selected.length > 0 ? selectedContacts : sortedContacts;
 
     if (targetContacts.length === 0) {
       toast.error("No contacts to export");
@@ -794,12 +845,42 @@ export default function AccountContacts() {
 
     // Contact custom fields only (never the Opportunity / Business ones), one column each; imports back as it is.
     const csvContent = exportContactsToCsv(targetContacts, contactFieldDefs);
-    const filename = selected.length > 0
-      ? `selected-contacts-${selected.length}.csv`
-      : `contacts-${activeSmartList.toLowerCase().replace(/\s+/g, "-")}.csv`;
-
-    downloadCsvFile(csvContent, filename);
+    downloadCsvFile(csvContent, exportFileName());
     toast.success(`Exported ${targetContacts.length} contacts to CSV`);
+  };
+
+  const exportFileName = () => (selected.length > 0
+    ? `selected-contacts-${selected.length}.csv`
+    : `contacts-${activeSmartList.toLowerCase().replace(/\s+/g, "-")}.csv`);
+
+  // Large sub-account: the rows come from the server a few hundred at a time and are written to the file as they arrive.
+  const exportingRef = useRef(false);
+  const exportLarge = async () => {
+    if (exportingRef.current) return;
+    exportingRef.current = true;
+    const id = toast.loading("Preparing the export…");
+    const parts = [];
+    const onChunk = (rows) => {
+      if (!rows.length) return;
+      const csv = exportContactsToCsv(rows, contactFieldDefs);
+      parts.push(parts.length ? csv.slice(csv.indexOf("\n") + 1) : csv); // the header once
+    };
+    const onProgress = (done, total) => toast.loading(`Exporting ${done.toLocaleString()} of ${total.toLocaleString()} contacts…`, { id });
+    try {
+      const source = selected.length > 0 ? { ids: selected } : { spec: serverSpec(listSpec) };
+      const done = await fetchFullContacts(accountId, { ...source, onChunk, onProgress });
+      if (!done) {
+        toast.error("No contacts to export", { id });
+        return;
+      }
+      downloadCsvFile(parts.join("\n"), exportFileName());
+      toast.success(`Exported ${done.toLocaleString()} contacts to CSV`, { id });
+    } catch (err) {
+      console.error("Export failed:", err);
+      toast.error(err?.message || "The export could not be finished.", { id });
+    } finally {
+      exportingRef.current = false;
+    }
   };
 
   // CSV Import Handlers
@@ -921,10 +1002,12 @@ export default function AccountContacts() {
       return;
     }
 
+    // A large sub-account's contacts are not all here: look up the ones with this email or phone.
+    const candidates = large ? await findContactsByKeys(accountId, { emails: [addForm.email], phones: [addForm.phone] }).catch(() => []) : contacts;
     const dupCheck = checkContactDuplicates({
       phone: addForm.phone,
       email: addForm.email,
-      contacts,
+      contacts: candidates,
       deduplicationSettings: subAccountData?.deduplication_settings
     });
     if (dupCheck.hasDuplicate) {
@@ -965,6 +1048,9 @@ export default function AccountContacts() {
 
       const created = await _addDoc("Contact", payload);
       setContacts(prev => [created, ...prev]);
+      forgetContactCount(accountId);
+      setAccountTotal(t => t + 1);
+      if (large) setListVersion(v => v + 1);
       setAddTagInput("");
 
       if (andAddAnother) {
@@ -1173,7 +1259,12 @@ export default function AccountContacts() {
     }
     setBulkBusy(true);
     toast.loading(`Creating opportunities for ${selected.length} contacts…`, { id: "manage-opps" });
-    const selectedContactsList = contacts.filter(c => selected.includes(c.id));
+    const selectedContactsList = await loadSelectedContacts(5000, "Creating opportunities");
+    if (!selectedContactsList) {
+      setBulkBusy(false);
+      toast.dismiss("manage-opps");
+      return;
+    }
     // Tracked in Bulk Actions from the start: one result per contact, failures listed with the reason.
     const tracker = await startBrowserBulkAction({
       accountId, agencyId: subAccountData?.agency_id || null, type: "opportunities_create",
@@ -1185,7 +1276,7 @@ export default function AccountContacts() {
     try {
       const nowIso = new Date().toISOString();
       const value = Number(oppValue) || 0;
-      await Promise.all(selectedContactsList.map(async c => {
+      const createOne = async c => {
         const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.company || c.email || "Contact";
         try {
           await createDealFor(c, fullName, { nowIso, value });
@@ -1195,7 +1286,11 @@ export default function AccountContacts() {
           tracker.addErrors([{ contact_id: c.id, label: fullName, reason: err?.code === "permission-denied" ? "You do not have permission to create opportunities" : err?.message || "Could not be created", outcome: "failed" }]);
         }
         tracker.progress({ processed: created + failedCount, succeeded: created, failed: failedCount });
-      }));
+      };
+      // A few at a time: thousands of writes at once would stall the tab.
+      for (let i = 0; i < selectedContactsList.length; i += 25) {
+        await Promise.all(selectedContactsList.slice(i, i + 25).map(createOne));
+      }
       await tracker.finish({ stats: { processed: created + failedCount, succeeded: created, failed: failedCount, skipped: 0 } });
       if (failedCount && !created) {
         toast.error(`No opportunities were created: ${tracker.errors[0]?.reason || "they could not be saved"}.`, { id: "manage-opps" });
@@ -1289,8 +1384,7 @@ export default function AccountContacts() {
       toast.error("Merge at most 11 contacts at a time");
       return;
     }
-    const group = contacts
-      .filter(c => selected.includes(c.id))
+    const group = [...selectedContacts]
       .sort((a, b) => String(a.created_date || "").localeCompare(String(b.created_date || "")));
     setMergeGroup(group);
   };
@@ -1334,11 +1428,12 @@ export default function AccountContacts() {
 
   // Tags available on selected contacts for removal
   const tagsOnSelected = useMemo(() => {
-    const selectedList = contacts.filter(c => selected.includes(c.id));
     const set = new Set();
-    selectedList.forEach(c => (c.tags || []).forEach(t => set.add(t)));
+    selectedContacts.forEach(c => (c.tags || []).forEach(t => set.add(t)));
+    // Not every selected contact is here (Select All in a large sub-account): offer every tag of the sub-account.
+    if (selectedContacts.length < selected.length) (serverTags || []).forEach(t => set.add(t));
     return Array.from(set);
-  }, [contacts, selected]);
+  }, [selectedContacts, selected.length, serverTags]);
 
   // Filter columns list in column visibility picker
   const filteredColumnsList = useMemo(() => {
@@ -1399,7 +1494,7 @@ export default function AccountContacts() {
   };
 
   const CONTACT_TABS = [
-    { key: "Contacts", label: "Contacts", count: contacts.length },
+    { key: "Contacts", label: "Contacts", count: large ? accountTotal : contacts.length },
     { key: "Smart Lists", label: "Smart Lists" },
     { key: "Duplicates", label: "Duplicates", count: duplicateCount || null },
     { key: "Bulk Actions", label: "Bulk Actions" },
@@ -1419,10 +1514,10 @@ export default function AccountContacts() {
   ];
   const activeSortLabel = SORT_OPTIONS.find(o => o.field === sortField && o.dir === sortDirection)?.label
     || (ALL_52_COLUMNS.find(c => c.key === sortField)?.label ?? "Custom");
-  const rangeStart = sortedContacts.length === 0 ? 0 : (page - 1) * pageSize + 1;
-  const rangeEnd = Math.min(page * pageSize, sortedContacts.length);
-  const pageAllSelected = paginatedContacts.length > 0 && paginatedContacts.every(c => selected.includes(c.id));
-  const pageSomeSelected = !pageAllSelected && paginatedContacts.some(c => selected.includes(c.id));
+  const rangeStart = listTotal === 0 ? 0 : (page - 1) * pageSize + 1;
+  const rangeEnd = Math.min(page * pageSize, listTotal);
+  const pageAllSelected = paginatedContacts.length > 0 && paginatedContacts.every(c => selectedSet.has(c.id));
+  const pageSomeSelected = !pageAllSelected && paginatedContacts.some(c => selectedSet.has(c.id));
   const tabBody = activeTab !== "Contacts";
 
   return (
@@ -1497,7 +1592,9 @@ export default function AccountContacts() {
       {activeTab === "Smart Lists" && (
         <SmartListsView
           accountId={accountId}
-          contacts={contacts}
+          contacts={large ? [] : contacts}
+          large={large}
+          accountTotal={accountTotal}
           customFields={contactFieldDefs}
           teamMembers={teamMembers}
           lists={customSmartLists}
@@ -1526,7 +1623,9 @@ export default function AccountContacts() {
       {activeTab === "Duplicates" && (
         <DuplicatesView
           accountId={accountId}
-          contacts={contacts}
+          contacts={large ? [] : contacts}
+          large={large}
+          version={listVersion}
           onReview={(group) => setMergeGroup(group)}
           onMerged={loadData}
         />
@@ -1541,13 +1640,15 @@ export default function AccountContacts() {
       )}
 
       {activeTab === "Tasks" && (
-        <TasksView accountId={accountId} contacts={contacts} />
+        <TasksView accountId={accountId} contacts={large ? undefined : contacts} />
       )}
 
       {(activeTab === "Business" || activeTab === "Companies") && (
         <CompaniesView
           accountId={accountId}
-          contacts={contacts}
+          contacts={large ? [] : contacts}
+          large={large}
+          version={listVersion}
           onOpenCompany={(name) => { setSearch(name); setActiveTab("Contacts"); }}
           onRefresh={loadData}
         />
@@ -1623,6 +1724,7 @@ export default function AccountContacts() {
                   aria-label="Search contacts"
                   value={search}
                   onChange={e => setSearch(e.target.value)}
+                  onFocus={() => { if (large) warmContacts(accountId); }}
                   placeholder="Search contacts…"
                   className={cn(FIELD, "h-8 pl-8 pr-8 text-[13px]")}
                 />
@@ -1685,8 +1787,16 @@ export default function AccountContacts() {
               </div>
 
               <div className="ml-auto flex items-center gap-2">
+                {large && (largeList.quick || largeList.slow) && (
+                  <span className="text-[12.5px] text-ink-3" role="status">
+                    {largeList.quick ? "Quick matches shown, checking every contact…" : `Looking through ${accountTotal.toLocaleString()} contacts…`}
+                  </span>
+                )}
+                {large && largeList.error && largeList.rows.length > 0 && (
+                  <span className="text-[12.5px] text-amber-300" role="status">Some matches may be missing.</span>
+                )}
                 <span className="hidden text-[12.5px] tabular-nums text-ink-3 sm:inline">
-                  {filteredContacts.length.toLocaleString()} {filteredContacts.length === 1 ? "contact" : "contacts"}
+                  {large && largeList.total === null ? "Counting…" : <>{listTotal.toLocaleString()} {listTotal === 1 ? "contact" : "contacts"}</>}
                 </span>
                 <div className="relative" ref={columnPickerRef}>
                   <Button
@@ -1898,14 +2008,15 @@ export default function AccountContacts() {
             {/* Selection bar */}
             {selected.length > 0 && (
               <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface-3 px-3 py-1.5" role="region" aria-label="Bulk actions for selected contacts">
-                <span className="mr-1 text-[13px] font-medium tabular-nums text-ink">{selected.length} selected</span>
-                {!selectAllAcrossPages && selected.length < sortedContacts.length && (
+                <span className="mr-1 text-[13px] font-medium tabular-nums text-ink">{selected.length.toLocaleString()} selected</span>
+                {!selectAllAcrossPages && selected.length < listTotal && (
                   <button
                     type="button"
                     onClick={handleSelectAllAcrossPages}
+                    disabled={selectingAll}
                     className="rounded-md px-1.5 py-1 text-[12.5px] font-medium text-blue-400 hover:bg-surface-4 hover:text-blue-300"
                   >
-                    Select All {sortedContacts.length.toLocaleString()}
+                    {selectingAll ? "Selecting…" : `Select All ${listTotal.toLocaleString()}`}
                   </button>
                 )}
                 <button
@@ -1942,7 +2053,7 @@ export default function AccountContacts() {
                     <div role="menu" className={cn(MENU, "left-0 top-9 w-56")}>
                       {canBulk ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkSms(); }}><MessageSquare aria-hidden="true" /> Send SMS</button> : lockedMenuItem("bulk-sms", MessageSquare, "Send SMS", "Bulk messaging")}
                       {canBulk ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkEmail(); }}><Mail aria-hidden="true" /> Send Email</button> : lockedMenuItem("bulk-email", Mail, "Send Email", "Bulk messaging")}
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowWhatsAppModal(true); }}><MessageCircle aria-hidden="true" /> Send WhatsApp</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); loadSelectedContacts(MAX_RECIPIENTS, "A bulk WhatsApp message").then((rows) => { if (rows) setShowWhatsAppModal(true); }); }}><MessageCircle aria-hidden="true" /> Send WhatsApp</button>
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowReviewsModal(true); }}><Star aria-hidden="true" /> Request Reviews</button>
                       <div className={MENU_SEP} />
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowManageCompaniesModal(true); }}><Building2 aria-hidden="true" /> Set Company</button>
@@ -2011,8 +2122,8 @@ export default function AccountContacts() {
                   </tr>
                 </thead>
 
-                <tbody>
-                  {loading ? (
+                <tbody aria-busy={listLoading}>
+                  {listLoading ? (
                     Array.from({ length: 8 }).map((_, i) => (
                       <tr key={`sk-${i}`} aria-hidden="true">
                         <td className="h-11 border-b border-line pl-4 pr-1"><span className="block h-3.5 w-3.5 rounded bg-surface-3" /></td>
@@ -2026,7 +2137,14 @@ export default function AccountContacts() {
                   ) : paginatedContacts.length === 0 ? (
                     <tr>
                       <td colSpan={visibleColumns.length + 1}>
-                        {search || activeFiltersCount > 0 ? (
+                        {large && largeList.error ? (
+                          <EmptyState
+                            icon={Search}
+                            title="The contacts could not be loaded"
+                            body={largeList.error}
+                            action={<Button variant="outline" size="sm" onClick={() => setListVersion(v => v + 1)}>Try Again</Button>}
+                          />
+                        ) : search || activeFiltersCount > 0 || activeSmartList !== "All" ? (
                           <EmptyState
                             icon={Search}
                             title="No contacts match this view"
@@ -2035,7 +2153,7 @@ export default function AccountContacts() {
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => { setSearch(""); setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false }); }}
+                                onClick={() => { setSearch(""); setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false }); setAdvancedConditions(null); setActiveSmartList("All"); }}
                               >
                                 Clear Search and Filters
                               </Button>
@@ -2063,7 +2181,7 @@ export default function AccountContacts() {
                   ) : (
                     paginatedContacts.map(c => {
                       const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || "Unnamed Contact";
-                      const isSelected = selected.includes(c.id);
+                      const isSelected = selectedSet.has(c.id);
                       const detailPath = `/account/${accountId}/contacts/${c.id}`;
                       const cell = "h-11 whitespace-nowrap border-b border-line px-3 text-[13px] text-ink-2";
 
@@ -2202,9 +2320,9 @@ export default function AccountContacts() {
             {/* Pagination */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
               <p className="tabular-nums">
-                {sortedContacts.length === 0
+                {listTotal === 0
                   ? "No contacts"
-                  : <>Showing <span className="text-ink-2">{rangeStart}–{rangeEnd}</span> of <span className="text-ink-2">{sortedContacts.length.toLocaleString()}</span></>}
+                  : <>Showing <span className="text-ink-2">{rangeStart}–{rangeEnd}</span> of <span className="text-ink-2">{listTotal.toLocaleString()}</span></>}
               </p>
 
               <div className="flex items-center gap-3">
@@ -2240,7 +2358,7 @@ export default function AccountContacts() {
                   )}
                 </div>
 
-                <span className="tabular-nums">Page {page} of {totalPages}</span>
+                <span className="tabular-nums">Page {page.toLocaleString()} of {totalPages.toLocaleString()}</span>
 
                 <div className="flex items-center gap-1">
                   <button
@@ -2256,7 +2374,7 @@ export default function AccountContacts() {
                     type="button"
                     aria-label="Next page"
                     onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                    disabled={page === totalPages}
+                    disabled={page >= totalPages || (large && largeList.loading)}
                     className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"
                   >
                     <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2839,14 +2957,17 @@ export default function AccountContacts() {
       />
 
       {showWhatsAppModal && (
-        <BulkWhatsAppModal accountId={accountId} contactIds={selected} contacts={contacts.filter(c => selected.includes(c.id))} timeZone={bulkTimeZone} onClose={() => setShowWhatsAppModal(false)} onStarted={onWhatsAppStarted} />
+        <BulkWhatsAppModal accountId={accountId} contactIds={selected} contacts={bulkContacts} timeZone={bulkTimeZone} onClose={() => setShowWhatsAppModal(false)} onStarted={onWhatsAppStarted} />
       )}
 
       {/* Common Modals */}
       {showAddSmartListModal && (
         <AddSmartListPanel
           initialData={editingSmartList}
-          contacts={contacts}
+          contacts={large ? [] : contacts}
+          large={large}
+          accountTotal={accountTotal}
+          availableTags={allAvailableTags}
           customFields={contactFieldDefs}
           teamMembers={teamMembers}
           accountId={accountId}
@@ -2896,7 +3017,7 @@ export default function AccountContacts() {
       <BulkSmsModal
         open={showBulkSmsModal}
         onClose={() => setShowBulkSmsModal(false)}
-        selectedContacts={contacts.filter(c => selected.includes(c.id))}
+        selectedContacts={bulkContacts}
         accountId={accountId}
         onViewActions={() => setActiveTab("Bulk Actions")}
         timeZone={bulkTimeZone}
@@ -2910,7 +3031,7 @@ export default function AccountContacts() {
       <BulkEmailModal
         open={showBulkEmailModal}
         onClose={() => setShowBulkEmailModal(false)}
-        selectedContacts={contacts.filter(c => selected.includes(c.id))}
+        selectedContacts={bulkContacts}
         accountId={accountId}
         onViewActions={() => setActiveTab("Bulk Actions")}
         timeZone={bulkTimeZone}
@@ -2925,11 +3046,11 @@ export default function AccountContacts() {
         open={showBulkTagModal}
         onClose={() => setShowBulkTagModal(false)}
         selectedCount={selected.length}
-        selectedContacts={contacts.filter(c => selected.includes(c.id))}
+        selectedContacts={showBulkTagModal ? (selectedContacts.length === selected.length ? selectedContacts : selected.map(id => ({ id }))) : []}
         accountId={accountId}
         tagsMeta={subAccountData?.tags_meta || []}
         timeZone={bulkTimeZone}
-        onApplied={(ids, _tags, merge) => setContacts(prev => prev.map(c => (ids.includes(c.id) ? { ...c, tags: merge(c.tags) } : c)))}
+        onApplied={(ids, _tags, merge) => { const done = new Set(ids); setContacts(prev => prev.map(c => (done.has(c.id) ? { ...c, tags: merge(c.tags) } : c))); }}
         onComplete={() => setSelected([])}
       />
 

@@ -203,6 +203,7 @@ module.exports = {
   bulkActionScheduler: bulk.bulkActionScheduler, // scheduled + drip sends, contacts jobs, stale browser jobs, audit
   bulkActionOnReady: bulk.bulkActionOnReady, // "send now" and contacts jobs start immediately
   bulkJobs: require("./src/bulkJobs").bulkJobs, // Contacts → bulk delete / tags / field / workflow; audit of browser-run ones
+  contactsQuery: require("./src/contacts/query").contactsQuery, // Contacts list of large sub-accounts: search, filters, sort, select all, export
   sendTemplateTest: marketing.sendTemplateTest, // "Send test email" on Email Templates
   campaignScheduler: marketing.campaignScheduler, // sends scheduled campaigns
   trackLink: tracking.trackLink, // Trigger Link redirect + click tracking

@@ -7,6 +7,7 @@ import {
 import { cn } from "@/lib/utils";
 import SmartListConditions from "./SmartListConditions";
 import { buildFieldCatalog, countConditions, filtersOf, matchesSmartList } from "@/lib/smartListFilter";
+import { queryListCounts } from "@/lib/contactsServer";
 import { listAssignees } from "@/lib/crmApi";
 import { normalizeContactColumnKey, normalizeContactColumns } from "@/lib/lastActivity";
 
@@ -43,6 +44,9 @@ export default function AddSmartListPanel({
   // Team for "Assigned To" conditions ([{ id, name, email }]); loaded with listAssignees when not passed.
   teamMembers,
   accountId: propAccountId,
+  // The sub-account has too many contacts for the browser: the server counts the matches.
+  large = false,
+  accountTotal = 0,
   onSave,
   onClose,
   onDelete,
@@ -104,6 +108,20 @@ export default function AddSmartListPanel({
     const list = { filters, contact_ids: initialData?.contact_ids };
     return contacts.filter((c) => matchesSmartList(c, list, catalog)).length;
   }, [contacts, filters, catalog, initialData]);
+
+  const [serverCount, setServerCount] = useState(null); // null while counting, undefined when it failed
+  const filtersKey = JSON.stringify(filters);
+  useEffect(() => {
+    if (!large || !accountId) return undefined;
+    let alive = true;
+    setServerCount(null);
+    const timer = setTimeout(() => {
+      queryListCounts(accountId, { specs: [{ conditions: JSON.parse(filtersKey) }] })
+        .then((r) => { if (alive) setServerCount(r.specs?.[0] ?? undefined); })
+        .catch(() => { if (alive) setServerCount(undefined); });
+    }, 600);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [large, accountId, filtersKey]);
 
   // Extract unique tags from contacts if none passed
   const tagsList = useMemo(() => {
@@ -199,11 +217,13 @@ export default function AddSmartListPanel({
           </div>
 
           {/* Contact Count Badge */}
-          {contacts.length > 0 && (
+          {(contacts.length > 0 || large) && (
             <div className="flex items-center justify-between bg-blue-500/7 border border-blue-500/30 rounded-lg px-3 py-2 text-xs text-blue-300">
               <span className="font-medium">Matching contacts:</span>
               <span className="font-semibold bg-blue-500/15 text-blue-300 px-2 py-0.5 rounded-full text-[11px]">
-                {matchingCount} of {contacts.length}
+                {large
+                  ? serverCount === null ? "Counting…" : serverCount === undefined ? "Could not be counted" : `${serverCount.toLocaleString()} of ${accountTotal.toLocaleString()}`
+                  : `${matchingCount.toLocaleString()} of ${contacts.length.toLocaleString()}`}
               </span>
             </div>
           )}

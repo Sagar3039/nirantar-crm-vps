@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Copy, GitMerge, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { Section, EmptyState, StatusPill, Pagination } from "@/components/app/ki
 import { confirmAction } from "@/components/app/confirm";
 import { findDuplicateGroups, defaultFieldChoices } from "@/lib/crmModel";
 import { mergeContacts } from "@/lib/crmApi";
+import { queryDuplicates } from "@/lib/contactsServer";
 
 const nameOf = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || "Unnamed contact";
 
@@ -13,9 +14,22 @@ const nameOf = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || "Un
  * "Possible duplicates": contacts sharing an email or a normalised phone number. Review opens the
  * side-by-side merge dialog; Merge keeps the oldest record with its values (filling blanks from the
  * others) after one confirmation.
+ * `large`: the sub-account has too many contacts for the browser; the server finds the groups (the largest 200).
  */
-export default function DuplicatesView({ accountId, contacts = [], onReview, onMerged }) {
-  const groups = useMemo(() => findDuplicateGroups(contacts), [contacts]);
+export default function DuplicatesView({ accountId, contacts = [], onReview, onMerged, large = false, version = 0 }) {
+  const local = useMemo(() => (large ? [] : findDuplicateGroups(contacts)), [large, contacts]);
+  const [remote, setRemote] = useState({ groups: [], total: 0, loading: large, error: "" });
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (!large || !accountId) return undefined;
+    let alive = true;
+    setRemote((p) => ({ ...p, loading: true, error: "" }));
+    queryDuplicates(accountId, { limit: 200, fresh: reload > 0 })
+      .then((r) => { if (alive) setRemote({ groups: r.groups || [], total: r.total || 0, loading: false, error: "" }); })
+      .catch((err) => { if (alive) setRemote((p) => ({ ...p, loading: false, error: err?.message || "The duplicates could not be looked up." })); });
+    return () => { alive = false; };
+  }, [large, accountId, version, reload]);
+  const groups = large ? remote.groups : local;
   const [busyKey, setBusyKey] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -39,6 +53,7 @@ export default function DuplicatesView({ accountId, contacts = [], onReview, onM
         fieldChoices: defaultFieldChoices(group.contacts, primary.id, customKeys)
       });
       toast.success(`Merged ${group.contacts.length} contacts into ${nameOf(primary)}`);
+      if (large) setReload((n) => n + 1);
       onMerged?.();
     } catch (err) {
       console.error("Quick merge failed:", err);
@@ -54,9 +69,19 @@ export default function DuplicatesView({ accountId, contacts = [], onReview, onM
     <Section
       flush
       title="Possible Duplicates"
-      description="Contacts that share an email address or phone number. Review a group to choose which values to keep."
+      description={large && remote.total > groups.length
+        ? `Contacts that share an email address or phone number. The ${groups.length.toLocaleString()} largest of ${remote.total.toLocaleString()} groups are listed; merge these to see more.`
+        : "Contacts that share an email address or phone number. Review a group to choose which values to keep."}
     >
-      {groups.length === 0 ? (
+      {large && remote.error ? (
+        <div className="border-t border-line">
+          <EmptyState icon={Copy} title="Duplicates could not be looked up" body={remote.error} action={<Button variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>Try Again</Button>} />
+        </div>
+      ) : large && remote.loading && !groups.length ? (
+        <p className="flex items-center justify-center gap-2 border-t border-line px-5 py-12 text-[13px] text-ink-3" role="status">
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Comparing every contact…
+        </p>
+      ) : groups.length === 0 ? (
         <div className="border-t border-line">
           <EmptyState icon={Copy} title="No Duplicates Found" body="No two contacts in this sub-account share an email address or phone number." />
         </div>
@@ -68,7 +93,7 @@ export default function DuplicatesView({ accountId, contacts = [], onReview, onM
                 <div className="min-w-0 flex-1">
                   <div className="mb-2 flex items-center gap-2">
                     <StatusPill tone="amber">{g.reason}</StatusPill>
-                    <span className="text-[12.5px] text-ink-3 tabular-nums">{g.contacts.length} contacts</span>
+                    <span className="text-[12.5px] text-ink-3 tabular-nums">{(g.size || g.contacts.length).toLocaleString()} contacts</span>
                   </div>
                   <ul className="space-y-1">
                     {g.contacts.map((c, i) => (

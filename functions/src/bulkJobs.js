@@ -36,7 +36,7 @@ const { stampFields } = require("./audit/model");
 const auditEvents = require("./audit/events");
 const schedule = require("./lib/bulkSchedule");
 
-const MAX_JOB_ITEMS = 25000;
+const MAX_JOB_ITEMS = 200000;
 const CHUNK_SIZE = 200; // contacts per write batch: 200 changes + snapshot + chunk + counters stays well under 500
 const RUN_BUDGET_MS = 6.5 * 60 * 1000;
 const LEASE_MS = 9 * 60 * 1000;

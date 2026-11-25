@@ -59,6 +59,9 @@ function query(coll, filters = [], lim = Infinity, order = []) {
           if (op === "==") return x === v;
           if (op === "<=") return x !== undefined && x !== null && x <= v;
           if (op === "<") return x !== undefined && x !== null && x < v;
+          if (op === ">") return x !== undefined && x !== null && x > v;
+          if (op === ">=") return x !== undefined && x !== null && x >= v;
+          if (op === "in") return Array.isArray(v) && v.includes(x);
           if (op === "array-contains") return Array.isArray(x) && x.includes(v);
           return false;
         });

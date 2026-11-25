@@ -11,6 +11,7 @@ const ICON_BTN = "grid h-7 w-7 place-items-center rounded-md text-ink-3 transiti
 import { toast } from "sonner";
 import { _getDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
+import { queryListCounts } from "@/lib/contactsServer";
 import { buildFieldCatalog, fieldDef, filtersOf, matchesSmartList, operatorsFor } from "@/lib/smartListFilter";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
@@ -42,6 +43,9 @@ export default function SmartListsView({
   customFields = [],
   // Team for "Assigned To" conditions; loaded with listAssignees when not passed.
   teamMembers,
+  // The sub-account has too many contacts for the browser: the server counts each list.
+  large = false,
+  accountTotal = 0,
 }) {
   const [loadedMembers, setLoadedMembers] = useState([]);
   useEffect(() => {
@@ -78,9 +82,26 @@ export default function SmartListsView({
 
   useEffect(() => { load(); }, [accountId, propLists]);
 
+  const [serverCounts, setServerCounts] = useState(null); // { listId: n }, null while counting
+  const listKey = large ? (lists || []).map((l) => `${l.id}:${JSON.stringify(l.filters || null)}:${(l.contact_ids || []).length}`).join("|") : "";
+  useEffect(() => {
+    if (!large || !accountId) return undefined;
+    const ids = (lists || []).map((l) => l.id).filter(Boolean);
+    if (!ids.length) { setServerCounts({}); return undefined; }
+    let alive = true;
+    setServerCounts(null);
+    queryListCounts(accountId, { lists: ids })
+      .then((r) => { if (alive) setServerCounts(r.lists || {}); })
+      .catch((err) => { console.warn("Smart lists could not be counted:", err?.message); if (alive) setServerCounts({}); });
+    return () => { alive = false; };
+  }, [large, accountId, listKey]);
+
+  /** "1,234", "…" while the server counts, "—" when it could not. */
   const countForList = (l) => {
-    if (!l) return 0;
-    return contacts.filter((c) => matchesSmartList(c, l, catalog)).length;
+    if (!l) return "0";
+    if (!large) return contacts.filter((c) => matchesSmartList(c, l, catalog)).length.toLocaleString();
+    if (serverCounts === null) return "…";
+    return serverCounts[l.id] === undefined ? "—" : serverCounts[l.id].toLocaleString();
   };
 
   const handleOpenCreate = () => {
@@ -255,7 +276,7 @@ export default function SmartListsView({
                     </td>
 
                     <td className="h-11 border-b border-line px-4 text-right text-[13px] tabular-nums text-ink-2">
-                      {countForList(l).toLocaleString()}
+                      {countForList(l)}
                     </td>
 
                     <td className="h-11 whitespace-nowrap border-b border-line px-4 text-[13px] tabular-nums text-ink-3">
@@ -293,6 +314,8 @@ export default function SmartListsView({
         <AddSmartListPanel
           initialData={editingList}
           contacts={contacts}
+          large={large}
+          accountTotal={accountTotal}
           customFields={customFields}
           teamMembers={members}
           accountId={accountId}

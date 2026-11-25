@@ -163,7 +163,7 @@ test("validation: op, selection size, params", async () => {
   seed(2);
   await assert.rejects(start("owner", { op: "explode", contactIds: ids(2) }), /op must be/);
   await assert.rejects(start("owner", { op: "delete", contactIds: [] }), /at least one contact/);
-  await assert.rejects(start("owner", { op: "delete", contactIds: Array.from({ length: jobs.MAX_JOB_ITEMS + 1 }, (_, i) => `x${i}`) }), /at most 25,000/);
+  await assert.rejects(start("owner", { op: "delete", contactIds: Array.from({ length: jobs.MAX_JOB_ITEMS + 1 }, (_, i) => `x${i}`) }), /at most 200,000/);
   await assert.rejects(start("owner", { op: "add_tags", contactIds: ids(2), params: { tags: ["  "] } }), /at least one tag/);
   await assert.rejects(start("owner", { op: "set_field", contactIds: ids(2), params: { field: "email", value: "x" } }), /field must be one of/);
   await assert.rejects(start("owner", { op: "set_field", contactIds: ids(2), params: { field: "company", value: " " } }), /company name/);

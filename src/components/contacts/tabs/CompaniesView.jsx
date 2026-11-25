@@ -26,8 +26,9 @@ import PhoneInput from "@/components/ui/phone-input";
 import { requestDialer } from "@/lib/dialerStore";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Section, EmptyState, Toolbar, Segmented, StatCard, StatGrid } from "@/components/app/kit";
+import { Section, EmptyState, Toolbar, Segmented, StatCard, StatGrid, Pagination } from "@/components/app/kit";
 import ImportCompaniesModal from "@/components/contacts/ImportCompaniesModal";
+import { fetchCompactContacts } from "@/lib/contactsServer";
 import ImportCompanyConfirmModal from "@/components/contacts/ImportCompanyConfirmModal";
 import {
   parseCompaniesCsv,
@@ -38,13 +39,50 @@ import {
 import { confirmAction } from "@/components/app/confirm";
 import { topIndustry } from "@/lib/contactListModel";
 
+/** At most this many contacts in a pick list; the rest are found by typing. */
+const PICK_MAX = 100;
+const PAGE_SIZES = [25, 50, 100];
+
+const contactText = (c) => `${c.first_name || ""} ${c.last_name || ""} ${c.email || ""} ${c.phone || ""} ${c.company || ""}`.toLowerCase();
+
+/** The contacts a pick list shows for what was typed: chosen ones first, at most PICK_MAX. */
+function pickable(list, text, chosen = []) {
+  const q = text.trim().toLowerCase();
+  const picked = new Set(chosen);
+  const first = [];
+  const rest = [];
+  for (const c of list) {
+    if (picked.has(c.id)) { if (first.length < PICK_MAX) first.push(c); } else if (rest.length < PICK_MAX && (!q || contactText(c).includes(q))) rest.push(c);
+  }
+  return [...first, ...rest].slice(0, PICK_MAX);
+}
+
 export default function CompaniesView({
   accountId,
-  contacts = [],
+  contacts: givenContacts = [],
   onOpenCompany,
   onRefresh,
+  // The sub-account has too many contacts to load in full: their names and companies come compact from the server.
+  large = false,
+  version = 0,
 }) {
   const navigate = useNavigate();
+  const [compact, setCompact] = useState({ rows: [], loading: large, done: 0, total: 0, error: "" });
+  const [compactReload, setCompactReload] = useState(0);
+  useEffect(() => {
+    if (!large || !accountId) return undefined;
+    let alive = true;
+    setCompact((p) => ({ ...p, loading: true, error: "" }));
+    fetchCompactContacts(accountId, { spec: {}, onProgress: (done, total) => { if (alive) setCompact((p) => ({ ...p, done, total })); } })
+      .then((rows) => { if (alive) setCompact({ rows, loading: false, done: rows.length, total: rows.length, error: "" }); })
+      .catch((err) => { if (alive) setCompact((p) => ({ ...p, loading: false, error: err?.message || "The companies could not be loaded." })); });
+    return () => { alive = false; };
+  }, [large, accountId, version, compactReload]);
+  const contacts = large ? compact.rows : givenContacts;
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
+  const [assignSearch, setAssignSearch] = useState("");
+  const [linkSearch, setLinkSearch] = useState("");
   const [search, setSearch] = useState("");
   const [industryFilter, setIndustryFilter] = useState("all");
   const [viewMode, setViewMode] = useState("table"); // 'table' | 'cards'
@@ -193,6 +231,9 @@ export default function CompaniesView({
       return false;
     });
   }, [businessList, search, industryFilter]);
+
+  useEffect(() => { setPage(1); }, [search, industryFilter, pageSize]);
+  const pagedBusinesses = filteredBusinesses.slice((page - 1) * pageSize, page * pageSize);
 
   // Metrics
   const metrics = useMemo(() => {
@@ -640,7 +681,17 @@ export default function CompaniesView({
         </Toolbar>
 
       {/* Main Companies View: Empty state or Table / Cards */}
-      {filteredBusinesses.length === 0 ? (
+      {large && compact.error ? (
+        <Section flush>
+          <EmptyState icon={Building2} title="The companies could not be loaded" body={compact.error} action={<Button variant="outline" size="sm" onClick={() => setCompactReload((n) => n + 1)}>Try Again</Button>} />
+        </Section>
+      ) : large && compact.loading && !compact.rows.length ? (
+        <Section flush>
+          <p className="px-5 py-12 text-center text-[13px] text-ink-3" role="status">
+            {compact.total ? `Grouping contacts by company… ${compact.done.toLocaleString()} of ${compact.total.toLocaleString()}` : "Grouping contacts by company…"}
+          </p>
+        </Section>
+      ) : filteredBusinesses.length === 0 ? (
         <Section flush>
           {search || industryFilter !== "all" ? (
             <EmptyState
@@ -683,7 +734,7 @@ export default function CompaniesView({
                 </tr>
               </thead>
               <tbody>
-                {filteredBusinesses.map((b) => {
+                {pagedBusinesses.map((b) => {
                   const initials = b.name.slice(0, 2).toUpperCase();
                   return (
                     <tr
@@ -790,11 +841,15 @@ export default function CompaniesView({
               </tbody>
             </table>
           </div>
+          {filteredBusinesses.length > PAGE_SIZES[0] && (
+            <Pagination page={page} pageSize={pageSize} total={filteredBusinesses.length} onPageChange={setPage} onPageSizeChange={setPageSize} pageSizes={PAGE_SIZES} />
+          )}
         </Section>
       ) : (
         /* ── CARD / GRID VIEW ── */
+        <>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredBusinesses.map((b) => {
+          {pagedBusinesses.map((b) => {
             const initials = b.name.slice(0, 2).toUpperCase();
             return (
               <div
@@ -901,7 +956,7 @@ export default function CompaniesView({
                     </div>
 
                     <div className="space-y-1 max-h-24 overflow-y-auto pr-1">
-                      {b.contacts.map((ct) => {
+                      {b.contacts.slice(0, 20).map((ct) => {
                         const ctName = `${ct.first_name || ""} ${ct.last_name || ""}`.trim() || ct.phone || "Contact";
                         return (
                           <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
@@ -950,6 +1005,10 @@ export default function CompaniesView({
             );
           })}
         </div>
+        {filteredBusinesses.length > PAGE_SIZES[0] && (
+          <Pagination page={page} pageSize={pageSize} total={filteredBusinesses.length} onPageChange={setPage} onPageSizeChange={setPageSize} pageSizes={PAGE_SIZES} className="mt-3" />
+        )}
+        </>
       )}
       </div>
 
@@ -1083,7 +1142,7 @@ export default function CompaniesView({
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {activeDrawerCompany.contacts.map((c) => {
+                    {activeDrawerCompany.contacts.slice(0, 200).map((c) => {
                       const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
                       return (
                         <div
@@ -1308,11 +1367,20 @@ export default function CompaniesView({
                     {bForm.selectedContactIds.length} selected
                   </span>
                 </label>
+                {contacts.length > 20 && (
+                  <input
+                    value={assignSearch}
+                    onChange={(e) => setAssignSearch(e.target.value)}
+                    aria-label="Search contacts to assign"
+                    placeholder={contacts.length > PICK_MAX ? `Search ${contacts.length.toLocaleString()} contacts` : "Search contacts"}
+                    className="mb-1.5 w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
+                  />
+                )}
                 <div className="max-h-36 overflow-y-auto border border-line-2 rounded-xl p-2 divide-y divide-border/60 bg-surface-2">
                   {contacts.length === 0 ? (
                     <p className="text-xs text-ink-3 p-2">No contacts in account</p>
                   ) : (
-                    contacts.map((c) => {
+                    pickable(contacts, assignSearch, bForm.selectedContactIds).map((c) => {
                       const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
                       const isChecked = bForm.selectedContactIds.includes(c.id);
                       return (
@@ -1386,13 +1454,24 @@ export default function CompaniesView({
               </button>
             </div>
 
+            {unlinkedContacts.length > 20 && (
+              <div className="px-4 pt-3">
+                <input
+                  value={linkSearch}
+                  onChange={(e) => setLinkSearch(e.target.value)}
+                  aria-label="Search contacts to link"
+                  placeholder={`Search ${unlinkedContacts.length.toLocaleString()} contacts`}
+                  className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
+                />
+              </div>
+            )}
             <div className="flex-1 overflow-y-auto p-4 divide-y divide-border/60">
               {unlinkedContacts.length === 0 ? (
                 <p className="text-xs text-ink-3 text-center py-6">
                   All current contacts already have a business assigned!
                 </p>
               ) : (
-                unlinkedContacts.map((c) => {
+                pickable(unlinkedContacts, linkSearch).map((c) => {
                   const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
                   return (
                     <div

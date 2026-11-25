@@ -6,7 +6,7 @@
  *   { kind: "ids", ids }                                                  a saved list of given contacts
  *   { kind: "server", spec }                                              the contactsQuery callable: search, smart-list
  *                                                                         conditions, any other sort, combined filters
- * spec: { search, status, source, tag, hasPhone, hasEmail, conditions (filter groups), list (SmartList doc) | null,
+ * spec: { search, status, listStatus (a default list: Leads, Customers, ...), source, tag, hasPhone, hasEmail, conditions (filter groups), list (SmartList doc) | null,
  *         listTag (an import list known only by its tag), sortField, sortDirection }
  */
 import { countConditions, filtersOf } from "./smartListFilter.js";
@@ -51,6 +51,7 @@ export function serverSpec(spec = {}) {
     status: spec.status && spec.status !== "all" ? String(spec.status) : null,
     source: spec.source && spec.source !== "all" ? String(spec.source) : null,
     tag: spec.tag && spec.tag !== "all" ? String(spec.tag) : null,
+    listStatus: spec.listStatus || null,
     hasPhone: Boolean(spec.hasPhone),
     hasEmail: Boolean(spec.hasEmail),
     conditions: countConditions(spec.conditions) > 0 ? spec.conditions : null,
@@ -65,10 +66,12 @@ export function serverSpec(spec = {}) {
 export function planContactList(spec = {}) {
   const s = serverSpec(spec);
   const server = { kind: "server", spec: s };
+  // A default list (Leads, Customers, ...) and a status filter that contradict each other: nothing can match.
+  if (s.listStatus && s.status && s.listStatus !== s.status) return { kind: "none" };
   if (s.search || s.hasPhone || s.hasEmail || s.conditions || s.sortField !== "created_date") return server;
 
   const filters = {};
-  if (s.status) filters.status = s.status;
+  if (s.status || s.listStatus) filters.status = s.status || s.listStatus;
   if (s.source) filters.source = s.source;
   if (s.tag) filters.tags = tagForms(s.tag);
   if (s.listTag) {
@@ -91,5 +94,5 @@ export function planContactList(spec = {}) {
 /** Is there anything to ask the server besides the default list? (used to tell "no contacts yet" from "no matches") */
 export function isFiltered(spec = {}) {
   const s = serverSpec(spec);
-  return Boolean(s.search || s.status || s.source || s.tag || s.hasPhone || s.hasEmail || s.conditions || s.listId || s.listTag);
+  return Boolean(s.search || s.status || s.listStatus || s.source || s.tag || s.hasPhone || s.hasEmail || s.conditions || s.listId || s.listTag);
 }

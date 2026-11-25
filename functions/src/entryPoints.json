@@ -308,6 +308,10 @@
     "src/calendarSync.js",
     "connectCalendarApiKey"
   ],
+  "contactsQuery": [
+    "src/contacts/query.js",
+    "contactsQuery"
+  ],
   "controlBulkAction": [
     "src/bulkMessaging.js",
     "controlBulkAction"
