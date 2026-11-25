@@ -29,7 +29,8 @@ function makeDb() {
       id,
       async get() { return { id, exists: store.has(key), data: () => clone(store.get(key)), ref: docRef(coll, id) }; },
       async set(data, opts = {}) { store.set(key, opts.merge ? { ...(store.get(key) || {}), ...clone(data) } : clone(data)); },
-      async update(data) { if (!store.has(key)) throw new Error(`not found: ${key}`); store.set(key, { ...store.get(key), ...clone(data) }); },
+      async create(d) { if (store.has(key)) throw Object.assign(new Error("already exists"), { code: 6 }); store.set(key, clone(d)); },
+    async update(data) { if (!store.has(key)) throw new Error(`not found: ${key}`); store.set(key, { ...store.get(key), ...clone(data) }); },
       async delete() { store.delete(key); },
     };
   }
@@ -128,7 +129,7 @@ function setup({ doc = draft(), rateLimit = null, sendEmail = null } = {}) {
   const emitted = [];
   f.put("SubAccount", "s1", { name: "Acme Co", agency_id: "ag1", logo_url: "https://cdn.acme.com/logo.png", timezone: "UTC" });
   f.put("Contact", "c1", { sub_account_id: "s1", first_name: "Jane", last_name: "Doe", email: "jane@example.com", phone: "+15550001111" });
-  f.put("Users", "u1", { email: "owner@acme.com", full_name: "Sam Owner", status: "active" });
+  f.put("Users", "u1", { email: "owner@acme.com", full_name: "Sam Owner", status: "active", assigned_subaccounts: ["s1"] });
   if (doc) f.put("Document", "d1", doc);
   const svc = createDocumentsService({
     db: f.db,
@@ -767,4 +768,73 @@ test("delivery: the shared plain-words reasons for email and text failures", () 
   assert.equal(smsFailureReason(21610), "The person replied STOP, so they can't be texted.");
   assert.equal(smsFailureReason({ details: { code: 30006 } }), "The number is a landline or can't receive texts.");
   assert.equal(smsFailureReason(99999), "The phone carrier couldn't deliver it (error 99999).");
+});
+
+// ================================================================= the emails
+test("emails: the business's name and logo, dates in its time zone, escaped, links kept as they are", async () => {
+  const h = setup({ doc: draft({ expires_at: "2026-11-30T20:00:00.000Z", message: "Two lines\n<b>not bold</b>" }) });
+  h.put("SubAccount", "s1", { ...h.get("SubAccount", "s1"), timezone: "Asia/Kolkata" });
+  await h.svc.send({ accountId: "s1", documentId: "d1", origin: ORIGIN, sender: h.sender });
+  const [m] = h.emails;
+  assert.equal(m.senderName, "Acme Co");
+  assert.ok(m.html.includes("https://cdn.acme.com/logo.png"));
+  assert.ok(m.text.includes("Please sign by 1 Dec 2026."), "20:00 UTC is the next day in India");
+  assert.ok(m.html.includes("Two lines<br>&lt;b&gt;not bold&lt;/b&gt;") && m.text.includes("Two lines\n<b>not bold</b>"));
+  assert.ok(m.html.split(tokenIn(m)).length > 2, "the button and the copy of the link");
+  assert.ok(!/Nirantar/i.test(m.html + m.text));
+
+  // The default sender: no click tracking on a signing link, sent by the workspace, under a category.
+  const sent = [];
+  const emailPath = require.resolve("../src/email.js");
+  const adminPath = require.resolve("../src/lib/admin.js");
+  const before = [require.cache[emailPath], require.cache[adminPath]];
+  require.cache[emailPath] = { id: emailPath, filename: emailPath, loaded: true, exports: { sendEmailInternal: async (x) => { sent.push(x); } } };
+  require.cache[adminPath] = { id: adminPath, filename: adminPath, loaded: true, exports: { admin: {}, db: {} } };
+  try {
+    await require("../src/documents/context").defaultDeps().sendEmail({ accountId: "s1", to: "a@b.test", subject: "S", html: "H", text: "T", senderName: "Acme Co" });
+  } finally {
+    require.cache[emailPath] = before[0];
+    require.cache[adminPath] = before[1];
+  }
+  assert.deepEqual(sent, [{ to: "a@b.test", subject: "S", html: "H", text: "T", subAccountId: "s1", category: "document", disableTracking: true, senderName: "Acme Co" }]);
+});
+
+test("emails: an unsubscribe does not stop a document, Do Not Disturb on all channels does, the signed copy always goes", async () => {
+  const { contactRefuses } = require("../src/lib/transactionalEmail");
+  assert.deepEqual([{ dnd_settings: { email: true } }, { email_dnd: true }, { dnd_settings: { all: true } }, { dnd: { all: true } }, null].map((c) => contactRefuses(c)), [false, false, true, true, false]);
+  assert.equal(contactRefuses({ dnd_settings: { all: true } }, { asked: true }), false);
+  for (const [dnd, delivered] of [[{ email: true }, 1], [{ all: true }, 0]]) {
+    const h = setup();
+    h.put("Contact", "c1", { ...h.get("Contact", "c1"), dnd_settings: dnd });
+    const out = await h.svc.send({ accountId: "s1", documentId: "d1", origin: ORIGIN, sender: h.sender });
+    assert.equal(h.emails.length, delivered);
+    if (!delivered) assert.match(out.failed[0].error, /Do Not Disturb/);
+  }
+});
+
+test("emails to the team: declined documents through the notification emails, completed ones once, and only while on the team", async () => {
+  const { h } = await sentDoc();
+  await http(h.svc, { method: "POST", path: "/decline", body: { t: tokenIn(h.emails[0]), reason: "Too expensive" } });
+  const queued = () => h.all("NotificationEmail").filter((q) => q.type === "document");
+  assert.deepEqual(queued().map((q) => [q.user_id, q.sub_account_id, q.title]), [["u1", "s1", "Declined: Service Agreement for Jane"]]);
+
+  async function complete(user) {
+    const x = setup({ doc: draft({ signing_order: "parallel" }) });
+    x.put("Users", "u1", { ...x.get("Users", "u1"), ...user });
+    await x.svc.send({ accountId: "s1", documentId: "d1", origin: ORIGIN, sender: x.sender });
+    const [jane, sam] = [x.emails.find((m) => m.to === "jane@example.com"), x.emails.find((m) => m.to === "owner@acme.com")].map(tokenIn);
+    x.emails.length = 0;
+    await sign(x.svc, jane, clientSubmission());
+    await sign(x.svc, sam, { signature: { type: "type", text: "Sam Owner" }, initials: { type: "type", text: "SO" } });
+    return { x, appMails: x.emails.filter((m) => m.text.includes("/account/s1/documents/d1")) };
+  }
+  const on = await complete({});
+  assert.equal(on.appMails.length, 1);
+  assert.equal(on.x.all("NotificationEmail").length, 0, "the sender's own email is the only one");
+  assert.equal(on.x.all("Notification").length, 1);
+  const left = await complete({ assigned_subaccounts: [] });
+  assert.equal(left.appMails.length, 0, "no longer on the team");
+  const off = await complete({ notifications: { email: false } });
+  assert.equal(off.appMails.length, 0, "emails switched off");
+  assert.equal(off.x.all("Notification").length, 1, "the bell stays");
 });
