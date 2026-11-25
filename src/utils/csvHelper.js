@@ -704,6 +704,13 @@ export function importWriteError(err) {
   return String(err?.message || "Could not be saved").slice(0, 200);
 }
 
+/**
+ * Up to 2,000 rows go out at once, then 40 a second: the triggers that follow every contact (audit log, lead score,
+ * workflows) keep up with about 35-40 a second, and a faster import would hold up other people's workflows.
+ * 75,000 rows take about half an hour.
+ */
+export const IMPORT_PACE = Object.freeze({ perSecond: 40, burst: 2000 });
+
 /** Saves import operations ({ kind: "create" | "update", id, data }) to Firestore, 200 in one batched write. */
 const firestoreImportWriter = {
   newId: () => doc(collection(db, "Contact")).id,
@@ -724,6 +731,7 @@ const firestoreImportWriter = {
   addToTags: (tags) => arrayUnion(...tags),
   batchSize: 200,
   inFlight: 4,
+  pace: IMPORT_PACE,
 };
 
 /** A writer that saves one contact at a time ({ add(data) -> { id }, update(id, data) }): 15 side by side. */
@@ -840,6 +848,7 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
     batchSize: writer.batchSize,
     inFlight: writer.inFlight,
     singles: writer.singles,
+    pace: writer.pace || null,
     shouldStop: importMeta?.shouldStop,
     retry: importMeta?.retry,
     onResult: (i, res) => {

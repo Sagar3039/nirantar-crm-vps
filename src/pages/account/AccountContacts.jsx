@@ -34,7 +34,7 @@ import CustomFieldsTab from "@/components/contacts/CustomFieldsTab";
 import PhoneInput from "@/components/ui/phone-input";
 import { runBackgroundImport } from "@/lib/backgroundImport";
 import {
-  parseContactsCsvReport,
+  parseContactsCsvFile,
   exportContactsToCsv,
   downloadCsvFile
 } from "@/utils/csvHelper";
@@ -899,26 +899,24 @@ export default function AccountContacts() {
     const startedAt = new Date().toISOString();
     const fileName = file.name;
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const text = event.target?.result;
-      if (!text) {
-        toast.error("Empty file");
-        return;
-      }
-
-      // Columns are matched like the import wizard: custom fields by name / key into custom_fields[<field id>].
-      const { contacts: parsed, rejected } = parseContactsCsvReport(text, accountId, fileName, { customFields: contactFieldDefs });
-      if (parsed.length === 0) {
-        toast.error("No valid contact records found in CSV");
-        return;
-      }
-
-      setCsvPreview({ contacts: parsed, rejected, fileName, startedAt });
-    };
-
-    reader.readAsText(file);
     if (fileInputRef.current) fileInputRef.current.value = "";
+    const id = toast.loading(`Reading ${fileName}…`);
+    try {
+      // Columns are matched like the import wizard: custom fields by name / key into custom_fields[<field id>].
+      const read = await parseContactsCsvFile(file, accountId, {
+        customFields: contactFieldDefs,
+        onProgress: ({ percent }) => toast.loading(`Reading ${fileName}… ${Math.round(percent || 0)}%`, { id })
+      });
+      if (!read?.contacts.length) {
+        toast.error("No valid contact records found in CSV", { id });
+        return;
+      }
+      toast.dismiss(id);
+      setCsvPreview({ contacts: read.contacts, rejected: read.rejected, fileName, startedAt });
+    } catch (err) {
+      console.error("CSV could not be read:", err);
+      toast.error("The file could not be read.", { id });
+    }
   };
 
   const confirmCsvImport = async () => {

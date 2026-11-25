@@ -11,7 +11,7 @@ import {
 } from '../src/utils/csvHelper.js';
 import { buildContactImportRecords, buildContactImportRecordsAsync, autoMapContactColumns, contactImportFields } from '../src/lib/contactImportModel.js';
 import { findExistingForImport, stampImportIds, storedEmailForms, storedFormats, storedPhoneForms } from '../src/lib/importDuplicates.js';
-import { isTransientError, withRetry } from '../src/lib/importRun.js';
+import { createPacer, isTransientError, saveInBatches, withRetry } from '../src/lib/importRun.js';
 
 const fast = { wait: async () => {} };
 const err = (code, message = code) => Object.assign(new Error(message), { code });
@@ -476,4 +476,36 @@ describe('chunked CSV reader', () => {
     const strip = (r) => ({ ...r, contacts: r.contacts.map(({ created_date: _c, updated_at: _u, ...c }) => c) });
     assert.deepEqual(strip(await parseContactsCsvFile(new File([csv], 'a.csv'), 'acc1')), strip(parseContactsCsvReport(csv, 'acc1', 'a.csv', { customFields: [] })));
   });
+});
+
+describe('pace of a large import (the triggers behind every contact must keep up)', () => {
+  const clock = () => { let t = 0; return { now: () => t, pause: async (ms) => { t += ms; }, add: (ms) => { t += ms; } }; };
+  it('a burst goes out at once, then the average rate holds', async () => {
+    const c = clock();
+    const wait = createPacer({ perSecond: 40, burst: 2000, now: c.now, pause: c.pause });
+    for (let i = 0; i < 10; i++) await wait(200);
+    assert.equal(c.now(), 0, '2,000 rows without waiting');
+    for (let i = 0; i < 365; i++) await wait(200); // 75,000 rows in all
+    const minutes = c.now() / 60000;
+    assert.ok(minutes > 29 && minutes < 32, `75,000 rows take ${minutes.toFixed(1)} min`);
+  });
+  it('time spent asleep (a hidden tab) is made up for', async () => {
+    const c = clock();
+    const wait = createPacer({ perSecond: 40, burst: 0, now: c.now, pause: c.pause });
+    await wait(200);
+    c.add(60000);
+    const before = c.now();
+    for (let i = 0; i < 11; i++) await wait(200); // 2,200 of the 2,400 a minute allows
+    assert.equal(c.now(), before);
+  });
+  it('cancel does not wait for the pace', async () => {
+    const c = clock();
+    let stop = false;
+    const pause = async (ms) => { c.add(ms); stop = true; };
+    const saved = [];
+    const r = await saveInBatches(1000, (i) => ({ kind: 'create', id: String(i) }), { commit: async (ops) => { saved.push(...ops); }, saveOne: async () => {}, batchSize: 100, inFlight: 1, shouldStop: () => stop, pace: { perSecond: 1, burst: 200, now: c.now, pause } });
+    assert.equal(r.stopped, true);
+    assert.equal(saved.length, 200);
+  });
+  it('no pace: never waits', async () => { await createPacer()(1e9); });
 });

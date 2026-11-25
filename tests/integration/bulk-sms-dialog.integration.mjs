@@ -115,7 +115,7 @@ const from = byId('bulk-sms-from');
 check('From phone number lists the sub-account numbers, default first', from && [...from.options].map((o) => o.value).join() === '+15550000000,+15550000001' && from.value === '+15550000000', from ? [...from.options].map((o) => o.textContent).join(' | ') : 'missing');
 check('Pick an SMS template lists templates / snippets', Boolean(labelled(/^Pick an SMS template$/)) && text(byId('bulk-sms-template')).includes('Diwali greeting'));
 check('SMS Message toolbar: media, emoji, custom values, more', ['Insert media', 'Insert emoji', 'Custom values', 'More options'].every((l) => btn(l, dlg())), [...dlg().querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).filter(Boolean).join(','));
-check('Attach files (max 5 MB each)', text(dlg()).includes('Attach files (max 5 MB each)'));
+check('attaching a file: one way only, in the toolbar\'s More menu', !text(dlg()).includes('Attach files (max 5 MB each)') && Boolean(btn('More options', dlg())));
 const radios = [...dlg().querySelectorAll('input[type="radio"]')];
 check('Mode: three choices, all at once by default', radios.length === 3 && radios[0].checked && ['Send all at once', 'Send at scheduled time', 'Send in drip mode'].every((l) => text(dlg()).includes(l)));
 check('consent checkbox text', text(dlg()).includes('I confirm all in this list have consented to hear from us'));

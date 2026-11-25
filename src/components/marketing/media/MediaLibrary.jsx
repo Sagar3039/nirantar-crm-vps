@@ -35,7 +35,7 @@ import {
 import { useMediaLibrary } from "./useMediaLibrary";
 import { useMediaUploads, filesFromDrop } from "./useMediaUploads";
 import { MediaThumb, UploadList, UsageMeter, DriveMark, CanvaMark, EmptyArt, FolderGlyph, ACCEPT_ATTR } from "./MediaParts";
-import { MoveDialog, DetailsDialog, ImportUrlDialog, AiImageDialog, SetupDialog, UsageDialog, TrashDialog } from "./MediaDialogs";
+import { MoveDialog, DetailsDialog, ImportUrlDialog, AiImageDialog, SetupDialog, UsageDialog } from "./MediaDialogs";
 import { StockPanel, DrivePanel, CanvaPanel, importWithDrivePicker } from "./MediaSources";
 import { connectSource } from "./integrations";
 
@@ -508,7 +508,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
           {canDelete ? (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => deleteKeys([item.key])} className="text-red-300 focus:text-red-200"><Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />Move to Trash</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => deleteKeys([item.key])} className="text-red-300 focus:text-red-200"><Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />Delete</DropdownMenuItem>
             </>
           ) : null}
         </DropdownMenuContent>
@@ -570,7 +570,6 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
           <DropdownMenuItem onSelect={() => { setSource("my"); selectAll(); }} disabled={!orderKeys.length}><CheckSquare aria-hidden="true" className="mr-2 h-4 w-4" />Select All</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => downloadKeys([selectionKey("folder", folder)])} disabled={!files.length}><Download aria-hidden="true" className="mr-2 h-4 w-4" />Download All in This Folder</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setDialog("usage")}><HardDrive aria-hidden="true" className="mr-2 h-4 w-4" />Storage Usage</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setDialog("trash")}><Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />Trash</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => { lib.reload(); lib.refreshStatus(); }}><RefreshCw aria-hidden="true" className="mr-2 h-4 w-4" />Refresh</DropdownMenuItem>
         </DropdownMenuContent>
@@ -870,7 +869,6 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
         }}
       />
       <UsageDialog open={dialog === "usage"} onOpenChange={(o) => !o && setDialog(null)} files={files} limitBytes={status?.limitBytes} />
-      <TrashDialog open={dialog === "trash"} onOpenChange={(o) => !o && setDialog(null)} />
       <SetupDialog which={setup} status={status} onOpenChange={(o) => !o && setSetup(null)} />
     </div>
   );

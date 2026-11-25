@@ -77,6 +77,30 @@ export async function runPool(list, limit, worker, { shouldStop = null } = {}) {
   if (failed) throw failed;
 }
 
+/* ---- pace -------------------------------------------------------------------------------------------------------- */
+
+/**
+ * Keeps a large import from going faster than the server can follow up (every saved contact runs the audit log, lead
+ * score and workflow triggers; a flood would hold up everyone's workflows). wait(count) resolves when `count` more may
+ * be saved: `burst` at once, then `perSecond` on average. Time a hidden tab spent waiting is made up for afterwards.
+ */
+export function createPacer({ perSecond = 0, burst = 0, now = Date.now, pause = sleep } = {}) {
+  let start = null;
+  let sent = 0;
+  return async (count, shouldStop = null) => {
+    if (!perSecond) return;
+    if (start === null) start = now();
+    for (;;) {
+      const over = sent + count - burst - ((now() - start) / 1000) * perSecond;
+      if (over <= 0 || shouldStop?.()) {
+        sent += count;
+        return;
+      }
+      await pause(Math.min(2000, Math.ceil((over / perSecond) * 1000)));
+    }
+  };
+}
+
 /* ---- saving ------------------------------------------------------------------------------------------------------ */
 
 /** After this many refused single saves of one kind (and none that worked), the rest of that kind is not tried. */
@@ -89,12 +113,14 @@ const DENIED_ENOUGH = 25;
  * A batch that was refused although each of its operations is accepted alone was too much for one request: the next ones
  * are half as large. A batch is tried again after a transient error (the same operations: ids are made beforehand, so nothing is doubled).
  * When that keeps failing the run stops: `fatal` is that error, what was saved stays saved.
+ * pace: { perSecond, burst } (createPacer) - how fast the batches may go out.
  * onResult(i, { ok, kind, op?, error? }) per operation; onBatch(size) after each batch; shouldStop() is asked before each.
  * -> { stopped, fatal }
  */
 export async function saveInBatches(count, makeOp, {
-  commit = null, saveOne, batchSize = 200, inFlight = 4, singles = 10, shouldStop = null, onResult = () => {}, onBatch = null, retry = {},
+  commit = null, saveOne, batchSize = 200, inFlight = 4, singles = 10, shouldStop = null, onResult = () => {}, onBatch = null, retry = {}, pace = null,
 } = {}) {
+  const pacer = pace ? createPacer(pace) : null;
   const worked = new Set();
   const denied = new Map(); // kind -> { n, error }
   const refused = (kind) => (!worked.has(kind) && (denied.get(kind)?.n || 0) >= DENIED_ENOUGH ? denied.get(kind).error : null);
@@ -156,6 +182,13 @@ export async function saveInBatches(count, makeOp, {
       const from = next;
       next = Math.min(count, from + perBatch);
       const size = next - from;
+      if (pacer) {
+        await pacer(size, shouldStop);
+        if (shouldStop?.()) {
+          stopped = true;
+          return;
+        }
+      }
       const group = [];
       for (let i = from; i < from + size; i++) group.push({ i, op: makeOp(i) });
       try {

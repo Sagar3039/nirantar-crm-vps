@@ -25,6 +25,7 @@ export const LARGE_PREVIEW = 300;
 
 const COUNT_TTL_MS = 60 * 1000;
 const IN_LIMIT = 30; // Firestore "in" takes at most 30 values
+const ID_LIMIT = 10; // ids per query: the security rules check each one, and refuse more than about 15 at a time
 
 const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 const contactsOf = (accountId, ...conds) => query(collection(db, "Contact"), where("sub_account_id", "==", accountId), ...conds);
@@ -92,7 +93,7 @@ export async function getContactsByIds(accountId, ids) {
   const out = new Map();
   if (!accountId || !list.length) return out;
   const chunks = [];
-  for (let i = 0; i < list.length; i += IN_LIMIT) chunks.push(list.slice(i, i + IN_LIMIT));
+  for (let i = 0; i < list.length; i += ID_LIMIT) chunks.push(list.slice(i, i + ID_LIMIT));
   const readChunk = async (chunk) => {
     try {
       return docsOf(await getDocs(contactsOf(accountId, where(documentId(), "in", chunk))));

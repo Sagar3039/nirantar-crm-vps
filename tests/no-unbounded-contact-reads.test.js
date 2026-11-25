@@ -15,15 +15,13 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Files whose reads are bounded elsewhere (other owners). Take an entry out once its file has none left. */
-const OWNED_ELSEWHERE = [
-  /^src\/components\/contacts\/ImportWizard\.jsx$/,
-  /^src\/lib\/backgroundImport\.js$/,
-  /^src\/utils\/csvHelper\.js$/,
-];
+const OWNED_ELSEWHERE = [];
 
 /** The shared read helpers themselves: contactsData builds every query from contactsOf(accountId, ...conds). */
 const HELPERS = new Set([
   'src/lib/contactsData.js',
+  // Import duplicate check: looks up the file's own ids / emails / phones ('in', a few dozen values a query).
+  'src/lib/backgroundImport.js',
   // Query builders: every caller in the file adds limit(...) (checked below: no caller without one).
   'src/components/conversations/useInboxMessages.js',
   'src/components/conversations/ManualActionsView.jsx',

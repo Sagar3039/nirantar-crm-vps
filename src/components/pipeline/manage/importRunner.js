@@ -119,7 +119,7 @@ export async function runOpportunityImport(plan, meta, onProgress) {
 
   // 1. Contacts
   let contactsCreated = 0;
-  for (let i = 0; i < contacts.length; i += CHUNK) {
+  for (let i = 0; i < contacts.length && !tracker.cancelRequested; i += CHUNK) {
     const chunk = contacts.slice(i, i + CHUNK);
     const batch = writeBatch(db);
     const refs = chunk.map((c) => {
@@ -147,6 +147,7 @@ export async function runOpportunityImport(plan, meta, onProgress) {
   const ops = [];
   for (const e of live) {
     const pending = e.contactRef?.pending;
+    if (pending && !pending.id && !pending.error) continue; // cancelled before its contact was created
     if (pending?.error) {
       setOutcome(e, "failed", `Couldn't create the contact: ${pending.error}`);
       continue;
@@ -169,7 +170,7 @@ export async function runOpportunityImport(plan, meta, onProgress) {
   }
   tick(live.length - ops.length);
 
-  for (let i = 0; i < ops.length; i += CHUNK) {
+  for (let i = 0; i < ops.length && !tracker.cancelRequested; i += CHUNK) {
     const chunk = ops.slice(i, i + CHUNK);
     const batch = writeBatch(db);
     for (const op of chunk) {
@@ -187,10 +188,15 @@ export async function runOpportunityImport(plan, meta, onProgress) {
     tick(chunk.length);
   }
 
+  // Cancel was pressed: what is saved stays, the rest is listed as not imported.
+  const cancelled = Boolean(tracker.cancelRequested) && live.some((e) => !outcome.has(e));
+  if (cancelled) for (const e of live) if (!outcome.has(e)) setOutcome(e, "skipped", "Cancelled before this row was imported");
+
   // Folded rows share the fate of the opportunity they were merged into.
   for (const e of folded) {
     const target = outcome.get(e.target.pending);
-    if (target?.outcome === "created") setOutcome(e, "updated", `Merged into the opportunity from row ${e.target.pending.row.line}`);
+    if (cancelled && target?.outcome === "skipped") setOutcome(e, "skipped", target.reason);
+    else if (target?.outcome === "created") setOutcome(e, "updated", `Merged into the opportunity from row ${e.target.pending.row.line}`);
     else setOutcome(e, "failed", target?.reason || "The opportunity from an earlier row wasn't created");
   }
 
@@ -213,6 +219,7 @@ export async function runOpportunityImport(plan, meta, onProgress) {
     ...warned.flatMap((r) => r.warnings.map((w) => ({ row: r.line, label: r.title || "", reason: w, outcome: "warning" }))),
   ]);
   const bulkActionStatus = await tracker.finish({
+    cancelled,
     stats: {
       processed: results.length, succeeded: counts.created + counts.updated, failed: counts.failed, skipped: counts.skipped,
       created: counts.created, updated: counts.updated, contacts_created: contactsCreated,
@@ -220,5 +227,5 @@ export async function runOpportunityImport(plan, meta, onProgress) {
     }
   });
 
-  return { results, counts, bulkActionId: tracker.id, bulkActionStatus };
+  return { results, counts, cancelled, bulkActionId: tracker.id, bulkActionStatus };
 }
