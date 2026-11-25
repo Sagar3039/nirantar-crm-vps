@@ -23,7 +23,9 @@
  * review_received, missed_call, subaccount_created, access_request, access_request_resolved, workflow, document,
  * account_deletion (dataRights/deletion.js: a workspace / the agency was scheduled for deletion, or a login deleted),
  * suggestion_update / suggestion_answer (agency/ideas.js: a suggestion they follow changed status / the team replied),
- * suggestion_new (platform admins: new suggestions, one entry an hour).
+ * suggestion_new (platform admins: new suggestions, one entry an hour),
+ * support_reply / support_status (support/service.js: the team answered their request / changed its status),
+ * support_new (platform admins: new support messages, one entry an hour).
  */
 
 const NOTIFICATION_TYPES = Object.freeze([
@@ -31,6 +33,7 @@ const NOTIFICATION_TYPES = Object.freeze([
   "form_submitted", "payment_received", "payment_failed", "review_received", "missed_call", "subaccount_created",
   "access_request", "access_request_resolved", "workflow", "document", "account_deletion",
   "suggestion_update", "suggestion_answer", "suggestion_new",
+  "support_reply", "support_status", "support_new",
 ]);
 
 const ADMIN_ROLES = ["sub_account_admin", "sub_account_owner", "subaccount_admin"];

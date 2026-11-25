@@ -100,6 +100,7 @@ export const NOTIFICATION_CATEGORIES = [
   { key: "payments", label: "Payments", types: ["payment_received", "payment_failed"] },
   { key: "access", label: "Access requests", types: ["access_request", "access_request_resolved"] },
   { key: "suggestions", label: "Suggestions", types: ["suggestion_update", "suggestion_answer", "suggestion_new"] },
+  { key: "support", label: "Support", types: ["support_reply", "support_status", "support_new"] },
   { key: "other", label: "Other", types: [] },
 ];
 

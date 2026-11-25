@@ -184,7 +184,8 @@
     "startBulkMessage",
     "verifyOtp",
     "socialInvite",
-    "customSchema"
+    "customSchema",
+    "support"
   ],
   "_http_outside_central": [
     "metaOAuthCallback",

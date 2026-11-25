@@ -936,6 +936,10 @@
     "src/sites/api.js",
     "submitForm"
   ],
+  "support": [
+    "src/support/api.js",
+    "support"
+  ],
   "syncCalendarNow": [
     "src/calendarSync.js",
     "syncCalendarNow"

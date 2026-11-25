@@ -235,6 +235,9 @@ module.exports = {
   billingNoticeTick: require("./src/billing/billingJobs").billingNoticeTick, // daily: trial ends in 7 / 3 / 1 days
   billingReconcile: require("./src/billing/billingJobs").billingReconcile, // nightly: provider payments vs invoices / wallets
 
+  // Customer support (src/support): requests people send, their private threads, the platform admins' inbox.
+  support: require("./src/support/api").support,
+
   // Custom fields, custom values and their folders: the only way to create or rename one (no duplicates, src/customSchema).
   customSchema: require("./src/customSchema/api").customSchema,
 

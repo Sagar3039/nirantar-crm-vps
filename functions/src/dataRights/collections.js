@@ -81,6 +81,9 @@ const EXCLUDED_COLLECTIONS = {
   QuickNote: "Personal scratchpad notes, private to each team member.",
   Notification: "Each person's own bell notifications.",
   AccessRequest: "Requests for access between team members.",
+  // support/service.js. Deleted with the person's login (support/erasure.js) or with the workspace.
+  SupportRequest: "Each person's own requests to Nirantar support, private to them.",
+  SupportMessage: "The messages of each person's own requests to Nirantar support, private to them.",
   // Internal bookkeeping with no customer content.
   AutomationLock: "Internal workflow enrollment locks.",
   AutomationState: "Internal workflow step counters.",

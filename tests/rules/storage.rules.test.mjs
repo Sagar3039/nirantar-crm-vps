@@ -151,6 +151,18 @@ describe('storage.rules (emulator)', { skip }, () => {
     await assertFails(put('ownerA', 'exports/S1/media-zips/2_x.zip', 10, 'application/zip'));
   });
 
+  it('support screenshots (support/{account}/{request}) are server-only, for their sender and platform admins too', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref('support/S1/r1/a.png').put(bytes(), { contentType: 'image/png' });
+    });
+    for (const who of ['staffS1', 'ownerA', 'pa']) {
+      await assertFails(store(who).ref('support/S1/r1/a.png').getMetadata());
+      await assertFails(store(who).ref('support/S1/r1/a.png').getDownloadURL());
+      await assertFails(put(who, 'support/S1/r1/b.png', 10, 'image/png'));
+      await assertFails(store(who).ref('support/S1/r1/a.png').delete());
+    }
+  });
+
   it('suggestion screenshots (suggestions/{id}) are server-only, for platform admins too', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await ctx.storage().ref('suggestions/i1/a.png').put(bytes(), { contentType: 'image/png' });

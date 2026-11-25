@@ -17,6 +17,7 @@
  */
 const core = require("./core");
 const { eraseUserFromIdeas } = require("../agency/ideasErasure");
+const { eraseUserFromSupport } = require("../support/erasure");
 
 /** Every collection whose documents belong to one sub-account through `sub_account_id`. */
 const TENANT_COLLECTIONS = [
@@ -58,6 +59,8 @@ const TENANT_COLLECTIONS = [
   "SocialOAuthState", "SocialPending", "SocialInvite",
   // Keeps custom field / custom value names unique (functions/src/customSchema/service.js)
   "CustomSchemaLock",
+  // Support requests sent from the sub-account and their threads (functions/src/support); screenshots: storagePrefixes
+  "SupportRequest", "SupportMessage",
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that
@@ -87,7 +90,7 @@ function registryCollections() {
 }
 /** Uploaded files of a sub-account live under these Cloud Storage prefixes (storage.rules). */
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
-const storagePrefixes = (accountId) => (SAFE_ID.test(String(accountId || "")) ? [`accounts/${accountId}/`, `exports/${accountId}/`] : []);
+const storagePrefixes = (accountId) => (SAFE_ID.test(String(accountId || "")) ? [`accounts/${accountId}/`, `exports/${accountId}/`, `support/${accountId}/`] : []);
 
 class LifecycleError extends Error {
   constructor(code, message) {
@@ -592,6 +595,7 @@ function createLifecycle({
       if (deleteAuthUser) await deleteAuthUser(d.id).catch((e) => console.warn("[lifecycle] auth delete failed:", e.message));
       // What they wrote on the platform-wide suggestions board becomes anonymous; their screenshots and votes go.
       await eraseUserFromIdeas(db, d.id, { removeFile: purgeFiles });
+      await eraseUserFromSupport(db, d.id, { removeFile: purgeFiles }); // requests sent from the agency view
       await col("Users").doc(d.id).delete();
       removedUsers++;
     }

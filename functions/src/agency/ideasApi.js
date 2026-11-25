@@ -65,13 +65,16 @@ const PER_MINUTE = {
 const PER_DAY = { create: 10, comment: 60, screenshots: 12 };
 const BUCKET = { unvote: "vote", unfollow: "follow", popular_tags: "list", comments: "get" };
 
-/** Anyone who works in the CRM. People whose access to every sub-account was disabled are treated as suspended. */
-function assertMember(profile) {
+/**
+ * Anyone who works in the CRM. People whose access to every sub-account was disabled are treated as suspended.
+ * `what` starts the sentence somebody else reads (the support callable uses this check too).
+ */
+function assertMember(profile, what = "Suggestions are") {
   if (guard.isPlatformAdmin(profile) || guard.isAgencyOwner(profile)) return;
   const access = profile.subaccount_access && typeof profile.subaccount_access === "object" ? profile.subaccount_access : {};
   const accounts = [...new Set([...(Array.isArray(profile.assigned_subaccounts) ? profile.assigned_subaccounts : []), ...Object.keys(access)])];
   if (!profile.agency_id && !accounts.length) {
-    throw new HttpsError("permission-denied", "Suggestions are for people who belong to an agency or a sub-account.");
+    throw new HttpsError("permission-denied", `${what} for people who belong to an agency or a sub-account.`);
   }
   if (accounts.length && accounts.every((id) => access[id]?.status === "suspended")) {
     throw new HttpsError("permission-denied", "Your access has been disabled.");

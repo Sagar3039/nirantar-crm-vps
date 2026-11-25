@@ -112,7 +112,7 @@ test("the export and the purge agree on the field that names the workspace", () 
 });
 
 test("storage prefixes are only produced for a well-formed sub-account id", () => {
-  assert.deepStrictEqual(lifecycle.storagePrefixes("abc_123-X"), ["accounts/abc_123-X/", "exports/abc_123-X/"]);
+  assert.deepStrictEqual(lifecycle.storagePrefixes("abc_123-X"), ["accounts/abc_123-X/", "exports/abc_123-X/", "support/abc_123-X/"]);
   for (const bad of ["", null, undefined, "a/b", "..", "a b", "x".repeat(200), "ab/"]) {
     assert.deepStrictEqual(lifecycle.storagePrefixes(bad), [], `no prefix for ${JSON.stringify(bad)}`);
   }

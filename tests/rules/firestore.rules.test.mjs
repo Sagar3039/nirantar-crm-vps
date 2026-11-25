@@ -821,6 +821,21 @@ describe('firestore.rules (emulator)', { skip }, () => {
         await assertFails(ref(as('ownerA'), c, 'x').set({ sub_account_id: 'S1', agency_id: 'A' }));
       }
     });
+    it('support requests and their threads are closed to every browser, to the person who sent them too', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await ctx.firestore().collection('SupportRequest').doc('r1').set({ created_by: 'staffS1', sub_account_id: 'S1', agency_id: 'A', subject: 'Help', status: 'open' });
+        await ctx.firestore().collection('SupportMessage').doc('m1').set({ request_id: 'r1', kind: 'note', internal: true, body: 'x', created_by: 'pa', sub_account_id: 'S1', agency_id: 'A' });
+      });
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1', 'viewerS1']) {
+        for (const [c, id] of [['SupportRequest', 'r1'], ['SupportMessage', 'm1']]) {
+          await assertFails(ref(as(who), c, id).get());
+          await assertFails(as(who).collection(c).where('created_by', '==', who).get());
+          await assertFails(ref(as(who), c, id).update({ status: 'solved' }));
+          await assertFails(ref(as(who), c, id).delete());
+          await assertFails(ref(as(who), c, `new-${who}`).set({ created_by: who, sub_account_id: 'S1', agency_id: 'A' }));
+        }
+      }
+    });
     it('forms, folders and redirects follow sub-account tenancy', async () => {
       await assertSucceeds(ref(as('staffS1'), 'Form', 'f1').set({ sub_account_id: 'S1', agency_id: 'A', name: 'Lead form' }));
       await assertFails(ref(as('staffS1'), 'Form', 'f2').set({ sub_account_id: 'S2', agency_id: 'A' }));
