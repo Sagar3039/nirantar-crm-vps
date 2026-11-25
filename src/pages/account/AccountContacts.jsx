@@ -688,6 +688,13 @@ export default function AccountContacts() {
     return sortedContacts.slice(start, start + pageSize);
   }, [large, largeList.rows, sortedContacts, page, pageSize]);
 
+  // The contact page's previous / next follow this list's order (a large list: the page on screen).
+  const listIds = useMemo(() => {
+    if (large) return paginatedContacts.map(c => c.id);
+    const start = Math.max(0, (page - 1) * pageSize - 200);
+    return sortedContacts.slice(start, start + 500).map(c => c.id);
+  }, [large, paginatedContacts, sortedContacts, page, pageSize]);
+
   // Contacts were deleted and this page no longer exists.
   useEffect(() => {
     if (large && largeList.total !== null && !largeList.loading && page > totalPages) setPage(totalPages);
@@ -2188,7 +2195,7 @@ export default function AccountContacts() {
                       return (
                         <tr
                           key={c.id}
-                          onClick={() => navigate(detailPath, { state: { contact: c } })}
+                          onClick={() => navigate(detailPath, { state: { contact: c, contactIds: listIds } })}
                           aria-selected={isSelected}
                           className={cn(
                             "group cursor-pointer transition-colors",
@@ -2213,6 +2220,7 @@ export default function AccountContacts() {
                                     <ContactAvatar name={fullName} />
                                     <Link
                                       to={detailPath}
+                                      state={{ contact: c, contactIds: listIds }}
                                       state={{ contact: c }}
                                       onClick={e => e.stopPropagation()}
                                       className="truncate rounded font-medium text-ink hover:underline hover:decoration-line-2 hover:underline-offset-4"

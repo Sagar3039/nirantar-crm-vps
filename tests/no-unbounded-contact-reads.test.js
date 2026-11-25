@@ -16,26 +16,25 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Files whose reads are bounded elsewhere (other owners). Take an entry out once its file has none left. */
 const OWNED_ELSEWHERE = [
-  /^src\/pages\/account\/AccountContacts\.jsx$/,
-  /^src\/components\/contacts\/tabs\//,
   /^src\/components\/contacts\/ImportWizard\.jsx$/,
   /^src\/lib\/backgroundImport\.js$/,
   /^src\/utils\/csvHelper\.js$/,
-  /^src\/pages\/account\/Conversations\.jsx$/,
-  /^src\/components\/conversations\//,
-  /^src\/components\/settings\/Custom(Fields|Values)Manager\.jsx$/,
-  /^src\/pages\/Ideas\.jsx$/,
 ];
 
 /** The shared read helpers themselves: contactsData builds every query from contactsOf(accountId, ...conds). */
-const HELPERS = new Set(['src/lib/contactsData.js']);
+const HELPERS = new Set([
+  'src/lib/contactsData.js',
+  // Query builders: every caller in the file adds limit(...) (checked below: no caller without one).
+  'src/components/conversations/useInboxMessages.js',
+  'src/components/conversations/ManualActionsView.jsx',
+]);
 
 /** A condition on one of these makes the read about a given record, not about the whole sub-account. */
 const KEYED = /["']?(contact_id|deal_id|appointment_id|campaign_id|email|phone|referred_by)["']?\s*[,:]/;
 const LIMITED = /\blimit(ToLast)?\(/;
 
 const READERS = new Set(['_getDocs', '_listDocs', 'listScoped', 'listScopedAsSnap', 'listWhere', 'listWhereIn', 'getAll']);
-const WRITES = new Set(['_addDoc', '_updateDoc', '_deleteDoc', '_getDoc', 'withActorStamp', 'stamped']);
+const WRITES = new Set(['attempt', '_addDoc', '_updateDoc', '_deleteDoc', '_getDoc', 'withActorStamp', 'stamped']);
 const BOUNDED_READERS = new Set(['newestScoped', 'listScopedUpTo', 'countScoped', 'docsFor']); // docsFor: given contact ids
 const COUNTERS = /(countOf|getCountFromServer|getAggregateFromServer|agg)\(\s*$/;
 
@@ -147,4 +146,15 @@ describe('the scan itself', () => {
     assert.equal(count('_addDoc("Contact", data); _updateDoc("Contact", id, patch); useState("Contact")'), 0);
     assert.equal(count('// getDocs(collection(db, "Contact"))'), 0);
   });
+});
+
+describe('query builders are always called with a limit', () => {
+  for (const [file, builder] of [['src/components/conversations/useInboxMessages.js', 'activities'], ['src/components/conversations/ManualActionsView.jsx', 'pendingTasks']]) {
+    it(file, () => {
+      const src = withoutComments(readFileSync(path.join(root, file), 'utf8'));
+      const calls = [...src.matchAll(new RegExp(`(?<!const )\b${builder}\(`, 'g'))].map((m) => balanced(src, m.index + m[0].length - 1));
+      assert.ok(calls.length > 1, 'builder not used');
+      for (const c of calls) assert.match(c, /\blimit\(/, `${builder}${c.slice(0, 120)}`);
+    });
+  }
 });
