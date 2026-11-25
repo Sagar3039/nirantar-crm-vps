@@ -89,6 +89,10 @@ const waveFiles = [
   // Contact CSV import + custom fields: Contact fields only, header matching, typed values in custom_fields[<id>],
   // update merges per field path, export -> import round trip, values left out listed in the Bulk Action.
   'contact-import-custom-fields.test.js',
+  // Large sub-accounts (78,000 contacts): no screen reads a whole Contact / Activity collection (static scan of src), and
+  // the counts, windows, tags and lookups the screens use instead.
+  'no-unbounded-contact-reads.test.js',
+  'account-stats.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

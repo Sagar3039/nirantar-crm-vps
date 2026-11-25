@@ -103,10 +103,8 @@ const newestFirst = (a, b) => String(b.created_date || "").localeCompare(String(
 async function fetchRecentCalls(accountId, cursor) {
   const base = [where("sub_account_id", "==", accountId), where("type", "==", "call")];
   try {
-    const parts = [...base, orderBy("created_date", "desc")];
-    if (cursor) parts.push(startAfter(cursor));
-    parts.push(limit(RECENTS_PAGE));
-    const snap = await getDocs(query(collection(db, "Activity"), ...parts));
+    const after = cursor ? [startAfter(cursor)] : [];
+    const snap = await getDocs(query(collection(db, "Activity"), ...base, orderBy("created_date", "desc"), ...after, limit(RECENTS_PAGE)));
     return {
       items: snap.docs.map((d) => ({ id: d.id, ...d.data() })),
       cursor: snap.docs.length ? snap.docs[snap.docs.length - 1] : null,
