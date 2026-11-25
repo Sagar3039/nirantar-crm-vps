@@ -158,11 +158,12 @@ function createCustomSchemaService({ db, clock = () => new Date() }) {
     });
   }
 
-  async function load(tx, kind, accountId) {
+  async function loadAll(tx, kind, accountId) {
     const snap = await tx.get(col(kind).where("sub_account_id", "==", accountId));
-    const docs = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
-    return kind === "folder" ? docs.filter(N.isFieldFolder) : docs;
+    return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
   }
+  /** The sub-account's records of this kind (Folder also holds workflow folders, which are not custom field folders). */
+  const load = async (tx, kind, accountId) => (await loadAll(tx, kind, accountId)).filter((d) => kind !== "folder" || N.isFieldFolder(d));
 
   /**
    * One record from a settings page. `keyFor(data)` makes the key of a new name (null for folders); a record whose name
@@ -178,9 +179,9 @@ function createCustomSchemaService({ db, clock = () => new Date() }) {
         || (kind !== "value" && N.objectOf(previous) !== N.objectOf(data));
       const next = { ...data };
       if (keyFor && renamed) next.unique_key = keyFor(data);
-      // As before: editing an older field without a key gives it the key of its name. (Not values: two older values
-      // with one name would swap which of them a merge tag shows.)
-      if (kind === "field" && !renamed && !previous.unique_key && !previous.field_key) next.unique_key = keyFor(data);
+      // As before: editing an older field without a stored key gives it the key of its name. Not values: two older
+      // values with one name would swap which of them a merge tag shows (one whose name makes no key at all can't).
+      else if (keyFor && (!K.keyOf(previous) || (kind === "field" && !previous.unique_key && !previous.field_key))) next.unique_key = keyFor(data);
       const clash = renamed ? K.find(docs, id, next, { previous }) : null;
       if (clash) throw new SchemaError("already-exists", clash.message, { field: "name", reason: clash.code, existing: clash.existing });
       const at = nowIso();
@@ -201,16 +202,19 @@ function createCustomSchemaService({ db, clock = () => new Date() }) {
   const saveFolder = async ({ input, ...rest }) => saveOne("folder", { ...rest, data: cleanFolderInput(input), keyFor: null });
 
   /**
-   * The default fields (and, with `folders`, the default folders) of a sub-account that has none. Any existing field
-   * means the account was set up before (a list that failed to load, another tab, a snapshot): nothing is added.
+   * The default fields of a sub-account that has none (any existing field means it was set up before: a list that failed
+   * to load, another tab, a snapshot). With `folders`, the default folders too: on that first visit when there is no
+   * custom field folder, and later only when there is no folder of any kind (as the page always did).
    */
   function seedDefaults({ accountId, folders = true, stamp = {} }) {
     return underLock(accountId, async (tx) => {
       const fields = await load(tx, "field", accountId);
-      const existingFolders = folders ? await load(tx, "folder", accountId) : null;
+      const allFolders = folders ? await loadAll(tx, "folder", accountId) : [];
+      const existingFolders = allFolders.filter(N.isFieldFolder);
+      const firstVisit = fields.length === 0;
       const at = nowIso();
       const result = { fields: 0, folders: 0 };
-      if (fields.length === 0) {
+      if (firstVisit) {
         for (const f of DEFAULT_FIELDS) {
           const data = { ...f, unique_key: N.customFieldKey(f.field_name, f.object_type) };
           if (KINDS.field.find(fields, null, data, { standard: false })) continue;
@@ -219,7 +223,7 @@ function createCustomSchemaService({ db, clock = () => new Date() }) {
           result.fields++;
         }
       }
-      if (existingFolders && existingFolders.length === 0) {
+      if (folders && existingFolders.length === 0 && (firstVisit || allFolders.length === 0)) {
         for (const f of DEFAULT_FOLDERS) {
           if (KINDS.folder.find(existingFolders, null, f)) continue;
           existingFolders.push(f);

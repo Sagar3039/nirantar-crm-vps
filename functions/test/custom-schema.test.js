@@ -127,6 +127,10 @@ test("names a key can't be made from still get their own key", async () => {
   assert.match(a.unique_key, /^\{\{contact\.field_[a-z0-9]+\}\}$/);
   assert.notStrictEqual(a.unique_key, b.unique_key);
   await assert.rejects(addField("बजट "), refused("already-exists"));
+  db.store.set("CustomValue/old", { name: "पता", value: "x", sub_account_id: "s1" }); // stored before: no key of its own
+  await svc.saveValue({ accountId: "s1", input: { name: "समय", value: "" } });
+  await svc.saveValue({ accountId: "s1", id: "old", input: { name: "पता", value: "y" } });
+  assert.match(db.store.get("CustomValue/old").unique_key, /^\{\{custom_values\.value_[a-z0-9]+\}\}$/);
   await assert.rejects(addField("  _-  "), refused("invalid-argument", /Field name is required/));
   await assert.rejects(addField("x".repeat(121)), refused("invalid-argument", /at most 120/));
   await assert.rejects(addField("X", { object_type: "Invoice" }), refused("invalid-argument"));
@@ -191,6 +195,11 @@ test("default fields: only in a sub-account without fields, once, even from two 
   // an account with any field was set up before
   await addField("Budget", {}, "s2");
   assert.deepStrictEqual(await svc.seedDefaults({ accountId: "s2", folders: false }), { fields: 0, folders: 0 });
+  // folders alone come back only when there is no folder of any kind
+  for (const f of all("Folder")) if (!f.folder_type) db.store.delete(`Folder/${f.id}`);
+  assert.deepStrictEqual(await svc.seedDefaults({ accountId: "s1" }), { fields: 0, folders: 0 });
+  db.store.delete("Folder/wf");
+  assert.deepStrictEqual(await svc.seedDefaults({ accountId: "s1" }), { fields: 0, folders: DEFAULT_FOLDERS.length });
 });
 
 // ------------------------------------------------------------------------------------------------ callable ----
