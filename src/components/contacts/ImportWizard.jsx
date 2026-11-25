@@ -21,7 +21,7 @@ import { runBackgroundImport } from "@/lib/backgroundImport";
 import { loadAccountContacts } from "@/lib/contactsData";
 import useAbandonGuard from "@/components/import/useAbandonGuard";
 
-const num = (n) => Number(n || 0).toLocaleString("en-US");
+const rowsText = (n) => `${Number(n || 0).toLocaleString("en-US")} row${Number(n) === 1 ? "" : "s"}`;
 
 // Sample CSV for download
 const SAMPLE_CSV = `First Name,Last Name,Email,Phone,Business Name,Job Title,Status,Contact Source,Tags,Street Address,City,State,Postal Code,Country,Website
@@ -316,8 +316,8 @@ function StepUpload({
                 <p className="text-xs font-semibold text-ink">{file.name}</p>
                 <p className="text-[11px] text-ink-3 tabular-nums" role="status">
                   {reading
-                    ? `Reading the file… ${reading.percent}% (${num(reading.rows)} rows)`
-                    : `${(file.size / 1024).toFixed(1)} KB • CSV${rowCount ? ` • ${num(rowCount)} rows` : ""}`}
+                    ? `Reading the file… ${reading.percent}% (${rowsText(reading.rows)})`
+                    : `${(file.size / 1024).toFixed(1)} KB • CSV${rowCount ? ` • ${rowsText(rowCount)}` : ""}`}
                 </p>
               </div>
             </div>
@@ -902,7 +902,7 @@ function StepVerify({
                 {file?.name || "contacts-all.csv"}
               </p>
               <p className="text-[11px] text-ink-3 mt-0.5">
-                {file ? (file.size < 1024 ? `${file.size} B` : `${(file.size / 1024).toFixed(0)} KB`) : "2 KB"} • {num(csvRows.length)} rows
+                {file ? (file.size < 1024 ? `${file.size} B` : `${(file.size / 1024).toFixed(0)} KB`) : "2 KB"} • {rowsText(csvRows.length)}
               </p>
             </div>
           </div>
@@ -1209,7 +1209,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   const dirty = Boolean(file);
   const { confirmLeave, release } = useAbandonGuard({
     active: dirty,
-    description: `Nothing has been imported yet. “${file?.name || "The file"}”${csvRows.length ? ` (${num(csvRows.length)} rows)` : ""}${currentStep > 2 ? " and the column mapping" : ""} will be discarded.`
+    description: `Nothing has been imported yet. “${file?.name || "The file"}”${csvRows.length ? ` (${rowsText(csvRows.length)})` : ""}${currentStep > 2 ? " and the column mapping" : ""} will be discarded.`
   });
   const requestClose = useCallback(async () => {
     if (await confirmLeave()) onClose?.();
