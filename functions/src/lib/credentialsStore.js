@@ -299,7 +299,7 @@ async function savePlatformEmailRecord(patch, { touch = true } = {}) {
 }
 
 /** Fields that may be emptied; every other blank value means "keep what is saved". */
-const CLEARABLE_EMAIL_FIELDS = new Set(["reply_to"]);
+const CLEARABLE_EMAIL_FIELDS = new Set(["reply_to", "from_email", "sender_name"]);
 
 async function upsertEmailSettingsDoc(accountId, fields, agencyId = null) {
   const existing = await getEmailSettingsDoc(accountId);

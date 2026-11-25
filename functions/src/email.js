@@ -351,6 +351,7 @@ async function emailStatus(accountKey) {
   return {
     provider: sender.provider || "ses",
     mode,
+    level: sender.level, // whose account carries the mail: "own" | "agency" | "platform"
     connected: sender.ready,
     inherited: Boolean(accountKey) && mode === "platform",
     platform_available: Boolean(require("./lib/emailProvider").platformProvider(ctx.platform) && ctx.platform?.from_email),

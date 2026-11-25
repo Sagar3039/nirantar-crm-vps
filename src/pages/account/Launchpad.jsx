@@ -342,7 +342,7 @@ export default function Launchpad() {
       const hasConversations = numConvs > 0;
       const hasAutomations = numAutos > 0;
       // A sender is set up in Settings > Email Services (the business email alone does not count).
-      const senderEmail = (emailStatus?.connected && emailStatus?.from_email) || accData?.sender_email || "";
+      const senderEmail = (emailStatus?.connected && (emailStatus?.effective_from || emailStatus?.from_email)) || accData?.sender_email || "";
       const hasEmailSettings = Boolean(senderEmail);
       const hasStaff = numStaff > 0;
 

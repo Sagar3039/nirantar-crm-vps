@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Section, StatusPill } from "@/components/app/kit";
 import { getTwilioStatus } from "@/lib/twilioCredentialsService";
 import { getEmailStatus } from "@/lib/emailService";
+import { emailSummary } from "@/lib/emailModel";
 import { listMailboxConnections, MAILBOX_PROVIDERS } from "@/lib/mailboxService";
 import { getSmsSettings } from "@/lib/smsProviderApi";
 
@@ -39,7 +40,7 @@ export default function ConversationProviders({ accountId }) {
 
   if (loading) return <Section><p className="text-[13px] text-ink-3">Loading…</p></Section>;
 
-  const sendgridConnected = Boolean(email?.connected || email?.configured);
+  const mail = emailSummary(email);
   const mailboxLabel = mailboxes.length
     ? mailboxes.map((m) => `${MAILBOX_PROVIDERS[m.provider]?.label || m.provider}${m.email ? ` (${m.email})` : ""}`).join(", ")
     : null;
@@ -65,11 +66,11 @@ export default function ConversationProviders({ accountId }) {
             </li>
           )}
           <li className="flex items-center justify-between gap-4 py-3">
-            <div>
-              <p className="text-[13.5px] font-medium text-ink">SendGrid (Email)</p>
-              <p className="text-[12.5px] text-ink-3">{sendgridConnected ? (email?.from_email ? `Sends from ${email.from_email}` : "API key saved.") : "Add a key under Email Services."}</p>
+            <div className="min-w-0">
+              <p className="text-[13.5px] font-medium text-ink">Email</p>
+              <p className="break-words text-[12.5px] text-ink-3">{mail.detail || "Its status could not be read."}{mail.ready ? ` (${mail.carrier})` : ""}</p>
             </div>
-            <StatusPill tone={sendgridConnected ? "green" : "amber"}>{sendgridConnected ? "Connected" : "Not connected"}</StatusPill>
+            <StatusPill tone={mail.tone} className="shrink-0">{mail.label}</StatusPill>
           </li>
           <li className="flex items-center justify-between gap-4 py-3 last:pb-0">
             <div>
@@ -88,7 +89,7 @@ export default function ConversationProviders({ accountId }) {
           ) : (
             <li>SMS, MMS, WhatsApp and calls go through Twilio.</li>
           )}
-          <li>Email goes from the sender&apos;s own connected Gmail / Outlook mailbox when they have one (they can pick which one in the composer), otherwise through SendGrid as this sub-account&apos;s sender.</li>
+          <li className="break-words">Email goes from the sender&apos;s own connected Gmail / Outlook mailbox when they have one (they can pick which one in the composer), otherwise through this sub-account&apos;s email service{mail.from ? ` as ${mail.from}` : ""} (Settings → Email Services).</li>
         </ul>
       </Section>
     </>

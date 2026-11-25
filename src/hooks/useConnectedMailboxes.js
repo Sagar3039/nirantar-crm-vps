@@ -6,7 +6,7 @@ import { listMailboxConnections } from "@/lib/mailboxService";
  * selected as the sending account in a composer. The selection defaults to
  * the user's default mailbox (set on the profile page), else the first
  * connected one. `selectedProvider === null` means no mailbox is connected
- * and the workspace SendGrid sender is used.
+ * and the workspace's email service is used.
  */
 export function useConnectedMailboxes({ enabled = true } = {}) {
   const [loading, setLoading] = useState(enabled);

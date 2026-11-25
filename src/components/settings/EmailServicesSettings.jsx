@@ -1,752 +1,339 @@
-import { useState, useEffect } from "react";
-import {
-  getEmailStatus,
-  saveEmailSettings,
-  sendEmail,
-  validateSendGridKey,
-  validateSesCredentials,
-  createEmailIdentity,
-  getEmailIdentityStatus,
-} from "@/lib/emailService";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { Loader2, Lock, PlugZap, RefreshCw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Mail,
-  CheckCircle2,
-  XCircle,
-  Loader2,
-  Send,
-  PlugZap,
-  Lock,
-  Globe,
-  Copy,
-  Check,
-  ShieldCheck,
-  AlertTriangle,
-  RefreshCw,
-} from "lucide-react";
-import { PageHeader, Section, StatusPill } from "@/components/app/kit";
+import { Field, PageHeader, Section, StatusPill } from "@/components/app/kit";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
-import { toast } from "sonner";
+import { AwsKeyFields, Block, DomainPill, Live, Notice, PolicyBlock, RadioCard, RegionField, SandboxNotice, SecretField, TextLink } from "@/components/settings/email/parts";
+import WorkspaceDomain from "@/components/settings/email/WorkspaceDomain";
+import { useAuth } from "@/lib/AuthContext";
+import { getEmailStatus, saveEmailSettings, sendTestEmail, validateSendGridKey, validateSesCredentials } from "@/lib/emailService";
+import { userErrorMessage } from "@/lib/errorMessage";
+import { cn } from "@/lib/utils";
+import {
+  IAM_CONSOLE_URL, activeOption, carrierLabel, domainOf, emailForm, emailFormErrors, emailOptions, emailPayload, emailStatus, emailSummary,
+  iamPolicy, isEmail, senderLine, typedKeys,
+} from "@/lib/emailModel";
 
 const DEFAULT_SUB_ACCOUNT_ID = "agency_default";
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const FIELD_ID = { access_key_id: "es-access-key", secret_access_key: "es-secret-key", from_email: "es-from", reply_to: "es-reply-to" };
 
-const AWS_REGIONS = [
-  { value: "ap-southeast-2", label: "Asia Pacific (Sydney) — ap-southeast-2" },
-  { value: "us-east-1", label: "US East (N. Virginia) — us-east-1" },
-  { value: "us-west-2", label: "US West (Oregon) — us-west-2" },
-  { value: "eu-west-1", label: "Europe (Ireland) — eu-west-1" },
-  { value: "ap-south-1", label: "Asia Pacific (Mumbai) — ap-south-1" },
-  { value: "ap-southeast-1", label: "Asia Pacific (Singapore) — ap-southeast-1" },
-];
-
+/**
+ * How a sub-account's (or, with "agency_default", the agency's) emails are sent: the platform's email, its own domain, its
+ * own AWS account, or the SendGrid key it saved earlier. The server decides what is really used (getEmailStatus).
+ */
 export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOUNT_ID, canEdit = true }) {
-  const activeSubAccountId = subAccountId || DEFAULT_SUB_ACCOUNT_ID;
-  const isSubAccount = activeSubAccountId !== DEFAULT_SUB_ACCOUNT_ID;
+  const accountId = subAccountId || DEFAULT_SUB_ACCOUNT_ID;
+  return <EmailServices key={accountId} accountId={accountId} canEdit={canEdit} />;
+}
 
-  const [provider, setProvider] = useState("ses"); // "ses" | "sendgrid"
-  const [form, setForm] = useState({
-    api_key: "",
-    from_email: "",
-    sender_name: "",
-    ses: {
-      auth_mode: "platform_managed", // "platform_managed" | "byo_keys"
-      access_key_id: "",
-      secret_access_key: "",
-      region: "ap-southeast-2",
-      identity_domain: "",
-    },
-  });
+function EmailServices({ accountId, canEdit }) {
+  const isSubAccount = accountId !== DEFAULT_SUB_ACCOUNT_ID;
+  const { user } = useAuth();
+  const [status, setStatus] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [option, setOption] = useState("platform");
+  const [form, setForm] = useState(null);
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState("");
+  const [results, setResults] = useState({});
+  const [sandbox, setSandbox] = useState(false);
+  const [testTo, setTestTo] = useState("");
+  const keyRef = useRef(null);
+  const secretRef = useRef(null);
+  const apiKeyRef = useRef(null);
 
-  const [status, setStatus] = useState({
-    connected: false,
-    provider: "ses",
-    from_email: "",
-    sender_name: "",
-    inherited: false,
-    ses: null,
-  });
+  const load = useCallback(async () => {
+    const s = emailStatus(await getEmailStatus(accountId));
+    setStatus(s);
+    setForm(emailForm(s));
+    setOption(activeOption(s));
+  }, [accountId]);
 
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testEmail, setTestEmail] = useState("");
-  const [sendingTest, setSendingTest] = useState(false);
-  const [testSuccess, setTestSuccess] = useState("");
-  const [testError, setTestError] = useState("");
+  const reload = useCallback(async () => {
+    setLoadError("");
+    try {
+      await load();
+    } catch (err) {
+      setLoadError(userErrorMessage(err, "Couldn't load the email settings."));
+    }
+  }, [load]);
+  useEffect(() => { reload(); }, [reload]);
 
-  // Domain verification state
-  const [domainInput, setDomainInput] = useState("");
-  const [dkimTokens, setDkimTokens] = useState([]);
-  const [identityStatus, setIdentityStatus] = useState(null);
-  const [verifyingDomain, setVerifyingDomain] = useState(false);
-  const [checkingDomainStatus, setCheckingDomainStatus] = useState(false);
-  const [copiedToken, setCopiedToken] = useState(null);
-
-  useEffect(() => {
-    getEmailStatus(activeSubAccountId)
-      .then((s) => {
-        setStatus(s);
-        const activeProv = s.provider || "ses";
-        setProvider(activeProv);
-        setForm({
-          api_key: "",
-          from_email: s.from_email || "",
-          sender_name: s.sender_name || "",
-          ses: {
-            auth_mode: s.ses?.auth_mode || "platform_managed",
-            access_key_id: "",
-            secret_access_key: "",
-            region: s.ses?.region || "ap-southeast-2",
-            identity_domain: s.ses?.identity_domain || "",
-          },
-        });
-        if (s.ses?.identity_domain) {
-          setDomainInput(s.ses.identity_domain);
-          checkDomainStatus(s.ses.identity_domain);
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [activeSubAccountId]);
-
-  const fromEmailInvalid = (form.from_email || "").trim() && !EMAIL_REGEX.test((form.from_email || "").trim());
-
-  const handleCopy = (text, id) => {
-    navigator.clipboard.writeText(text);
-    setCopiedToken(id);
-    toast.success("Copied to clipboard");
-    setTimeout(() => setCopiedToken(null), 2000);
+  /** Runs one action; what it returns (or why it failed) is shown and read out in `area`. */
+  const run = async (action, area, fn) => {
+    setBusy(action);
+    setResults((r) => ({ ...r, [area]: null }));
+    try {
+      const text = await fn();
+      setResults((r) => ({ ...r, [area]: text ? { ok: true, text } : null }));
+    } catch (err) {
+      setResults((r) => ({ ...r, [area]: { ok: false, text: userErrorMessage(err) } }));
+    } finally {
+      setBusy("");
+    }
   };
 
-  const handleSave = async (e) => {
-    if (e) e.preventDefault();
+  const typed = () => ({ access_key_id: keyRef.current?.value || "", secret_access_key: secretRef.current?.value || "", api_key: apiKeyRef.current?.value || "" });
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: undefined })); };
+  const choose = (key) => { setOption(key); setErrors({}); setResults({}); };
+
+  const save = (e) => {
+    e.preventDefault();
     if (!canEdit) return;
-
-    if (fromEmailInvalid) {
-      toast.error(`"${form.from_email}" isn't a valid email address`);
-      return;
-    }
-
-    if (provider === "sendgrid" && !status.connected && !(form.api_key || "").trim()) {
-      toast.error("Enter your SendGrid API key.");
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const payload = {
-        provider,
-        from_email: form.from_email.trim(),
-        sender_name: form.sender_name.trim(),
-      };
-
-      if (provider === "sendgrid") {
-        if ((form.api_key || "").trim()) {
-          payload.api_key = form.api_key.trim();
-        }
-      } else {
-        payload.ses = {
-          auth_mode: form.ses.auth_mode,
-          region: form.ses.region,
-          ...(form.ses.auth_mode === "byo_keys"
-            ? {
-                access_key_id: form.ses.access_key_id.trim() || undefined,
-                secret_access_key: form.ses.secret_access_key.trim() || undefined,
-              }
-            : {}),
-          identity_domain: domainInput.trim().toLowerCase() || form.ses.identity_domain || undefined,
-        };
-      }
-
-      const result = await saveEmailSettings(activeSubAccountId, payload);
-      setStatus((prev) => ({ ...prev, ...result }));
-      setForm((f) => ({
-        ...f,
-        api_key: "",
-        ses: { ...f.ses, access_key_id: "", secret_access_key: "" },
-      }));
-      toast.success("Email settings saved successfully!");
-    } catch (err) {
-      toast.error(err.message || "Failed to save email settings");
-    } finally {
-      setSaving(false);
-    }
+    const keys = typed();
+    const found = emailFormErrors(option, form, status, keys);
+    setErrors(found);
+    const first = Object.keys(FIELD_ID).find((k) => found[k]);
+    if (first) { document.getElementById(FIELD_ID[first])?.focus(); return; }
+    run("save", "save", async () => {
+      await saveEmailSettings(accountId, emailPayload(option, form, status, keys));
+      for (const r of [keyRef, secretRef, apiKeyRef]) if (r.current) r.current.value = "";
+      await load();
+      return "Saved.";
+    });
   };
 
-  const handleTestConnection = async () => {
-    setTesting(true);
-    try {
-      if (provider === "ses") {
-        const creds =
-          form.ses.auth_mode === "byo_keys" && form.ses.access_key_id
-            ? {
-                access_key_id: form.ses.access_key_id.trim(),
-                secret_access_key: form.ses.secret_access_key.trim(),
-                region: form.ses.region,
-              }
-            : {};
-        const res = await validateSesCredentials(activeSubAccountId, creds);
-        if (res.productionAccess) {
-          toast.success(`AWS SES verified! Production access active (Quota: ${res.max24HourSend.toLocaleString()} emails/24h)`);
-        } else {
-          toast.success(`AWS SES connected (Sandbox mode: ${res.max24HourSend} emails/24h). Request quota in AWS Console for production.`);
-        }
-      } else {
-        await validateSendGridKey(activeSubAccountId, (form.api_key || "").trim() || undefined);
-        toast.success("SendGrid connection verified — your API key works.");
-      }
-    } catch (err) {
-      toast.error(err.message || "Could not verify email connection");
-    } finally {
-      setTesting(false);
-    }
+  /** Leaves an own account; `next` is the choice to show afterwards. */
+  const moveToPlatform = (next) => run("switch", "save", async () => {
+    await saveEmailSettings(accountId, { mode: "platform" });
+    await load();
+    if (next) setOption(next);
+    return "Emails now go out through the platform.";
+  });
+
+  const testAws = () => run("check", "aws", async () => {
+    const keys = typedKeys(typed());
+    if (Boolean(keys.access_key_id) !== Boolean(keys.secret_access_key)) throw new Error("Paste the access key ID and the secret access key to test them.");
+    if (!keys.access_key_id && !status.has_own_keys) throw new Error("Paste the access key ID and the secret access key first.");
+    setSandbox(false);
+    const res = await validateSesCredentials(accountId, keys.access_key_id ? { ...keys, region: form.region } : {});
+    setSandbox(res?.productionAccess === false);
+    return "Connected. AWS accepted the keys.";
+  });
+
+  const testSendGrid = () => run("check", "sendgrid", async () => {
+    await validateSendGridKey(accountId, typed().api_key.trim() || undefined);
+    return "Connected. The key works.";
+  });
+
+  const sendTest = (e) => {
+    e.preventDefault();
+    if (!canEdit) return;
+    const to = testTo.trim();
+    if (to && !isEmail(to)) { setErrors((x) => ({ ...x, test: "Enter a full email address, or leave it empty." })); return; }
+    run("test", "test", async () => {
+      const res = await sendTestEmail(accountId, to);
+      const through = res?.provider === "ses" ? " through AWS SES" : "";
+      return `Sent to ${res?.to || to || user?.email}${res?.from ? ` from ${res.from}` : ""}${through}.`;
+    });
   };
 
-  const handleStartDomainVerification = async () => {
-    const domain = (domainInput || form.from_email.split("@")[1] || "").trim().toLowerCase();
-    if (!domain || !domain.includes(".")) {
-      toast.error("Please enter a valid domain (e.g. yourcompany.com)");
-      return;
-    }
-    setVerifyingDomain(true);
-    try {
-      const res = await createEmailIdentity(activeSubAccountId, domain);
-      const tokens = res.dkimAttributes?.Tokens || [];
-      setDkimTokens(tokens);
-      setIdentityStatus(res.verifiedForSendingStatus ? "SUCCESS" : "PENDING");
-      toast.success(`Easy DKIM generated for ${domain}! Add the 3 CNAME records below to your DNS.`);
-    } catch (err) {
-      toast.error(err.message || "Failed to initiate domain verification");
-    } finally {
-      setVerifyingDomain(false);
-    }
+  const header = (
+    <PageHeader
+      title="Email Services"
+      description={isSubAccount
+        ? "Where this sub-account's emails come from: workflows, campaigns, bookings, invoices and notifications. Team members with a connected Gmail or Outlook mailbox send from their own address."
+        : "Where your agency's emails come from. Sub-accounts that have not chosen their own setup use this one."}
+    />
+  );
+  const lockNote = !canEdit && (
+    <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-surface-1 px-3.5 py-2.5">
+      <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+      <p className="min-w-0 flex-1 text-[12.5px] leading-5 text-ink-2">Only account admins can change these settings.</p>
+      <RequestAccessButton
+        accountId={isSubAccount ? accountId : null}
+        kind="role"
+        requestKey="settings:email-services"
+        label="Email Services settings"
+        variant="outline"
+        size="sm"
+      />
+    </div>
+  );
+
+  if (loadError || !status) {
+    return (
+      <div className="flex flex-col gap-6">
+        {header}
+        {lockNote}
+        <Section>
+          {loadError ? (
+            <div role="alert" className="flex flex-wrap items-center gap-3 text-[13px] text-red-300">
+              <span>{loadError}</span>
+              <Button type="button" size="sm" variant="outline" onClick={reload}><RefreshCw aria-hidden="true" /> Try Again</Button>
+            </div>
+          ) : <p role="status" className="text-[13px] text-ink-3">Loading…</p>}
+        </Section>
+      </div>
+    );
+  }
+
+  const summary = emailSummary(status);
+  const active = activeOption(status);
+  const ownAccount = active === "aws" || active === "sendgrid";
+  const off = !canEdit || Boolean(busy);
+  const badge = (o) => {
+    if (o.key === active && status.mode !== "none") return <StatusPill tone="green">In use</StatusPill>;
+    if (o.key === "domain" && status.domain && !ownAccount) return <DomainPill domain={status.domain} />;
+    return o.badge ? <StatusPill tone="blue" dot={false}>{o.badge}</StatusPill> : null;
   };
-
-  const checkDomainStatus = async (domain = null) => {
-    const target = domain || domainInput || form.from_email.split("@")[1];
-    if (!target) return;
-    setCheckingDomainStatus(true);
-    try {
-      const res = await getEmailIdentityStatus(activeSubAccountId, target);
-      setIdentityStatus(res.verifiedForSendingStatus ? "SUCCESS" : res.dkimAttributes?.Status || "PENDING");
-      if (res.dkimAttributes?.Tokens?.length) {
-        setDkimTokens(res.dkimAttributes.Tokens);
-      }
-      if (res.verifiedForSendingStatus) {
-        toast.success(`Domain ${target} is fully verified and active for sending!`);
-      } else {
-        toast.info(`DNS verification is still pending for ${target}. DNS changes may take up to 24-48 hours.`);
-      }
-    } catch (err) {
-      // Identity may not exist yet in SES
-      setIdentityStatus("NOT_CONFIGURED");
-    } finally {
-      setCheckingDomainStatus(false);
-    }
-  };
-
-  const handleSendTest = async (e) => {
-    if (e) e.preventDefault();
-    if (!testEmail.trim()) {
-      setTestError("Enter the email address to send the test to.");
-      return;
-    }
-    if (!EMAIL_REGEX.test(testEmail.trim())) {
-      setTestError(`"${testEmail}" isn't a valid email address.`);
-      return;
-    }
-    setSendingTest(true);
-    setTestError("");
-    setTestSuccess("");
-
-    const providerLabel = provider === "ses" ? "AWS Simple Email Service (SES)" : "Twilio SendGrid";
-
-    try {
-      const res = await sendEmail({
-        to: testEmail.trim(),
-        subject: `🧪 Test Email from ${form.sender_name || status.sender_name || "Nirantar CRM"}`,
-        text: `Hi there!\n\nThis is a live test email sent via ${providerLabel} from your CRM workspace.\n\nEverything is working smoothly!`,
-        subAccountId: activeSubAccountId,
-      });
-      setTestSuccess(`Test email sent successfully via ${providerLabel}! (Message ID: ${res.id || "n/a"})`);
-      toast.success(`Test email sent to ${testEmail}!`);
-    } catch (err) {
-      setTestError(err.message || "Failed to send test email");
-      toast.error(err.message || "Failed to send test email");
-    } finally {
-      setSendingTest(false);
-    }
-  };
+  const domainProps = { accountId, domain: status.domain, canEdit, suggestion: domainOf(status.from_email), onDomain: (domain) => setStatus((s) => ({ ...s, domain })) };
+  const spin = (action) => busy === action && <Loader2 aria-hidden="true" className="animate-spin" />;
+  const fromField = (hint, placeholder = "hello@yourbusiness.com", disabled = false) => (
+    <Field id="es-from" label="From address" error={errors.from_email} hint={hint}>
+      <Input type="email" value={form.from_email} onChange={(e) => set("from_email", e.target.value)} disabled={off || disabled} autoComplete="off" spellCheck={false} placeholder={placeholder} />
+    </Field>
+  );
+  const platformMissing = !status.platform_available && (
+    <Notice tone="amber">
+      <p>The platform&apos;s email is not set up yet, so emails can&apos;t be sent this way for now.{user?.isPlatformAdmin ? <> Set it up in <Link to="/platform/settings" className="underline underline-offset-2">Platform Settings</Link>.</> : null}</p>
+    </Notice>
+  );
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Email Services"
-        description="Configure your outbound email infrastructure. Send transactional and marketing campaigns via AWS SES or Twilio SendGrid."
-      />
-
-      {!canEdit && (
-        <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-surface-1 px-3.5 py-2.5">
-          <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
-          <p className="min-w-0 flex-1 text-[12.5px] leading-5 text-ink-2">Only account admins can change these settings.</p>
-          <RequestAccessButton
-            accountId={isSubAccount ? activeSubAccountId : null}
-            kind="role"
-            requestKey="settings:email-services"
-            label="Email Services settings"
-            variant="outline"
-            size="sm"
-          />
-        </div>
+      {header}
+      {lockNote}
+      {status.problem && <Notice tone="red" role="alert"><p>{status.problem}</p></Notice>}
+      {!isSubAccount && user?.isPlatformAdmin && (
+        <Notice><p>The platform&apos;s own AWS account is set up in <Link to="/platform/settings" className="underline underline-offset-2">Platform Settings</Link>.</p></Notice>
       )}
 
-      {/* Provider Selector Card */}
-      <div className="rounded-xl border border-line bg-surface-1 p-5 shadow-sm">
-        <h3 className="text-sm font-semibold text-ink">Choose Outbound Email Provider</h3>
-        <p className="mt-1 text-[12.5px] text-ink-3">
-          Select which delivery engine carries your transactional and bulk campaign emails.
-        </p>
-
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {/* AWS SES Option */}
-          <div
-            onClick={() => canEdit && setProvider("ses")}
-            className={`flex cursor-pointer flex-col justify-between rounded-lg border p-4 transition-all ${
-              provider === "ses"
-                ? "border-blue-500 bg-blue-500/10 shadow-sm"
-                : "border-line bg-surface-2 hover:border-ink-4"
-            } ${!canEdit ? "pointer-events-none opacity-80" : ""}`}
-          >
-            <div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className={`h-5 w-5 ${provider === "ses" ? "text-blue-400" : "text-ink-3"}`} />
-                  <span className="font-medium text-ink">Amazon Web Services (SES)</span>
-                </div>
-                <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-400">
-                  85% Cheaper
-                </span>
-              </div>
-              <p className="mt-2 text-[12px] text-ink-3">
-                $0.10 per 1,000 emails ($0.0001/ea). High deliverability, Easy DKIM authentication, and dedicated IP options.
-              </p>
+      <Section title="What recipients see" actions={<StatusPill tone={summary.tone}>{summary.label}</StatusPill>}>
+        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+          {[
+            ["From", summary.sender || "Nothing is sent yet", "sm:col-span-2"],
+            ["Replies go to", status.effective_reply_to || (summary.from ? "The from address" : "Not set")],
+            ["Sent through", carrierLabel(status)],
+          ].map(([label, value, span]) => (
+            <div key={label} className={cn("min-w-0", span)}>
+              <dt className="text-[12px] text-ink-3">{label}</dt>
+              <dd className="mt-0.5 break-words text-[13px] text-ink">{value}</dd>
             </div>
-            <div className="mt-3 flex items-center gap-1.5 text-[11px] font-medium text-ink-2">
-              <span className={`inline-block h-2 w-2 rounded-full ${provider === "ses" ? "bg-blue-400" : "bg-ink-4"}`} />
-              {provider === "ses" ? "Active Provider" : "Click to select"}
+          ))}
+        </dl>
+      </Section>
+
+      <Section title="How emails are sent" flush>
+        <form onSubmit={save} noValidate autoComplete="off" aria-label="Email settings" aria-busy={Boolean(busy)}>
+          <div className="space-y-5 px-5 pb-5">
+            <div role="radiogroup" aria-label="How emails are sent" className="grid gap-2.5">
+              {emailOptions(status).map((o) => (
+                <RadioCard key={o.key} name="es-option" checked={option === o.key} onSelect={() => choose(o.key)} disabled={off} title={o.title} text={o.text} badge={badge(o)} />
+              ))}
             </div>
-          </div>
 
-          {/* Twilio SendGrid Option */}
-          <div
-            onClick={() => canEdit && setProvider("sendgrid")}
-            className={`flex cursor-pointer flex-col justify-between rounded-lg border p-4 transition-all ${
-              provider === "sendgrid"
-                ? "border-blue-500 bg-blue-500/10 shadow-sm"
-                : "border-line bg-surface-2 hover:border-ink-4"
-            } ${!canEdit ? "pointer-events-none opacity-80" : ""}`}
-          >
-            <div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Mail className={`h-5 w-5 ${provider === "sendgrid" ? "text-blue-400" : "text-ink-3"}`} />
-                  <span className="font-medium text-ink">Twilio SendGrid</span>
-                </div>
-                <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[11px] font-medium text-ink-3">
-                  Legacy / BYO
-                </span>
-              </div>
-              <p className="mt-2 text-[12px] text-ink-3">
-                ~$0.75 - $0.90 per 1,000 emails. Connect your existing SendGrid API key and sub-account sending pool.
-              </p>
-            </div>
-            <div className="mt-3 flex items-center gap-1.5 text-[11px] font-medium text-ink-2">
-              <span className={`inline-block h-2 w-2 rounded-full ${provider === "sendgrid" ? "bg-blue-400" : "bg-ink-4"}`} />
-              {provider === "sendgrid" ? "Active Provider" : "Click to select"}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Configuration Section */}
-      <Section
-        flush
-        title={provider === "ses" ? "AWS SES Configuration" : "Twilio SendGrid Configuration"}
-        description={
-          provider === "ses"
-            ? "Configure sending identity and AWS authentication."
-            : "Connect your SendGrid account via API key."
-        }
-        actions={
-          loading ? null : status.connected ? (
-            <StatusPill tone="green">Connected ({provider === "ses" ? "AWS SES" : "SendGrid"})</StatusPill>
-          ) : (
-            <StatusPill>Not connected</StatusPill>
-          )
-        }
-      >
-        <form onSubmit={handleSave}>
-          <div className="space-y-5 border-t border-line px-5 py-5">
-            {/* AWS SES Mode & Credentials */}
-            {provider === "ses" ? (
-              <div className="space-y-4">
-                <div>
-                  <label className="mb-1.5 block text-[12.5px] font-medium text-ink-2">AWS Connection Mode</label>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <label
-                      className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${
-                        form.ses.auth_mode === "platform_managed"
-                          ? "border-blue-500/60 bg-blue-500/5"
-                          : "border-line bg-surface-2"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="auth_mode"
-                        checked={form.ses.auth_mode === "platform_managed"}
-                        onChange={() => setForm((f) => ({ ...f, ses: { ...f.ses, auth_mode: "platform_managed" } }))}
-                        className="mt-0.5"
-                        disabled={!canEdit}
-                      />
-                      <div>
-                        <div className="text-[12.5px] font-medium text-ink">Platform Managed (Recommended)</div>
-                        <div className="text-[11.5px] text-ink-3">
-                          Uses high-reputation platform AWS pool. Low rate ($0.675 / 1k sends) deducted from your wallet balance.
-                        </div>
-                      </div>
-                    </label>
-
-                    <label
-                      className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${
-                        form.ses.auth_mode === "byo_keys"
-                          ? "border-blue-500/60 bg-blue-500/5"
-                          : "border-line bg-surface-2"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="auth_mode"
-                        checked={form.ses.auth_mode === "byo_keys"}
-                        onChange={() => setForm((f) => ({ ...f, ses: { ...f.ses, auth_mode: "byo_keys" } }))}
-                        className="mt-0.5"
-                        disabled={!canEdit}
-                      />
-                      <div>
-                        <div className="text-[12.5px] font-medium text-ink">Custom AWS IAM Credentials (BYO)</div>
-                        <div className="text-[11.5px] text-ink-3">
-                          Provide your own AWS Access Key and Secret. Billed directly to your AWS account.
-                        </div>
-                      </div>
-                    </label>
-                  </div>
-                </div>
-
-                {form.ses.auth_mode === "byo_keys" && (
-                  <div className="grid grid-cols-1 gap-4 rounded-lg border border-line bg-surface-2 p-4 sm:grid-cols-3">
-                    <div>
-                      <label className="mb-1 block text-[12px] font-medium text-ink-2">AWS Access Key ID</label>
-                      <Input
-                        type="text"
-                        placeholder="AKIA…"
-                        value={form.ses.access_key_id}
-                        onChange={(e) => setForm((f) => ({ ...f, ses: { ...f.ses, access_key_id: e.target.value } }))}
-                        disabled={!canEdit}
-                        className="font-mono text-[12px]"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[12px] font-medium text-ink-2">AWS Secret Access Key</label>
-                      <Input
-                        type="password"
-                        placeholder="Secret key"
-                        value={form.ses.secret_access_key}
-                        onChange={(e) => setForm((f) => ({ ...f, ses: { ...f.ses, secret_access_key: e.target.value } }))}
-                        disabled={!canEdit}
-                        className="font-mono text-[12px]"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[12px] font-medium text-ink-2">AWS Region</label>
-                      <select
-                        value={form.ses.region}
-                        onChange={(e) => setForm((f) => ({ ...f, ses: { ...f.ses, region: e.target.value } }))}
-                        disabled={!canEdit}
-                        className="w-full rounded-md border border-line bg-surface-1 px-3 py-2 text-[12.5px] text-ink outline-none focus:border-blue-500"
-                      >
-                        {AWS_REGIONS.map((r) => (
-                          <option key={r.value} value={r.value}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              /* SendGrid Configuration */
-              <div>
-                <label htmlFor="sg-api-key" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">
-                  SendGrid API key {!status.connected && <span aria-hidden="true" className="text-ink-4">*</span>}
-                </label>
-                <Input
-                  id="sg-api-key"
-                  type="password"
-                  autoComplete="off"
-                  value={form.api_key}
-                  onChange={(e) => setForm((f) => ({ ...f, api_key: e.target.value }))}
-                  placeholder={
-                    !canEdit
-                      ? status.connected
-                        ? status.inherited
-                          ? "Using the agency's key."
-                          : "A key is saved."
-                        : "No key saved yet."
-                      : status.connected
-                      ? status.inherited
-                        ? "Using the agency's key. Leave blank to keep using it."
-                        : "Saved. Leave blank to keep it."
-                      : "SG.…"
-                  }
-                  className="font-mono text-[12.5px]"
-                  disabled={loading || !canEdit}
-                  aria-describedby="sg-api-key-hint"
-                />
-                <p id="sg-api-key-hint" className="mt-1.5 text-[12px] text-ink-3">
-                  Create one in your{" "}
-                  <a
-                    href="https://app.sendgrid.com/settings/api_keys"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-ink-2 underline underline-offset-2 hover:text-ink"
-                  >
-                    SendGrid dashboard
-                  </a>{" "}
-                  with at least Mail Send permission.
-                </p>
-              </div>
+            {option === "platform" && (
+              <Block title={status.by_agency ? "Your agency's email service" : "Platform email"} text={status.by_agency ? "" : "Charged to your wallet at the email rate."}>
+                {platformMissing}
+                <dl className="space-y-1 text-[13px]">
+                  <div className="flex flex-wrap gap-x-2"><dt className="text-ink-3">From</dt><dd className="min-w-0 break-words text-ink">{active === "platform" && summary.from ? senderLine(form.sender_name, summary.from) : `${form.sender_name || "Your business name"}, with the platform's address`}</dd></div>
+                  <div className="flex flex-wrap gap-x-2"><dt className="text-ink-3">Reply-to</dt><dd className="min-w-0 break-words text-ink">{form.reply_to || status.effective_reply_to || "Your business email"}</dd></div>
+                </dl>
+                {ownAccount && <p className="text-[12.5px] text-ink-3">Your own keys stay saved, but they are no longer used.</p>}
+              </Block>
             )}
 
-            {/* Sender Identity (Shared) */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="sg-sender-name" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">
-                  Sender display name
-                </label>
-                <Input
-                  id="sg-sender-name"
-                  autoComplete="organization"
-                  value={form.sender_name}
-                  onChange={(e) => setForm((f) => ({ ...f, sender_name: e.target.value }))}
-                  placeholder="Nirantar CRM"
-                  disabled={loading || !canEdit}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="sg-from-email" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">
-                  From email address
-                </label>
-                <Input
-                  id="sg-from-email"
-                  type="email"
-                  autoComplete="email"
-                  spellCheck={false}
-                  value={form.from_email}
-                  onChange={(e) => setForm((f) => ({ ...f, from_email: e.target.value }))}
-                  placeholder="you@yourdomain.com"
-                  className={fromEmailInvalid ? "border-red-500/60" : undefined}
-                  aria-invalid={fromEmailInvalid ? true : undefined}
-                  aria-describedby="sg-from-email-hint"
-                  disabled={loading || !canEdit}
-                />
-                {fromEmailInvalid ? (
-                  <p id="sg-from-email-hint" className="mt-1.5 text-[12px] text-red-300">
-                    Enter a full email address, like you@yourdomain.com.
-                  </p>
+            {option === "domain" && (
+              <Block title="Your own domain" text={status.by_agency ? "" : "Sent through the platform and charged to your wallet at the email rate."}>
+                {ownAccount ? (
+                  <Notice>
+                    <p>You send through your own account now. Move to the platform&apos;s email first, then add your domain.</p>
+                    <Button type="button" size="sm" variant="outline" onClick={() => moveToPlatform("domain")} disabled={off}>{spin("switch")} Use Platform Email</Button>
+                  </Notice>
                 ) : (
-                  <p id="sg-from-email-hint" className="mt-1.5 text-[12px] text-ink-3">
-                    Must be on a verified domain in AWS SES or SendGrid.
-                  </p>
+                  <>
+                    {platformMissing}
+                    <WorkspaceDomain {...domainProps} />
+                    {fromField(
+                      status.domain?.verified ? `Any address that ends with @${status.domain.name}.` : "You can choose it when the domain is verified.",
+                      status.domain ? `hello@${status.domain.name}` : undefined,
+                      !status.domain?.verified,
+                    )}
+                  </>
                 )}
-              </div>
+              </Block>
+            )}
+
+            {option === "aws" && (
+              <Block title="Your own AWS account" text="AWS bills you for these emails. Nothing is charged to your wallet.">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <AwsKeyFields idPrefix="es" keyRef={keyRef} secretRef={secretRef} saved={status.has_own_keys} errors={errors} disabled={off} />
+                  <RegionField id="es-region" value={form.region} onChange={(v) => set("region", v)} disabled={off} hint="The region your Amazon SES is in." />
+                  {fromField("On a domain that is verified in your AWS account.")}
+                </div>
+                <Button type="button" size="sm" variant="outline" onClick={testAws} disabled={off}>{busy === "check" ? spin("check") : <PlugZap aria-hidden="true" />} Test Connection</Button>
+                <Live result={results.aws} />
+                {sandbox && <SandboxNotice region={form.region} />}
+                {active === "aws" ? (
+                  <div className="space-y-2">
+                    <p className="text-[13px] font-medium text-ink">Domain in your AWS account</p>
+                    <WorkspaceDomain {...domainProps} />
+                  </div>
+                ) : <p className="text-[12.5px] text-ink-3">After you save the keys you can verify your domain here.</p>}
+                <AwsHelp />
+              </Block>
+            )}
+
+            {option === "sendgrid" && (
+              <Block title="Your own SendGrid key" text="SendGrid bills you for these emails. Nothing is charged to your wallet.">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <SecretField id="es-sendgrid-key" label="API key" inputRef={apiKeyRef} saved disabled={off} hint="Saved. Leave empty to keep it." />
+                  {fromField("A sender that is verified in SendGrid.")}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={testSendGrid} disabled={off}>{busy === "check" ? spin("check") : <PlugZap aria-hidden="true" />} Test Connection</Button>
+                  {active === "sendgrid" && <Button type="button" size="sm" variant="outline" onClick={() => moveToPlatform()} disabled={off}>{spin("switch")} Stop Using SendGrid</Button>}
+                </div>
+                <Live result={results.sendgrid} />
+              </Block>
+            )}
+
+            <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
+              <Field id="es-sender" label="Sender name" hint="The name people see in their inbox.">
+                <Input value={form.sender_name} onChange={(e) => set("sender_name", e.target.value)} disabled={off} maxLength={100} autoComplete="organization" placeholder="Your business name" />
+              </Field>
+              <Field id="es-reply-to" label="Reply-to" error={errors.reply_to} hint="Where replies go. Leave empty to use your business email.">
+                <Input type="email" value={form.reply_to} onChange={(e) => set("reply_to", e.target.value)} disabled={off} autoComplete="email" spellCheck={false} placeholder={status.effective_reply_to || "you@yourbusiness.com"} />
+              </Field>
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleTestConnection}
-              disabled={testing || loading || (provider === "sendgrid" && !status.connected && !(form.api_key || "").trim())}
-            >
-              {testing ? <Loader2 aria-hidden="true" className="animate-spin" /> : <PlugZap aria-hidden="true" />}
-              {testing ? "Testing…" : "Test Connection"}
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={!canEdit || saving || loading || fromEmailInvalid || (provider === "sendgrid" && !status.connected && !(form.api_key || "").trim())}
-            >
-              {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-              {saving ? "Saving…" : "Save Settings"}
-            </Button>
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-line px-5 py-3">
+            <div className="mr-auto min-w-0"><Live result={results.save} /></div>
+            <Button type="submit" size="sm" disabled={off || (option === "domain" && ownAccount)}>{spin("save")} {busy === "save" ? "Saving…" : "Save Settings"}</Button>
           </div>
         </form>
       </Section>
 
-      {/* Easy DKIM & Domain Verification Wizard for AWS SES */}
-      {provider === "ses" && (
-        <Section
-          title="Domain Authentication & Easy DKIM"
-          description="Authenticate your sending domain with 3 CNAME DNS records so your emails land in the primary inbox."
-          actions={
-            identityStatus === "SUCCESS" ? (
-              <StatusPill tone="green">Domain Verified</StatusPill>
-            ) : identityStatus === "PENDING" ? (
-              <StatusPill tone="yellow">DNS Verification Pending</StatusPill>
-            ) : (
-              <StatusPill>Unverified</StatusPill>
-            )
-          }
-        >
-          <div className="space-y-4 px-5 py-5">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <div className="relative flex-1">
-                <Globe className="absolute left-3 top-2.5 h-4 w-4 text-ink-4" />
-                <Input
-                  type="text"
-                  placeholder="yourcompany.com"
-                  value={domainInput}
-                  onChange={(e) => setDomainInput(e.target.value)}
-                  className="pl-9"
-                  disabled={!canEdit || verifyingDomain}
-                />
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleStartDomainVerification}
-                disabled={!canEdit || verifyingDomain || !domainInput.trim()}
-              >
-                {verifyingDomain ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
-                {verifyingDomain ? "Generating DKIM…" : "Verify Domain"}
-              </Button>
-              {dkimTokens.length > 0 && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => checkDomainStatus()}
-                  disabled={checkingDomainStatus}
-                  className="shrink-0"
-                >
-                  <RefreshCw className={checkingDomainStatus ? "animate-spin" : ""} />
-                  Check Status
-                </Button>
-              )}
-            </div>
-
-            {/* CNAME DNS Records Display */}
-            {dkimTokens.length > 0 ? (
-              <div className="mt-4 rounded-lg border border-line bg-surface-2 p-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="text-[12.5px] font-semibold text-ink">
-                    Add these 3 CNAME records to your DNS provider (Cloudflare, GoDaddy, Namecheap):
-                  </span>
-                  <span className="text-[11px] text-ink-3">Easy DKIM (2048-bit)</span>
-                </div>
-
-                <div className="space-y-2.5 font-mono text-[11.5px]">
-                  {dkimTokens.map((token, idx) => {
-                    const hostName = `${token}._domainkey.${domainInput.trim().toLowerCase()}`;
-                    const targetValue = `${token}.dkim.amazonses.com`;
-                    return (
-                      <div
-                        key={token}
-                        className="flex flex-col justify-between gap-2 rounded border border-line bg-surface-1 p-2.5 sm:flex-row sm:items-center"
-                      >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="text-[10.5px] font-semibold text-ink-3">CNAME {idx + 1} Host / Name:</div>
-                          <div className="truncate text-ink-2">{hostName}</div>
-                        </div>
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="text-[10.5px] font-semibold text-ink-3">Points to / Value:</div>
-                          <div className="truncate text-ink-2">{targetValue}</div>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleCopy(targetValue, `val-${idx}`)}
-                          className="shrink-0 text-xs"
-                        >
-                          {copiedToken === `val-${idx}` ? <Check className="text-emerald-400" /> : <Copy />}
-                          Copy Value
-                        </Button>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <p className="mt-3 flex items-center gap-1.5 text-[11.5px] text-ink-3">
-                  <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-                  Once added, AWS SES will automatically verify DKIM and rotate keys every 90 days.
-                </p>
-              </div>
-            ) : (
-              <p className="text-[12px] text-ink-3">
-                Enter your sending domain above and click <strong>Verify Domain</strong> to generate your unique AWS DKIM verification keys.
-              </p>
-            )}
-          </div>
-        </Section>
-      )}
-
-      {/* Live Test Send Section */}
-      <Section title="Send a test email" description="Check deliverability end to end by sending a test message to your inbox.">
-        <form onSubmit={handleSendTest} className="flex flex-col gap-2 sm:flex-row">
-          <label htmlFor="sg-test-email" className="sr-only">
-            Test recipient email
-          </label>
-          <Input
-            id="sg-test-email"
-            type="email"
-            autoComplete="email"
-            spellCheck={false}
-            value={testEmail}
-            onChange={(e) => {
-              setTestEmail(e.target.value);
-              setTestError("");
-              setTestSuccess("");
-            }}
-            placeholder="you@example.com"
-            className="flex-1"
-            aria-invalid={testError ? true : undefined}
-            aria-describedby={testError ? "sg-test-error" : undefined}
-          />
-          <Button type="submit" variant="outline" disabled={sendingTest || !testEmail.trim()} className="shrink-0">
-            {sendingTest ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
-            {sendingTest ? "Sending…" : "Send Test Email"}
-          </Button>
+      <Section title="Send a test email" description="Uses the saved settings above.">
+        <form onSubmit={sendTest} noValidate className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <Field id="es-test" label="Send it to" error={errors.test} className="min-w-0 flex-1">
+            <Input type="email" value={testTo} onChange={(e) => { setTestTo(e.target.value); setErrors((x) => ({ ...x, test: undefined })); }} disabled={!canEdit} autoComplete="email" spellCheck={false} placeholder={user?.email ? `${user.email} (you)` : "Your own address"} />
+          </Field>
+          <Button type="submit" variant="outline" disabled={off}>{busy === "test" ? spin("test") : <Send aria-hidden="true" />} {busy === "test" ? "Sending…" : "Send Test Email"}</Button>
         </form>
-
-        {testSuccess && (
-          <p role="status" className="mt-3 flex items-start gap-2 text-[12.5px] text-emerald-300">
-            <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-            {testSuccess}
-          </p>
-        )}
-        {testError && (
-          <p id="sg-test-error" role="alert" className="mt-3 flex items-start gap-2 text-[12.5px] text-red-300">
-            <XCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-            {testError}
-          </p>
-        )}
+        <Live result={results.test} className="mt-3" />
       </Section>
     </div>
+  );
+}
+
+function AwsHelp() {
+  return (
+    <details>
+      <summary className="cursor-pointer text-[13px] font-medium text-ink-2">How to get the keys</summary>
+      <div className="mt-3 space-y-4">
+        <ol className="list-decimal space-y-1.5 pl-5 text-[12.5px] leading-5 text-ink-2">
+          <li>In AWS, open <TextLink href={IAM_CONSOLE_URL}>IAM</TextLink>, then <b>Users</b> and <b>Create user</b>. It needs no console access.</li>
+          <li>Choose <b>Attach policies directly</b> and <b>Create policy</b>, open the <b>JSON</b> tab and paste the permissions below.</li>
+          <li>Open the user, then <b>Security credentials</b> and <b>Create access key</b>. Paste both values above, choose the region and save.</li>
+          <li>Verify your domain, and ask AWS for production access if the account is new.</li>
+        </ol>
+        <PolicyBlock title="Permissions" policy={iamPolicy("workspace")} />
+      </div>
+    </details>
   );
 }

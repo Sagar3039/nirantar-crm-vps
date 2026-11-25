@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowUpRight, Store } from "lucide-react";
 import { getTwilioStatus } from "@/lib/twilioCredentialsService";
 import { getEmailStatus } from "@/lib/emailService";
+import { emailSummary } from "@/lib/emailModel";
 import { listMailboxConnections } from "@/lib/mailboxService";
 import { listCalendarConnections } from "@/lib/calendarSyncApi";
 import { pay } from "@/lib/billingApi";
@@ -50,6 +51,7 @@ export default function AccountAppMarketplace() {
 
   const base = `/account/${accountId}`;
   const { twilio, email, mailbox, calendar, payments } = status;
+  const mail = emailSummary(email);
   const mailboxes = mailbox?.connections || [];
   const mailboxFor = (p) => mailboxes.find((c) => c.provider === p);
 
@@ -67,9 +69,9 @@ export default function AccountAppMarketplace() {
       to: `${base}/phone-system`, action: "Phone System",
     },
     {
-      id: "sendgrid", name: "SendGrid", category: "Email", mark: "Sg",
-      desc: "Sends campaigns and bulk email when no personal mailbox is used.",
-      status: !email ? UNKNOWN : email.connected ? ok(email.from_email ? `Connected · ${email.from_email}` : "Connected") : off(),
+      id: "email", name: "Email service", category: "Email", mark: "Em",
+      desc: "Sends campaigns, workflows, bookings and notifications when no personal mailbox is used.",
+      status: { tone: mail.tone, label: mail.tone === "green" ? `${mail.label} · ${mail.from}` : mail.label },
       to: `${base}/settings-account?tab=email-services`, action: "Email Services",
     },
     {

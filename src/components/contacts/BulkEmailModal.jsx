@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { getEmailStatus } from "@/lib/emailService";
+import { emailSummary } from "@/lib/emailModel";
 import { useConnectedMailboxes } from "@/hooks/useConnectedMailboxes";
 import { sendBulkTestEmail, startBulkMessage } from "@/lib/bulkMessagingApi";
 import { useSubAccountTimeZone } from "@/lib/bulkActions";
@@ -22,7 +23,7 @@ const looksLikeHtml = (s) => /<\/?(?:p|div|br|a|b|i|u|strong|em|ul|ol|li|table|t
 
 /**
  * Contacts → select → Send Email: the same dialog as Bulk SMS for email - action name, from (the connected Gmail /
- * Outlook mailbox or the SendGrid sender) and from name, an email template, subject, preview text, the body as HTML
+ * Outlook mailbox or the workspace's sender) and from name, an email template, subject, preview text, the body as HTML
  * or plain text with merge tags, a preview for the first contact, the mode (all at once, scheduled, drip) and the
  * consent confirmation. Every email gets an unsubscribe link and open / click tracking; unsubscribed or email-DND
  * contacts are skipped. The server runs it.
@@ -71,9 +72,9 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
   const renderedSubject = previewText(subject, sample, customValues) || "(no subject)";
   const renderedBody = previewText(body, sample, customValues);
   const hasMailbox = mailboxes.connections.length > 0;
-  const hasSendGrid = Boolean(emailStatus?.from_email);
-  const senderLine = hasMailbox ? `${mailboxes.selectedMailbox?.email || mailboxes.connections[0].email}` : hasSendGrid ? `${emailStatus.sender_name ? `${emailStatus.sender_name} <${emailStatus.from_email}>` : emailStatus.from_email}` : "";
-  const providerProblem = !mailboxes.loading && !hasMailbox && emailStatus && !hasSendGrid ? "No sending mailbox. Connect Gmail or Outlook in Settings → Email Synchronization." : "";
+  const mail = emailSummary(emailStatus);
+  const senderLine = hasMailbox ? `${mailboxes.selectedMailbox?.email || mailboxes.connections[0].email}` : mail.sender;
+  const providerProblem = !mailboxes.loading && !hasMailbox && mail.known && !mail.ready ? `${mail.detail} See Settings → Email Services, or connect Gmail or Outlook in Settings → Email Synchronization.` : "";
 
   const problems = validateBulkMessage({
     channel: "email", actionName, subject, body, consent, schedule, tz, providerProblem,
@@ -141,7 +142,7 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
               <div className="space-y-1.5">
                 <p className={LABEL}>From address</p>
                 <p className="flex h-9 items-center gap-1.5 truncate rounded-lg border border-line bg-surface-2 px-3 text-[13px] text-ink-3">
-                  {mailboxes.loading ? "Loading…" : senderLine ? <><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-400" /><span className="truncate">{senderLine}</span></> : <span className="text-amber-300">No mailbox connected</span>}
+                  {mailboxes.loading ? "Loading…" : senderLine ? <><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-400" /><span className="truncate">{senderLine}</span></> : mail.known ? <span className="text-amber-300">No sender yet</span> : "Your workspace's sender"}
                 </p>
               </div>
             )}

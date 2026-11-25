@@ -435,7 +435,7 @@ const BASE_TRIGGER_CATALOG = [
       },
       { type: "email_opened", label: "Email opened", icon: "MailOpen", desc: "Runs the first time a contact opens a campaign, bulk or workflow email.", fields: EMAIL_FILTER_FIELDS },
       { type: "email_clicked", label: "Email link clicked", icon: "MousePointerClick", desc: "Runs the first time a contact clicks a link in a campaign, bulk or workflow email.", fields: EMAIL_FILTER_FIELDS },
-      { type: "email_bounced", label: "Email bounced", icon: "MailX", desc: "Runs when an email to the contact bounces (reported by SendGrid).", fields: EMAIL_FILTER_FIELDS },
+      { type: "email_bounced", label: "Email bounced", icon: "MailX", desc: "Runs when an email to the contact bounces.", fields: EMAIL_FILTER_FIELDS },
     ],
   },
   {

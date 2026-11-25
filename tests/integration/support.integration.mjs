@@ -37,7 +37,7 @@ const FIREBASE = here('./firebase-mock.js');
 const SONNER = here('./sonner-mock.js');
 const { createServer } = await import('vite');
 // The other sections of Platform Settings have callables and tests of their own.
-const stubs = /(MetaConnectAppSettings|WhatsAppPlatformSettings|LeadAdsAppSettings|SocialAppsSettings|PlatformTaxProfile)$/;
+const stubs = /(PlatformEmailSettings|MetaConnectAppSettings|WhatsAppPlatformSettings|LeadAdsAppSettings|SocialAppsSettings|PlatformTaxProfile)$/;
 const server = await createServer({
   root: process.cwd(), server: { middlewareMode: true, hmr: false, ws: false, watch: null, fs: { strict: false } }, appType: 'custom', logLevel: 'error',
   optimizeDeps: { noDiscovery: true, include: [] },

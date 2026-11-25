@@ -106,6 +106,8 @@ const waveFiles = [
   'contact-import-large.test.js',
   // Light / dark mode: which pages follow it, tokens of both themes, the toggle in every top bar, no dark-only colors.
   'theme.test.js',
+  // Email (AWS SES): status in words, form checks, what is saved, DNS rows, IAM and trust policies, wording.
+  'email-model.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

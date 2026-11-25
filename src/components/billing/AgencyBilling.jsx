@@ -487,7 +487,7 @@ function RebillingTab({ target, account, catalog, reload, currency = "USD", plan
         <StatCard label="Rebilling earnings" value={micros(account.earnings_micros, 2)} hint="Markup collected from sub-account wallets" />
         <StatCard label="Agency wallet" value={micros(account.wallet.balance_micros, 2)} hint="Always pays the base rate, rebilling on or off" />
       </div>
-      <Section title="Usage Rebilling" description="When on, each sub-account also pays for its usage from its own wallet at your marked-up price, while your agency wallet pays the base rate. You keep the difference. Usage on your own Twilio or SendGrid account is not billed by the wallet at all." flush>
+      <Section title="Usage Rebilling" description="When on, each sub-account also pays for its usage from its own wallet at your marked-up price, while your agency wallet pays the base rate. You keep the difference. Usage on your own Twilio or email account is not billed by the wallet at all." flush>
         <div className="px-5 pb-5">
           {!allowed && <Notice tone="amber" icon={AlertTriangle} className="mb-4">Rebilling is not in your current plan. Upgrade to Unlimited or Agency Pro to turn it on.</Notice>}
           <div className="flex items-center justify-between gap-4 border-t border-line py-4">

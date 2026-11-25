@@ -598,7 +598,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
 }
 
 /* ==================================================================== usage */
-/** `usageBilling`: catalog.usage_billing - who pays the provider per usage type (own Twilio / SendGrid usage costs the wallet nothing). */
+/** `usageBilling`: catalog.usage_billing - who pays the provider per usage type (own Twilio / email account usage costs the wallet nothing). */
 export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateCurrency, usageBilling = null }) {
   const { data, loading, error, reload } = useAsync(() => bill(target, "usage", { periods: 6 }), [target.agencyId, target.accountId]);
   const [idx, setIdx] = useState(0);
@@ -627,7 +627,7 @@ export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateC
         <StatCard label="Messages sent" value={((p.by_category.sms_outbound?.units || 0) + (p.by_category.whatsapp?.units || 0) + (p.by_category.email?.units || 0)).toLocaleString()} hint="SMS, WhatsApp and email" />
         <StatCard label="Call minutes" value={((p.by_category.call_outbound?.units || 0) + (p.by_category.call_inbound?.units || 0)).toLocaleString()} hint="Inbound and outbound" />
       </div>
-      <Panel title="Usage by Type" desc="What was used and charged to the wallet this period. Usage on your own Twilio or SendGrid account is counted at no wallet charge.">
+      <Panel title="Usage by Type" desc="What was used and charged to the wallet this period. Usage on your own Twilio or email account is counted at no wallet charge.">
         {cats.length === 0 ? <Empty icon={BarChart3} title="No usage this period" desc="Usage appears here as messages, calls and AI replies are sent." /> : (
           <div className="space-y-4">
             {cats.map(([cat, v]) => (
