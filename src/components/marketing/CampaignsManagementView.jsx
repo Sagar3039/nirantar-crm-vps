@@ -178,10 +178,16 @@ export default function CampaignsManagementView({
         failed: data.failed,
         skipped: data.skipped || 0,
         total: data.total,
+        continuing: Boolean(data.continuing),
+        message: data.stopped ? data.message : "",
       });
-      toast.success(
-        `${data.sent} sent, ${data.failed} failed${data.skipped ? `, ${data.skipped} skipped (no address, unsubscribed or Do Not Disturb)` : ""}`
-      );
+      if (data.stopped) toast.error(data.message);
+      else if (data.continuing) toast.success(`${data.sent} sent so far. The rest goes out in the background.`);
+      else {
+        toast.success(
+          `${data.sent} sent, ${data.failed} failed${data.skipped ? `, ${data.skipped} skipped (no address, unsubscribed or Do Not Disturb)` : ""}`
+        );
+      }
       await loadCampaigns();
     } catch (err) {
       console.error("Dispatch failed:", err);
@@ -340,7 +346,7 @@ export default function CampaignsManagementView({
                         {camp.status === "scheduled" && camp.scheduled_at && (
                           <p className="text-[12px] text-blue-400">Sends {new Date(camp.scheduled_at).toLocaleString()}</p>
                         )}
-                        {camp.last_error && (camp.status === "failed" || camp.status === "draft" || camp.status === "scheduled") && (
+                        {camp.last_error && ["failed", "draft", "scheduled", "paused"].includes(camp.status) && (
                           <p className="text-[12px] text-red-400 line-clamp-2" title={camp.last_error}>{camp.last_error}</p>
                         )}
                         {camp.ab_test?.enabled && (
@@ -502,10 +508,12 @@ export default function CampaignsManagementView({
 
             {dispatchProgress?.phase === "complete" && (
               <div className="space-y-2 mb-4">
-                <div className="flex items-center gap-2 text-emerald-300">
-                  <CheckCircle aria-hidden="true" className="w-5 h-5" />
-                  <span className="text-sm font-semibold">Dispatch complete</span>
+                <div className={`flex items-center gap-2 ${dispatchProgress.message ? "text-red-300" : "text-emerald-300"}`}>
+                  {dispatchProgress.message ? <XCircle aria-hidden="true" className="w-5 h-5" /> : <CheckCircle aria-hidden="true" className="w-5 h-5" />}
+                  <span className="text-sm font-semibold">{dispatchProgress.message ? "Sending stopped" : dispatchProgress.continuing ? "Sending in the background" : "Dispatch complete"}</span>
                 </div>
+                {dispatchProgress.message && <p role="alert" className="text-[12px] text-red-300">{dispatchProgress.message}</p>}
+                {dispatchProgress.continuing && <p className="text-[12px] text-ink-3">These are the first results. You can close this window: the rest keeps going out.</p>}
                 <div className="grid grid-cols-4 gap-2">
                   <div className="bg-emerald-500/10 rounded-lg p-2 text-center">
                     <p className="text-lg font-semibold text-emerald-300">{dispatchProgress.sent}</p>

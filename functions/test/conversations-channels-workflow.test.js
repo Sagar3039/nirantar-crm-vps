@@ -103,10 +103,8 @@ stub("../src/twilioMessaging.js", {
   deliverSms: async (sub, msg) => { sent.sms.push({ sub, ...msg }); return { sid: `SM${sent.sms.length}`, formattedTo: msg.to, isWhatsApp: String(msg.to).startsWith("whatsapp:") }; },
 });
 stub("../src/mailbox.js", { MAILBOX_SECRETS: [], resolveSendingMailbox: async () => null, sendFromMailbox: async () => ({}) });
-stub("../src/email.js", {
-  resolveDefaultSender: async () => ({ name: "Sub One Team", email: "team@subone.com", hasSendGrid: true }),
-  sendEmailInternal: async () => ({ success: true, id: "sg1", from: "team@subone.com" }),
-});
+require("./helpers/fakeSender").fakeSender();
+stub("../src/email.js", { sendEmailInternal: async () => ({ success: true, id: "ses1", provider: "ses", from: "team@subone.com" }) });
 
 const engine = require("../src/automation/engine");
 const runner = require("../src/automation/runner");

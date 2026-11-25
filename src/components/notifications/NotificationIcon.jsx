@@ -1,6 +1,6 @@
 import {
   Bell, Building2, CalendarCheck, CalendarX, CircleDollarSign, ClipboardList, CreditCard, FileText, GitBranch, KeyRound, LifeBuoy, Lightbulb,
-  MessageSquare, PhoneMissed, ShieldCheck, SquareCheck, Star, Trash2, UserCheck, UserPlus, Workflow,
+  MailWarning, MessageSquare, PhoneMissed, ShieldCheck, SquareCheck, Star, Trash2, UserCheck, UserPlus, Workflow,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { categoryOf } from "./notificationUtils";
@@ -30,6 +30,7 @@ const TYPE_ICON = {
   support_reply: LifeBuoy,
   support_status: LifeBuoy,
   support_new: LifeBuoy,
+  email_paused: MailWarning,
   workflow: Workflow,
   internal: Workflow,
 };
@@ -54,6 +55,7 @@ const TONE = {
   missed_call: "text-amber-400",
   appointment_cancelled: "text-amber-400",
   account_deletion: "text-red-400",
+  email_paused: "text-amber-400",
 };
 
 export function iconForType(type) {

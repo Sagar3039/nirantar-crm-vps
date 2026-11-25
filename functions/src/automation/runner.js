@@ -7,7 +7,7 @@
  *   - The contact, email template and SMS template used by an action must
  *     all belong to that same sub-account, otherwise the step fails.
  *   - Emails are sent from the workflow owner's synchronized mailbox while that owner is still active on the
- *     sub-account; otherwise (no mailbox, owner left) from the sub-account's own sender (SendGrid).
+ *     sub-account; otherwise (no mailbox, owner left) through the sub-account's email service (lib/emailSender.js).
  *
  * Idempotency: each (event, workflow) pair gets a deterministic
  * AutomationRun doc id created with create(), so a redelivered Firestore
@@ -38,6 +38,9 @@ const { enforceRateLimit } = require("../lib/rateLimit");
 const { isPlatformAdmin, isAgencyOwner, isAdminOf, canReachSubAccount } = require("../lib/guard");
 const { deliverSms } = require("../twilioMessaging");
 const { resolveSendingMailbox, sendFromMailbox } = require("../mailbox");
+const volume = require("../lib/volumeEmail");
+const emailGuard = require("../growth/emailGuard");
+const { emailFailureReason, emailSendProblem } = require("../lib/deliveryReason");
 const actions = require("./actions");
 const flow = require("./actions/flow");
 const messaging = require("./actions/messaging");
@@ -362,17 +365,20 @@ async function renderFor(run, text) {
 
 // ---- Actions ---------------------------------------------------------------
 
+/** Step settings that mean "through the sub-account's email service, not a mailbox" ("sendgrid" is the old name). */
+const SERVICE_TRANSPORTS = new Set(["sendgrid", "ses", "service"]);
+
 /**
  * Who sends a workflow's email: the owner's synchronized mailbox while the owner is still active on the sub-account
- * (and has one), otherwise the sub-account's own sender (Email Settings / agency default, SendGrid).
- * Returns { owner, ownerOk, mailbox, defaults } - `defaults` = resolveDefaultSender() (loaded when needed).
+ * (and has one), otherwise the sub-account's email service.
+ * Returns { owner, ownerOk, mailbox, service } - `service` = resolveSender() of lib/emailSender.js (loaded when needed).
  */
 async function resolveWorkflowSender(run, { transport = null, mailboxProvider = null, needDefaults = true } = {}) {
   const { automation, subAccount } = run;
   const owner = automation.owner_uid ? await loadDoc("Users", automation.owner_uid) : null;
   const ownerOk = userCanAccessSubAccount(owner, subAccount);
   let mailbox = null;
-  if (ownerOk && transport !== "sendgrid") {
+  if (ownerOk && !SERVICE_TRANSPORTS.has(transport)) {
     try {
       mailbox = await resolveSendingMailbox(automation.owner_uid, mailboxProvider || null);
     } catch (err) {
@@ -380,19 +386,43 @@ async function resolveWorkflowSender(run, { transport = null, mailboxProvider = 
       mailbox = null; // the chosen Gmail / Outlook is no longer connected: use the sub-account's sender instead
     }
   }
-  const defaults = needDefaults || !mailbox
-    ? await require("../email").resolveDefaultSender(automation.sub_account_id, { subAccount }).catch(() => null)
+  // Only the sender's name is wanted when a mailbox carries the email: not knowing it must not stop the email.
+  const service = needDefaults || !mailbox
+    ? await volume.resolveSender(automation.sub_account_id, { subAccount }).catch((err) => {
+      if (!mailbox) throw err;
+      return null;
+    })
     : null;
-  return { owner, ownerOk, mailbox, defaults };
+  return { owner, ownerOk, mailbox, service };
 }
 
-/** Why a workflow cannot send email at all (no owner mailbox and no sub-account sender). */
+/** Why a workflow cannot send email at all (no owner mailbox, and the sub-account's email service cannot send). */
 function noSenderMessage(sender) {
+  const problem = String(sender.service?.problem || "Email isn't set up for this account yet.").trim();
   if (sender.ownerOk) {
-    return `${sender.owner?.email || "The workflow owner"} has no synchronized mailbox and no email sending service is set up for this sub-account or agency. Connect Gmail or Outlook in Settings → Email Synchronization, or add SendGrid in Email Settings.`;
+    return `${sender.owner?.email || "The workflow owner"} has no synchronized mailbox, and the sub-account's email service cannot send: ${problem} Connect Gmail or Outlook in Settings → Email Synchronization, or set up email in Settings → Email Services.`;
   }
   const who = sender.owner?.email ? ` (${sender.owner.email})` : "";
-  return `The workflow owner${who} is no longer an active member of this sub-account, and no email sending service is set up for this sub-account or agency. Transfer the workflow to an active team member (workflow settings → Owner), or add SendGrid in Email Settings.`;
+  return `The workflow owner${who} is no longer an active member of this sub-account, and the sub-account's email service cannot send: ${problem} Transfer the workflow to an active team member (workflow settings → Owner), or set up email in Settings → Email Services.`;
+}
+
+/** The step error of an email the service did not take: plain words, retried later when it was only too fast or busy. */
+function emailStepError(err) {
+  const step = new Error(`Email not sent: ${emailFailureReason(err).replace(/\.$/, "")}.`);
+  step.isStepFailure = true;
+  step.retryable = emailSendProblem(err).kind === "throttle" || engine.isRetryableError({ ...err, message: err?.message, isStepFailure: false });
+  return step;
+}
+
+/**
+ * A step that is tried again: did the email of an earlier attempt go out after all? (its answer got lost, but the email
+ * service reported it as accepted, which turns its recipient row into "sent" - growth/emailEvents.js)
+ */
+async function alreadySent(run) {
+  if (run.isTest || (Number(run.currentAttempt) || 1) < 2) return false;
+  const snap = await db.collection("CampaignRecipient").where("automation_run_id", "==", run.runId).where("step_id", "==", run.currentNodeId || null).limit(20).get();
+  const last = snap.docs.map((d) => d.data()).sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))[0];
+  return Boolean(last && last.interrupted === false && last.accepted_at && last.status === "sent");
 }
 
 const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -429,8 +459,9 @@ async function actionSendEmail(cfg, run) {
   const cfgFromEmail = String(cfg.from_email || template.from_email || "").trim().toLowerCase();
   // Transport: the owner's synchronized mailbox; without one (or when the owner left), the sub-account's sender.
   const sender = await resolveWorkflowSender(run, { transport: cfg.transport || null, mailboxProvider: cfg.mailbox_provider || null, needDefaults: !cfgFromName });
-  const { owner, ownerOk, mailbox, defaults } = sender;
-  if (!mailbox && !defaults?.hasSendGrid) failStep(noSenderMessage(sender));
+  const { owner, ownerOk, mailbox, service } = sender;
+  if (!mailbox && !service?.ready) failStep(noSenderMessage(sender));
+  if (!mailbox && (await alreadySent(run))) return `Email to ${to} was already sent by the previous attempt.`;
 
   await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
   // A locked account sends nothing (the platform sender also checks the wallet in sendEmailInternal).
@@ -438,22 +469,20 @@ async function actionSendEmail(cfg, run) {
 
   const { subject, body, html: templateHtml } = content;
   const attachments = await messaging.loadEmailAttachments(content.files || [], H);
-  const fromName = cfgFromName || defaults?.name || (ownerOk ? displayName(owner) : "") || "Automation";
+  const fromName = cfgFromName || service?.fromName || (ownerOk ? displayName(owner) : "") || "Automation";
 
   // Same instrumentation as campaigns: a recipient row (open pixel, tracked links, unsubscribe link) so
   // {{unsubscribe_link}} is never sent literally and opens / clicks fire the Email opened / clicked triggers.
-  const { instrumentEmail, newToken } = require("../tracking");
-  const { directFunctionUrl } = require("../lib/functionUrl");
+  const { instrumentEmail, unsubscribeHeaders, newToken } = require("../tracking");
   const recipientRef = db.collection("CampaignRecipient").doc();
   const unsubToken = newToken();
   const tracked = instrumentEmail({ html: templateHtml || textToHtml(body), text: body, recipientId: recipientRef.id, unsubToken });
-  const unsubUrl = `${directFunctionUrl("unsubscribe")}/${unsubToken}`;
-  const headers = { "List-Unsubscribe": `<${unsubUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" };
+  const headers = unsubscribeHeaders(unsubToken);
   const nowIso = new Date().toISOString();
   await recipientRef.set({
     campaign_id: null, parent_collection: "Automation", automation_id: automation.id, automation_run_id: runId, step_id: run.currentNodeId || null,
     sub_account_id: automation.sub_account_id, contact_id: contact.id, channel: "email", email: to, unsub_token: unsubToken,
-    status: "pending", links: tracked.links, subject,
+    status: "pending", links: tracked.links, subject, email_account: mailbox ? null : service.account || null,
     opened: false, clicked: false, delivered: false, bounced: false, unsubscribed: false, spam_reported: false, open_count: 0, click_count: 0,
     created_at: nowIso,
   });
@@ -467,18 +496,19 @@ async function actionSendEmail(cfg, run) {
         const sent = await require("../email").sendEmailInternal({
           to, subject, text: tracked.text, html: tracked.html, subAccountId: automation.sub_account_id,
           from: cfgFromEmail || undefined, senderName: fromName, headers, ...(attachments.length ? { attachments } : {}),
+          category: "workflow", tags: { recipient_id: recipientRef.id },
+          disableTracking: true, // the CRM's own pixel and links are the one source of opens and clicks
         });
-        result = { ...sent, provider: "sendgrid" };
+        result = { ...sent, provider: sent.provider || service.provider || null };
       } catch (err) {
-        // Plain words (email.js userMessage when the sending account itself can't send), not SendGrid's raw answer.
-        const step = new Error(`Email not sent: ${require("../lib/deliveryReason").emailFailureReason(err).replace(/\.$/, "")}.`);
-        step.isStepFailure = true;
-        step.retryable = engine.isRetryableError({ ...err, message: err?.message, isStepFailure: false });
+        // Plain words (email.js userMessage when the sending account itself can't send), not the service's raw answer.
+        const step = emailStepError(err);
+        step.uncertain = Boolean(emailSendProblem(err).uncertain);
         throw step;
       }
     }
   } catch (err) {
-    await recipientRef.update({ status: "failed", error: String(err?.message || "Send failed").slice(0, 500) }).catch(() => null);
+    await recipientRef.update({ status: "failed", interrupted: Boolean(err?.uncertain), error: String(err?.message || "Send failed").slice(0, 500) }).catch(() => null);
     // The contact's conversation shows the email as not delivered, with the reason - once, on the attempt that gives up
     // (a step that will be retried records nothing yet).
     const final = run.isTest || !engine.isRetryableError(err) || (Number(run.currentAttempt) || 1) >= MAX_SEND_ATTEMPTS;
@@ -496,8 +526,9 @@ async function actionSendEmail(cfg, run) {
   }
   await recipientRef.update({
     status: "sent", provider: result.provider || null, provider_message_id: result.id || null, sent_at: new Date().toISOString(),
-    delivered: (result.provider || "sendgrid") !== "sendgrid",
+    ...(mailbox ? { delivered: true } : {}), // a mailbox reports nothing back; an email service says when it arrived
   }).catch((err) => console.warn(`[automation] recipient ${recipientRef.id} not updated:`, err?.message));
+  if (!mailbox && service.account === "platform") await emailGuard.count(automation.sub_account_id, { sent: 1 });
 
   const recorded = await recordAfterSend(db.collection("Activity").add({
     type: "email",
@@ -512,7 +543,8 @@ async function actionSendEmail(cfg, run) {
     sender_name: fromName,
     sender_email: ownerOk ? owner.email || "" : result.from || "",
     from_email: result.from || null,
-    email_provider: result.provider,
+    email_provider: result.provider || null,
+    ...(mailbox ? {} : { email_account: service.account || null, ...(result.id ? { provider_message_id: String(result.id) } : {}) }),
     status: "sent",
     direction: "outbound",
     automated: true, // sent by a workflow, not typed by a person: it must not mark the customer's message as read
@@ -1128,18 +1160,24 @@ async function actionAddToCampaign(cfg, run) {
   // Sent as the owner while they are on the team; otherwise as the sub-account (its own sender, no owner mailbox).
   const owner = automation.owner_uid ? await loadDoc("Users", automation.owner_uid) : null;
   const ownerOk = userCanAccessSubAccount(owner, subAccount);
-  const fallbackName = ownerOk ? "" : (await require("../email").resolveDefaultSender(automation.sub_account_id, { subAccount }).catch(() => null))?.name || subAccount?.name || "Automation";
+  const fallbackName = ownerOk ? "" : (await volume.resolveSender(automation.sub_account_id, { subAccount }).catch(() => null))?.fromName || subAccount?.name || "Automation";
   const sender = ownerOk ? { uid: automation.owner_uid, email: owner.email || "", name: displayName(owner) } : { uid: null, email: "", name: fallbackName };
-  if (channel === "email") await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
-  const settings = channel === "email" ? await require("../lib/credentialsStore").getEmailSettingsDoc(automation.sub_account_id) : null;
+  if (channel === "email") {
+    await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
+    const block = await marketing.emailBlock({ campaign, accountId: automation.sub_account_id, sender });
+    if (block.kind) failStep(`"${name}" was not sent: ${block.message}`);
+  }
   const { variant, subjectOverride } = abWinnerSend(campaign);
-  const ref = db.collection("CampaignRecipient").doc();
+  const ref = db.collection("CampaignRecipient").doc(marketing.recipientIdFor(campaign.id, contact.id));
   const sent = await marketing.sendRecipient({
     ref, campaign, contact, channel, accountId: automation.sub_account_id,
-    sender, settings,
+    sender,
     variant, subjectOverride,
   });
-  if (!sent.ok) failStep(`"${name}" could not be sent to this contact - see the campaign's recipient errors.`);
+  if (sent.duplicate) return `Contact already received "${name}".`;
+  if (sent.throttled) throw Object.assign(new Error(`"${name}" was not sent: ${sent.reason}`), { retryable: true });
+  if (!sent.ok) failStep(`"${name}" could not be sent to this contact: ${sent.reason || "see the campaign's recipient errors."}`);
+  if (sent.account === "platform") await emailGuard.count(automation.sub_account_id, { sent: 1 });
   await db.collection("Campaign").doc(campaign.id).update({
     sent_count: FieldValue.increment(1), total_recipients: FieldValue.increment(1),
     ...(sent.delivered ? { delivered_count: FieldValue.increment(1) } : {}),
@@ -1208,26 +1246,23 @@ const H = {
 
 /**
  * A plain email from the workflow (one-time codes): the owner's mailbox while the owner is on the team, else the
- * sub-account's sender. Returns { from, provider }.
+ * sub-account's email service (never with click tracking). Returns { from, provider, id }.
  */
-async function sendSimpleEmail(run, { to, subject, text }) {
+async function sendSimpleEmail(run, { to, subject, text, category = "workflow" }) {
   const { automation } = run;
   const sender = await resolveWorkflowSender(run, { needDefaults: false });
-  if (!sender.mailbox && !sender.defaults?.hasSendGrid) failStep(noSenderMessage(sender));
+  if (!sender.mailbox && !sender.service?.ready) failStep(noSenderMessage(sender));
   await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
-  const fromName = sender.mailbox ? displayName(sender.owner) : sender.defaults?.name || "Automation";
+  const fromName = sender.mailbox ? displayName(sender.owner) : sender.service.fromName || "Automation";
   if (sender.mailbox) {
     const r = await sendFromMailbox(sender.mailbox, { to, subject, text, fromName });
     return { from: r.from || null, provider: r.provider || null };
   }
   try {
-    const r = await require("../email").sendEmailInternal({ to, subject, text, subAccountId: automation.sub_account_id, senderName: fromName });
-    return { from: r.from || null, provider: "sendgrid" };
+    const r = await require("../email").sendEmailInternal({ to, subject, text, subAccountId: automation.sub_account_id, senderName: fromName, category, disableTracking: true });
+    return { from: r.from || null, provider: r.provider || sender.service.provider || null, id: r.id || null, account: sender.service.account || null };
   } catch (err) {
-    const step = new Error(`Email not sent: ${require("../lib/deliveryReason").emailFailureReason(err).replace(/\.$/, "")}.`);
-    step.isStepFailure = true;
-    step.retryable = engine.isRetryableError({ ...err, message: err?.message, isStepFailure: false });
-    throw step;
+    throw emailStepError(err);
   }
 }
 
@@ -2490,7 +2525,7 @@ async function previewAction(node, run, ctx) {
       const to = String(c.email || "").trim();
       if (!EMAIL_REGEX.test(to)) return fails("Contact has no valid email address.");
       const sender = await resolveWorkflowSender(run, { transport: cfg.transport || null, mailboxProvider: cfg.mailbox_provider || null, needDefaults: true }).catch(() => null);
-      if (sender && !sender.mailbox && !sender.defaults?.hasSendGrid) return fails(noSenderMessage(sender));
+      if (sender && !sender.mailbox && !sender.service?.ready) return fails(noSenderMessage(sender));
       const { subject, body } = content;
       const via = sender?.mailbox ? "from the workflow owner's mailbox" : "through the sub-account's email service";
       const files = content.files?.length ? ` with ${content.files.length} attachment${content.files.length > 1 ? "s" : ""}` : "";

@@ -92,13 +92,24 @@ test("trigger link: unknown key 404, scanners are redirected but not counted, ot
 test("open pixel: first open counts for the campaign, repeats only for the recipient", async () => {
   seed();
   store.set("Campaign/k1", { sub_account_id: "s1", open_count: 0 });
-  store.set("CampaignRecipient/r1", { campaign_id: "k1", sub_account_id: "s1", opened: false, open_count: 0 });
-  const res = await call(tracking.handlers.trackOpen, { path: "/r1.gif" });
+  store.set("CampaignRecipient/r1", { campaign_id: "k1", sub_account_id: "s1", contact_id: "c1", subject: "Hi", opened: false, open_count: 0 });
+  const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Thunderbird/128.0";
+  const res = await call(tracking.handlers.trackOpen, { path: "/r1.gif", ua });
   assert.strictEqual(res.statusCode, 200);
   assert.strictEqual(res.headers["Content-Type"], "image/gif");
-  await call(tracking.handlers.trackOpen, { path: "/r1.gif" });
+  await call(tracking.handlers.trackOpen, { path: "/r1.gif", ua });
   assert.strictEqual(store.get("CampaignRecipient/r1").open_count, 2);
   assert.strictEqual(store.get("Campaign/k1").open_count, 1);
+  // the contact's timeline shows the first open, once
+  assert.strictEqual([...store.values()].filter((v) => v.type === "email_event" && v.event === "open" && v.contact_id === "c1").length, 1);
+  // image proxies (Apple Mail, Gmail): one fetch is an open, the proxy asking again is not another one
+  for (const proxy of ["Mozilla/5.0", "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)"]) {
+    store.set("CampaignRecipient/r2", { campaign_id: "k1", sub_account_id: "s1", opened: false, open_count: 0 });
+    for (let i = 0; i < 3; i++) await call(tracking.handlers.trackOpen, { path: "/r2.gif", ua: proxy });
+    assert.strictEqual(store.get("CampaignRecipient/r2").open_count, 1);
+  }
+  assert.strictEqual(store.get("Campaign/k1").open_count, 3); // r1, r2 twice (two fresh rows), each once
+  // a broken address is just not found
   // unknown recipient still returns the pixel
   assert.strictEqual((await call(tracking.handlers.trackOpen, { path: "/zzz.gif" })).statusCode, 200);
 });
@@ -133,6 +144,7 @@ test("unsubscribe: GET only asks, POST turns email DND on, once per recipient", 
   const post = await call(tracking.handlers.unsubscribe, { method: "POST", path: `/${token}` });
   assert.match(post.body, /unsubscribed/);
   assert.strictEqual(store.get("Contact/c1").dnd_settings.email, true);
+  assert.strictEqual(post.statusCode, 200, "one-click: no redirect, no second step");
   await call(tracking.handlers.unsubscribe, { method: "POST", path: `/${token}` });
   assert.strictEqual(store.get("Campaign/k1").unsubscribe_count, 1);
   assert.strictEqual((await call(tracking.handlers.unsubscribe, { path: "/short" })).statusCode, 404);
@@ -210,7 +222,7 @@ test("a campaign cannot be sent twice (double click, retry, scheduler race)", as
   await assert.rejects(marketing.claimCampaign("k1", "s1"), /already been sent/);
   await assert.rejects(marketing.claimCampaign("k1", "s2"), /does not belong/);
   // a stuck lock older than 30 minutes can be taken over
-  store.set("Campaign/k1", { ...store.get("Campaign/k1"), status: "sending", sending_started_at: new Date(Date.now() - 31 * 60000).toISOString() });
+  store.set("Campaign/k1", { ...store.get("Campaign/k1"), status: "sending", sending_started_at: new Date(Date.now() - 31 * 60000).toISOString(), lease_until: new Date(Date.now() - 60000).toISOString() });
   assert.ok(await marketing.claimCampaign("k1", "s1"));
 });
 

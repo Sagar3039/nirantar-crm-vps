@@ -96,7 +96,7 @@ function stub(rel, exports_) {
   require.cache[abs] = { id: abs, filename: abs, loaded: true, exports: exports_ };
 }
 const sent = { sms: [], email: [], meter: [] };
-const behave = { smsError: null, smsErrors: [], smsDelay: 0, mailbox: true, sendgrid: true, rateLimited: false };
+const behave = { smsError: null, smsErrors: [], smsDelay: 0, mailbox: true, emailErrors: [], rateLimited: false };
 stub("../src/lib/admin.js", { db: fakeDb, admin: {} });
 require.cache[require.resolve("firebase-admin/firestore")] = { id: "x", filename: "x", loaded: true, exports: { FieldValue } };
 {
@@ -125,9 +125,13 @@ stub("../src/mailbox.js", {
   resolveSendingMailbox: async () => (behave.mailbox ? { provider: "google", email: "owner@x.com" } : null),
   sendFromMailbox: async (mb, m) => { sent.email.push({ ...m, via: "mailbox" }); return { from: "owner@x.com", provider: "google", id: "gm1" }; },
 });
+const emailService = require("./helpers/fakeSender").fakeSender();
 stub("../src/email.js", {
-  resolveDefaultSender: async () => ({ name: "Sub One Team", email: "team@subone.com", hasSendGrid: behave.sendgrid }),
-  sendEmailInternal: async (m) => { sent.email.push({ ...m, via: "sendgrid" }); return { success: true, id: "sg1", from: "team@subone.com" }; },
+  sendEmailInternal: async (m) => {
+    if (behave.emailErrors.length) throw behave.emailErrors.shift();
+    sent.email.push({ ...m, via: "service" });
+    return { success: true, id: `ses${sent.email.length}`, provider: "ses", from: "team@subone.com" };
+  },
 });
 
 const engine = require("../src/automation/engine");
@@ -140,7 +144,8 @@ const callables = require("../src/automation/workflowCallables");
 function reset() {
   store.clear();
   sent.sms.length = 0; sent.email.length = 0; sent.meter.length = 0;
-  Object.assign(behave, { smsError: null, smsErrors: [], smsDelay: 0, mailbox: true, sendgrid: true, rateLimited: false });
+  Object.assign(behave, { smsError: null, smsErrors: [], smsDelay: 0, mailbox: true, emailErrors: [], rateLimited: false });
+  emailService.reset();
   store.set("SubAccount/s1", { agency_id: "ag1", name: "Sub One", timezone: "America/New_York" });
   store.set("Users/owner", { email: "owner@x.com", status: "active", agency_id: "ag1", role: "agency_owner" });
   store.set("Users/rep", { email: "rep@x.com", display_name: "Rita Rep", status: "active", agency_id: "ag1", role: "staff", assigned_subaccounts: ["s1"] });
@@ -520,16 +525,47 @@ test("when the owner left, workflow emails and notifications go out from the sub
   ] }));
   const [r] = await runner.processEvents([created()], "ow1");
   assert.strictEqual(r.status, "success");
-  assert.deepStrictEqual(sent.email.map((m) => m.via), ["sendgrid", "sendgrid"]);
+  assert.deepStrictEqual(sent.email.map((m) => m.via), ["service", "service"]);
   assert.strictEqual(sent.email[0].senderName, "Sub One Team");
-  // no sender at all: a message that says what to do (transfer the workflow / add SendGrid)
+  assert.strictEqual(sent.email[1].category, "notification");
+  // no sender at all: a message that says what to do (transfer the workflow / set up email)
   reset();
   store.set("Users/owner", { ...store.get("Users/owner"), status: "inactive" });
-  behave.sendgrid = false;
+  emailService.set({ ready: false, problem: "The platform's email service is not set up yet." });
   putWf(wf({ steps: [{ id: "e", kind: "action", type: "send_email", config: { template_id: "e1" } }] }));
   await runner.processEvents([created()], "ow2");
-  assert.match(getRun("ow2_0_w1").steps[0].message, /no longer an active member.*Transfer the workflow/);
+  assert.match(getRun("ow2_0_w1").steps[0].message, /no longer an active member.*The platform's email service is not set up yet\. Transfer the workflow/);
+  assert.doesNotMatch(getRun("ow2_0_w1").steps[0].message, /SendGrid/);
   assert.doesNotMatch(getRun("ow2_0_w1").steps[0].message, /Re-save/);
+});
+
+test("workflow email: too fast for the email service is tried again later; an email that went out after all is never sent twice", async () => {
+  reset();
+  behave.mailbox = false;
+  behave.emailErrors = [new Error("AWS SES: Maximum sending rate exceeded.")];
+  putWf(wf({ steps: [{ id: "e", kind: "action", type: "send_email", config: { template_id: "e1" } }] }));
+  const [first] = await runner.processEvents([created()], "thr1");
+  assert.strictEqual(first.status, "waiting");
+  assert.strictEqual(sent.email.length, 0);
+  store.set("AutomationRun/thr1_0_w1", { ...getRun("thr1_0_w1"), resume_at: new Date(Date.now() - 1000).toISOString() });
+  await runner.resumeDueRuns();
+  assert.strictEqual(getRun("thr1_0_w1").status, "success");
+  assert.strictEqual(sent.email.length, 1);
+
+  // the answer of the first attempt got lost, but SES reported the email as accepted before the retry
+  reset();
+  behave.mailbox = false;
+  behave.emailErrors = [new Error("AWS SES: socket hang up")];
+  putWf(wf({ steps: [{ id: "e", kind: "action", type: "send_email", config: { template_id: "e1" } }] }));
+  assert.strictEqual((await runner.processEvents([created()], "thr2"))[0].status, "waiting");
+  const [key, row] = [...store.entries()].find(([k]) => k.startsWith("CampaignRecipient/"));
+  assert.deepStrictEqual([row.status, row.interrupted], ["failed", true]);
+  store.set(key, { ...row, status: "sent", interrupted: false, accepted_at: new Date().toISOString() }); // growth/emailEvents.js on the Send event
+  store.set("AutomationRun/thr2_0_w1", { ...getRun("thr2_0_w1"), resume_at: new Date(Date.now() - 1000).toISOString() });
+  await runner.resumeDueRuns();
+  assert.strictEqual(getRun("thr2_0_w1").status, "success");
+  assert.match(getRun("thr2_0_w1").steps.at(-1).message, /already sent by the previous attempt/);
+  assert.strictEqual(sent.email.length, 0);
 });
 
 test("transferWorkflowOwner: sub-account admins only, the new owner must be an active team member", async () => {

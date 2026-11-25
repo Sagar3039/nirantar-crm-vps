@@ -167,18 +167,18 @@ async function runInternalNotification(cfg, run, H) {
   };
   if (channels.email) {
     const sender = await H.resolveWorkflowSender(run, { needDefaults: false });
-    if (!sender.mailbox && !sender.defaults?.hasSendGrid) {
+    if (!sender.mailbox && !sender.service?.ready) {
       if (!channels.sms && !channels.in_app) H.failStep(H.noSenderMessage(sender));
-      missed.push("email (no sender set up)");
+      missed.push(`email (${String(sender.service?.problem || "no sender set up").replace(/\.$/, "")})`);
     } else {
-      const fromName = sender.mailbox ? H.displayName(sender.owner) : sender.defaults?.name || "Automation";
+      const fromName = sender.mailbox ? H.displayName(sender.owner) : sender.service.fromName || "Automation";
       for (const { profile, label } of people) {
         const to = String(profile.email || "").toLowerCase();
         if (!to) continue;
         try {
           await H.enforceRateLimit("email", automation.sub_account_id, H.EMAIL_RATE_LIMIT_PER_MINUTE);
           if (sender.mailbox) await H.sendFromMailbox(sender.mailbox, { to, subject, text: body, fromName });
-          else await require("../../email").sendEmailInternal({ to, subject, text: body, subAccountId: automation.sub_account_id, senderName: fromName });
+          else await require("../../email").sendEmailInternal({ to, subject, text: body, subAccountId: automation.sub_account_id, senderName: fromName, category: "notification" });
         } catch (err) {
           fail(to, "email", err);
         }

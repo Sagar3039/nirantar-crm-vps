@@ -20,7 +20,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const deps = {
   memberships: () => require("../../growth/memberships"),
   deliverSms: (...a) => require("../../twilioMessaging").deliverSms(...a),
-  /** The payments service, wired like wave/payments.js (email through the sub-account sender, SMS through Twilio). */
+  /** The payments service, wired like wave/payments.js (email through the sub-account's email service, SMS through Twilio). */
   payments: () => {
     if (!deps._payments) {
       const { db } = require("../../lib/admin");
@@ -29,7 +29,7 @@ const deps = {
       const { billingService } = require("../../billing/hooks");
       const { getStripeGateway } = require("../../billing/stripe");
       const notify = {
-        email: ({ accountId, to, subject, html, text, replyTo }) => require("../../email").sendEmailInternal({ to, subject, html, text, subAccountId: accountId, replyTo }),
+        email: ({ accountId, to, subject, html, text, replyTo }) => require("../../email").sendEmailInternal({ to, subject, html, text, subAccountId: accountId, replyTo, category: "invoice" }),
         async sms({ accountId, to, message, contactId }) {
           const res = await require("../../twilioMessaging").deliverSms(accountId, { to, message });
           await db.collection("Activity").add({
@@ -102,8 +102,11 @@ async function runOtp(cfg, run, H) {
     return `One-time code saved to ${where} and sent by SMS to ${res.formattedTo}.`;
   }
   const subject = (await renderOtp(run, H, cfg.subject || "Your verification code", code)).replace(/[\r\n]+/g, " ").trim();
-  const result = await H.sendSimpleEmail(run, { to: email, subject, text: message });
-  await H.db.collection("Activity").add({ ...activity, type: "email", title: subject, description: message.replace(code, "••••••"), from_email: result.from || null, email_provider: result.provider || null });
+  const result = await H.sendSimpleEmail(run, { to: email, subject, text: message, category: "one_time_code" });
+  await H.db.collection("Activity").add({
+    ...activity, type: "email", title: subject, description: message.replace(code, "••••••"), from_email: result.from || null, email_provider: result.provider || null,
+    ...(result.account && result.id ? { email_account: result.account, provider_message_id: String(result.id) } : {}),
+  });
   return `One-time code saved to ${where} and emailed to ${email}.`;
 }
 

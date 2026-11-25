@@ -228,6 +228,7 @@ export function scheduleLine(view, { now = Date.now() } = {}) {
   const batch = view.batch && view.batch.total > 0 ? `Batch ${Math.max(view.batch.current, 1).toLocaleString("en-US")} of ${view.batch.total.toLocaleString("en-US")}` : "";
   if (view.status === "paused") {
     if (view.pausedReason === "wallet") return "Paused: wallet balance too low. Add funds, then resume.";
+    if ((view.pausedReason === "account" || view.pausedReason === "deliverability") && view.lastError) return `Paused: ${view.lastError}`;
     return drip && view.batch?.current ? `Paused after batch ${view.batch.current} of ${view.batch.total}` : "Paused";
   }
   if (!view.running) return drip && view.batch?.total ? `${view.batch.total.toLocaleString("en-US")} batch${view.batch.total === 1 ? "" : "es"}` : "";

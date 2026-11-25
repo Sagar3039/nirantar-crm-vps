@@ -15,12 +15,15 @@
  *                       delivered / undelivered / replied / opened / clicked counts the webhooks add later
  *
  * Status:  preparing -> scheduled | in_progress -> completed | completed_with_errors | failed   (paused / cancelled at
- *          any time; an empty wallet pauses it with paused_reason "wallet"). stats.processed = sent + failed + skipped.
+ *          any time; an empty wallet pauses it with paused_reason "wallet", an email account that cannot send with
+ *          "account", a workspace whose email bounces too often with "deliverability" - always with one plain last_error
+ *          and the rest still pending). stats.processed = sent + failed + skipped.
  * Running: the minute scheduler (and bulkActionOnReady for "now" jobs) calls processBulkAction, which takes a lease
  *          (one worker per job), sends what is due - everything for now / scheduled, ONE batch for drip - and sets
  *          next_run_at. A recipient goes pending -> sending -> sent | failed | skipped; a row left in "sending" by a
- *          worker that died is failed, never resent; the wallet prepay key is per recipient, so a retry is not charged
- *          twice. A drip batch is stamped on its rows before they are sent, so a crash continues the same batch.
+ *          worker that died is failed (or sent, when its own reports say so), never resent; an email refused for going too
+ *          fast goes back to pending and waits; the wallet prepay key is per recipient, so a retry is not charged twice.
+ *          A drip batch is stamped on its rows before they are sent, so a crash continues the same batch.
  * Skipped (counted, with reasons): Do Not Disturb / unsubscribed, no or invalid number / email, duplicate address.
  */
 
@@ -37,6 +40,8 @@ const { deliverSms } = require("./twilioMessaging");
 const { newToken } = require("./tracking");
 const { renderTemplate, loadMergeContext } = require("./lib/templateRender");
 const marketing = require("./marketing");
+const emailGuard = require("./growth/emailGuard");
+const volume = require("./lib/volumeEmail");
 const rec = require("./lib/bulkActionRecord");
 const schedule = require("./lib/bulkSchedule");
 
@@ -47,6 +52,9 @@ const LEASE_MS = 9 * 60 * 1000;
 const CONCURRENCY = 5;
 const SMS_PER_MINUTE = 45; // keeps headroom under the 60/min chat limit so agents can still text
 const EMAIL_PER_MINUTE = 100;
+const GUARD_EVERY = 20; // email chunks between two looks at the workspace's bounce / spam rate
+const BREAKER_MIN_SENT = 50; // one job pauses at this bounce rate even before the workspace's own limit
+const BREAKER_RATE = 0.04;
 const STAMP_CHUNK = 400; // recipient rows stamped with their batch number per write batch
 const MAX_ATTACHMENTS = 5;
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // "Attach files (max 5 MB each)"
@@ -255,8 +263,18 @@ async function sendSmsOne({ action, contact, recipientId, creator }) {
 /** An empty wallet (billing prepay) - the job pauses instead of failing everyone. */
 const isWalletError = (err) => err?.code === "resource-exhausted" && /wallet|balance/i.test(String(err?.message || ""));
 
-/** Sends to one recipient. Returns { outcome: sent | failed | skipped | deferred | wallet, reason? }. */
-async function sendToRecipient({ action, recipient, creator, settings }) {
+/** Takes a pending row for sending; false when it is not pending any more. */
+async function claimRow(ref, extra = {}) {
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || snap.data().status !== "pending") return false;
+    tx.update(ref, { status: "sending", ...extra, updated_at: new Date().toISOString() });
+    return true;
+  });
+}
+
+/** Sends to one recipient. Returns { outcome: sent | failed | skipped | deferred | throttled | stop | wallet | duplicate, reason? }. */
+async function sendToRecipient({ action, recipient, creator }) {
   const ref = db.collection("CampaignRecipient").doc(recipient.id);
   const cs = await db.collection("Contact").doc(recipient.contact_id).get();
   const contact = cs.exists && cs.data().sub_account_id === action.sub_account_id ? { id: cs.id, ...cs.data() } : null;
@@ -273,17 +291,24 @@ async function sendToRecipient({ action, recipient, creator, settings }) {
     throw err;
   }
 
-  await ref.update({ status: "sending", updated_at: new Date().toISOString() }); // if a worker dies now, the row is failed, never resent
+  // The row is "sending" before anything leaves: if a worker dies now, it is never sent again.
   let result;
   try {
     if (isPhoneChannel(action.channel)) {
+      if (!(await claimRow(ref))) return { outcome: "duplicate" };
       result = await sendSmsOne({ action, contact, recipientId: recipient.id, creator });
     } else {
       result = await marketing.sendEmailToContact({
-        campaign: campaignFor(action),
+        campaign: campaignFor(action), category: "bulk",
         contact, senderEmail: creator?.email || "", senderName: creator?.display_name || creator?.name || creator?.full_name || "",
-        accountId: action.sub_account_id, senderId: action.created_by_uid, recipientId: recipient.id, unsubToken: recipient.unsub_token, settings,
+        accountId: action.sub_account_id, senderId: action.created_by_uid, recipientId: recipient.id, unsubToken: recipient.unsub_token,
+        onReady: (extra) => claimRow(ref, extra),
       });
+      if (result.duplicate) return { outcome: "duplicate" };
+      if (!result.ok && (result.throttled || result.stop)) {
+        await ref.update({ status: "pending", updated_at: new Date().toISOString() });
+        return { outcome: result.stop === "wallet" ? "wallet" : result.stop ? "stop" : "throttled", reason: result.reason };
+      }
     }
   } catch (err) {
     if (err?.code === "resource-exhausted") {
@@ -296,14 +321,15 @@ async function sendToRecipient({ action, recipient, creator, settings }) {
   if (result.ok) {
     // Email through a mailbox (Gmail / Outlook) has no delivery webhook: accepted counts as delivered. SendGrid and AWS SES email
     // and every SMS / WhatsApp are counted delivered by their delivery webhooks instead.
-    const deliveredNow = action.channel === "email" && result.provider !== "sendgrid" && result.provider !== "ses";
+    const deliveredNow = action.channel === "email" && !volume.isServiceProvider(result.provider);
     await ref.update({
-      status: "sent", sent_at: new Date().toISOString(), delivered: deliveredNow, provider_message_id: result.messageId || null, subject: result.subject || null,
-      links: result.links || [], error: null, updated_at: new Date().toISOString(),
+      status: "sent", sent_at: new Date().toISOString(), provider_message_id: result.messageId || null, error: null, updated_at: new Date().toISOString(),
+      ...(action.channel === "email" ? { provider: result.provider || null, email_account: result.account || null } : {}),
+      ...(deliveredNow ? { delivered: true } : {}), // never false: the delivery report may be here already
     });
-    return { outcome: "sent", delivered: deliveredNow };
+    return { outcome: "sent", delivered: deliveredNow, account: result.account || null };
   }
-  await ref.update({ status: "failed", error: result.reason || "Send failed", sent_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+  await ref.update({ status: "failed", interrupted: Boolean(result.uncertain), error: result.reason || "Send failed", sent_at: new Date().toISOString(), updated_at: new Date().toISOString() });
   return { outcome: "failed", reason: result.reason };
 }
 
@@ -384,16 +410,31 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
 
     const creatorSnap = action.created_by_uid ? await db.collection("Users").doc(action.created_by_uid).get() : null;
     const creator = creatorSnap?.exists ? { id: creatorSnap.id, ...creatorSnap.data() } : null;
-    const settings = action.channel === "email" ? await getEmailSettings(action.sub_account_id) : null;
 
-    // rows left in "sending" by a worker that died: failed, not retried (a retry could double-send)
+    // rows left in "sending" by a worker that died: never sent again (it could be a duplicate)
     const stale = await db.collection("CampaignRecipient").where("campaign_id", "==", actionId).where("status", "==", "sending").get();
     const errors = Array.isArray(action.errors) ? [...action.errors] : [];
     for (const d of stale.docs) {
-      const reason = "Interrupted (server restart) - not retried to avoid a duplicate message.";
-      await d.ref.update({ status: "failed", error: reason });
+      const patch = marketing.interruptedPatch(d.data());
+      await d.ref.update(patch);
+      if (patch.status === "sent") { // its own delivery reports say it went out
+        await writeCounts(ref, actionId, Number(d.data().batch) || 0, { sent: 1, succeeded: 1, processed: 1 });
+        continue;
+      }
+      const reason = patch.error;
       errors.splice(0, errors.length, ...rec.capErrors(errors, [{ contact_id: d.data().contact_id, label: d.data().contact_name, reason, outcome: "failed" }]));
       await writeCounts(ref, actionId, Number(d.data().batch) || 0, { failed: 1, processed: 1 }, { errors, error_count: FieldValue.increment(1) });
+    }
+
+    const pauseEmail = async ({ kind, message }) => {
+      const nowIso = new Date().toISOString();
+      await release({ status: "paused", paused_from: "in_progress", paused_reason: kind, paused_at: nowIso, last_error: message, updated_at: nowIso });
+      return { processed: true, stopped: "paused", reason: message };
+    };
+    const emailBlock = () => marketing.emailBlock({ campaign: campaignFor(action), accountId: action.sub_account_id, sender: { uid: action.created_by_uid || null } });
+    if (action.channel === "email") {
+      const block = await emailBlock();
+      if (block.kind) return await pauseEmail(block);
     }
 
     // Drip (new records): this run's batch, stamped on its rows. Older drip records batch by counting (legacy).
@@ -411,30 +452,45 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
     let deferred = false;
     let windowClosed = false;
     let walletStop = null;
+    let emailStop = null; // { kind, message }: the email account (or this workspace) cannot send any more
+    let throttled = 0; // rounds in a row the email service refused for going too fast
+    let crashed = 0; // chunks in a row in which nothing could even be tried
+    let chunks = 0;
     let stopped = null; // "paused" | "cancelled"
     const totals = { sent: 0, failed: 0, skipped: 0 };
 
-    while (done < limit && Date.now() - started < budgetMs && !deferred && !stopped && !walletStop && !windowClosed) {
+    while (done < limit && Date.now() - started < budgetMs && !deferred && !stopped && !walletStop && !emailStop && !windowClosed) {
       const want = Math.min(limit - done, 40);
+      const doneBefore = done;
       const snap = await rowsQuery.limit(want).get();
       if (snap.empty) break;
       const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
-      for (let i = 0; i < rows.length && !deferred && !stopped && !walletStop; i += CONCURRENCY) {
+      for (let i = 0; i < rows.length && !deferred && !stopped && !walletStop && !emailStop; i += CONCURRENCY) {
         const status = await readStatus(actionId);
         if (status === "paused" || status === "cancelled") { stopped = status; break; }
         if (!schedule.isAllowed(sched, Date.now())) { windowClosed = true; break; } // the window closed mid-batch
+        if (action.channel === "email" && chunks > 0 && chunks % GUARD_EVERY === 0) {
+          const block = await emailBlock();
+          if (block.kind) { emailStop = block; break; }
+        }
+        chunks += 1;
         const chunk = rows.slice(i, i + CONCURRENCY);
-        const results = await Promise.all(chunk.map((r) => sendToRecipient({ action, recipient: r, creator, settings }).catch((err) => {
+        const results = await Promise.all(chunk.map((r) => sendToRecipient({ action, recipient: r, creator }).catch((err) => {
+          // Not counted: its row is still pending (it goes again) or "sending" (settled by the next run).
           console.error(`[bulk] ${actionId} recipient ${r.id} crashed:`, err);
-          return { outcome: "failed", reason: err?.message || "Unexpected error" };
+          return { outcome: "crashed", reason: err?.message || "Unexpected error" };
         })));
+        crashed = results.every((r) => r.outcome === "crashed") ? crashed + 1 : 0;
+        if (crashed >= 3) throw new Error(results[0].reason);
         const inc = {};
         const bump = (k) => { inc[k] = (inc[k] || 0) + 1; };
         const problems = [];
         results.forEach((r, k) => {
           if (r.outcome === "deferred") { deferred = true; return; }
           if (r.outcome === "wallet") { walletStop = r.reason; return; }
+          if (r.outcome === "stop") { emailStop = { kind: "account", message: r.reason }; return; }
+          if (["throttled", "duplicate", "crashed"].includes(r.outcome)) return;
           done++;
           totals[r.outcome] += 1;
           bump(r.outcome);
@@ -448,28 +504,26 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
         });
         if (problems.length) errors.splice(0, errors.length, ...rec.capErrors(errors, problems));
         await writeCounts(ref, actionId, batchNo, inc, problems.length ? { errors, error_count: FieldValue.increment(problems.length) } : {});
+        if (action.channel !== "email") continue;
 
-        // Deliverability circuit breaker: auto-pause if bounce rate exceeds safety threshold (4% after 50 sends)
-        if (action.channel === "email" && done >= 50) {
-          const checkDoc = await ref.get();
-          const currentStats = checkDoc.data()?.stats || {};
-          const sentCount = (currentStats.sent || 0) + (currentStats.delivered || 0);
-          const bouncedCount = currentStats.bounced || 0;
-          if (sentCount >= 50 && (bouncedCount / sentCount) >= 0.04) {
-            stopped = "paused";
-            const ratePercent = ((bouncedCount / sentCount) * 100).toFixed(1);
-            const reason = `Bounce rate (${ratePercent}% >= 4.0%) exceeded deliverability safety threshold. Paused automatically to protect email sender reputation.`;
-            await ref.update({
-              status: "paused",
-              paused_reason: reason,
-              paused_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            });
-            require("firebase-functions/logger").warn(`[bulk] Circuit breaker tripped for ${actionId}: ${reason}`);
-            break;
+        const onPlatform = results.filter((r) => r.outcome === "sent" && r.account === "platform").length;
+        if (onPlatform) await emailGuard.count(action.sub_account_id, { sent: onPlatform });
+        // Too fast for the account: the pacer already slowed down; wait, then the same rows again.
+        const slowed = results.some((r) => r.outcome === "throttled");
+        throttled = slowed && !inc.sent ? throttled + 1 : 0;
+        if (throttled >= volume.MAX_THROTTLED_ROUNDS) deferred = true;
+        else if (slowed) await volume.deps.sleep(volume.backoffMs(throttled + 1));
+        // This job's own bounces: pause long before the workspace's limit.
+        if (done >= BREAKER_MIN_SENT) {
+          const stats = (await ref.get()).data()?.stats || {};
+          const rate = (stats.hard_bounced || 0) / Math.max(1, stats.sent || 0);
+          if ((stats.sent || 0) >= BREAKER_MIN_SENT && rate >= BREAKER_RATE) {
+            emailStop = { kind: "deliverability", message: `${(rate * 100).toFixed(1)}% of these emails bounced (the limit is ${(BREAKER_RATE * 100).toFixed(0)}%), so the rest was paused to protect your sender reputation. Remove the bad addresses before you resume.` };
+            require("firebase-functions/logger").warn(`[bulk] ${actionId} paused: ${emailStop.message}`);
           }
         }
       }
+      if (done === doneBefore && !throttled) deferred = true; // a whole pass without one result: try again in a minute
     }
 
     // wrap up
@@ -478,6 +532,7 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
       await release({});
       return { processed: true, stopped: cur.status, ...totals };
     }
+    if (emailStop) return { ...(await pauseEmail(emailStop)), ...totals }; // Resume continues with the rest
     if (walletStop) {
       // Top up, then Resume: the rest is sent from where it stopped (nothing was charged for the unsent ones).
       const nowIso = new Date().toISOString();
@@ -520,14 +575,6 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
     console.error(`[bulk] ${actionId} failed:`, err);
     await release({ next_run_at: iso(Date.now() + 120000), last_error: err?.message || "Unexpected error" }).catch(() => null);
     return { processed: true, error: err?.message };
-  }
-}
-
-async function getEmailSettings(accountId) {
-  try {
-    return await require("./lib/credentialsStore").getEmailSettingsDoc(accountId);
-  } catch {
-    return null;
   }
 }
 
@@ -645,9 +692,9 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
     if (provider) content.mailbox_provider = provider;
     const mailbox = await resolveSendingMailbox(caller.uid, provider);
     if (provider && !mailbox) throw new HttpsError("failed-precondition", "The selected mailbox is not connected for your account.");
-    const settings = await getEmailSettings(accountId);
-    if (!mailbox && !(settings?.api_key && settings?.from_email)) {
-      throw new HttpsError("failed-precondition", "No sending mailbox. Connect Gmail or Outlook in Settings → Email Synchronization first.");
+    if (!mailbox) {
+      const block = await marketing.emailBlock({ campaign: { from_name: content.from_name }, accountId, sender: { uid: caller.uid } });
+      if (block.kind) throw new HttpsError("failed-precondition", block.message);
     }
   }
 

@@ -13,13 +13,14 @@
 
 const crypto = require("node:crypto");
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
-const sgMail = require("../lib/sendgrid"); // lazy @sendgrid/mail
-const { resolveEmailProvider, determineProvider } = require("../lib/emailProvider");
 const { db } = require("../lib/admin");
 const { requireAccountAccess, requirePermission, requireString } = require("../lib/guard");
 const { renderTemplate, loadMergeContext } = require("../lib/templateRender");
 const { enforceRateLimit } = require("../lib/rateLimit");
-const { getEmailSettingsDoc } = require("../lib/credentialsStore");
+const volume = require("../lib/volumeEmail");
+const emailGuard = require("./emailGuard");
+const { emailFailureReason, emailSendProblem } = require("../lib/deliveryReason");
+const { instrumentEmail, unsubscribeHeaders, newToken } = require("../tracking");
 const { deliverSms } = require("../twilioMessaging");
 const { resolveSendingMailbox, sendFromMailbox, MAILBOX_SECRETS } = require("../mailbox");
 
@@ -77,35 +78,66 @@ function textToHtml(text) {
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${linked}</div>`;
 }
 
-async function sendEmail({ subAccountId, sentBy, to, subject, text }) {
-  const html = textToHtml(text);
-  const mailbox = sentBy?.uid ? await resolveSendingMailbox(sentBy.uid, null) : null;
+const mailboxOf = (sentBy) => (sentBy?.uid ? resolveSendingMailbox(sentBy.uid, null) : null);
+
+/** Why review requests cannot go out by email right now (null = they can). `many`: a send to several contacts. */
+async function emailProblem({ subAccountId, sentBy, many }) {
+  if (await mailboxOf(sentBy)) return null;
+  const service = await volume.resolveSender(subAccountId, {});
+  if (!service.ready) return service.problem || "Email isn't set up for this account yet.";
+  return many ? emailGuard.volumeBlock(subAccountId, service.account) : null;
+}
+
+const MAX_ATTEMPTS = 4;
+
+/** Sent too fast for the email service: nothing was accepted, so the same email waits and goes again. */
+async function withRetry(send) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await send();
+    } catch (err) {
+      if (attempt >= MAX_ATTEMPTS || emailSendProblem(err).kind !== "throttle") throw err;
+      await volume.deps.sleep(volume.backoffMs(attempt + 1));
+    }
+  }
+}
+
+/**
+ * Through the sender's own connected mailbox, else the sub-account's email service: then with an unsubscribe link and a
+ * recipient row, so bounces, spam reports and unsubscribes find the contact.
+ */
+async function sendEmail({ subAccountId, sentBy, contact, to, subject, text }) {
+  const mailbox = await mailboxOf(sentBy);
   if (mailbox) {
-    const r = await sendFromMailbox(mailbox, { to, subject, html, text, fromName: sentBy?.name || "" });
+    const r = await sendFromMailbox(mailbox, { to, subject, html: textToHtml(text), text, fromName: sentBy?.name || "" });
     return { provider: r.provider || "mailbox", from: r.from || null };
   }
-  const settings = await getEmailSettingsDoc(subAccountId);
-  const providerType = determineProvider(settings);
-  if (providerType === "sendgrid" && !settings?.api_key) {
-    throw new Error("No sending mailbox: connect Gmail or Outlook in Settings → Email Synchronization, or configure SendGrid in Settings → Email Services.");
-  }
-  if (!settings?.from_email) {
-    throw new Error("No verified 'From' email configured. Set one in Settings → Email Services.");
-  }
+  const service = await volume.resolveSender(subAccountId, {});
+  if (!service.ready) throw Object.assign(new Error(service.problem || "Email isn't set up for this account yet."), { providerUnavailable: true, userMessage: service.problem || null });
 
-  const provider = resolveEmailProvider(settings);
-  const res = await provider.send({
-    to,
-    from: { email: settings.from_email, name: settings.sender_name || sentBy?.name || "" },
-    subject,
-    html,
-    text,
-    tags: {
-      sub_account_id: String(subAccountId || ""),
-      type: "reputation_review_request",
-    },
+  const ref = db.collection("CampaignRecipient").doc();
+  const unsubToken = newToken();
+  const mail = instrumentEmail({ html: textToHtml(text), text, recipientId: ref.id, unsubToken, track: false });
+  await ref.set({
+    campaign_id: null, parent_collection: "ReviewRequest", sub_account_id: subAccountId, contact_id: contact.id, channel: "email", email: to,
+    unsub_token: unsubToken, status: "pending", subject, email_account: service.account || null,
+    opened: false, clicked: false, delivered: false, bounced: false, unsubscribed: false, spam_reported: false, open_count: 0, click_count: 0,
+    created_at: new Date().toISOString(),
   });
-  return { provider: res.provider || providerType, from: settings.from_email, id: res.id };
+  try {
+    const sent = await withRetry(() => require("../email").sendEmailInternal({
+      to, subject, html: mail.html, text: mail.text, subAccountId, headers: unsubscribeHeaders(unsubToken),
+      category: "review_request", tags: { recipient_id: ref.id }, disableTracking: true,
+    }));
+    const provider = sent.provider || service.provider || null;
+    await ref.update({ status: "sent", provider, provider_message_id: sent.id || null, sent_at: new Date().toISOString() })
+      .catch((err) => console.warn(`[reputation] recipient ${ref.id} not updated:`, err?.message));
+    if (service.account === "platform") await emailGuard.count(subAccountId, { sent: 1 });
+    return { provider, from: sent.from || service.fromEmail || null, id: sent.id || null, account: service.account || null, recipientId: ref.id };
+  } catch (err) {
+    await ref.update({ status: "failed", interrupted: Boolean(emailSendProblem(err).uncertain), error: emailFailureReason(err) }).catch(() => null);
+    throw err;
+  }
 }
 
 /**
@@ -161,8 +193,11 @@ async function sendReviewRequestToContact({ subAccountId, subAccount, contact, c
       const subject = (await render(settings.email_subject || DEFAULT_SUBJECT, contact, subAccount, link, sentBy, subAccountId)).replace(/\s+/g, " ").trim() || "Leave us a review";
       const text = await render(settings.email_template || DEFAULT_EMAIL, contact, subAccount, link, sentBy, subAccountId);
       await enforceRateLimit("email", subAccountId, 60);
-      const r = await sendEmail({ subAccountId, sentBy, to, subject, text });
-      activity = { type: "email", title: subject, description: text, status: "sent", email_provider: r.provider, from_email: r.from };
+      const r = await sendEmail({ subAccountId, sentBy, contact, to, subject, text });
+      activity = {
+        type: "email", title: subject, description: text, status: "sent", email_provider: r.provider, from_email: r.from,
+        ...(r.account ? { email_account: r.account, campaign_recipient_id: r.recipientId, ...(r.id ? { provider_message_id: String(r.id) } : {}) } : {}),
+      };
     }
     await db.collection("Activity").add({
       ...activity, contact_id: contact.id, contact_name: contactName(contact), sub_account_id: subAccountId,
@@ -175,8 +210,9 @@ async function sendReviewRequestToContact({ subAccountId, subAccount, contact, c
     await db.collection("Contact").doc(contact.id).update({ last_review_request_at: now }).catch(() => null);
     return { ok: true, requestId };
   } catch (err) {
-    const reason = err?.message || "Send failed.";
-    return { ok: false, reason, requestId: await log("failed", reason) };
+    const reason = ch === "email" ? emailFailureReason(err) : err?.message || "Send failed.";
+    const stop = ch === "email" && emailSendProblem(err).kind === "account"; // the account can't send at all: nobody else gets it either
+    return { ok: false, reason, ...(stop ? { stop: true } : {}), requestId: await log("failed", reason) };
   }
 }
 
@@ -195,6 +231,11 @@ const sendReviewRequest = onCall({ secrets: MAILBOX_SECRETS, timeoutSeconds: 300
   if (!reviewLinkOf(settings)) throw new HttpsError("failed-precondition", "Add your review link in Reputation → Settings first.");
   const sentBy = { uid: caller.uid, email: caller.profile?.email || "", name: caller.profile?.display_name || caller.profile?.name || caller.profile?.full_name || "" };
 
+  if (channel === "email") {
+    const problem = await emailProblem({ subAccountId: accountId, sentBy, many: ids.length > 1 });
+    if (problem) throw new HttpsError("failed-precondition", problem);
+  }
+
   const out = { sent: 0, failed: 0, skipped: 0, results: [] };
   for (const id of ids) {
     const snap = await db.collection("Contact").doc(id).get();
@@ -205,6 +246,10 @@ const sendReviewRequest = onCall({ secrets: MAILBOX_SECRETS, timeoutSeconds: 300
     else if (/do not disturb|no valid/i.test(r.reason || "")) out.skipped++;
     else out.failed++;
     out.results.push({ contactId: id, ...r });
+    if (r.stop) {
+      if (!out.sent) throw new HttpsError("failed-precondition", r.reason);
+      return { ...out, stopped: true, message: r.reason };
+    }
   }
   return out;
 });

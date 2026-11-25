@@ -91,6 +91,8 @@ const EXCLUDED_COLLECTIONS = {
   AutomationSchedule: "Internal workflow wake-up timers.",
   CallRecordingMarker: "Internal call-recording webhook receipts.",
   SendgridEvent: "Internal email-event receipts.",
+  EmailDailyStats: "Internal daily counts of emails sent, bounced and reported as spam (the emails themselves are in CampaignRecipient).",
+  CampaignDispatch: "Internal note of who is sending a campaign, kept only while it is being sent.",
   SiteVisit: "Internal page-view dedupe markers.",
   // Also holds Stripe events waiting for their subscription (billing/payments.js parkEvent): Stripe ids, amounts and
   // periods only (no customer details), cleared when applied or after 7 days.

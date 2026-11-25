@@ -2314,6 +2314,18 @@
       "indexes": []
     },
     {
+      "collectionGroup": "SendgridEvent",
+      "fieldPath": "expires_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "EmailDailyStats",
+      "fieldPath": "expires_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "ReportRollup",
       "fieldPath": "contacts",
       "indexes": []

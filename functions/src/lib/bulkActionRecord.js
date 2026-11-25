@@ -37,7 +37,8 @@
  *                 (per-batch counters of messages: BulkActionBatch/<id>_b<n>)
  *   consent       { confirmed, statement, by { uid, name, email }, at } - bulk messages: who confirmed the contacts
  *                 agreed to hear from the sender, and when (also in the "started" audit entry)
- *   paused_reason "user" | "wallet" (an empty wallet pauses a send instead of failing it)
+ *   paused_reason "user" | "wallet" (an empty wallet pauses a send instead of failing it) | "account" (the email account
+ *                 cannot send) | "deliverability" (too many bounces / spam reports); last_error says why in words
  *
  * Records written before this schema (no schema_version) are still read by the tabs: see normalizeAction in
  * src/lib/bulkActionModel.js.
