@@ -5,7 +5,7 @@ import {
   autoMapContactColumns, buildContactImportRecords, buildContactImportRecordsAsync, contactImportCustomFields, contactImportFields,
 } from "../lib/contactImportModel.js";
 import { customFieldLabel, customFieldValueOf, displayCustomFieldValue } from "../lib/customFieldValues.js";
-import { saveInBatches, yieldToEventLoop } from "../lib/importRun.js";
+import { eachInSlices, saveInBatches, yieldToEventLoop } from "../lib/importRun.js";
 const _addDoc = async (coll, data) => { const ref = await addDoc(collection(db, coll), data); return { id: ref.id, ...data }; };
 const _updateDoc = async (coll, id, data) => { await updateDoc(doc(db, coll, id), data); return { id, ...data }; };
 /**
@@ -638,7 +638,15 @@ export function buildImportUpdate(row, existing = {}) {
  * "update", `target` is the matched contact ({ id, ... }) or the pending "create" plan entry of an
  * earlier row of the same file (its id is only known once it is written).
  */
-export function planContactImport(rows = [], existingContacts = [], { mode, deduplicationSettings } = {}) {
+export function planContactImport(rows = [], existingContacts = [], opts = {}) {
+  const planner = importPlanner(opts);
+  (existingContacts || []).forEach(planner.addExisting);
+  (rows || []).forEach(planner.add);
+  return planner.plan;
+}
+
+/** planContactImport step by step: addExisting(contact) for each existing contact, then add(row) for each row -> plan. */
+function importPlanner({ mode, deduplicationSettings } = {}) {
   const allowDuplicates = mode === "create_all" || deduplicationSettings?.allow_duplicates === true;
   const byEmail = new Map();
   const byPhone = new Map();
@@ -649,12 +657,12 @@ export function planContactImport(rows = [], existingContacts = [], { mode, dedu
     if (e && !byEmail.has(e)) byEmail.set(e, entry);
     if (p && !byPhone.has(p)) byPhone.set(p, entry);
   };
-  for (const c of existingContacts || []) {
+  const addExisting = (c) => {
     if (c && c.id) {
       index({ existing: c }, c);
       byId.set(String(c.id), { existing: c });
     }
-  }
+  };
   const findMatch = (row) => {
     const id = String(row?._contact_id ?? "").trim();
     if (id && byId.has(id)) return byId.get(id);
@@ -666,25 +674,25 @@ export function planContactImport(rows = [], existingContacts = [], { mode, dedu
   };
 
   const plan = [];
-  for (const row of rows || []) {
+  const add = (row) => {
     const match = allowDuplicates && mode !== "create_update" && mode !== "update" ? null : findMatch(row);
     if (!match) {
       if (mode === "update") {
         plan.push({ action: "skip", row, reason: "no_match" });
-        continue;
+        return;
       }
       const entry = { action: "create", row };
       plan.push(entry);
       index({ pending: entry }, row);
-      continue;
+      return;
     }
     if (mode === "create_update" || mode === "update") {
       plan.push({ action: "update", row, target: match.existing || match.pending });
     } else {
       plan.push({ action: "skip", row, reason: "duplicate" });
     }
-  }
-  return plan;
+  };
+  return { addExisting, add, plan };
 }
 
 /** A failed contact write in plain words. */
@@ -754,7 +762,10 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
   const writer = !importMeta?.write ? firestoreImportWriter : importMeta.write.saveOne ? importMeta.write : singleWriter(importMeta.write);
   const indexOf = new Map((contacts || []).map((c, i) => [c, i]));
 
-  const plan = planContactImport(contacts, existingContacts, { mode: importMeta?.mode, deduplicationSettings });
+  const planner = importPlanner({ mode: importMeta?.mode, deduplicationSettings });
+  await eachInSlices(existingContacts || [], planner.addExisting, { size: 5000 });
+  await eachInSlices(contacts || [], planner.add, { size: 5000 });
+  const { plan } = planner;
   const skips = plan.filter((p) => p.action === "skip").map((p) => ({ index: indexOf.get(p.row), reason: p.reason }));
   const skippedDuplicates = skips.filter((s) => s.reason === "duplicate").length;
   const skippedNoMatch = skips.filter((s) => s.reason === "no_match").length;

@@ -8,7 +8,7 @@
  * sub-account really writes phones and emails (learned from a sample of its contacts). Pure: the reads are passed in.
  */
 import { fieldPathSafe, importEmailKey, importPhoneKey, IMPORT_PROTECTED_FIELDS } from "../utils/csvHelper.js";
-import { runPool, withRetry, yieldToEventLoop } from "./importRun.js";
+import { eachInSlices, runPool, withRetry } from "./importRun.js";
 
 /** Firestore "in" takes at most 30 values; firestore.rules refuses more than about 15 document ids in one query. */
 const IN_LIMIT = { id: 10, email: 30, phone: 30 };
@@ -168,28 +168,26 @@ export async function findExistingForImport(rows, {
       shown = Math.max(shown, Math.floor((doneChunks / all) * rows.length));
       onProgress?.(shown, rows.length);
     }, { shouldStop });
-    await yieldToEventLoop();
   };
-  const unique = (list, forms) => {
+  const unique = async (list, forms) => {
     const out = new Set();
-    for (const row of list) for (const f of forms(row)) out.add(f);
+    await eachInSlices(list, (row) => { for (const f of forms(row)) out.add(f); });
     return [...out];
   };
 
   // Contact IDs first, then emails, then phones: a row that is matched needs no further look-up (findMatch's order).
   const guess = (list, perRow) => Math.ceil((list.length * perRow) / IN_LIMIT.email);
-  const ids = unique(rows, (r) => [contactIdOf(r), r._import_id].filter(Boolean));
+  const ids = await unique(rows, (r) => [contactIdOf(r), r._import_id].filter(Boolean));
   let left = rows;
-  const emails = () => unique(left, (r) => storedEmailForms(r.email, formats));
   onProgress?.(0, rows.length);
   await lookUp("id", ids, guess(rows, 4));
   left = left.filter((r) => !found.has(contactIdOf(r)));
 
-  await lookUp("email", emails(), guess(left.filter((r) => importPhoneKey(r.phone)), 3));
+  await lookUp("email", await unique(left, (r) => storedEmailForms(r.email, formats)), guess(left.filter((r) => importPhoneKey(r.phone)), 3));
   const emailKeys = new Set([...found.values()].map((c) => importEmailKey(c.email)));
   left = left.filter((r) => !emailKeys.has(importEmailKey(r.email) || null));
 
-  await lookUp("phone", unique(left, (r) => storedPhoneForms(r.phone, formats, dialCodes)), 0);
+  await lookUp("phone", await unique(left, (r) => storedPhoneForms(r.phone, formats, dialCodes)), 0);
   if (shouldStop?.()) return { existing: [], stopped: true };
   onProgress?.(rows.length, rows.length);
   return { existing: [...found.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), stopped: false };
