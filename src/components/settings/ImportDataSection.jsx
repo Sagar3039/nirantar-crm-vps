@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { collection, query, where, getDocs, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { parseContactsCsvReport } from "@/utils/csvHelper";
+import { parseContactsCsvFile } from "@/utils/csvHelper";
 import { normalizeAction } from "@/lib/bulkActionModel";
 import { runBackgroundImport } from "@/lib/backgroundImport";
 import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
@@ -60,7 +60,7 @@ export default function ImportDataSection({ accountId }) {
   const [dragActive, setDragActive] = useState(false);
   const [csvPreview, setCsvPreview] = useState(null);
   const [importing, setImporting] = useState(false);
-  const [existingContacts, setExistingContacts] = useState([]);
+  const [reading, setReading] = useState(null); // { name, percent } while a dropped file is read
 
   // History State
   const [history, setHistory] = useState([]);
@@ -68,20 +68,6 @@ export default function ImportDataSection({ accountId }) {
   const [sourceFilter, setSourceFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedLog, setSelectedLog] = useState(null);
-
-  // Load existing contacts for deduplication check (again after each import, so a second file dedupes against it)
-  const [contactsVersion, setContactsVersion] = useState(0);
-  useEffect(() => {
-    if (!accountId) return;
-    const q = query(collection(db, "Contact"), where("sub_account_id", "==", accountId));
-    getDocs(q)
-      .then((snap) => {
-        setExistingContacts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      })
-      .catch((err) => {
-        console.warn("Could not preload contacts for deduplication:", err);
-      });
-  }, [accountId, contactsVersion]);
 
   // Load persistent import history from Firestore Activity collection
   useEffect(() => {
@@ -137,8 +123,11 @@ export default function ImportDataSection({ accountId }) {
     return () => unsubscribe();
   }, [accountId]);
 
-  // Process chosen CSV file
-  const handleFileProcess = (file) => {
+  // Process chosen CSV file (read in pieces: a large file never freezes the page). A newer file, or leaving the page,
+  // stops the older one.
+  const readToken = useRef(0);
+  useEffect(() => () => { readToken.current += 1; }, []);
+  const handleFileProcess = async (file) => {
     if (!file) return;
     if (!file.name.endsWith(".csv") && file.type !== "text/csv") {
       toast.error("Please upload a valid .csv file");
@@ -146,52 +135,51 @@ export default function ImportDataSection({ accountId }) {
     }
 
     const startedAt = new Date().toISOString();
-    const fileName = file.name;
-
-    const reader = new FileReader();
-    reader.onload = async (e) => {
-      const text = e.target?.result;
-      if (!text || typeof text !== "string") {
-        toast.error("The selected file is empty");
+    const token = ++readToken.current;
+    const stale = () => token !== readToken.current;
+    setReading({ name: file.name, percent: 0 });
+    try {
+      // The sub-account's custom fields: columns named like one go to contact.custom_fields[<field id>].
+      let customFields = [];
+      if (accountId) {
+        try {
+          const snap = await getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)));
+          customFields = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        } catch (cfErr) {
+          console.warn("ImportDataSection: could not load custom fields:", cfErr);
+        }
+      }
+      const parsed = await parseContactsCsvFile(file, accountId, {
+        customFields,
+        isCancelled: stale,
+        onProgress: (p) => { if (!stale()) setReading({ name: file.name, percent: p.percent }); }
+      });
+      if (!parsed || stale()) return;
+      if (parsed.contacts.length === 0) {
+        toast.error("No valid contact rows found. Check your CSV headers.");
         return;
       }
 
-      try {
-        // The sub-account's custom fields: columns named like one go to contact.custom_fields[<field id>].
-        let customFields = [];
-        if (accountId) {
-          try {
-            const snap = await getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)));
-            customFields = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          } catch (cfErr) {
-            console.warn("ImportDataSection: could not load custom fields:", cfErr);
-          }
-        }
-        const { contacts: parsed, rejected } = parseContactsCsvReport(text, accountId, fileName, { customFields });
-        if (!parsed || parsed.length === 0) {
-          toast.error("No valid contact rows found. Check your CSV headers.");
-          return;
-        }
-
-        setCsvPreview({
-          contacts: parsed,
-          rejected,
-          fileName,
-          startedAt,
-          fileSize: (file.size / 1024).toFixed(1) + " KB",
-        });
-      } catch (err) {
-        console.error("CSV Parse error:", err);
-        toast.error(err.message || "Failed to parse CSV file");
-      }
-    };
-    reader.readAsText(file);
-    if (fileInputRef.current) fileInputRef.current.value = "";
+      setCsvPreview({
+        contacts: parsed.contacts,
+        rejected: parsed.rejected,
+        fileName: file.name,
+        startedAt,
+        fileSize: (file.size / 1024).toFixed(1) + " KB",
+      });
+    } catch (err) {
+      if (stale()) return;
+      console.error("CSV Parse error:", err);
+      toast.error(err.message || "Failed to parse CSV file");
+    } finally {
+      if (!stale()) setReading(null);
+    }
   };
 
   const handleFileInputChange = (e) => {
     const file = e.target.files?.[0];
     handleFileProcess(file);
+    e.target.value = "";
   };
 
   // Drag and drop handlers
@@ -224,11 +212,7 @@ export default function ImportDataSection({ accountId }) {
       contactsToImport: parsed,
       invalidRows: rejected,
       accountId,
-      fileName,
-      onComplete: () => {
-        // Import history updates live; the contact list used for duplicate checks is reloaded.
-        setContactsVersion((v) => v + 1);
-      }
+      fileName
     });
   };
 
@@ -309,8 +293,8 @@ export default function ImportDataSection({ accountId }) {
                 <Upload aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" />
               </div>
               <div className="space-y-0.5">
-                <p className="text-[13px] font-medium text-ink">
-                  Drop a CSV here or click to open the import wizard
+                <p className="text-[13px] font-medium text-ink" role="status">
+                  {reading ? `Reading ${reading.name}… ${reading.percent}%` : "Drop a CSV here or click to open the import wizard"}
                 </p>
                 <p className="text-[12px] text-ink-3">
                   4 steps: choose objects, upload, map columns, review

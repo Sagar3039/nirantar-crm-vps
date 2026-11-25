@@ -18,6 +18,7 @@ import {
   normalizeFieldName, customFieldObject, customFieldKeyName, customFieldKind, customFieldTypeLabel, customFieldLabel,
   coerceCustomFieldValue, parseImportDate, detectDateOrder,
 } from "./customFieldValues.js";
+import { eachInSlices } from "./importRun.js";
 
 const N = normalizeFieldName;
 
@@ -189,7 +190,20 @@ const NEVER_CLEARED = new Set(["id", "first_name", "email", "phone", "full_name"
  *   blank cells clear the field on update), dateOrder ("auto" | "dmy" | "mdy": how short dates are read in a date
  *   column whose values don't settle it - "auto" is day first), accountId, fileName, now }
  */
-export function buildContactImportRecords({ rows = [], mapping = [], fields = contactImportFields(), skipEmpty = {}, dateOrder = "auto", accountId = null, fileName = "", now = new Date().toISOString() } = {}) {
+export function buildContactImportRecords(opts = {}) {
+  const builder = recordBuilder(opts);
+  (opts.rows || []).forEach(builder.add);
+  return builder.result;
+}
+
+/** buildContactImportRecords in slices with pauses (large files). null when isCancelled() stopped it. */
+export async function buildContactImportRecordsAsync(opts = {}, { onProgress = null, isCancelled = null } = {}) {
+  const builder = recordBuilder(opts);
+  const finished = await eachInSlices(opts.rows || [], builder.add, { onSlice: onProgress, isCancelled });
+  return finished ? builder.result : null;
+}
+
+function recordBuilder({ rows = [], mapping = [], fields = contactImportFields(), skipEmpty = {}, dateOrder = "auto", accountId = null, fileName = "", now = new Date().toISOString() } = {}) {
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const cols = (Array.isArray(mapping) ? mapping.map((k, i) => [i, k]) : Object.entries(mapping).map(([i, k]) => [Number(i), k]))
     .filter(([, k]) => k && byKey.has(k));
@@ -204,7 +218,7 @@ export function buildContactImportRecords({ rows = [], mapping = [], fields = co
 
   const records = [];
   const invalid = [];
-  rows.forEach((cells, r) => {
+  const add = (cells, r) => {
     const line = r + 2;
     const contact = {
       status: "lead", source: "import", created_source: "import", created_by_name: "CSV import", created_by_id: null,
@@ -273,8 +287,8 @@ export function buildContactImportRecords({ rows = [], mapping = [], fields = co
     if (warnings.length) contact._warnings = warnings;
     if (clears.length) contact._clear = clears;
     records.push(contact);
-  });
-  return { records, invalid };
+  };
+  return { add, result: { records, invalid } };
 }
 
 /** "cf:<id>" mapping keys -> the CustomField docs they point to, for the review step. */
@@ -284,22 +298,33 @@ export function mappedCustomFields(mapping = [], fields = []) {
   return list.filter(([, k]) => k && byKey.get(k)?.custom).map(([i, k]) => ({ column: i, field: byKey.get(k) }));
 }
 
+const SHORT_DATE = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/;
+
 /** Date columns (standard or custom) whose short dates could be read either way - the wizard asks which. */
 export function ambiguousDateColumns(rows = [], mapping = [], fields = []) {
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const list = Array.isArray(mapping) ? mapping.map((k, i) => [i, k]) : Object.entries(mapping).map(([i, k]) => [Number(i), k]);
-  const short = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/;
   return list.filter(([i, k]) => {
     const f = byKey.get(k);
     if (!f || (f.kind !== "date" && f.kind !== "datetime")) return false;
-    const values = rows.map((r) => String(r?.[i] ?? "").trim()).filter((v) => short.test(v));
-    if (!values.length) return false;
     let either = false;
-    for (const v of values) {
-      const [, a, b] = v.match(short);
-      if (Number(a) > 12 || Number(b) > 12) return false;
-      if (a !== b) either = true;
+    for (const r of rows) {
+      const m = SHORT_DATE.exec(String(r?.[i] ?? "").trim());
+      if (!m) continue;
+      if (Number(m[1]) > 12 || Number(m[2]) > 12) return false;
+      if (m[1] !== m[2]) either = true;
     }
     return either;
   }).map(([i]) => i);
+}
+
+/** The first short date of these columns, to show in that question. */
+export function shortDateSample(rows = [], columns = []) {
+  for (const i of columns) {
+    for (const r of rows) {
+      const v = String(r?.[i] ?? "").trim();
+      if (SHORT_DATE.test(v)) return v;
+    }
+  }
+  return "";
 }

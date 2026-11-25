@@ -89,6 +89,8 @@ const waveFiles = [
   // Contact CSV import + custom fields: Contact fields only, header matching, typed values in custom_fields[<id>],
   // update merges per field path, export -> import round trip, values left out listed in the Bulk Action.
   'contact-import-custom-fields.test.js',
+  // Large contact imports: batched saves, duplicate check by the file's keys, re-running an interrupted import, CSV reader.
+  'contact-import-large.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

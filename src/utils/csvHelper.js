@@ -1,8 +1,11 @@
-import { collection, addDoc, updateDoc, doc, arrayUnion } from "firebase/firestore";
+import { collection, addDoc, setDoc, updateDoc, doc, arrayUnion, writeBatch } from "firebase/firestore";
 import { db } from "../lib/firebase.js";
 import { stripServerContactFields } from "../lib/lastActivity.js";
-import { autoMapContactColumns, buildContactImportRecords, contactImportCustomFields, contactImportFields } from "../lib/contactImportModel.js";
+import {
+  autoMapContactColumns, buildContactImportRecords, buildContactImportRecordsAsync, contactImportCustomFields, contactImportFields,
+} from "../lib/contactImportModel.js";
 import { customFieldLabel, customFieldValueOf, displayCustomFieldValue } from "../lib/customFieldValues.js";
+import { saveInBatches, yieldToEventLoop } from "../lib/importRun.js";
 const _addDoc = async (coll, data) => { const ref = await addDoc(collection(db, coll), data); return { id: ref.id, ...data }; };
 const _updateDoc = async (coll, id, data) => { await updateDoc(doc(db, coll, id), data); return { id, ...data }; };
 /**
@@ -95,97 +98,149 @@ export function normalizeHeaderKey(rawHeader) {
 }
 
 /**
- * RFC-4180 compliant CSV tokenizer / parser.
- * Handles embedded commas in quotes, escaped quotes (""), newlines in quotes, and strips BOM.
+ * RFC-4180 CSV parser fed piece by piece: embedded commas / newlines in quotes, escaped quotes (""), CR, LF and CRLF,
+ * a leading BOM. Cells are trimmed and rows without any value are left out. push(text) in any pieces (a quote or a
+ * CRLF may be cut in two), then finish(); take() hands over the rows completed so far.
+ */
+export function createCsvParser() {
+  let rows = [];
+  let row = [];
+  let field = "";
+  let quoted = false;
+  let cutQuote = false; // the last piece ended on a quote inside quotes: closing, or the first half of ""
+  let cutReturn = false; // ... on a CR: an LF that follows belongs to it
+  let atStart = true;
+
+  const endField = () => {
+    row.push(field.trim());
+    field = "";
+  };
+  const endRow = () => {
+    endField();
+    if (row.some((cell) => cell.length > 0)) rows.push(row);
+    row = [];
+  };
+
+  const push = (text) => {
+    const len = text.length;
+    if (!len) return;
+    let i = atStart && text.charCodeAt(0) === 0xfeff ? 1 : 0;
+    atStart = false;
+    if (cutQuote) {
+      cutQuote = false;
+      if (text[i] === '"') {
+        field += '"';
+        i++;
+      } else quoted = false;
+    }
+    if (cutReturn) {
+      cutReturn = false;
+      if (text[i] === "\n") i++;
+    }
+    while (i < len) {
+      if (quoted) {
+        const q = text.indexOf('"', i);
+        if (q < 0) {
+          field += text.slice(i);
+          return;
+        }
+        field += text.slice(i, q);
+        if (q + 1 >= len) {
+          cutQuote = true;
+          return;
+        }
+        if (text[q + 1] === '"') {
+          field += '"';
+          i = q + 2;
+        } else {
+          quoted = false;
+          i = q + 1;
+        }
+        continue;
+      }
+      let j = i;
+      let c = -1;
+      for (; j < len; j++) {
+        c = text.charCodeAt(j);
+        if (c === 44 || c === 10 || c === 13 || c === 34) break; // , LF CR "
+      }
+      if (j > i) field += text.slice(i, j);
+      if (j >= len) return;
+      i = j + 1;
+      if (c === 44) endField();
+      else if (c === 34) quoted = true;
+      else {
+        if (c === 13) {
+          if (i >= len) cutReturn = true;
+          else if (text.charCodeAt(i) === 10) i++;
+        }
+        endRow();
+      }
+    }
+  };
+
+  return {
+    push,
+    finish() {
+      if (field.length > 0 || row.length > 0) endRow();
+    },
+    take() {
+      const out = rows;
+      rows = [];
+      return out;
+    },
+  };
+}
+
+/**
+ * The rows of a CSV text (see createCsvParser).
  * @param {string} text - Raw CSV text
  * @returns {Array<Array<string>>} 2D array of rows and cell strings
  */
 export function parseRFC4180Csv(text) {
   if (!text || typeof text !== "string") return [];
+  const parser = createCsvParser();
+  parser.push(text);
+  parser.finish();
+  return parser.take();
+}
 
-  // Strip UTF-8 BOM if present
-  let cleanText = text;
-  if (cleanText.charCodeAt(0) === 0xFEFF) {
-    cleanText = cleanText.slice(1);
-  }
+const CSV_CHUNK_BYTES = 1024 * 1024;
 
+const readBytes = (blob) => (typeof blob.arrayBuffer === "function"
+  ? blob.arrayBuffer()
+  : new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error("The file could not be read"));
+    reader.readAsArrayBuffer(blob);
+  }));
+
+/** UTF-8, or the UTF-16 a byte-order mark announces (Excel "Unicode text"). */
+const encodingOf = (b) => (b[0] === 0xff && b[1] === 0xfe ? "utf-16le" : b[0] === 0xfe && b[1] === 0xff ? "utf-16be" : "utf-8");
+
+/**
+ * parseRFC4180Csv of a File, 1 MB at a time with pauses, so a 30 MB file never freezes the tab.
+ * onProgress({ percent, rows }); isCancelled() true stops it (the result is then null).
+ */
+export async function parseCsvFile(file, { onProgress = null, isCancelled = null, chunkBytes = CSV_CHUNK_BYTES } = {}) {
+  const parser = createCsvParser();
   const rows = [];
-  let currentRow = [];
-  let currentField = "";
-  let insideQuotes = false;
-  let i = 0;
-  const len = cleanText.length;
-
-  while (i < len) {
-    const char = cleanText[i];
-    const nextChar = cleanText[i + 1];
-
-    if (insideQuotes) {
-      if (char === '"') {
-        if (nextChar === '"') {
-          // Escaped double quote
-          currentField += '"';
-          i += 2;
-          continue;
-        } else {
-          // Closing quote
-          insideQuotes = false;
-          i++;
-          continue;
-        }
-      } else {
-        currentField += char;
-        i++;
-        continue;
-      }
-    } else {
-      if (char === '"') {
-        insideQuotes = true;
-        i++;
-        continue;
-      } else if (char === ',') {
-        currentRow.push(currentField.trim());
-        currentField = "";
-        i++;
-        continue;
-      } else if (char === '\r') {
-        if (nextChar === '\n') {
-          i++;
-        }
-        currentRow.push(currentField.trim());
-        currentField = "";
-        if (currentRow.some(cell => cell.length > 0)) {
-          rows.push(currentRow);
-        }
-        currentRow = [];
-        i++;
-        continue;
-      } else if (char === '\n') {
-        currentRow.push(currentField.trim());
-        currentField = "";
-        if (currentRow.some(cell => cell.length > 0)) {
-          rows.push(currentRow);
-        }
-        currentRow = [];
-        i++;
-        continue;
-      } else {
-        currentField += char;
-        i++;
-        continue;
-      }
-    }
+  let decoder = null;
+  const collect = () => { for (const r of parser.take()) rows.push(r); };
+  for (let at = 0; at < file.size; at += chunkBytes) {
+    if (isCancelled?.()) return null;
+    const bytes = new Uint8Array(await readBytes(file.slice(at, at + chunkBytes)));
+    decoder = decoder || new TextDecoder(encodingOf(bytes));
+    parser.push(decoder.decode(bytes, { stream: true }));
+    collect();
+    onProgress?.({ percent: Math.min(100, Math.round(((at + bytes.length) / file.size) * 100)), rows: rows.length });
+    await yieldToEventLoop();
   }
-
-  // Push final field and row if any remains
-  if (currentField.length > 0 || currentRow.length > 0) {
-    currentRow.push(currentField.trim());
-    if (currentRow.some(cell => cell.length > 0)) {
-      rows.push(currentRow);
-    }
-  }
-
-  return rows;
+  if (decoder) parser.push(decoder.decode());
+  parser.finish();
+  collect();
+  return isCancelled?.() ? null : rows;
 }
 
 /**
@@ -353,6 +408,22 @@ export function parseContactsCsvReport(csvText, subAccountId = null, fileName = 
 }
 
 /**
+ * parseContactsCsvReport (with custom fields) of a File without freezing the tab, however many rows it has.
+ * onProgress({ percent, rows }) while the file is read; isCancelled() true stops it (the result is then null).
+ */
+export async function parseContactsCsvFile(file, subAccountId = null, { customFields = [], onProgress = null, isCancelled = null } = {}) {
+  const rows = await parseCsvFile(file, { onProgress, isCancelled });
+  if (!rows) return null;
+  if (rows.length < 2) return { contacts: [], rejected: [] };
+  const fields = contactImportFields(customFields);
+  const built = await buildContactImportRecordsAsync(
+    { rows: rows.slice(1), mapping: autoMapContactColumns(rows[0], fields), fields, accountId: subAccountId, fileName: file.name || "" },
+    { isCancelled },
+  );
+  return built && { contacts: built.records, rejected: built.invalid.map((r) => ({ ...r, outcome: "failed" })) };
+}
+
+/**
  * Escapes a single CSV value according to RFC-4180.
  * @param {any} val
  * @returns {string}
@@ -452,16 +523,16 @@ export function downloadCsvFile(csvContent, filename = "contacts.csv") {
 // ─────────────────────────────────────────────────────────────
 
 /** Lower-cased trimmed email, or "" when absent. */
-const importEmailKey = (v) => String(v || "").trim().toLowerCase();
+export const importEmailKey = (v) => String(v || "").trim().toLowerCase();
 
 /** Last 10 digits of a phone number (country-code agnostic), or "" when too short to match. */
-const importPhoneKey = (v) => {
+export const importPhoneKey = (v) => {
   const digits = String(v || "").replace(/\D/g, "");
   return digits.length >= 7 ? digits.slice(-10) : "";
 };
 
 /** Fields an import never writes onto an EXISTING contact (identity, tenancy and provenance). */
-const IMPORT_PROTECTED_FIELDS = new Set([
+export const IMPORT_PROTECTED_FIELDS = new Set([
   "id", "_id", "sub_account_id", "agency_id",
   "created_date", "created_at", "created_source", "created_by_name", "created_by_id",
   "import_file", "source", "status", "tags", "custom_fields",
@@ -484,7 +555,7 @@ export function importRowFields(row) {
 }
 
 /** Import bookkeeping on a row (contactImportModel.buildContactImportRecords): never written to a contact. */
-const IMPORT_INTERNAL_KEYS = ["_row", "_warnings", "_clear", "_contact_id"];
+const IMPORT_INTERNAL_KEYS = ["_row", "_warnings", "_clear", "_contact_id", "_import_id"];
 
 /** Fields a blank cell never clears on an existing contact (identity; status / source / tags / provenance). */
 const IMPORT_NEVER_CLEARED = new Set(["first_name", "email", "phone", "full_name", ...IMPORT_PROTECTED_FIELDS]);
@@ -493,7 +564,7 @@ const IMPORT_NEVER_CLEARED = new Set(["first_name", "email", "phone", "full_name
  * Can `key` be one segment of a Firestore field path in an update ("custom_fields.<key>")? Ids of any shape can
  * (also ones starting with a digit); only ".", "~", "*", "/", "[", "]" and "__x__" names can't.
  */
-const fieldPathSafe = (key) => typeof key === "string" && key.length > 0 && !/[.~*/[\]]/.test(key) && !/^__.*__$/.test(key);
+export const fieldPathSafe = (key) => typeof key === "string" && key.length > 0 && !/[.~*/[\]]/.test(key) && !/^__.*__$/.test(key);
 
 /**
  * The partial update an import row applies to an existing contact: every non-empty mapped field,
@@ -552,7 +623,8 @@ export function buildImportUpdate(row, existing = {}) {
 /**
  * Decides what happens to each import row. Rows are matched to existing contacts on their Contact ID first (a
  * "Contact ID" column: row._contact_id), then email, then phone - and to rows earlier in the same file on email /
- * phone.
+ * phone. A row with none of those (row._import_id, see importDuplicates.js) matches only the contact an earlier,
+ * interrupted run of the same file already made from it.
  *
  * mode:
  *   "create"        create new contacts; rows matching an existing contact are skipped as duplicates
@@ -590,7 +662,7 @@ export function planContactImport(rows = [], existingContacts = [], { mode, dedu
     if (e && byEmail.has(e)) return byEmail.get(e);
     const p = importPhoneKey(row?.phone);
     if (p && byPhone.has(p)) return byPhone.get(p);
-    return null;
+    return (row?._import_id && byId.get(row._import_id)) || null;
   };
 
   const plan = [];
@@ -624,37 +696,68 @@ export function importWriteError(err) {
   return String(err?.message || "Could not be saved").slice(0, 200);
 }
 
+/** Saves import operations ({ kind: "create" | "update", id, data }) to Firestore, 200 in one batched write. */
+const firestoreImportWriter = {
+  newId: () => doc(collection(db, "Contact")).id,
+  async commit(ops) {
+    const batch = writeBatch(db);
+    for (const op of ops) {
+      const ref = doc(db, "Contact", op.id);
+      if (op.kind === "create") batch.set(ref, op.data);
+      else batch.update(ref, op.data);
+    }
+    await batch.commit();
+  },
+  async saveOne(op) {
+    const ref = doc(db, "Contact", op.id);
+    if (op.kind === "create") await setDoc(ref, op.data);
+    else await updateDoc(ref, op.data);
+  },
+  addToTags: (tags) => arrayUnion(...tags),
+  batchSize: 200,
+  inFlight: 4,
+};
+
+/** A writer that saves one contact at a time ({ add(data) -> { id }, update(id, data) }): 15 side by side. */
+const singleWriter = (write) => ({
+  newId: () => null,
+  async saveOne(op) {
+    if (op.kind === "create") op.id = (await write.add(op.data))?.id || null;
+    else await write.update(op.id, op.data);
+  },
+  addToTags: (tags) => tags,
+  batchSize: 15,
+  inFlight: 1,
+  singles: 15,
+});
+
 /**
- * Imports an array of contact objects in asynchronous batches of 15 concurrent writes.
+ * Imports an array of contact objects: batched writes (200 contacts each, 4 under way at a time, ids made beforehand).
+ * A batch the database refuses is saved one contact at a time, so a bad row only fails itself, with its reason. A lost
+ * connection is waited out (importRun.withRetry); when it does not come back the import stops: `interrupted`.
  * @param {Array<object>} contacts
  * @param {Function} onProgress - Optional callback (processedCount, totalCount, counts) - counts: { imported, updated,
  *   errors, skippedDuplicates, skippedNoMatch } so far
- * @param {Array<object>} existingContacts - Existing sub-account contacts (with ids)
+ * @param {Array<object>} existingContacts - Existing sub-account contacts (with ids): all of them, or those the rows
+ *   may match (src/lib/importDuplicates.js)
  * @param {object} deduplicationSettings - Deduplication preferences
  * @param {object} importMeta - { fileName, mode } (mode: see planContactImport); optional shouldStop() (checked before
- *   each batch, stops the import when it returns true) and write: { add(data) -> { id }, update(id, data) } (tests)
+ *   each batch, stops the import when it returns true), retry (importRun.withRetry options) and write: { add(data) ->
+ *   { id }, update(id, data) }, or a batch writer like firestoreImportWriter (tests)
  * @returns {Promise<{ imported: number, updated: number, errors: number, skippedDuplicates: number,
  *   skippedNoMatch: number, createdIds: string[], updatedIds: string[], failures: { index, reason }[],
- *   skips: { index, reason: "duplicate" | "no_match" }[], written: index[], stopped: boolean }>} (index: position in
- *   `contacts`; written: the rows saved, rows folded into an earlier row of the same file included)
+ *   skips: { index, reason: "duplicate" | "no_match" }[], written: index[], stopped: boolean, interrupted: Error|null }>}
+ *   (index: position in `contacts`, all lists in row order; written: the rows saved, rows folded into an earlier row of
+ *   the same file included)
  */
 export async function batchImportContacts(contacts, onProgress = null, existingContacts = [], deduplicationSettings = null, importMeta = {}) {
-  const BATCH_SIZE = 15;
-  let imported = 0;
-  let updated = 0;
-  let errors = 0;
-  const createdIds = [];
-  const updatedIds = [];
-  const failures = [];
-  const written = [];
-  const writer = importMeta?.write || { add: (data) => _addDoc("Contact", data), update: (id, data) => _updateDoc("Contact", id, data) };
+  const writer = !importMeta?.write ? firestoreImportWriter : importMeta.write.saveOne ? importMeta.write : singleWriter(importMeta.write);
   const indexOf = new Map((contacts || []).map((c, i) => [c, i]));
 
   const plan = planContactImport(contacts, existingContacts, { mode: importMeta?.mode, deduplicationSettings });
   const skips = plan.filter((p) => p.action === "skip").map((p) => ({ index: indexOf.get(p.row), reason: p.reason }));
-  const skippedDuplicates = plan.filter((p) => p.action === "skip" && p.reason === "duplicate").length;
-  const skippedNoMatch = plan.filter((p) => p.action === "skip" && p.reason === "no_match").length;
-  let stopped = false;
+  const skippedDuplicates = skips.filter((s) => s.reason === "duplicate").length;
+  const skippedNoMatch = skips.filter((s) => s.reason === "no_match").length;
 
   // Rows that update a contact created earlier in this same file are folded into that create.
   const work = [];
@@ -674,67 +777,94 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
     } else if (step.action === "update") work.push(step);
   }
 
+  const opFor = (step) => {
+    const now = new Date().toISOString();
+    if (step.action === "create") {
+      const contactData = importRowFields(step.row);
+      return {
+        kind: "create",
+        id: step.row?._import_id || writer.newId(),
+        data: {
+          ...contactData,
+          created_source: "import",
+          created_by_name: "CSV import",
+          created_by_id: null,
+          import_file: contactData.import_file || importMeta?.fileName || "",
+          source: contactData.source || "import",
+          created_date: contactData.created_date || now,
+          updated_at: now
+        }
+      };
+    }
+    const patch = buildImportUpdate(step.row, step.target);
+    if (!patch) return { kind: "update", id: step.target.id, noop: true };
+    const { tags, ...fields } = patch;
+    const data = { ...fields, updated_at: now, last_import_file: importMeta?.fileName || step.row?.import_file || "" };
+    if (tags?.length) data.tags = writer.addToTags(tags);
+    return { kind: "update", id: step.target.id, data };
+  };
+
+  let imported = 0;
+  let updated = 0;
+  let errors = 0;
   let processed = 0;
-  for (let i = 0; i < work.length; i += BATCH_SIZE) {
-    if (importMeta?.shouldStop?.()) {
-      stopped = true;
-      break;
-    }
-    const batch = work.slice(i, i + BATCH_SIZE);
-    const results = await Promise.allSettled(
-      batch.map(async (step) => {
-        const now = new Date().toISOString();
-        if (step.action === "create") {
-          const contactData = importRowFields(step.row);
-          const enriched = {
-            ...contactData,
-            created_source: "import",
-            created_by_name: "CSV import",
-            created_by_id: null,
-            import_file: contactData.import_file || importMeta?.fileName || "",
-            source: contactData.source || "import",
-            created_date: contactData.created_date || now,
-            updated_at: now
-          };
-          const created = await writer.add(enriched);
-          return { kind: "create", id: created.id };
-        }
-        const target = step.target;
-        const patch = buildImportUpdate(step.row, target);
-        if (!patch) return { kind: "update", id: target.id, noop: true };
-        const { tags, ...fields } = patch;
-        const data = { ...fields, updated_at: now, last_import_file: importMeta?.fileName || step.row?.import_file || "" };
-        if (tags?.length) data.tags = importMeta?.write ? tags : arrayUnion(...tags);
-        await writer.update(target.id, data);
-        return { kind: "update", id: target.id };
-      })
-    );
+  const outcome = new Array(work.length);
+  const report = () => onProgress?.(
+    Math.min(contacts.length, processed + skippedDuplicates + skippedNoMatch), contacts.length,
+    { imported, updated, errors, skippedDuplicates, skippedNoMatch },
+  );
 
-    results.forEach((res, k) => {
-      if (res.status === "fulfilled") {
-        for (const r of [batch[k].row, ...(foldedInto.get(batch[k].row) || [])]) written.push(indexOf.get(r));
-        if (res.value.kind === "create") {
-          imported++;
-          if (res.value.id) createdIds.push(res.value.id);
-        } else {
-          updated++;
-          if (res.value.id) updatedIds.push(res.value.id);
-        }
-      } else {
+  const { stopped, fatal } = await saveInBatches(work.length, (i) => {
+    try {
+      return opFor(work[i]);
+    } catch (error) {
+      return { kind: work[i].action, id: null, data: null, broken: error };
+    }
+  }, {
+    commit: writer.commit ? (ops) => writer.commit(ops) : null,
+    saveOne: async (op) => {
+      if (op.broken) throw op.broken;
+      await writer.saveOne(op);
+    },
+    batchSize: writer.batchSize,
+    inFlight: writer.inFlight,
+    singles: writer.singles,
+    shouldStop: importMeta?.shouldStop,
+    retry: importMeta?.retry,
+    onResult: (i, res) => {
+      outcome[i] = res;
+      if (!res.ok) {
         errors++;
-        failures.push({ index: indexOf.get(batch[k].row), reason: importWriteError(res.reason) });
-        console.error("Failed to import contact row:", res.reason);
-      }
-    });
-
-    processed += batch.length;
-    if (onProgress) {
-      onProgress(Math.min(contacts.length, processed + skippedDuplicates + skippedNoMatch), contacts.length, { imported, updated, errors, skippedDuplicates, skippedNoMatch });
-    }
+        if (errors <= 20) console.error("Failed to import contact row:", res.error);
+      } else if (res.kind === "create") imported++;
+      else updated++;
+      res.op.data = null; // done with: let go of the row's copy
+    },
+    onBatch: (size) => {
+      processed += size;
+      report();
+    },
+  });
+  if (work.length === 0) {
+    processed = (contacts || []).length;
+    report();
   }
-  if (onProgress && work.length === 0) onProgress(contacts.length, contacts.length, { imported, updated, errors, skippedDuplicates, skippedNoMatch });
 
-  return { imported, updated, errors, skippedDuplicates, skippedNoMatch, createdIds, updatedIds, failures, skips, written, stopped };
+  const createdIds = [];
+  const updatedIds = [];
+  const failures = [];
+  const written = [];
+  outcome.forEach((res, i) => {
+    const row = work[i].row;
+    if (!res.ok) {
+      failures.push({ index: indexOf.get(row), reason: importWriteError(res.error) });
+      return;
+    }
+    for (const r of [row, ...(foldedInto.get(row) || [])]) written.push(indexOf.get(r));
+    if (res.op.id) (res.kind === "create" ? createdIds : updatedIds).push(res.op.id);
+  });
+
+  return { imported, updated, errors, skippedDuplicates, skippedNoMatch, createdIds, updatedIds, failures, skips, written, stopped, interrupted: fatal };
 }
 
 // ─────────────────────────────────────────────────────────────
