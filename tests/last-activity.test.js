@@ -150,7 +150,7 @@ describe('column keys and browser writes', () => {
     assert.match(page, /\{ key: "last_activity_at", label: "Last Activity", defaultVisible: true, sortable: true \}/);
     assert.match(page, /DEFAULT_VISIBLE_KEYS = \[[^\]]*"last_activity_at"/);
     assert.match(page, /<LastActivityCell contact=\{c\} \/>/);
-    assert.match(page, /sortField === "last_activity_at"\) return compareByLastActivity\(a, b, sortDirection\)/);
+    assert.match(src('src/lib/contactListLocal.js'), /sortField === "last_activity_at"\) return compareByLastActivity\(a, b, sortDirection\)/);
     assert.match(page, /field: "last_activity_at", dir: "desc"/);
     assert.match(page, /const payload = stripServerContactFields\(\{/);
     assert.doesNotMatch(page, /last_contacted/, 'the Add contact form no longer stamps last_contacted');
