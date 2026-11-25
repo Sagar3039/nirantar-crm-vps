@@ -55,6 +55,8 @@ const TENANT_COLLECTIONS = [
   // Social Planner (functions/src/social/store.js): accounts, encrypted sign-ins, posts, categories, feeds, invites
   "SocialAccount", "SocialCredential", "SocialPost", "SocialCategory", "SocialRssFeed", "SocialRssItem",
   "SocialOAuthState", "SocialPending", "SocialInvite",
+  // Keeps custom field / custom value names unique (functions/src/customSchema/service.js)
+  "CustomSchemaLock",
 ];
 /**
  * The Payments module (billing/payments.js) stamps its documents with `account_id`, not `sub_account_id`: a purge that

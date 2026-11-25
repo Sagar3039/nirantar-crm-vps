@@ -182,7 +182,8 @@
     "sendSms",
     "startBulkMessage",
     "verifyOtp",
-    "socialInvite"
+    "socialInvite",
+    "customSchema"
   ],
   "_http_outside_central": [
     "metaOAuthCallback",

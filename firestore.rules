@@ -878,14 +878,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // No duplicates: custom fields, custom values and custom field folders are created and renamed only by the
+    // customSchema callable and snapshot deploys (functions/src/customSchema/service.js), which check the name and key
+    // against the sub-account's other records in a transaction. Browsers may change every other property and delete.
+    // deleted_at / sub_account_id are in the list because the check leaves deleted and other accounts' records out.
+    function keepsCustomIdentity() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['field_name', 'name', 'label', 'object_type', 'model', 'unique_key', 'field_key', 'key', 'deleted_at', 'sub_account_id']);
+    }
+
     // Custom field definitions: admins, or staff explicitly granted My Staff > Account Tools > "Manage custom fields
-    // and custom values" (an unset box does not open a schema change; it used to be admins only).
+    // and custom values" (an unset box does not open a schema change; it used to be admins only). The callable checks
+    // the same box.
     match /CustomField/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'account_tools', 'create')
-        && staffBoxAllows(request.resource.data, 'account_tools', 'custom_fields', true)
-        && actorStampCreateOk(request.resource.data);
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'account_tools')
+      allow create: if false;
+      allow update: if keepsCustomIdentity()
+        && canUpdateTenantDoc(resource.data, request.resource.data, 'account_tools')
         && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', true)
         && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'account_tools', 'delete')
@@ -895,14 +904,18 @@ service cloud.firestore {
     // Custom values: the Contacts permissions, and Account Tools > "Manage custom fields and custom values" not unticked.
     match /CustomValue/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create')
-        && staffBoxAllows(request.resource.data, 'account_tools', 'custom_fields', false)
-        && actorStampCreateOk(request.resource.data);
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts')
+      allow create: if false;
+      allow update: if keepsCustomIdentity()
+        && canUpdateTenantDoc(resource.data, request.resource.data, 'contacts')
         && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', false)
         && actorStampUpdateOk(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete')
         && staffBoxAllows(resource.data, 'account_tools', 'custom_fields', false);
+    }
+
+    // One per sub-account: the document every create / rename transaction above reads and writes. Cloud Functions only.
+    match /CustomSchemaLock/{accountId} {
+      allow read, write: if false;
     }
 
     // ---- Opportunities (Deal) ------------------------------------------------------------------------------
@@ -1013,20 +1026,22 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'conversations', 'delete');
     }
 
-    // Folders of every kind: sub-account admins. Workflow folders (folder_type "workflow", which also carry parent_id /
-    // updated_at for nesting) also for staff with My Staff > Automation > "Create and edit workflows"
-    // (for workflow folders canWriteTenantDoc already passes admins; the second clause keeps every other folder admin-only).
+    // Workflow folders (folder_type "workflow", which also carry parent_id / updated_at for nesting): sub-account admins
+    // and staff with My Staff > Automation > "Create and edit workflows" (canWriteTenantDoc already passes admins).
+    // Every other folder holds custom fields: admins only, and created / renamed only by the customSchema callable (no
+    // duplicates, see CustomField above). A folder never changes from one kind to the other.
     function isWorkflowFolder(data) {
       return data.get('folder_type', '') == 'workflow';
     }
 
     match /Folder/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if (isWorkflowFolder(request.resource.data) && canWriteTenantDoc(request.resource.data, 'automation', 'edit'))
-        || canFullyWriteTenantDoc(request.resource.data);
-      allow update: if (isWorkflowFolder(resource.data) && isWorkflowFolder(request.resource.data)
-          && canUpdateTenantDoc(resource.data, request.resource.data, 'automation'))
-        || canFullyUpdateTenantDoc(resource.data, request.resource.data);
+      allow create: if isWorkflowFolder(request.resource.data) && canWriteTenantDoc(request.resource.data, 'automation', 'edit');
+      allow update: if isWorkflowFolder(resource.data)
+        ? isWorkflowFolder(request.resource.data) && canUpdateTenantDoc(resource.data, request.resource.data, 'automation')
+        : keepsCustomIdentity()
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['folder_type'])
+          && canFullyUpdateTenantDoc(resource.data, request.resource.data);
       allow delete: if (isWorkflowFolder(resource.data) && canWriteTenantDoc(resource.data, 'automation', 'edit'))
         || canFullyWriteTenantDoc(resource.data);
     }

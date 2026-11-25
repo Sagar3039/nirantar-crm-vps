@@ -9,7 +9,8 @@
  *   3. Deploy a snapshot into one or many sub-accounts. Every internal reference (a workflow step
  *      pointing at a template, pipeline, custom field, trigger link, calendar, form, folder, another
  *      workflow...) is rewritten to the id of the copy in the target sub-account (see remapRefs).
- *      Items that already exist by name are skipped or overwritten (onConflict).
+ *      Items that already exist by name are skipped or overwritten (onConflict). Custom fields, custom values and
+ *      custom field folders never get a second copy (customSchema/service.js): fields match per object, and by key too.
  *   4. Share a snapshot with another agency through a secret link (token), which imports a copy.
  *
  * Snapshots require a plan with the "snapshots" feature (billing assertFeature).
@@ -23,6 +24,8 @@ const { billingService } = require("./billing/hooks");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { writeAudit } = require("./lib/audit");
 const { normalizeStages, findStage, dealWriteFields } = require("./lib/dealModel");
+const customNames = require("./lib/customFieldNames");
+const { createCustomSchemaService } = require("./customSchema/service");
 
 // ---------------------------------------------------------------- components ----
 
@@ -211,6 +214,37 @@ function remapStageRefs(value, stageMaps) {
 function itemName(def, item) {
   const fn = def.nameOf || ((d) => d.name);
   return String(fn(item) || "").trim();
+}
+
+/** The customSchema kind of an item (records that must stay unique), or null. Workflow folders are not one. */
+function uniqueKind(def, item) {
+  if (def.key === "custom_fields") return "field";
+  if (def.key === "custom_values") return "value";
+  return def.key === "folders" && customNames.isFieldFolder(item) ? "folder" : null;
+}
+
+/**
+ * What an item is matched on in the target, best first: its name (lower-cased), or for custom fields, custom values and
+ * custom field folders what customFieldNames.js compares (per object, and the key).
+ */
+function matchKeys(def, item) {
+  const name = itemName(def, item);
+  const normal = customNames.normalizeName(name);
+  switch (uniqueKind(def, item)) {
+    case "field": {
+      const object = customNames.objectOf(item);
+      const key = customNames.fieldKeyOf(item);
+      return [normal && `name|${object}|${normal}`, key && `key|${object}|${key}`].filter(Boolean);
+    }
+    case "value": {
+      const key = customNames.valueKeyOf(item);
+      return [normal && `name|${normal}`, key && `key|${key}`].filter(Boolean);
+    }
+    case "folder":
+      return normal ? [`field folder|${customNames.objectOf(item)}|${normal}`] : [];
+    default:
+      return name ? [name.toLowerCase()] : [];
+  }
 }
 
 function randomHex(bytes) {
@@ -593,14 +627,13 @@ function createSnapshotsService({ db, billingService: bSvc = billingService(), c
     return publicView({ id: ref.id, is_prebuilt: false, ...docData });
   }
 
-  /** Existing docs of one component in the target, by lower-cased name -> id. */
-  async function existingByName(def, targetSubAccountId) {
+  /** Existing docs of one component in the target, by match key (matchKeys) -> id. */
+  async function existingByKey(def, targetSubAccountId) {
     const snap = await col(def.coll).where("sub_account_id", "==", targetSubAccountId).limit(1000).get();
     const out = new Map();
     for (const d of snap.docs) {
       if (d.data().deleted_at) continue;
-      const n = itemName(def, d.data()).toLowerCase();
-      if (n && !out.has(n)) out.set(n, d.id);
+      for (const k of matchKeys(def, d.data())) if (!out.has(k)) out.set(k, d.id);
     }
     return out;
   }
@@ -648,10 +681,11 @@ function createSnapshotsService({ db, billingService: bSvc = billingService(), c
       const items = comps[def.key] || [];
       result[def.key] = { created: 0, overwritten: 0, skipped: 0 };
       if (!items.length) continue;
-      const existing = await existingByName(def, targetSubAccountId);
+      const existing = await existingByKey(def, targetSubAccountId);
       for (const item of items) {
-        const name = itemName(def, item).toLowerCase();
-        const existingId = name ? existing.get(name) : null;
+        const keys = matchKeys(def, item);
+        const kind = uniqueKind(def, item);
+        const existingId = keys.map((k) => existing.get(k)).find(Boolean) || null;
         if (existingId) {
           idMap.set(item._sid, existingId);
           if (policy === "skip") {
@@ -663,18 +697,35 @@ function createSnapshotsService({ db, billingService: bSvc = billingService(), c
             result[def.key].skipped++;
             continue;
           }
-          plan.push({ def, item, id: existingId, mode: "overwrite" });
+          plan.push({ def, kind, item, id: existingId, mode: "overwrite" });
         } else {
           const id = col(def.coll).doc().id;
           idMap.set(item._sid, id);
-          if (name) existing.set(name, id); // two items with one name in the snapshot become one doc
-          plan.push({ def, item, id, mode: "create" });
+          for (const k of keys) if (!existing.has(k)) existing.set(k, id); // two items with one name in the snapshot become one doc
+          plan.push({ def, kind, item, id, mode: "create" });
         }
       }
     }
 
-    // Phase 2: write.
-    for (const { def, item, id, mode } of plan) {
+    // Phase 2: write. Custom field folders, custom fields and custom values first, each kind in one transaction that
+    // skips what someone created in the meantime; everything written after that points at the record that is there.
+    const schema = createCustomSchemaService({ db, clock });
+    for (const kind of ["folder", "field", "value"]) {
+      const entries = plan.filter((p) => p.kind === kind);
+      const items = entries.map(({ item, id, mode }) => {
+        const { _sid, ...body } = item;
+        const data = { ...remapRefs(body, idMap), ...stamp, updated_at: nowIso };
+        return { id, mode, data: mode === "create" ? { ...data, created_at: nowIso, created_date: nowIso } : data };
+      });
+      const outcomes = await schema.applyCopies(kind, { accountId: targetSubAccountId, items });
+      outcomes.forEach(({ id, outcome }, i) => {
+        idMap.set(entries[i].item._sid, id);
+        result[entries[i].def.key][outcome]++;
+      });
+    }
+
+    for (const { def, kind, item, id, mode } of plan) {
+      if (kind) continue; // written above
       const { _sid, ...body } = item;
       let data = { ...remapRefs(body, idMap), ...stamp };
       const current = def.key === "pipelines" && mode === "overwrite" ? targetPipelines.get(id) || null : null;

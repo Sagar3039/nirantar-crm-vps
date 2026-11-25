@@ -439,6 +439,13 @@ function staffSubValue(profile, accountId, moduleId, subPermissionId) {
   return v;
 }
 
+/** Is this checkbox stored as ticked (never stored = no)? Like staffBoxAllows(..., explicit = true) in firestore.rules. */
+function staffBoxGranted(profile, accountId, moduleId, subPermissionId) {
+  const mod = moduleMapFor(profile, accountId, moduleId);
+  if (isModuleOff(mod)) return false;
+  return firstSet(mod, [subPermissionId, ...(SUB_ALIASES[moduleId]?.[subPermissionId] || [])]) === true;
+}
+
 /**
  * Checks a granular staff permission for a given module/action, e.g.
  * requirePermission(request, accountId, 'contacts', 'delete').
@@ -701,6 +708,7 @@ module.exports = {
   isSuspendedInSubAccount,
   staffCan,
   staffSubValue,
+  staffBoxGranted,
   ACTION_ALIASES,
   SUB_ALIASES,
   EXPLICIT_GRANT_SUBS,
