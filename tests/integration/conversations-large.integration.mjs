@@ -119,6 +119,7 @@ for (let c = 0; c < 20; c++) {
   sms(`in${c}`, 100 + c, 'inbound', `Question ${c}`, 100000 + c * 10);
   if (c % 2) sms(`out${c}`, 100 + c, 'outbound', `Answer ${c}`, 100000 + c * 10 + 5);
 }
+contact(110, { company: 'Acme Ltd' }); contact(3000, { company: 'Acme Ltd' }); // colleagues, one of them without messages
 sms('lone', null, 'inbound', 'Who is this?', 99000, { from_number: '+447700900123' });         // a number nobody saved
 sms('early', null, 'outbound', 'Voice call before they were a contact', 98000, { to_number: phoneOf(4000) }); // ...whose number IS contact 4000
 await mount();
@@ -167,6 +168,24 @@ await act(async () => { await mock.addDoc(mock.collection({}, 'Activity'), { sub
 await until(() => names()[0] === 'Person0077');
 check('A a new message from any contact appears at the top with the contact\'s name', names()[0] === 'Person0077' && /Fresh message/.test(rows()[0].textContent) && rows()[0].dataset.unread === 'true', names().slice(0, 2));
 check('A ...after reading one contact, not the list again', (reads.byColl.Contact || 0) <= 2, reads.byColl.Contact);
+await unmount();
+
+// the other tabs of the page
+await mount();
+await until(() => Boolean(rowOf('Person0110')));
+reads.docs = 0; reads.byColl = {}; reads.largest = 0;
+await click(rowOf('Person0110'));
+const contextTab = (label) => [...document.querySelectorAll('[role="tab"]')].filter((t) => t.textContent.trim().startsWith(label)).at(-1);
+await click(contextTab('Business'), 40);
+await until(() => /Person3000/.test(document.body.textContent));
+check('A the context panel finds the colleagues at the same business on the server', /Person3000/.test(document.body.textContent), document.body.textContent.slice(-300));
+check('A ...reading only them', (reads.byColl.Contact || 0) <= 10, reads.byColl.Contact);
+check('A ...without listing them as conversations', !rowOf('Person3000'));
+await click(pageTab('Business'), 12);
+check('A the Business tab lists the businesses of the inbox\'s contacts and says so', /Acme Ltd/.test(document.body.textContent) && /Search to find any other business/.test(document.body.textContent));
+await click(pageTab('Analytics'), 12);
+check('A Analytics counts every contact without reading them', /Total Contacts\s*5,?000/.test(document.body.textContent.replace(/\s+/g, ' ')) && !/cover the newest/.test(document.body.textContent), document.body.textContent.slice(0, 600));
+check('A none of these tabs read a large list', reads.largest <= 100, reads.largest);
 await unmount();
 
 // deep links
@@ -249,6 +268,13 @@ await until(() => /I am back/.test(chatText()));
 check('B the open conversation is live', bubbles() === 451 && rowOf('Person0001').dataset.unread === 'true', bubbles());
 await typeInto(searchBox(), '');
 check('B ...and moved to the top of the inbox', names()[0] === 'Person0001', names()[0]);
+
+// totals are counted by the server while not every message is loaded
+await click(pageTab('Analytics'), 12);
+const stat = (label) => Number((document.body.textContent.match(new RegExp(`${label}\\s*([\\d,]+)`)) || [])[1]?.replace(/,/g, ''));
+const messagesSaved = (dir) => [...store.values()].filter((d) => d.sub_account_id === 'acc1' && d.type === 'sms' && d.direction === dir).length;
+check('B Analytics: sent / received are the real totals, and it says what the rest covers', stat('Messages Sent') === messagesSaved('outbound') && stat('Messages Received') === messagesSaved('inbound') && /cover the newest/.test(document.body.textContent), `${stat('Messages Sent')} / ${stat('Messages Received')}`);
+await click(pageTab('Inbox'), 12);
 
 // older conversations
 check('B the row of an old outbound-only conversation is not in the list yet', inboxCount() < 1700, inboxCount());

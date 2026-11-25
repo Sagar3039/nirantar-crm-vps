@@ -27,7 +27,7 @@ const partyNumber = (m) => String((m.isIncoming ? m.from_number || m.to_number :
 /** What one sub-account's lookups know: ids here / tried, numbers tried, and the run in progress. */
 const newJob = (accountId) => ({
   accountId, known: new Set(), tries: new Map(), keysTried: new Set(), complete: false,
-  messages: {}, wantIds: [], running: false, again: false, timer: null, dead: false,
+  messages: {}, wantIds: [], started: false, running: false, again: false, soon: null, timer: null, dead: false,
 });
 
 /** Contact ids to look up now (newest conversation first) and when the next retry is due. */
@@ -111,6 +111,7 @@ export default function useInboxContacts(accountId, messages, { messagesLoaded =
     return () => {
       job.dead = true;
       clearTimeout(job.timer);
+      clearTimeout(job.soon);
     };
   }, [accountId, load]);
 
@@ -164,7 +165,13 @@ export default function useInboxContacts(accountId, messages, { messagesLoaded =
     const job = jobRef.current;
     job.messages = messages;
     job.wantIds = wantKey ? wantKey.split("|") : [];
-    resolve(job);
+    if (!job.started) {
+      job.started = true;
+      resolve(job);
+    } else if (!job.soon) {
+      // During a bulk send messages come in many times a second: look their contacts up together.
+      job.soon = setTimeout(() => { job.soon = null; resolve(job); }, 200);
+    }
   }, [accountId, messages, messagesLoaded, loaded, wantKey, resolve]);
 
   const missing = useCallback((id) => Boolean(jobRef.current && !jobRef.current.known.has(id) && jobRef.current.tries.has(id)), []);
