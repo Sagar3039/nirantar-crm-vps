@@ -30,6 +30,7 @@ const waveFiles = [
   'audit-fixes.test.js',
   'crm-model.test.js',
   'merge-field-picker.test.js',
+  'contact-list-parity.test.js',
   'opportunity-import.test.js',
   'document-editor.test.js',
   'documents-manage.test.js',

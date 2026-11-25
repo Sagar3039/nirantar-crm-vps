@@ -213,7 +213,7 @@ const more = btn('More actions') || btn('More options') || [...document.querySel
 if (more) {
   await click(more, 'more menu', 4);
   await click([...document.querySelectorAll('[role="menuitem"], button')].find((b) => /Export/.test(text(b))), 'Export', 40);
-  const csv = downloaded ? await new Promise((resolve) => { const r = new w.FileReader(); r.onload = () => resolve(String(r.result)); r.readAsText(downloaded); }) : '';
+  const csv = !downloaded ? '' : typeof downloaded.text === 'function' ? await downloaded.text() : await new Promise((resolve) => { const r = new w.FileReader(); r.onload = () => resolve(String(r.result)); r.readAsText(downloaded); });
   const lines = csv.split('\n');
   check('export: every contact once, one header, fetched in parts', lines.length === 8001 && lines.filter((l) => l.startsWith(lines[0].slice(0, 12))).length === 1 && serverCalls.filter((c) => c.action === 'full').length >= 16, `${lines.length} lines`);
 } else check('export menu found', false, [...document.querySelectorAll('button[aria-haspopup]')].map((b) => b.getAttribute('aria-label')).join(','));
