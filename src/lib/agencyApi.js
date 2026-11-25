@@ -14,6 +14,7 @@ async function invoke(name, payload = {}) {
   } catch (err) {
     const e = new Error(err?.message?.replace(/^.*?:\s*(?=[A-Z])/, "").replace(/\s*\[\d{3}\]\s*$/, "") || "Something went wrong. Try again.");
     e.code = err?.code;
+    e.details = err?.details;
     throw e;
   }
 }
@@ -23,6 +24,7 @@ export const revokeMySessions = () => invoke("revokeMySessions");
 export const getPlatformStatus = () => invoke("getPlatformStatus");
 /** { totalBytes, fileCount, byType, subAccounts?: [{ id, name, bytes, files }] } */
 export const getStorageUsage = (params = {}) => invoke("getStorageUsage", params);
+/** Suggestions board; use src/lib/suggestionsApi.js. */
 export const ideasApi = (action, data = {}) => invoke("ideas", { action, ...data });
 export const agencyAffiliate = (action = "get", data = {}) => invoke("agencyAffiliate", { action, ...data });
 

@@ -18,7 +18,7 @@ const iso = (ms) => new Date(ms).toISOString();
 const ALL_TYPES = [
   'new_lead', 'new_deal', 'deal_assigned', 'appointment_booked', 'appointment_cancelled', 'task_assigned', 'client_reply',
   'document', 'form_submitted', 'payment_received', 'payment_failed', 'review_received', 'missed_call', 'subaccount_created',
-  'access_request', 'access_request_resolved', 'workflow',
+  'access_request', 'access_request_resolved', 'workflow', 'suggestion_update', 'suggestion_answer', 'suggestion_new',
 ];
 
 describe('notification types and filters', () => {
@@ -34,12 +34,13 @@ describe('notification types and filters', () => {
     assert.equal(categoryOf('document_signed'), 'documents');
     assert.equal(categoryOf('payment_failed'), 'payments');
     assert.equal(categoryOf('access_request_resolved'), 'access');
+    assert.equal(categoryOf('suggestion_answer'), 'suggestions');
     assert.equal(categoryOf('review_received'), 'other');
     assert.equal(categoryOf('subaccount_created'), 'other');
     assert.equal(categoryOf('workflow'), 'other');
     assert.equal(categoryOf(undefined), 'other');
     assert.deepEqual(NOTIFICATION_CATEGORIES.map((c) => c.label), [
-      'Leads', 'Messages', 'Appointments', 'Tasks', 'Opportunities', 'Documents', 'Payments', 'Access requests', 'Other',
+      'Leads', 'Messages', 'Appointments', 'Tasks', 'Opportunities', 'Documents', 'Payments', 'Access requests', 'Suggestions', 'Other',
     ]);
   });
 

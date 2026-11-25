@@ -36,13 +36,14 @@ const db = {
     doc: (id) => ref(c, id ?? `auto${++seq}`),
     where: (...a) => query(c).where(...a),
     limit: (n) => query(c).limit(n),
+    orderBy: (...a) => query(c).orderBy(...a),
     get: () => query(c).get(),
     async add(d) { const id = `auto${++seq}`; store.set(`${c}/${id}`, clone(d)); return { id }; },
   }),
   async runTransaction(fn) { return fn({ get: (r) => r.get(), set: (r, d, o) => r.set(d, o), update: (r, u) => r.set(u, { merge: true }), delete: (r) => r.delete() }); },
 };
 stubMod("src/lib/admin", { admin: { auth: () => ({}) }, db });
-stubMod("src/lib/rateLimit", { enforceRateLimit: async () => {} });
+stubMod("src/lib/rateLimit", { enforceRateLimit: async () => {}, enforceDailyLimit: async () => {} });
 
 const { billing } = require("../src/billing/api");
 const { ideas } = require("../src/wave/agency");
@@ -89,28 +90,15 @@ test("card_setup with a named target uses the target's own admin check", async (
 
 // ---- ideas ----
 
-test("ideas: someone with no agency (and not an owner / platform admin) is refused", async () => {
-  await denied(call(ideas, "loner", { action: "list" }), /agency teams/);
+test("ideas: someone with no agency and no sub-account (and not an owner / platform admin) is refused", async () => {
+  await denied(call(ideas, "loner", { action: "list" }), /belong to an agency or a sub-account/);
   await denied(call(ideas, "noRole", { action: "list" }));
   assert.ok(Array.isArray((await call(ideas, "staffA", { action: "list" })).items));
   assert.ok(Array.isArray((await call(ideas, "pa", { action: "list" })).items));
 });
 
-test("ideas: other agencies never see an author's e-mail; new ideas store the display name only", async () => {
-  put("Idea", "old", { title: "Legacy idea", status: "open", votes: 1, voter_uids: [], created_by: "x", created_by_name: "someone@agency-b.com", created_by_agency_id: "B", created_at: "2026-01-01" });
-  put("Idea", "named", { title: "Named idea", status: "open", votes: 1, voter_uids: [], created_by: "y", created_by_name: "Priya", created_by_agency_id: "B", created_at: "2026-01-02" });
-  const names = async (uid) => Object.fromEntries((await call(ideas, uid, { action: "list" })).items.map((i) => [i.id, i.created_by_name]));
-  assert.deepEqual(await names("staffA"), { old: "An agency", named: "Priya" });
-  assert.equal((await names("pa")).old, "someone@agency-b.com", "platform admins still see who wrote it");
-  put("Users", "staffB", { role: "staff", status: "active", agency_id: "B", assigned_subaccounts: [] });
-  assert.equal((await names("staffB")).old, "someone@agency-b.com", "the author's own agency still sees it");
+// The board itself (privacy, votes, search, the team's console) is tested in suggestions.test.js.
 
-  put("Users", "emailOnly", { role: "staff", status: "active", agency_id: "A", email: "me@agency-a.com", assigned_subaccounts: [] });
-  const { idea } = await call(ideas, "emailOnly", { action: "create", title: "Please add dark mode", body: "" });
-  assert.equal(get("Idea", idea.id).created_by_name, null, "no e-mail stored as the author name");
-});
-
-const get = (c, id) => store.get(`${c}/${id}`);
 
 // ---- validateTwilioCredentials ----
 

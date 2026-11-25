@@ -8,7 +8,7 @@
  *   revokeMySessions() -> { ok, revokedAt }
  *   getPlatformStatus() (public, no sign-in) -> { maintenanceMode, maintenanceMessage, allowSelfRegistration }
  *   getStorageUsage({ accountId? }) -> { totalBytes, fileCount, byType, subAccounts? }
- *   ideas({ action: "list"|"create"|"vote"|"unvote"|"set_status"|"delete", ... })
+ *   ideas({ action, ... }) - suggestions board and the team's console; actions are listed in ../agency/ideasApi.js
  *   agencyAffiliate({ action: "get", agencyId? }) -> { code, link, signups, total, active }
  *   recomputeContactScores({ accountId }) -> { scanned, updated }
  * HTTP
@@ -26,7 +26,7 @@ const { writeAudit } = require("../lib/audit");
 const { getPlatformConfig } = require("../agency/platform");
 const { createAuditQuery } = require("../agency/auditQuery");
 const auditTriggers = require("../agency/auditTriggers");
-const { createIdeasService, IdeaError } = require("../agency/ideas");
+const { handleIdeas } = require("../agency/ideasApi");
 const { createAffiliateService } = require("../agency/affiliate");
 const { createStorageService } = require("../agency/storage");
 const { scoreUpdate } = require("../agency/scoring");
@@ -135,44 +135,9 @@ const getStorageUsage = onCall(async (request) => {
 
 // ------------------------------------------------------------------ ideas --
 
-const ideasService = createIdeasService({ db });
-
-const ideas = onCall(async (request) => {
-  const caller = await guard.requireActiveUser(request);
-  const data = request.data || {};
-  const isAdmin = guard.isPlatformAdmin(caller.profile);
-  // The board is for agency teams: someone attached to an agency, an agency owner or a platform admin.
-  if (!isAdmin && !guard.isAgencyOwner(caller.profile) && !caller.profile.agency_id) {
-    throw new HttpsError("permission-denied", "The ideas board is for agency teams.");
-  }
-  const uid = caller.uid;
-  // Who is looking decides whether an author's stored e-mail may be shown (own agency / platform admin only).
-  const viewer = { isAdmin, agencyId: caller.profile.agency_id || null };
-  try {
-    switch (String(data.action || "list")) {
-      case "list":
-        return await ideasService.list({ uid, viewer, status: data.status || null, sort: data.sort === "new" ? "new" : "top" });
-      case "create":
-        await enforceRateLimit("ideas_create", uid, 5);
-        return await ideasService.create({ uid, viewer, profile: caller.profile, data });
-      case "vote":
-        await enforceRateLimit("ideas_vote", uid, 60);
-        return await ideasService.vote({ uid, viewer, ideaId: data.ideaId, up: true });
-      case "unvote":
-        await enforceRateLimit("ideas_vote", uid, 60);
-        return await ideasService.vote({ uid, viewer, ideaId: data.ideaId, up: false });
-      case "set_status":
-        return await ideasService.setStatus({ uid, viewer, isAdmin, ideaId: data.ideaId, status: data.status });
-      case "delete":
-        return await ideasService.remove({ uid, isAdmin, ideaId: data.ideaId });
-      default:
-        throw new HttpsError("invalid-argument", `Unknown ideas action "${data.action}".`);
-    }
-  } catch (err) {
-    if (err instanceof IdeaError) throw new HttpsError(err.code, err.message);
-    throw err;
-  }
-});
+// Suggestions board + the team's console (functions/src/agency/ideasApi.js). Every user searches it while typing, so it
+// gets a few more instances than the global default of 2.
+const ideas = onCall({ maxInstances: 4 }, handleIdeas);
 
 // -------------------------------------------------------------- affiliate --
 

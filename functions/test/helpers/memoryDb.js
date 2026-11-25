@@ -5,8 +5,9 @@
  *   const db = makeDb({ "Contact/c1": { sub_account_id: "s1" } });
  *
  * Firestore: doc get / set (merge) / update (dotted paths, FieldValue.delete()) / create / delete, subcollections,
- * add, where (== in < <= > >= array-contains, dotted fields), orderBy (a field or DOC_ID), startAfter (values or a
- * snapshot), limit, getAll, runTransaction. Without orderBy, results come in document-id order, as in Firestore.
+ * add, where (== in < <= > >= array-contains array-contains-any, dotted fields), orderBy (a field or DOC_ID),
+ * startAfter (values or a snapshot), limit, count().get(), getAll, runTransaction. Without orderBy, results come in
+ * document-id order, as in Firestore.
  * `db.store` is the Map behind it: "Coll/id" (or "Coll/id/sub/id2") -> data.
  *
  * Transactions behave like Firestore's: reads (documents and queries) come first, writes are held back and applied
@@ -83,6 +84,7 @@ function makeDb(seed = {}) {
       limit: (n) => q({ lim: n }),
       startAfter: (...values) => q({ after: values }),
       get: async () => run(),
+      count: () => ({ get: async () => { const n = run().size; return { data: () => ({ count: n }) }; } }),
       /** The same query, run synchronously: a transaction checks at commit that its queries still return the same. */
       _run: () => run(),
     };
@@ -98,6 +100,7 @@ function makeDb(seed = {}) {
             if (op === "==") return x === value;
             if (op === "in") return Array.isArray(value) && value.includes(x);
             if (op === "array-contains") return Array.isArray(x) && x.includes(value);
+            if (op === "array-contains-any") return Array.isArray(x) && Array.isArray(value) && value.some((v) => x.includes(v));
             if (x === undefined || x === null) return false;
             if (op === "<") return x < value;
             if (op === "<=") return x <= value;

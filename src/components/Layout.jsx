@@ -442,6 +442,10 @@ export default function Layout() {
                     <Settings aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                     <span>Agency Settings</span>
                   </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate("/ideas", { state: { suggest: true, from: location.pathname } })} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                    <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+                    <span>Suggest an Improvement</span>
+                  </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={logout} className="flex cursor-pointer items-center gap-2 text-[13px] text-red-300 focus:text-red-300">
                     <LogOut aria-hidden="true" className="h-3.5 w-3.5" />

@@ -34,4 +34,21 @@ async function enforceRateLimit(bucket, accountId, limitPerMinute, cost = 1) {
   }
 }
 
-module.exports = { enforceRateLimit };
+/**
+ * The same counter over a UTC day: "at most `limitPerDay` of these per person". Nothing is counted when it is refused,
+ * so trying again does not push the limit further away. `message` is what the person reads.
+ */
+async function enforceDailyLimit(bucket, key, limitPerDay, { cost = 1, message = null } = {}) {
+  const day = new Date().toISOString().slice(0, 10);
+  const ref = db.collection("RateLimits").doc(`${bucket}_${key}_${day}`);
+  const ok = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const next = (snap.exists ? snap.data().count || 0 : 0) + cost;
+    if (next > limitPerDay) return false;
+    tx.set(ref, { count: next, bucket, day, updated_at: new Date().toISOString() }, { merge: true });
+    return true;
+  });
+  if (!ok) throw new HttpsError("resource-exhausted", message || `The daily limit of ${limitPerDay} is reached. Try again tomorrow.`);
+}
+
+module.exports = { enforceRateLimit, enforceDailyLimit };

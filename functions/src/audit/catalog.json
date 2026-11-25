@@ -508,6 +508,66 @@
       "label": "Social App Settings Saved",
       "kind": "update"
     },
+    "suggestion.status_changed": {
+      "module": "settings",
+      "label": "Suggestion Status Changed",
+      "kind": "update"
+    },
+    "suggestion.updated": {
+      "module": "settings",
+      "label": "Suggestion Updated",
+      "kind": "update"
+    },
+    "suggestion.replied": {
+      "module": "settings",
+      "label": "Suggestion Reply",
+      "kind": "update"
+    },
+    "suggestion.hidden": {
+      "module": "settings",
+      "label": "Suggestion Hidden",
+      "kind": "update"
+    },
+    "suggestion.shown": {
+      "module": "settings",
+      "label": "Suggestion Shown Again",
+      "kind": "update"
+    },
+    "suggestion.merged": {
+      "module": "settings",
+      "label": "Suggestions Merged",
+      "kind": "update"
+    },
+    "suggestion.deleted": {
+      "module": "settings",
+      "label": "Suggestion Deleted",
+      "kind": "delete"
+    },
+    "suggestion.restored": {
+      "module": "settings",
+      "label": "Suggestion Restored",
+      "kind": "update"
+    },
+    "suggestion.comment_deleted": {
+      "module": "settings",
+      "label": "Suggestion Comment Deleted",
+      "kind": "delete"
+    },
+    "suggestion.note_added": {
+      "module": "settings",
+      "label": "Suggestion Note Added",
+      "kind": "create"
+    },
+    "suggestion.note_deleted": {
+      "module": "settings",
+      "label": "Suggestion Note Deleted",
+      "kind": "delete"
+    },
+    "suggestion.exported": {
+      "module": "settings",
+      "label": "Suggestions Exported",
+      "kind": "event"
+    },
     "custom_field.created": {
       "module": "custom_fields",
       "label": "Custom Field Created",
@@ -882,7 +942,8 @@
     "agency": "subaccounts",
     "subaccount": "subaccounts",
     "bulk_action": "bulk_actions",
-    "social": "social"
+    "social": "social",
+    "suggestion": "settings"
   },
   "actorTypes": {
     "user": "Web User",

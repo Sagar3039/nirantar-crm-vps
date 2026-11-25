@@ -31,7 +31,7 @@ What the lead must wire for the agency build (item 1-7 of the brief). Sections 1
 - `revokeMySessions()` -> `{ ok }`
 - `getPlatformStatus()` (public) -> `{ maintenanceMode, maintenanceMessage, allowSelfRegistration }`
 - `getStorageUsage({ accountId? })` -> `{ totalBytes, fileCount, byType, subAccounts?: [{id,name,bytes,files}] }`
-- `ideas({ action: "list" | "create" | "vote" | "unvote" | "set_status" | "delete", ... })`
+- `ideas({ action, ... })` - the suggestions board (DEPLOY.md "Suggestions board"); actions are listed in functions/src/agency/ideasApi.js
 - `agencyAffiliate({ action: "get" })` -> `{ code, link, signups: [{ agency_name, created_at, status }] }`
 - `api` (HTTP, public REST): `/v1/contacts`, `/v1/opportunities`, `/v1/appointments`
 

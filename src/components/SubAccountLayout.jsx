@@ -19,7 +19,7 @@ import {
   HardDrive, Store, CreditCard, ChevronDown,
   Phone, Mail, MessageCircle, Hash, Lock, Tag,
   ClipboardList, Palette, Activity, Link2, History, Target, Headphones,
-  LogOut, CornerUpLeft, Shield, X, Mic, ExternalLink, Scale, Link as LinkIcon, FileSignature, Database
+  LogOut, CornerUpLeft, Shield, X, Mic, ExternalLink, Scale, Link as LinkIcon, FileSignature, Database, Lightbulb
 } from "lucide-react";
 import {
   useAgencyShell, subAccountMenuLinks, activeAnnouncements, useDismissedAnnouncements,
@@ -111,7 +111,7 @@ function GatedSubOutlet({ roleLockFor, outletContext }) {
 
   // Agency sub-account enabled_features gate
   const enabledFeatures = Array.isArray(outletContext?.account?.enabled_features) ? outletContext.account.enabled_features : null;
-  if (enabledFeatures && segment && segment !== "launchpad" && segment !== "dashboard" && segment !== "app-marketplace" && segment !== "settings-account") {
+  if (enabledFeatures && segment && segment !== "launchpad" && segment !== "dashboard" && segment !== "app-marketplace" && segment !== "settings-account" && segment !== "suggestions") {
     const mod = PATH_PLAN_MODULE[segment] || segment;
     if (!enabledFeatures.includes(mod) && !enabledFeatures.includes(segment)) {
       return (
@@ -523,6 +523,29 @@ export default function SubAccountLayout() {
     return iconOnly ? withTooltip("settings", "Settings", el) : el;
   };
 
+  // Product suggestions: open to every role and plan (no lock, no enabled_features switch). `from` is the page the person
+  // came from, kept (without ids) on what they post.
+  const suggestionsPath = `/account/${accountId}/suggestions`;
+  const suggestionsRow = (isMobile) => {
+    const iconOnly = !isMobile && collapsed;
+    const active = location.pathname === suggestionsPath;
+    const el = (
+      <Link
+        to={suggestionsPath}
+        state={{ from: location.pathname }}
+        aria-current={active ? "page" : undefined}
+        aria-label={iconOnly ? "Suggestions" : undefined}
+        onClick={() => isMobile && setMobileMenuOpen(false)}
+        className={navRowCls(active, iconOnly)}
+      >
+        {active && activeBar}
+        <Lightbulb aria-hidden="true" className={navIconCls(active)} />
+        {!iconOnly && <span className="flex-1 truncate">Suggestions</span>}
+      </Link>
+    );
+    return iconOnly ? withTooltip("suggestions", "Suggestions", el) : el;
+  };
+
   // White-label: the agency's dark-background logo and portal title (Agency.company_settings.white_label).
   const appName = (branding.portal_title || "").trim() || "Nirantar";
   const logoUrl = branding.logo_dark_url || branding.logo_light_url || "";
@@ -627,7 +650,8 @@ export default function SubAccountLayout() {
         </nav>
 
         {/* Bottom Actions */}
-        <div className="flex-shrink-0 border-t border-line p-3">
+        <div className="flex-shrink-0 space-y-0.5 border-t border-line p-3">
+          {suggestionsRow(false)}
           {settingsRow(false)}
         </div>
       </aside>
@@ -686,7 +710,8 @@ export default function SubAccountLayout() {
             {customLinksBlock(true)}
           </nav>
 
-          <div className="border-t border-line p-3">
+          <div className="space-y-0.5 border-t border-line p-3">
+            {suggestionsRow(true)}
             {settingsRow(true)}
           </div>
         </SheetContent>
@@ -801,6 +826,10 @@ export default function SubAccountLayout() {
                   <DropdownMenuItem onClick={openSettings} className="flex cursor-pointer items-center gap-2 text-[13px]">
                     <Settings aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                     <span>Settings</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate(suggestionsPath, { state: { suggest: true, from: location.pathname } })} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                    <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+                    <span>Suggest an Improvement</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem

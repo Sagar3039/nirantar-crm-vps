@@ -4,7 +4,6 @@ const { makeAgencyDb } = require("./helpers/agencyFakeDb");
 const platform = require("../src/agency/platform");
 const { renderSystemEmail, buildSystemEmail } = require("../src/agency/systemEmails");
 const { computeContactScore, scoreUpdate } = require("../src/agency/scoring");
-const { createIdeasService } = require("../src/agency/ideas");
 const { createAffiliateService, generateReferralCode } = require("../src/agency/affiliate");
 const { createStorageService, summarizeMediaFiles } = require("../src/agency/storage");
 
@@ -113,30 +112,6 @@ test("scoring: update only when the score changes (no trigger loop)", () => {
   assert.deepEqual(scoreUpdate({ email: "a@b.c", score: 12 }, [], { clearWhenNoRules: true }), { score: 0, lead_score: 0 });
   assert.deepEqual(scoreUpdate({ email: "a@b.c", lead_score: 12 }, [], { clearWhenNoRules: true }), { score: 0, lead_score: 0 });
   assert.equal(scoreUpdate({ email: "a@b.c" }, [], { clearWhenNoRules: true }), null);
-});
-
-// ---- ideas ----
-test("ideas: create, one vote per user, unvote, admin status, author delete", async () => {
-  const db = makeAgencyDb();
-  const svc = createIdeasService({ db, now: () => Date.UTC(2026, 0, 1) });
-  const { idea } = await svc.create({ uid: "u1", profile: { display_name: "U1", agency_id: "A1" }, data: { title: "Dark mode please", body: "x", category: "nope" } });
-  assert.equal(idea.votes, 1);
-  assert.equal(idea.voted, true);
-  assert.equal(idea.category, "general");
-  await assert.rejects(svc.create({ uid: "u1", data: { title: "no" } }), /at least 4/);
-
-  assert.equal((await svc.vote({ uid: "u2", ideaId: idea.id, up: true })).idea.votes, 2);
-  assert.equal((await svc.vote({ uid: "u2", ideaId: idea.id, up: true })).idea.votes, 2);
-  assert.equal((await svc.vote({ uid: "u2", ideaId: idea.id, up: false })).idea.votes, 1);
-  const listed = await svc.list({ uid: "u2" });
-  assert.equal(listed.items[0].voted, false);
-  assert.equal(listed.items[0].voter_uids, undefined);
-
-  await assert.rejects(svc.setStatus({ uid: "u1", isAdmin: false, ideaId: idea.id, status: "planned" }), /platform admins/);
-  assert.equal((await svc.setStatus({ uid: "a", isAdmin: true, ideaId: idea.id, status: "planned" })).idea.status, "planned");
-  await assert.rejects(svc.remove({ uid: "u2", isAdmin: false, ideaId: idea.id }), /your own/);
-  await svc.remove({ uid: "u1", isAdmin: false, ideaId: idea.id });
-  assert.equal((await svc.list({ uid: "u1" })).items.length, 0);
 });
 
 // ---- affiliate ----

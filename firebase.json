@@ -245,7 +245,7 @@
         ]
       },
       {
-        "source": "/@(account|platform|sub-accounts|contacts|custom|v2|pay|sign|appointment|portal|f|join|invite|social-connect)/**",
+        "source": "/@(account|platform|sub-accounts|contacts|custom|v2|pay|sign|appointment|portal|f|join|invite|social-connect|suggestions)/**",
         "headers": [
           {
             "key": "X-Robots-Tag",
@@ -254,7 +254,7 @@
         ]
       },
       {
-        "source": "/@(dashboard|launchpad|contacts|pipelines|campaigns|automations|reports|sub-accounts|team|snapshots|reselling|add-ons|affiliate|templates|ideas|notifications|settings|no-access|status|platform|app|app.html)",
+        "source": "/@(dashboard|launchpad|contacts|pipelines|campaigns|automations|reports|sub-accounts|team|snapshots|reselling|add-ons|affiliate|templates|ideas|suggestions|notifications|settings|no-access|status|platform|app|app.html)",
         "headers": [
           {
             "key": "X-Robots-Tag",

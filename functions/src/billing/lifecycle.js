@@ -16,6 +16,7 @@
  * they are accounting records, not customer data.
  */
 const core = require("./core");
+const { eraseUserFromIdeas } = require("../agency/ideasErasure");
 
 /** Every collection whose documents belong to one sub-account through `sub_account_id`. */
 const TENANT_COLLECTIONS = [
@@ -589,6 +590,8 @@ function createLifecycle({
       if (isPlatformAdmin(d.data())) continue; // never delete a platform admin's login (either spelling of the role)
       if (timer() >= deadline) return outOfTime("users");
       if (deleteAuthUser) await deleteAuthUser(d.id).catch((e) => console.warn("[lifecycle] auth delete failed:", e.message));
+      // What they wrote on the platform-wide suggestions board becomes anonymous; their screenshots and votes go.
+      await eraseUserFromIdeas(db, d.id, { removeFile: purgeFiles });
       await col("Users").doc(d.id).delete();
       removedUsers++;
     }

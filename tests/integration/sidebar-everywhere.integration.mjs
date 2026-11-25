@@ -97,7 +97,7 @@ for (const tab of ['my-profile', 'company', 'team', 'billing', 'phone', 'email-s
 
 // ---- sub-account level ----
 const SUB = ['Launchpad', 'Dashboard', 'Conversations', 'Contacts'];
-const subRoutes = ['launchpad', 'dashboard', 'conversations', 'calendars', 'contacts', 'contacts/import', 'contacts/c1', 'opportunities', 'payments', 'ai-agents', 'marketing', 'automation', 'automation/wf1', 'automation/does-not-exist', 'sites', 'reputation', 'reporting', 'phone-system', 'recordings', 'memberships', 'media-storage', 'app-marketplace', 'mobile-app'];
+const subRoutes = ['launchpad', 'dashboard', 'conversations', 'calendars', 'contacts', 'contacts/import', 'contacts/c1', 'opportunities', 'payments', 'ai-agents', 'marketing', 'automation', 'automation/wf1', 'automation/does-not-exist', 'sites', 'reputation', 'reporting', 'phone-system', 'recordings', 'memberships', 'media-storage', 'app-marketplace', 'mobile-app', 'suggestions'];
 for (const r of subRoutes) await visit(`/account/acc1/${r}`, { labels: SUB });
 for (const tab of ['business-profile', 'my-profile', 'billing', 'my-staff', 'calendars', 'integrations', 'tags']) {
   await visit(`/account/acc1/settings-account?tab=${tab}`, { labels: SUB, settings: true, extra: () => (document.querySelector('[role="alert"]') || settingsMenu()?.textContent.includes('Business Profile') ? [] : ['Settings menu missing']) });
