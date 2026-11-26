@@ -482,3 +482,53 @@ test("no platform sender: the agency's notice is its template as written, and st
   assert.doesNotMatch(JSON.stringify(sentEmails[0]), /ONE-TIME|reset\.example|Nrt#/);
   assert.deepEqual(oobCalls.map((c) => [c.requestType, c.email]), [["PASSWORD_RESET", "hire2@a.com"]], "Firebase Auth emails the link itself");
 });
+
+// ---------------------------------------------------------------- one person, several roles
+
+test("inviting someone who owns ANOTHER agency: an invitation they accept, never a refusal or a silent grant", async () => {
+  seedAgency();
+  put("Users", "ownerB", { email: "boss@b.com", role: "agency_owner", agency_id: "agB", status: "active", assigned_subaccounts: ["SB"] });
+  put("SubAccount", "SB", { name: "Their own client", agency_id: "agB" });
+  authUsers.set("ownerB", { uid: "ownerB", email: "boss@b.com", emailVerified: true });
+  const res = await authFns.inviteSubAccountStaff.run({ auth: { uid: "owner", token: { email: "o@a.com" } }, data: { accountId: "S1", email: "Boss@B.com", firstName: "Bo", role: "staff" } });
+  assert.equal(res.pending, true);
+  assert.equal(res.emailSent, true);
+  // Nothing changed for them yet.
+  assert.equal(get("Users", "ownerB").agency_id, "agB");
+  assert.equal(get("Users", "ownerB").role, "agency_owner");
+  assert.deepEqual(get("Users", "ownerB").assigned_subaccounts, ["SB"]);
+  // The invitation is theirs alone, and the email links to it.
+  const inv = get("SubAccountInvitations", res.inviteId);
+  assert.equal(inv.restrict_email, "boss@b.com");
+  assert.equal(inv.role, "staff");
+  assert.equal(inv.max_uses, 1);
+  assert.equal(sentEmails.length, 1);
+  assert.equal(sentEmails[0].to, "boss@b.com");
+  assert.ok(sentEmails[0].html.includes(`/join/${inv.token}`));
+  // Accepting it: staff here, still the owner of their own agency.
+  await authFns.acceptSubAccountInvite.run({ auth: { uid: "ownerB", token: { email: "boss@b.com", email_verified: true } }, data: { token: inv.token } });
+  const u = get("Users", "ownerB");
+  assert.equal(u.role, "agency_owner");
+  assert.equal(u.agency_id, "agB");
+  assert.ok(u.assigned_subaccounts.includes("S1"));
+  assert.equal(u.subaccount_access.S1.role, "staff");
+});
+
+test("inviting the owner of THIS agency or a platform admin is still refused (they already have access)", async () => {
+  seedAgency();
+  put("Users", "pa", { email: "pa@x.com", role: "platform_admin", status: "active" });
+  authUsers.set("owner", { uid: "owner", email: "o@a.com", emailVerified: true });
+  authUsers.set("pa", { uid: "pa", email: "pa@x.com", emailVerified: true });
+  const call = (email) => authFns.inviteSubAccountStaff.run({ auth: { uid: "owner", token: { email: "o@a.com" } }, data: { accountId: "S1", email, firstName: "X", role: "staff" } });
+  await assert.rejects(call("o@a.com"), (e) => e.code === "failed-precondition");
+  await assert.rejects(call("pa@x.com"), (e) => e.code === "failed-precondition");
+});
+
+test("a role held inside a sub-account needs no home agency (their own agency may be gone)", async () => {
+  seedAgency();
+  put("Users", "drifter", { email: "d@x.com", role: "staff", agency_id: null, status: "active", assigned_subaccounts: ["S1"], subaccount_access: { S1: { role: "staff" } } });
+  const accId = await guard.requireAccountAccess({ auth: { uid: "drifter", token: { email: "d@x.com" } } }, "S1");
+  assert.equal(accId, "S1");
+  put("SubAccount", "S2", { name: "S2", agency_id: "agA" });
+  await assert.rejects(guard.requireAccountAccess({ auth: { uid: "drifter", token: { email: "d@x.com" } } }, "S2"), (e) => e.code === "permission-denied");
+});

@@ -270,10 +270,6 @@ async function requireAccountAccess(request, accountId) {
     return agencyDefaultKey(callerAgencyId);
   }
 
-  if (!callerAgencyId) {
-    throw new HttpsError("permission-denied", "Your user profile is not linked to any agency.");
-  }
-
   const subAccount = await loadSubAccountFor(request, accId);
   if (!subAccount) {
     throw new HttpsError("not-found", "Sub-account not found.");
@@ -290,9 +286,15 @@ async function requireAccountAccess(request, accountId) {
     return accId;
   }
 
-  // Cross-agency sub-account access: explicitly granted via server-managed subaccount_access
+  // Cross-agency sub-account access: explicitly granted via server-managed subaccount_access. One person can hold
+  // roles in several agencies' sub-accounts (and own their own agency): a role granted IN this sub-account needs no
+  // home agency, so it keeps working after the person's own agency is gone.
   if (caller.profile?.subaccount_access?.[accId]) {
     return accId;
+  }
+
+  if (!callerAgencyId) {
+    throw new HttpsError("permission-denied", "Your user profile is not linked to any agency.");
   }
 
   // STRICT AGENCY ISOLATION: a non-platform-admin can never touch a

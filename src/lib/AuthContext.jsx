@@ -174,6 +174,8 @@ export function hasSubAccountAccess(user, accountId, subAccountAgencyId = null, 
   }
   // The owner is who the server stamped (owner_uid) - never an e-mail match, e-mails are editable.
   if (subAccount && subAccount.owner_uid && subAccount.owner_uid === user.uid) return true;
+  // One person can hold roles in several agencies' sub-accounts: the role granted IN this sub-account is access.
+  if (user.subaccount_access?.[accountId]?.role && user.subaccount_access[accountId].status !== 'suspended') return true;
   return (user.assigned_subaccounts || []).includes(accountId);
 }
 
@@ -643,8 +645,12 @@ export const AuthProvider = ({ children }) => {
     if (!user) return { role: ROLES.VIEWER, permissions: {}, isSubAccountAdmin: false, isStaff: false, isViewer: true };
     if (user.isPlatformAdmin) return { role: ROLES.PLATFORM_ADMIN, permissions: {}, isSubAccountAdmin: true, isStaff: false, isViewer: false };
     if (user.isAgencyOwner) {
-      // In a sub-account, an agency owner is a normal user (staff)
+      // In a sub-account, an agency owner is a normal user (staff) - unless they hold a role there (for example staff
+      // or viewer in another agency's sub-account): then exactly that role.
       const specific = user.subaccount_access?.[targetAccountId];
+      if (specific?.role === ROLES.VIEWER || specific?.role === 'viewer') {
+        return { role: ROLES.VIEWER, roleLabel: ROLE_LABELS[ROLES.VIEWER] || 'Viewer', permissions: specific.permissions || {}, isSubAccountAdmin: false, isStaff: false, isViewer: true };
+      }
       const isSubAdmin = specific?.role === ROLES.SUB_ACCOUNT_ADMIN || specific?.role === 'sub_account_admin';
       if (isSubAdmin) {
         return {
