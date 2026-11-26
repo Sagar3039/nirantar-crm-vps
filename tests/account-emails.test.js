@@ -16,7 +16,7 @@ const world = (globalThis.__accountEmails = { auth: { currentUser: null }, calls
 const STUBS = {
   '@/lib/firebase': 'export const auth = globalThis.__accountEmails.auth; export const functions = {};',
   '@/lib/callable': 'export const httpsCallable = (_f, name) => async (data) => { const w = globalThis.__accountEmails; w.calls.push([name, data]); return { data: await w.answer(name, data) }; };',
-  'firebase/auth': 'const f = (name) => async (...a) => { const w = globalThis.__accountEmails; w.firebase.push([name, ...a.slice(1)]); if (w.firebaseError) throw w.firebaseError; }; export const sendPasswordResetEmail = f("reset"); export const sendEmailVerification = f("verify");',
+  'firebase/auth': 'const f = (name) => async (...a) => { const w = globalThis.__accountEmails; w.firebase.push([name, ...a.slice(1)]); const e = typeof w.firebaseError === "function" ? w.firebaseError(name, a) : w.firebaseError; if (e) throw e; }; export const sendPasswordResetEmail = f("reset"); export const sendEmailVerification = f("verify");',
 };
 registerHooks({
   resolve: (s, c, next) => (STUBS[s] ? { url: `stub:${s}`, shortCircuit: true } : next(s, c)),
@@ -55,6 +55,35 @@ describe('reset password', () => {
     assert.deepEqual(await mails.requestPasswordReset('nobody@b.c'), { sent: true });
     world.firebaseError = Object.assign(new Error('x'), { code: 'auth/network-request-failed' });
     await assert.rejects(mails.requestPasswordReset('a@b.c'));
+  });
+});
+
+describe('Firebase fallback links lead back to the app', () => {
+  it('the confirm and reset emails carry a continue URL: the page the caller gave, else /login', async () => {
+    globalThis.window = { location: { origin: 'https://app.test' } };
+    try {
+      refuse('functions/internal');
+      await mails.sendVerificationEmail('https://app.test/join/x');
+      await mails.sendVerificationEmail();
+      await mails.requestPasswordReset('a@b.c');
+      assert.deepEqual(world.firebase, [
+        ['verify', { url: 'https://app.test/join/x' }],
+        ['verify', { url: 'https://app.test/login' }],
+        ['reset', 'a@b.c', { url: 'https://app.test/login' }],
+      ]);
+    } finally { delete globalThis.window; }
+  });
+  it('a return address Firebase refuses (custom domain) still sends the email, without it', async () => {
+    globalThis.window = { location: { origin: 'https://crm.agency.example' } };
+    try {
+      refuse('functions/unavailable');
+      world.firebaseError = (_name, args) => (args.some((x) => x && x.url) ? Object.assign(new Error('x'), { code: 'auth/unauthorized-continue-uri' }) : null);
+      assert.deepEqual(await mails.sendVerificationEmail(), { sent: true });
+      assert.deepEqual(await mails.requestPasswordReset('a@b.c'), { sent: true });
+      assert.deepEqual(world.firebase.map((c) => c.length), [2, 1, 3, 2], 'each tried with the link, then sent without it');
+      world.firebaseError = Object.assign(new Error('x'), { code: 'auth/network-request-failed' });
+      await assert.rejects(mails.sendVerificationEmail(), 'other errors are not hidden');
+    } finally { delete globalThis.window; }
   });
 });
 
