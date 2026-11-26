@@ -24,6 +24,7 @@ import {
   setDefaultTwilioNumber,
 } from "@/lib/twilioCredentialsService";
 import { confirmAction } from "@/components/app/confirm";
+import { industryOf } from "@/utils/businessTypes";
 
 // Sub-accounts scoped to the current agency for Agency Owners (or all for Platform Admins)
 async function listSubAccounts(user, activeAgencyId) {
@@ -869,7 +870,7 @@ function AccountCreationTab({ accounts, statusByAccount, reload, selectedId, onS
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-medium text-ink">{acc.name}</span>
-                      <span className="block truncate text-[11.5px] text-ink-3">{acc.business_type || acc.plan || "Sub-account"}</span>
+                      <span className="block truncate text-[11.5px] text-ink-3">{industryOf(acc) || acc.plan || "Sub-account"}</span>
                     </span>
                     {connected ? <StatusPill tone="green">Connected</StatusPill> : <StatusPill>Not set</StatusPill>}
                   </button>

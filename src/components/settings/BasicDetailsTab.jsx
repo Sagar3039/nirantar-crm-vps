@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/tooltip";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { industryOf, isOnboardingIndustryId } from "@/utils/businessTypes";
 import { PageHeader } from "@/components/app/kit";
 
 import { promptText } from "@/components/app/confirm";
@@ -236,6 +237,11 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
             // Older docs saved the non-IANA "America/New_York_EDT".
             timezone: normalizeTimezone(data.timezone, prev.timezone),
             business_currency: currencyForAccount(data),
+            // Sub-accounts made by the onboarding wizard before 2026-11-26 hold its industry id in business_type: show it
+            // as the industry, and the legal form as not set (saving then stores both correctly).
+            ...(isOnboardingIndustryId(data.business_type)
+              ? { business_industry: data.business_industry || industryOf(data), business_type: "" }
+              : {}),
             general_settings,
             deduplication_settings,
             regions_of_operations: Array.isArray(data.regions_of_operations)

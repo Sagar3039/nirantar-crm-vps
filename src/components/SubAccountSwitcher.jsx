@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
+import { industryOf } from "@/utils/businessTypes";
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -216,7 +217,8 @@ export default function SubAccountSwitcher({ collapsed }) {
   const locationLabel = (a) => {
     const parts = [a.city, a.country].filter(Boolean);
     if (parts.length) return parts.join(", ");
-    return a.address || a.business_type || "Sub Account";
+    // Industry in words (an old onboarding id such as "marketing_agency" is translated), never a raw stored value.
+    return a.address || industryOf(a) || "Sub Account";
   };
 
   const initial = (name, fallback = "A") => (name?.[0] || fallback).toUpperCase();

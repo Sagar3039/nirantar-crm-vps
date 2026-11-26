@@ -27,6 +27,10 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { addPresetAsDefaultPipeline } from "./presetPipeline";
+import { ONBOARDING_INDUSTRIES } from "@/utils/businessTypes";
+
+/** The Business Profile industry for a wizard choice (saved as business_industry, never in business_type). */
+const industryOfChoice = (id) => ONBOARDING_INDUSTRIES.find((i) => i.id === id)?.industry || "Other";
 import PhoneInput from "@/components/ui/phone-input";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
@@ -179,7 +183,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         try {
           await updateDoc(doc(db, "SubAccount", createdSubAccountId), {
             name: subAccountName.trim(),
-            business_type: industry,
+            business_industry: industryOfChoice(industry),
             email: subAccountEmail.trim(),
             phone: subAccountPhone.trim(),
             updated_at: new Date().toISOString(),
@@ -223,7 +227,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
           name: subAccountName.trim(),
           agency_id: targetAgencyId || null,
           owner_uid: user?.uid || null,
-          business_type: industry,
+          business_industry: industryOfChoice(industry),
           email: subAccountEmail.trim(),
           phone: subAccountPhone.trim(),
           timezone,

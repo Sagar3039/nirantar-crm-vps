@@ -10,9 +10,51 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ONBOARDING_INDUSTRIES, industryOf, isOnboardingIndustryId } from '../src/utils/businessTypes.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
+
+describe('onboarding industry', () => {
+  it('every wizard choice maps to a value of the Business Profile "Business Industry" list', () => {
+    const list = read('src/components/settings/BasicDetailsTab.jsx').match(/const BUSINESS_INDUSTRIES = \[([\s\S]*?)\];/)[1];
+    const values = [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    for (const i of ONBOARDING_INDUSTRIES) assert.ok(values.includes(i.industry), `${i.id} -> ${i.industry}`);
+  });
+
+  it('the wizard offers exactly these choices', () => {
+    const src = read('src/components/onboarding/OnboardingWizard.jsx');
+    const ids = [...src.match(/const INDUSTRY_OPTIONS = \[([\s\S]*?)\];/)[1].matchAll(/id: "([a-z_]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(ids, ONBOARDING_INDUSTRIES.map((i) => i.id));
+  });
+
+  it('the wizard saves business_industry and never puts its id in business_type', () => {
+    const src = read('src/components/onboarding/OnboardingWizard.jsx');
+    assert.doesNotMatch(src, /business_type: industry/);
+    assert.equal((src.match(/business_industry: industryOfChoice\(industry\)/g) || []).length, 2, 'create and the Back/Continue edit');
+  });
+
+  it('industryOf: the stored industry, else an old wizard id translated, else nothing', () => {
+    assert.equal(industryOf({ business_industry: 'Dental & Orthodontics', business_type: 'healthcare' }), 'Dental & Orthodontics');
+    assert.equal(industryOf({ business_type: 'marketing_agency' }), 'Advertising & Marketing');
+    assert.equal(industryOf({ business_type: 'Limited Liability Company (LLC)' }), '');
+    assert.equal(industryOf({}), '');
+    assert.equal(industryOf(undefined), '');
+    assert.equal(isOnboardingIndustryId('real_estate'), true);
+    assert.equal(isOnboardingIndustryId('Other'), false);
+  });
+
+  it('the account switcher and the phone settings list show the industry in words, never business_type', () => {
+    assert.match(read('src/components/SubAccountSwitcher.jsx'), /a\.address \|\| industryOf\(a\) \|\| "Sub Account"/);
+    assert.match(read('src/components/settings/AgencyPhoneIntegration.jsx'), /industryOf\(acc\) \|\| acc\.plan/);
+    assert.doesNotMatch(read('src/components/settings/AgencyPhoneIntegration.jsx'), /acc\.business_type \|\|/);
+  });
+
+  it('Business Profile moves an old wizard id out of the legal form into the industry when it loads', () => {
+    const src = read('src/components/settings/BasicDetailsTab.jsx');
+    assert.match(src, /isOnboardingIndustryId\(data\.business_type\)\s*\?\s*\{ business_industry: data\.business_industry \|\| industryOf\(data\), business_type: "" \}/);
+  });
+});
 
 describe('sub-account Launchpad', () => {
   const src = read('src/pages/account/Launchpad.jsx');
