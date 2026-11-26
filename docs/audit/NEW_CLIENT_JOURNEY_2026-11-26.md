@@ -76,3 +76,44 @@ Branch `new-client-journey`, one commit each, each with a test in `npm test`.
 - **D. "Email me a code" sign-in is off on live** (`authConfig` answers `email_code_enabled: false`) on purpose: AWS SES
   is still in sandbox and would only deliver codes to verified addresses. It turns on by itself once SES has
   production access.
+## Live walk after the first deploy (hosting @ 46d6843), test agency "Journey Test Agency"
+
+| Step | Result | Evidence |
+|---|---|---|
+| First login after email sign-up: no phone step, plan pick shown | PASS (plans load in ~15-20 s) | live-10 |
+| Trial started with test card 4242 (owner's click) | PASS | live-11-trial-* |
+| Onboarding: agency name, first sub-account, Real Estate pipeline picked | PASS; board opens on "Journey Dental (test) Sales Pipeline" (bug 2 fixed live) | live-20..24, live-46 |
+| Sub-account pages: Launchpad, Contacts (add contact), Conversations, Calendars, Workflows, Opportunities, Sites, Marketing, Payments, Email Services, Phone, My Staff, Business Profile | PASS, all load; Launchpad took 13 s (bug 4) | live-4x-* |
+| Second sub-account with owner email; owner login email | PASS, but the owner got the welcome email TWICE with two different set-password links (open finding F) | live-30..32 |
+| Wallet top-up $25 (mock, card on file) | PASS, invoice INV-202611-JL5OHI paid, empty-wallet banner gone | live-52..54 |
+| Plan change Starter trial -> Unlimited | PASS, invoice INV-202611-HMG8OA $297 paid | live-55, live-56 |
+| Cancel (scheduled for period end) and Resume | PASS | live-60, live-61 |
+| Locked account (platform suspend): agency view and sub-account | PASS: "Account suspended ... Contact support", Log Out only | live-62, live-63 |
+| White label (app name, accent colour) | PASS: "Journey CRM" in tab title and sidebar | live-70, live-71 |
+| Switching sub-accounts | PASS | live-72 |
+| Email from the sub-account to a contact | PASS: arrives in Gmail, shows in Conversation (send takes >10 s) | live-81..83 |
+| New booking calendar, public booking page, pick slot | PASS up to the details form (booking not submitted) | live-90..93 |
+| Staff invite link: sign up and join (local emulators) | PASS after bug 7 | local-10, local-11 |
+
+### More bugs fixed (branch `new-client-journey`, NOT deployed yet)
+
+4. `5bed60a` Launchpad reads in parallel (13 s on a new sub-account). Test: `tests/launchpad-industry.test.js`.
+5. `622b502` Onboarding industry saved as `business_industry`, not the legal form `business_type`; switcher showed "marketing_agency". Same test file.
+6. `a281d5a` Phone System without Twilio: the agency owner gets "Open Phone Integration" instead of "ask your agency admin". Same test file.
+7. `ed6d695` Invitation form: labels tied to inputs, autocomplete hints, 8-character new passwords. Test: `tests/invite-form.test.js`.
+8. `808db62` Platform > Agencies: suspending an agency asks first (was one click). Test: `tests/platform-suspend-confirm.test.js`.
+
+### Open findings (not fixed)
+
+- **F. Owner welcome email sent twice** (Journey Salon, 11:09:26 UTC, two set-password links). The `assignSubAccountOwner` callable and the `subAccountOnWrite` trigger both ran within seconds; the local replay (3 runs) sent once, so the cause is not proven. Needs the live function logs.
+- **G. Every client's platform email comes from `no-reply@frannest.com`** (a customer's domain): needs the platform's own verified domain in SES.
+- **H. New agency starts with a $0 wallet: "SMS, calls and email are paused"** on day one until a top-up.
+- **I. Booking page promises "Google Meet (link sent after booking)"** when no Google Calendar is connected.
+- **J. `getTwilioVoiceToken` returns 400 on every page** of a sub-account without Twilio (console noise, wasted call).
+- **K. Billing pages take ~13 s to load** (cold starts); sub-account list tiles stayed at "Total 1" right after adding a second sub-account.
+- **L. After a hosting deploy a stale app shell asked for missing JS chunks (404)**; pages still worked.
+
+### Not done (usage limit)
+
+- Submit the booking; create a form and a workflow; SMS (no Twilio on the test sub-account).
+- Re-run all suites on commits 5bed60a..808db62 (only their own tests and lint ran), then deploy hosting (front-end only, coordinate with the Chat session first).
