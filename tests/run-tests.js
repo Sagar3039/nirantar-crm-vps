@@ -112,6 +112,8 @@ const waveFiles = [
   'email-model.test.js',
   // New-client journey: email sign-up needs no phone (src/lib/phoneVerification.js).
   'signup-phone-optional.test.js',
+  // Onboarding wizard: the picked pipeline is the one default; Back/Continue never makes a second sub-account.
+  'onboarding-pipeline.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

@@ -20,9 +20,13 @@ import {
   doc,
   setDoc,
   updateDoc,
-  addDoc,
   collection,
+  getDocs,
+  query,
+  where,
+  writeBatch,
 } from "firebase/firestore";
+import { addPresetAsDefaultPipeline } from "./presetPipeline";
 import PhoneInput from "@/components/ui/phone-input";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
@@ -169,6 +173,26 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         return;
       }
 
+      // Back from step 3 and Continue again: the sub-account exists, so save the edits instead of making a second one.
+      if (createdSubAccountId) {
+        setSaving(true);
+        try {
+          await updateDoc(doc(db, "SubAccount", createdSubAccountId), {
+            name: subAccountName.trim(),
+            business_type: industry,
+            email: subAccountEmail.trim(),
+            phone: subAccountPhone.trim(),
+            updated_at: new Date().toISOString(),
+          });
+        } catch (err) {
+          toast.error("Couldn't save the changes to the sub-account. You can edit it later in its settings.", { description: err?.message || undefined });
+        } finally {
+          setSaving(false);
+        }
+        setCurrentStep(3);
+        return;
+      }
+
       setSaving(true);
       try {
         const now = new Date().toISOString();
@@ -221,22 +245,8 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         const newSubAccountId = subAccountRef.id;
         setCreatedSubAccountId(newSubAccountId);
 
-        // 3. Seed Default Sales Pipeline with selected preset
-        try {
-          const chosenPreset =
-            PIPELINE_PRESETS.find((p) => p.id === selectedPipelinePreset) || PIPELINE_PRESETS[0];
-          await addDoc(collection(db, "Pipeline"), {
-            name: `${subAccountName.trim()} Sales Pipeline`,
-            sub_account_id: newSubAccountId,
-            agency_id: targetAgencyId || null,
-            stages: chosenPreset.stages,
-            is_default: true,
-            created_date: now,
-            updated_at: now,
-          });
-        } catch (pipeErr) {
-          console.warn("Could not seed pipeline:", pipeErr.message);
-        }
+        // 3. The pipeline picked in step 4 is added then (presetPipeline.js); the server already created
+        //    Cold / Warm / Hot for the new sub-account.
 
         // 4. Assign SubAccount to User & Synchronize Auth State
         if (user?.uid) {
@@ -266,6 +276,25 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
       if (createdSubAccountId) saveTelephonyPreferences(createdSubAccountId);
       setCurrentStep(4);
     } else if (currentStep === 4) {
+      if (createdSubAccountId) {
+        setSaving(true);
+        try {
+          const preset = PIPELINE_PRESETS.find((p) => p.id === selectedPipelinePreset) || PIPELINE_PRESETS[0];
+          await addPresetAsDefaultPipeline({
+            db,
+            fs: { collection, doc, getDocs, query, where, writeBatch },
+            accountId: createdSubAccountId,
+            agencyId: resolvedAgencyId || user?.agency_id || null,
+            accountName: subAccountName,
+            preset,
+          });
+        } catch (err) {
+          console.warn("Could not add the pipeline:", err);
+          toast.error("Couldn't add the pipeline. You can add it later in Opportunities.", { description: err?.message || undefined });
+        } finally {
+          setSaving(false);
+        }
+      }
       setCurrentStep(5);
       triggerConfetti();
     }
