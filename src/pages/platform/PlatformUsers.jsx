@@ -6,7 +6,8 @@ import { sendResetLink } from "@/components/auth/sendResetLink";
 import ResetReadiness from "@/components/auth/ResetReadiness";
 import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
-import { collection, getDocs } from "firebase/firestore";
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,109 @@ const ROLE_OPTIONS = [
   { value: "viewer", label: "Viewer", style: "text-amber-300 bg-amber-500/10 border-amber-500/30" },
 ];
 
+const SCOPED_ROLES = ["sub_account_admin", "staff", "viewer"];
+const roleLabel = (value) => ROLE_OPTIONS.find((r) => r.value === value)?.label || value;
+
+/**
+ * Changing someone's role says WHERE it applies: an agency owner owns one agency; a sub-account admin, staff member or
+ * viewer holds that role in the sub-accounts chosen here (roles they hold in other agencies' sub-accounts are kept).
+ */
+function ChangeRoleDialog({ target, role, agencies, onClose, onSaved }) {
+  const isScoped = SCOPED_ROLES.includes(role);
+  const [agencyId, setAgencyId] = useState(target?.agency_id || agencies[0]?.id || "");
+  const [subs, setSubs] = useState([]);
+  const [loadingSubs, setLoadingSubs] = useState(false);
+  const [picked, setPicked] = useState(() => new Set(
+    Object.entries(target?.subaccount_access || {}).filter(([, v]) => v?.role === role).map(([id]) => id)
+  ));
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isScoped || !agencyId) { setSubs([]); return; }
+    let alive = true;
+    setLoadingSubs(true);
+    getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", agencyId)))
+      .then((snap) => { if (alive) setSubs(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))); })
+      .catch(() => { if (alive) setSubs([]); })
+      .finally(() => { if (alive) setLoadingSubs(false); });
+    return () => { alive = false; };
+  }, [isScoped, agencyId]);
+
+  const inAgency = [...picked].filter((id) => subs.some((s) => s.id === id));
+  const moving = role === "agency_owner" && target?.agency_id && agencyId && target.agency_id !== agencyId;
+  const canSave = role === "platform_admin" || (agencyId && (!isScoped || inAgency.length > 0));
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const payload = role === "platform_admin"
+        ? { uid: target.id, role }
+        : role === "agency_owner"
+          ? { uid: target.id, role, agency_id: agencyId }
+          : { uid: target.id, role, agency_id: agencyId, assigned_subaccounts: inAgency, scoped_role: true };
+      await httpsCallable(functions, "setUserStatus")(payload);
+      toast.success(`${target.display_name || target.email} is now ${roleLabel(role)}${role === "agency_owner" ? ` of ${agencies.find((a) => a.id === agencyId)?.name || "the agency"}` : isScoped ? ` in ${inAgency.length} sub-account${inAgency.length === 1 ? "" : "s"}` : ""}.`);
+      onSaved();
+    } catch (err) {
+      toast.error(err.message || "Could not change the role");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fieldCls = "h-9 w-full rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !saving) onClose(); }}>
+      <DialogContent className="sm:max-w-[520px]">
+        <DialogHeader>
+          <DialogTitle className="text-[15px] font-semibold text-ink">Make {target.display_name || target.email} {roleLabel(role)}</DialogTitle>
+          <DialogDescription className="text-[12.5px] text-ink-3">
+            {role === "platform_admin" && "A platform admin can see and change everything, in every agency. Only give this to people who run the platform."}
+            {role === "agency_owner" && "An agency owner runs one agency and all of its sub-accounts. Choose which agency."}
+            {isScoped && `Choose the agency, then the sub-accounts where they are ${roleLabel(role)}. Roles they hold in other agencies' sub-accounts stay as they are.`}
+          </DialogDescription>
+        </DialogHeader>
+        {role !== "platform_admin" ? (
+          <label className="flex flex-col gap-1 text-[12.5px] font-medium text-ink-2">
+            Agency
+            <select value={agencyId} onChange={(e) => { setAgencyId(e.target.value); }} className={fieldCls}>
+              <option value="" disabled>Choose an agency</option>
+              {agencies.map((a) => <option key={a.id} value={a.id}>{a.name || a.id}</option>)}
+            </select>
+          </label>
+        ) : null}
+        {moving ? (
+          <p role="alert" className="text-[12.5px] text-amber-500">They belong to {agencies.find((a) => a.id === target.agency_id)?.name || "another agency"} now: this moves them to the chosen agency as its owner.</p>
+        ) : null}
+        {isScoped && agencyId ? (
+          <fieldset className="max-h-64 overflow-y-auto rounded-lg border border-line p-2">
+            <legend className="px-1 text-[12.5px] font-medium text-ink-2">Sub-accounts</legend>
+            {loadingSubs ? <p role="status" className="px-1 py-2 text-[12.5px] text-ink-3">Loading…</p> : null}
+            {!loadingSubs && subs.length === 0 ? <p className="px-1 py-2 text-[12.5px] text-ink-3">This agency has no sub-accounts yet.</p> : null}
+            {subs.map((sub) => (
+              <label key={sub.id} className="flex items-center gap-2 rounded px-1 py-1 text-[13px] text-ink hover:bg-surface-2">
+                <input
+                  type="checkbox"
+                  checked={picked.has(sub.id)}
+                  onChange={(e) => setPicked((prev) => { const next = new Set(prev); if (e.target.checked) next.add(sub.id); else next.delete(sub.id); return next; })}
+                />
+                {sub.name || sub.id}
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+        {isScoped && agencyId && !loadingSubs && subs.length > 0 && inAgency.length === 0 ? (
+          <p className="text-[12px] text-ink-3">Pick at least one sub-account.</p>
+        ) : null}
+        <DialogFooter className="pt-2">
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button size="sm" onClick={save} disabled={saving || !canSave}>{saving ? "Saving…" : `Make ${roleLabel(role)}`}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function PlatformUsers() {
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState([]);
@@ -32,6 +136,7 @@ export default function PlatformUsers() {
   const [roleFilter, setRoleFilter] = useState("all");
   const [agencyFilter, setAgencyFilter] = useState("all");
   const [workingUid, setWorkingUid] = useState(null);
+  const [roleChange, setRoleChange] = useState(null); // { target, role }: the dialog asking where the role applies
 
   const loadUsers = async () => {
     setLoading(true);
@@ -190,7 +295,7 @@ export default function PlatformUsers() {
                           <select
                             value={u.role || "staff"}
                             disabled={workingUid === u.id}
-                            onChange={(e) => handleUpdateUser(u.id, { role: e.target.value })}
+                            onChange={(e) => { if (e.target.value !== (u.role || "staff")) setRoleChange({ target: u, role: e.target.value }); }}
                             aria-label={`Role for ${u.email || u.display_name}`}
                             className={cn(selectCls, "h-7 disabled:opacity-50")}
                           >
@@ -251,6 +356,15 @@ export default function PlatformUsers() {
           </div>
         )}
       </Section>
+      {roleChange ? (
+        <ChangeRoleDialog
+          target={roleChange.target}
+          role={roleChange.role}
+          agencies={agencies}
+          onClose={() => setRoleChange(null)}
+          onSaved={() => { setRoleChange(null); loadUsers(); }}
+        />
+      ) : null}
     </Page>
   );
 }

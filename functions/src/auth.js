@@ -21,6 +21,7 @@ const {
   VALID_ROLES,
   isPlatformAdmin,
   isAgencyOwner,
+  isAgencyOwnerOf,
   assignedSubaccountsOf,
   agencyDefaultKey,
   normalizePhoneNumber,
@@ -780,6 +781,17 @@ const setUserStatus = onCall(async (request) => {
 
   const uid = requireString(request.data?.uid, "uid");
   const { status, role, agency_id, assigned_subaccounts, permissions } = request.data || {};
+  // scoped_role: the role is held IN the listed sub-accounts of `agency_id` (Users > Change role asks which). Roles the
+  // person holds in OTHER agencies' sub-accounts are kept (one person, several roles).
+  const scopedRole = request.data?.scoped_role === true;
+  const SCOPED_ROLES = [ROLES.SUB_ACCOUNT_ADMIN, ROLES.STAFF, ROLES.VIEWER];
+  if (scopedRole) {
+    if (!SCOPED_ROLES.includes(role)) throw new HttpsError("invalid-argument", "A per-sub-account role must be Sub-Account Admin, Staff or Viewer.");
+    if (!agency_id) throw new HttpsError("invalid-argument", "Choose the agency.");
+    if (!Array.isArray(assigned_subaccounts) || assigned_subaccounts.length === 0) {
+      throw new HttpsError("invalid-argument", "Choose at least one sub-account for this role.");
+    }
+  }
 
   if (status !== undefined && !VALID_STATUSES.includes(status)) {
     throw new HttpsError("invalid-argument", `status must be one of: ${VALID_STATUSES.join(", ")}`);
@@ -869,18 +881,31 @@ const setUserStatus = onCall(async (request) => {
     }
   }
 
+  const { FieldValue } = require("firebase-admin/firestore");
+  const clears = {};
   const patch = { updated_at: new Date().toISOString() };
   if (status !== undefined) patch.status = status;
   if (role !== undefined) patch.role = role;
   if (agency_id !== undefined) patch.agency_id = agency_id;
   if (role === ROLES.PLATFORM_ADMIN) patch.agency_id = null;
   if (assigned_subaccounts !== undefined) patch.assigned_subaccounts = assigned_subaccounts;
+  if (scopedRole) {
+    // This agency's sub-accounts: exactly the chosen ones, each with the role (permissions they had there are kept).
+    // Other agencies' sub-accounts: untouched.
+    const now = new Date().toISOString();
+    const before = target.subaccount_access || {};
+    const currentIds = Array.from(new Set([...(Array.isArray(target.assigned_subaccounts) ? target.assigned_subaccounts : []), ...Object.keys(before)]));
+    const subs = await Promise.all(currentIds.map((id) => loadSubAccount(id).catch(() => null)));
+    const elsewhere = currentIds.filter((id, i) => subs[i]?.agency_id && subs[i].agency_id !== agency_id);
+    const access = Object.fromEntries(Object.entries(before).filter(([id]) => elsewhere.includes(id)));
+    for (const id of assigned_subaccounts) access[id] = { ...(before[id] || {}), role, assigned_at: before[id]?.assigned_at || now };
+    patch.assigned_subaccounts = Array.from(new Set([...elsewhere, ...assigned_subaccounts]));
+    clears.subaccount_access = access; // update() replaces the whole map (a merge would keep the dropped entries)
+  }
   if (permissions !== undefined) patch.permissions = permissions;
 
   // Limits left over from an earlier staff / viewer role must not follow someone who becomes an admin: the rules and
   // some server checks read a per-sub-account role, the permissions or "only assigned data" before the new role.
-  const { FieldValue } = require("firebase-admin/firestore");
-  const clears = {};
   if (role === ROLES.PLATFORM_ADMIN) {
     delete patch.permissions;
     for (const field of ["subaccount_access", "permissions", "restrict_assigned_data"]) {
@@ -1279,6 +1304,71 @@ async function sendStaffAccessEmail({ agencyId, accId, subAccount, email, fullNa
   }
 }
 
+/**
+ * Inviting someone who already has their own place in another agency: a one-use invitation for this sub-account,
+ * restricted to their address, emailed to them. They join when they accept it signed in with their own login, which
+ * keeps their own agency and role (acceptSubAccountInvite). -> { success, pending: true, inviteId }
+ */
+async function inviteFromAnotherAgency({ caller, accId, agencyId, subAccount, email, role, permissions, targetDoc }) {
+  const token = `inv_${crypto.randomBytes(24).toString("base64url")}`;
+  const now = new Date();
+  const inviteDoc = {
+    token,
+    sub_account_id: accId,
+    sub_account_name: subAccount?.name || "Sub-Account",
+    agency_id: subAccount?.agency_id || agencyId || null,
+    role,
+    permissions,
+    created_by_uid: caller.uid,
+    created_by_name: caller.profile?.display_name || caller.profile?.full_name || caller.email || "Admin",
+    created_at: now.toISOString(),
+    expires_at: new Date(now.getTime() + 14 * 86400000).toISOString(),
+    max_uses: 1,
+    used_count: 0,
+    used_by: [],
+    status: "active",
+    restrict_email: email,
+    label: `Invitation for ${email}`,
+    kind: "existing_login",
+  };
+  const ref = await db.collection("SubAccountInvitations").add(inviteDoc);
+  const roleName = STAFF_ROLE_LABELS[role] || role;
+  const subName = subAccount?.name || "a sub-account";
+  const link = require("./lib/appUrls").appUrl(`/join/${token}`);
+  const mail = renderEmail({
+    subject: `You're invited to ${subName}`,
+    heading: `Join ${subName}`,
+    greeting: `Hello ${targetDoc?.display_name || targetDoc?.first_name || ""},`.replace(" ,", ","),
+    intro: `${inviteDoc.created_by_name} invited you to ${subName} as ${roleName}. Sign in with your existing login to accept: your own agency and access stay exactly as they are.`,
+    cta: { label: "Accept the invitation", url: link },
+    after: ["The invitation works once and expires in 14 days."],
+    footer: "If you don't know this team, ignore this email: nothing changes unless you accept.",
+  }, { brand: subName });
+  let emailSent = false;
+  try {
+    await require("./email").sendEmailInternal({ to: email, subject: mail.subject, html: mail.html, text: mail.text, subAccountId: accId, category: "team_invite", disableTracking: true });
+    emailSent = true;
+  } catch (err) {
+    console.warn("[inviteSubAccountStaff] invitation email not sent:", err?.userMessage || err?.message);
+  }
+  await writeAudit({
+    agencyId: inviteDoc.agency_id, subAccountId: accId, actor: caller, action: "team.invite_link_created",
+    targetType: "invite", targetId: ref.id,
+    summary: `Invited ${maskEmail(email)} (already in another agency) as ${role}`,
+    metadata: { role, existing_login: true, email_sent: emailSent },
+  });
+  return {
+    success: true,
+    pending: true,
+    inviteId: ref.id,
+    emailSent,
+    inviteUrl: link,
+    message: emailSent
+      ? `${email} already has a login in another agency. We emailed them an invitation; they join as ${roleName} when they accept it.`
+      : `${email} already has a login in another agency. The invitation email couldn't be sent, so share this link with them: ${link}`,
+  };
+}
+
 const inviteSubAccountStaff = onCall(async (request) => {
   const { accountId, email, phoneNumber, firstName, lastName, role = ROLES.STAFF, permissions = {}, profile } = request.data || {};
   const accId = requireString(accountId, "accountId");
@@ -1341,11 +1431,20 @@ const inviteSubAccountStaff = onCall(async (request) => {
 
   // 3. Existing person: give them access to THIS sub-account (role + permissions are per sub-account).
   if (targetUid && targetDoc) {
-    if (targetDoc.agency_id && targetDoc.agency_id !== agencyId && !isPlatformAdmin(caller.profile)) {
-      throw new HttpsError("permission-denied", "This email belongs to a user in another agency, so it can't be added here.");
+    if (targetDoc.role === ROLES.PLATFORM_ADMIN) {
+      throw new HttpsError("failed-precondition", "That person is a platform admin and already has access to every sub-account.");
     }
-    if (targetDoc.role === ROLES.PLATFORM_ADMIN || targetDoc.role === ROLES.AGENCY_OWNER) {
-      throw new HttpsError("failed-precondition", "That person is an agency owner or platform admin and already has access to every sub-account.");
+    if (targetDoc.role === ROLES.AGENCY_OWNER && targetDoc.agency_id === agencyId) {
+      throw new HttpsError("failed-precondition", "That person owns this agency and already has access to every sub-account.");
+    }
+    // Someone with their own place in ANOTHER agency (its owner, admin or staff) can hold a role here too: they get an
+    // invitation for this sub-account and join when they accept it with their own login. Their own agency, role and
+    // permissions there never change (acceptSubAccountInvite records the role here in subaccount_access).
+    if (targetDoc.agency_id && targetDoc.agency_id !== agencyId && !isPlatformAdmin(caller.profile)) {
+      if (Array.isArray(targetDoc.assigned_subaccounts) && targetDoc.assigned_subaccounts.includes(accId)) {
+        throw new HttpsError("already-exists", "That person is already on this sub-account's team.");
+      }
+      return inviteFromAnotherAgency({ caller, accId, agencyId, subAccount: await loadSubAccount(accId), email: cleanEmail, role, permissions: cleanPerms, targetDoc });
     }
     if (["suspended", "removed", "disabled"].includes(targetDoc.status)) {
       throw new HttpsError("failed-precondition", "That user is suspended. Ask the agency owner to reactivate them under Settings > Team.");
@@ -1620,6 +1719,22 @@ const resendStaffInvite = onCall(async (request) => {
  * Internal logic for GoHighLevel-style owner auto-assign and account provisioning.
  * Shared by the assignSubAccountOwner callable and the SubAccount Firestore trigger.
  */
+/** Someone from another agency was made the owner (admin) of a sub-account: they hear it. Never throws. */
+async function tellNewCrossAgencyOwner(targetDoc, email, subAccount) {
+  try {
+    const subName = subAccount?.name || "a sub-account";
+    const mail = renderEmail({
+      subject: `You're now the admin of ${subName}`,
+      heading: `You're the admin of ${subName}`,
+      intro: `This address is now the main email of ${subName}, so you are its admin. Your own agency and access stay as they are; switch to ${subName} from the account switcher.`,
+      footer: "If you did not expect this, tell the agency that manages that sub-account.",
+    }, { brand: subName });
+    await require("./email").sendEmailInternal({ to: email, subject: mail.subject, html: mail.html, text: mail.text, platformSender: true, category: "security_notice", disableTracking: true });
+  } catch (err) {
+    console.warn("[provisionSubAccountOwner] cross-agency owner not told:", err?.userMessage || err?.message);
+  }
+}
+
 async function provisionSubAccountOwnerInternal(accountId, email, details = {}) {
   const accId = requireString(accountId, "accountId");
   const rawEmail = requireString(email, "email").toLowerCase();
@@ -1695,10 +1810,9 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
       return { success: true, isNew: false, alreadyHasAccess: true, uid: targetUid };
     }
     if (targetDoc.role === ROLES.AGENCY_OWNER) {
-      // Another agency's owner can never be pulled in by typing their e-mail.
-      if (agencyId && targetDoc.agency_id !== agencyId) {
-        throw new HttpsError("permission-denied", "This email is already registered under another agency. Use a different email.");
-      }
+      // Another agency's owner can also own this sub-account (one person, several roles): admin of THIS sub-account
+      // only (subaccount_access), their own agency and role untouched. They are told by email.
+      if (agencyId && targetDoc.agency_id !== agencyId) await tellNewCrossAgencyOwner(targetDoc, rawEmail, subAccount);
       const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
       const currentAccess = targetDoc.subaccount_access || {};
       await db.collection("Users").doc(targetUid).set({
@@ -1712,10 +1826,10 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
       await stampOwner(targetUid);
       return { success: true, isNew: false, alreadyHasAccess: true, uid: targetUid };
     }
-    // One person belongs to one agency - never pull another agency's staff/member in.
-    if (targetDoc.agency_id && agencyId && targetDoc.agency_id !== agencyId) {
-      throw new HttpsError("permission-denied", "This email is already registered under another agency. Use a different email.");
-    }
+    // Someone with a place in another agency becomes admin of THIS sub-account only (one person, several roles):
+    // their own agency stays theirs.
+    const crossAgency = Boolean(targetDoc.agency_id && agencyId && targetDoc.agency_id !== agencyId);
+    if (crossAgency) await tellNewCrossAgencyOwner(targetDoc, rawEmail, subAccount);
     // Someone not yet in this agency only becomes owner when their login provably belongs to this address.
     if (!(agencyId && targetDoc.agency_id === agencyId)) {
       await assertExistingLoginMayJoin(targetUid, authUser, { email: rawEmail, phone: isValidE164 ? cleanPhone : null });
@@ -1725,7 +1839,7 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
     // They become admin of THIS sub-account only: their account-wide role and status are untouched
     // (before, a staff member became admin everywhere and a suspended user was silently reactivated).
     const patch = {
-      agency_id: agencyId || targetDoc.agency_id || null,
+      agency_id: crossAgency ? targetDoc.agency_id : agencyId || targetDoc.agency_id || null,
       ...(targetDoc.role ? {} : { role: ROLES.SUB_ACCOUNT_ADMIN }),
       assigned_subaccounts: Array.from(new Set([...currentAssigned, accId])),
       subaccount_access: {
@@ -1925,6 +2039,15 @@ const assignSubAccountOwner = onCall(async (request) => {
   const { accountId, email, firstName, lastName, phoneNumber, phone } = request.data || {};
   const accId = requireString(accountId, "accountId");
   const caller = await requireSubAccountAdmin(request, accId);
+  // Who owns a sub-account is the agency's decision, and the owner is the CURRENT main email: this only (re)creates that
+  // owner's login. A different owner comes through subAccountContact (a code to the current email or phone).
+  if (!isPlatformAdmin(caller.profile) && !isAgencyOwnerOf(caller.profile, caller.subAccount)) {
+    throw new HttpsError("permission-denied", "Only the agency can set up the sub-account's owner. To change the main email, use Change in Business Profile.");
+  }
+  const currentMain = String(caller.subAccount?.email || caller.subAccount?.owner_email || "").trim().toLowerCase();
+  if (currentMain && String(email || "").trim().toLowerCase() !== currentMain) {
+    throw new HttpsError("failed-precondition", "The owner is the sub-account's main email. Change the main email first (a code goes to the current one).");
+  }
 
   const result = await provisionSubAccountOwnerInternal(accId, email, {
     firstName,

@@ -716,7 +716,7 @@ export default function SubAccounts() {
           </DialogHeader>
 
           <div className="py-2">
-            <SubAccountForm form={form} setForm={setForm} agencies={user?.isPlatformAdmin ? agencies : []} />
+            <SubAccountForm form={form} setForm={setForm} agencies={user?.isPlatformAdmin ? agencies : []} editingId={editing || null} />
             {!editing && canUseSnapshots && (
               <div className="mt-5 space-y-1.5 border-t border-line pt-4">
                 <label htmlFor="sa-snapshot" className="block text-[12.5px] font-medium text-ink-2">Load a snapshot</label>

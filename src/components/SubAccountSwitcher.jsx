@@ -64,7 +64,22 @@ export default function SubAccountSwitcher({ collapsed }) {
   const isAgencyOwner = Boolean(user?.isAgencyOwner);
   const userAgencyId = user?.agency_id || null;
   const hasAgencyAccess = isPlatformAdmin || isAgencyOwner;
-  const assignedIds = Array.isArray(user?.assigned_subaccounts) ? user.assigned_subaccounts : [];
+  // Every sub-account the person holds a role in, whichever agency it belongs to (one person, several roles).
+  const assignedIds = Array.from(new Set([
+    ...(Array.isArray(user?.assigned_subaccounts) ? user.assigned_subaccounts : []),
+    ...Object.keys(user?.subaccount_access || {}).filter((id) => user.subaccount_access[id]?.status !== "suspended"),
+  ]));
+  /** The person's role in a sub-account, as a short label for the list. */
+  const roleIn = (acc) => {
+    if (isPlatformAdmin) return null;
+    if (user?.uid && acc.owner_uid === user.uid) return "Owner";
+    const scoped = user?.subaccount_access?.[acc.id]?.role;
+    if (scoped === "sub_account_admin" || scoped === "subaccount_admin" || scoped === "sub_account_owner") return "Admin";
+    if (scoped === "viewer") return "Viewer";
+    if (scoped === "staff") return "Staff";
+    if (isAgencyOwner && userAgencyId && acc.agency_id === userAgencyId) return "Agency";
+    return scoped ? "Staff" : null;
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -286,7 +301,10 @@ export default function SubAccountSwitcher({ collapsed }) {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-medium text-ink">{acc.name}</span>
-                  <span className="block truncate text-[11.5px] text-ink-3">{locationLabel(acc)}</span>
+                  <span className="block truncate text-[11.5px] text-ink-3">
+                    {roleIn(acc) ? <span className="mr-1 rounded bg-surface-4 px-1 py-px text-[10.5px] font-medium text-ink-2">{roleIn(acc)}</span> : null}
+                    {locationLabel(acc)}
+                  </span>
                 </span>
                 {isActive && <Check aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-blue-400" />}
               </button>

@@ -1275,6 +1275,16 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertSucceeds(ref(as('bossS2'), 'SubAccount', 'S2').update({ compliance: { a2p: { brand: 'x' } } }));
       await assertFails(ref(as('ownerB'), 'SubAccount', 'S1').update(tracking));
     });
+    it('the main email (= owner) and phone change only through the code-checked callable, for everyone but the platform', async () => {
+      for (const who of ['staffS1', 'adminS1', 'scopedAdmin', 'legacySubAdmin', 'ownerA']) {
+        for (const patch of [{ email: 'taken@over.com' }, { phone: '+15550000000' }, { owner_email: 'taken@over.com' }, { name: 'ok', email: 'sneaky@x.com' }]) {
+          await assertFails(ref(as(who), 'SubAccount', 'S1').update(patch));
+        }
+      }
+      // The rest of Business Profile still saves.
+      await assertSucceeds(ref(as('adminS1'), 'SubAccount', 'S1').update({ name: 'Still fine', website: 'https://x.com' }));
+      await assertSucceeds(ref(as('pa'), 'SubAccount', 'S1').update({ phone: '+15550000001' }));
+    });
     it('the sub-account\'s owner disabled there (My Staff > Disable) can no longer change it', async () => {
       await env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('Users').doc('bossS2')
         .update({ assigned_subaccounts: [], 'subaccount_access.S2.status': 'suspended' }));

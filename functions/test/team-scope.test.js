@@ -131,3 +131,34 @@ test("other role changes leave per-sub-account entries alone", async () => {
   await call("setUserStatus", "ownerA", { uid: "staffA", role: "sub_account_admin" });
   assert.deepEqual(user("staffA").subaccount_access, { S1: { role: "viewer" } });
 });
+
+test("a per-sub-account role applies exactly to the chosen sub-accounts of the chosen agency; other agencies' roles stay", async () => {
+  db.store.set("Users/staffA", {
+    ...user("staffA"), assigned_subaccounts: ["S1", "S3"],
+    subaccount_access: { S1: { role: "viewer", permissions: { contacts: { delete: false } }, assigned_at: "t0" }, S3: { role: "staff" } },
+  });
+  await call("setUserStatus", "pa", { uid: "staffA", role: "sub_account_admin", agency_id: "A", assigned_subaccounts: ["S2"], scoped_role: true });
+  const p = user("staffA");
+  assert.equal(p.role, "sub_account_admin");
+  assert.deepEqual([...p.assigned_subaccounts].sort(), ["S2", "S3"], "S1 (agency A, not chosen) is dropped, S3 (agency B) kept");
+  assert.deepEqual(Object.keys(p.subaccount_access).sort(), ["S2", "S3"]);
+  assert.equal(p.subaccount_access.S2.role, "sub_account_admin");
+  assert.equal(p.subaccount_access.S3.role, "staff", "their role in another agency's sub-account is untouched");
+
+  // Back to staff in S1 and S2: S1 gets the role; permissions they had in a chosen one are kept.
+  db.store.set("Users/staffA", { ...user("staffA"), subaccount_access: { ...user("staffA").subaccount_access, S2: { role: "sub_account_admin", permissions: { x: 1 }, assigned_at: "t1" } } });
+  await call("setUserStatus", "pa", { uid: "staffA", role: "staff", agency_id: "A", assigned_subaccounts: ["S1", "S2"], scoped_role: true });
+  const q = user("staffA");
+  assert.equal(q.subaccount_access.S1.role, "staff");
+  assert.deepEqual(q.subaccount_access.S2, { role: "staff", permissions: { x: 1 }, assigned_at: "t1" });
+});
+
+test("a per-sub-account role needs an agency and at least one of its sub-accounts", async () => {
+  const bad = (data, re) => assert.rejects(call("setUserStatus", "pa", { uid: "staffA", ...data }), (e) => re.test(e.message));
+  await bad({ role: "staff", agency_id: "A", assigned_subaccounts: [], scoped_role: true }, /at least one sub-account/);
+  await bad({ role: "staff", assigned_subaccounts: ["S1"], scoped_role: true }, /Choose the agency/);
+  await bad({ role: "agency_owner", agency_id: "A", assigned_subaccounts: ["S1"], scoped_role: true }, /Sub-Account Admin, Staff or Viewer/);
+  await bad({ role: "staff", agency_id: "A", assigned_subaccounts: ["S3"], scoped_role: true }, /does not belong to this agency/);
+  // An agency owner can't hand out another agency's sub-accounts either.
+  await assert.rejects(call("setUserStatus", "ownerA", { uid: "staffA", role: "staff", agency_id: "B", assigned_subaccounts: ["S3"], scoped_role: true }), (e) => e.code === "permission-denied");
+});

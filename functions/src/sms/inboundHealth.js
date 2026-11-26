@@ -124,11 +124,11 @@ async function mediaOf(client, accountSid, message) {
 async function recoverTexts(client, accountSid, to, sinceMs, untilMs, { onlyAccountId = null } = {}) {
   const inbound = deps.inbound();
   const out = { recovered: {}, seen: 0 };
-  const messages = await client.messages.list({ to, dateSentAfter: new Date(sinceMs), limit: MAX_PER_NUMBER });
+  const messages = await client.messages.list({ to, dateSentAfter: new Date(sinceMs), dateSentBefore: new Date(untilMs + 86400000), limit: MAX_PER_NUMBER });
   for (const m of messages) {
     if (m.direction !== "inbound") continue;
     const at = new Date(m.dateSent || m.dateCreated || 0).getTime();
-    if (!at || at > untilMs) continue;
+    if (!at || at < sinceMs || at > untilMs) continue;
     if (await inbound.inboundSeen(m.sid)) { out.seen += 1; continue; }
     const cred = await deps.routeFor(accountSid, m.to, m.from);
     if (!cred?.sub_account_id || isAgencyKey(cred.sub_account_id)) continue;
@@ -138,6 +138,79 @@ async function recoverTexts(client, accountSid, to, sinceMs, untilMs, { onlyAcco
       attachments: await mediaOf(client, accountSid, m), numMedia: m.numMedia, recovered: { at },
     });
     if (!saved.duplicate) out.recovered[cred.sub_account_id] = (out.recovered[cred.sub_account_id] || 0) + 1;
+  }
+  return out;
+}
+
+const TWILIO_STATUS = { delivered: "delivered", undelivered: "undelivered", failed: "failed", sent: "sent", sending: "sent", queued: "sent", accepted: "sent", read: "read" };
+const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+const LOGGED_WINDOW_MS = 10 * 60 * 1000;
+
+/** True when the CRM already shows a text like this one: same contact, outbound, same words, within 10 minutes. */
+async function alreadyLogged(accountId, contactId, body, at, cache) {
+  if (!cache.has(contactId)) {
+    const snap = await deps.db().collection("Activity").where("contact_id", "==", contactId).limit(2000).get();
+    cache.set(contactId, snap.docs.map((d) => d.data()).filter((a) => a.sub_account_id === accountId && a.direction === "outbound"));
+  }
+  const words = norm(body);
+  return cache.get(contactId).some((a) => norm(a.description) === words && Math.abs(Date.parse(a.created_date || 0) - at) <= LOGGED_WINDOW_MS);
+}
+
+/**
+ * The other side of the conversation: texts the sub-account's numbers SENT in the period (from Twilio, another system,
+ * or a CRM send that never logged its Twilio id) that Conversations doesn't show. Only texts to someone who is a
+ * contact of the sub-account (so internal staff alerts never become conversations); a text the CRM already logged
+ * (by its Twilio id, or the same words to the same contact within 10 minutes) is skipped. Saved as outbound Activity
+ * msg_<sid>, recovered: true, at the time it was sent; never billed, never starts anything.
+ * -> { recovered: { [accountId]: n }, seen, skipped }
+ */
+async function recoverSentTexts(client, accountSid, from, sinceMs, untilMs, { onlyAccountId = null } = {}) {
+  const db = deps.db();
+  const inbound = deps.inbound();
+  const out = { recovered: {}, seen: 0, skipped: 0 };
+  const cache = new Map();
+  const messages = await client.messages.list({ from, dateSentAfter: new Date(sinceMs), dateSentBefore: new Date(untilMs + 86400000), limit: MAX_PER_NUMBER });
+  for (const m of messages) {
+    if (!String(m.direction || "").startsWith("outbound")) continue;
+    const at = new Date(m.dateSent || m.dateCreated || 0).getTime();
+    if (!at || at < sinceMs || at > untilMs) continue;
+    if (await inbound.inboundSeen(m.sid)) { out.seen += 1; continue; }
+    if (!(await db.collection("Activity").where("provider_sid", "==", m.sid).limit(1).get()).empty) { out.seen += 1; continue; }
+    const cred = await deps.routeFor(accountSid, m.from, m.to);
+    const accountId = cred?.sub_account_id;
+    if (!accountId || isAgencyKey(accountId)) continue;
+    if (onlyAccountId && accountId !== onlyAccountId) continue;
+    const isWhatsApp = String(m.from || "").startsWith("whatsapp:");
+    const toNumber = String(m.to || "").replace(/^whatsapp:/, "").trim();
+    const contact = await inbound.findContactDocByPhone(accountId, toNumber);
+    if (!contact) { out.skipped += 1; continue; }
+    if (await alreadyLogged(accountId, contact.id, m.body, at, cache)) { out.seen += 1; continue; }
+    const c = contact.data();
+    const attachments = await mediaOf(client, accountSid, m);
+    const nowIso = new Date(deps.now()).toISOString();
+    await db.collection("Activity").doc(`msg_${m.sid}`).set({
+      type: isWhatsApp ? "whatsapp" : "sms",
+      title: `${isWhatsApp ? "WhatsApp" : attachments.length ? "MMS" : "SMS"} Sent to ${toNumber}`,
+      description: m.body || "",
+      ...(attachments.length ? { attachments } : {}),
+      contact_id: contact.id,
+      contact_name: `${c.first_name || ""} ${c.last_name || ""}`.trim() || toNumber,
+      sub_account_id: accountId,
+      owner_email: "",
+      sender_name: "Recovered from Twilio",
+      status: TWILIO_STATUS[m.status] || "sent",
+      provider_sid: m.sid,
+      direction: "outbound",
+      from_number: m.from || null,
+      to_number: m.to || null,
+      recovered: true,
+      recovered_at: nowIso,
+      created_date: new Date(at).toISOString(),
+      updated_date: nowIso,
+    });
+    await db.collection(inbound.SEEN_COLLECTION).doc(m.sid).set({ sub_account_id: accountId, at: nowIso, expires_at: new Date(deps.now() + 120 * 86400000) })
+      .catch(() => null);
+    out.recovered[accountId] = (out.recovered[accountId] || 0) + 1;
   }
   return out;
 }
@@ -276,40 +349,66 @@ const smsInboundHealth = onSchedule({ schedule: "every 60 minutes", maxInstances
 });
 
 /**
- * recoverMissedTexts({ accountId, days = 30 }) -> { numbers, recovered, already }
- * A sub-account admin asks Twilio for the texts its numbers received in the last `days` (at most 90) and saves the ones
- * the CRM never got. Texts that were saved once are skipped, so this is safe to run again.
+ * recoverMissedTexts({ accountId, from, to }) -> { numbers, received, sent, already, skipped, from, to }
+ * A sub-account admin (or the agency owner / platform admin) picks a period; Twilio's message log for the
+ * sub-account's numbers in that period is compared with Conversations, and BOTH sides that are missing come back:
+ * texts the numbers received (recoverTexts) and texts they sent (recoverSentTexts). `from` / `to` are ISO times (the
+ * browser sends the start of the first day and the end of the last day in the user's own time zone); `days` (older
+ * screens) means the last N days. Texts saved once are skipped, so a run that stops half-way can simply run again.
  */
-const recoverMissedTexts = onCall({ timeoutSeconds: 300 }, async (request) => {
+const MAX_RANGE_DAYS = 400; // Twilio keeps the message log for about 400 days
+
+function recoveryPeriod(data, now) {
+  if (data?.from || data?.to) {
+    const fromMs = Date.parse(String(data.from || ""));
+    const toMs = Math.min(Date.parse(String(data.to || "")), now - LAG_MS);
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw new HttpsError("invalid-argument", "Pick a From and a To date.");
+    if (fromMs >= toMs) throw new HttpsError("invalid-argument", "The From date must be before the To date.");
+    if (fromMs < now - MAX_RANGE_DAYS * 86400000) throw new HttpsError("invalid-argument", `Twilio keeps texts for about ${MAX_RANGE_DAYS} days. Pick a From date after ${new Date(now - MAX_RANGE_DAYS * 86400000).toISOString().slice(0, 10)}.`);
+    return { fromMs, toMs };
+  }
+  const days = Math.min(MAX_RECOVER_DAYS, Math.max(1, Math.floor(Number(data?.days) || 30)));
+  return { fromMs: now - days * 86400000, toMs: now - LAG_MS };
+}
+
+const recoverMissedTexts = onCall({ timeoutSeconds: 540 }, async (request) => {
   const { requireAccountAccess, requireSubAccountAdmin, isAgencyDefaultKey } = require("../lib/guard");
   const accountId = await requireAccountAccess(request, request.data?.accountId);
   if (isAgencyDefaultKey(accountId)) throw new HttpsError("invalid-argument", "Open a sub-account to recover its texts.");
   await requireSubAccountAdmin(request, accountId);
-  const days = Math.min(MAX_RECOVER_DAYS, Math.max(1, Math.floor(Number(request.data?.days) || 30)));
+  const now = deps.now();
+  const { fromMs, toMs } = recoveryPeriod(request.data, now);
   const cred = await require("../lib/credentialsStore").getTwilioCredDocExact(accountId);
   if (!cred?.account_sid) throw new HttpsError("failed-precondition", "Twilio is not connected for this sub-account.");
   const client = clientFor(cred);
   if (!client) throw new HttpsError("failed-precondition", "Twilio is not connected for this sub-account.");
   const accountSid = cred.account_sid.trim();
-  const now = deps.now();
   const owned = [...numbersOf([cred]).keys()];
   const targets = [...owned, ...whatsappSenders([cred]).map((n) => `whatsapp:${n}`)];
-  let recovered = 0;
-  let already = 0;
+  const result = { numbers: targets.length, received: 0, sent: 0, already: 0, skipped: 0, from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() };
   try {
     await deps.hooks().repairNumberWebhooks(client, await client.incomingPhoneNumbers.list({ limit: 500 }), owned);
-    for (const to of targets) {
-      const got = await recoverTexts(client, accountSid, to, now - days * 86400000, now - LAG_MS, { onlyAccountId: accountId });
-      recovered += got.recovered[accountId] || 0;
-      already += got.seen;
+    // Received first: a person who only texted in becomes a contact, so the texts sent back to them come too.
+    for (const number of targets) {
+      const got = await recoverTexts(client, accountSid, number, fromMs, toMs, { onlyAccountId: accountId });
+      result.received += got.recovered[accountId] || 0;
+      result.already += got.seen;
+    }
+    for (const number of targets) {
+      const got = await recoverSentTexts(client, accountSid, number, fromMs, toMs, { onlyAccountId: accountId });
+      result.sent += got.recovered[accountId] || 0;
+      result.already += got.seen;
+      result.skipped += got.skipped;
     }
   } catch (err) {
     if (authRefused(err)) throw new HttpsError("failed-precondition", "Twilio refused the saved keys. Update them in Settings > Phone first.");
     console.error("[recoverMissedTexts] failed:", err?.message);
     throw new HttpsError("unavailable", "Twilio could not be reached. Try again in a few minutes.");
   }
-  if (recovered) deps.logger().warn(`[recoverMissedTexts] ${accountId}: recovered ${recovered} text(s) from the last ${days} days.`);
-  return { numbers: targets.length, recovered, already, days };
+  if (result.received || result.sent) {
+    deps.logger().warn(`[recoverMissedTexts] ${accountId}: recovered ${result.received} received and ${result.sent} sent text(s), ${result.from.slice(0, 10)} to ${result.to.slice(0, 10)}.`);
+  }
+  return result;
 });
 
-module.exports = { smsInboundHealth, recoverMissedTexts, runCheck, checkAccount, recoverTexts, numbersOf, deps, HEALTH, OVERLAP_MS, LAG_MS };
+module.exports = { smsInboundHealth, recoverMissedTexts, runCheck, checkAccount, recoverTexts, recoverSentTexts, recoveryPeriod, numbersOf, deps, HEALTH, OVERLAP_MS, LAG_MS };

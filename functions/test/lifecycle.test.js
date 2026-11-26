@@ -23,13 +23,13 @@ function makeDb() {
     };
   };
   const query = (coll, filters = [], lim = Infinity) => ({
-    where: (f, op, v) => query(coll, [...filters, [f, v]], lim),
+    where: (f, op, v) => query(coll, [...filters, [f, v, op]], lim),
     limit: (x) => query(coll, filters, x),
     get: async () => {
       const docs = [];
       for (const [k, v] of store) {
         if (!k.startsWith(`${coll}/`)) continue;
-        if (filters.every(([f, val]) => v[f] === val)) docs.push({ id: k.slice(coll.length + 1), data: () => clone(v) });
+        if (filters.every(([f, val, op]) => (op === "array-contains" ? Array.isArray(v[f]) && v[f].includes(val) : v[f] === val))) docs.push({ id: k.slice(coll.length + 1), data: () => clone(v) });
       }
       const sliced = docs.slice(0, lim);
       return { docs: sliced, empty: sliced.length === 0 };
@@ -324,4 +324,31 @@ test("accounts locked before this release are never deleted on the first run: th
   clock.t += 2 * core.DAY; // day 95: 6 days after it
   out = await lifecycle.tick(clock.t);
   assert.equal(db.store.has("Agency/B"), false);
+});
+
+test("deleting an agency never deletes a login that still holds a role in another agency's sub-account", async () => {
+  const { db, svc, clock, lifecycle, deleted } = setup();
+  await activeOn(svc, "starter");
+  db.store.set("SubAccount/elsewhere", { agency_id: "B", name: "Another agency's client" });
+  db.store.set("Users/owner", { agency_id: "A", role: "agency_owner" });
+  // Owns agency A, and is staff in agency B's sub-account: keeps the login, loses agency A.
+  db.store.set("Users/multi", { agency_id: "A", role: "agency_owner", assigned_subaccounts: ["s1", "elsewhere"], subaccount_access: { s1: { role: "sub_account_admin" }, elsewhere: { role: "staff" } } });
+  // Agency B's staff, also admin of agency A's s1: their own agency is untouched, s1 is taken away.
+  db.store.set("Users/visitor", { agency_id: "B", role: "staff", assigned_subaccounts: ["elsewhere", "s1"], subaccount_access: { s1: { role: "sub_account_admin" } } });
+  await svc.cancelSubscription("agency_A", { immediately: true });
+  for (const days of [31, 30, 25, 5]) { clock.t += days * core.DAY; await lifecycle.tick(clock.t); }
+
+  assert.equal(db.store.has("Agency/A"), false);
+  assert.equal(db.store.has("Users/owner"), false);
+  assert.deepEqual(deleted, ["owner"]);
+  const multi = db.store.get("Users/multi");
+  assert.ok(multi, "kept");
+  assert.equal(multi.agency_id, "B", "their new home is the agency where they still hold a role");
+  assert.equal(multi.role, "staff", "no longer an agency owner of anything");
+  assert.deepEqual(multi.assigned_subaccounts, ["elsewhere"]);
+  assert.deepEqual(Object.keys(multi.subaccount_access), ["elsewhere"]);
+  const visitor = db.store.get("Users/visitor");
+  assert.equal(visitor.agency_id, "B");
+  assert.deepEqual(visitor.assigned_subaccounts, ["elsewhere"], "the deleted sub-account is gone from members of other agencies too");
+  assert.equal(visitor.subaccount_access.s1, undefined);
 });

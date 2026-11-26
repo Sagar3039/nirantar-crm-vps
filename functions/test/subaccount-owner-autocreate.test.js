@@ -22,6 +22,10 @@ require.cache[adminPath] = {
           if (!u) throw new Error("user not found");
           return u;
         },
+        getUser: async (uid) => {
+          if (!store.Auth[uid]) throw Object.assign(new Error("user not found"), { code: "auth/user-not-found" });
+          return store.Auth[uid];
+        },
         createUser: async ({ email, displayName, password, phoneNumber }) => {
           const uid = `uid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
           const user = { uid, email, displayName, phoneNumber, password };
@@ -206,13 +210,25 @@ test("provisionSubAccountOwnerInternal: agency owner entering their own email st
   assert.ok(store.Users["owner1"].assigned_subaccounts.includes("sub_1"), "Agency owner must have subaccount in assigned_subaccounts");
 });
 
-test("provisionSubAccountOwnerInternal: email belonging to another agency is rejected", async () => {
+test("provisionSubAccountOwnerInternal: someone from another agency must prove the address before owning it", async () => {
+  // Their login's address is not verified: nobody can be made owner of a sub-account by typing their email.
   await assert.rejects(
-    provisionSubAccountOwnerInternal("sub_1", "other@agency2.com", {
-      agencyId: "agency_1",
-    }),
-    (err) => err.code === "permission-denied"
+    provisionSubAccountOwnerInternal("sub_1", "other@agency2.com", { agencyId: "agency_1" }),
+    (err) => err.code === "permission-denied" || err.code === "failed-precondition"
   );
+  assert.ok(!store.Users.foreignUser.assigned_subaccounts.includes("sub_1"));
+});
+
+test("provisionSubAccountOwnerInternal: someone from another agency becomes admin of THIS sub-account only (several roles)", async () => {
+  store.Auth.foreignUser = { ...store.Auth.foreignUser, emailVerified: true };
+  const res = await provisionSubAccountOwnerInternal("sub_1", "other@agency2.com", { agencyId: "agency_1" });
+  assert.strictEqual(res.uid, "foreignUser");
+  const u = store.Users.foreignUser;
+  assert.strictEqual(u.agency_id, "agency_2", "their own agency stays theirs");
+  assert.strictEqual(u.role, "sub_account_admin", "their account-wide role is untouched");
+  assert.ok(u.assigned_subaccounts.includes("sub_1") && u.assigned_subaccounts.includes("sub_other"));
+  assert.strictEqual(u.subaccount_access.sub_1.role, "sub_account_admin");
+  assert.strictEqual(store.SubAccount.sub_1.owner_uid, "foreignUser");
 });
 
 test("subAccountOnWrite: the business e-mail alone never creates a login", async () => {

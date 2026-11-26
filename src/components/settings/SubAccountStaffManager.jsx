@@ -717,6 +717,14 @@ export default function SubAccountStaffManager({ accountId }) {
           },
         });
         if (!res.data?.success) throw new Error("Could not add this team member.");
+        // Someone with their own place in another agency joins when they accept the emailed invitation.
+        if (res.data?.pending) {
+          toast.success(res.data.message || `${fullName} was invited. They join when they accept the invitation.`, { duration: 12000 });
+          setAvailabilityDirty(false);
+          loadData();
+          setViewMode("table");
+          return;
+        }
         const newId = res.data?.member?.id;
         // From now on the editor updates this person instead of creating them again.
         if (newId) setEditingUserId(newId);

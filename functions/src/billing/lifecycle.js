@@ -508,9 +508,9 @@ function createLifecycle({
     }
     for (const c of DOC_PER_SUB_ACCOUNT) docs += await deleteOwnDoc(c, accountId);
     const files = await purgeUploadedFiles(accountId, agencyId);
-    // Users: drop the assignment; a user left with no sub-account and no agency role is removed.
-    if (agencyId) {
-      const users = await col("Users").where("agency_id", "==", agencyId).limit(5000).get();
+    // Users: drop the assignment - every member, whichever agency is their own (one person can hold roles in several).
+    {
+      const users = await col("Users").where("assigned_subaccounts", "array-contains", accountId).limit(5000).get();
       for (const d of users.docs) {
         const u = d.data();
         const assigned = Array.isArray(u.assigned_subaccounts) ? u.assigned_subaccounts : [];
@@ -596,9 +596,37 @@ function createLifecycle({
     }
     const users = await col("Users").where("agency_id", "==", agencyId).limit(5000).get();
     let removedUsers = 0;
+    let keptUsers = 0;
+    const gone = new Set(subIds);
     for (const d of users.docs) {
       if (isPlatformAdmin(d.data())) continue; // never delete a platform admin's login (either spelling of the role)
       if (timer() >= deadline) return outOfTime("users");
+      // Someone who still holds a role in another agency's sub-account keeps their login: only this agency leaves it.
+      const u = d.data();
+      const elsewhere = [
+        ...(Array.isArray(u.assigned_subaccounts) ? u.assigned_subaccounts : []),
+        ...Object.keys(u.subaccount_access || {}),
+      ].filter((id) => !gone.has(id));
+      if (elsewhere.length) {
+        const access = Object.fromEntries(Object.entries(u.subaccount_access || {}).filter(([id]) => !gone.has(id)));
+        // Their new home is an agency where they still hold a role (as accepting an invitation does for someone with
+        // no agency), so every access check that needs a home agency keeps working.
+        let home = null;
+        for (const id of elsewhere) {
+          const snap = await col("SubAccount").doc(id).get();
+          if (snap.exists && snap.data()?.agency_id) { home = snap.data().agency_id; break; }
+        }
+        await col("Users").doc(d.id).set({
+          ...u,
+          agency_id: home,
+          role: u.role === "agency_owner" || u.role === "agency_admin" ? "staff" : u.role,
+          assigned_subaccounts: [...new Set(elsewhere)],
+          subaccount_access: access,
+          updated_at: iso(clock()),
+        });
+        keptUsers++;
+        continue;
+      }
       if (deleteAuthUser) await deleteAuthUser(d.id).catch((e) => console.warn("[lifecycle] auth delete failed:", e.message));
       // What they wrote on the platform-wide suggestions board becomes anonymous; their screenshots and votes go.
       await eraseUserFromIdeas(db, d.id, { removeFile: purgeFiles });
@@ -609,7 +637,7 @@ function createLifecycle({
     await col("BillingAccount").doc(`agency_${agencyId}`).delete();
     await col("Agency").doc(agencyId).delete();
     await log("agency.purged", agencyId, {
-      sub_accounts: subIds.length, users: removedUsers, agency_settings_documents: defaults.docs,
+      sub_accounts: subIds.length, users: removedUsers, users_kept_elsewhere: keptUsers, agency_settings_documents: defaults.docs,
       ...(pendingSubs ? { sub_accounts_pending: pendingSubs } : {}),
     });
     return { ok: true, complete: true, sub_accounts: subIds.length, users: removedUsers, sub_accounts_pending: pendingSubs };
