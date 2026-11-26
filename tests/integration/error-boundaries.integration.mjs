@@ -12,7 +12,7 @@ globalThis.sessionStorage = w.sessionStorage;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const { createServer } = await import('vite');
-const server = await createServer({ root: process.cwd(), server: { middlewareMode: true, fs: { strict: false } }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] } });
+const server = await createServer({ root: process.cwd(), server: { middlewareMode: true, hmr: false, ws: false, fs: { strict: false } }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] } });
 const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
