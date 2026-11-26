@@ -39,7 +39,8 @@ function fakeTwilio() {
       list: async () => { if (!KEYS_OK) throw refuse(); return NUMBERS.map((n) => ({ ...n })); },
     }),
     messages: Object.assign((sid) => ({ media: { list: async () => (LOG.find((m) => m.sid === sid)?.media || []) } }), {
-      list: async ({ to, dateSentAfter }) => LOG.filter((m) => m.to === to && new Date(m.dateSent) > dateSentAfter),
+      list: async ({ to, from, dateSentAfter, dateSentBefore }) => LOG.filter((m) => (to ? m.to === to : m.from === from)
+        && new Date(m.dateSent) > dateSentAfter && (!dateSentBefore || new Date(m.dateSent) < dateSentBefore)),
     }),
     applications: () => ({ fetch: async () => ({ voiceUrl: "https://us-central1-nirantarcrm.cloudfunctions.net/voiceOutbound" }), update: async () => {} }),
   };
@@ -181,13 +182,69 @@ test("recoverMissedTexts: a sub-account admin recovers only its own texts", asyn
     { ...text("SM6", NOW - 2 * 86400000), to: "+18283839454" }, // Y's number
   ];
   const res = await health.recoverMissedTexts.run({ auth: { uid: "adminF2", token: {} }, data: { accountId: "F2", days: 30 } });
-  assert.equal(res.recovered, 1);
+  assert.equal(res.received, 1);
   assert.ok(activity("SM5"));
   assert.equal(activity("SM6"), undefined);
   // Again: nothing new.
   const again = await health.recoverMissedTexts.run({ auth: { uid: "adminF2", token: {} }, data: { accountId: "F2", days: 30 } });
-  assert.equal(again.recovered, 0);
+  assert.equal(again.received, 0);
   assert.equal(again.already, 1);
+});
+
+const sent = (sid, at, extra = {}) => ({ sid, direction: "outbound-api", from: "+19792432642", to: "+15550001111", body: "Thanks, we will call you at 4", dateSent: new Date(at).toISOString(), numMedia: "0", status: "delivered", ...extra });
+const asAdmin = (data) => health.recoverMissedTexts.run({ auth: { uid: "adminF2", token: {} }, data: { accountId: "F2", ...data } });
+
+test("recoverMissedTexts: only the picked period comes back", async () => {
+  db.store.set("Users/adminF2", { role: "sub_account_admin", status: "active", agency_id: "A", assigned_subaccounts: ["F2"] });
+  LOG = [text("SMa", NOW - 20 * 86400000), text("SMb", NOW - 10 * 86400000), text("SMc", NOW - 2 * 86400000)];
+  const res = await asAdmin({ from: new Date(NOW - 12 * 86400000).toISOString(), to: new Date(NOW - 5 * 86400000).toISOString() });
+  assert.equal(res.received, 1);
+  assert.ok(activity("SMb"));
+  assert.equal(activity("SMa"), undefined);
+  assert.equal(activity("SMc"), undefined);
+  assert.equal(res.from, new Date(NOW - 12 * 86400000).toISOString());
+});
+
+test("recoverMissedTexts: a period that makes no sense is refused in plain words", async () => {
+  db.store.set("Users/adminF2", { role: "sub_account_admin", status: "active", agency_id: "A", assigned_subaccounts: ["F2"] });
+  const refused = (data, re) => assert.rejects(asAdmin(data), (e) => e.code === "invalid-argument" && re.test(e.message));
+  await refused({ from: new Date(NOW - 86400000).toISOString(), to: new Date(NOW - 5 * 86400000).toISOString() }, /before the To date/);
+  await refused({ from: new Date(NOW - 500 * 86400000).toISOString(), to: new Date(NOW).toISOString() }, /400 days/);
+  await refused({ from: "soon", to: new Date(NOW).toISOString() }, /Pick a From and a To date/);
+});
+
+test("recoverMissedTexts brings back both sides: received texts and the texts sent back", async () => {
+  db.store.set("Users/adminF2", { role: "sub_account_admin", status: "active", agency_id: "A", assigned_subaccounts: ["F2"] });
+  LOG = [
+    text("SMin1", NOW - 3 * 86400000, { from: "+15550002222" }), // a new person: becomes a contact
+    sent("SMout1", NOW - 3 * 86400000 + 60000, { to: "+15550002222", body: "Hi! Yes we can" }),
+    sent("SMout2", NOW - 2 * 86400000), // to Dana (k1), sent from another system
+    sent("SMstaff", NOW - 2 * 86400000, { to: "+15559990000", body: "New lead assigned to you" }), // not a contact: a staff alert
+    sent("SMlogged", NOW - 86400000, { body: "Already in the CRM" }), // the CRM logged it without its Twilio id
+    sent("SMknown", NOW - 86400000, { body: "Logged with its id" }), // the CRM logged it with its Twilio id
+  ];
+  db.store.set("Activity/crm1", { sub_account_id: "F2", contact_id: "k1", direction: "outbound", type: "sms", description: "Already in the CRM", created_date: new Date(NOW - 86400000 + 120000).toISOString() });
+  db.store.set("Activity/crm2", { sub_account_id: "F2", contact_id: "k1", direction: "outbound", type: "sms", description: "Logged with its id", provider_sid: "SMknown", created_date: new Date(NOW - 86400000).toISOString() });
+
+  const res = await asAdmin({ from: new Date(NOW - 7 * 86400000).toISOString(), to: new Date(NOW).toISOString() });
+  assert.equal(res.received, 1);
+  assert.equal(res.sent, 2);
+  assert.equal(res.skipped, 1);
+  const newContact = activity("SMin1").contact_id;
+  const out1 = activity("SMout1");
+  assert.equal(out1.direction, "outbound");
+  assert.equal(out1.contact_id, newContact, "the reply lands in the same conversation");
+  assert.equal(out1.recovered, true);
+  assert.equal(out1.status, "delivered");
+  assert.equal(out1.created_date, new Date(NOW - 3 * 86400000 + 60000).toISOString());
+  assert.equal(activity("SMout2").contact_id, "k1");
+  assert.equal(activity("SMstaff"), undefined, "staff alerts never become conversations");
+  assert.equal(activity("SMlogged"), undefined, "a text the CRM shows already is not doubled");
+  assert.equal(activity("SMknown"), undefined);
+  assert.deepEqual(usage.map((u) => u.sid), ["SMin1"], "recovered sent texts are never billed");
+  // Again: nothing new on either side.
+  const again = await asAdmin({ from: new Date(NOW - 7 * 86400000).toISOString(), to: new Date(NOW).toISOString() });
+  assert.equal(again.received + again.sent, 0);
 });
 
 test("the webhook leaves the seen marker too", async () => {

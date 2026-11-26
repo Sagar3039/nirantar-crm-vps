@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { Section, EmptyState, StatusPill } from "@/components/app/kit";
 import { Phone, Plus, Trash2, Loader2, Star, RefreshCw, Lock, MessageSquare, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
 import { _getDoc, _updateDoc } from "@/lib/firestoreCrud";
@@ -27,6 +28,15 @@ const COUNTRY_OPTIONS = [
   { code: "65", label: "🇸🇬 Singapore (+65)" },
   { code: "81", label: "🇯🇵 Japan (+81)" },
 ];
+
+/** "YYYY-MM-DD" of a date in the viewer's own time zone. */
+const dayString = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** The start of a "YYYY-MM-DD" day, or (end) its last millisecond, in the viewer's own time zone, as an ISO time. */
+const dayEdge = (day, end) => {
+  const [y, m, d] = String(day).split("-").map(Number);
+  return new Date(y, m - 1, d + (end ? 1 : 0), 0, 0, 0, end ? -1 : 0).toISOString();
+};
+const RECOVER_MAX_DAYS = 400; // Twilio keeps its message log for about 400 days
 
 /** Whether a number's incoming texts reach the CRM (getTwilioNumbers `receiving`). */
 const RECEIVING = {
@@ -78,6 +88,10 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
   const [working, setWorking] = useState(null);
   const [receiving, setReceiving] = useState({});
   const [recovering, setRecovering] = useState(false);
+  const [recoverOpen, setRecoverOpen] = useState(false);
+  const [recoverFrom, setRecoverFrom] = useState(() => dayString(new Date(Date.now() - 30 * 86400000)));
+  const [recoverTo, setRecoverTo] = useState(() => dayString(new Date()));
+  const [recoverResult, setRecoverResult] = useState(null);
   const [savingVoice, setSavingVoice] = useState(false);
   const [voiceSettings, setVoiceSettings] = useState({
     incoming_call_timeout: 20,
@@ -181,16 +195,28 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
     }
   };
 
-  // Texts that reached Twilio but not the CRM (the CRM also checks this every hour on its own).
+  // Texts that reached Twilio but are missing from Conversations, both sides: received and sent (the CRM also checks
+  // received texts every hour on its own).
+  const today = dayString(new Date());
+  const oldestDay = dayString(new Date(Date.now() - RECOVER_MAX_DAYS * 86400000));
+  const recoverInvalid = !recoverFrom || !recoverTo ? "Pick a From and a To date."
+    : recoverFrom > recoverTo ? "The From date must be on or before the To date."
+      : recoverFrom < oldestDay ? `Twilio keeps texts for about ${RECOVER_MAX_DAYS} days: pick a From date on or after ${oldestDay}.`
+        : recoverTo > today ? "The To date can't be in the future." : "";
   const recoverTexts = async () => {
-    if (!canEdit) return;
+    if (!canEdit || recoverInvalid) return;
     setRecovering(true);
+    setRecoverResult(null);
     try {
-      const res = await httpsCallable(functions, "recoverMissedTexts", { timeout: 310000 })({ accountId, days: 30 }).then((r) => r.data);
-      if (res.recovered > 0) toast.success(`${res.recovered} missed ${res.recovered === 1 ? "text" : "texts"} recovered. ${res.recovered === 1 ? "It is" : "They are"} in Conversations now.`);
-      else toast.success("No missed texts: every text from the last 30 days is already in Conversations.");
+      const res = await httpsCallable(functions, "recoverMissedTexts", { timeout: 560000 })({
+        accountId, from: dayEdge(recoverFrom, false), to: dayEdge(recoverTo, true),
+      }).then((r) => r.data);
+      setRecoverResult(res);
+      const total = (res.received || 0) + (res.sent || 0);
+      if (total > 0) toast.success(`${total} missing ${total === 1 ? "text" : "texts"} brought back to Conversations.`);
+      else toast.success("Nothing was missing: every text in that period is already in Conversations.");
     } catch (e) {
-      toast.error(e.message || "Could not check Twilio for missed texts");
+      toast.error(e.message || "Could not check Twilio for missing texts");
     } finally {
       setRecovering(false);
     }
@@ -287,9 +313,9 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
           <Button
             variant="outline"
             size="sm"
-            onClick={recoverTexts}
+            onClick={() => { setRecoverResult(null); setRecoverOpen(true); }}
             disabled={recovering}
-            title="Looks in Twilio for texts of the last 30 days that never reached the CRM and adds them to Conversations"
+            title="Brings back texts (received and sent) that are missing from Conversations, for a period you pick"
           >
             {recovering ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <History aria-hidden="true" className="w-3.5 h-3.5" />}
             {recovering ? "Checking…" : "Recover missed texts"}
@@ -347,6 +373,65 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
           </ul>
         )}
       </Section>
+
+      <Dialog open={recoverOpen} onOpenChange={(open) => { if (!recovering) setRecoverOpen(open); }}>
+        <DialogContent className="sm:max-w-[480px]">
+          <DialogHeader>
+            <DialogTitle className="text-[15px] font-semibold text-ink">Recover missing texts</DialogTitle>
+            <DialogDescription className="text-[12.5px] text-ink-3">
+              Brings back both sides of the conversations: texts your numbers received and texts they sent in this period
+              that are missing from Conversations. Texts already there are skipped, so nothing shows twice. Nothing is
+              sent and no workflow starts.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-[12.5px] font-medium text-ink-2">
+              From
+              <input
+                type="date"
+                value={recoverFrom}
+                min={oldestDay}
+                max={today}
+                onChange={(e) => setRecoverFrom(e.target.value)}
+                disabled={recovering}
+                className="h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-[12.5px] font-medium text-ink-2">
+              To
+              <input
+                type="date"
+                value={recoverTo}
+                min={oldestDay}
+                max={today}
+                onChange={(e) => setRecoverTo(e.target.value)}
+                disabled={recovering}
+                className="h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              />
+            </label>
+          </div>
+          {recoverInvalid ? <p role="alert" className="text-[12.5px] text-amber-500">{recoverInvalid}</p> : null}
+          {recovering ? (
+            <p role="status" className="text-[12.5px] text-ink-3">Checking Twilio… a long period can take a few minutes. If it stops, run it again: it carries on where it left off.</p>
+          ) : null}
+          {recoverResult ? (
+            <div role="status" className="rounded-lg border border-line bg-surface-1 px-3 py-2 text-[12.5px] text-ink-2">
+              <p><strong className="text-ink">{recoverResult.received || 0}</strong> received and <strong className="text-ink">{recoverResult.sent || 0}</strong> sent texts brought back.</p>
+              {recoverResult.already ? <p>{recoverResult.already} were already in Conversations.</p> : null}
+              {recoverResult.skipped ? <p>{recoverResult.skipped} sent texts went to numbers that aren't contacts here (for example staff alerts) and were left out.</p> : null}
+            </div>
+          ) : null}
+          <DialogFooter className="pt-2">
+            <Button variant="ghost" size="sm" onClick={() => setRecoverOpen(false)} disabled={recovering}>
+              {recoverResult ? "Close" : "Cancel"}
+            </Button>
+            <Button size="sm" onClick={recoverTexts} disabled={recovering || Boolean(recoverInvalid)}>
+              {recovering ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <History aria-hidden="true" className="w-3.5 h-3.5" />}
+              {recovering ? "Checking…" : "Recover texts"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {availableList.length > 0 ? (
         <Section flush title="Available Numbers" description={`${availableList.length} numbers in your Twilio account.`}>
