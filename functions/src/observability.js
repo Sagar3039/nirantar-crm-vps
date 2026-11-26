@@ -17,6 +17,7 @@
  * The limits live in memory (no Firestore write per report); the function runs on a single instance, so they
  * are the real limits and not per-instance ones.
  */
+require("./lib/admin"); // sets up the Firebase app: a function deployed from this module loads only this module
 const { onRequest } = require("firebase-functions/v2/https");
 
 const ERROR_EVENT_TYPE = "type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent";

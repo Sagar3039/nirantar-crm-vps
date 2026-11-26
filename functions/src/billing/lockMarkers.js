@@ -13,6 +13,7 @@
  * screen (the access callable already shows them the lock screen); the agency owner can still open it.
  * The two triggers below keep the markers in step with them.
  */
+require("../lib/admin"); // sets up the Firebase app: a function deployed from this module loads only this module
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 
 const agencyIsLocked = (a) => Boolean(a && (a.billing_locked === true || a.status === "suspended"));

@@ -24,6 +24,7 @@
  *   ChatSession/{id}/messages/{msgId}  { direction: "inbound"|"outbound", sender: "visitor"|"agent", text,
  *                       attachments?, agent_name?, agent_avatar_url?, sent_by_uid?, emailed?, sub_account_id, created_at }
  */
+require("../lib/admin"); // sets up the Firebase app: a function deployed from this module loads only this module
 const crypto = require("node:crypto");
 const { onRequest, HttpsError } = require("firebase-functions/v2/https");
 const H = require("./liveChatHelpers");
