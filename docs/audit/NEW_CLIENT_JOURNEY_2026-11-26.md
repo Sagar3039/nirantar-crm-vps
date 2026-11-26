@@ -92,28 +92,37 @@ Branch `new-client-journey`, one commit each, each with a test in `npm test`.
 | White label (app name, accent colour) | PASS: "Journey CRM" in tab title and sidebar | live-70, live-71 |
 | Switching sub-accounts | PASS | live-72 |
 | Email from the sub-account to a contact | PASS: arrives in Gmail, shows in Conversation (send takes >10 s) | live-81..83 |
-| New booking calendar, public booking page, pick slot | PASS up to the details form (booking not submitted) | live-90..93 |
+| New booking calendar; visitor books a slot on the public page | PASS: confirmation email with reschedule/cancel link and .ics, appointment "Scheduled", visitor added as a contact; the page wrongly promised a Google Meet link (bug 9) | live-90..95 |
+| Workflow from a recipe ("Fast 5-minute lead response") | PASS: opens in the builder as a draft with "3 things to fix before publishing" | live-96, live-97 |
+| Form: create "Contact us", submit the public form as a visitor | PASS: thank-you message, contact "Meera Formfill" created | live-98..100 |
 | Staff invite link: sign up and join (local emulators) | PASS after bug 7 | local-10, local-11 |
 
-### More bugs fixed (branch `new-client-journey`, NOT deployed yet)
+### More bugs fixed (branch `new-client-journey`, second deploy)
+
+Commit ids before the last rebase onto main; titles are unchanged.
 
 4. `5bed60a` Launchpad reads in parallel (13 s on a new sub-account). Test: `tests/launchpad-industry.test.js`.
 5. `622b502` Onboarding industry saved as `business_industry`, not the legal form `business_type`; switcher showed "marketing_agency". Same test file.
 6. `a281d5a` Phone System without Twilio: the agency owner gets "Open Phone Integration" instead of "ask your agency admin". Same test file.
 7. `ed6d695` Invitation form: labels tied to inputs, autocomplete hints, 8-character new passwords. Test: `tests/invite-form.test.js`.
 8. `808db62` Platform > Agencies: suspending an agency asks first (was one click). Test: `tests/platform-suspend-confirm.test.js`.
+9. `b0ada4b` Booking page: a Google Meet / Teams link is only promised when a member of the calendar has that calendar connected (`getPublicBookingCalendar`, needs a functions deploy). Test: `functions/test/calendars-booking.test.js`.
 
 ### Open findings (not fixed)
 
 - **F. Owner welcome email sent twice** (Journey Salon, 11:09:26 UTC, two set-password links). The `assignSubAccountOwner` callable and the `subAccountOnWrite` trigger both ran within seconds; the local replay (3 runs) sent once, so the cause is not proven. Needs the live function logs.
 - **G. Every client's platform email comes from `no-reply@frannest.com`** (a customer's domain): needs the platform's own verified domain in SES.
 - **H. New agency starts with a $0 wallet: "SMS, calls and email are paused"** on day one until a top-up.
-- **I. Booking page promises "Google Meet (link sent after booking)"** when no Google Calendar is connected.
-- **J. `getTwilioVoiceToken` returns 400 on every page** of a sub-account without Twilio (console noise, wasted call).
+- **J. `getTwilioVoiceToken` returns 400 on every page** of a sub-account without Twilio: the browser already treats it as "inbound calling not available" (no error shown); it only costs one call per page.
 - **K. Billing pages take ~13 s to load** (cold starts); sub-account list tiles stayed at "Total 1" right after adding a second sub-account.
 - **L. After a hosting deploy a stale app shell asked for missing JS chunks (404)**; pages still worked.
 
-### Not done (usage limit)
+### Not covered
 
-- Submit the booking; create a form and a workflow; SMS (no Twilio on the test sub-account).
-- Re-run all suites on commits 5bed60a..808db62 (only their own tests and lint ran), then deploy hosting (front-end only, coordinate with the Chat session first).
+- SMS and calls: the test sub-account has no Twilio account (the owner connects one in Agency Settings > Phone Integration).
+- Razorpay Checkout: live payments are not on (`BILLING_PROVIDER` unset), so every payment above went through the mock provider with published test cards.
+- The new sub-account owner's first sign-in (setting the password from the emailed link) needs a password typed on live, which Claude does not do.
+
+### Test data left on live
+
+Agency "Journey Test Agency" (owner: the owner's Gmail `+journey1126` alias, Unlimited plan on the mock provider), sub-accounts "Journey Dental (test)" and "Journey Salon (test)", 3 contacts, 1 appointment, 1 calendar, 1 draft workflow, 1 form, mock invoices INV-202611-JL5OHI ($25) and INV-202611-HMG8OA ($297). Delete them from Platform > Agencies when no longer needed.
