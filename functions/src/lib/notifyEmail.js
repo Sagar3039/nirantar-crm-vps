@@ -91,6 +91,8 @@ function wantsEmail(user, type) {
 
 const docId = (s) => String(s || "").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 300);
 const clip = (s, n) => String(s ?? "").trim().slice(0, n);
+/** Billing said no (locked or paused workspace, empty wallet): trying again in a few minutes changes nothing. */
+const refused = (err) => ["failed-precondition", "resource-exhausted", "permission-denied"].includes(err?.code);
 const alreadyExists = (err) => err?.code === 6 || /already.?exists/i.test(String(err?.message || ""));
 
 /**
@@ -240,6 +242,11 @@ function createNotificationMailer({
         ...(sub ? { subAccountId: first.sub_account_id, senderName: brandOf(sub).name || undefined } : { platformSender: true }),
       });
     } catch (err) {
+      if (refused(err)) {
+        await settle(docs, { state: "skipped", reason: "not_allowed", ...CLEARED });
+        out.skipped += docs.length;
+        return;
+      }
       const attempts = Math.max(...items.map((i) => Number(i.attempts) || 0)) + 1;
       const wait = RETRY_MS[attempts - 1];
       await settle(docs, wait ? { attempts, due_at: iso(now() + wait) } : { attempts, state: "failed", reason: scrubAddresses(err?.message), ...CLEARED });

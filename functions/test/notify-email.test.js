@@ -158,6 +158,13 @@ test("a broken email service: the event is untouched, three more tries, then giv
   assert.equal((await g.mailer.flush()).emails, 1);
 });
 
+test("a locked workspace or an empty wallet: skipped quietly, not tried again and again", async () => {
+  const h = setup({}, { fail: Object.assign(new Error("Your wallet balance is too low, so sending is paused."), { code: "failed-precondition" }) });
+  await h.notifier.writeNotification("u1", lead(1), "l_u1");
+  assert.equal((await h.mailer.flush()).skipped, 1);
+  assert.deepEqual([h.items()[0].state, h.items()[0].reason, logs.length], ["skipped", "not_allowed", 0]);
+});
+
 test("two runs at the same time send each email once", async () => {
   const h = setup();
   for (const uid of ["u1", "u2"]) await h.notifier.writeNotification(uid, lead(1), `l_${uid}`);
