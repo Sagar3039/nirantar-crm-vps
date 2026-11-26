@@ -758,6 +758,17 @@ const setUserStatus = onCall(async (request) => {
 
   const uid = requireString(request.data?.uid, "uid");
   const { status, role, agency_id, assigned_subaccounts, permissions } = request.data || {};
+  // scoped_role: the role is held IN the listed sub-accounts of `agency_id` (Users > Change role asks which). Roles the
+  // person holds in OTHER agencies' sub-accounts are kept (one person, several roles).
+  const scopedRole = request.data?.scoped_role === true;
+  const SCOPED_ROLES = [ROLES.SUB_ACCOUNT_ADMIN, ROLES.STAFF, ROLES.VIEWER];
+  if (scopedRole) {
+    if (!SCOPED_ROLES.includes(role)) throw new HttpsError("invalid-argument", "A per-sub-account role must be Sub-Account Admin, Staff or Viewer.");
+    if (!agency_id) throw new HttpsError("invalid-argument", "Choose the agency.");
+    if (!Array.isArray(assigned_subaccounts) || assigned_subaccounts.length === 0) {
+      throw new HttpsError("invalid-argument", "Choose at least one sub-account for this role.");
+    }
+  }
 
   if (status !== undefined && !VALID_STATUSES.includes(status)) {
     throw new HttpsError("invalid-argument", `status must be one of: ${VALID_STATUSES.join(", ")}`);
@@ -847,18 +858,31 @@ const setUserStatus = onCall(async (request) => {
     }
   }
 
+  const { FieldValue } = require("firebase-admin/firestore");
+  const clears = {};
   const patch = { updated_at: new Date().toISOString() };
   if (status !== undefined) patch.status = status;
   if (role !== undefined) patch.role = role;
   if (agency_id !== undefined) patch.agency_id = agency_id;
   if (role === ROLES.PLATFORM_ADMIN) patch.agency_id = null;
   if (assigned_subaccounts !== undefined) patch.assigned_subaccounts = assigned_subaccounts;
+  if (scopedRole) {
+    // This agency's sub-accounts: exactly the chosen ones, each with the role (permissions they had there are kept).
+    // Other agencies' sub-accounts: untouched.
+    const now = new Date().toISOString();
+    const before = target.subaccount_access || {};
+    const currentIds = Array.from(new Set([...(Array.isArray(target.assigned_subaccounts) ? target.assigned_subaccounts : []), ...Object.keys(before)]));
+    const subs = await Promise.all(currentIds.map((id) => loadSubAccount(id).catch(() => null)));
+    const elsewhere = currentIds.filter((id, i) => subs[i]?.agency_id && subs[i].agency_id !== agency_id);
+    const access = Object.fromEntries(Object.entries(before).filter(([id]) => elsewhere.includes(id)));
+    for (const id of assigned_subaccounts) access[id] = { ...(before[id] || {}), role, assigned_at: before[id]?.assigned_at || now };
+    patch.assigned_subaccounts = Array.from(new Set([...elsewhere, ...assigned_subaccounts]));
+    clears.subaccount_access = access; // update() replaces the whole map (a merge would keep the dropped entries)
+  }
   if (permissions !== undefined) patch.permissions = permissions;
 
   // Limits left over from an earlier staff / viewer role must not follow someone who becomes an admin: the rules and
   // some server checks read a per-sub-account role, the permissions or "only assigned data" before the new role.
-  const { FieldValue } = require("firebase-admin/firestore");
-  const clears = {};
   if (role === ROLES.PLATFORM_ADMIN) {
     delete patch.permissions;
     for (const field of ["subaccount_access", "permissions", "restrict_assigned_data"]) {
