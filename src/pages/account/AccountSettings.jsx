@@ -20,6 +20,7 @@ import TagsManager from "@/components/settings/TagsManager";
 import ImportDataSection from "@/components/settings/ImportDataSection";
 import ExportDataSection from "@/components/settings/ExportDataSection";
 import WorkspaceDeletionSection from "@/components/settings/WorkspaceDeletionSection";
+import RecycleBinView from "@/components/contacts/tabs/RecycleBinView";
 import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
 import BrandBoardsView from "@/components/marketing/BrandBoardsView";
 import AuditLogsView from "@/components/audit/AuditLogsView";
@@ -381,8 +382,9 @@ export default function AccountSettings() {
           {tab === "import-data" && <ImportDataSection accountId={accountId} />}
           {tab === "data" && (
             <>
-              <PageHeader title="Export & Delete Data" description="Take a full copy of this workspace, or have it permanently deleted." />
+              <PageHeader title="Export & Delete Data" description="Take a full copy of this workspace, bring back deleted contacts, or have the workspace permanently deleted." />
               <ExportDataSection accountId={accountId} />
+              <RecycleBinView accountId={accountId} canPurge={isAdmin} embedded />
               <WorkspaceDeletionSection accountId={accountId} />
             </>
           )}

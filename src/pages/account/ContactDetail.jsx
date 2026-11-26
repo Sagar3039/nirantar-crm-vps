@@ -924,7 +924,7 @@ export default function ContactDetail() {
   };
 
   const handleDeleteContact = async () => {
-    if (!(await confirmAction({ title: "Delete this contact?", description: "The contact and its record are permanently deleted. This cannot be undone.", confirmText: "Delete Contact" }))) return;
+    if (!(await confirmAction({ title: "Delete this contact?", description: "The contact moves to the Recycle Bin (Contacts > Recycle Bin). For 30 days it can be restored with its conversations, notes, tasks and opportunities.", confirmText: "Delete Contact" }))) return;
     try {
       await _deleteDoc("Contact", contact.id);
       forgetContactCount(accountId);

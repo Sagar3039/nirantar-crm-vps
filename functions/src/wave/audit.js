@@ -83,21 +83,47 @@ async function handleRecordWrite({ collection, id, before, after, authType = nul
 
 const dataOf = (s) => (s && s.exists ? s.data() : null);
 
-function recordTrigger(collection) {
+/**
+ * `onDeleted({ id, before, authType, authId })`: also run for a deleted document, on its own (a failing audit entry
+ * never stops it, and the other way round).
+ */
+function recordTrigger(collection, { onDeleted = null } = {}) {
   return onDocumentWrittenWithAuthContext({ document: `${collection}/{docId}`, retry: false }, async (event) => {
+    const before = dataOf(event.data?.before);
+    const after = dataOf(event.data?.after);
     try {
       await handleRecordWrite({
-        collection, id: event.params.docId, before: dataOf(event.data?.before), after: dataOf(event.data?.after),
+        collection, id: event.params.docId, before, after,
         authType: event.authType || null, authId: event.authId || null, eventId: event.id,
         now: Date.parse(event.time) || Date.now(),
       });
     } catch (err) {
       console.error(`[audit] ${collection}/${event.params?.docId} failed:`, err?.message || err);
     }
+    if (onDeleted && before && !after) {
+      try {
+        await onDeleted({ id: event.params.docId, before, authType: event.authType || null, authId: event.authId || null });
+      } catch (err) {
+        console.error(`[audit] ${collection}/${event.params?.docId} on-delete step failed:`, err?.message || err);
+      }
+    }
   });
 }
 
-const auditContactWrite = recordTrigger("Contact");
+/**
+ * A deleted contact goes to the Recycle Bin (recycleBin/service.js capture), named after whoever deleted it. It rides
+ * on this trigger because it already gets every Contact delete with its auth context (no new Cloud Function).
+ */
+async function keepDeletedContact({ id, before, authType, authId, service = null, attrib = attribution }) {
+  const bin = service || require("../recycleBin/service").defaultService();
+  return bin.capture({
+    contactId: id,
+    data: before,
+    resolveActor: async () => (await attrib.resolve({ authType, authId, before, after: null }))?.actor || null,
+  });
+}
+
+const auditContactWrite = recordTrigger("Contact", { onDeleted: keepDeletedContact });
 const auditDealWrite = recordTrigger("Deal");
 const auditAppointmentWrite = recordTrigger("Appointment");
 const auditWorkflowWrite = recordTrigger("Automation");
@@ -279,6 +305,7 @@ module.exports = {
   auditMediaWrite,
   // helpers (not Cloud Functions: no __endpoint) for tests
   handleRecordWrite,
+  keepDeletedContact,
   resolveScope,
   listActors,
 };

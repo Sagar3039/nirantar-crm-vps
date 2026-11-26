@@ -55,6 +55,10 @@ function contactEntries(id, before, after) {
   const doc = after || before || {};
   const documentName = contactName(doc);
   const life = lifecycle(before, after);
+  if (life === "created" && after.restored_at) {
+    // Written back from the Recycle Bin (recycleBin/model.js restoredContact): the same contact, not a new one.
+    return [{ action: "contact.restored", documentName, changes: [], summary: `Restored contact ${documentName} from the Recycle Bin` }];
+  }
   if (life === "created") {
     const imported = str(after.created_source) === "import" || Boolean(after.import_batch_id) || str(after.created_via) === "import";
     return [{

@@ -148,6 +148,21 @@
       "label": "Contacts Merged",
       "kind": "update"
     },
+    "contact.restored": {
+      "module": "contacts",
+      "label": "Contact Restored",
+      "kind": "create"
+    },
+    "contact.purged": {
+      "module": "contacts",
+      "label": "Contact Deleted Forever",
+      "kind": "delete"
+    },
+    "contact.bin_emptied": {
+      "module": "contacts",
+      "label": "Recycle Bin Emptied",
+      "kind": "delete"
+    },
     "opportunity.created": {
       "module": "opportunities",
       "label": "Opportunity Created",

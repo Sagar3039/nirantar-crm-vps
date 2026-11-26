@@ -48,6 +48,8 @@ const TENANT_COLLECTIONS = [
   "ReportRollup", // report totals (functions/src/reporting/rollup.js)
   // Server bulk jobs' work lists (functions/src/bulkJobs.js)
   "BulkActionChunk",
+  // Deleted contacts kept for 30 days (functions/src/recycleBin)
+  "RecycleBin",
   // Audit log CSV export records (functions/src/audit/exports.js); the AuditLog entries themselves are kept (KEPT_AFTER_PURGE)
   "AuditExport",
   // Per-batch counters of drip bulk messages (functions/src/bulkMessaging.js)
@@ -479,6 +481,9 @@ function createLifecycle({
     const agencyId = sub?.agency_id || null;
     const nowIso = iso(clock());
     const startedAt = sub?.purge_started_at || nowIso;
+    // Said before anything goes: the Recycle Bin does not keep the contacts a purge deletes (recycleBin/service.js
+    // capture skips a workspace with purge_started_at).
+    if (sub && !sub.purge_started_at) await saveSub({ ...sub, purge_started_at: startedAt });
     // Before any document goes: the media purge needs the CallRecording docs and the TwilioCredentials.
     let recordingAudio = await purgeRecordingAudio(accountId, deadline);
     if (recordingAudio && !recordingAudio.complete && clock() - Date.parse(startedAt) >= RECORDING_PURGE_GIVE_UP_DAYS * core.DAY) {

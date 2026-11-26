@@ -554,6 +554,19 @@ describe('firestore.rules (emulator)', { skip }, () => {
       }
       await assertFails(ref(anon(), 'BillingReconciliation', '2026-11-20').get());
     });
+    it('the Recycle Bin is server-only: deleted contacts are listed and restored only through bulkJobs (recycleBin/service.js)', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await ctx.firestore().collection('RecycleBin').doc('Contact_c1').set({ record_type: 'contact', record_id: 'c1', sub_account_id: 'S1', agency_id: 'A', name: 'Asha Rao', data: { sub_account_id: 'S1', first_name: 'Asha' } });
+      });
+      for (const who of ['pa', 'ownerA', 'adminS1', 'staffS1']) {
+        await assertFails(ref(as(who), 'RecycleBin', 'Contact_c1').get());
+        await assertFails(as(who).collection('RecycleBin').where('sub_account_id', '==', 'S1').get());
+        await assertFails(ref(as(who), 'RecycleBin', 'Contact_c1').update({ expires_at: new Date('2099-01-01T00:00:00Z') })); // keeping it longer
+        await assertFails(ref(as(who), 'RecycleBin', 'Contact_c2').set({ record_type: 'contact', sub_account_id: 'S1', data: { sub_account_id: 'S1' } })); // a forged entry to "restore"
+        await assertFails(ref(as(who), 'RecycleBin', 'Contact_c1').delete());
+      }
+      await assertFails(ref(anon(), 'RecycleBin', 'Contact_c1').get());
+    });
   });
 
   // The recording policy changes only through the saveRecordingSettings callable (validated + audit-logged).

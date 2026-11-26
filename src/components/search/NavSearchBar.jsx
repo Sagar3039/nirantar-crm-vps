@@ -405,6 +405,17 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
     keywords: ["settings", "export", "download", "backup", "gdpr", "delete workspace", "delete account", "data"]
   },
   {
+    id: "contacts-recycle-bin",
+    title: "Contacts: Recycle Bin",
+    subtitle: "Restore deleted contacts (kept for 30 days)",
+    path: `/account/${accountId}/contacts?tab=recycle-bin`,
+    category: "Pages & Settings",
+    categoryKey: "navigation",
+    type: "setting",
+    icon: Users,
+    keywords: ["recycle bin", "trash", "deleted contacts", "restore", "undo delete", "recover", "bin"]
+  },
+  {
     id: "setting-scoring",
     title: "Settings: Lead Scoring",
     subtitle: "Define scoring rules for contact engagement",
