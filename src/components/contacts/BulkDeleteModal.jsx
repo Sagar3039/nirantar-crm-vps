@@ -31,7 +31,7 @@ export default function BulkDeleteModal({
             </div>
             <div>
               <h3 id="bulk-delete-title" className="text-[15px] font-semibold text-ink">Delete Contacts</h3>
-              <p className="text-[12.5px] text-ink-3">Deleted contacts can be restored within 60 days.</p>
+              <p className="text-[12.5px] text-ink-3">Deleted contacts stay in the Recycle Bin for 30 days, so you can restore them.</p>
             </div>
           </div>
           <button aria-label="Close"

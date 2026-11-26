@@ -264,6 +264,10 @@ async function runMergeContacts(db, { accountId, primaryId, duplicateIds, fieldC
   const now = nowIso();
   // `stamp` (audit/model.stampFields): the audit log names whoever merged, not "System".
   await writer.update(db.collection("Contact").doc(primaryId), { ...merged, updated_at: now, last_merged_at: now, ...(stamp || {}) });
+  // The duplicates do not go to the Recycle Bin (their history now belongs to the contact kept): a marker written
+  // before each delete tells the delete trigger so (recycleBin/model.js skipMarker; it expires by itself).
+  const binModel = require("../recycleBin/model");
+  for (const id of dupIds) await writer.set(db.collection(binModel.COLLECTION).doc(binModel.binId(id)), binModel.skipMarker("merged", { extra: { merged_into: primaryId } }));
   for (const id of dupIds) await writer.delete(db.collection("Contact").doc(id));
   await writer.commit();
 

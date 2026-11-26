@@ -264,13 +264,14 @@ test("cancel: a queued job stops at once; a running job stops after its chunk an
 test("resume: a failed batch is retried without double counting; a dead worker's lease expires and the next run continues", async () => {
   seed(450);
   const { actionId } = await start("owner", { op: "delete", contactIds: ids(450) });
-  // the second batch fails once (e.g. a Firestore timeout)
+  // the second chunk's batch fails once (e.g. a Firestore timeout). Each delete chunk commits its Recycle Bin entries
+  // first, then its own batch: commits 1-2 are chunk 1, commit 4 is chunk 2's batch.
   const realBatch = fakeDb.batch;
   let commits = 0;
   fakeDb.batch = () => {
     const b = realBatch();
     const commit = b.commit;
-    b.commit = async () => { commits++; if (commits === 2) throw new Error("DEADLINE_EXCEEDED"); return commit(); };
+    b.commit = async () => { commits++; if (commits === 4) throw new Error("DEADLINE_EXCEEDED"); return commit(); };
     return b;
   };
   try {

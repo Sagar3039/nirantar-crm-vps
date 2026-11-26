@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import {
-  Users, Search, Shield, RefreshCw
+  Users, Search, Shield, RefreshCw, KeyRound
 } from "lucide-react";
+import { sendResetLink } from "@/components/auth/sendResetLink";
 import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
 import { collection, getDocs } from "firebase/firestore";
@@ -211,6 +212,12 @@ export default function PlatformUsers() {
                       <td className="px-5 text-right">
                         {!isSelf && (
                           <div className="flex items-center justify-end gap-1">
+                            {u.email && u.status !== "pending" && (
+                              <Button size="sm" variant="ghost" className="h-7" title="Email them a password reset link" onClick={() => sendResetLink(u.email)}>
+                                <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />
+                                Send Reset
+                              </Button>
+                            )}
                             {u.status === "pending" && (
                               <Button size="sm" variant="outline" className="h-7" onClick={() => handleUpdateUser(u.id, { status: "active" })}>
                                 Approve User

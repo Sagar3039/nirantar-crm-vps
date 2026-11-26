@@ -38,10 +38,12 @@ function contactCopies(c) {
 
 /**
  * What to write on the contact's deals for this Contact write (null = nothing).
- *   updated: only the copies whose source changed;  deleted: { contact_deleted: true };  created: nothing.
+ *   updated: only the copies whose source changed;  deleted: { contact_deleted: true };  created: nothing, except a
+ *   contact restored from the Recycle Bin (restored_at): its deals have it back, with its current copies.
  */
 function contactDealPatch(before, after) {
   if (before && !after) return { contact_deleted: true };
+  if (!before && after?.restored_at) return { contact_deleted: false, ...contactCopies(after) };
   if (!before || !after) return null;
   const was = contactCopies(before);
   const now = contactCopies(after);

@@ -26,7 +26,7 @@ const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 const MOCK = here('./firebase-mock.js');
 const { createServer } = await import('vite');
 const server = await createServer({
-  root: process.cwd(), server: { middlewareMode: true, fs: { strict: false } }, appType: 'custom', logLevel: 'error',
+  root: process.cwd(), server: { middlewareMode: true, hmr: false, ws: false, fs: { strict: false } }, appType: 'custom', logLevel: 'error',
   resolve: { alias: [
     ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: MOCK })),
     { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },

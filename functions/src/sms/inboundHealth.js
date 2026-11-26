@@ -18,6 +18,7 @@
  * State per Twilio account: SmsInboundHealth/<AccountSid> (server only)
  *   { checked_at, error, numbers: { "+1555...": { state: "ok" | "repaired" | "elsewhere", url_host, checked_until } } }
  */
+require("../lib/admin"); // sets up the Firebase app: a function deployed from this module loads only this module
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 

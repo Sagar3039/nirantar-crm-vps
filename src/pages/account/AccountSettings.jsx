@@ -20,6 +20,7 @@ import TagsManager from "@/components/settings/TagsManager";
 import ImportDataSection from "@/components/settings/ImportDataSection";
 import ExportDataSection from "@/components/settings/ExportDataSection";
 import WorkspaceDeletionSection from "@/components/settings/WorkspaceDeletionSection";
+import RecycleBinView from "@/components/contacts/tabs/RecycleBinView";
 import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
 import BrandBoardsView from "@/components/marketing/BrandBoardsView";
 import AuditLogsView from "@/components/audit/AuditLogsView";
@@ -40,6 +41,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { noticeSecurityChange } from "@/lib/accountEmails";
+import ResetPasswordDialog from "@/components/auth/ResetPasswordDialog";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { Eye, EyeOff, ShieldCheck, AlertCircle } from "lucide-react";
@@ -78,6 +80,8 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Forgot the current password: confirm with a one-time code by email or text instead.
+  const [codeChangeOpen, setCodeChangeOpen] = useState(false);
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
@@ -255,12 +259,21 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
                 </div>
               </div>
           </div>
-          <div className="flex justify-end border-t border-line px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
+            <button type="button" onClick={() => setCodeChangeOpen(true)} className="text-left text-[12px] font-medium text-blue-500 hover:underline">
+              Forgot your current password? Change it with a code instead
+            </button>
             <Button type="submit" size="sm" disabled={loading}>
               {loading ? "Updating…" : "Update Password"}
             </Button>
           </div>
         </form>
+        <ResetPasswordDialog
+          mode="self"
+          open={codeChangeOpen}
+          onOpenChange={setCodeChangeOpen}
+          onDone={() => { setCurrentPassword(""); setNewPassword(""); setConfirmPassword(""); clearMustChangePassword?.(); refreshUserProfile?.(); }}
+        />
       </section>
 
       <EmailSynchronizationSection currentUserEmail={user?.email} />
@@ -381,8 +394,9 @@ export default function AccountSettings() {
           {tab === "import-data" && <ImportDataSection accountId={accountId} />}
           {tab === "data" && (
             <>
-              <PageHeader title="Export & Delete Data" description="Take a full copy of this workspace, or have it permanently deleted." />
+              <PageHeader title="Export & Delete Data" description="Take a full copy of this workspace, bring back deleted contacts, or have the workspace permanently deleted." />
               <ExportDataSection accountId={accountId} />
+              <RecycleBinView accountId={accountId} canPurge={isAdmin} embedded />
               <WorkspaceDeletionSection accountId={accountId} />
             </>
           )}

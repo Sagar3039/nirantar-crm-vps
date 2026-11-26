@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
-  Ban, CalendarClock, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Layers, Loader2, MoreHorizontal, Pause, Play, ScrollText, Trash2,
+  Ban, CalendarClock, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Layers, Loader2, MoreHorizontal, Pause, Play, RotateCcw, ScrollText, Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { canUndoBulkDelete, recycleBinPath } from "@/lib/recycleBinModel";
 import { collection, deleteDoc, doc, getDocs, limit as fsLimit, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { controlBulkAction } from "@/lib/bulkMessagingApi";
@@ -639,13 +640,21 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
-        {view.legacy ? (
-          <span className="text-[11.5px] text-ink-4">Recorded before the audit log tracked bulk actions.</span>
-        ) : (
-          <Button variant="outline" size="sm" onClick={() => onAudit(view)}>
-            <ScrollText aria-hidden="true" /> View in Audit Log <ExternalLink aria-hidden="true" className="!h-3 !w-3 opacity-70" />
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {view.legacy ? (
+            <span className="text-[11.5px] text-ink-4">Recorded before the audit log tracked bulk actions.</span>
+          ) : (
+            <Button variant="outline" size="sm" onClick={() => onAudit(view)}>
+              <ScrollText aria-hidden="true" /> View in Audit Log <ExternalLink aria-hidden="true" className="!h-3 !w-3 opacity-70" />
+            </Button>
+          )}
+          {/* Undo a whole bulk delete: its contacts wait in the Recycle Bin for 30 days. */}
+          {accountId && canUndoBulkDelete(view) && (
+            <Button asChild size="sm">
+              <Link to={recycleBinPath(accountId, view.id)}><RotateCcw aria-hidden="true" /> Restore Deleted Contacts</Link>
+            </Button>
+          )}
+        </div>
         <span className="font-mono text-[11px] text-ink-4" title="Reference for support">{view.id}</span>
       </div>
     </>

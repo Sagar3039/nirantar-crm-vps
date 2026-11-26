@@ -1,7 +1,7 @@
 import { db, auth } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser, hasSubPermission } from "@/lib/permissions";
-import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
+import { useParams, useNavigate, useLocation, useOutletContext, Link } from "react-router-dom";
 import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { requestDialer } from "@/lib/dialerStore";
 import {
@@ -12,7 +12,7 @@ import {
   GitMerge, MessageCircle, MoreHorizontal, Check, Pencil, RefreshCw,
   ChevronLeft, ChevronRight, Users, Lock
 } from "lucide-react";
-import { Page, PageHeader, PageTabs, EmptyState, Toolbar } from "@/components/app/kit";
+import { Page, PageHeader, PageTabs, EmptyState, Section, Toolbar } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import LockedButton from "@/components/access/LockedButton";
 import { cn } from "@/lib/utils";
@@ -54,6 +54,7 @@ import { contactDndLabel, isTrackedContactColumn } from "@/lib/contactListModel"
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
+import RecycleBinView from "@/components/contacts/tabs/RecycleBinView";
 import LastActivityCell from "@/components/contacts/LastActivityCell";
 import { stripServerContactFields, toMillis } from "@/lib/lastActivity";
 import { withActorStamp } from "@/lib/auditStamp";
@@ -274,7 +275,11 @@ export default function AccountContacts() {
   const canImport = hasSubPermission(scopedUser, "contacts", "import_contacts");
   const canExport = hasSubPermission(scopedUser, "contacts", "export_contacts");
   const canBulk = hasSubPermission(scopedUser, "contacts", "bulk_actions");
-  const denied = (what) => toast.error(`You don't have permission to ${what}. Ask an admin to change your role.`);
+  // Recycle Bin: whoever may delete contacts may see and restore them; only admins here delete them forever
+  // (SubAccountLayout says who is an admin; functions/src/recycleBin checks both again).
+  const isAccountAdmin = Boolean(useOutletContext()?.subAccountAccess?.isAdmin || authUser?.isPlatformAdmin || scopedUser?.isSubAccountAdmin);
+  const canDeleteContacts = isAccountAdmin || hasSubPermission(scopedUser, "contacts", "delete_contacts");
+  const denied =(what) => toast.error(`You don't have permission to ${what}. Ask an admin to change your role.`);
   // Locked actions stay visible (with a lock) so people know they exist and can ask for them.
   const lockReason = scopedUser?.isViewer ? "Viewers can look but not change anything." : undefined;
   const lockedTitle = (label) => `Locked - ask an admin for '${label}'`;
@@ -430,6 +435,7 @@ export default function AccountContacts() {
     if (tabParam === "Business" || tabParam === "Companies") return "Companies";
     if (tabParam === "smart-lists" || tabParam === "Smart Lists") return "Smart Lists";
     if (tabParam === "bulk-actions") return "Bulk Actions";
+    if (tabParam === "recycle-bin") return "Recycle Bin";
     if (tabParam) return tabParam;
     return "Contacts";
   });
@@ -572,6 +578,7 @@ export default function AccountContacts() {
       if (tabParam === "Business" || tabParam === "Companies") setActiveTab("Companies");
       else if (tabParam === "smart-lists" || tabParam === "Smart Lists") setActiveTab("Smart Lists");
       else if (tabParam === "bulk-actions") setActiveTab("Bulk Actions");
+      else if (tabParam === "recycle-bin") setActiveTab("Recycle Bin");
       else if (tabParam === "Contacts" || tabParam === "contacts") setActiveTab("Contacts");
       else setActiveTab(tabParam);
     }
@@ -1506,6 +1513,7 @@ export default function AccountContacts() {
     { key: "Custom Fields", label: "Custom Fields" },
     { key: "Tasks", label: "Tasks" },
     { key: "Companies", label: "Companies" },
+    ...(canDeleteContacts ? [{ key: "Recycle Bin", label: "Recycle Bin" }] : []),
   ];
   const currentTabKey = activeTab === "Business" ? "Companies" : activeTab;
   const SORT_OPTIONS = [
@@ -1638,6 +1646,23 @@ export default function AccountContacts() {
 
       {activeTab === "Bulk Actions" && (
         <BulkActionsView key={location.search} accountId={accountId} contacts={contacts} module="contacts" />
+      )}
+
+      {activeTab === "Recycle Bin" && canDeleteContacts && (
+        <RecycleBinView
+          accountId={accountId}
+          canPurge={isAccountAdmin}
+          bulkActionId={new URLSearchParams(location.search).get("bulk") || ""}
+          onClearBulk={() => navigate(`/account/${accountId}/contacts?tab=recycle-bin`, { replace: true })}
+          onRestored={() => { forgetContactCount(accountId); if (large) setListVersion((v) => v + 1); loadData(); }}
+        />
+      )}
+      {activeTab === "Recycle Bin" && !canDeleteContacts && (
+        <Section flush title="Recycle Bin">
+          <div className="border-t border-line">
+            <EmptyState icon={Lock} title="Ask an Admin for Access" body="The Recycle Bin is for people who may delete contacts. Ask an admin of this account for 'Delete contacts' under My Staff." />
+          </div>
+        </Section>
       )}
 
       {activeTab === "Custom Fields" && (

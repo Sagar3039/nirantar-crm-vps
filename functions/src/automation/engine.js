@@ -340,8 +340,9 @@ function detectContactEvents(contactId, before, after) {
   if (!subAccountId) return [];
 
   if (!before) {
-    // CSV import with "Don't trigger workflows" (later edits trigger as usual).
-    if (after.skip_automation === true) return [];
+    // CSV import with "Don't trigger workflows" (later edits trigger as usual), and a contact brought back from the
+    // Recycle Bin (recycleBin/model.js restoredContact): it is not a new lead, so "Contact created" stays quiet.
+    if (after.skip_automation === true || after.restored_at) return [];
     const base = { subAccountId, contactId, collection: "Contact", sourceAutomationId: null, hops: 0 };
     return [
       { ...base, type: TRIGGER_TYPES.CONTACT_CREATED, payload: {} },

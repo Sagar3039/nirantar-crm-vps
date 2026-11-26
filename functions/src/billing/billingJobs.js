@@ -11,6 +11,7 @@
  * Triggers never throw (retry: false; a notice is claimed once in BillingNotice). The reconcile job binds the Razorpay
  * key secret (billingSecretOptions) because it reads payments and may settle stuck invoices through applyPaymentOutcome.
  */
+require("../lib/admin"); // sets up the Firebase app: a function deployed from this module loads only this module
 const { onDocumentWritten, onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { billingSecretOptions } = require("./providers/registry");

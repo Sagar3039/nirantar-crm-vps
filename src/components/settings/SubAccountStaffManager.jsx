@@ -24,7 +24,7 @@ import {
 import { httpsCallable } from "@/lib/callable";
 import PhoneInput from "@/components/ui/phone-input";
 import { functions, db } from "@/lib/firebase";
-import { requestPasswordReset } from "@/lib/accountEmails";
+import { sendResetLink } from "@/components/auth/sendResetLink";
 import { useAuth } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -528,19 +528,7 @@ export default function SubAccountStaffManager({ accountId }) {
   };
 
   // Password reset trigger
-  const handleForgotPassword = async () => {
-    if (!userForm.email) {
-      toast.error("User does not have an email address");
-      return;
-    }
-    try {
-      const { sent } = await requestPasswordReset(userForm.email);
-      if (sent) toast.success(`We sent a password reset link to ${userForm.email}, if that is their sign-in email.`);
-      else toast.error("The reset email couldn't be sent right now. Try again in a few minutes.");
-    } catch (err) {
-      toast.error(`Could not send the reset email: ${cleanError(err, "try again in a moment")}.`);
-    }
-  };
+  const handleForgotPassword = () => sendResetLink(userForm.email);
 
   // Resend the welcome email with a fresh one-time set-password link
   const resendInvite = async (uid, label) => {
@@ -1572,7 +1560,7 @@ export default function SubAccountStaffManager({ accountId }) {
                     {editingUserId ? (
                       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5">
                         <p className="mr-auto text-[12.5px] text-ink-3">
-                          Locked out, or never got the welcome email? Send them a fresh link.
+                          Locked out, or never got the welcome email? Send them a fresh link. They can also reset it with a code by email or text from "Forgot password?" on the sign-in page.
                         </p>
                         <Button type="button" variant="outline" size="sm" onClick={handleForgotPassword}>
                           <Lock aria-hidden="true" /> Send Password Reset

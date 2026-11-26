@@ -50,6 +50,12 @@ const MISSING = "Contact no longer exists (deleted, or not in this sub-account)"
 /** Contacts jobs that may wait for a time or drip in batches (as in HighLevel). */
 const SCHEDULABLE = ["add_tags", "remove_tags", "add_to_workflow"];
 const iso = (ms) => new Date(ms).toISOString();
+let _bin = null;
+/** Recycle Bin service (recycleBin/service.js) on this module's db. */
+const recycleBin = () => {
+  if (!_bin) _bin = require("./recycleBin/service").createRecycleBin({ db });
+  return _bin;
+};
 
 const FIELDS = {
   company: {
@@ -340,6 +346,13 @@ async function runChunk(job, chunkSnap, ctx) {
       if (plan.write) changing.push({ c, plan });
       outcomes.push({ id: c.id, label: nameOf(c), outcome: plan.outcome, reason: plan.reason, counter: plan.counter });
     }
+    // Recycle Bin: the contacts about to go are kept for 30 days with this bulk action, so "Undo whole bulk delete"
+    // finds them. Written first, in their own batch (this one stays under the batch limit); a retried chunk writes the
+    // same entries again, and a chunk that fails for good drops them (markChunkFailed).
+    const deleting = changing.filter(({ plan }) => plan.write === "delete").map(({ c }) => c);
+    if (deleting.length) {
+      await recycleBin().keepDeleted(deleting, { actor: bulkActor(job), bulkAction: { id: job.id, title: job.title }, agencyId: job.agency_id || null });
+    }
     if (OPS[job.params.op].snapshot && changing.length) {
       const parts = splitForSnapshot(changing.map(({ c }) => c));
       parts.forEach((contacts, k) => {
@@ -405,6 +418,10 @@ async function markChunkFailed(job, chunkSnap, ctx, err) {
     errors: ctx.errors, error_count: FieldValue.increment(ids.length), updated_at: new Date().toISOString(),
   });
   await batch.commit();
+  // Its contacts were never deleted: they must not sit in the Recycle Bin as if they had been.
+  if (job.params?.op === "delete") {
+    await recycleBin().forgetKept(ids).catch((e) => console.error(`[bulkJobs] ${job.id}: Recycle Bin entries of a failed chunk not removed:`, e?.message || e));
+  }
   return true;
 }
 
@@ -672,7 +689,9 @@ async function handleBulkJobs(request) {
     if (!snap.exists || snap.data().sub_account_id !== accountId) throw new HttpsError("not-found", "Bulk action not found.");
     return { success: true, written: await rec.recordAudit(actionId) };
   }
-  throw new HttpsError("invalid-argument", "action must be start or audit.");
+  // Contacts > Recycle Bin (recycleBin/service.js checks the permissions: delete to see / restore, admin to purge).
+  if (action === "recycle_bin") return require("./recycleBin/service").handleRecycleBin(request, data);
+  throw new HttpsError("invalid-argument", "action must be start, audit or recycle_bin.");
 }
 
 const bulkJobs = onCall({ timeoutSeconds: 120, memory: "512MiB" }, handleBulkJobs);

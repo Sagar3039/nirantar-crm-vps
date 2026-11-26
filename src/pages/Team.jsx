@@ -4,7 +4,7 @@ import { useAuth } from "@/lib/AuthContext";
 import {
   Users, UserCheck, Eye, Search, Check, Shield, Building2,
   RefreshCw, MoreVertical, UserPlus, AlertCircle,
-  ShieldCheck, Clock, UserX, Copy, CheckCircle2, Lock,
+  ShieldCheck, Clock, UserX, Copy, CheckCircle2, Lock, KeyRound,
   Mail, PhoneCall, MessageSquare, Calendar, TrendingUp, Zap, ChevronDown, ChevronUp, Trash2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import AccessRequestsPanel from "@/components/access/AccessRequestsPanel";
 import { confirmAction } from "@/components/app/confirm";
 import { deleteStaffLogin } from "@/lib/dataRightsApi";
+import { sendResetLink } from "@/components/auth/sendResetLink";
 
 // Keyboard activation for non-button clickable containers (Enter / Space).
 const onKeyActivate = (handler) => (e) => {
@@ -1050,6 +1051,12 @@ export default function Team({ inSettings = false }) {
                                   <DropdownMenuItem onClick={() => openAssignModal(m)} className="cursor-pointer">
                                     <Building2 className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
                                     Assign Sub-Accounts ({assignedCount})
+                                  </DropdownMenuItem>
+                                )}
+                                {!isSelf && m.email && m.status !== "pending" && (
+                                  <DropdownMenuItem onClick={() => sendResetLink(m.email)} className="cursor-pointer">
+                                    <KeyRound className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
+                                    Send Password Reset
                                   </DropdownMenuItem>
                                 )}
                                 {((m.status === "active" && !isSelf) || m.status === "suspended") && <DropdownMenuSeparator />}

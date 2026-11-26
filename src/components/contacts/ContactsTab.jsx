@@ -326,7 +326,7 @@ export default function ContactsTab() {
   const handleBulkDelete = async () => {
     if (!selected.length) return;
     const count = selected.length;
-    if (await confirmAction({ title: `Delete ${count} contacts?`, description: "These contacts are permanently deleted (a version-history snapshot is kept). This runs in the background; follow it under Bulk Actions.", confirmText: "Delete Contacts" })) {
+    if (await confirmAction({ title: `Delete ${count} contacts?`, description: "These contacts move to the Recycle Bin, where they can be restored for 30 days. This runs in the background; follow it under Bulk Actions.", confirmText: "Delete Contacts" })) {
       const ids = [...selected];
       const { started, error } = await runJobs("delete", null);
       if (error && !started) {
@@ -456,7 +456,7 @@ export default function ContactsTab() {
   };
 
   const handleDelete = async (id) => {
-    if (await confirmAction({ title: "Delete this contact?", description: "The contact is permanently deleted. This cannot be undone.", confirmText: "Delete Contact" })) {
+    if (await confirmAction({ title: "Delete this contact?", description: "The contact moves to the Recycle Bin, where it can be restored for 30 days.", confirmText: "Delete Contact" })) {
       await _deleteDoc("Contact", id);
       toast.success("Contact deleted");
       load();

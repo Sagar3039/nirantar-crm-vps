@@ -55,8 +55,8 @@ const EXPORT_COLLECTIONS = [
   { name: "PayCreditNote", key: "account_id" }, // credit notes against the workspace's invoices (GST records)
   { name: "PaySettings", key: "account_id", byId: true },
   { name: "Payment" }, { name: "SaasSubscription" },
-  // History
-  { name: "VersionSnapshot" }, { name: "AuditLog" },
+  // History. RecycleBin: deleted contacts kept for 30 days (functions/src/recycleBin) - still the customer's data.
+  { name: "VersionSnapshot" }, { name: "AuditLog" }, { name: "RecycleBin" },
 ];
 
 /** Workspace-scoped collections that are deliberately NOT exported. The reason is printed in the export's manifest. */

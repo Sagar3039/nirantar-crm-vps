@@ -20,6 +20,7 @@ import { doc, setDoc, getDoc } from "firebase/firestore";
 import { updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { noticeSecurityChange } from "@/lib/accountEmails";
 import ChangeEmailDialog from "@/components/auth/ChangeEmailDialog";
+import ResetPasswordDialog from "@/components/auth/ResetPasswordDialog";
 import { toast } from "sonner";
 import Team from "@/pages/Team";
 import AgencyBilling from "@/components/billing/AgencyBilling";
@@ -245,6 +246,8 @@ function MyProfile({ user, refreshUserProfile, logout }) {
   const [savingProfile, setSavingProfile] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
+  // Forgot the current password: confirm with a one-time code by email or text instead.
+  const [codeChangeOpen, setCodeChangeOpen] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -535,12 +538,24 @@ function MyProfile({ user, refreshUserProfile, logout }) {
             <PasswordRow id="pw-new" label="New password" name="new-password" autoComplete="new-password" value={passwords.password} onChange={setPw("password")} error={pwField("password")} />
             <PasswordRow id="pw-confirm" label="Confirm new password" name="confirm-password" autoComplete="new-password" value={passwords.confirm} onChange={setPw("confirm")} error={pwField("confirm")} />
           </div>
-          <SectionFooter>
+          <SectionFooter
+            hint={(
+              <button type="button" onClick={() => setCodeChangeOpen(true)} className="text-left text-[12px] font-medium text-blue-500 hover:underline">
+                Forgot your current password? Change it with a code instead
+              </button>
+            )}
+          >
             <Button type="submit" size="sm" disabled={savingPassword}>
               {savingPassword ? "Changing…" : "Change Password"}
             </Button>
           </SectionFooter>
         </form>
+        <ResetPasswordDialog
+          mode="self"
+          open={codeChangeOpen}
+          onOpenChange={setCodeChangeOpen}
+          onDone={() => { setPasswords({ current: "", password: "", confirm: "" }); setPasswordError({ field: null, message: "" }); clearMustChangePassword?.(); }}
+        />
       </Section>
 
       {/* Security */}
