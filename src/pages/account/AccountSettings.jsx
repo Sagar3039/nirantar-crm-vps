@@ -42,6 +42,7 @@ import { db, auth } from "@/lib/firebase";
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { noticeSecurityChange } from "@/lib/accountEmails";
 import ResetPasswordDialog from "@/components/auth/ResetPasswordDialog";
+import { useMyContactStatus, VerifiedPill, EmailVerifyControl, PhoneVerifyControl } from "@/components/auth/ContactVerification";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { Eye, EyeOff, ShieldCheck, AlertCircle } from "lucide-react";
@@ -82,6 +83,8 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
   const [loading, setLoading] = useState(false);
   // Forgot the current password: confirm with a one-time code by email or text instead.
   const [codeChangeOpen, setCodeChangeOpen] = useState(false);
+  // Is my email / phone verified (so a reset code can reach it)? Live from my login and profile.
+  const { status: contact, refresh: refreshContact } = useMyContactStatus();
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
@@ -154,7 +157,7 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
         </div>
       )}
 
-      <Section title="Profile" description="Contact an administrator to change your email or role.">
+      <Section title="Profile" description="Contact an administrator to change your email or role. Verify your email or phone so you can reset your password with a code.">
         <div className="flex items-center gap-3 pb-4 border-b border-line">
           <div aria-hidden="true" className="grid h-10 w-10 place-items-center rounded-full border border-line-2 bg-surface-3 text-[14px] font-semibold text-ink-2">
             {user?.name?.[0] || user?.email?.[0]?.toUpperCase() || "U"}
@@ -176,13 +179,21 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
           <div>
             <dt className="text-[12px] font-medium text-ink-3">Email</dt>
             <dd className="mt-1 font-mono text-[12.5px] text-ink-2 break-all">{user?.email || "—"}</dd>
+            {contact?.email && (
+              <dd className="mt-1.5 flex flex-wrap items-center gap-2" data-testid="email-verification">
+                <VerifiedPill verified={contact.emailVerified} what="Email" />
+                <EmailVerifyControl status={contact} refresh={refreshContact} />
+              </dd>
+            )}
           </div>
-          {user?.phone_number && (
-            <div>
-              <dt className="text-[12px] font-medium text-ink-3">Phone</dt>
-              <dd className="mt-1 font-mono text-[12.5px] text-ink-2">{user?.phone_number}</dd>
-            </div>
-          )}
+          <div>
+            <dt className="text-[12px] font-medium text-ink-3">Phone</dt>
+            <dd className="mt-1 font-mono text-[12.5px] text-ink-2">{contact?.phone || user?.phone_number || "—"}</dd>
+            <dd className="mt-1.5 flex flex-wrap items-center gap-2" data-testid="phone-verification">
+              {(contact?.phone || user?.phone_number) && <VerifiedPill verified={Boolean(contact?.phoneVerified)} what="Phone" />}
+              <PhoneVerifyControl status={contact} refresh={refreshContact} />
+            </dd>
+          </div>
         </dl>
       </Section>
 

@@ -50,4 +50,6 @@ export const USERS = Object.freeze({
   staff: { email: 'staff@emu.test', password: PASSWORD, name: 'Sam Staff', state: path.join(AUTH_STATE_DIR, 'staff.json') },
   // password-reset.spec.js changes this one's password (codes come from the emulator-only DevOutbox).
   reset: { email: 'reset@emu.test', password: PASSWORD, phone: '+919000012345', name: 'Riya Reset' },
+  // contact-verification.spec.js: an older login with an unconfirmed email and no phone, verified there.
+  unverified: { email: 'verify@emu.test', password: PASSWORD, name: 'Vik Verify', newPhone: '+919000056789', unverified: true },
 });

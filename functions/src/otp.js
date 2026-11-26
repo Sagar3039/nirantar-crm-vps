@@ -1035,6 +1035,21 @@ const linkPhoneNumber = onCall({ cors: true }, async (request) => {
     );
   }
 
+  // The login's own phone follows the number just proven, so texted sign-in (getUserByPhoneNumber) and reset codes
+  // (passwordReset prefers the login's phone) reach this number, and no longer an old one.
+  const login = await admin.auth().getUser(uid);
+  if (login.phoneNumber !== normalizedPhone) {
+    try {
+      await admin.auth().updateUser(uid, { phoneNumber: normalizedPhone });
+    } catch (err) {
+      if (err?.code === "auth/phone-number-already-exists") {
+        throw new HttpsError("already-exists", "This phone number is already linked to another account. Please use a different phone number.");
+      }
+      console.error("[linkPhoneNumber] login phone not updated:", err?.code || err?.message);
+      throw new HttpsError("unavailable", "We couldn't save your phone number right now. Please try again in a minute.");
+    }
+  }
+
   const now = new Date().toISOString();
   const userData = userSnap.data() || {};
 

@@ -7,6 +7,7 @@ import UpgradeWall from "@/components/billing/UpgradeWall";
 import AccountLockScreen from "@/components/billing/AccountLockScreen";
 import StartTrialScreen from "@/components/billing/StartTrialScreen";
 import SubAccountStatusBanner from "@/components/billing/SubAccountStatusBanner";
+import VerifyContactBanner from "@/components/auth/VerifyContactBanner";
 import { SUB_PATH_MODULE, SUB_SETTINGS_MODULE, MODULE_LABEL } from "@/lib/planAccess";
 import AccessWall from "@/components/access/AccessWall";
 import { pageRoleLock, settingsRoleLock, isShownLock } from "@/components/access/SubAccountLocks";
@@ -861,6 +862,7 @@ export default function SubAccountLayout() {
           <MaintenanceBanner platform={platform} />
           <AnnouncementBanner announcements={announcements} dismissed={dismissed} onDismiss={dismiss} />
           <SubAccountStatusBanner accountId={accountId} />
+          <VerifyContactBanner />
           <main className="flex-1 overflow-y-auto bg-canvas">
             <PageErrorBoundary resetKey={location.pathname}>
               <Suspense fallback={<PageLoader />}>

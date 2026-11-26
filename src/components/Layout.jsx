@@ -29,6 +29,7 @@ import ThemeToggle from "@/components/theme/ThemeToggle";
 import { useTheme } from "@/lib/theme";
 import useAgencyBranding, { useApplyBranding } from "@/components/settings/agency/useAgencyBranding";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
+import VerifyContactBanner from "@/components/auth/VerifyContactBanner";
 import { agencyMenuLinks, customLinkPath, isSafeUrl } from "@/components/settings/agency/customLinks";
 import { labEnabled } from "@/components/settings/agency/labs";
 import {
@@ -461,6 +462,7 @@ export default function Layout() {
         {/* Main Content Viewport */}
         <PlatformStatusBanner isPlatformAdmin={Boolean(user?.isPlatformAdmin)} />
         <BillingBanner />
+        <VerifyContactBanner />
         <div className="relative flex min-h-0 flex-1 flex-col">
           <main className="flex-1 overflow-y-auto bg-canvas">
             <PageErrorBoundary resetKey={location.pathname}>

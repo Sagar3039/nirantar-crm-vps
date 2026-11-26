@@ -5,7 +5,10 @@ export const canPerform = () => true;
 export const hasSubAccountAccess = () => true;
 export const AuthProvider = ({ children }) => children;
 const user = { uid: 'u1', email: 'owner@example.com', full_name: 'Test Owner', role: 'agency_owner', agency_id: 'ag1', status: 'active', isAgencyOwner: true, isPlatformAdmin: false, agency_access: true, hasAgencyAccess: true, assigned_subaccounts: [], permissions: {}, onboarding_completed: true };
-const value = { user, isAuthenticated: true, isLoadingAuth: false, isLoadingPublicSettings: false, authError: null, activeAgencyId: 'ag1', logout() {}, refreshUserProfile: async () => {}, clearMustChangePassword() {}, navigateToLogin() {}, checkAppState() {} };
+// Which codes the platform can send (public auth config); tests flip these fields.
+export const authConfig = { smsEnabled: false, emailCodeEnabled: false, needsBootstrap: false };
+const requestAuthConfig = () => {};
+const value = { user, authConfig, requestAuthConfig, isAuthenticated: true, isLoadingAuth: false, isLoadingPublicSettings: false, authError: null, activeAgencyId: 'ag1', logout() {}, refreshUserProfile: async () => {}, clearMustChangePassword() {}, navigateToLogin() {}, checkAppState() {} };
 export const useAuth = () => value;
 export const PENDING_INVITE_KEY = 'nirantar_pending_invite';
 export const REFERRAL_KEY = 'nirantar_ref';

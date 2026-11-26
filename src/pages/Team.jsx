@@ -28,6 +28,7 @@ import AccessRequestsPanel from "@/components/access/AccessRequestsPanel";
 import { confirmAction } from "@/components/app/confirm";
 import { deleteStaffLogin } from "@/lib/dataRightsApi";
 import { sendResetLink } from "@/components/auth/sendResetLink";
+import ResetReadiness from "@/components/auth/ResetReadiness";
 
 // Keyboard activation for non-button clickable containers (Enter / Space).
 const onKeyActivate = (handler) => (e) => {
@@ -977,6 +978,7 @@ export default function Team({ inSettings = false }) {
                           {m.status === "active" && <StatusPill tone="green">Active</StatusPill>}
                           {m.status === "pending" && <StatusPill tone="amber">Pending</StatusPill>}
                           {m.status === "suspended" && <StatusPill tone="red">Suspended</StatusPill>}
+                          <ResetReadiness verification={m.contact_verification} />
                         </td>
 
                         <td className="px-4 py-2">

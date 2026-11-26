@@ -3,6 +3,7 @@ import {
   Users, Search, Shield, RefreshCw, KeyRound
 } from "lucide-react";
 import { sendResetLink } from "@/components/auth/sendResetLink";
+import ResetReadiness from "@/components/auth/ResetReadiness";
 import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
 import { collection, getDocs } from "firebase/firestore";
@@ -205,8 +206,9 @@ export default function PlatformUsers() {
                         )}
                       </td>
 
-                      <td className="px-3">
+                      <td className="px-3 py-1.5">
                         {st && <StatusPill tone={st.tone}>{st.label}</StatusPill>}
+                        <ResetReadiness verification={u.contact_verification} />
                       </td>
 
                       <td className="px-5 text-right">

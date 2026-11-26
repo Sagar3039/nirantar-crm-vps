@@ -21,6 +21,7 @@ import { updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthP
 import { noticeSecurityChange } from "@/lib/accountEmails";
 import ChangeEmailDialog from "@/components/auth/ChangeEmailDialog";
 import ResetPasswordDialog from "@/components/auth/ResetPasswordDialog";
+import { useMyContactStatus, VerifiedPill, EmailVerifyControl, PhoneVerifyControl } from "@/components/auth/ContactVerification";
 import { toast } from "sonner";
 import Team from "@/pages/Team";
 import AgencyBilling from "@/components/billing/AgencyBilling";
@@ -248,6 +249,8 @@ function MyProfile({ user, refreshUserProfile, logout }) {
   const [savingPassword, setSavingPassword] = useState(false);
   // Forgot the current password: confirm with a one-time code by email or text instead.
   const [codeChangeOpen, setCodeChangeOpen] = useState(false);
+  // Is my email / phone verified (so a reset code can reach it)? Live from my login and profile.
+  const { status: contact, refresh: refreshContact } = useMyContactStatus();
 
   useEffect(() => {
     if (user) {
@@ -479,8 +482,8 @@ function MyProfile({ user, refreshUserProfile, logout }) {
               </div>
             </FieldRow>
 
-            <FieldRow label="Email" htmlFor="profile-email" description="The address you sign in with.">
-              <div className="flex gap-2">
+            <FieldRow label="Email" htmlFor="profile-email" description="The address you sign in with. Verify it to reset your password with an emailed code.">
+              <div className="flex flex-wrap items-center gap-2">
                 <Input
                   id="profile-email"
                   value={formData.email}
@@ -489,21 +492,33 @@ function MyProfile({ user, refreshUserProfile, logout }) {
                   name="email"
                   autoComplete="email"
                   spellCheck={false}
-                  className="bg-surface-2 text-ink-3"
+                  className="min-w-0 flex-1 bg-surface-2 text-ink-3"
                 />
                 <ChangeEmailDialog />
               </div>
+              {contact?.email && (
+                <div className="mt-2 flex items-center gap-2" data-testid="email-verification">
+                  <VerifiedPill verified={contact.emailVerified} what="Email" />
+                  <EmailVerifyControl status={contact} refresh={refreshContact} />
+                </div>
+              )}
             </FieldRow>
 
-            <FieldRow label="Phone" htmlFor="profile-phone" description="Set when you verify a number by SMS.">
-              <Input
-                id="profile-phone"
-                type="tel"
-                value={formData.phone || ""}
-                readOnly
-                placeholder="Not verified"
-                className="bg-surface-2 text-ink-3"
-              />
+            <FieldRow label="Phone" htmlFor="profile-phone" description="Verified by a texted code. Lets you sign in or reset your password with a code.">
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  id="profile-phone"
+                  type="tel"
+                  value={contact?.phone || formData.phone || ""}
+                  readOnly
+                  placeholder="No phone number yet"
+                  className="min-w-0 flex-1 bg-surface-2 text-ink-3"
+                />
+                <PhoneVerifyControl status={contact} refresh={refreshContact} />
+              </div>
+              {contact?.phone && (
+                <div className="mt-2" data-testid="phone-verification"><VerifiedPill verified={contact.phoneVerified} what="Phone" /></div>
+              )}
             </FieldRow>
 
             <FieldRow label="Extension" htmlFor="profile-extension" description="Your internal phone extension, if you have one.">

@@ -5,6 +5,7 @@ const { sendEmailInternal } = require("./email");
 const { escapeHtml, maskEmail, passwordSetupLink } = require("./lib/emailSafety");
 const { deliverCredentialEmail, accountMailDown, holdAnswer } = require("./lib/credentialMail");
 const { lowerTrim, EMAIL_PROVING_PROVIDERS, emailProven, loginWasUsed } = require("./lib/loginIdentity");
+const { contactStatus } = require("./lib/contactVerification");
 const { renderSpec: renderEmail } = require("./lib/emailLayout");
 const { writeAudit } = require("./lib/audit");
 const { getPlatformConfig, platformAccessDecision, resolveReferralCode } = require("./agency/platform");
@@ -650,6 +651,20 @@ function _profileResponse(data) {
   };
 }
 
+/** The Firebase Auth records of these uids (100 per lookup), by uid. Missing logins are left out; never throws. */
+async function loginsByUid(uids) {
+  const out = new Map();
+  for (let i = 0; i < uids.length; i += 100) {
+    try {
+      const { users } = await admin.auth().getUsers(uids.slice(i, i + 100).map((uid) => ({ uid })));
+      for (const u of users) out.set(u.uid, u);
+    } catch (err) {
+      console.warn("[listUsers] logins not read:", err?.code || err?.message);
+    }
+  }
+  return out;
+}
+
 /**
  * Lists users the caller is allowed to manage:
  *  - platform_admin: everyone, across every agency.
@@ -661,13 +676,21 @@ async function _listUsers(caller) {
     query = query.where("agency_id", "==", caller.profile.agency_id || "__none__");
   }
   const snap = await query.get();
+  const logins = await loginsByUid(snap.docs.map((d) => d.id));
   const users = snap.docs.map((d) => {
     const data = d.data() || {};
+    // Read-only for admins: can this person reset their password with a code (a proven email or phone)? Flags only,
+    // nothing beyond what the profile already shows; null when the login could not be read.
+    const login = logins.get(d.id);
+    const status = login ? contactStatus(login, data) : null;
     return {
       id: d.id,
       ...data,
       assigned_subaccounts: Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [],
       permissions: data.permissions || {},
+      contact_verification: status
+        ? { email: status.emailVerified, phone: status.phoneVerified, has_email: Boolean(status.email), has_phone: Boolean(status.phone) }
+        : null,
     };
   });
   users.sort((a, b) => {
