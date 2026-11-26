@@ -4,7 +4,7 @@ const assert = require("node:assert");
 const { store, fakeDb, stub, stubFirestoreSdk } = require("./helpers/fakeFirestore");
 
 const sent = { sms: [], email: [] };
-const ctl = { rateLimitAfter: Infinity, smsFail: new Set(), onSms: null, smsCount: 0 };
+const ctl = { rateLimitAfter: Infinity, smsFail: new Set(), onSms: null, smsCount: 0, mailbox: "gmail", mailboxAsked: [] };
 stubFirestoreSdk();
 stub("../src/lib/admin.js", { db: fakeDb, admin: {} });
 // These agencies have no billing set up; the send gates (lock / wallet) are covered in billing.test.js.
@@ -20,7 +20,7 @@ stub("../src/lib/credentialsStore.js", {
 });
 stub("../src/mailbox.js", {
   MAILBOX_SECRETS: [],
-  resolveSendingMailbox: async () => ({ provider: "gmail" }),
+  resolveSendingMailbox: async (uid, provider) => { ctl.mailboxAsked.push(provider || null); return { provider: ctl.mailbox }; },
   sendFromMailbox: async (mb, m) => { sent.email.push(m); return { from: "owner@x.com", provider: "gmail", id: `m${sent.email.length}` }; },
 });
 stub("../src/twilioMessaging.js", {
@@ -327,6 +327,89 @@ test("bulk email: tracked, personalised, preview text, unsubscribed contacts ski
   assert.strictEqual(st.unsubscribed, 1);
   assert.strictEqual(store.get("Contact/c1").dnd_settings.email, true);
   assert.ok(!store.get("Campaign/" + res.actionId));
+});
+
+test("bulk email with Media Storage files: checked when the job is made, read once, attached to every email", async () => {
+  seed(3);
+  const files = require("../src/lib/emailAttachments");
+  const stored = new Map([["accounts/s1/media/root/1_price.pdf", Buffer.from("%PDF-price")], ["accounts/s1/conversations/bulk/2_menu.pdf", Buffer.from("%PDF-menu")]]);
+  const downloads = [];
+  files.deps.download = async (path) => {
+    downloads.push(path);
+    if (!stored.has(path)) { const e = new Error("No such object: " + path); e.code = 404; throw e; }
+    return stored.get(path);
+  };
+  const media = (id, extra) => store.set(`MediaFile/${id}`, { sub_account_id: "s1", name: "price list.pdf", storage_path: "accounts/s1/media/root/1_price.pdf", url: "https://firebasestorage.googleapis.com/v0/b/b/o/x?alt=media&token=t", content_type: "application/pdf", size: 10, ...extra });
+  media("m1");
+  const uploaded = { path: "accounts/s1/conversations/bulk/2_menu.pdf", url: "https://firebasestorage.googleapis.com/v0/b/b/o/accounts%2Fs1%2Fconversations%2Fbulk%2F2_menu.pdf?alt=media&token=t", name: "menu.pdf", content_type: "application/pdf", size: 9 };
+  const email = (extra) => run({ channel: "email", subject: "Prices for {{first_name}}", body: "<p>Hi {{first_name}}</p>", contactIds: ids(3), delivery: NOW, ...extra });
+
+  const res = await email({ attachments: [{ media_id: "m1" }, uploaded] });
+  assert.deepStrictEqual(action(res.actionId).content.attachments.map((a) => [a.name, a.path, a.media_id || null]), [["price list.pdf", "accounts/s1/media/root/1_price.pdf", "m1"], ["menu.pdf", "accounts/s1/conversations/bulk/2_menu.pdf", null]]);
+  await bulk.processBulkAction(res.actionId);
+  assert.strictEqual(sent.email.length, 3);
+  for (const m of sent.email) {
+    assert.deepStrictEqual(m.attachments.map((a) => [a.filename, a.content_type, a.data.toString()]), [["price list.pdf", "application/pdf", "%PDF-price"], ["menu.pdf", "application/pdf", "%PDF-menu"]]);
+  }
+  assert.strictEqual(downloads.length, 2, "each file is read once for the whole job, not once per email");
+  assert.strictEqual(action(res.actionId).status, "completed");
+
+  // refused when the job is made, with nothing created
+  const before = [...store.keys()].filter((k) => k.startsWith("BulkAction/")).length;
+  media("exe", { name: "setup.exe" });
+  await assert.rejects(email({ attachments: [{ media_id: "exe" }] }), (e) => e.code === "invalid-argument" && /refuse \.exe files/.test(e.message));
+  media("foreign", { sub_account_id: "s2", storage_path: "accounts/s2/media/root/x.pdf" });
+  await assert.rejects(email({ attachments: [{ media_id: "foreign" }] }), /not in this sub-account's Media Storage/);
+  media("link", { storage_path: "" });
+  await assert.rejects(email({ attachments: [{ media_id: "link" }] }), /no stored copy/);
+  media("big1", { size: 6 * 1024 * 1024 }); media("big2", { size: 5 * 1024 * 1024 });
+  await assert.rejects(email({ attachments: [{ media_id: "big1" }, { media_id: "big2" }] }), /10 MB in total/);
+  await assert.rejects(email({ attachments: Array.from({ length: 6 }, () => ({ media_id: "m1" })) }), /at most 5/);
+  await assert.rejects(email({ attachments: [{ path: "accounts/s2/conversations/x.pdf", url: uploaded.url, name: "x.pdf", size: 1 }] }), /not in this sub-account/);
+  media("mid1", { size: 2 * 1024 * 1024 }); media("mid2", { size: 2 * 1024 * 1024 });
+  ctl.mailbox = "microsoft";
+  try {
+    await assert.rejects(email({ attachments: [{ media_id: "mid1" }, { media_id: "mid2" }] }), /Outlook mailboxes take up to 3 MB/);
+  } finally { ctl.mailbox = "gmail"; }
+  assert.ok((await email({ attachments: [{ media_id: "mid1" }, { media_id: "mid2" }] })).actionId, "4 MB through Gmail is fine");
+  assert.strictEqual([...store.keys()].filter((k) => k.startsWith("BulkAction/")).length, before + 1);
+
+  // a file deleted from Media Storage after the job was made: the job pauses with the reason, nobody gets a half email
+  sent.email.length = 0;
+  const later = await email({ attachments: [{ media_id: "m1" }] });
+  stored.delete("accounts/s1/media/root/1_price.pdf");
+  await bulk.processBulkAction(later.actionId);
+  const a = action(later.actionId);
+  assert.strictEqual(sent.email.length, 0);
+  assert.strictEqual(a.status, "paused");
+  assert.strictEqual(a.paused_reason, "attachment");
+  assert.match(a.last_error, /"price list\.pdf" was deleted from Media Storage/);
+  assert.strictEqual(byStatus(later.actionId, "pending").length, 3, "the rest waits");
+});
+
+test("bulk email written as plain text stays plain text; the test email looks like the real one", async () => {
+  seed(1);
+  store.set("CustomValue/v1", { sub_account_id: "s1", name: "Offer Code", value: "DIWALI20" });
+  const res = await run({ channel: "email", subject: "Hi", format: "plain", body: "Use <b>bold</b> code {{custom_values.offer_code}}\nsee https://shop.com", contactIds: ids(1), delivery: NOW });
+  await bulk.processBulkAction(res.actionId);
+  const m = sent.email[0];
+  assert.match(m.html, /Use &lt;b&gt;bold&lt;\/b&gt; code DIWALI20\nsee <a href="[^"]+">/, "typed tags show as typed, line breaks and links kept");
+
+  const files = require("../src/lib/emailAttachments");
+  files.deps.download = async () => Buffer.from("%PDF");
+  store.set("MediaFile/m1", { sub_account_id: "s1", name: "menu.pdf", storage_path: "accounts/s1/media/root/menu.pdf", url: "https://firebasestorage.googleapis.com/x", content_type: "application/pdf", size: 4 });
+  sent.email.length = 0; ctl.mailboxAsked.length = 0;
+  const out = await bulk.sendBulkTestEmail.run({
+    auth: { uid: "owner", token: { email: "owner@x.com" } },
+    data: { accountId: "s1", subject: "Hello {{first_name}}", body: "Code {{custom_values.offer_code}} for {{user.name}}", format: "plain", preview_text: "Psst {{first_name}}", mailbox_provider: "microsoft", attachments: [{ media_id: "m1" }] },
+  });
+  assert.deepStrictEqual(out, { success: true, to: "owner@x.com" });
+  const t = sent.email[0];
+  assert.strictEqual(t.subject, "[Test] Hello Alex");
+  assert.match(t.html, /Psst Alex/);
+  assert.match(t.html, /Code DIWALI20 for Olivia Owner/, "custom values and {{user.*}} filled in like the real send");
+  assert.deepStrictEqual(t.attachments.map((x) => x.filename), ["menu.pdf"]);
+  assert.ok(ctl.mailboxAsked.includes("microsoft"), "the mailbox picked in the dialog sends the test");
 });
 
 test("SMS delivery results from Twilio are counted once on the job", async () => {

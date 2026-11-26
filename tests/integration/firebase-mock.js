@@ -110,7 +110,15 @@ export const multiFactor = () => ({ enrolledFactors: [], getSession: noop, enrol
 export const getMultiFactorResolver = () => ({ hints: [], resolveSignIn: noop });
 export class TotpMultiFactorGenerator { static FACTOR_ID = "totp"; static generateSecret = noop; static assertionForEnrollment() { return {}; } static assertionForSignIn() { return {}; } }
 export const sendSignInLinkToEmail = noop, signInWithEmailLink = noop, isSignInWithEmailLink = () => false;
-export const ref = () => ({}), uploadBytes = noop, getDownloadURL = async () => '';
+// Storage: uploads are recorded in `uploads` and finish at once; a ref made with a path gets a download URL for it.
+export const uploads = [];
+export const ref = (_storage, path) => (path ? { fullPath: path } : {}), uploadBytes = noop;
+export const getDownloadURL = async (r) => (r?.fullPath ? `https://firebasestorage.googleapis.com/v0/b/test.appspot.com/o/${encodeURIComponent(r.fullPath)}?alt=media&token=t` : '');
+export const uploadBytesResumable = (r, blob, meta) => {
+  uploads.push({ path: r?.fullPath || '', size: blob?.size || 0, contentType: meta?.contentType || '' });
+  return { on: (_event, progress, _error, done) => { progress?.({ bytesTransferred: blob?.size || 1, totalBytes: blob?.size || 1 }); setTimeout(done, 0); } };
+};
+export const deleteObject = noop;
 export const arrayUnion = (...v) => v, deleteField = () => undefined; // sentinels: enough for screens that only render
 
 export class FieldPath { constructor(...parts) { this.parts = parts; } static documentId() { return new FieldPath('__name__'); } }

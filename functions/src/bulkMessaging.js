@@ -44,6 +44,7 @@ const emailGuard = require("./growth/emailGuard");
 const volume = require("./lib/volumeEmail");
 const rec = require("./lib/bulkActionRecord");
 const schedule = require("./lib/bulkSchedule");
+const emailFiles = require("./lib/emailAttachments");
 
 const MAX_RECIPIENTS = 5000;
 const MAX_ACTION_NAME = 256;
@@ -204,16 +205,35 @@ function mergeCacheFor(action) {
   return c;
 }
 
-/** The email "campaign" for a bulk action: one object per action, so marketing caches its merge data once. */
+/**
+ * The email "campaign" for a bulk action: one object per action, so marketing caches its merge data once. A body
+ * written as plain text stays plain text (escaped, line breaks kept) even when it happens to contain something that
+ * looks like a tag.
+ */
 const actionCampaigns = new WeakMap();
 function campaignFor(action) {
   let camp = actionCampaigns.get(action);
   if (!camp) {
     const c = action.content || {};
-    camp = { id: action.id, subject: c.subject, content: c.body, preview_text: c.preview_text, from_name: c.from_name, from_email: c.from_email, mailbox_provider: c.mailbox_provider, name: action.action_name };
+    const content = c.format === "plain" ? marketing.plainTextEmailHtml(c.body) : c.body;
+    camp = { id: action.id, subject: c.subject, content, preview_text: c.preview_text, from_name: c.from_name, from_email: c.from_email, mailbox_provider: c.mailbox_provider, name: action.action_name };
     actionCampaigns.set(action, camp);
   }
   return camp;
+}
+
+/** The job's attached files, read from storage once per run (not once per recipient). Rejects when one is gone. */
+const actionFiles = new WeakMap();
+function attachmentsFor(action) {
+  const list = action.channel === "email" ? action.content?.attachments || [] : [];
+  if (!list.length) return Promise.resolve([]);
+  let p = actionFiles.get(action);
+  if (!p) {
+    p = emailFiles.loadAttachments(list, action.sub_account_id);
+    p.catch(() => actionFiles.delete(action)); // a passing storage error is tried again next run
+    actionFiles.set(action, p);
+  }
+  return p;
 }
 
 async function sendSmsOne({ action, contact, recipientId, creator }) {
@@ -299,7 +319,7 @@ async function sendToRecipient({ action, recipient, creator }) {
       result = await sendSmsOne({ action, contact, recipientId: recipient.id, creator });
     } else {
       result = await marketing.sendEmailToContact({
-        campaign: campaignFor(action), category: "bulk",
+        campaign: campaignFor(action), category: "bulk", attachments: await attachmentsFor(action),
         contact, senderEmail: creator?.email || "", senderName: creator?.display_name || creator?.name || creator?.full_name || "",
         accountId: action.sub_account_id, senderId: action.created_by_uid, recipientId: recipient.id, unsubToken: recipient.unsub_token,
         onReady: (extra) => claimRow(ref, extra),
@@ -435,6 +455,14 @@ async function processBulkAction(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
     if (action.channel === "email") {
       const block = await emailBlock();
       if (block.kind) return await pauseEmail(block);
+      // The attached files, read once for the whole run. One deleted from Media Storage since: pause with the reason
+      // (nobody gets the email without it); a storage hiccup: the catch below tries again in two minutes.
+      try {
+        await attachmentsFor(action);
+      } catch (err) {
+        if (err?.missing) return await pauseEmail({ kind: "attachment", message: err.message });
+        throw err;
+      }
     }
 
     // Drip (new records): this run's batch, stamped on its rows. Older drip records batch by counting (legacy).
@@ -610,6 +638,41 @@ async function resolveAttachments(raw, accountId) {
   return out;
 }
 
+/**
+ * Files to attach to a bulk email: Media Storage files ({ media_id }) or conversation files ({ path, url, ... }) of
+ * this sub-account, with their storage path (the email carries the file itself, not a link). The email services'
+ * rules (lib/emailAttachments.js): at most 5, no program / script types AWS SES refuses, 10 MB in total (3 MB through
+ * an Outlook mailbox).
+ */
+async function resolveEmailAttachments(raw, accountId, mailboxProvider) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new HttpsError("invalid-argument", "attachments must be a list.");
+  if (raw.length > emailFiles.MAX_EMAIL_ATTACHMENTS) throw new HttpsError("invalid-argument", `Attach at most ${emailFiles.MAX_EMAIL_ATTACHMENTS} files.`);
+  const out = [];
+  for (const a of raw) {
+    if (a?.media_id) {
+      const snap = await db.collection("MediaFile").doc(String(a.media_id)).get();
+      const m = snap.exists ? snap.data() : null;
+      if (!m || m.sub_account_id !== accountId) throw new HttpsError("invalid-argument", "That file is not in this sub-account's Media Storage.");
+      const path = String(m.storage_path || "");
+      if (!path.startsWith(`accounts/${accountId}/media/`) || !emailFiles.ownPath(accountId, path)) {
+        throw new HttpsError("invalid-argument", `"${m.name || "That file"}" has no stored copy in Media Storage (it may be a link). Upload the file itself to attach it.`);
+      }
+      out.push({ media_id: snap.id, path, url: String(m.url || ""), name: String(m.name || "file").slice(0, 200), content_type: String(m.content_type || "application/octet-stream").slice(0, 100), size: Number(m.size ?? m.size_bytes) || 0 });
+    } else {
+      try {
+        const [c] = require("./conversations/helpers").cleanAttachments([a], accountId);
+        out.push({ path: c.path, url: c.url, name: c.name, content_type: c.content_type, size: c.size });
+      } catch (err) {
+        throw new HttpsError("invalid-argument", err.message);
+      }
+    }
+  }
+  const problems = emailFiles.attachmentProblems(out, mailboxProvider);
+  if (problems.length) throw new HttpsError("invalid-argument", problems[0]);
+  return out;
+}
+
 function cleanActionName(raw) {
   const name = String(raw ?? "").replace(/\s+/g, " ").trim();
   if (!name) throw new HttpsError("invalid-argument", "Give the action a name (it is shown in Bulk Actions and the tracking report).");
@@ -696,6 +759,8 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
       const block = await marketing.emailBlock({ campaign: { from_name: content.from_name }, accountId, sender: { uid: caller.uid } });
       if (block.kind) throw new HttpsError("failed-precondition", block.message);
     }
+    const attachments = await resolveEmailAttachments(d.attachments, accountId, mailbox?.provider || null);
+    if (attachments.length) content.attachments = attachments;
   }
 
   // who can and cannot receive it
@@ -784,19 +849,36 @@ const startBulkMessage = onCall({ timeoutSeconds: 300, memory: "512MiB", secrets
   return createBulkAction({ accountId, caller, data: request.data, tokenEmail: request.auth?.token?.email });
 });
 
-/** "Send test to me" from the bulk email dialog: sample contact, no tracking, nothing is recorded. */
+/**
+ * "Send test to me" from the bulk email dialog: a sample contact with the sub-account's real custom values / business /
+ * trigger links and the caller as {{user.*}}, the chosen editor (HTML / plain text), the attached files and the chosen
+ * mailbox - so the test looks like what contacts get. No tracking, nothing is recorded.
+ */
 const sendBulkTestEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
   const caller = await requirePermission(request, accountId, "contacts", "edit");
-  const subject = requireString(request.data?.subject, "subject").trim().slice(0, 300);
-  const body = requireString(request.data?.body, "body");
-  const sample = marketing.TEST_CONTACT(caller.profile?.email || request.auth?.token?.email || "");
-  const preview = String(request.data?.preview_text || "").trim().slice(0, 200);
-  let html = marketing.renderHtml(marketing.toEmailHtml(body), sample);
-  if (preview) html = `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${preview.replace(/[<>&]/g, "")}</div>${html}`;
+  const d = request.data || {};
+  const subject = requireString(d.subject, "subject").trim().slice(0, 300);
+  const body = requireString(d.body, "body");
+  if (body.length > 200000) throw new HttpsError("invalid-argument", "Email body is too large.");
+  const preview = String(d.preview_text || "").trim().slice(0, 200);
+  const provider = ["google", "microsoft"].includes(d.mailbox_provider) ? d.mailbox_provider : null;
+  const mailbox = await resolveSendingMailbox(caller.uid, provider);
+  const files = await resolveEmailAttachments(d.attachments, accountId, mailbox?.provider || null);
+  const sample = await marketing.sampleContext(accountId, caller, request, [subject, body, preview]);
+  const content = d.format === "plain" ? marketing.plainTextEmailHtml(body) : marketing.toEmailHtml(body);
+  let html = marketing.renderHtml(content, sample);
+  if (preview) html = `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${marketing.escHtml(marketing.renderPlain(preview, sample))}</div>${html}`;
+  let attachments = [];
+  try {
+    attachments = await emailFiles.loadAttachments(files, accountId);
+  } catch (err) {
+    throw new HttpsError("failed-precondition", err.message);
+  }
   return marketing.deliverTestEmail({
     accountId, caller, request, subject: `[Test] ${marketing.renderPlain(subject, sample)}`, html,
-    text: marketing.renderPlain(body.replace(/<[^>]+>/g, ""), sample), fromName: String(request.data?.from_name || "").slice(0, 100),
+    text: marketing.renderPlain(d.format === "plain" ? body : marketing.htmlToText(body), sample), fromName: String(d.from_name || "").slice(0, 100),
+    attachments, mailboxProvider: provider,
   });
 });
 

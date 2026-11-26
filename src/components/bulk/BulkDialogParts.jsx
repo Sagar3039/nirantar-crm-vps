@@ -70,8 +70,9 @@ export function ConsentCheckbox({ id, checked, onChange, disabled }) {
  * The toolbar under the message box: insert media (Media Storage), emoji, custom values (merge fields: contact,
  * contact custom fields, user, business, date, custom values, trigger links), more (trigger links, attach a file).
  * Inserts at the cursor of `targetRef`. accountId lets the custom values picker load the contact custom fields.
+ * mediaLabel / mediaTitle name the media button for the channel (email: "Insert image").
  */
-export function MessageToolbar({ targetRef, value, onChange, accountId, customFields, customValues = [], triggerLinks = [], onPickMedia, onAttach, disabled, allowMedia = true }) {
+export function MessageToolbar({ targetRef, value, onChange, accountId, customFields, customValues = [], triggerLinks = [], onPickMedia, onAttach, disabled, allowMedia = true, mediaLabel = "Insert media", mediaTitle = "Insert image or file from Media Storage" }) {
   const insert = (text) => {
     const el = targetRef?.current;
     const cur = String(value ?? "");
@@ -84,7 +85,7 @@ export function MessageToolbar({ targetRef, value, onChange, accountId, customFi
   return (
     <div className="flex items-center gap-1 border-t border-line bg-surface-2 px-2 py-1.5">
       {allowMedia && (
-        <button type="button" className={btn} title="Insert image or file from Media Storage" aria-label="Insert media" onClick={onPickMedia} disabled={disabled}>
+        <button type="button" className={btn} title={mediaTitle} aria-label={mediaLabel} onClick={onPickMedia} disabled={disabled}>
           <ImagePlus aria-hidden="true" className="h-4 w-4" />
         </button>
       )}

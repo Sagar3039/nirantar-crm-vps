@@ -91,7 +91,12 @@ const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;
 function toEmailHtml(content) {
   const text = String(content || "");
   if (/<\/?(?:p|div|br|a|b|i|u|strong|em|ul|ol|li|table|thead|tbody|tr|td|th|span|h[1-6]|img|html|body|head|style|font|center|hr|blockquote)\b[^>]*>/i.test(text)) return text;
-  const withLinks = escHtml(text).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1">$1</a>');
+  return plainTextEmailHtml(text);
+}
+
+/** Text written as plain text: always escaped (a "<b>" in it shows as typed), line breaks kept, links clickable. */
+function plainTextEmailHtml(content) {
+  const withLinks = escHtml(String(content || "")).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1">$1</a>');
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${withLinks}</div>`;
 }
 
@@ -194,7 +199,7 @@ async function prepayEmail(accountId, account, originKey) {
  *   throttled: true        sent too fast, nothing was accepted: the same email can go out a moment later
  *   stop: "account" | "wallet"   nothing can be sent right now: stop the loop
  */
-async function sendEmailToContact({ campaign, contact, senderEmail, senderName, accountId, senderId, recipientId, unsubToken, subjectOverride, category = "campaign", onReady = null }) {
+async function sendEmailToContact({ campaign, contact, senderEmail, senderName, accountId, senderId, recipientId, unsubToken, subjectOverride, category = "campaign", onReady = null, attachments = [] }) {
   const to = String(contact.email || "").trim();
   if (!isValidEmail(to)) return { ok: false, reason: "no_valid_email", contactId: contact.id };
   const { mailbox, service, problem } = await transportFor(campaign, accountId, senderId);
@@ -222,7 +227,7 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
     }
     try {
       const fromName = campaign.from_name || (await serviceFor(campaign, accountId).catch(() => null))?.fromName || senderName || "Nirantar CRM";
-      result = await sendFromMailbox(mailbox, { to, subject, html, text, fromName, headers });
+      result = await sendFromMailbox(mailbox, { to, subject, html, text, fromName, headers, ...(attachments.length ? { attachments } : {}) });
     } catch (err) {
       return { ok: false, reason: err.message, uncertain: Boolean(emailSendProblem(err).uncertain), contactId: contact.id };
     }
@@ -232,7 +237,7 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
     if (refusal) return { ...refusal, contactId: contact.id };
     try {
       const sent = await service.send({
-        to, subject, html, text, headers, category,
+        to, subject, html, text, headers, category, ...(attachments.length ? { attachments } : {}),
         disableTracking: true, // the CRM's own pixel and links are the one source of opens and clicks
         tags: { recipient_id: String(recipientId || ""), campaign_id: String(campaign.id || ""), sub_account_id: String(accountId || "") },
       });
@@ -791,14 +796,16 @@ const dispatchCampaign = onCall({ secrets: MAILBOX_SECRETS, timeoutSeconds: 540,
   }
 });
 
-async function deliverTestEmail({ accountId, caller, request, subject, html, text, fromName, fromEmail }) {
+async function deliverTestEmail({ accountId, caller, request, subject, html, text, fromName, fromEmail, attachments = [], mailboxProvider = null }) {
   const to = caller.profile?.email || request.auth?.token?.email;
   if (!isValidEmail(to)) throw new HttpsError("failed-precondition", "Your account has no email address.");
   await enforceRateLimit("email", accountId, EMAIL_RATE_LIMIT);
-  const mailbox = await resolveSendingMailbox(caller.uid, null);
+  const files = attachments.length ? { attachments } : {};
+  // The mailbox the real send will use (the one picked in the dialog), else the person's default one.
+  const mailbox = await resolveSendingMailbox(caller.uid, mailboxProvider || null);
   if (mailbox) {
     try {
-      await sendFromMailbox(mailbox, { to, subject, html, text, fromName: fromName || "Nirantar CRM" });
+      await sendFromMailbox(mailbox, { to, subject, html, text, fromName: fromName || "Nirantar CRM", ...files });
     } catch (err) {
       throw new HttpsError("failed-precondition", err.message || "Could not send the test.");
     }
@@ -811,7 +818,7 @@ async function deliverTestEmail({ accountId, caller, request, subject, html, tex
   if (refusal) throw new HttpsError("failed-precondition", refusal.reason || "Could not send the test.");
   const hooks = require("./billing/hooks");
   try {
-    const res = await service.send({ to, subject, html, text, category: "campaign_test", disableTracking: true, tags: { sub_account_id: String(accountId) } });
+    const res = await service.send({ to, subject, html, text, ...files, category: "campaign_test", disableTracking: true, tags: { sub_account_id: String(accountId) } });
     if (hooks.recordEmail) await hooks.recordEmail(accountId, 1, res?.id || null, { account: service.account, ticket });
   } catch (err) {
     if (ticket && hooks.releaseUsage) await hooks.releaseUsage(ticket, "provider_rejected");
@@ -976,4 +983,4 @@ const getCampaignStats = onCall(async (request) => {
   };
 });
 
-module.exports = { handlers: { campaignScheduler: campaignSchedulerHandler }, toEmailHtml, htmlToText, deliverTestEmail, TEST_CONTACT, renderHtml, renderPlain, sendEmailToContact, sendSmsToContact, sendRecipient, recipientIdFor, interruptedPatch, emailBlock, eligibleContacts, dispatchCampaign, sendCampaignTest, sendTemplateTest, campaignScheduler, getCampaignStats, runCampaign, sendAbWinner, claimCampaign, canDispatch };
+module.exports = { handlers: { campaignScheduler: campaignSchedulerHandler }, toEmailHtml, plainTextEmailHtml, escHtml, sampleContext, htmlToText, deliverTestEmail, TEST_CONTACT, renderHtml, renderPlain, sendEmailToContact, sendSmsToContact, sendRecipient, recipientIdFor, interruptedPatch, emailBlock, eligibleContacts, dispatchCampaign, sendCampaignTest, sendTemplateTest, campaignScheduler, getCampaignStats, runCampaign, sendAbWinner, claimCampaign, canDispatch };

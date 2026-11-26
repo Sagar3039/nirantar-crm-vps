@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import * as B from '../src/lib/bulkMessagingModel.js';
 import * as S from '../src/lib/bulkScheduleModel.js';
+import * as A from '../src/lib/emailAttachmentModel.js';
 
 const require = createRequire(import.meta.url);
 const server = require('../functions/src/bulkMessaging.js'); // loads firebase-functions; no network needed
 const scheduleServer = require('../functions/src/lib/bulkSchedule.js');
+const serverFiles = require('../functions/src/lib/emailAttachments.js');
 
 describe('SMS length / segments', () => {
   it('GSM-7 text: 160 in one segment, 153 per segment when split', () => {
@@ -151,6 +153,65 @@ describe('the Bulk SMS dialog model (GoHighLevel layout)', () => {
     assert.match(B.startedMessage({ eligible: 18, skipped: 2, status: 'in_progress', batches: 1 }, 'SMS'), /Sending SMS to 18 contacts \(2 skipped\)/);
     assert.match(B.startedMessage({ eligible: 300, status: 'scheduled', batches: 3 }, 'SMS'), /in 3 batches/);
     assert.match(B.startedMessage({ eligible: 1, status: 'scheduled', batches: 1 }, 'Email'), /Email scheduled for 1 contact\./);
+  });
+});
+
+describe('Bulk email: pictures and files from Media Storage (what AWS SES / Outlook accept)', () => {
+  const MB = 1024 * 1024;
+  const tz = 'Asia/Kolkata';
+  const now = Date.parse('2026-11-23T06:00:00Z');
+  const ok = { channel: 'email', actionName: 'Newsletter', subject: 'Hi', body: '<p>x</p>', consent: true, schedule: S.defaultScheduleForm(), tz, now, selectedCount: 2, eligibleCount: 2 };
+  const file = (name, size, extra = {}) => ({ id: `m_${name}`, name, size, url: `https://firebasestorage.googleapis.com/v0/b/x/o/${name}`, content_type: 'application/pdf', ...extra });
+
+  it('the same rules as the server (functions/src/lib/emailAttachments.js)', () => {
+    assert.deepEqual([...A.SES_BLOCKED_EXTENSIONS].sort(), [...serverFiles.SES_BLOCKED_EXTENSIONS].sort());
+    assert.equal(A.SES_BLOCKED_EXTENSIONS.size, 90, 'the 90 extensions on the SES page');
+    assert.equal(A.MAX_EMAIL_ATTACHMENTS, serverFiles.MAX_EMAIL_ATTACHMENTS);
+    assert.equal(A.MAX_EMAIL_ATTACHMENT_BYTES, serverFiles.MAX_EMAIL_ATTACHMENT_BYTES);
+    assert.equal(A.OUTLOOK_ATTACHMENT_BYTES, serverFiles.OUTLOOK_ATTACHMENT_BYTES);
+    const cases = [[], [file('a.pdf', MB)], [file('setup.EXE', 10)], [file('a.pdf', 6 * MB), file('b.zip', 5 * MB)], [file('a.pdf', 2 * MB), file('b.pdf', 2 * MB)], Array.from({ length: 6 }, (_, i) => file(`${i}.pdf`, 1))];
+    for (const list of cases) {
+      for (const provider of [null, 'google', 'microsoft']) assert.deepEqual(A.attachmentProblems(list, provider), serverFiles.attachmentProblems(list, provider), `${list.map((f) => f.name)} ${provider}`);
+    }
+  });
+
+  it('attaching: at most 5 files, 10 MB in total (Outlook 3 MB), no programs or scripts, no file twice', () => {
+    assert.equal(A.canAttach(file('price list.pdf', 2 * MB), []), '');
+    assert.match(A.canAttach(file('tool.exe', 10), []), /refuse \.exe/);
+    assert.match(A.canAttach(file('macro.vbs', 10), []), /\.vbs/);
+    assert.equal(A.canAttach(file('photos.zip', 10), []), '', 'a zip is fine');
+    assert.match(A.canAttach(file('b.pdf', 4 * MB), [{ media_id: 'x', name: 'a.pdf', size: 7 * MB }]), /10 MB in total; these add up to 11 MB/);
+    assert.match(A.canAttach(file('b.pdf', 2 * MB), [{ media_id: 'x', name: 'a.pdf', size: 2 * MB }], 'microsoft'), /Outlook mailboxes take up to 3 MB/);
+    assert.equal(A.canAttach(file('b.pdf', 2 * MB), [{ media_id: 'x', name: 'a.pdf', size: 2 * MB }], 'google'), '');
+    assert.match(A.canAttach(file('a.pdf', 1), [{ media_id: 'm_a.pdf', name: 'a.pdf', size: 1 }]), /attached already/);
+    assert.match(A.canAttach(file('f.pdf', 1), Array.from({ length: 5 }, (_, i) => ({ media_id: `k${i}`, name: `${i}.pdf`, size: 1 }))), /at most 5/);
+    assert.deepEqual(A.toAttachment(file('a.pdf', 12)), { media_id: 'm_a.pdf', url: 'https://firebasestorage.googleapis.com/v0/b/x/o/a.pdf', name: 'a.pdf', content_type: 'application/pdf', size: 12 });
+    assert.match(A.attachmentLimitText(null), /5 files, 10 MB in total/);
+    assert.match(A.attachmentLimitText('microsoft'), /3 MB in total \(Outlook/);
+  });
+
+  it('pictures in the body: JPG / PNG / GIF from Media Storage, as an <img> that fits phones', () => {
+    const png = file('Spring Sale.png', 300000, { content_type: 'image/png', width: 1200 });
+    assert.equal(A.emailImageProblem(png), '');
+    assert.equal(A.emailImageProblem({ ...png, content_type: 'image/gif' }), '');
+    assert.match(A.emailImageProblem({ ...png, content_type: 'image/webp' }), /can't show WEBP pictures\. Use a JPG, PNG or GIF/);
+    assert.match(A.emailImageProblem({ ...png, content_type: 'image/svg+xml' }), /SVG\+XML|Use a JPG/);
+    assert.match(A.emailImageProblem({ ...png, url: '' }), /no web link/);
+    assert.equal(A.emailImageProblem({ ...png, url: 'http://127.0.0.1:9399/v0/b/x/o/a.png?alt=media' }), '', 'Storage emulator links are http');
+    assert.equal(A.emailImageHtml(png), '<img src="https://firebasestorage.googleapis.com/v0/b/x/o/Spring Sale.png" alt="Spring Sale" width="600" style="display:block;max-width:100%;height:auto;border:0" />');
+    assert.match(A.emailImageHtml({ ...png, width: 240 }), / width="240" /);
+    assert.doesNotMatch(A.emailImageHtml({ ...png, width: undefined }), /width="/, 'unknown size: never stretched');
+    assert.match(A.emailImageHtml({ ...png, name: 'a"b<c>.jpg', url: 'https://x/a.jpg?a=1&b=2' }), /src="https:\/\/x\/a\.jpg\?a=1&amp;b=2" alt="a&quot;b&lt;c&gt;"/);
+  });
+
+  it('validation and payload carry the files (by Media Storage id)', () => {
+    assert.deepEqual(B.validateBulkMessage({ ...ok, attachments: [file('a.pdf', 6 * MB)] }), [], 'email allows one 6 MB file (SMS: 5 MB each)');
+    assert.match(B.validateBulkMessage({ ...ok, attachments: [file('a.pdf', 6 * MB), file('b.pdf', 5 * MB)] })[0], /10 MB in total/);
+    assert.match(B.validateBulkMessage({ ...ok, attachments: [file('a.pdf', 2 * MB), file('b.pdf', 2 * MB)], mailboxProvider: 'microsoft' })[0], /Outlook/);
+    assert.match(B.validateBulkMessage({ ...ok, attachments: [file('run.bat', 1)] })[0], /\.bat/);
+    const p = B.buildBulkMessagePayload({ ...ok, accountId: 's1', format: 'plain', contactIds: ['c1'], attachments: [A.toAttachment(file('a.pdf', 5))] });
+    assert.deepEqual([p.format, p.attachments], ['plain', [{ media_id: 'm_a.pdf' }]]);
+    assert.equal(B.buildBulkMessagePayload({ ...ok, accountId: 's1', contactIds: ['c1'] }).attachments, undefined);
   });
 });
 

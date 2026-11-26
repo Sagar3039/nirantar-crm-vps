@@ -6,6 +6,7 @@
  */
 import { renderTemplate, slugKey } from "./templateRender.js";
 import { buildSchedulePayload, validateScheduleForm } from "./bulkScheduleModel.js";
+import { attachmentProblems } from "./emailAttachmentModel.js";
 
 // ---- SMS length ----------------------------------------------------------------
 // Texts made only of GSM-7 characters fit 160 per message (153 when split in several); anything else (emoji, most
@@ -131,8 +132,8 @@ export function previewText(text, contact, customValues = []) {
 /**
  * Everything that stops the dialog from sending, first problem first ([] = ready). d:
  *   channel, actionName, consent, schedule (form), tz, now, selectedCount, eligibleCount,
- *   sms / whatsapp text: message, attachments; email: subject, body; WhatsApp template: waReady,
- *   providerProblem (no number / DLT mismatch / no mailbox ...)
+ *   sms / whatsapp text: message, attachments; email: subject, body, attachments, mailboxProvider (Outlook: 3 MB);
+ *   WhatsApp template: waReady, providerProblem (no number / DLT mismatch / no mailbox ...)
  */
 export function validateBulkMessage(d) {
   const p = [];
@@ -149,8 +150,12 @@ export function validateBulkMessage(d) {
     else if (String(d.message).length > MAX_SMS_LENGTH) p.push(`The message is over ${MAX_SMS_LENGTH} characters.`);
   }
   const files = d.attachments || [];
-  if (files.length > MAX_ATTACHMENTS) p.push(`Attach at most ${MAX_ATTACHMENTS} files.`);
-  if (files.some((f) => Number(f.size) > MAX_ATTACHMENT_BYTES)) p.push("Each attached file must be 5 MB or smaller.");
+  if (d.channel === "email") {
+    p.push(...attachmentProblems(files, d.mailboxProvider || null)); // the email services' rules (emailAttachmentModel.js)
+  } else {
+    if (files.length > MAX_ATTACHMENTS) p.push(`Attach at most ${MAX_ATTACHMENTS} files.`);
+    if (files.some((f) => Number(f.size) > MAX_ATTACHMENT_BYTES)) p.push("Each attached file must be 5 MB or smaller.");
+  }
   if (d.providerProblem) p.push(d.providerProblem);
   if ((d.selectedCount || 0) > MAX_RECIPIENTS) p.push(`Select at most ${MAX_RECIPIENTS.toLocaleString("en-US")} contacts per bulk action.`);
   if ((d.eligibleCount ?? 1) === 0) p.push(`None of the selected contacts can receive this ${d.channel === "email" ? "email" : d.channel === "whatsapp" ? "WhatsApp message" : "SMS"}.`);
@@ -158,6 +163,11 @@ export function validateBulkMessage(d) {
   if (d.consent !== true) p.push("Tick the consent confirmation to send.");
   return p;
 }
+
+/** Attachments as the server takes them: a Media Storage file by its id, an uploaded conversation file by its path. */
+const attachmentsPayload = (list) => ((list || []).length
+  ? { attachments: list.map((a) => (a.media_id ? { media_id: a.media_id } : { path: a.path, url: a.url, name: a.name, content_type: a.content_type, size: a.size })) }
+  : {});
 
 /** What startBulkMessage gets. */
 export function buildBulkMessagePayload(d) {
@@ -170,6 +180,7 @@ export function buildBulkMessagePayload(d) {
     return {
       ...base, subject: d.subject, body: d.body, format: d.format === "plain" ? "plain" : "html", preview_text: d.previewText || "", from_name: d.fromName || "",
       ...(d.mailboxProvider ? { mailbox_provider: d.mailboxProvider } : {}), ...(d.templateId ? { template_id: d.templateId } : {}),
+      ...attachmentsPayload(d.attachments),
     };
   }
   if (d.channel === "whatsapp" && d.waTemplate) return { ...base, wa_template: d.waTemplate };
@@ -178,7 +189,7 @@ export function buildBulkMessagePayload(d) {
     ...(d.fromNumber ? { from_number: d.fromNumber } : {}),
     ...(d.senderHeader ? { sender_header: d.senderHeader } : {}),
     ...(d.templateId ? { template_id: d.templateId } : {}),
-    ...((d.attachments || []).length ? { attachments: d.attachments.map((a) => (a.media_id ? { media_id: a.media_id } : { path: a.path, url: a.url, name: a.name, content_type: a.content_type, size: a.size })) } : {}),
+    ...attachmentsPayload(d.attachments),
   };
 }
 
