@@ -110,6 +110,8 @@ const waveFiles = [
   'theme.test.js',
   // Email (AWS SES): status in words, form checks, what is saved, DNS rows, IAM and trust policies, wording.
   'email-model.test.js',
+  // New-client journey: email sign-up needs no phone (src/lib/phoneVerification.js).
+  'signup-phone-optional.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

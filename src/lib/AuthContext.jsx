@@ -4,6 +4,7 @@ import { onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signI
 import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
 import { httpsCallable } from "@/lib/callable";
 import { setTenantContext } from '@/lib/tenantScope';
+import { needsPhoneVerification as needsPhoneVerificationRule } from '@/lib/phoneVerification';
 import { sendOtp as sendOtpApi, verifyOtp as verifyOtpApi, linkPhoneNumber as linkPhoneNumberApi, sendEmailCode, verifyEmailCode } from '@/lib/otpService';
 import { queryClientInstance } from '@/lib/query-client';
 import { clearRecordingCache } from '@/lib/recordingService';
@@ -106,9 +107,9 @@ function buildUserObject(uid, firebaseUser, data = {}, currentActiveAgency = nul
 
   const phone = firebaseUser.phoneNumber || data.phone_number || null;
   const fullName = firebaseUser.displayName || data.display_name || firebaseUser.email || phone || 'User';
-  // Only people who signed themselves up (agency owners) must verify a phone; invited team members
-  // and platform admins are never forced through SMS (GHL: 2FA is optional).
-  const needsPhoneVerification = isAgencyOwner && (!phone || phone.trim() === '');
+  // Email sign-up needs no phone; only an agency owner with neither an email nor a phone is asked for one
+  // (src/lib/phoneVerification.js). Invited team members and platform admins are never forced through SMS.
+  const needsPhoneVerification = needsPhoneVerificationRule({ isAgencyOwner, phone, email: firebaseUser.email || data.email });
 
   return {
     uid,

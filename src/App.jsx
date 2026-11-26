@@ -169,8 +169,8 @@ const AuthenticatedApp = () => {
     return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   }
 
-  // People who signed themselves up (agency owners) must verify a phone. Invited team members are
-  // never forced through SMS: their agency vouched for them, and many are added without a phone.
+  // Only an agency owner whose login has neither an email nor a phone must add a phone (src/lib/phoneVerification.js):
+  // email sign-up needs no phone. Invited team members are never forced through SMS.
   if (isAuthenticated && user?.needsPhoneVerification && location.pathname !== '/login' && !isInviteRoute && !isVisitorRoute && !isStatusRoute) {
     return <Navigate to="/login" replace />;
   }
