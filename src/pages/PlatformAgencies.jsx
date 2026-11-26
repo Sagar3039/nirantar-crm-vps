@@ -300,6 +300,17 @@ export default function PlatformAgencies() {
 
   const toggleStatus = async (agency) => {
     const nextStatus = agency.status === "suspended" ? "active" : "suspended";
+    // Suspending locks a whole agency out at once, so it is confirmed (it used to happen on one icon click).
+    if (nextStatus === "suspended") {
+      const subs = subAccountCounts[agency.id] || 0;
+      const ok = await confirmAction({
+        title: `Suspend "${agency.name || "this agency"}"?`,
+        description: `Everyone in this agency${subs ? ` and its ${subs} sub-account${subs === 1 ? "" : "s"}` : ""} is locked out until you reactivate it. Nothing is deleted.`,
+        confirmText: "Suspend Agency",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
     try {
       await httpsCallable(functions, "updateAgency")({ agencyId: agency.id, status: nextStatus });
       toast.success(nextStatus === "suspended" ? "Agency suspended" : "Agency reactivated");

@@ -121,6 +121,8 @@ const waveFiles = [
   'launchpad-industry.test.js',
   // Invitation form: labels tied to inputs, autocomplete hints, 8-character new passwords.
   'invite-form.test.js',
+  // Platform > Agencies: suspending an agency is confirmed first.
+  'platform-suspend-confirm.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');
