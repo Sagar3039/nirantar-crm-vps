@@ -48,4 +48,6 @@ export const SUB_ACCOUNT_NAME = 'Emu Clinic';
 export const USERS = Object.freeze({
   owner: { email: 'owner@emu.test', password: PASSWORD, name: 'Olivia Owner', state: path.join(AUTH_STATE_DIR, 'owner.json') },
   staff: { email: 'staff@emu.test', password: PASSWORD, name: 'Sam Staff', state: path.join(AUTH_STATE_DIR, 'staff.json') },
+  // password-reset.spec.js changes this one's password (codes come from the emulator-only DevOutbox).
+  reset: { email: 'reset@emu.test', password: PASSWORD, phone: '+919000012345', name: 'Riya Reset' },
 });

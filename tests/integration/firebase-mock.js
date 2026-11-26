@@ -101,7 +101,10 @@ export const httpsCallable = (_functions, name) => async (payload) => ({ data: (
 export class GoogleAuthProvider {} export class EmailAuthProvider { static credential() { return {}; } }
 export const onAuthStateChanged = (a, cb) => { queueMicrotask(() => cb(a.currentUser)); return () => {}; };
 const noop = async () => ({});
-export const createUserWithEmailAndPassword = noop, linkWithPopup = noop, reauthenticateWithCredential = noop, reauthenticateWithPopup = noop, sendPasswordResetEmail = noop, sendEmailVerification = noop, signInWithCustomToken = noop, signInWithEmailAndPassword = noop, signInWithPopup = noop, signOut = noop, updatePassword = noop, updateProfile = noop;
+// Custom-token sign-ins (a code sign-in or a password reset signing the browser in): customTokens = [token, ...].
+export const customTokens = [];
+export const signInWithCustomToken = async (_auth, token) => { customTokens.push(token); return { user: { uid: 'u1' } }; };
+export const createUserWithEmailAndPassword = noop, linkWithPopup = noop, reauthenticateWithCredential = noop, reauthenticateWithPopup = noop, sendPasswordResetEmail = noop, sendEmailVerification = noop, signInWithEmailAndPassword = noop, signInWithPopup = noop, signOut = noop, updatePassword = noop, updateProfile = noop;
 // Two-factor (TOTP): nobody in the fixture has a second factor enrolled.
 export const multiFactor = () => ({ enrolledFactors: [], getSession: noop, enroll: noop, unenroll: noop });
 export const getMultiFactorResolver = () => ({ hints: [], resolveSignIn: noop });

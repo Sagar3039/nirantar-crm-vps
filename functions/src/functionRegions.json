@@ -171,6 +171,7 @@
     "memberPortalInfo",
     "memberPortalSession",
     "paymentsPublic",
+    "passwordReset",
     "publicPayments",
     "pushDevice",
     "requestPasswordReset",

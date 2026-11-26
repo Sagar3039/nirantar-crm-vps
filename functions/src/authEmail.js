@@ -16,7 +16,8 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { admin, db } = require("./lib/admin");
 const { requireAuth, requireActiveUser } = require("./lib/guard");
 const { authLink, maskEmail } = require("./lib/emailSafety");
-const { deliverCredentialEmail, sendAccountEmail } = require("./lib/credentialMail");
+const { deliverCredentialEmail } = require("./lib/credentialMail");
+const { sendAccountEmailOrOutbox } = require("./lib/devOutbox");
 const { renderSpec: renderEmail } = require("./lib/emailLayout");
 const { enforceSendLimits, enforceDailyLimit, hashKey } = require("./lib/rateLimit");
 const { appUrl, ownAppUrl } = require("./lib/appUrls");
@@ -111,7 +112,7 @@ async function sendSecurityNotice({ uid, to, event, newEmail = null }) {
   const notice = NOTICES[event];
   try {
     const { agencyName } = await brandOfLogin(uid);
-    return await sendAccountEmail({
+    return await sendAccountEmailOrOutbox({
       to, category: "security_notice", senderName: agencyName,
       mail: renderEmail({
         subject: notice.heading,

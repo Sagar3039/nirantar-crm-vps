@@ -52,6 +52,7 @@ const recordings = require("./src/recordings");
 const smsWebhooks = require("./src/smsWebhooks");
 const otp = require("./src/otp");
 const authEmails = require("./src/authEmail");
+const passwordReset = require("./src/passwordReset");
 const automation = require("./src/automation/triggers");
 const subAccountTriggers = require("./src/subAccountTriggers");
 const billingApi = require("./src/billing/api");
@@ -79,6 +80,7 @@ module.exports = {
   resendStaffInvite: authUsers.resendStaffInvite,
   requestPasswordReset: authUsers.requestPasswordReset, // branded "forgot password" email (System Emails)
   authEmail: authEmails.authEmail, // confirm / change address, member portal sign-in link, security notices
+  passwordReset: passwordReset.passwordReset, // reset / change a password with a one-time code by email or text
   createSubAccountInvite: authUsers.createSubAccountInvite,
   getSubAccountInvite: authUsers.getSubAccountInvite,
   acceptSubAccountInvite: authUsers.acceptSubAccountInvite,

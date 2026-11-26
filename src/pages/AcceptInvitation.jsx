@@ -17,6 +17,7 @@ import {
 import { functions, auth } from "@/lib/firebase";
 import { sendVerificationEmail } from "@/lib/accountEmails";
 import { userErrorMessage } from "@/lib/errorMessage";
+import ResetPasswordDialog from "@/components/auth/ResetPasswordDialog";
 import { useAuth, PENDING_INVITE_KEY } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { useNoIndex } from "@/hooks/usePageHead";
@@ -25,7 +26,10 @@ export default function AcceptInvitation() {
   useNoIndex(); // signed-in or private screen: keep it out of search results
   const { token } = useParams();
   const navigate = useNavigate();
-  const { user, isAuthenticated, loginWithGoogle, loginWithEmail, signupWithEmail, refreshUserProfile, logout } = useAuth();
+  const { user, isAuthenticated, loginWithGoogle, loginWithEmail, signupWithEmail, refreshUserProfile, logout, authConfig, requestAuthConfig } = useAuth();
+  // "Forgot password?": a code by email / text (when they can be sent), or the reset link.
+  const [resetOpen, setResetOpen] = useState(false);
+  useEffect(() => { if (!isAuthenticated) requestAuthConfig?.(); }, [isAuthenticated, requestAuthConfig]);
   // Tell the server, on the very first sign-in, that this person is joining via an invite - so the
   // sign-up joins the inviting agency instead of creating a brand-new agency for them.
   const rememberInvite = () => { try { if (token) sessionStorage.setItem(PENDING_INVITE_KEY, token); } catch { /* ignore */ } };
@@ -190,6 +194,12 @@ export default function AcceptInvitation() {
     } catch (err) {
       if (sendToTwoStepSignIn(err)) return;
       console.error("Auth error:", err);
+      if (err?.code === "auth/email-already-in-use") {
+        // Not a dead end: sign in instead, or reset the password with a code.
+        setAuthMode("login");
+        toast.error("That email already has an account. Sign in, or choose \"Forgot password?\" to reset it with a code.");
+        return;
+      }
       toast.error(err?.message || "Authentication failed");
     } finally {
       setAuthSubmitting(false);
@@ -468,7 +478,14 @@ export default function AcceptInvitation() {
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-medium text-[#d0d6e0] block mb-1">Password</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-medium text-[#d0d6e0] block">Password</label>
+                    {authMode === "login" && (
+                      <button type="button" onClick={() => { rememberInvite(); setResetOpen(true); }} className="text-[11px] text-[#5b8dff] hover:underline font-medium cursor-pointer">
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
                   <div className="relative">
                     <Lock className="w-3.5 h-3.5 text-[#8a8f98] absolute left-3 top-3" />
                     <input
@@ -498,6 +515,19 @@ export default function AcceptInvitation() {
                   )}
                 </button>
               </form>
+              <ResetPasswordDialog
+                open={resetOpen}
+                onOpenChange={setResetOpen}
+                initialIdentifier={authEmail.trim()}
+                emailCode={authConfig?.emailCodeEnabled === true}
+                sms={authConfig?.smsEnabled === true}
+                onDone={({ signedIn, identifier }) => {
+                  if (signedIn) return; // signed in: the invitation can be accepted now
+                  if (identifier && identifier.includes("@")) setAuthEmail(identifier.toLowerCase());
+                  setAuthPassword("");
+                  setAuthMode("login");
+                }}
+              />
 
               <div className="text-center pt-1">
                 <button
