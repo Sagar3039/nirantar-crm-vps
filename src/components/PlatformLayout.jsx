@@ -24,6 +24,7 @@ import QuickNotesWidget from "./QuickNotesWidget";
 import HelpMenu from "@/components/help/HelpMenu";
 import ThemeToggle from "@/components/theme/ThemeToggle";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
+import VerifyContactBanner from "@/components/auth/VerifyContactBanner";
 import { useNoIndex } from "@/hooks/usePageHead";
 
 const platformNavItems = [
@@ -336,6 +337,7 @@ export default function PlatformLayout() {
         </header>
 
         <PlatformStatusBanner isPlatformAdmin />
+        <VerifyContactBanner />
         <main className="flex-1 overflow-y-auto bg-canvas">
           <PageErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<PageLoader />}>

@@ -3,7 +3,8 @@
  * sends it with lib/credentialMail (the platform's email service, else Firebase Auth's own email); a link never comes
  * back to the browser. Every action is limited per person / address and per network.
  *
- *   verify_email     signed in  { continueUrl? }       confirm the address of my login
+ *   verify_email     signed in  { continueUrl? }       confirm the address of my login (a link)
+ *   verify_email_code signed in { step: "send" | "check", code? }  the same with a 6-digit code, while codes can be emailed
  *   change_email     signed in  { newEmail }           move my login to another address (link to the new one, notice to
  *                                                      the old one; the profile follows in auth.ensureUserProfile)
  *   security_notice  signed in  { event }              tell my own address that my password or two-step verification
@@ -16,12 +17,13 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { admin, db } = require("./lib/admin");
 const { requireAuth, requireActiveUser } = require("./lib/guard");
 const { authLink, maskEmail } = require("./lib/emailSafety");
-const { deliverCredentialEmail } = require("./lib/credentialMail");
-const { sendAccountEmailOrOutbox } = require("./lib/devOutbox");
+const { deliverCredentialEmail, platformSender } = require("./lib/credentialMail");
+const { devOutboxEnabled, sendAccountEmailOrOutbox } = require("./lib/devOutbox");
+const { issueCode, redeemCode, CODE_TTL_MS } = require("./lib/loginCodes");
 const { renderSpec: renderEmail } = require("./lib/emailLayout");
 const { enforceSendLimits, enforceDailyLimit, hashKey } = require("./lib/rateLimit");
 const { appUrl, ownAppUrl } = require("./lib/appUrls");
-const { lowerTrim, hasSecondFactor } = require("./lib/loginIdentity");
+const { lowerTrim, hasSecondFactor, emailProven } = require("./lib/loginIdentity");
 const { brandOfLogin } = require("./auth");
 const { clientIp } = require("./observability");
 
@@ -56,6 +58,55 @@ async function verifyEmail(request) {
     }, { brand: agencyName }),
   });
   return { ok: true, sent: res.sent };
+}
+
+/** Email codes need the platform's email service out of AWS test mode (else almost nobody gets them); the link above
+ * goes out whatever the state (Firebase Auth's own email when AWS refuses). Inside the emulators codes go to the outbox. */
+async function emailCodesReady() {
+  if (devOutboxEnabled()) return true;
+  const sender = await platformSender();
+  return Boolean(sender && !sender.test_mode);
+}
+
+/**
+ * Confirm my own address with a 6-digit code instead of the link: { step: "send" } emails it (lib/loginCodes: salted
+ * hash, 10 minutes, one use, 5 wrong tries lock for 15 minutes), { step: "check", code } marks the login's address as
+ * confirmed. Refused with reason "use_link" while codes can't be emailed.
+ */
+async function verifyEmailCode(request) {
+  const auth = requireAuth(request);
+  const login = await admin.auth().getUser(auth.uid);
+  const email = lowerTrim(login.email);
+  if (!email) throw new HttpsError("failed-precondition", "Your login has no email address to confirm.");
+  if (emailProven(login, email)) return { ok: true, verified: true, already_verified: true };
+  const key = `verify_email|${auth.uid}|${email}`; // a new address on the login needs a new code
+  if (request.data?.step === "check") {
+    const code = String(request.data?.code ?? "").replace(/\D/g, "");
+    if (code.length !== 6) throw new HttpsError("invalid-argument", "Enter the 6-digit code.");
+    const res = await redeemCode(key, code);
+    if (res.lockedMinutes) throw new HttpsError("resource-exhausted", `Too many wrong codes. Try again in ${res.lockedMinutes} minute(s).`);
+    if (!res.ok) throw new HttpsError("invalid-argument", "That code is not right or has expired. Check the newest email, or ask for a new code.");
+    await admin.auth().updateUser(auth.uid, { emailVerified: true });
+    return { ok: true, verified: true };
+  }
+  if (!(await emailCodesReady())) {
+    throw new HttpsError("failed-precondition", "Codes by email can't be sent right now. We'll email you a confirmation link instead.", { reason: "use_link" });
+  }
+  await limitPerson(request, "verify_email_code", "code");
+  const issued = await issueCode(key);
+  if (issued.lockedMinutes) throw new HttpsError("resource-exhausted", `Too many wrong codes. Try again in ${issued.lockedMinutes} minute(s).`);
+  const { agencyName } = await brandOfLogin(auth.uid);
+  const res = await sendAccountEmailOrOutbox({
+    to: email, category: "verify_email_code", senderName: agencyName,
+    mail: renderEmail({
+      subject: "Confirm your email address",
+      heading: "Confirm your email address",
+      intro: `Enter this code to confirm that ${email} is your email address. It works once and expires in ${CODE_TTL_MS / 60000} minutes.`,
+      code: issued.code,
+      footer: "If you did not ask for this, ignore this email and share the code with nobody.",
+    }, { brand: agencyName }),
+  });
+  return { ok: true, sent: res.sent, expiresInSeconds: CODE_TTL_MS / 1000, resendInSeconds: 30 };
 }
 
 async function changeEmail(request) {
@@ -148,7 +199,7 @@ function memberLink(request) {
   return require("./growth/memberships").emailPortalLink({ accountId, email, url, ip: clientIp(request.rawRequest) });
 }
 
-const ACTIONS = { verify_email: verifyEmail, change_email: changeEmail, security_notice: securityNotice, member_link: memberLink };
+const ACTIONS = { verify_email: verifyEmail, verify_email_code: verifyEmailCode, change_email: changeEmail, security_notice: securityNotice, member_link: memberLink };
 
 const authEmail = onCall(async (request) => {
   const action = String(request.data?.action || "");

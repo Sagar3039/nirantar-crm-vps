@@ -66,6 +66,14 @@ export async function sendVerificationEmail(continueUrl) {
   return { sent: true };
 }
 
+/**
+ * Confirm my own address with an emailed 6-digit code: step "send" -> { sent, already_verified? }, step "check" with
+ * the code -> { verified }. Refused with details.reason "use_link" while codes can't be emailed (AWS test mode).
+ */
+export async function confirmEmailWithCode(step, code) {
+  return call("authEmail", { action: "verify_email_code", step, ...(code ? { code } : {}) });
+}
+
 /** Link to the new address; the sign-in email changes when it is opened. */
 export async function requestEmailChange(newEmail) {
   return { sent: (await call("authEmail", { action: "change_email", newEmail })).sent === true };

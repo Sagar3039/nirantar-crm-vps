@@ -33,8 +33,8 @@ export async function seed() {
   const now = Date.now();
   const iso = new Date(now).toISOString();
 
-  const createUser = async ({ email, password, name, phone }) => {
-    const login = { password, displayName: name, emailVerified: true, ...(phone ? { phoneNumber: phone } : {}) };
+  const createUser = async ({ email, password, name, phone, unverified = false }) => {
+    const login = { password, displayName: name, emailVerified: !unverified, ...(phone ? { phoneNumber: phone } : {}) };
     const existing = await auth.getUserByEmail(email).catch(() => null);
     if (existing) return (await auth.updateUser(existing.uid, login)).uid;
     return (await auth.createUser({ email, ...login })).uid;
@@ -42,6 +42,7 @@ export async function seed() {
   const ownerUid = await createUser(USERS.owner);
   const staffUid = await createUser(USERS.staff);
   const resetUid = await createUser(USERS.reset);
+  const verifyUid = await createUser(USERS.unverified);
 
   const batch = db.batch();
   const set = (docPath, data) => batch.set(db.doc(docPath), data);
@@ -71,6 +72,12 @@ export async function seed() {
     status: 'active', assigned_subaccounts: [ACCOUNT_ID], onboarding_completed: true, created_at: iso,
   });
 
+  // Neither email nor phone verified (contact-verification.spec.js): the reminder banner, then both verified.
+  set(`Users/${verifyUid}`, {
+    email: USERS.unverified.email, full_name: USERS.unverified.name, display_name: USERS.unverified.name, role: 'staff', agency_id: AGENCY_ID,
+    status: 'active', assigned_subaccounts: [ACCOUNT_ID], onboarding_completed: true, created_at: iso,
+  });
+
   for (const { daysAgo, ...rec } of RECORDINGS) {
     set(`CallRecording/${rec.id}`, {
       ...rec, recording_sid: rec.id, sub_account_id: ACCOUNT_ID, agency_id: AGENCY_ID, status: 'completed', trigger: 'auto',
@@ -88,7 +95,7 @@ export async function seed() {
 
   await batch.commit();
   await app.delete();
-  return { ownerUid, staffUid, resetUid };
+  return { ownerUid, staffUid, resetUid, verifyUid };
 }
 
 // `node tests/e2e/seed.mjs` seeds emulators started by hand (FIRESTORE / AUTH ports from firebase.e2e.json).
