@@ -15,6 +15,28 @@ const serverUnreachable = (err) => UNREACHABLE.includes(err?.code);
 
 const call = async (name, data) => (await httpsCallable(functions, name)(data)).data || {};
 
+/**
+ * Firebase's own email (used only when our server cannot be reached) links to Firebase's page. With a continue URL
+ * that page shows "Continue" back to this app; without one it is a dead end ("You can now sign in"). The return page is
+ * `continueUrl`, else this app's /login.
+ */
+function firebaseLinkSettings(continueUrl) {
+  const origin = typeof window !== "undefined" ? window.location?.origin : null;
+  const url = continueUrl || (origin ? `${origin}/login` : null);
+  return url ? { url } : null;
+}
+/** A return address Firebase refuses (a custom domain not in its authorized domains) never stops the email. */
+const BAD_CONTINUE = ["auth/unauthorized-continue-uri", "auth/invalid-continue-uri", "auth/missing-continue-uri"];
+async function withReturnLink(send, settings) {
+  if (!settings) return send();
+  try {
+    return await send(settings);
+  } catch (err) {
+    if (!BAD_CONTINUE.includes(err?.code)) throw err;
+    return send();
+  }
+}
+
 /** The answer is the same whether or not the address has an account. */
 export async function requestPasswordReset(email) {
   try {
@@ -23,7 +45,7 @@ export async function requestPasswordReset(email) {
     if (!serverUnreachable(err)) throw err;
   }
   try {
-    await sendPasswordResetEmail(auth, email);
+    await withReturnLink((s) => (s ? sendPasswordResetEmail(auth, email, s) : sendPasswordResetEmail(auth, email)), firebaseLinkSettings());
   } catch (err) {
     if (err?.code !== "auth/user-not-found") throw err;
   }
@@ -39,7 +61,8 @@ export async function sendVerificationEmail(continueUrl) {
   } catch (err) {
     if (!serverUnreachable(err)) throw err;
   }
-  await sendEmailVerification(auth.currentUser);
+  const me = auth.currentUser;
+  await withReturnLink((s) => (s ? sendEmailVerification(me, s) : sendEmailVerification(me)), firebaseLinkSettings(continueUrl));
   return { sent: true };
 }
 
