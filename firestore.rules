@@ -322,10 +322,11 @@ service cloud.firestore {
     function privilegedUserFields() {
       // email / phone are identities: the server matches invites and sub-account owners on them, so
       // only verified sign-ins (via Cloud Functions) may set them.
+      // phone_verified: the number a texted code proved for this login; password-reset codes are texted only there.
       // restrict_assigned_data ("only assigned data") limits what the person sees, so they must not clear it themselves.
       // uid / id: server code must never mistake a stored copy for the caller's identity (e.g. owner checks).
       // login_deletion_* / status_before_login_deletion: marks the accountDeletion function sets while it deletes a login.
-      return ['role', 'status', 'agency_id', 'assigned_subaccounts', 'permissions', 'subaccount_access', 'email', 'phone_number', 'phone', 'restrict_assigned_data', 'uid', 'id',
+      return ['role', 'status', 'agency_id', 'assigned_subaccounts', 'permissions', 'subaccount_access', 'email', 'phone_number', 'phone', 'phone_verified', 'restrict_assigned_data', 'uid', 'id',
         'login_deletion_started_at', 'login_deletion_started_by', 'status_before_login_deletion'];
     }
 
@@ -1396,7 +1397,8 @@ service cloud.firestore {
     match /CalendarSecrets/{docId} { allow read, write: if false; }
     // Fixed-window counters for public endpoints (functions/src/lib/rateLimit.js).
     match /RateLimits/{docId} { allow read, write: if false; }
-    // Email sign-in codes (salted hashes, functions/src/lib/loginCodes.js). Functions only.
+    // Sign-in and password-reset codes (salted hashes, functions/src/lib/loginCodes.js) and reset tokens (only their
+    // hash is the id, functions/src/passwordReset.js). Functions only.
     match /LoginCode/{docId} { allow read, write: if false; }
     // Reply-To routing tokens for inbound email (reply+<token>@INBOUND_EMAIL_DOMAIN).
     match /EmailReplyRoute/{docId} { allow read, write: if false; }

@@ -112,8 +112,10 @@ describe('pages (source)', () => {
     const invite = read('src/pages/AcceptInvitation.jsx');
     assert.match(invite, /verifyMail === "sent" \? \(\n\s*<>Open the verification link we emailed/);
     assert.match(invite, /if \(!sent && !alreadyVerified\) throw new Error/);
-    assert.match(read('src/pages/Login.jsx'), /if \(!sent\) \{\n\s*toast\.error\("We couldn't send the reset email/);
-    assert.match(read('src/components/settings/SubAccountStaffManager.jsx'), /if \(sent\) toast\.success\(`We sent a password reset link/);
+    // "Forgot password?" (sign-in and invite pages) and the admins' "Send Password Reset" (Team, Platform Users, staff).
+    assert.match(read('src/components/auth/ResetPasswordDialog.jsx'), /if \(!sent\) \{ setError\("We couldn't send the reset email/);
+    assert.match(read('src/components/auth/sendResetLink.js'), /if \(!sent\) \{\n\s*toast\.error\("The reset email couldn't be sent/);
+    assert.match(read('src/components/settings/SubAccountStaffManager.jsx'), /const handleForgotPassword = \(\) => sendResetLink\(userForm\.email\);/);
     assert.match(read('src/pages/portal/MemberPortal.jsx'), /if \(!sent\) throw new Error\("We couldn’t send the sign-in link/);
   });
 
@@ -121,5 +123,7 @@ describe('pages (source)', () => {
     const regions = JSON.parse(read('functions/src/functionRegions.json'));
     assert.ok(regions['us-west1'].includes('authEmail'));
     assert.deepEqual(JSON.parse(read('functions/src/entryPoints.json')).authEmail, ['src/authEmail.js', 'authEmail']);
+    assert.ok(regions['us-west1'].includes('passwordReset'));
+    assert.deepEqual(JSON.parse(read('functions/src/entryPoints.json')).passwordReset, ['src/passwordReset.js', 'passwordReset']);
   });
 });

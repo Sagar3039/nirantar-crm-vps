@@ -5,8 +5,9 @@ const { ROLES, findUserDocByPhone, isAgencyOwner } = require("./lib/guard");
 const { getPlatformConfig, platformAccessDecision, resolveReferralCode } = require("./agency/platform");
 const { getTwilioCredDoc, listTwilioCredDocs, patchTwilioCredDoc } = require("./lib/credentialsStore");
 const { enforceSendLimits, enforceDailyLimit, hashKey } = require("./lib/rateLimit");
-const { issueLoginCode, redeemLoginCode, CODE_TTL_MS } = require("./lib/loginCodes");
-const { platformSender, sendAccountEmail, accountMailDown, holdAnswer } = require("./lib/credentialMail");
+const { issueLoginCode, redeemLoginCode, issueCode, redeemCode, CODE_TTL_MS } = require("./lib/loginCodes");
+const { platformSender, accountMailDown, holdAnswer } = require("./lib/credentialMail");
+const { devOutboxEnabled, recordOutbox, sendAccountEmailOrOutbox } = require("./lib/devOutbox");
 const { lowerTrim, emailProven, loginWasUsed, hasSecondFactor } = require("./lib/loginIdentity");
 const { renderSpec: renderEmail } = require("./lib/emailLayout");
 const { clientIp } = require("./observability");
@@ -189,38 +190,189 @@ async function checkVerificationLockout(phoneNumber) {
   }
 }
 
+const SMS_SERVICE_MISSING = "SMS authentication service is not configured. Please contact the administrator.";
+
+/** The Twilio Verify credentials texted codes need (null inside the emulators' outbox), else the same error for everyone. */
+async function requireSmsService() {
+  if (devOutboxEnabled()) return null;
+  const creds = await getTwilioVerifyCredentials();
+  if (!creds.accountSid || !creds.authToken || !creds.verifyServiceSid) {
+    console.error("Twilio Verify credentials missing:", {
+      hasAccountSid: Boolean(creds.accountSid),
+      hasAuthToken: Boolean(creds.authToken),
+      hasVerifyServiceSid: Boolean(creds.verifyServiceSid),
+    });
+    throw new HttpsError("failed-precondition", SMS_SERVICE_MISSING);
+  }
+  return creds;
+}
+
+const smsCodeText = (code) => `Your Nirantar CRM verification code is: ${code}`;
+
+/**
+ * Texts a 6-digit code to `phone` (E.164): the platform's Twilio Verify service, which makes, keeps and checks the
+ * code itself (single use, 10 minutes). Inside the emulators the code is ours (lib/loginCodes) and goes to the outbox.
+ * No rate limit here: callers apply theirs first. Throws HttpsError.
+ */
+async function deliverSmsCode(phone, creds = undefined) {
+  if (devOutboxEnabled()) {
+    const issued = await issueCode(`sms_code|${phone}`);
+    if (issued.lockedMinutes) throw lockedError(issued.lockedMinutes);
+    await recordOutbox({ channel: "sms", to: phone, text: smsCodeText(issued.code), category: "verification_code" });
+    return { status: "pending" };
+  }
+  const verify = creds || (await requireSmsService());
+  try {
+    const client = twilio(verify.accountSid, verify.authToken, { timeout: 15000 });
+
+    // Ensure the Twilio Verify Service Friendly Name is branded as "Nirantar CRM"
+    try {
+      const service = await client.verify.v2.services(verify.verifyServiceSid).fetch();
+      if (service.friendlyName !== "Nirantar CRM" && service.friendlyName !== "Nirantar") {
+        await client.verify.v2.services(verify.verifyServiceSid).update({
+          friendlyName: "Nirantar CRM",
+        });
+        console.log(`Updated Twilio Verify service friendlyName from "${service.friendlyName}" to "Nirantar CRM"`);
+      }
+    } catch (nameErr) {
+      console.warn("Could not sync Verify service friendly name:", nameErr.message);
+    }
+
+    const verification = await client.verify.v2
+      .services(verify.verifyServiceSid)
+      .verifications.create({
+        to: phone,
+        channel: "sms",
+      });
+    return { status: verification.status || "pending" };
+  } catch (err) {
+    console.error("Twilio Verify send error:", err.code || err.status, err.message);
+    const code = err.code || err.status;
+    if (code === 21211) {
+      throw new HttpsError("invalid-argument", "Invalid phone number format for SMS delivery.");
+    }
+    if (code === 21608) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Twilio account is in trial mode. The recipient number must be verified in Twilio Console."
+      );
+    }
+    if (code === 60200 || code === 60203) {
+      throw new HttpsError(
+        "resource-exhausted",
+        "Max verification send attempts reached for this phone number. Please wait before retrying."
+      );
+    }
+    throw new HttpsError("unavailable", "Unable to send verification SMS at this moment. Please try again.");
+  }
+}
+
+/**
+ * Checks a texted code for `phone` (E.164, 6 digits). Wrong tries are counted per number: 5 within 15 minutes lock
+ * it for 15 minutes. Resolves when the code is right; throws HttpsError otherwise.
+ */
+async function checkSmsCode(phone, code) {
+  await checkVerificationLockout(phone);
+  if (devOutboxEnabled()) {
+    const res = await redeemCode(`sms_code|${phone}`, code);
+    if (res.lockedMinutes) throw lockedError(res.lockedMinutes);
+    if (!res.ok) throw new HttpsError("invalid-argument", "Invalid verification code. Please check and try again.");
+    return;
+  }
+  const creds = await getTwilioVerifyCredentials();
+  if (!creds.accountSid || !creds.authToken || !creds.verifyServiceSid) {
+    throw new HttpsError("failed-precondition", SMS_SERVICE_MISSING);
+  }
+
+  let verificationCheck;
+  try {
+    const client = twilio(creds.accountSid, creds.authToken, { timeout: 15000 });
+    verificationCheck = await client.verify.v2
+      .services(creds.verifyServiceSid)
+      .verificationChecks.create({
+        to: phone,
+        code,
+      });
+  } catch (err) {
+    console.error("Twilio Verify check error:", err.code || err.status, err.message);
+    const codeNum = err.code || err.status;
+    if (codeNum === 20404 || codeNum === 60200) {
+      await recordVerificationAttempt(phone, false);
+      throw new HttpsError("not-found", "Verification code has expired or was not requested. Please request a new OTP.");
+    }
+    if (codeNum === 60202) {
+      await recordVerificationAttempt(phone, false);
+      throw new HttpsError("resource-exhausted", "Max verification check attempts reached for this code. Please request a new OTP.");
+    }
+    throw new HttpsError("unavailable", "Verification check service temporarily unavailable. Please try again.");
+  }
+
+  if (verificationCheck.status !== "approved") {
+    await recordVerificationAttempt(phone, false);
+    throw new HttpsError("invalid-argument", "Invalid verification code. Please check and try again.");
+  }
+  await recordVerificationAttempt(phone, true);
+}
+
+/**
+ * The phone number on file for an email address (signing in by text with only the email typed), or null.
+ * Same lookup as before: the profile carrying the address, else the login's own number.
+ */
+async function phoneForEmail(cleanEmail) {
+  const emailSnap = await db.collection("Users").where("email", "==", cleanEmail).limit(1).get();
+  if (!emailSnap.empty) {
+    const uData = emailSnap.docs[0].data() || {};
+    if (uData.phone_number || uData.phone) return uData.phone_number || uData.phone;
+  }
+  try {
+    const authUser = await admin.auth().getUserByEmail(cleanEmail);
+    if (authUser?.phoneNumber) return authUser.phoneNumber;
+  } catch { /* no login */ }
+  return null;
+}
+
+const SMS_BY_EMAIL_LIMITS = { cooldownMs: OTP_SEND_COOLDOWN_MS, max: OTP_SEND_MAX_PER_WINDOW, windowMs: OTP_SEND_WINDOW_MS, ipMax: OTP_IP_MAX_PER_WINDOW };
+
+/**
+ * "Text me a code" with only an email typed. The answer, the limits and the time it takes are the same whether or not
+ * the address has an account with a phone number, and the number is never shown (not even its last digits).
+ */
+async function sendSmsCodeForEmail({ cleanEmail, countryCode, ip }) {
+  const startedAt = Date.now();
+  if (cleanEmail.length > 254 || !EMAIL_REGEX.test(cleanEmail)) throw new HttpsError("invalid-argument", "Please enter a valid email address.");
+  const creds = await requireSmsService(); // not set up: everyone hears it alike
+  await enforceSendLimits({ bucket: "send_sms_for_email", key: hashKey(cleanEmail), ip, ipBucket: "send_sms_for_email_ip", target: "email address", ...SMS_BY_EMAIL_LIMITS });
+  const raw = await phoneForEmail(cleanEmail);
+  const phone = raw ? normalizePhoneNumber(raw, countryCode || "91") : null;
+  if (phone && isValidE164(phone)) {
+    try {
+      await enforceOtpSendRateLimit(phone, null);
+      await deliverSmsCode(phone, creds);
+    } catch (err) {
+      // Told apart from "no account" only in the log.
+      console.warn("[sendOtp] code for an email address not texted:", err?.code || err?.message);
+    }
+  }
+  await holdAnswer(startedAt);
+  return {
+    success: true,
+    status: "pending",
+    message: "If this email address has an account with a phone number, we texted that number a 6-digit code.",
+    phoneNumber: null,
+    phoneHint: null,
+  };
+}
+
 /**
  * Core send OTP logic.
  */
 async function handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode, channel }) {
   if (channel === "email") return sendEmailCode({ email, mode, ip: clientIp });
   const cleanEmail = email ? email.trim().toLowerCase() : null;
-  let rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
+  const rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
 
-  // If phone number is not supplied but email is, resolve the registered phone number from Firestore / Auth
-  if (!rawPhone && cleanEmail) {
-    const emailSnap = await db.collection("Users").where("email", "==", cleanEmail).limit(1).get();
-    if (!emailSnap.empty) {
-      const uData = emailSnap.docs[0].data() || {};
-      if (uData.phone_number || uData.phone) {
-        rawPhone = uData.phone_number || uData.phone;
-      }
-    }
-    if (!rawPhone) {
-      try {
-        const authUser = await admin.auth().getUserByEmail(cleanEmail);
-        if (authUser?.phoneNumber) {
-          rawPhone = authUser.phoneNumber;
-        }
-      } catch {}
-    }
-    if (!rawPhone) {
-      throw new HttpsError(
-        "not-found",
-        "No account found with this email, or no phone number is linked. Please enter your phone number to sign up or log in."
-      );
-    }
-  }
+  // Only an email typed: text the number on file for it, never saying whether there is one.
+  if (!rawPhone && cleanEmail) return sendSmsCodeForEmail({ cleanEmail, countryCode, ip: clientIp });
 
   if (!rawPhone) {
     throw new HttpsError("invalid-argument", "Please provide your phone number or registered email address.");
@@ -259,70 +411,16 @@ async function handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode, 
   // Rate limiting check
   await enforceOtpSendRateLimit(normalizedPhone, clientIp);
 
-  const creds = await getTwilioVerifyCredentials();
-  if (!creds.accountSid || !creds.authToken || !creds.verifyServiceSid) {
-    console.error("Twilio Verify credentials missing:", {
-      hasAccountSid: Boolean(creds.accountSid),
-      hasAuthToken: Boolean(creds.authToken),
-      hasVerifyServiceSid: Boolean(creds.verifyServiceSid),
-    });
-    throw new HttpsError(
-      "failed-precondition",
-      "SMS authentication service is not configured. Please contact the administrator."
-    );
-  }
-
-  try {
-    const client = twilio(creds.accountSid, creds.authToken, { timeout: 15000 });
-
-    // Ensure the Twilio Verify Service Friendly Name is branded as "Nirantar CRM"
-    try {
-      const service = await client.verify.v2.services(creds.verifyServiceSid).fetch();
-      if (service.friendlyName !== "Nirantar CRM" && service.friendlyName !== "Nirantar") {
-        await client.verify.v2.services(creds.verifyServiceSid).update({
-          friendlyName: "Nirantar CRM",
-        });
-        console.log(`Updated Twilio Verify service friendlyName from "${service.friendlyName}" to "Nirantar CRM"`);
-      }
-    } catch (nameErr) {
-      console.warn("Could not sync Verify service friendly name:", nameErr.message);
-    }
-
-    const verification = await client.verify.v2
-      .services(creds.verifyServiceSid)
-      .verifications.create({
-        to: normalizedPhone,
-        channel: "sms",
-      });
-
-    return {
-      success: true,
-      status: verification.status || "pending",
-      message: "If the phone number is valid, an OTP has been sent via SMS.",
-      // When the caller only typed an e-mail, show a masked number - never the full one.
-      phoneNumber: phoneNumber ? normalizedPhone : null,
-      phoneHint: `•••• ${normalizedPhone.slice(-4)}`,
-    };
-  } catch (err) {
-    console.error("Twilio Verify send error:", err.code || err.status, err.message);
-    const code = err.code || err.status;
-    if (code === 21211) {
-      throw new HttpsError("invalid-argument", "Invalid phone number format for SMS delivery.");
-    }
-    if (code === 21608) {
-      throw new HttpsError(
-        "failed-precondition",
-        "Twilio account is in trial mode. The recipient number must be verified in Twilio Console."
-      );
-    }
-    if (code === 60200 || code === 60203) {
-      throw new HttpsError(
-        "resource-exhausted",
-        "Max verification send attempts reached for this phone number. Please wait before retrying."
-      );
-    }
-    throw new HttpsError("unavailable", "Unable to send verification SMS at this moment. Please try again.");
-  }
+  const creds = await requireSmsService();
+  const verification = await deliverSmsCode(normalizedPhone, creds);
+  return {
+    success: true,
+    status: verification.status,
+    message: "If the phone number is valid, an OTP has been sent via SMS.",
+    // The caller typed this number: nothing new is told by echoing it.
+    phoneNumber: normalizedPhone,
+    phoneHint: null,
+  };
 }
 
 /** Platform Settings: maintenance mode (everyone but platform admins) and closed self sign-up. Throws when refused. */
@@ -532,6 +630,7 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
       userProfile = {
         phone_number: normalizedPhone,
         phone: normalizedPhone,
+        phone_verified: normalizedPhone, // passwordReset texts codes only to a number proven like this
         email: matchedInvitedDoc.email || firebaseUser.email || null,
         display_name: displayName || matchedInvitedDoc.display_name || firebaseUser.displayName || `User ${normalizedPhone.slice(-4)}`,
         first_name: extra.firstName || matchedInvitedDoc.first_name || null,
@@ -565,6 +664,7 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
         // Staff member created by admin: DO NOT create an agency!
         userProfile = {
           phone_number: normalizedPhone,
+          phone_verified: normalizedPhone, // passwordReset texts codes only to a number proven like this
           email: userEmail || firebaseUser.email || null,
           display_name: displayName || firebaseUser.displayName || `User ${normalizedPhone.slice(-4)}`,
           first_name: extra.firstName || null,
@@ -612,6 +712,7 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
 
         userProfile = {
           phone_number: normalizedPhone,
+          phone_verified: normalizedPhone, // passwordReset texts codes only to a number proven like this
           email: userEmail || firebaseUser.email || null,
           display_name: resolvedName,
           first_name: extra.firstName || null,
@@ -634,6 +735,8 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
     userProfile = userSnap.data() || {};
     const patch = { updated_at: now };
     if (!userProfile.phone_number) patch.phone_number = normalizedPhone;
+    // This login holder just proved the number (passwordReset texts codes only to a number proven like this).
+    if (userProfile.phone_verified !== normalizedPhone) patch.phone_verified = normalizedPhone;
     if (userEmail && !userProfile.email) patch.email = userEmail;
     if (displayName && (!userProfile.display_name || userProfile.display_name.startsWith("+"))) patch.display_name = displayName;
     if (extra.firstName) patch.first_name = extra.firstName;
@@ -695,7 +798,7 @@ async function sendEmailCode({ email, mode, ip }) {
   const startedAt = Date.now();
   if (mode === "signup") throw new HttpsError("invalid-argument", "Email codes are for signing in to an existing account.");
   const address = cleanAddress(email);
-  if (!(await platformSender())) {
+  if (!devOutboxEnabled() && !(await platformSender())) {
     throw new HttpsError("failed-precondition", "Email codes are not set up yet. Please sign in with your password.");
   }
   const key = hashKey(address);
@@ -711,7 +814,7 @@ async function sendEmailCode({ email, mode, ip }) {
   let sent = !accountMailDown("platform");
   if (found) {
     const { agencyName: brand } = await require("./auth").brandOfLogin(found.login.uid);
-    const res = await sendAccountEmail({
+    const res = await sendAccountEmailOrOutbox({
       to: address, category: "login_code", senderName: brand,
       mail: renderEmail({
         subject: `Your ${brand} sign-in code`,
@@ -774,30 +877,17 @@ async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstNam
   if (channel === "email") return verifyEmailCode({ email, code, ip: clientIp });
   const cleanEmail = email ? email.trim().toLowerCase() : null;
   let rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
-
-  if (!rawPhone && cleanEmail) {
-    const emailSnap = await db.collection("Users").where("email", "==", cleanEmail).limit(1).get();
-    if (!emailSnap.empty) {
-      const uData = emailSnap.docs[0].data() || {};
-      if (uData.phone_number || uData.phone) {
-        rawPhone = uData.phone_number || uData.phone;
-      }
-    }
-    if (!rawPhone) {
-      try {
-        const authUser = await admin.auth().getUserByEmail(cleanEmail);
-        if (authUser?.phoneNumber) {
-          rawPhone = authUser.phoneNumber;
-        }
-      } catch {}
-    }
-  }
-
-  if (!rawPhone) {
+  if (!rawPhone && !cleanEmail) {
     throw new HttpsError("invalid-argument", "Phone number or registered email is required.");
   }
   if (!code || typeof code !== "string" || code.trim().length !== 6) {
     throw new HttpsError("invalid-argument", "A 6-digit verification code is required.");
+  }
+
+  // Only an email typed: an address without a number on file hears what a wrong code hears.
+  if (!rawPhone) rawPhone = await phoneForEmail(cleanEmail);
+  if (!rawPhone) {
+    throw new HttpsError("invalid-argument", "Invalid verification code. Please check and try again.");
   }
 
   const normalizedPhone = normalizePhoneNumber(rawPhone, countryCode || "91");
@@ -810,47 +900,8 @@ async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstNam
     throw new HttpsError("invalid-argument", "Verification code must contain 6 digits.");
   }
 
-  // Check lockout
-  await checkVerificationLockout(normalizedPhone);
-
-  const creds = await getTwilioVerifyCredentials();
-  if (!creds.accountSid || !creds.authToken || !creds.verifyServiceSid) {
-    throw new HttpsError(
-      "failed-precondition",
-      "SMS authentication service is not configured. Please contact administrator."
-    );
-  }
-
-  let verificationCheck;
-  try {
-    const client = twilio(creds.accountSid, creds.authToken, { timeout: 15000 });
-    verificationCheck = await client.verify.v2
-      .services(creds.verifyServiceSid)
-      .verificationChecks.create({
-        to: normalizedPhone,
-        code: cleanCode,
-      });
-  } catch (err) {
-    console.error("Twilio Verify check error:", err.code || err.status, err.message);
-    const codeNum = err.code || err.status;
-    if (codeNum === 20404 || codeNum === 60200) {
-      await recordVerificationAttempt(normalizedPhone, false);
-      throw new HttpsError("not-found", "Verification code has expired or was not requested. Please request a new OTP.");
-    }
-    if (codeNum === 60202) {
-      await recordVerificationAttempt(normalizedPhone, false);
-      throw new HttpsError("resource-exhausted", "Max verification check attempts reached for this code. Please request a new OTP.");
-    }
-    throw new HttpsError("unavailable", "Verification check service temporarily unavailable. Please try again.");
-  }
-
-  if (verificationCheck.status !== "approved") {
-    await recordVerificationAttempt(normalizedPhone, false);
-    throw new HttpsError("invalid-argument", "Invalid verification code. Please check and try again.");
-  }
-
-  // Successful verification
-  await recordVerificationAttempt(normalizedPhone, true);
+  // Lockout, then the code itself (Twilio Verify, or ours inside the emulators)
+  await checkSmsCode(normalizedPhone, cleanCode);
 
   // Resolve or create user & issue Firebase Custom Token
   try {
@@ -915,7 +966,9 @@ async function computeAuthConfig(now = Date.now()) {
   }
   // Not offered while AWS only delivers to verified addresses: almost nobody would get the code.
   const mail = await platformSender();
-  const value = { sms_enabled: smsEnabled, email_code_enabled: Boolean(mail && !mail.test_mode), needs_bootstrap: needsBootstrap };
+  // Inside the emulators codes go to the outbox (lib/devOutbox), so both kinds can be tried there.
+  const outbox = devOutboxEnabled();
+  const value = { sms_enabled: smsEnabled || outbox, email_code_enabled: Boolean(mail && !mail.test_mode) || outbox, needs_bootstrap: needsBootstrap };
   _authConfigCache = { at: now, value };
   return value;
 }
@@ -970,38 +1023,8 @@ const linkPhoneNumber = onCall({ cors: true }, async (request) => {
     throw new HttpsError("invalid-argument", "Invalid phone number format.");
   }
 
-  // Check lockout
-  await checkVerificationLockout(normalizedPhone);
-
-  const creds = await getTwilioVerifyCredentials();
-  if (!creds.accountSid || !creds.authToken || !creds.verifyServiceSid) {
-    throw new HttpsError(
-      "failed-precondition",
-      "SMS authentication service is not configured. Please contact administrator."
-    );
-  }
-
-  let verificationCheck;
-  try {
-    const client = twilio(creds.accountSid, creds.authToken, { timeout: 15000 });
-    verificationCheck = await client.verify.v2
-      .services(creds.verifyServiceSid)
-      .verificationChecks.create({
-        to: normalizedPhone,
-        code: code.trim().replace(/\D/g, ""),
-      });
-  } catch (err) {
-    console.error("Twilio Verify link check error:", err.message);
-    await recordVerificationAttempt(normalizedPhone, false);
-    throw new HttpsError("invalid-argument", "Invalid or expired verification code.");
-  }
-
-  if (verificationCheck.status !== "approved") {
-    await recordVerificationAttempt(normalizedPhone, false);
-    throw new HttpsError("invalid-argument", "Invalid verification code.");
-  }
-
-  await recordVerificationAttempt(normalizedPhone, true);
+  // Lockout, then the code itself (Twilio Verify, or ours inside the emulators)
+  await checkSmsCode(normalizedPhone, code.trim().replace(/\D/g, ""));
 
   // Uniqueness check: ensure phone is not owned by another user
   const phoneOwner = await findUserDocByPhone(normalizedPhone);
@@ -1019,6 +1042,7 @@ const linkPhoneNumber = onCall({ cors: true }, async (request) => {
   await userRef.update({
     phone_number: normalizedPhone,
     phone: normalizedPhone,
+    phone_verified: normalizedPhone, // passwordReset texts codes only to a number proven like this
     updated_at: now,
   });
 
@@ -1111,4 +1135,12 @@ module.exports = {
   handleSendOtp,
   handleVerifyOtp,
   resolveOrCreateOtpUser,
+  // for passwordReset.js
+  openCodeSession,
+  platformGate,
+  requireSmsService,
+  deliverSmsCode,
+  checkSmsCode,
+  getTwilioVerifyCredentials,
+  enforceOtpSendRateLimit,
 };

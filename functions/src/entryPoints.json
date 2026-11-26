@@ -648,6 +648,10 @@
     "src/voiceWebhooks.js",
     "outboundCallStatus"
   ],
+  "passwordReset": [
+    "src/passwordReset.js",
+    "passwordReset"
+  ],
   "payments": [
     "src/billing/api.js",
     "payments"

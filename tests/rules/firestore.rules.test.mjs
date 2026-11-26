@@ -158,6 +158,8 @@ describe('firestore.rules (emulator)', { skip }, () => {
     it('nobody can change their own sign-in e-mail or phone (the server matches owners and invites on them)', async () => {
       await assertFails(ref(as('staffS1'), 'Users', 'staffS1').update({ email: 'owner@other-client.com' }));
       await assertFails(ref(as('staffS1'), 'Users', 'staffS1').update({ phone_number: '+15550000000' }));
+      // the number password-reset codes are texted to: only a texted code (Cloud Functions) proves it
+      await assertFails(ref(as('staffS1'), 'Users', 'staffS1').update({ phone_verified: '+15550000000' }));
       await assertFails(ref(as('staffS1'), 'Users', 'staffS1').update({ phone: '+15550000000' }));
     });
     it('nobody can edit someone else\'s profile', () => assertFails(ref(as('staffS1'), 'Users', 'adminS1').update({ display_name: 'x' })));

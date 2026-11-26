@@ -9,14 +9,14 @@ import {
   InputOTPSlot,
   InputOTPSeparator,
 } from '@/components/ui/input-otp';
-import { Loader2, RotateCw, ArrowLeft, CheckCircle2, AlertCircle, ShieldCheck, LogOut, Lock, Eye, EyeOff, Mail, Phone, Key } from 'lucide-react';
+import { Loader2, RotateCw, ArrowLeft, CheckCircle2, AlertCircle, ShieldCheck, LogOut, Lock, Eye, EyeOff, Mail, Phone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { toast } from 'sonner';
 import { getMultiFactorResolver, TotpMultiFactorGenerator } from 'firebase/auth';
 import { httpsCallable } from "@/lib/callable";
 import { auth, functions } from '@/lib/firebase';
-import { requestPasswordReset, sendVerificationEmail } from '@/lib/accountEmails';
+import { sendVerificationEmail } from '@/lib/accountEmails';
+import ResetPasswordDialog from '@/components/auth/ResetPasswordDialog';
 import { cn } from '@/lib/utils';
 
 import { COUNTRIES } from '@/utils/countries';
@@ -30,6 +30,9 @@ const COUNTRY_CODES = COUNTRIES.map((c) => ({
   country: c.code,
   label: `${getCountryFlag(c.code)} +${c.dialCode} (${c.name})`,
 }));
+
+// Sign-up refused because the email or phone already has an account: offer a password reset instead of a dead end.
+const ALREADY_REGISTERED = /already (registered|associated|belongs)/i;
 
 const readReferral = () => { try { return localStorage.getItem(REFERRAL_KEY) || undefined; } catch { return undefined; } };
 
@@ -73,7 +76,6 @@ export default function Login({ defaultMode = 'login' }) {
   const [showPassword, setShowPassword] = useState(false);
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
   const [forgotPasswordEmail, setForgotPasswordEmail] = useState('');
-  const [sendingReset, setSendingReset] = useState(false);
 
   // Form Fields
   const [firstName, setFirstName] = useState('');
@@ -88,11 +90,10 @@ export default function Login({ defaultMode = 'login' }) {
   const [step, setStep] = useState('form'); // 'form' | 'otp'
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [offerReset, setOfferReset] = useState(false); // the error is solved by a password reset link
+  const [offerReset, setOfferReset] = useState(false); // the error is solved by resetting the password
   const [countdown, setCountdown] = useState(0);
+  // The number the code was texted to, when the person typed one (typed only an email: never shown, not even masked).
   const [formattedPhone, setFormattedPhone] = useState('');
-  // What we show: the server only returns a masked number when the user typed just an e-mail.
-  const [phoneHint, setPhoneHint] = useState('');
 
   const timerRef = useRef(null);
 
@@ -228,13 +229,15 @@ export default function Login({ defaultMode = 'login' }) {
     if (password !== confirmPassword) { setError('The two passwords do not match.'); return; }
     setLoading(true);
     try {
+      setOfferReset(false);
       const created = await signupWithEmail(cleanEmail, password, `${firstName.trim()} ${lastName.trim()}`.trim());
       // Confirm the address (needed later for invites restricted to it); never blocks sign-up.
       if (created) sendVerificationEmail().catch(() => {});
     } catch (err) {
       const code = err?.code || '';
+      setOfferReset(code === 'auth/email-already-in-use');
       setError(
-        code === 'auth/email-already-in-use' ? 'An account with this email already exists. Sign in instead, or reset your password.'
+        code === 'auth/email-already-in-use' ? 'An account with this email already exists. Sign in instead, or reset your password with a code.'
           : code === 'auth/weak-password' ? 'That password is too weak. Use at least 8 characters with letters and numbers.'
           : code === 'auth/operation-not-allowed' ? 'Email sign-up is turned off for this app. Ask the administrator to enable Email/Password in Firebase Authentication.'
           : err?.message || 'Could not create your account.'
@@ -302,7 +305,6 @@ export default function Login({ defaultMode = 'login' }) {
         mode: isGoogleLinking ? 'login' : authMode,
       });
       setFormattedPhone(res?.phoneNumber || fullPhone || '');
-      setPhoneHint(res?.phoneHint || res?.phoneNumber || fullPhone || '');
       setCodeChannel('sms');
       setStep('otp');
       setOtp('');
@@ -312,6 +314,7 @@ export default function Login({ defaultMode = 'login' }) {
       if (msg.includes('SMS authentication service is not configured') || msg.includes('SMS authentication')) {
         msg = 'SMS authentication is not configured yet. Please sign in using your Password, or contact your administrator to configure SMS.';
       }
+      setOfferReset(isSignUp && ALREADY_REGISTERED.test(msg));
       setError(msg);
     } finally {
       setLoading(false);
@@ -389,6 +392,7 @@ export default function Login({ defaultMode = 'login' }) {
       }
     } catch (err) {
       if (handleCodeRefused(err)) return;
+      setOfferReset(isSignUp && ALREADY_REGISTERED.test(err.message || ''));
       setError(err.message || 'Invalid or expired verification code. Please try again.');
     } finally {
       setLoading(false);
@@ -464,29 +468,18 @@ export default function Login({ defaultMode = 'login' }) {
     }
   };
 
-  const handleForgotPassword = async (e) => {
-    if (e) e.preventDefault();
-    const cleanEmail = forgotPasswordEmail.trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      toast.error('Please enter a valid email address.');
-      return;
-    }
-    setSendingReset(true);
-    try {
-      const { sent } = await requestPasswordReset(cleanEmail);
-      if (!sent) {
-        toast.error("We couldn't send the reset email right now. Try again in a few minutes.");
-        return;
-      }
-      toast.success(`If there is an account for ${cleanEmail}, we sent it a reset link. Check your inbox and spam folder.`);
-      setForgotPasswordOpen(false);
-      setForgotPasswordEmail('');
-    } catch (err) {
-      console.error('Forgot password error:', err);
-      toast.error(err.message || 'Failed to send password reset email.');
-    } finally {
-      setSendingReset(false);
-    }
+  /** 'Forgot password?', or a reset offered by an error: the code / link dialog, starting from what was typed. */
+  const openReset = (identifier) => { setForgotPasswordEmail(identifier || ''); setForgotPasswordOpen(true); };
+
+  /** Password changed without signing in (two-step verification is on): back to the password form. */
+  const handleResetDone = ({ signedIn, identifier }) => {
+    if (signedIn) return; // onAuthStateChanged takes over from here
+    if (identifier && identifier.includes('@')) setEmail(identifier.toLowerCase());
+    setPassword('');
+    setAuthMode('login');
+    if (location.pathname === '/signup') navigate('/login', { replace: true });
+    chooseMethod('password');
+    setStep('form');
   };
 
   return (
@@ -599,7 +592,9 @@ export default function Login({ defaultMode = 'login' }) {
               {step === 'otp'
                 ? codeChannel === 'email'
                   ? `If there is an account for ${email.trim()}, we sent it a 6-digit code. It expires in 10 minutes.`
-                  : `Enter the 6-digit SMS code sent to ${phoneHint || formattedPhone}`
+                  : formattedPhone
+                  ? `Enter the 6-digit SMS code sent to ${formattedPhone}`
+                  : 'If this email address has an account with a phone number, we texted that number a 6-digit code.'
                 : isGoogleLinking
                 ? `Connected as ${user?.email}. Enter your phone number to complete verification.`
                 : isSignUp
@@ -639,10 +634,10 @@ export default function Login({ defaultMode = 'login' }) {
                   {offerReset && (
                     <button
                       type="button"
-                      onClick={() => { setForgotPasswordEmail(email); setForgotPasswordOpen(true); }}
+                      onClick={() => openReset(email.trim() || (isSignUp && phoneNumber.trim() ? `+${countryCode}${phoneNumber.trim().replace(/\D/g, '')}` : ''))}
                       className="font-bold text-[#7aa2ff] hover:text-[#9cbaff] underline cursor-pointer text-[11px] block mt-1"
                     >
-                      Email me a reset link →
+                      Reset password with a code →
                     </button>
                   )}
                 </div>
@@ -758,10 +753,7 @@ export default function Login({ defaultMode = 'login' }) {
                       </Label>
                       <button
                         type="button"
-                        onClick={() => {
-                          setForgotPasswordEmail(email);
-                          setForgotPasswordOpen(true);
-                        }}
+                        onClick={() => openReset(email.trim())}
                         className="text-[11px] text-[#5b8dff] hover:underline font-medium cursor-pointer"
                       >
                         Forgot password?
@@ -1024,7 +1016,7 @@ export default function Login({ defaultMode = 'login' }) {
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div className="rounded-[8px] border border-[#23252a] bg-[#141516] p-3.5 text-xs text-[#d0d6e0] flex items-center justify-between">
                 <div>
-                  {codeChannel === 'sms' && <p className="font-bold text-[#f7f8f8]">{phoneHint || formattedPhone}</p>}
+                  {codeChannel === 'sms' && formattedPhone && <p className="font-bold text-[#f7f8f8]">{formattedPhone}</p>}
                   <p className={codeChannel === 'sms' ? "text-[11px] text-[#8a8f98]" : "font-bold text-[#f7f8f8] break-all"}>{isGoogleLinking ? user?.email : email}</p>
                 </div>
                 <button
@@ -1186,57 +1178,15 @@ export default function Login({ defaultMode = 'login' }) {
         </DialogContent>
       </Dialog>
 
-      {/* Forgot Password Dialog */}
-      <Dialog open={forgotPasswordOpen} onOpenChange={setForgotPasswordOpen}>
-        <DialogContent className="max-w-md rounded-[8px] p-6 shadow-2xl">
-          <DialogHeader>
-            <div className="w-10 h-10 rounded-[8px] bg-[#2563eb]/15 text-[#5b8dff] flex items-center justify-center mb-2">
-              <Key className="w-5 h-5" />
-            </div>
-            <DialogTitle className="text-lg font-bold text-[#f7f8f8]">
-              Reset Your Password
-            </DialogTitle>
-            <DialogDescription className="text-xs text-[#8a8f98]">
-              Enter your registered email address and we'll send you instructions to set a new password.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleForgotPassword} className="space-y-4 py-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="resetEmail" className="text-xs font-bold text-[#d0d6e0]">
-                Email Address
-              </Label>
-              <Input
-                id="resetEmail"
-                type="email"
-                placeholder="you@company.com"
-                value={forgotPasswordEmail}
-                onChange={(e) => setForgotPasswordEmail(e.target.value)}
-                required
-                className="h-10 rounded-[8px] border-[#23252a] text-xs"
-              />
-            </div>
-
-            <DialogFooter className="pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setForgotPasswordOpen(false)}
-                className="rounded-[12px] text-xs"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                disabled={sendingReset || !forgotPasswordEmail.trim()}
-                className="rounded-[12px] text-xs bg-blue-600 hover:bg-[#3b76f6] text-white font-bold"
-              >
-                {sendingReset ? "Sending…" : "Send Reset Link"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {/* Forgot password: a code by email / text, or the reset link */}
+      <ResetPasswordDialog
+        open={forgotPasswordOpen}
+        onOpenChange={setForgotPasswordOpen}
+        initialIdentifier={forgotPasswordEmail}
+        emailCode={emailCodeEnabled}
+        sms={smsEnabled}
+        onDone={handleResetDone}
+      />
     </div>
   );
 }

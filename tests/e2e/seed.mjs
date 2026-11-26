@@ -33,13 +33,15 @@ export async function seed() {
   const now = Date.now();
   const iso = new Date(now).toISOString();
 
-  const createUser = async ({ email, password, name }) => {
+  const createUser = async ({ email, password, name, phone }) => {
+    const login = { password, displayName: name, emailVerified: true, ...(phone ? { phoneNumber: phone } : {}) };
     const existing = await auth.getUserByEmail(email).catch(() => null);
-    if (existing) return (await auth.updateUser(existing.uid, { password, displayName: name, emailVerified: true })).uid;
-    return (await auth.createUser({ email, password, displayName: name, emailVerified: true })).uid;
+    if (existing) return (await auth.updateUser(existing.uid, login)).uid;
+    return (await auth.createUser({ email, ...login })).uid;
   };
   const ownerUid = await createUser(USERS.owner);
   const staffUid = await createUser(USERS.staff);
+  const resetUid = await createUser(USERS.reset);
 
   const batch = db.batch();
   const set = (docPath, data) => batch.set(db.doc(docPath), data);
@@ -52,7 +54,8 @@ export async function seed() {
   });
 
   set(`Users/${ownerUid}`, {
-    email: USERS.owner.email, full_name: USERS.owner.name, role: 'agency_owner', agency_id: AGENCY_ID, agency_access: true,
+    // A phone on file: with texted codes on (the emulators' outbox), agency owners without one are asked to verify one first.
+    email: USERS.owner.email, phone_number: '+919000000001', full_name: USERS.owner.name, role: 'agency_owner', agency_id: AGENCY_ID, agency_access: true,
     status: 'active', assigned_subaccounts: [ACCOUNT_ID], onboarding_completed: true, created_at: iso,
   });
   // Staff: Payments switched off (shown locked, with "ask for access"), contacts allowed without import / export.
@@ -60,6 +63,12 @@ export async function seed() {
     email: USERS.staff.email, full_name: USERS.staff.name, role: 'staff', agency_id: AGENCY_ID, status: 'active',
     assigned_subaccounts: [ACCOUNT_ID], onboarding_completed: true, created_at: iso,
     permissions: { payments: { enabled: false }, contacts: { enabled: true, export_contacts: false, import_contacts: false } },
+  });
+
+  // Signs in by password, emailed code and texted code, and resets its password (password-reset.spec.js).
+  set(`Users/${resetUid}`, {
+    email: USERS.reset.email, phone_number: USERS.reset.phone, full_name: USERS.reset.name, display_name: USERS.reset.name, role: 'staff', agency_id: AGENCY_ID,
+    status: 'active', assigned_subaccounts: [ACCOUNT_ID], onboarding_completed: true, created_at: iso,
   });
 
   for (const { daysAgo, ...rec } of RECORDINGS) {
@@ -79,7 +88,7 @@ export async function seed() {
 
   await batch.commit();
   await app.delete();
-  return { ownerUid, staffUid };
+  return { ownerUid, staffUid, resetUid };
 }
 
 // `node tests/e2e/seed.mjs` seeds emulators started by hand (FIRESTORE / AUTH ports from firebase.e2e.json).
