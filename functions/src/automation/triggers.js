@@ -261,13 +261,18 @@ const testWorkflow = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
 
 // ---- Wait-step resume (every minute) ---------------------------------------
 
-// First the time-based triggers (scheduler, task due reminders, legacy task completions, new reviews - sweeps.js,
-// at most ~60 s; their runs are queued), then the resume worker loops over due runs for up to ~480 s (5 at a time,
+// First the team's notification emails waiting to go out (lib/notifyEmail.js, at most ~50 s) side by side with the
+// time-based triggers (scheduler, task due reminders, legacy task completions, new reviews - sweeps.js, at most ~60 s;
+// their runs are queued), then the resume worker loops over due runs for up to ~480 s (5 at a time,
 // each claimed in a transaction), see runner.resumeDueRuns.
 const automationResumeWaiting = onSchedule(
   { schedule: "every 1 minutes", timeoutSeconds: 540, memory: "512MiB", secrets: MAILBOX_SECRETS, retryCount: 0 },
   async () => {
-    const sweeps = await require("./sweeps").runMinuteSweeps().catch((err) => { console.error("[automation] minute sweeps failed:", err); return null; });
+    const [sweeps, mail] = await Promise.all([
+      require("./sweeps").runMinuteSweeps().catch((err) => { console.error("[automation] minute sweeps failed:", err); return null; }),
+      require("../lib/notifyEmail").flushNotificationEmails({ deadline: Date.now() + 50000 }),
+    ]);
+    if (mail.emails || mail.failed) console.log("[automation] notification emails:", mail);
     if (sweeps && Object.values(sweeps).some((r) => r && (r.fired || r.enrolled))) console.log("[automation] minute sweeps:", sweeps);
     const result = await resumeDueRuns({ batchSize: 100 });
     if (result.resumed || result.stale) console.log("[automation] resume sweep:", result);

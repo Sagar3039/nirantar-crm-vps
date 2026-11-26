@@ -29,7 +29,9 @@ const { onRequest, HttpsError } = require("firebase-functions/v2/https");
 const H = require("./liveChatHelpers");
 const { lastActivityPatch } = require("../lib/lastActivity");
 const appUrls = require("../lib/appUrls");
-const { isChannelDnd, cleanAttachments, replyRouteToken, buildReplyToAddress } = require("./helpers");
+const { cleanAttachments, replyRouteToken, buildReplyToAddress } = require("./helpers");
+const { brandOf } = require("../lib/emailLayout");
+const { contactRefuses, logNotSent } = require("../lib/transactionalEmail");
 
 const LIMITS = {
   startPerIp: 10,
@@ -543,18 +545,19 @@ function createLiveChat(overrides = {}) {
       created_at: now,
     });
 
-    // GoHighLevel-style fallback: a visitor who has left the chat also gets the reply by email.
+    // GoHighLevel-style fallback: a visitor who has left the chat also gets the reply by email. They asked the question,
+    // so an unsubscribe from the business's emails does not stop the answer; Do Not Disturb on all channels does.
     let emailed = false;
-    if (H.visitorAway(session, nowMs()) && H.isEmail(String(contact.email || "").toLowerCase()) && !isChannelDnd(contact, "email")) {
+    if (H.visitorAway(session, nowMs()) && H.isEmail(String(contact.email || "").toLowerCase()) && !contactRefuses(contact)) {
       try {
         const subSnap = await db().collection("SubAccount").doc(accountId).get();
-        const businessName = subSnap.exists ? subSnap.data().name || subSnap.data().business_name || "" : "";
-        const mail = H.replyEmail({ businessName, agentName, text: body, attachments: files, pageUrl: session.page_url });
+        const brand = brandOf(subSnap.exists ? subSnap.data() : null);
+        const mail = H.replyEmail({ businessName: brand.name, agentName, text: body, attachments: files, pageUrl: session.page_url, brand });
         const replyTo = await replyToFor(accountId, contactId).catch(() => null);
-        await dep("sendEmail")({ to: String(contact.email).toLowerCase(), ...mail, subAccountId: accountId, ...(replyTo ? { replyTo } : {}) });
+        await dep("sendEmail")({ to: String(contact.email).toLowerCase(), ...mail, subAccountId: accountId, senderName: brand.name || undefined, category: "chat", disableTracking: true, ...(replyTo ? { replyTo } : {}) });
         emailed = true;
       } catch (err) {
-        console.warn("[liveChat] reply email notice:", err.message);
+        logNotSent("live chat reply", err);
       }
     }
     await sessionRef.update({

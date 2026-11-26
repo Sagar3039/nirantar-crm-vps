@@ -613,7 +613,7 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
         {tab === "notifications" && (
           <div className="flex flex-col gap-4">
             <div className="rounded-lg border border-line px-4 py-1 divide-y divide-line">
-              <ToggleLine id="cal-rem-email" label="Email reminders" hint="Sent with your email settings (Settings › Email)." checked={form.reminders.email_enabled} onChange={(v) => set({ reminders: { ...form.reminders, email_enabled: v } })} />
+              <ToggleLine id="cal-rem-email" label="Email reminders" hint="Sent under your business name with the link to reschedule or cancel. Guests get their own." checked={form.reminders.email_enabled} onChange={(v) => set({ reminders: { ...form.reminders, email_enabled: v } })} />
               <ToggleLine id="cal-rem-sms" label="SMS confirmations and reminders" hint="Sent from this account's Twilio number. Contacts with SMS DND are skipped." checked={form.reminders.sms_enabled} onChange={(v) => set({ reminders: { ...form.reminders, sms_enabled: v } })} />
               <ToggleLine id="cal-notify-user" label="Notify the assigned user" hint="Email the team member on new, moved and cancelled bookings." checked={form.notify_assigned_user} onChange={(v) => set({ notify_assigned_user: v })} />
               <ToggleLine id="cal-allow-resched" label="Let contacts reschedule" hint="From the link in their confirmation and reminders." checked={form.allow_reschedule} onChange={(v) => set({ allow_reschedule: v })} />

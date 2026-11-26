@@ -12,7 +12,7 @@ import { Section } from "@/components/app/kit";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { desktopPermission, desktopSupported, playChime, requestDesktopPermission, testDesktopNotification } from "./notificationAlerts";
 import { isPermissionDenied } from "./notificationsApi";
-import { notificationsPathFor, staffPrefOn, useAlertPrefs } from "./notificationUtils";
+import { EMAIL_SWITCHES, notificationsPathFor, staffPrefOn, useAlertPrefs } from "./notificationUtils";
 import usePushDevice from "./usePushDevice";
 
 function ToggleRow({ label, hint, checked, onChange, disabled, indent = false, locked = false, children }) {
@@ -169,11 +169,10 @@ const ACCOUNT_ITEMS = [
   { key: "push_tasks", label: "Tasks assigned to me", parent: "push" },
   { key: "push_payments", label: "Payments received or failed", parent: "push" },
   { key: "push_deals", label: "Opportunities", parent: "push" },
-  { key: "push_other", label: "Everything else", hint: "Reviews, documents, workflow alerts and access requests.", parent: "push" },
-  { key: "email", label: "Email notifications", hint: "Master switch for the email alerts below." },
-  { key: "new_lead", label: "New contact assigned to me", parent: "email" },
-  { key: "new_deal", label: "New opportunity assigned to me", parent: "email" },
-  { key: "appointment_booked", label: "Appointment booked with me", parent: "email" },
+  { key: "push_other", label: "Everything else", hint: "Documents, workflow alerts and access requests.", parent: "push" },
+  // functions/src/lib/notifyEmail.js: the same events by email. Several at once arrive as one email.
+  { key: "email", label: "Email notifications", hint: "Master switch for the emails below. When a lot happens at once, you get one email about all of it." },
+  ...EMAIL_SWITCHES.map((s) => ({ ...s, parent: "email" })),
   // Texts are paid from the sub-account's phone (Twilio) balance, so only admins switch them on for themselves.
   { key: "sms", label: "Text me when one of my contacts replies", hint: "Sent to the phone number on your profile.", adminManaged: true },
   // functions/src/billing/notices.js: the only optional billing alert (receipts and payment problems always go out).

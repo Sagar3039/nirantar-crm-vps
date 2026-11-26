@@ -2039,10 +2039,15 @@ export default function SubAccountStaffManager({ accountId }) {
                     <div className="space-y-3">
                       {[
                         { key: "in_app", label: "In-app notifications (the bell in the top bar)" },
-                        { key: "email", label: "Email notifications (master switch for the three below)" },
-                        { key: "new_lead", label: "Email when a new contact is assigned to them" },
-                        { key: "new_deal", label: "Email when a new opportunity is assigned to them" },
-                        { key: "appointment_booked", label: "Email when an appointment is booked with them" },
+                        { key: "email", label: "Email notifications (master switch for the emails below)" },
+                        { key: "new_lead", label: "Email when a contact is assigned to them" },
+                        { key: "new_deal", label: "Email when an opportunity is assigned to them" },
+                        { key: "appointment_booked", label: "Email when an appointment with them is booked or cancelled" },
+                        { key: "email_tasks", label: "Email when a task is assigned to them" },
+                        { key: "email_payments", label: "Email about payments and estimates (admins)" },
+                        { key: "email_messages", label: "Email about new messages and missed calls", defaultOff: true },
+                        { key: "email_forms", label: "Email about form submissions", defaultOff: true },
+                        { key: "email_other", label: "Email about everything else" },
                         { key: "sms", label: "Text their phone when one of their contacts replies", defaultOff: true },
                       ].map(item => (
                         <div key={item.key} className="flex items-center justify-between py-2 border-b border-line">

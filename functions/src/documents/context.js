@@ -6,7 +6,8 @@
  * Dependencies (createContext(overrides)); missing ones come from the Admin SDK and the existing modules on first use:
  *   db                Firestore
  *   now()             ms clock
- *   sendEmail({ accountId, to, subject, html, text, replyTo })   email.js sendEmailInternal (the sub-account's sender)
+ *   sendEmail({ accountId, to, subject, html, text, replyTo, senderName })   email.js sendEmailInternal (the sub-account's
+ *                                      sender; links exactly as given, because a signing link is a key to the document)
  *   sendSms({ accountId, to, message })                          twilioMessaging.deliverSms
  *   saveImage({ path, buffer })        -> download-token URL     drawn signatures in Cloud Storage
  *   loadImage(path)                    -> Buffer | null          the same files, inlined in GET /final (PDF capture)
@@ -20,6 +21,9 @@
 const crypto = require("node:crypto");
 const M = require("./model");
 const messages = require("./messages");
+const { brandOf } = require("../lib/emailLayout");
+const { createNotifier } = require("../lib/notify");
+const { contactRefuses, logNotSent } = require("../lib/transactionalEmail");
 
 const { DocError } = M;
 
@@ -28,8 +32,11 @@ function defaultDeps() {
   return {
     db,
     now: () => Date.now(),
-    sendEmail: ({ accountId, to, subject, html, text, replyTo }) =>
-      require("../email").sendEmailInternal({ to, subject, html, text, subAccountId: accountId, ...(replyTo ? { replyTo } : {}) }),
+    sendEmail: ({ accountId, to, subject, html, text, replyTo, senderName }) =>
+      require("../email").sendEmailInternal({
+        to, subject, html, text, subAccountId: accountId, category: "document", disableTracking: true,
+        ...(replyTo ? { replyTo } : {}), ...(senderName ? { senderName } : {}),
+      }),
     sendSms: ({ accountId, to, message }) => require("../twilioMessaging").deliverSms(accountId, { to, message }),
     async saveImage({ path, buffer }) {
       const bucket = admin.storage().bucket();
@@ -133,18 +140,22 @@ function createContext(overrides = {}) {
   }
 
   // ---- delivery ------------------------------------------------------------------------------------------------------
-  const dnd = (contact, channel) => Boolean(contact?.dnd_settings?.all || contact?.dnd_settings?.[channel] || (channel === "email" && contact?.email_dnd));
+  const smsDnd = (contact) => Boolean(contact?.dnd_settings?.all || contact?.dnd_settings?.sms);
 
   /**
    * Email and / or text one recipient (their channel). kind: request | reminder | completed | voided.
    * -> { recipient_id, name, ok, email?: { ok, error? }, sms?: { ok, error? } }. Never throws.
    */
-  async function deliver({ accountId, doc, recipient, url = null, kind, company = "", senderName = "", replyTo = null, contactCache = null, forSender = false }) {
+  async function deliver({ accountId, doc, recipient, url = null, kind, sub = null, senderName = "", replyTo = null, contactCache = null, forSender = false }) {
     const out = { recipient_id: recipient.id, name: recipient.name || "", ok: false };
     const observer = !M.isSigner(doc, recipient);
-    const msg = kind === "completed" ? messages.completed({ company, docName: doc.name, recipientName: recipient.name, url, forSender })
-      : kind === "voided" ? messages.voided({ company, docName: doc.name, recipientName: recipient.name, reason: doc.void_reason })
-        : messages.signRequest({ company, senderName, docName: doc.name, recipientName: recipient.name, url, message: doc.message, kind, observer, expiresAt: doc.expires_at });
+    const company = companyName(sub);
+    const brand = brandOf(sub);
+    const msg = kind === "completed" ? messages.completed({ company, docName: doc.name, recipientName: recipient.name, url, forSender, brand })
+      : kind === "voided" ? messages.voided({ company, docName: doc.name, recipientName: recipient.name, reason: doc.void_reason, brand })
+        : messages.signRequest({
+          company, senderName, docName: doc.name, recipientName: recipient.name, url, message: doc.message, kind, observer, expiresAt: doc.expires_at, brand, timeZone: sub?.timezone || null,
+        });
     let contact = null;
     if (recipient.contact_id) {
       const cache = contactCache || new Map();
@@ -155,12 +166,15 @@ function createContext(overrides = {}) {
     if (channel === "email" || channel === "both") {
       const to = String(recipient.email || "").trim().toLowerCase();
       if (!EMAIL_RE.test(to)) out.email = { ok: false, error: "No valid email address." };
-      else if (dnd(contact, "email")) out.email = { ok: false, error: "Do Not Disturb is on for email." };
+      // A document is not marketing: an unsubscribe does not stop it, "Do Not Disturb on all channels" does (until it is
+      // signed: the signed copy is theirs).
+      else if (contactRefuses(contact, { asked: kind === "completed" })) out.email = { ok: false, error: "Do Not Disturb is on for this contact." };
       else {
         try {
-          await dep("sendEmail")({ accountId, to, subject: msg.subject, html: msg.html, text: msg.text, replyTo: replyTo && EMAIL_RE.test(replyTo) ? replyTo : null });
+          await dep("sendEmail")({ accountId, to, subject: msg.subject, html: msg.html, text: msg.text, replyTo: replyTo && EMAIL_RE.test(replyTo) ? replyTo : null, senderName: company });
           out.email = { ok: true };
         } catch (err) {
+          logNotSent(`documents ${kind}`, err);
           // Plain words ("the email service isn't available right now..."), never the provider's raw answer.
           out.email = { ok: false, error: require("../lib/deliveryReason").emailFailureReason(err) };
         }
@@ -169,7 +183,7 @@ function createContext(overrides = {}) {
     if (channel === "sms" || channel === "both") {
       const to = String(recipient.phone || "").trim();
       if (!to) out.sms = { ok: false, error: "No phone number." };
-      else if (dnd(contact, "sms")) out.sms = { ok: false, error: "Do Not Disturb is on for text messages." };
+      else if (smsDnd(contact)) out.sms = { ok: false, error: "Do Not Disturb is on for text messages." };
       else {
         try {
           await dep("sendSms")({ accountId, to, message: msg.sms });
@@ -229,24 +243,24 @@ function createContext(overrides = {}) {
   }
 
   // ---- in-app bell -----------------------------------------------------------------------------------------------------
-  /** The document's creator (and the person who sent it) get a bell notification. Never throws. */
-  async function notifyTeam({ accountId, docId, doc, kind, title, body, sub = null }) {
+  const notifier = createNotifier(() => db());
+
+  /**
+   * The document's creator and the person who sent it: bell, and email when their switches say so (lib/notify.js).
+   * `emailed`: the person who already got their own email about it. Never throws.
+   */
+  async function notifyTeam({ accountId, docId, doc, kind, title, body, sub = null, emailed = null }) {
     const uids = Array.from(new Set([doc.created_by, doc.sent_by].filter((u) => typeof u === "string" && u)));
     if (!uids.length) return 0;
     const subAccount = sub || (await loadSub(accountId).catch(() => null));
     let n = 0;
     for (const uid of uids) {
-      const id = `doc_${docId}_${kind}_${uid}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 300);
-      try {
-        await db().collection("Notification").doc(id).set({
-          user_id: uid, sub_account_id: accountId, sub_account_name: subAccount?.name || "", agency_id: subAccount?.agency_id || doc.agency_id || null,
-          type: "document", title: String(title).slice(0, 200), body: String(body).slice(0, 300),
-          link: `/account/${accountId}/documents/${docId}`, record_id: docId, contact_id: doc.contact_id || null, read: false, created_at: iso(),
-        });
-        n += 1;
-      } catch (err) {
-        console.warn("[documents] notification not written:", err?.message);
-      }
+      const written = await notifier.writeNotification(uid, {
+        type: "document", title: String(title), body: String(body), link: `/account/${accountId}/documents/${docId}`,
+        sub_account_id: accountId, sub_account_name: subAccount?.name || "", agency_id: subAccount?.agency_id || doc.agency_id || null,
+        record_id: docId, contact_id: doc.contact_id || null,
+      }, `doc_${docId}_${kind}_${uid}`, uid === emailed ? { email: false } : {});
+      if (written) n += 1;
     }
     return n;
   }

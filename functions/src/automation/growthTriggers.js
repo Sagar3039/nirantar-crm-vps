@@ -12,7 +12,7 @@
  * (invoice_overdue, subscriptions and memberships: see ./sweeps.js and ./emit.js)
  *
  * The same watchers put form submissions and payments (received / failed) in the team's bell (lib/notifyEvents.js),
- * and a payment received / invoice paid becomes the contact's last activity (lib/lastActivity.js).
+ * email the customer a receipt for an online payment (billing/receipts.js), and a payment received / invoice paid becomes the contact's last activity (lib/lastActivity.js).
  *
  * Calls (call_missed / call_completed) and inbound email ("Customer replied") come from Activity and are
  * detected by the existing automationOnActivityWrite watcher (engine.detectActivityEvents).
@@ -115,7 +115,10 @@ function growthHandler(detect, { notify = null, after: afterJob = null } = {}) {
 const notifyEvents = () => require("../lib/notifyEvents");
 const automationOnFormSubmission = onDocumentWritten(options("FormSubmission/{docId}"), growthHandler(engine.detectFormSubmissionEvents, { notify: (...a) => notifyEvents().formSubmitted(...a) }));
 const automationOnCampaignRecipient = onDocumentWritten(options("CampaignRecipient/{docId}"), growthHandler(engine.detectCampaignRecipientEvents));
-const automationOnPayTransaction = onDocumentWritten(options("PayTransaction/{docId}"), growthHandler(engine.detectPaymentEvents, { notify: (...a) => notifyEvents().paymentWritten(...a) }));
+const automationOnPayTransaction = onDocumentWritten(options("PayTransaction/{docId}"), growthHandler(engine.detectPaymentEvents, {
+  notify: (...a) => notifyEvents().paymentWritten(...a),
+  after: (...a) => require("../billing/receipts").onTransactionWritten(...a),
+}));
 const automationOnPayInvoice = onDocumentWritten(options("PayInvoice/{docId}"), growthHandler(engine.detectInvoiceEvents, {
   after: (...a) => require("../documents/paymentSync").syncDocumentPayment(...a),
 }));

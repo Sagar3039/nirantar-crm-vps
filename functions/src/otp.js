@@ -8,7 +8,7 @@ const { enforceSendLimits, enforceDailyLimit, hashKey } = require("./lib/rateLim
 const { issueLoginCode, redeemLoginCode, CODE_TTL_MS } = require("./lib/loginCodes");
 const { platformSender, sendAccountEmail, accountMailDown, holdAnswer } = require("./lib/credentialMail");
 const { lowerTrim, emailProven, loginWasUsed, hasSecondFactor } = require("./lib/loginIdentity");
-const { renderEmail } = require("./lib/emailLayout");
+const { renderSpec: renderEmail } = require("./lib/emailLayout");
 const { clientIp } = require("./observability");
 
 // Rate limit configurations

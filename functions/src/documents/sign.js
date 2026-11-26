@@ -13,6 +13,7 @@
  * workflow events, the invoice and notifications follow the commit and never fail the signature.
  */
 const M = require("./model");
+const { wantsEmail, canSeeWorkspace } = require("../lib/notifyEmail");
 
 const BLOCKED = {
   completed: [409, "This document is already complete."],
@@ -143,11 +144,10 @@ function createSigning(ctx) {
     if (res.completed) await ctx.emitDocEvent("document_completed", id, doc);
 
     const sub = await ctx.loadSub(accountId);
-    const company = ctx.companyName(sub);
     const nextUp = [];
     for (const o of outbox) {
       const recipient = doc.recipients.find((r) => r.id === o.id);
-      nextUp.push(await ctx.deliver({ accountId, doc, recipient, url: M.signingUrl(doc.signing_origin, o.token), kind: "request", company, senderName: doc.sent_by_name || "" }));
+      nextUp.push(await ctx.deliver({ accountId, doc, recipient, url: M.signingUrl(doc.signing_origin, o.token), kind: "request", sub, senderName: doc.sent_by_name || "" }));
     }
     if (nextUp.length) await ctx.recordDelivery(ref, nextUp, "request"); // the next signer's row: sent, or not delivered and why
     let payUrl = null;
@@ -155,17 +155,20 @@ function createSigning(ctx) {
       if (doc.payment_pending) payUrl = await ctx.settlePayment(id).catch((err) => { console.error("[documents] payment step failed:", err?.message); return null; });
       for (const f of finals) {
         const recipient = doc.recipients.find((r) => r.id === f.id);
-        await ctx.deliver({ accountId, doc, recipient, url: M.signingUrl(doc.signing_origin, f.token), kind: "completed", company });
+        await ctx.deliver({ accountId, doc, recipient, url: M.signingUrl(doc.signing_origin, f.token), kind: "completed", sub });
       }
+      // The team member who sent it, while they are on the team and want emails like this.
       const sender = doc.sent_by ? await ctx.loadDoc("Users", doc.sent_by) : null;
-      if (sender?.email) {
-        await ctx.deliver({
-          accountId, doc, kind: "completed", company, forSender: true,
+      let emailed = null;
+      if (sender && wantsEmail({ ...sender, uid: doc.sent_by }, "document") && canSeeWorkspace({ ...sender, uid: doc.sent_by }, accountId, sub || {})) {
+        const own = await ctx.deliver({
+          accountId, doc, kind: "completed", sub, forSender: true,
           recipient: { id: "sender", name: sender.display_name || sender.full_name || sender.name || "", email: sender.email, channel: "email" },
           url: `${String(doc.signing_origin || ctx.dep("appUrl")()).replace(/\/+$/, "")}/account/${accountId}/documents/${id}`,
         });
+        if (own.ok) emailed = doc.sent_by;
       }
-      await ctx.notifyTeam({ accountId, docId: id, doc, kind: "completed", sub, title: `Signed: ${doc.name || "Document"}`, body: "Everyone has signed. The signed copy is ready." });
+      await ctx.notifyTeam({ accountId, docId: id, doc, kind: "completed", sub, emailed, title: `Signed: ${doc.name || "Document"}`, body: "Everyone has signed. The signed copy is ready." });
     }
     return { status: res.status, completed: res.completed, ...(payUrl ? { payUrl } : {}) };
   }

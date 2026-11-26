@@ -2394,6 +2394,17 @@
       "indexes": []
     },
     {
+      "collectionGroup": "NotificationEmail",
+      "fieldPath": "expires_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "NotificationEmail",
+      "fieldPath": "text",
+      "indexes": []
+    },
+    {
       "collectionGroup": "SocialOAuthState",
       "fieldPath": "expires_at",
       "ttl": true,

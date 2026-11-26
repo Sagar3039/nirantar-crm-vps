@@ -36,7 +36,7 @@ const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { admin, db } = require("../lib/admin");
 const { requireAccountAccess, requirePermission, requireString, loadSubAccount } = require("../lib/guard");
 const { enforceRateLimit } = require("../lib/rateLimit");
-const { renderEmail } = require("../lib/emailLayout");
+const { renderSpec: renderEmail } = require("../lib/emailLayout");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ID_REGEX = /^[A-Za-z0-9_-]{1,128}$/;
@@ -517,7 +517,6 @@ const DEFAULT_WELCOME_BODY = [
 const LOGIN_SUBJECT = "Sign in to your courses";
 const LOGIN_BODY = ["{{membership.greeting}}", "", "Here is how to open your courses from {{location.name}}."].join("\n");
 
-const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function portalBaseUrl() {
   return require("../lib/appUrls").appOrigin();
@@ -572,10 +571,8 @@ function composeMemberEmail({ subjectTpl, bodyTpl, ctx, block, brand }) {
   const { renderTemplate } = require("../lib/templateRender");
   const subject = plainText(renderTemplate(filterTemplateTags(subjectTpl), ctx), 200) || "Your membership access";
   const bodyText = renderTemplate(filterTemplateTags(bodyTpl), ctx).trim();
-  // Escaped text; only https:// URLs become links (the tenant's own HTML is never interpreted).
-  const bodyHtml = bodyText.split(/(https:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]])/g)
-    .map((part, i) => (i % 2 ? `<a href="${escHtml(part)}">${escHtml(part)}</a>` : escHtml(part))).join("");
-  return renderEmail({ subject, body: { html: `<div style="white-space:pre-wrap">${bodyHtml}</div>`, text: bodyText }, ...block }, { brand });
+  // The layout escapes the text; only https:// addresses become links (the tenant's own HTML is never interpreted).
+  return renderEmail({ subject, body: { text: bodyText }, ...block }, { brand });
 }
 
 /** May the server mint a sign-in link for this Auth user (signInLinkAllowed plus the profile / identity lookups)? */

@@ -11,6 +11,7 @@
  *     allowed_domains: [string] (empty = any website), show_on_sites, show_branding, created_at, updated_at }
  */
 const crypto = require("node:crypto");
+const { renderEmail, subjectLine } = require("../lib/emailLayout");
 
 const COLLECT_FIELDS = ["name", "email", "phone"];
 const COLLECT_MODES = ["off", "optional", "required"];
@@ -322,32 +323,24 @@ function cleanPage(raw) {
   return { url, title: cleanLine(p.title, 200), origin, referrer: httpUrl(p.referrer) };
 }
 
-function escapeHtml(s) {
-  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
 /** The email a visitor gets when an agent replies while they are away from the chat. */
-function replyEmail({ businessName, agentName, text, attachments = [], pageUrl = "" }) {
+function replyEmail({ businessName, agentName, text, attachments = [], pageUrl = "", brand = null }) {
   const biz = cleanLine(businessName, 120) || "our team";
   const who = cleanLine(agentName, 80) || biz;
   const link = /^https?:\/\//i.test(pageUrl) ? pageUrl : "";
   const files = (attachments || []).filter((a) => a && /^https:\/\//i.test(a.url || ""));
   const subject = `New reply from ${biz}`;
-  const plain = [
-    `${who} replied to your chat:`,
-    "",
-    text || "",
-    ...files.map((a) => `${a.name || "Attachment"}: ${a.url}`),
-    "",
-    link ? `Continue the chat on our website: ${link}` : "Reply to this email or visit our website to continue the chat.",
-  ].join("\n").trim();
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1f2937;max-width:560px">
-<p style="margin:0 0 12px">${escapeHtml(who)} replied to your chat:</p>
-<div style="margin:0 0 16px;padding:12px 14px;border-radius:10px;background:#f3f4f6;white-space:pre-wrap">${escapeHtml(text || "")}</div>
-${files.map((a) => `<p style="margin:0 0 6px"><a href="${escapeHtml(a.url)}">${escapeHtml(a.name || "Attachment")}</a></p>`).join("\n")}
-<p style="margin:16px 0 0;color:#6b7280;font-size:13px">${link ? `Continue the chat on <a href="${escapeHtml(link)}">our website</a>.` : "Reply to this email or visit our website to continue the chat."}</p>
-</div>`;
-  return { subject, text: plain, html };
+  const mail = renderEmail({
+    title: subject,
+    intro: `${who} replied to your chat:`,
+    blocks: [
+      { type: "note", text: text || "" },
+      ...files.map((a) => ({ type: "link", label: a.name || "Attachment", url: a.url })),
+      link ? { type: "link", label: "Continue the chat on our website", url: link } : "Reply to this email or visit our website to continue the chat.",
+    ],
+    brand: brand || { name: biz },
+  });
+  return { subject: subjectLine(subject), ...mail };
 }
 
 /** True when the visitor has not had the chat open for OFFLINE_AFTER_MS (so a reply should also go by email). */
@@ -389,7 +382,6 @@ module.exports = {
   validateVisitor,
   splitName,
   cleanPage,
-  escapeHtml,
   replyEmail,
   visitorAway,
   sha256,

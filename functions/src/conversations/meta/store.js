@@ -58,6 +58,7 @@ function publicConnection(c) {
 
 async function markConnectionStatus(pageId, status, lastError = null) {
   if (!safeId(pageId)) return;
+  if (status === "needs_reconnect") await require("../../lib/connectionLost").pageLost(pageId);
   await db.collection(CONNECTIONS).doc(String(pageId)).set(
     { status, last_error: lastError, updated_at: new Date().toISOString() },
     { merge: true }

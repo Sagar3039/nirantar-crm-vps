@@ -453,6 +453,7 @@ async function processLead({ conn, cfg, leadgenId, lead = null, hint = {}, sourc
     console.warn(`[leadAds] lead ${id} not saved (attempt ${attempts}, code ${err?.code ?? err?.leadCode ?? "-"}): ${String(err?.message || err).slice(0, 200)}`);
     await markLead(id, { status: "error", error: message, error_code: err?.code ?? null, next_retry_ms: next, processed_at: iso(nowMs) }).catch(() => {});
     if (err?.code === 190) {
+      await require("../lib/connectionLost").pageLost(pageId);
       await db.collection("MetaConnection").doc(pageId).update({ leads_error: M.leadErrorMessage(err) }).catch(() => {});
     }
     return "lead_error";

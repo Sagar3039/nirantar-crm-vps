@@ -4,12 +4,14 @@
  * For every upcoming booking-calendar appointment, sends the reminders configured on its calendar
  * (calendar.reminders.offsets_minutes, e.g. 24h + 1h before) by email and/or SMS, with the manage
  * (reschedule / cancel) link. Idempotent: an offset is claimed in a transaction (reminders_sent.<offset>)
- * before anything is sent, so overlapping runs never double-send. Contact DND (all / email / sms) is respected.
+ * before anything is sent, so overlapping runs never double-send. Text messages respect the contact's DND; the emails
+ * belong to the booking (an unsubscribe does not stop them, see lib/transactionalEmail.js). Guests get their own email.
  */
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { db } = require("../lib/admin");
 const core = require("./bookingCore");
 const mailbox = require("../mailbox");
+const { brandOf } = require("../lib/emailLayout");
 
 const HORIZON_MS = 15 * 86400000; // longest reminder offset we allow is 14 days
 
@@ -76,13 +78,15 @@ async function runReminderSweep({ now = Date.now(), booking = require("../calend
         meetingUrl: fresh.meeting_url || "",
         manageUrl,
         offsetMin: offset,
+        brand: brandOf(subAccount),
       });
-      const result = { email: false, sms: false };
-      if (cfg.reminders.email_enabled && fresh.contact_email && !booking.isDnd(contact, "email")) {
+      const result = { email: false, sms: false, guests: 0 };
+      if (cfg.reminders.email_enabled && fresh.contact_email && !booking.refusesEmail(contact, fresh)) {
         // Sent under the business's name, like the confirmation (it went out under the platform's default name).
         const senderName = subAccount?.name || subAccount?.business_name || undefined;
         result.email = await booking.sendEmailSafe({ to: fresh.contact_email, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id, senderName }, "reminder");
       }
+      if (cfg.reminders.email_enabled) result.guests = await booking.emailGuests("reminder", { appt: fresh, apptId: doc.id, cfg, owner, subAccount, offsetMin: offset });
       if (cfg.reminders.sms_enabled && fresh.contact_phone && !booking.isDnd(contact, "sms") && fresh.sms_consent !== false) {
         result.sms = await booking.sendSmsSafe(cfg.sub_account_id, fresh.contact_phone, msg.sms, "reminder");
       }

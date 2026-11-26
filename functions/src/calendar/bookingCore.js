@@ -10,6 +10,7 @@
  */
 const crypto = require("crypto");
 const { isValidTimeZone } = require("./availability");
+const { renderEmail, subjectLine, plainName } = require("../lib/emailLayout");
 
 const DAY_KEYS = { Sun: "sun", Mon: "mon", Tue: "tue", Wed: "wed", Thu: "thu", Fri: "fri", Sat: "sat" };
 const CALENDAR_TYPES = ["personal", "round_robin", "collective", "class", "service"];
@@ -314,81 +315,71 @@ function formatWhen(iso, tz) {
   }
 }
 
-const escapeHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
 /**
- * kind: "confirmation" | "reminder" | "rescheduled" | "cancelled" | "host_new" | "host_rescheduled" | "host_cancelled"
- * Returns { subject, text, html, sms }.
+ * The emails (and the text message) about one appointment. Returns { subject, text, html, sms }.
+ * kind: "confirmation" | "reminder" | "rescheduled" | "cancelled"   to the person who booked
+ *       "guest_..." (the same four)                                  to a guest they added: never the booker's answers,
+ *                                                                    contact details, reason, or their manage link
+ *       "host_new" | "host_rescheduled" | "host_cancelled"           to the team member(s)
  */
-function renderAppointmentMessage(kind, { calendarName, businessName, contactName, hostName, when, location, meetingUrl, manageUrl, offsetMin, reason, answers = [] }) {
+function renderAppointmentMessage(kind, { calendarName, businessName, contactName, contactEmail, contactPhone, hostName, when, location, meetingUrl, manageUrl, offsetMin, reason, answers = [], brand = null, calendarUrl = "" }) {
   const event = calendarName || "Appointment";
-  const lines = [];
-  let subject;
-  let heading;
-  switch (kind) {
-    case "reminder":
-      subject = `Reminder: ${event} ${offsetMin ? `in ${offsetLabel(offsetMin)}` : "soon"}`;
-      heading = "Appointment reminder";
-      lines.push(`Hi ${contactName || "there"}, this is a reminder of your appointment.`);
-      break;
-    case "rescheduled":
-      subject = `Rescheduled: ${event} on ${when}`;
-      heading = "Appointment rescheduled";
-      lines.push(`Hi ${contactName || "there"}, your appointment has been moved to the new time below.`);
-      break;
-    case "cancelled":
-      subject = `Cancelled: ${event} on ${when}`;
-      heading = "Appointment cancelled";
-      lines.push(`Hi ${contactName || "there"}, your appointment has been cancelled.`);
-      break;
-    case "host_new":
-      subject = `New booking: ${event} with ${contactName}`;
-      heading = "New appointment booked";
-      lines.push(`${contactName} booked ${event}.`);
-      break;
-    case "host_rescheduled":
-      subject = `Rescheduled: ${event} with ${contactName}`;
-      heading = "Appointment rescheduled";
-      lines.push(`${contactName} moved ${event} to a new time.`);
-      break;
-    case "host_cancelled":
-      subject = `Cancelled: ${event} with ${contactName}`;
-      heading = "Appointment cancelled";
-      lines.push(`${contactName} cancelled ${event}.`);
-      break;
-    default:
-      subject = `Confirmed: ${event} on ${when}`;
-      heading = "Appointment confirmed";
-      lines.push(`Hi ${contactName || "there"}, your appointment is confirmed.`);
-  }
-  const details = [
-    ["Event", event],
-    ["When", when],
-    ["With", kind.startsWith("host_") ? contactName : hostName || businessName],
-    ["Location", location],
-    ["Join link", meetingUrl],
-    ["Reason", reason],
-    ...answers.map((a) => [a.label, a.value]),
-  ].filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== "");
+  const guest = kind.startsWith("guest_");
   const isHost = kind.startsWith("host_");
-  const manageLine = !isHost && manageUrl && kind !== "cancelled" ? `Need to reschedule or cancel? ${manageUrl}` : "";
-  const text = [...lines, "", ...details.map(([k, v]) => `${k}: ${v}`), "", manageLine, "", businessName || ""].filter((l, i, a) => !(l === "" && a[i - 1] === "")).join("\n").trim();
-  const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a">
-<h2 style="margin:0 0 12px;font-size:18px">${escapeHtml(heading)}</h2>
-${lines.map((l) => `<p style="margin:0 0 12px;font-size:14px;color:#334155">${escapeHtml(l)}</p>`).join("")}
-<table style="width:100%;border-collapse:collapse;margin:12px 0;font-size:14px">${details
-    .map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#64748b;vertical-align:top;white-space:nowrap">${escapeHtml(k)}</td><td style="padding:6px 0;color:#0f172a">${/^https?:\/\//.test(String(v)) ? `<a href="${escapeHtml(v)}">${escapeHtml(v)}</a>` : escapeHtml(v)}</td></tr>`)
-    .join("")}</table>
-${manageLine ? `<p style="margin:16px 0 0;font-size:14px"><a href="${escapeHtml(manageUrl)}" style="display:inline-block;padding:9px 14px;border-radius:8px;background:#2563eb;color:#ffffff;text-decoration:none">Reschedule or Cancel</a></p>` : ""}
-${businessName ? `<p style="margin:20px 0 0;font-size:12px;color:#94a3b8">${escapeHtml(businessName)}</p>` : ""}
-</div>`;
+  const booker = guest ? plainName(contactName, 60) || "Someone" : contactName;
+  const texts = {
+    confirmation: [`Confirmed: ${event} on ${when}`, "Appointment confirmed", `Hi ${contactName || "there"}, your appointment is confirmed.`],
+    reminder: [`Reminder: ${event} ${offsetMin ? `in ${offsetLabel(offsetMin)}` : "soon"}`, "Appointment reminder", `Hi ${contactName || "there"}, this is a reminder of your appointment.`],
+    rescheduled: [`Rescheduled: ${event} on ${when}`, "Appointment rescheduled", `Hi ${contactName || "there"}, your appointment has been moved to the new time below.`],
+    cancelled: [`Cancelled: ${event} on ${when}`, "Appointment cancelled", `Hi ${contactName || "there"}, your appointment has been cancelled.`],
+    guest_confirmation: [`Invitation: ${event} on ${when}`, "You are invited", `${booker} added you as a guest to this appointment.`],
+    guest_reminder: [`Reminder: ${event} ${offsetMin ? `in ${offsetLabel(offsetMin)}` : "soon"}`, "Appointment reminder", `A reminder of the appointment ${booker} added you to.`],
+    guest_rescheduled: [`Rescheduled: ${event} on ${when}`, "Appointment rescheduled", `The appointment ${booker} added you to has been moved to the new time below.`],
+    guest_cancelled: [`Cancelled: ${event} on ${when}`, "Appointment cancelled", `The appointment ${booker} added you to has been cancelled.`],
+    host_new: [`New booking: ${event} with ${contactName}`, "New appointment booked", `${contactName} booked ${event}.`],
+    host_rescheduled: [`Rescheduled: ${event} with ${contactName}`, "Appointment rescheduled", `${contactName} moved ${event} to a new time.`],
+    host_cancelled: [`Cancelled: ${event} with ${contactName}`, "Appointment cancelled", `${contactName} cancelled ${event}.`],
+  };
+  const [subject, heading, line] = texts[kind] || texts.confirmation;
+  const cancelled = kind.endsWith("cancelled");
+  const canManage = !isHost && !guest && manageUrl && !cancelled;
+  const { html, text } = renderEmail({
+    title: heading,
+    intro: line,
+    blocks: [
+      {
+        type: "rows",
+        rows: [
+          ["Event", event],
+          ["When", when],
+          ["With", isHost ? contactName : hostName || businessName],
+          ...(isHost ? [["Email", contactEmail], ["Phone", contactPhone]] : []),
+          ["Location", location],
+          ["Join link", cancelled ? "" : meetingUrl],
+          ["Reason", guest ? "" : reason],
+          ...(guest ? [] : answers.map((a) => [a.label, a.value])),
+        ],
+      },
+      canManage ? "Need to reschedule or cancel?" : null,
+    ],
+    button: canManage ? { label: "Reschedule or Cancel", url: manageUrl } : isHost && calendarUrl ? { label: "Open Calendar", url: calendarUrl } : null,
+    footer: guest ? ["You can ignore this email if you don't know the person who added you."] : "",
+    brand: brand || { name: businessName },
+  });
   const smsParts = [
     kind === "reminder" ? `Reminder: ${event} ${when}` : kind === "rescheduled" ? `Rescheduled: ${event} ${when}` : kind === "cancelled" ? `Cancelled: ${event} ${when}` : `Confirmed: ${event} ${when}`,
     meetingUrl ? `Join: ${meetingUrl}` : location ? `Where: ${location}` : "",
-    manageLine ? `Manage: ${manageUrl}` : "",
+    canManage ? `Manage: ${manageUrl}` : "",
     businessName ? `- ${businessName}` : "",
   ].filter(Boolean);
-  return { subject, text, html, sms: smsParts.join("\n").slice(0, 600) };
+  return { subject: subjectLine(subject), text, html, sms: smsParts.join("\n").slice(0, 600) };
+}
+
+/** The other people a booker added, once each, without the booker (at most 10). */
+function guestAddresses(appt) {
+  const own = String(appt?.contact_email || "").trim().toLowerCase();
+  const list = (Array.isArray(appt?.guests) ? appt.guests : []).map((g) => (typeof g === "string" ? g.trim().toLowerCase() : "")).filter((g) => g !== own && EMAIL_RE.test(g));
+  return [...new Set(list)].slice(0, 10);
 }
 
 // ---- .ics -----------------------------------------------------------------
@@ -455,8 +446,8 @@ module.exports = {
   dueReminderOffsets,
   offsetLabel,
   formatWhen,
-  escapeHtml,
   renderAppointmentMessage,
+  guestAddresses,
   buildIcs,
   clientKey,
   ACTIVE_STATUSES,

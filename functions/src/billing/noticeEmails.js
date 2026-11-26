@@ -1,14 +1,15 @@
 /**
- * Copy of the billing emails (backlog B12). Pure: no Firestore, no network.
+ * Copy and layout of the billing emails (backlog B12). Pure: no Firestore, no network.
  *
- * Every builder returns a spec { subject, heading, intro, rows, paras, cta, footer, bell } that render()
- * (lib/emailLayout) turns into { subject, html, text }; `bell` is the matching in-app entry (lib/notify.js) { title, body }.
+ * Every builder returns a spec { subject, heading, intro, rows, paras, cta, footer, bell } that render() turns into
+ * { subject, html, text }; `bell` is the matching in-app entry (lib/notify.js) { title, body }.
  *
  * Branding: `ctx.brand` is the name the reader knows. Platform -> agency emails carry the platform's name; emails to
  * a sub-account (SaaS client, client wallet) carry the AGENCY's name and nothing of the platform (white-label), unless
  * the agency has no name at all. Amounts are always in the invoice / wallet currency (INR as "₹12,34,567.50").
  */
 const core = require("./core");
+const { renderEmail, subjectLine } = require("../lib/emailLayout");
 
 const TZ = "Asia/Kolkata"; // the platform's billing day (billingTick, lifecycleTick and reminders run on IST)
 
@@ -196,6 +197,21 @@ function trialEnding(ctx, acc, { daysLeft, priceMinor }) {
   };
 }
 
+/** The plan or how often it is paid changed while the account is in use. */
+function planChanged(ctx, before, acc, { priceMinor }) {
+  const plan = planLabel(acc);
+  const price = Number.isSafeInteger(priceMinor) && priceMinor > 0 ? `${formatMoney(priceMinor, acc.currency)} / ${acc.interval === "yearly" ? "year" : "month"}` : "";
+  return {
+    subject: `Your plan is now ${plan} (${intervalLabel(acc)})`,
+    heading: "Your plan has changed",
+    intro: `Your plan changed from ${planLabel(before)} (${intervalLabel(before)}) to ${plan} (${intervalLabel(acc)}).`,
+    rows: [...accountRow(ctx), ["Plan", `${plan} (${intervalLabel(acc)})`], ["Price", price], ["Next payment", formatDate(acc.current_period_end)]],
+    paras: ["If you did not expect this, open the billing page and check your plan."],
+    cta: { label: "Open billing", path: ctx.link },
+    bell: { title: `Your plan is now ${plan}`, body: `Changed from ${planLabel(before)} (${intervalLabel(before)}).` },
+  };
+}
+
 function subscriptionEnded(ctx, acc, { status }) {
   const plan = planLabel(acc);
   const at = status === "trial_expired" ? acc.terminated_at : acc.canceled_at || acc.terminated_at;
@@ -312,10 +328,22 @@ function reconciliation(ctx, report) {
   };
 }
 
-// spec -> { subject, html, text }: the one email layout. `origin` is the app's public origin for the link.
-const { renderEmail: render } = require("../lib/emailLayout");
+// ------------------------------------------------------------------- render ----
+/** spec -> { subject, html, text }. `origin` is the app's public origin for the call-to-action link; `brand` a name or { name, logoUrl, color }. */
+function render(spec, { brand, origin }) {
+  const url = spec.cta?.path ? `${String(origin || "").replace(/\/+$/, "")}${spec.cta.path}` : "";
+  const { html, text } = renderEmail({
+    title: spec.heading,
+    intro: spec.intro,
+    blocks: [{ type: "rows", rows: (spec.rows || []).filter(Boolean) }, ...(spec.paras || [])],
+    button: url ? { label: spec.cta.label, url } : null,
+    footer: spec.footer || "",
+    brand: brand && typeof brand === "object" ? brand : { name: brand },
+  });
+  return { subject: subjectLine(spec.subject), html, text };
+}
 
 module.exports = {
   formatMoney, formatMicros, formatDate, methodLabel, render,
-  builders: { receipt, paymentFailed, actionRequired, trialEnding, subscriptionEnded, suspended, deletionReminder, lowBalance, autoRechargeDisabled, reconciliation },
+  builders: { receipt, paymentFailed, actionRequired, trialEnding, planChanged, subscriptionEnded, suspended, deletionReminder, lowBalance, autoRechargeDisabled, reconciliation },
 };

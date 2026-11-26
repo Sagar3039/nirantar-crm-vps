@@ -625,10 +625,11 @@ function createIdeasService({ db, now = () => Date.now(), notifier = null, files
   /**
    * Everyone who follows the post: its author, voters and commenters (at most MAX_NOTIFIED). One bell entry per post,
    * kind and person: a second change replaces the first. `forAuthor` replaces the text for the author, `only` limits it
-   * to one person (if they follow). Never throws.
+   * to one person (if they follow). The people who switched suggestion emails on get an email per change. Never throws.
    */
   async function tellFollowers(idea, entry, { except = null, forAuthor = null, only = null } = {}) {
     if (!notifier) return 0;
+    const at = iso();
     try {
       const snap = await col("IdeaVote").where("idea_id", "==", idea.id).where("follow", "==", true).limit(MAX_NOTIFIED).get();
       const uids = uniq(snap.docs.map((s) => s.data().uid)).filter((u) => u && u !== except && (!only || u === only));
@@ -636,7 +637,7 @@ function createIdeasService({ db, now = () => Date.now(), notifier = null, files
       for (let i = 0; i < uids.length; i += 20) {
         const done = await Promise.all(uids.slice(i, i + 20).map((uid) => notifier.writeNotification(uid, {
           ...entry, ...(forAuthor && uid === idea.created_by ? forAuthor : {}), link: linkFor(idea.id), record_id: idea.id,
-        }, `${entry.type}_${idea.id}_${uid}`)));
+        }, `${entry.type}_${idea.id}_${uid}`, { email: { id: `${entry.type}_${idea.id}_${at}`, platform: true } })));
         sent += done.filter(Boolean).length;
       }
       return sent;

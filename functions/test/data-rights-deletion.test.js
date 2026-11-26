@@ -66,6 +66,8 @@ function seedData() {
     "OAuthConnections/u_staff_google": { uid: "u_staff", sub_account_id: "s1", refresh_token: "r" },
     "CalendarConnections/u_staff_google": { uid: "u_staff", sub_account_id: "s1" },
     "MediaConnection/u_staff_s1_drive": { uid: "u_staff", sub_account_id: "s1", provider: "drive", refresh_token_enc: "x" },
+    "NotificationEmail/q1": { sub_account_id: "s1", user_id: "u_staff", state: "waiting" },
+    "NotificationEmail/q2": { sub_account_id: "s1", user_id: "u_admin", state: "waiting" },
     "PushDevice/d_staff": { user_id: "u_staff", token: "t-staff" },
     "PushDevice/d_admin": { user_id: "u_admin", token: "t-admin" },
     // other tenants
@@ -153,8 +155,10 @@ test("workspace: an admin of the workspace gets 7 days to undo; the agency is to
     assert.match(n.body, /admin@acme\.test asked to delete it.*2026-11-26/);
     assert.strictEqual(n.link, "/sub-accounts");
   }
-  assert.deepStrictEqual(emails.map((m) => m.to).sort(), ["owner2@a.test", "owner@a.test"]);
+  const asked = caller("u_admin").token?.email || caller("u_admin").profile?.email;
+  assert.deepStrictEqual(emails.map((m) => m.to).sort(), [asked, "owner2@a.test", "owner@a.test"].filter(Boolean).sort(), "the owners, and whoever asked");
   assert.match(emails[0].text, /choose Undo before then \(7 days from the request\)/);
+  assert.ok(emails.every((m) => m.html.includes("<!doctype html>") && m.text.includes("/sub-accounts")));
   assert.strictEqual(bell("u_owner_b").length, 0, "another agency hears nothing");
   // asking again changes nothing
   const again = await svc.requestWorkspaceDeletion({ sub: sub("s1"), caller: caller("u_owner"), confirmName: "wrong" });
@@ -597,11 +601,12 @@ test("staff login: started at the same time in any order, both deletions never s
 });
 
 test("staff login: the sign-in, profile and personal tokens go; every record they made stays as it was", async () => {
-  const { svc, caller, db, audits, bell, authUsers } = setup();
+  const { svc, caller, db, audits, bell, authUsers, emails } = setup();
   const before = new Map([...db.store.entries()].filter(([k]) => TENANT_PREFIXES.some((p) => k.startsWith(p))).map(([k, v]) => [k, JSON.stringify(v)]));
   const mark = db.writes.length;
   const res = await svc.deleteStaffLogin({ targetUid: "u_staff", caller: caller("u_admin"), viaAccountId: "s1" });
-  assert.deepStrictEqual(res, { ok: true, login: "deleted", mailbox_connections: 1, calendar_connections: 1, media_connections: 1, notifications: 1, push_devices: 1 });
+  assert.deepStrictEqual(res, { ok: true, login: "deleted", mailbox_connections: 1, calendar_connections: 1, media_connections: 1, notifications: 1, notification_emails: 1, push_devices: 1 });
+  assert.ok(db.store.has("NotificationEmail/q2") && !db.store.has("NotificationEmail/q1"));
   assert.ok(!db.store.has("MediaConnection/u_staff_s1_drive"), "their Google Drive / Canva connection for Media Storage goes too");
   assert.ok(!db.store.has("Users/u_staff"));
   assert.ok(!authUsers.store.has("u_staff"));
@@ -611,7 +616,7 @@ test("staff login: the sign-in, profile and personal tokens go; every record the
   const after = new Map([...db.store.entries()].filter(([k]) => TENANT_PREFIXES.some((p) => k.startsWith(p))).map(([k, v]) => [k, JSON.stringify(v)]));
   assert.deepStrictEqual(after, before, "no workspace record was changed or removed");
   const touched = db.writes.slice(mark).map((w) => w.path.split("/")[0]);
-  assert.deepStrictEqual([...new Set(touched)].sort(), ["AuditLog", "CalendarConnections", "MediaConnection", "Notification", "OAuthConnections", "PushDevice", "Users"]);
+  assert.deepStrictEqual([...new Set(touched)].sort(), ["AuditLog", "CalendarConnections", "MediaConnection", "Notification", "NotificationEmail", "OAuthConnections", "PushDevice", "Users"]);
   assert.strictEqual(db.store.get("Contact/c1").assigned_to, "u_staff", "the record still names them");
   const [entry] = audits();
   assert.strictEqual(entry.action, "team.login_deleted");
@@ -619,6 +624,7 @@ test("staff login: the sign-in, profile and personal tokens go; every record the
   assert.match(entry.summary, /Deleted the login of Sam Staff \(staff@acme\.test\)\. Their records were kept\./);
   assert.deepStrictEqual([entry.metadata.name, entry.metadata.email, entry.metadata.login], ["Sam Staff", "staff@acme.test", "deleted"]);
   assert.strictEqual(bell("u_owner").length, 1);
+  assert.deepStrictEqual(emails.map((m) => [m.to, m.subject]), [["staff@acme.test", "Your login was deleted"]], "the person hears it by email");
   await assert.rejects(svc.deleteStaffLogin({ targetUid: "u_staff", caller: caller("u_admin"), viaAccountId: "s1" }), (e) => e.code === "not-found");
 });
 

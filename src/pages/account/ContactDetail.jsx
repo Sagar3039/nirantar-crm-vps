@@ -936,7 +936,7 @@ export default function ContactDetail() {
   };
 
   const handleAddFollower = async () => {
-    const email = await promptText({ title: "Add Follower", label: "Email address", description: "Followers are notified about activity on this contact.", inputType: "email", placeholder: "name@company.com", confirmText: "Add Follower" });
+    const email = await promptText({ title: "Add Follower", label: "Email address", description: "Followers on your team are notified about this contact's replies, missed calls, appointments and opportunities.", inputType: "email", placeholder: "name@company.com", confirmText: "Add Follower" });
     if (email && email.trim()) {
       const current = contact.followers || [];
       const updatedFollowers = Array.from(new Set([...current, email.trim()]));

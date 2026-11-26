@@ -11,6 +11,9 @@
  *                        to the agency's owners, except whoever created it
  *   billingAccountChanged BillingAccount -> past_due / unpaid -> payment_failed (wave/agency.js audit trigger)
  *                        a sub-account's (or the agency's own) subscription payment failed: to the agency's owners
+ *                        (bell only: billing/notices.js sends the emails about it)
+ *   estimateAnswered     a customer accepted / declined  -> estimate_answered (billing/payments.js)
+ *                        to the sub-account's admins (agency owners when it has none) + the contact's assignee
  *
  * Every entry is deduped per (event, record, person), so a re-run never doubles it.
  */
@@ -107,7 +110,7 @@ async function subAccountCreated(accountId, before, after, { actorUid = null } =
       link: `/account/${accountId}/dashboard`,
       sub_account_id: accountId, sub_account_name: name, agency_id: after.agency_id,
       record_id: accountId,
-    }, `subaccount_created_${accountId}`, { exclude: [after.created_by, actorUid], pref: "subaccount_created" });
+    }, `subaccount_created_${accountId}`, { exclude: [after.created_by, actorUid], pref: "subaccount_created", email: { platform: true } });
   } catch (err) {
     console.warn("[notifyEvents] new sub-account not announced:", err?.message);
     return [];
@@ -140,11 +143,35 @@ async function billingAccountChanged(id, before, after) {
       link,
       sub_account_id: subId, sub_account_name: isSub ? name : "", agency_id: agencyId,
       record_id: id,
-    }, `payment_failed_${id}_${locked ? "locked" : "failed"}_${after.past_due_since || ""}`, { pref: "payment_failed" });
+    }, `payment_failed_${id}_${locked ? "locked" : "failed"}_${after.past_due_since || ""}`, { pref: "payment_failed", email: false });
   } catch (err) {
     console.warn("[notifyEvents] billing failure not announced:", err?.message);
     return [];
   }
 }
 
-module.exports = { formSubmitted, paymentWritten, subAccountCreated, billingAccountChanged };
+/** A customer accepted or declined an estimate on its public page. */
+async function estimateAnswered(estimateId, est, { accepted, name = "", reason = "", at = "" } = {}) {
+  try {
+    const subId = est?.account_id;
+    if (!subId) return [];
+    const sub = await loadDoc("SubAccount", subId);
+    const people = await notify.subAccountManagers(subId, sub);
+    const owner = await contactAssignee(est.contact_id, subId, sub).catch(() => null);
+    if (owner) people.push({ ...owner, uid: owner.uid });
+    const who = String(name || est.customer_name || "The customer").slice(0, 80);
+    return notify.notifyMany(people, {
+      type: "estimate_answered",
+      title: `Estimate ${est.number || ""} ${accepted ? "accepted" : "declined"}: ${notify.formatMoney(est.total_cents, est.currency || "usd")}`.replace(/\s+/g, " "),
+      body: accepted ? `${who} accepted it.` : `${who} declined it${reason ? `: "${String(reason).slice(0, 200)}"` : "."}`,
+      link: `/account/${subId}/payments?tab=estimates`,
+      sub_account_id: subId, sub_account_name: sub?.name || "", agency_id: sub?.agency_id || null,
+      record_id: estimateId, contact_id: est.contact_id || null,
+    }, `estimate_${accepted ? "accepted" : "declined"}_${estimateId}_${at}`, {});
+  } catch (err) {
+    console.warn("[notifyEvents] estimate answer not announced:", err?.message);
+    return [];
+  }
+}
+
+module.exports = { formSubmitted, paymentWritten, subAccountCreated, billingAccountChanged, estimateAnswered };

@@ -39,6 +39,8 @@ const { BillingError } = require("./service");
 const { isTestPayment } = require("./testMode");
 const gst = require("./gst");
 const appUrls = require("../lib/appUrls");
+const { renderEmail, subjectLine } = require("../lib/emailLayout");
+const { contactRefuses, logNotSent } = require("../lib/transactionalEmail");
 const auditContext = require("../audit/context");
 // Workflow triggers "Subscription created / cancelled": PaySubscription has no Firestore trigger, so its writes are
 // reported here (queued runs; a no-op outside Cloud Functions, never throws).
@@ -147,7 +149,6 @@ function reminderDue({ due_date: due, reminders_sent: sent = [] }, offsets, nowM
   return { offset: pick, skipped: candidates.slice(1) };
 }
 
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 /** Minor units in the document's currency ("₹1,23,456.00" with Indian grouping for INR, "$97.00", "€5.00"). */
 const money = (cents, currency = "usd") => {
   const cur = String(currency || "usd").toUpperCase();
@@ -164,56 +165,69 @@ function taxRows(doc) {
   return rows;
 }
 
-/** Branded email for an invoice / estimate / reminder. Plain, table-based HTML that renders in every client. */
-function documentEmail({ kind, business, doc, url, reminder = null }) {
+/** "2026-11-27" -> "27 Nov 2026". */
+const dayText = (ymd) => (/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || ""))
+  ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(Date.parse(`${ymd}T12:00:00Z`))
+  : "");
+
+/** The email and the text message for an invoice / estimate / reminder. */
+function documentEmail({ kind, business, doc, url, reminder = null, brand = null }) {
   const label = kind === "estimate" ? "Estimate" : doc.gst ? gst.docTitle(doc.gst) : "Invoice";
   const cur = doc.currency || "usd";
-  const gstLines = doc.gst?.lines || null;
-  const rows = (doc.items || []).map((i, k) => {
-    const code = gstLines?.[k]?.hsn_sac ? ` <span style="color:#888">(HSN/SAC ${esc(gstLines[k].hsn_sac)}${doc.gst.supply.tax !== "none" ? `, GST ${gstLines[k].gst_rate}%` : ""})</span>` : "";
-    return `<tr><td style="padding:6px 0;color:#333">${esc(i.name)} &times; ${i.qty}${code}</td><td style="padding:6px 0;text-align:right;color:#333">${money(i.qty * i.unit_cents, cur)}</td></tr>`;
-  }).join("");
-  const taxes = taxRows(doc).map(([name, amount]) => `<tr><td style="padding:6px 0;color:#333">${esc(name)}</td><td style="padding:6px 0;text-align:right;color:#333">${money(amount, cur)}</td></tr>`).join("");
   const g = doc.gst;
-  const gstInfo = g ? [
-    g.seller?.gstin ? `GSTIN ${esc(g.seller.gstin)}` : "",
-    g.buyer?.gstin ? `Your GSTIN ${esc(g.buyer.gstin)}` : "",
-    g.supply?.place_of_supply?.code ? `Place of supply ${esc(gst.posLabel(g.supply.place_of_supply.code))}` : "",
-  ].filter(Boolean).join(" &middot; ") : "";
-  const due = doc.due_date ? `Due ${esc(doc.due_date)}` : doc.expires_on ? `Valid until ${esc(doc.expires_on)}` : "";
+  const paid = kind === "estimate" ? 0 : Math.max(0, Number(doc.amount_paid_cents) || 0);
+  const credited = kind === "estimate" ? 0 : Math.max(0, (Number(doc.total_cents) || 0) - invoiceOwed(doc));
+  const owed = kind === "estimate" ? doc.total_cents : invoiceDue(doc);
+  const dueDay = dayText(doc.due_date);
+  const due = dueDay ? `Due ${dueDay}` : dayText(doc.expires_on) ? `Valid until ${dayText(doc.expires_on)}` : "";
   const lead = reminder != null
-    ? (reminder < 0 ? `A friendly reminder: invoice ${esc(doc.number)} is due in ${-reminder} day${reminder === -1 ? "" : "s"}.`
-      : reminder === 0 ? `A friendly reminder: invoice ${esc(doc.number)} is due today.`
-        : `Invoice ${esc(doc.number)} is ${reminder} day${reminder === 1 ? "" : "s"} overdue.`)
-    : `${esc(business.name)} sent you ${kind === "estimate" ? "an estimate" : "an invoice"} for ${money(doc.total_cents, cur)}.`;
-  const cta = kind === "estimate" ? "Review Estimate" : "Pay Invoice";
-  const html = `<!doctype html><html><body style="margin:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5f7;padding:24px 0"><tr><td align="center">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:12px;padding:28px;max-width:560px">
-<tr><td style="font-size:16px;font-weight:bold;color:#111">${esc(business.name)}</td></tr>
-<tr><td style="padding-top:16px;font-size:14px;color:#333">Hi ${esc(doc.customer_name || "there")},</td></tr>
-<tr><td style="padding-top:8px;font-size:14px;color:#333">${lead}</td></tr>
-<tr><td style="padding-top:18px;font-size:13px;color:#666">${label} <strong style="color:#111">${esc(doc.number || "")}</strong>${due ? ` &middot; ${due}` : ""}</td></tr>
-<tr><td style="padding-top:8px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;border-top:1px solid #eee">${rows}
-${doc.discount_cents ? `<tr><td style="padding:6px 0;color:#0a7a3d">Discount</td><td style="padding:6px 0;text-align:right;color:#0a7a3d">-${money(doc.discount_cents, cur)}</td></tr>` : ""}
-${g ? `<tr><td style="padding:6px 0;color:#333">Taxable value</td><td style="padding:6px 0;text-align:right;color:#333">${money(g.totals.taxable_minor, cur)}</td></tr>` : ""}
-${taxes}
-<tr><td style="padding:10px 0;border-top:1px solid #eee;font-weight:bold;color:#111">Total</td><td style="padding:10px 0;border-top:1px solid #eee;text-align:right;font-weight:bold;color:#111">${money(doc.total_cents, cur)}</td></tr></table></td></tr>
-${gstInfo ? `<tr><td style="padding-top:8px;font-size:12px;color:#666">${gstInfo}</td></tr>` : ""}
-${g ? `<tr><td style="padding-top:4px;font-size:12px;color:#666">${esc(gst.amountInWords(doc.total_cents, cur))}</td></tr>` : ""}
-<tr><td style="padding-top:20px"><a href="${esc(url)}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;padding:11px 20px;border-radius:8px">${cta}</a></td></tr>
-${doc.notes ? `<tr><td style="padding-top:18px;font-size:12px;color:#666;white-space:pre-wrap">${esc(doc.notes)}</td></tr>` : ""}
-<tr><td style="padding-top:22px;font-size:11px;color:#999">Questions? Reply to this email${business.phone ? ` or call ${esc(business.phone)}` : ""}.</td></tr>
-</table></td></tr></table></body></html>`;
+    ? (reminder < 0 ? `A friendly reminder: invoice ${doc.number} is due in ${-reminder} day${reminder === -1 ? "" : "s"}.`
+      : reminder === 0 ? `A friendly reminder: invoice ${doc.number} is due today.`
+        : `Invoice ${doc.number} is ${reminder} day${reminder === 1 ? "" : "s"} overdue.`)
+    : `${business.name} sent you ${kind === "estimate" ? "an estimate" : "an invoice"} for ${money(owed, cur)}.`;
+  const lines = (doc.items || []).map((i, k) => {
+    const line = g?.lines?.[k];
+    const code = line?.hsn_sac ? `HSN/SAC ${line.hsn_sac}${g.supply.tax !== "none" ? `, GST ${line.gst_rate}%` : ""}` : "";
+    return { label: `${i.name} × ${i.qty}`, amount: money(i.qty * i.unit_cents, cur), note: code };
+  });
+  const gstInfo = g ? [
+    g.seller?.gstin ? `GSTIN ${g.seller.gstin}` : "",
+    g.buyer?.gstin ? `Your GSTIN ${g.buyer.gstin}` : "",
+    g.supply?.place_of_supply?.code ? `Place of supply ${gst.posLabel(g.supply.place_of_supply.code)}` : "",
+  ].filter(Boolean).join(" · ") : "";
+  const { html, text } = renderEmail({
+    title: `${label} ${doc.number || ""}`,
+    preheader: lead,
+    intro: [`Hi ${doc.customer_name || "there"},`, `${lead}${due ? ` ${due}.` : ""}`],
+    blocks: [
+      {
+        type: "amounts",
+        rows: [
+          ...lines,
+          ...(doc.discount_cents ? [{ label: "Discount", amount: `-${money(doc.discount_cents, cur)}`, tone: "good" }] : []),
+          ...(g ? [{ label: "Taxable value", amount: money(g.totals.taxable_minor, cur) }] : []),
+          ...taxRows(doc).map(([name, amount]) => ({ label: name, amount: money(amount, cur) })),
+          { label: "Total", amount: money(doc.total_cents, cur), strong: true },
+          ...(credited > 0 ? [{ label: "Credited", amount: `-${money(credited, cur)}`, tone: "good" }] : []),
+          ...(paid > 0 ? [{ label: "Paid", amount: `-${money(paid, cur)}`, tone: "good" }] : []),
+          ...(paid > 0 || credited > 0 ? [{ label: "Balance due", amount: money(owed, cur), strong: true }] : []),
+        ],
+      },
+      gstInfo ? { type: "text", muted: true, text: gstInfo } : null,
+      g ? { type: "text", muted: true, text: gst.amountInWords(doc.total_cents, cur) } : null,
+      doc.notes ? { type: "note", text: doc.notes } : null,
+    ],
+    button: { label: kind === "estimate" ? "Review Estimate" : "Pay Invoice", url },
+    footer: [`Questions? Reply to this email${business.phone ? ` or call ${business.phone}` : ""}.`],
+    brand: brand || { name: business.name },
+  });
   const subject = reminder != null
     ? (reminder > 0 ? `Overdue: invoice ${doc.number} from ${business.name}` : `Reminder: invoice ${doc.number} from ${business.name}`)
     : `${label} ${doc.number} from ${business.name}`;
-  const taxText = g ? `\n${taxRows(doc).map(([n, a]) => `${n}: ${money(a, cur)}`).join("\n")}${g.seller?.gstin ? `\nGSTIN: ${g.seller.gstin}` : ""}` : "";
-  const text = `${lead.replace(/<[^>]+>/g, "")}\n\n${label} ${doc.number || ""}: ${money(doc.total_cents, cur)}${due ? ` (${due})` : ""}${taxText}\n${cta}: ${url}\n`;
   const sms = reminder != null
     ? `${business.name}: ${reminder > 0 ? `invoice ${doc.number} is overdue` : `reminder, invoice ${doc.number} is due${reminder === 0 ? " today" : ` in ${-reminder}d`}`} (${money(doc.total_cents, cur)}). Pay here: ${url}`
     : `${business.name}: ${kind === "estimate" ? "estimate" : "invoice"} ${doc.number} for ${money(doc.total_cents, cur)}. ${kind === "estimate" ? "Review" : "Pay"} here: ${url}`;
-  return { subject, html, text, sms };
+  return { subject: subjectLine(subject), html, text, sms };
 }
 
 // ------------------------------------------------------------------------------------------ service ----
@@ -224,7 +238,8 @@ ${doc.notes ? `<tr><td style="padding-top:18px;font-size:12px;color:#666;white-s
  *   appUrl () => base URL of the web app used in links we send,
  *   wallClock () => real time in ms, for the daily job's time budget (tests move it; `clock` is the business date).
  */
-function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = defaultAppUrl, automation = automationEvents, memberships = membershipsHook, wallClock = () => Date.now() }) {
+function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = defaultAppUrl, automation = automationEvents, memberships = membershipsHook, wallClock = () => Date.now(),
+  estimateAnswered = null }) {
   const col = (t) => db.collection(COLL[t] || t);
   /** Who the audit log names for an invoice write: the payments callable's caller (audit/context.js), else {} = System. */
   const auditStamp = () => auditContext.currentStamp();
@@ -263,6 +278,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     invoice_prefix: "INV", estimate_prefix: "EST", next_invoice_number: 1001, next_estimate_number: 1001,
     payment_terms_days: 14, invoice_footer: "",
     reminders: { enabled: true, offsets: [-3, 1, 7, 14], channels: { email: true, sms: false } },
+    receipts: { enabled: true }, // billing/receipts.js
     subscriptions: { retry_days: [1, 3, 5, 7], final_action: "cancel" },
     business: { name: "", email: "", phone: "", address: "" },
     credit_note_prefix: "CN", next_credit_note_number: 1001,
@@ -282,6 +298,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     return {
       ...DEFAULT_SETTINGS, ...d, currency,
       reminders: { ...DEFAULT_SETTINGS.reminders, ...(d.reminders || {}), channels: { ...DEFAULT_SETTINGS.reminders.channels, ...(d.reminders?.channels || {}) } },
+      receipts: { ...DEFAULT_SETTINGS.receipts, ...(d.receipts || {}) },
       subscriptions: { ...DEFAULT_SETTINGS.subscriptions, ...(d.subscriptions || {}) },
       business: { ...DEFAULT_SETTINGS.business, ...(d.business || {}) },
       tax_rates: Array.isArray(d.tax_rates) ? d.tax_rates : [],
@@ -401,6 +418,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         channels: { email: r.channels?.email !== false, sms: Boolean(r.channels?.sms) },
       };
     }
+    if (input.receipts !== undefined) patch.receipts = { enabled: input.receipts?.enabled !== false };
     if (input.subscriptions !== undefined) {
       const sct = input.subscriptions || {};
       const retry = (Array.isArray(sct.retry_days) ? sct.retry_days : String(sct.retry_days || "").split(","))
@@ -529,6 +547,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     return {
       name: s.business.name || d.name || "Business", email: s.business.email || d.email || "", phone: s.business.phone || d.phone || "",
       address: s.business.address || [d.address, d.city, d.state, d.postal_code || d.zip, d.country].filter(Boolean).join(", "),
+      logo_url: d.logo_url || d.logo || "",
     };
   }
 
@@ -825,7 +844,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const settings = await getSettings(accountId);
     const business = await businessFor(accountId, settings);
     const url = publicUrl(kind, doc.public_token);
-    const msg = documentEmail({ kind, business, doc, url, reminder });
+    const msg = documentEmail({ kind, business, doc, url, reminder, brand: { name: business.name, logoUrl: business.logo_url } });
     const out = { url };
     let phone = doc.customer_phone;
     let email = doc.customer_email;
@@ -838,15 +857,21 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         email = email || String(contact.email || "").toLowerCase();
       }
     }
-    // The contact's Do Not Disturb settings apply to invoices, estimates and reminders too.
+    // Texts follow the contact's Do Not Disturb settings. An invoice is not marketing: unsubscribing from emails does not
+    // stop it, "Do Not Disturb on all channels" does (lib/transactionalEmail.js).
     const dnd = (ch) => Boolean(contact?.dnd_settings?.all || contact?.dnd_settings?.[ch]);
     if (channels.email) {
       if (!email) out.email = { ok: false, error: "No email address on this customer." };
-      else if (dnd("email")) out.email = { ok: false, error: "This contact has Do Not Disturb on for email." };
+      else if (contactRefuses(contact)) out.email = { ok: false, error: "This contact has Do Not Disturb on." };
       else if (!notify?.email) out.email = { ok: false, error: "Email sending is not available." };
       else {
-        try { await notify.email({ accountId, to: email, subject: msg.subject, html: msg.html, text: msg.text, replyTo: business.email || undefined }); out.email = { ok: true, to: email }; }
-        catch (err) { out.email = { ok: false, error: err.message || "Email failed." }; }
+        try {
+          await notify.email({ accountId, to: email, subject: msg.subject, html: msg.html, text: msg.text, replyTo: business.email || undefined, senderName: business.name, category: kind });
+          out.email = { ok: true, to: email };
+        } catch (err) {
+          logNotSent(kind, err);
+          out.email = { ok: false, error: require("../lib/deliveryReason").emailFailureReason(err) };
+        }
       }
     }
     if (channels.sms) {
@@ -2016,6 +2041,8 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         ? { status: "accepted", accepted_at: now, accepted_name: signer, accepted_by: "customer" }
         : { status: "declined", declined_at: now, declined_reason: str(reason, 500) });
     });
+    // The team's bell and email. Never throws: the customer's answer is saved already.
+    if (estimateAnswered) await estimateAnswered(est.id, est, { accepted: accept, name: signer, reason: str(reason, 500), at: now });
     return { ok: true, status: accept ? "accepted" : "declined" };
   }
 

@@ -10,6 +10,9 @@
  * Who gets what:
  *   writeNotification(uid, entry, dedupeId, opts) - one person. Skipped when the person is gone / not active, has
  *                     Users/{uid}.notifications.in_app === false, or has notifications[opts.pref] === false.
+ *                     The same event is also emailed when the person's email switches say so, with the bell on or off
+ *                     (lib/notifyEmail.js: queued here, sent by the minute job). opts.email: false when the event is
+ *                     already emailed another way, else { id, text, rows, platform } (queueNotificationEmail).
  *   notifyMany(uids, entry, dedupePrefix, opts)    - several people (uids or loaded user objects { uid, ... }),
  *                     deduped, minus opts.exclude (uids or emails). Returns the uids that were written.
  *   subAccountAdmins(accountId)                    - active admins of a sub-account (role there sub_account_admin /
@@ -26,8 +29,14 @@
  * suggestion_new (platform admins: new suggestions, one entry an hour),
  * support_reply / support_status (support/service.js: the team answered their request / changed its status),
  * support_new (platform admins: new support messages, one entry an hour),
- * email_paused (growth/emailGuard.js: bulk email of a workspace is stopped for bounces or spam reports).
+ * email_paused (growth/emailGuard.js: bulk email of a workspace is stopped for bounces or spam reports),
+ * contact_assigned (automation/staffNotify.js: an existing contact was handed to them),
+ * estimate_answered (a customer accepted or declined an estimate),
+ * social_post_failed (social/publisher.js: a scheduled post did not go out),
+ * connection_lost (lib/connectionLost.js: their mailbox or calendar has to be connected again).
  */
+
+const { queueNotificationEmail } = require("./notifyEmail");
 
 const NOTIFICATION_TYPES = Object.freeze([
   "new_lead", "new_deal", "deal_assigned", "appointment_booked", "appointment_cancelled", "task_assigned", "client_reply",
@@ -36,6 +45,7 @@ const NOTIFICATION_TYPES = Object.freeze([
   "suggestion_update", "suggestion_answer", "suggestion_new",
   "support_reply", "support_status", "support_new",
   "email_paused",
+  "contact_assigned", "estimate_answered", "social_post_failed", "connection_lost",
 ]);
 
 const ADMIN_ROLES = ["sub_account_admin", "sub_account_owner", "subaccount_admin"];
@@ -84,7 +94,8 @@ function createNotifier(dbArg) {
   /**
    * Writes one bell entry. entry: { type, title, body, link, sub_account_id?, sub_account_name?, agency_id?,
    * record_id?, contact_id?, extra? }. opts: { user (already loaded Users doc, skips the read), pref (a
-   * notifications.* switch that must not be false) }. Returns true when written.
+   * notifications.* switch that must not be false), email (see the file comment) }. Returns true when the bell entry
+   * was written.
    */
   async function writeNotification(uid, entry, dedupeId, opts = {}) {
     try {
@@ -92,8 +103,9 @@ function createNotifier(dbArg) {
       const user = opts.user && (opts.user.uid || opts.user.id) === uid ? opts.user : await loadUser(uid);
       if (!isActive(user)) return false;
       const prefs = user.notifications || {};
-      if (prefs.in_app === false) return false;
       if (opts.pref && prefs[opts.pref] === false) return false;
+      if (opts.email !== false) await queueNotificationEmail(getDb(), { ...user, uid }, { ...entry, link: cleanLink(entry.link) || fallbackLink(entry) }, dedupeId, opts.email || {});
+      if (prefs.in_app === false) return false;
       const col = getDb().collection("Notification");
       const ref = dedupeId ? col.doc(safeId(dedupeId)) : col.doc();
       await ref.set({
@@ -219,7 +231,8 @@ const defaultNotifier = createNotifier(() => require("./admin").db);
 function formatMoney(cents, currency = "usd") {
   const amount = (Number(cents) || 0) / 100;
   try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency: String(currency || "usd").toUpperCase() }).format(amount);
+    const cur = String(currency || "usd").toUpperCase();
+    return new Intl.NumberFormat(cur === "INR" ? "en-IN" : "en-US", { style: "currency", currency: cur }).format(amount);
   } catch {
     return `${amount.toFixed(2)} ${String(currency || "").toUpperCase()}`.trim();
   }

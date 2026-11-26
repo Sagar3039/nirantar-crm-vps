@@ -140,7 +140,11 @@ async function loadConnection(id) {
   return snap.exists ? { id: snap.id, ...snap.data() } : null;
 }
 
+/** Bell and email to the person whose calendar it is, once (lib/connectionLost.js). */
+const tellReconnect = (conn) => require("./lib/connectionLost").connectionLost(conn, { kind: "calendar", label: PROVIDERS[conn.provider]?.label || "Calendar" });
+
 async function markStatus(conn, status, message) {
+  if (status === "needs_reauth") await tellReconnect(conn);
   await db
     .collection(CONNECTIONS)
     .doc(conn.id)
@@ -448,6 +452,7 @@ async function syncConnection(connIn, { fetchImpl = fetch } = {}) {
     return { ...counts };
   } catch (err) {
     const needsReauth = err instanceof ProviderError && err.code === "auth";
+    if (needsReauth) await tellReconnect(conn);
     await releaseLock(conn.id, {
       status: needsReauth ? "needs_reauth" : "error",
       last_error: String(err.message || "Sync failed").slice(0, 300),

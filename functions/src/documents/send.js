@@ -157,12 +157,11 @@ function createSending(ctx) {
     });
 
     const sent = { ...doc, ...patch };
-    const company = ctx.companyName(sub);
     const results = [];
     for (const o of outbox) {
       const recipient = recipients.find((r) => r.id === o.id);
       results.push(await ctx.deliver({
-        accountId, doc: sent, recipient, url: M.signingUrl(base, o.token), kind: "request", company,
+        accountId, doc: sent, recipient, url: M.signingUrl(base, o.token), kind: "request", sub,
         senderName: sender.name || "", replyTo: sender.email || null, contactCache: prep.contactCache,
       }));
     }
@@ -198,10 +197,9 @@ function createSending(ctx) {
     let notified = 0;
     if (notify) {
       const sub = await ctx.loadSub(accountId);
-      const company = ctx.companyName(sub);
       const doc2 = { ...before, void_reason: why };
       for (const r of (before.recipients || []).filter((x) => ["sent", "viewed", "signed"].includes(x.status))) {
-        const res = await ctx.deliver({ accountId, doc: doc2, recipient: r, kind: "voided", company });
+        const res = await ctx.deliver({ accountId, doc: doc2, recipient: r, kind: "voided", sub });
         if (res.ok) notified += 1;
       }
     }
@@ -245,11 +243,10 @@ function createSending(ctx) {
     });
 
     const sub = await ctx.loadSub(accountId);
-    const company = ctx.companyName(sub);
     const results = [];
     for (const o of outbox) {
       const recipient = after.recipients.find((r) => r.id === o.id);
-      results.push(await ctx.deliver({ accountId, doc: after, recipient, url: M.signingUrl(after.signing_origin, o.token), kind: "reminder", company, senderName: after.sent_by_name || "" }));
+      results.push(await ctx.deliver({ accountId, doc: after, recipient, url: M.signingUrl(after.signing_origin, o.token), kind: "reminder", sub, senderName: after.sent_by_name || "" }));
     }
     await ctx.recordDelivery(ref, results, "reminder");
     const failed = ctx.failures(results);

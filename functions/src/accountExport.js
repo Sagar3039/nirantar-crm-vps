@@ -68,8 +68,11 @@ const exportAccountData = onCall({ timeoutSeconds: 120, memory: "2GiB", cpu: 1, 
       if (res.created) await audit("subaccount.data_export_started", "Started a full data export", { export_id: res.job.id });
       return res;
     }
-    case "run":
-      return svc.run(accountId, data.exportId);
+    case "run": {
+      const res = await svc.run(accountId, data.exportId);
+      if (res.job?.status === "ready") await mailReady(data.exportId, accountId);
+      return res;
+    }
     case "status":
       return { job: await svc.status(accountId) };
     case "download": {
@@ -82,10 +85,46 @@ const exportAccountData = onCall({ timeoutSeconds: 120, memory: "2GiB", cpu: 1, 
   }
 }));
 
+/**
+ * "Your export is ready" to whoever asked for it, once. From the platform, without the file or a download link: the
+ * download stays behind the sign-in, and is audited. Never throws.
+ */
+async function mailReady(exportId, accountId) {
+  try {
+    const ref = db.collection("AccountExport").doc(String(exportId));
+    const job = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const d = snap.exists ? snap.data() : null;
+      if (!d || d.sub_account_id !== accountId || d.status !== "ready" || d.ready_email_at || !d.requested_by_email) return null;
+      tx.update(ref, { ready_email_at: new Date().toISOString() });
+      return d;
+    });
+    if (!job) return false;
+    const { renderEmail, platformBrand } = require("./lib/emailLayout");
+    const { appUrl } = require("./lib/appUrls");
+    const name = job.account_name || "your workspace";
+    await require("./email").sendEmailInternal({
+      to: job.requested_by_email, platformSender: true, disableTracking: true, category: "account_export",
+      subject: "Your data export is ready",
+      ...renderEmail({
+        title: "Your data export is ready",
+        intro: [`The full export of ${name} is ready to download.`, "It can be downloaded for 24 hours after it was started, then it is deleted."],
+        button: { label: "Download the Export", url: appUrl(`/account/${accountId}/settings-account?tab=data`) },
+        footer: "If you didn't ask for this export, tell another administrator of the workspace.",
+        brand: platformBrand(),
+      }),
+    });
+    return true;
+  } catch (err) {
+    require("./lib/transactionalEmail").logNotSent("account export", err);
+    return false;
+  }
+}
+
 /** Hourly: removes export files 24 hours after their export started, and old export records 30 days later. */
 const accountExportCleanup = onSchedule({ schedule: "every 60 minutes", maxInstances: 1, timeoutSeconds: 300 }, async () => {
   const out = await exportService().cleanup();
   console.log("[accountExportCleanup]", JSON.stringify(out));
 });
 
-module.exports = { exportAccountData, accountExportCleanup, exportService, EXPORT_COLLECTIONS: exportNames(), scrub };
+module.exports = { exportAccountData, accountExportCleanup, exportService, mailReady, EXPORT_COLLECTIONS: exportNames(), scrub };

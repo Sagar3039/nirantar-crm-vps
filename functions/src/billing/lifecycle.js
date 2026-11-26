@@ -35,7 +35,7 @@ const TENANT_COLLECTIONS = [
   // this list, the export and firestore.rules in step.
   "AISuggestion", "AIUsage", "AccessRequest", "AccountExport", "Affiliate", "ChatSession", "ChatWidget", "ConversationState",
   "Course", "CourseModule", "DocumentEvent", "DocumentTemplate", "EmailReplyRoute", "Form", "FormSubmission", "Lesson",
-  "LessonProgress", "MediaFolder", "Member", "MemberAccess", "Notification", "Offer", "OpportunityView", "PayCoupon",
+  "LessonProgress", "MediaFolder", "Member", "MemberAccess", "Notification", "NotificationEmail", "Offer", "OpportunityView", "PayCoupon",
   "PayEstimate", "PaySettings", "ReputationSettings", "ReviewRequest", "ScheduledMessage", "SendgridEvent", "SiteDomain",
   "SitePage", "SiteSlug", "SiteVisit", "SnippetFolder", "UrlRedirect",
   // India SMS (functions/src/sms/store.js)

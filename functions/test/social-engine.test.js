@@ -135,6 +135,22 @@ test("publishing: a timeout while publishing is not retried blindly", async () =
   assert.strictEqual(t.error_code, "uncertain");
 });
 
+test("publishing: whoever made the post hears that it did not go out (bell and email), a published post is not news", async () => {
+  h.db.store.set("Users/u1", { email: "author@team.test", status: "active", assigned_subaccounts: ["S1"] });
+  const about = (coll) => h.db.ids(coll).map((x) => h.db.store.get(`${coll}/${x}`)).filter((n) => n.type === "social_post_failed");
+  h.route("POST", /createRecord/, () => ({ throw: Object.assign(new Error("aborted"), { name: "AbortError" }) }));
+  const id = await scheduled();
+  await publisher.processPost(id, { now: NOW });
+  const [bell] = about("Notification");
+  assert.deepStrictEqual([bell.user_id, bell.title, bell.link, bell.record_id], ["u1", "Your post did not go out: Bluesky", "/account/S1/marketing?tab=social", id]);
+  assert.strictEqual(about("NotificationEmail").length, 1);
+  bskyOk();
+  const ok = await scheduled("Another one");
+  await publisher.processPost(ok, { now: NOW });
+  assert.strictEqual((await getPost(ok)).status, "published");
+  assert.strictEqual(about("Notification").length, 1);
+});
+
 test("publishing: a revoked sign-in fails the post and marks the account 'needs reconnect'; later posts fail without calling the network", async () => {
   h.route("POST", /createRecord/, () => ({ status: 401, body: { error: "AuthenticationRequired" } }));
   const id = await scheduled();

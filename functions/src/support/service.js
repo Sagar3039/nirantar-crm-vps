@@ -228,7 +228,7 @@ function createSupportService({ db, now = () => Date.now(), notifier = null, fil
     }
     const request = { id: ref.id, ...doc };
     await tellTeam(request, viewer, { reply: false });
-    await mailTeam(request, clean.message, saved.length);
+    await mailNewRequest(request, clean.message, saved.length);
     return { request: present(request) };
   }
 
@@ -314,12 +314,15 @@ function createSupportService({ db, now = () => Date.now(), notifier = null, fil
   /** The neutral address: it opens the page of whoever follows it, so no account id is in a link. */
   const linkFor = (id) => `/support/${id}`;
 
-  /** The requester's bell: one entry per request and kind, a second answer replaces the first. Never throws. */
-  async function tellRequester(d, viewer, { type, title, body }) {
+  /**
+   * The requester's bell and email. Bell: one entry per request and kind, a second answer replaces the first. Email: one
+   * per answer (`event`), with the whole text. Never throws.
+   */
+  async function tellRequester(d, viewer, { type, title, body, text = null, event }) {
     if (!notifier || !d.created_by || d.created_by === viewer.uid) return 0;
     const ok = await notifier.writeNotification(d.created_by, {
       type, title, body, link: linkFor(d.id), record_id: d.id, sub_account_id: d.sub_account_id || null,
-    }, `${type}_${d.id}_${d.created_by}`);
+    }, `${type}_${d.id}_${d.created_by}`, { email: { id: `${type}_${event}`, text: text ?? body, rows: [["Request", M.refOf(d.id)]], platform: true } });
     return ok ? 1 : 0;
   }
 
@@ -358,29 +361,35 @@ function createSupportService({ db, now = () => Date.now(), notifier = null, fil
     }
   }
 
-  /** The support address hears about a new request, when one is set and the platform can send e-mail. Never throws. */
-  async function mailTeam(d, text, screenshots) {
+  /**
+   * A new request by e-mail: to the support address, when one is set (a reply goes straight to the person), and a copy
+   * to the person who sent it. Only when the platform can send e-mail. Never throws, never holds the answer up for long.
+   */
+  async function mailNewRequest(d, text, screenshots) {
     if (!mailer) return;
-    try {
-      const contact = await contactSettings();
-      if (!contact?.email) return;
+    const contact = await contactSettings().catch(() => null);
+    const ref = M.refOf(d.id);
+    const shots = screenshots ? `${screenshots} screenshot${screenshots === 1 ? "" : "s"} in the request.` : "";
+    const about = [{ type: "rows", rows: [["Topic", M.TOPIC_LABELS[d.topic]], ["Subject", d.subject]] }, { type: "note", text }];
+    const mail = (message) => withTimeout(mailer(message), MAIL_TIMEOUT_MS).catch((err) => console.warn("[support] e-mail about a new request not sent:", err?.message));
+    const jobs = [];
+    if (contact?.email) {
       const who = [d.requester.name, d.requester.email].filter(Boolean).join(", ") || "A user";
       const from = [d.sub_account_name, d.agency_name].filter(Boolean).join(" / ");
-      await withTimeout(mailer({
-        to: contact.email, requestId: d.id, replyTo: d.requester.email || null,
-        subject: `[Support ${M.refOf(d.id)}] ${d.subject}`,
-        lines: [
-          `${who}${from ? ` (${from})` : ""} sent a support request.`,
-          `Topic: ${M.TOPIC_LABELS[d.topic]}`,
-          `Subject: ${d.subject}`,
-          "",
-          ...text.split("\n"),
-          ...(screenshots ? ["", `${screenshots} screenshot${screenshots === 1 ? "" : "s"} in the request.`] : []),
-        ],
-      }), MAIL_TIMEOUT_MS);
-    } catch (err) {
-      console.warn("[support] e-mail about a new request not sent:", err?.message);
+      jobs.push(mail({
+        to: contact.email, replyTo: d.requester.email || null, subject: `[Support ${ref}] ${d.subject}`,
+        title: "New support request", intro: `${who}${from ? ` (${from})` : ""} sent a support request.`,
+        blocks: [...about, shots], button: { label: "Answer in the Support Inbox", path: `/platform/support?r=${d.id}` },
+      }));
     }
+    if (d.requester.email) {
+      jobs.push(mail({
+        to: d.requester.email, replyTo: contact?.email || null, subject: `[Support ${ref}] We got your request: ${d.subject}`,
+        title: "We got your request", intro: `Your request ${ref} is with our team. We answer on the Customer Support page, and you will hear it in the bell and by email.`,
+        blocks: [...about, shots], button: { label: "Open Request", path: linkFor(d.id) },
+      }));
+    }
+    await Promise.all(jobs);
   }
 
   // ------------------------------------------------------------------ the team's inbox ----
@@ -502,7 +511,7 @@ function createSupportService({ db, now = () => Date.now(), notifier = null, fil
     });
     await log(caller, "support.replied", d, `Replied to support request ${M.refOf(d.id)}${solved ? " and marked it solved" : ""}`);
     const notified = await tellRequester(d, viewer, {
-      type: "support_reply", title: `${M.TEAM_NAME} replied: ${d.subject}`, body: text.replace(/\s+/g, " ").slice(0, 200),
+      type: "support_reply", title: `${M.TEAM_NAME} replied: ${d.subject}`, body: text.replace(/\s+/g, " ").slice(0, 200), text, event: mRef.id,
     });
     return { request: row(d), message: presentMessage({ id: mRef.id, ...message }, viewer), notified };
   }
@@ -578,7 +587,7 @@ function createSupportService({ db, now = () => Date.now(), notifier = null, fil
         ? `Support request ${M.refOf(requestId)} moved from ${M.STATUS_LABELS[before.status]} to ${label}`
         : `Support request ${M.refOf(requestId)} updated: ${changed.map((x) => x.field).join(", ")}`, { changes: changed });
     }
-    const notified = statusChanged ? await tellRequester(after, viewer, { type: "support_status", title: `Your support request is now "${label}"`, body: after.subject }) : 0;
+    const notified = statusChanged ? await tellRequester(after, viewer, { type: "support_status", title: `Your support request is now "${label}"`, body: after.subject, event: `${after.id}_${after.status}_${after.updated_at}` }) : 0;
     return { request: row(after), notified };
   }
 

@@ -13,6 +13,8 @@
  *            show_if?: { field_id, equals }, min?, max? }
  */
 
+const { renderEmail, subjectLine } = require("../lib/emailLayout");
+
 const FIELD_TYPES = ["text", "email", "phone", "textarea", "number", "date", "dropdown", "radio", "checkboxes", "consent", "hidden"];
 
 /** Contact fields a form field may be mapped onto ("cf:<CustomField id>" maps onto custom_fields). */
@@ -319,23 +321,20 @@ function mergeTags(existing, add) {
   return out;
 }
 
-const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-function notificationEmail(form, rows, { contactName, page } = {}) {
+/** The email to the team about a submission. Everything in it was typed by a visitor: the layout escapes it. */
+function notificationEmail(form, rows, { contactName, page, brand = null, url = "" } = {}) {
   const name = cleanStr(form?.name, 200) || "Form";
-  const subject = `New submission: ${name}${contactName ? ` from ${contactName}` : ""}`;
-  const text = [
-    `A new submission arrived on "${name}".`,
-    "",
-    ...rows.map((r) => `${r.label}: ${formatValue(r.value)}`),
-    page?.url ? `\nPage: ${page.url}` : "",
-  ].join("\n");
-  const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:600px;color:#0f172a">
-<h2 style="font-size:18px;margin:0 0 12px">New submission: ${esc(name)}</h2>
-<table style="border-collapse:collapse;width:100%;font-size:14px">${rows
-    .map((r) => `<tr><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#475569;width:40%">${esc(r.label)}</td><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0">${esc(formatValue(r.value))}</td></tr>`)
-    .join("")}</table>${page?.url ? `<p style="font-size:12px;color:#64748b;margin-top:16px">Page: ${esc(page.url)}</p>` : ""}</div>`;
-  return { subject, text, html };
+  const { html, text } = renderEmail({
+    title: `New submission: ${name}`,
+    intro: `A new submission arrived on "${name}".`,
+    blocks: [
+      { type: "rows", rows: rows.map((r) => [r.label, formatValue(r.value)]) },
+      page?.url ? { type: "text", muted: true, text: `Page: ${page.url}` } : null,
+    ],
+    button: url ? { label: "View Submission", url } : null,
+    brand: brand || {},
+  });
+  return { subject: subjectLine(`New submission: ${name}${contactName ? ` from ${contactName}` : ""}`), text, html };
 }
 
 module.exports = {

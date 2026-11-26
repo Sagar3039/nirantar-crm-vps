@@ -131,6 +131,8 @@ test("invoices: sequential numbers, tax rates, send by email + SMS with branded 
   assert.equal(sent.email[0].to, "pat@x.com"); // taken from the linked contact
   assert.match(sent.email[0].subject, /INV-1001 from Client One Plumbing/);
   assert.ok(sent.email[0].html.includes(r.url));
+  assert.deepEqual([sent.email[0].senderName, sent.email[0].category, sent.email[0].replyTo], ["Client One Plumbing", "invoice", "billing@one.com"]);
+  assert.ok(sent.email[0].text.includes("Due 5 Nov 2026") && sent.email[0].text.includes("Total: $118.00") && sent.email[0].text.includes(r.url));
   assert.ok(sent.sms[0].message.includes(r.url));
 
   clock.t = Date.UTC(2026, 10, 6, 9); // 1 day overdue
@@ -438,8 +440,11 @@ test("reminders and estimate expiry never overwrite a document that changed mean
   gate.restore();
   assert.equal(out.length, 0, "no reminder for an invoice that was just paid");
   assert.equal(db.store.get(key).status, "paid");
-  // DND: email off for the contact -> the invoice email is skipped with a reason.
+  // DND on all channels for the contact -> the invoice email is skipped with a reason. An unsubscribe does not stop it.
   db.store.set("Contact/c1", { ...db.store.get("Contact/c1"), dnd_settings: { email: true } });
+  const inv1 = await pay.save("invoice", "s1", { contact_id: "c1", customer_name: "Pat", items: [{ name: "Work", qty: 1, unit_cents: 100 }] });
+  assert.equal((await pay.invoiceAction("s1", inv1.id, "send", { channels: { email: true, sms: false } })).delivery.email.ok, true);
+  db.store.set("Contact/c1", { ...db.store.get("Contact/c1"), dnd_settings: { all: true } });
   const inv2 = await pay.save("invoice", "s1", { contact_id: "c1", customer_name: "Pat", items: [{ name: "Work", qty: 1, unit_cents: 100 }] });
   const before = sent.email.length;
   const r = await pay.invoiceAction("s1", inv2.id, "send", { channels: { email: true, sms: false } });

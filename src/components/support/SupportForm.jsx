@@ -39,7 +39,7 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
       });
       setDraft(EMPTY);
       pictures.clear();
-      toast.success("Sent. You will be told here and in the bell when we answer.");
+      toast.success("Sent. You will be told here, in the bell and by email when we answer.");
       onSent(request);
     } catch (err) {
       setFailure({ message: err.message, requestId: isCode(err, "already-exists") ? err.details?.requestId : null });
