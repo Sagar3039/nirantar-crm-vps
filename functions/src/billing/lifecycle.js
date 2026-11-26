@@ -609,9 +609,16 @@ function createLifecycle({
       ].filter((id) => !gone.has(id));
       if (elsewhere.length) {
         const access = Object.fromEntries(Object.entries(u.subaccount_access || {}).filter(([id]) => !gone.has(id)));
+        // Their new home is an agency where they still hold a role (as accepting an invitation does for someone with
+        // no agency), so every access check that needs a home agency keeps working.
+        let home = null;
+        for (const id of elsewhere) {
+          const snap = await col("SubAccount").doc(id).get();
+          if (snap.exists && snap.data()?.agency_id) { home = snap.data().agency_id; break; }
+        }
         await col("Users").doc(d.id).set({
           ...u,
-          agency_id: null,
+          agency_id: home,
           role: u.role === "agency_owner" || u.role === "agency_admin" ? "staff" : u.role,
           assigned_subaccounts: [...new Set(elsewhere)],
           subaccount_access: access,

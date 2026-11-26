@@ -343,7 +343,7 @@ test("deleting an agency never deletes a login that still holds a role in anothe
   assert.deepEqual(deleted, ["owner"]);
   const multi = db.store.get("Users/multi");
   assert.ok(multi, "kept");
-  assert.equal(multi.agency_id, null);
+  assert.equal(multi.agency_id, "B", "their new home is the agency where they still hold a role");
   assert.equal(multi.role, "staff", "no longer an agency owner of anything");
   assert.deepEqual(multi.assigned_subaccounts, ["elsewhere"]);
   assert.deepEqual(Object.keys(multi.subaccount_access), ["elsewhere"]);
