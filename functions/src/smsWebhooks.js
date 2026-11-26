@@ -39,7 +39,7 @@ async function resolveOptKeyword(body, loadSubAccount) {
 }
 
 /** `keyword` may be passed in when the caller already resolved it (smsInbound does, to tag the inbound Activity). */
-async function handleOptKeyword({ accountId, contactId, contactName, body, isWhatsApp, keyword: known }) {
+async function handleOptKeyword({ accountId, contactId, contactName, body, isWhatsApp, keyword: known, confirm = true }) {
   if (!contactId) return null;
   const loadSubAccount = subAccountLoader(accountId);
   const keyword = known === undefined ? await resolveOptKeyword(body, loadSubAccount) : known;
@@ -56,12 +56,14 @@ async function handleOptKeyword({ accountId, contactId, contactName, body, isWha
   const businessName = (await loadSubAccount())?.name || "";
   const reply = optConfirmationText(keyword, businessName);
   const label = isWhatsApp ? "WhatsApp" : "SMS";
+  // A text recovered later (sms/inboundHealth.js) gets no confirmation: by then one would only confuse.
+  const sent = confirm ? ` Confirmation sent: "${reply}"` : " (Recovered later: no confirmation was sent.)";
   await db.collection("Activity").add({
     type: "note",
     title: keyword === "stop" ? `${label} opt-out` : `${label} opt-in`,
     description: keyword === "stop"
-      ? `${contactName || "The contact"} replied "${String(body).trim()}". Do Not Disturb is now on for ${label}; manual and automated ${label} messages are blocked. Confirmation sent: "${reply}"`
-      : `${contactName || "The contact"} replied "${String(body).trim()}". Do Not Disturb for ${label} is now off. Confirmation sent: "${reply}"`,
+      ? `${contactName || "The contact"} replied "${String(body).trim()}". Do Not Disturb is now on for ${label}; manual and automated ${label} messages are blocked.${sent}`
+      : `${contactName || "The contact"} replied "${String(body).trim()}". Do Not Disturb for ${label} is now off.${sent}`,
     contact_id: contactId,
     contact_name: contactName || "",
     sub_account_id: accountId,
@@ -74,7 +76,7 @@ async function handleOptKeyword({ accountId, contactId, contactName, body, isWha
     dnd_event: keyword,
     created_date: now,
   });
-  return reply;
+  return confirm ? reply : null;
 }
 
 async function findContactDocByPhone(accountId, rawPhone) {
@@ -89,15 +91,138 @@ async function findContactDocByPhone(accountId, rawPhone) {
   return snap.empty ? null : snap.docs[0];
 }
 
+const SEEN = "SmsInboundSeen";
+const SEEN_TTL_MS = 120 * 86400000;
+
+/** True once this Twilio message was saved here (by the webhook or the recovery check), even if someone deleted it since. */
+async function inboundSeen(messageSid) {
+  if (!messageSid) return false;
+  const [seen, act] = await Promise.all([
+    db.collection(SEEN).doc(String(messageSid)).get(),
+    db.collection("Activity").doc(`msg_${messageSid}`).get(),
+  ]);
+  return seen.exists || act.exists;
+}
+
+/**
+ * Saves one incoming text (SMS, MMS or WhatsApp through Twilio) on the conversation of the sub-account that owns the
+ * number: finds or creates the contact, applies STOP / START, writes the inbound Activity msg_<MessageSid> (so a second
+ * delivery of the same message is a no-op), leaves a SmsInboundSeen marker (so a text someone deleted is never
+ * recovered again), counts bulk replies and records usage.
+ *
+ * Used by the webhook (smsInbound) and by the recovery check (sms/inboundHealth.js), which passes `recovered: { at }`
+ * with the time Twilio received the text: such a text keeps that time, is marked recovered, starts no workflow, staff
+ * alert or AI reply, and gets no STOP confirmation.
+ *
+ * -> { duplicate: true } | { activityId, contactId, replyText }
+ */
+async function saveInboundSms({ cred, from, to, body = "", messageSid = null, attachments = [], numMedia = 0, recovered = null }) {
+  const accountId = cred.sub_account_id;
+  const isWhatsApp = String(from || "").startsWith("whatsapp:");
+  const activityRef = messageSid ? db.collection("Activity").doc(`msg_${messageSid}`) : db.collection("Activity").doc();
+  if (messageSid && (await activityRef.get()).exists) return { duplicate: true }; // Twilio retried a webhook we handled
+  const received = recovered?.at ? new Date(recovered.at) : new Date();
+  const receivedIso = Number.isFinite(received.getTime()) ? received.toISOString() : new Date().toISOString();
+  const nowIso = new Date().toISOString();
+
+  const displayFrom = (from || "").replace("whatsapp:", "").trim();
+  let match = await findContactDocByPhone(accountId, displayFrom);
+
+  // Fallback: a contact this sub-account texted at this number
+  if (!match && displayFrom) {
+    try {
+      const candidates = getPhoneSearchCandidates(displayFrom);
+      if (candidates.length > 0) {
+        const outboundSnap = await db.collection("Activity")
+          .where("sub_account_id", "==", accountId)
+          .where("direction", "==", "outbound")
+          .where("to_number", "in", candidates.slice(0, 30))
+          .limit(1)
+          .get();
+        if (!outboundSnap.empty && outboundSnap.docs[0].data().contact_id) {
+          const foundDoc = await db.collection("Contact").doc(outboundSnap.docs[0].data().contact_id).get();
+          if (foundDoc.exists) match = foundDoc;
+        }
+      }
+    } catch (err) {
+      console.warn("[smsInbound] Outbound fallback lookup error:", err.message);
+    }
+  }
+
+  let contactId, contactName;
+  if (match) {
+    contactId = match.id;
+    const cData = match.data();
+    contactName = `${cData.first_name || ""} ${cData.last_name || ""}`.trim() || displayFrom;
+    // If the matched contact did not have a phone set, auto-update it with this sender number
+    if (!cData.phone) await match.ref.set({ phone: displayFrom, updated_at: nowIso }, { merge: true });
+  } else {
+    const ref = await db.collection("Contact").add({
+      first_name: displayFrom,
+      last_name: "",
+      phone: displayFrom,
+      sub_account_id: accountId,
+      source: isWhatsApp ? "WhatsApp" : "SMS",
+      created_date: nowIso,
+      updated_date: nowIso,
+    });
+    contactId = ref.id;
+    contactName = displayFrom;
+    console.log(`[smsInbound] Created new contact ${contactId} (${contactName}) for sub_account: ${accountId}`);
+  }
+
+  // STOP / START first: Do Not Disturb must already be on when the inbound Activity below starts "Customer replied"
+  // workflows, so none of them can text back after an opt-out. The Activity is tagged (opt_keyword) so an
+  // opt-out never counts as a reply for "Wait for reply" / "Stop on response".
+  let optKeyword = null;
+  let replyText = null;
+  try {
+    optKeyword = await resolveOptKeyword(body, subAccountLoader(accountId));
+    if (optKeyword) replyText = await handleOptKeyword({ accountId, contactId, contactName, body, isWhatsApp, keyword: optKeyword, confirm: !recovered });
+  } catch (err) {
+    console.error("[smsInbound] STOP/START handling failed:", err);
+  }
+
+  await activityRef.set({
+    ...(optKeyword ? { opt_keyword: optKeyword } : {}),
+    ...(recovered ? { recovered: true, recovered_at: nowIso } : {}),
+    type: isWhatsApp ? "whatsapp" : "sms",
+    title: `${isWhatsApp ? "WhatsApp" : attachments.length ? "MMS" : "SMS"} Received from ${displayFrom}`,
+    ...(attachments.length ? { attachments } : {}),
+    description: body,
+    contact_id: contactId,
+    contact_name: contactName,
+    sub_account_id: accountId,
+    owner_email: "",
+    status: "completed",
+    provider_sid: messageSid || null,
+    direction: "inbound",
+    from_number: from || null,
+    to_number: to || null,
+    created_date: receivedIso,
+    updated_date: nowIso,
+  });
+  if (messageSid) {
+    await db.collection(SEEN).doc(String(messageSid)).set({ sub_account_id: accountId, at: nowIso, expires_at: new Date(Date.now() + SEEN_TTL_MS) })
+      .catch((err) => console.warn("[smsInbound] seen marker not written:", err?.message));
+  }
+  console.log(`[smsInbound] Saved ${recovered ? "recovered " : ""}inbound Activity ${activityRef.id} for contact ${contactId}`);
+  if (!optKeyword) await recordBulkReply({ accountId, contactId, channel: isWhatsApp ? "whatsapp" : "sms", now: received.getTime() || Date.now() });
+
+  await require("./billing/hooks").recordInboundSms(accountId, {
+    sid: messageSid, body, isWhatsApp, mediaCount: Number(numMedia) || attachments.length || 0, account: require("./billing/whoPays").twilioAccountOf(cred),
+  });
+  return { activityId: activityRef.id, contactId, replyText };
+}
+
 /**
  * Phone number "A Message Comes In" webhook - handles both plain SMS and
  * WhatsApp inbound (WhatsApp senders arrive as "whatsapp:+91..." in the
- * From field). Point each number's messaging webhook, and the WhatsApp
- * sender's inbound webhook, at this same URL.
+ * From field). Every number's messaging webhook, and the WhatsApp sender's
+ * inbound webhook, point at this same URL (lib/twilioWebhooks.js sets them).
  *
- * Uses a deterministic Activity doc ID keyed by MessageSid so Twilio
- * retrying a slow webhook response (which it does) can't create a
- * duplicate Activity for the same inbound message.
+ * A text that never gets here, or fails here, is not lost: sms/inboundHealth.js compares Twilio's message log with
+ * what was saved and recovers it within the hour.
  */
 const smsInbound = onRequest(async (req, res) => {
   const from = req.body.From;
@@ -105,7 +230,6 @@ const smsInbound = onRequest(async (req, res) => {
   const body = req.body.Body || "";
   const accountSid = req.body.AccountSid;
   const messageSid = req.body.MessageSid || req.body.SmsSid;
-  const isWhatsApp = (from || "").startsWith("whatsapp:");
 
   console.log(`[smsInbound] Received inbound message from ${from} to ${to} (MessageSid: ${messageSid}, AccountSid: ${accountSid})`);
 
@@ -116,110 +240,18 @@ const smsInbound = onRequest(async (req, res) => {
     return;
   }
 
-  const accountId = cred.sub_account_id;
-  console.log(`[smsInbound] Routing message to sub_account_id: ${accountId}`);
+  console.log(`[smsInbound] Routing message to sub_account_id: ${cred.sub_account_id}`);
   let replyText = null;
-
   try {
-    const activityId = messageSid ? `msg_${messageSid}` : null;
-    const activityRef = activityId ? db.collection("Activity").doc(activityId) : db.collection("Activity").doc();
-
-    if (activityId) {
-      const existing = await activityRef.get();
-      if (existing.exists) {
-        // Twilio retry of a webhook we already processed - accept and stop.
-        res.type("text/xml").send("<Response></Response>");
-        return;
-      }
-    }
-
-    const displayFrom = (from || "").replace("whatsapp:", "").trim();
-    let match = await findContactDocByPhone(accountId, displayFrom);
-
-    // Fallback: Check if we sent an outbound SMS to this phone number
-    if (!match && displayFrom) {
-      try {
-        const candidates = getPhoneSearchCandidates(displayFrom);
-        if (candidates.length > 0) {
-          const outboundSnap = await db.collection("Activity")
-            .where("sub_account_id", "==", accountId)
-            .where("direction", "==", "outbound")
-            .where("to_number", "in", candidates.slice(0, 30))
-            .limit(1)
-            .get();
-          if (!outboundSnap.empty && outboundSnap.docs[0].data().contact_id) {
-            const foundDoc = await db.collection("Contact").doc(outboundSnap.docs[0].data().contact_id).get();
-            if (foundDoc.exists) match = foundDoc;
-          }
-        }
-      } catch (err) {
-        console.warn("[smsInbound] Outbound fallback lookup error:", err.message);
-      }
-    }
-
-    let contactId, contactName;
-
-    if (match) {
-      contactId = match.id;
-      const cData = match.data();
-      contactName = `${cData.first_name || ""} ${cData.last_name || ""}`.trim() || displayFrom;
-
-      // If the matched contact did not have a phone set, auto-update it with this sender number
-      if (!cData.phone) {
-        await match.ref.set({ phone: displayFrom, updated_at: new Date().toISOString() }, { merge: true });
-      }
-    } else {
-      const ref = await db.collection("Contact").add({
-        first_name: displayFrom,
-        last_name: "",
-        phone: displayFrom,
-        sub_account_id: accountId,
-        source: isWhatsApp ? "WhatsApp" : "SMS",
-        created_date: new Date().toISOString(),
-        updated_date: new Date().toISOString(),
-      });
-      contactId = ref.id;
-      contactName = displayFrom;
-      console.log(`[smsInbound] Created new contact ${contactId} (${contactName}) for sub_account: ${accountId}`);
-    }
-
-    // STOP / START first: Do Not Disturb must already be on when the inbound Activity below starts "Customer replied"
-    // workflows, so none of them can text back after an opt-out. The Activity is tagged (opt_keyword) so an
-    // opt-out never counts as a reply for "Wait for reply" / "Stop on response".
-    let optKeyword = null;
-    try {
-      optKeyword = await resolveOptKeyword(body, subAccountLoader(accountId));
-      if (optKeyword) replyText = await handleOptKeyword({ accountId, contactId, contactName, body, isWhatsApp, keyword: optKeyword });
-    } catch (err) {
-      console.error("[smsInbound] STOP/START handling failed:", err);
-    }
-
-    const attachments = twilioMediaAttachments(req.body || {});
-    await activityRef.set({
-      ...(optKeyword ? { opt_keyword: optKeyword } : {}),
-      type: isWhatsApp ? "whatsapp" : "sms",
-      title: `${isWhatsApp ? "WhatsApp" : attachments.length ? "MMS" : "SMS"} Received from ${displayFrom}`,
-      ...(attachments.length ? { attachments } : {}),
-      description: body,
-      contact_id: contactId,
-      contact_name: contactName,
-      sub_account_id: accountId,
-      owner_email: "",
-      status: "completed",
-      provider_sid: messageSid || null,
-      direction: "inbound",
-      from_number: from || null,
-      to_number: to || null,
-      created_date: new Date().toISOString(),
-      updated_date: new Date().toISOString(),
+    const saved = await saveInboundSms({
+      cred, from, to, body, messageSid, attachments: twilioMediaAttachments(req.body || {}), numMedia: req.body.NumMedia,
     });
-    console.log(`[smsInbound] Saved inbound Activity ${activityRef.id} for contact ${contactId}`);
-    if (!optKeyword) await recordBulkReply({ accountId, contactId, channel: isWhatsApp ? "whatsapp" : "sms" });
+    replyText = saved.replyText || null;
   } catch (err) {
-    console.error("Failed to save inbound message:", err);
+    require("firebase-functions/logger").error("[smsInbound] Failed to save an inbound text (the hourly check recovers it):", {
+      messageSid: messageSid || null, accountId: cred.sub_account_id, error: err?.message,
+    });
   }
-
-  await require("./billing/hooks").recordInboundSms(accountId, { sid: messageSid, body, isWhatsApp, mediaCount: Number(req.body.NumMedia) || 0, account: require("./billing/whoPays").twilioAccountOf(cred) });
   res.type("text/xml").send(twimlMessage(replyText));
 });
 
@@ -348,4 +380,7 @@ const smsStatusCallback = onRequest(async (req, res) => {
   res.status(200).send("OK");
 });
 
-module.exports = { smsInbound, smsStatusCallback, applyTwilioStatus, recordBulkDelivery, recordBulkReply, handleOptKeyword, resolveOptKeyword };
+module.exports = {
+  smsInbound, smsStatusCallback, applyTwilioStatus, recordBulkDelivery, recordBulkReply, handleOptKeyword, resolveOptKeyword,
+  saveInboundSms, inboundSeen, findContactDocByPhone, SEEN_COLLECTION: SEEN,
+};

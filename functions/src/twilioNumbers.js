@@ -84,6 +84,9 @@ const getTwilioNumbers = onCall(async (request) => {
     friendly_name: n.friendly_name || n.friendlyName || n.phone_number,
   }));
 
+  // Whether each of the sub-account's numbers sends its texts to the CRM: "ok" | "repaired" (just re-pointed) |
+  // "elsewhere" (another system's address: replies don't show here) | "unknown" (Twilio not reachable).
+  const receiving = {};
   if (client) {
     try {
       const live = await client.incomingPhoneNumbers.list({ limit: 200 });
@@ -93,7 +96,11 @@ const getTwilioNumbers = onCall(async (request) => {
         friendly_name: n.friendlyName || n.phoneNumber,
       }));
       await patchTwilioCredDoc(cred.id, { phone_numbers: all });
-      await repairWebhooks(client, cred, live);
+      const repaired = await repairWebhooks(client, cred, live);
+      const want = numberWebhooks().smsUrl;
+      for (const n of live) {
+        receiving[n.phoneNumber] = repaired.includes(n.phoneNumber) ? "repaired" : String(n.smsUrl || "").trim() === want ? "ok" : "elsewhere";
+      }
     } catch {
       // Twilio unreachable or creds invalid - fall back to the cache above.
     }
@@ -105,7 +112,8 @@ const getTwilioNumbers = onCall(async (request) => {
     ? [defaultNumber, ...assigned.filter((n) => n !== defaultNumber)]
     : assigned;
   const available = all.filter((n) => !sortedAssigned.includes(n.phone_number));
-  return { all, assigned: sortedAssigned, available, defaultNumber };
+  const receivingAssigned = Object.fromEntries(sortedAssigned.map((n) => [n, receiving[n] || "unknown"]));
+  return { all, assigned: sortedAssigned, available, defaultNumber, receiving: receivingAssigned };
 });
 
 async function configureTwilioNumber(client, phoneNumber) {
@@ -125,17 +133,20 @@ async function configureTwilioNumber(client, phoneNumber) {
  * This sub-account's numbers (and its dialer's TwiML App, once per VOICE_APP_CHECK) point at the CRM's real webhook
  * addresses: numbers set up while the setup callables built the address from their own region pointed at a function that
  * does not exist, so their replies and calls were lost. Runs whenever the numbers are loaded (Conversations, a contact,
- * the dialer, Settings). Never throws.
+ * the dialer, Settings), and every hour for every Twilio account (sms/inboundHealth.js). Never throws.
+ * Returns the numbers it re-pointed.
  */
 async function repairWebhooks(client, cred, live) {
+  let repaired = [];
   try {
-    await repairNumberWebhooks(client, live, [cred.default_number, ...(cred.assigned_numbers || [])]);
+    repaired = (await repairNumberWebhooks(client, live, [cred.default_number, ...(cred.assigned_numbers || [])])).repaired;
     if (cred.twiml_app_sid && cred.voice_app_checked !== VOICE_APP_CHECK && await repairVoiceApp(client, cred.twiml_app_sid)) {
       await patchTwilioCredDoc(cred.id, { voice_app_checked: VOICE_APP_CHECK });
     }
   } catch (err) {
     console.warn("[getTwilioNumbers] Webhook check failed:", err?.message);
   }
+  return repaired;
 }
 
 /**
@@ -272,6 +283,7 @@ const syncTwilioNumberWebhooks = onCall(async (request) => {
 });
 
 module.exports = {
+  twilioClientFor,
   validateTwilioCredentials,
   getTwilioNumbers,
   assignTwilioNumber,

@@ -588,7 +588,8 @@ function detectActivityEvents(activityId, before, after) {
   const events = [];
   // Inbound email is written by the conversations mailbox sync with the same shape (type email, direction inbound).
   // STOP / opt-out keywords (smsInbound marks them opt_keyword: "stop") are flagged so they never count as a reply.
-  if (!before && after.direction === "inbound" && REPLY_CHANNELS.includes(after.type) && !after.automated) {
+  // A text recovered hours later (sms/inboundHealth.js, recovered: true) is history: no workflow, alert or auto-reply.
+  if (!before && after.direction === "inbound" && REPLY_CHANNELS.includes(after.type) && !after.automated && !after.recovered) {
     const optOut = after.opt_keyword === "stop";
     const body = String(after.description || after.body || "").slice(0, 1000);
     const intent = classifyReplyIntent(after.type === "email" ? body.split(/\r?\n/)[0] : body, optOut);

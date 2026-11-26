@@ -2441,6 +2441,12 @@
       "collectionGroup": "SocialPost",
       "fieldPath": "text",
       "indexes": []
+    },
+    {
+      "collectionGroup": "SmsInboundSeen",
+      "fieldPath": "expires_at",
+      "ttl": true,
+      "indexes": []
     }
   ]
 }

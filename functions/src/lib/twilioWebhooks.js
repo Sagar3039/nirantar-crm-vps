@@ -64,6 +64,9 @@ const replaceable = (url, funcName) => !String(url || "").trim() || TWILIO_DEMO.
  */
 function numberRepair(number) {
   const want = numberWebhooks();
+  // A number whose texts go to another system belongs to that system: none of its addresses is touched.
+  const sms = String(number?.smsUrl || "").trim();
+  if (sms && sms !== want.smsUrl && !replaceable(sms, "smsInbound")) return null;
   const patch = {};
   const fix = (field, method, funcName) => {
     const current = String(number?.[field] || "").trim();

@@ -336,7 +336,7 @@ async function autoRepliesToday(subAccountId, contactId, agentId) {
  */
 async function handleInboundActivity(activityId, activity) {
   if (!activity || activity.direction !== "inbound" || !MESSAGE_TYPES.has(activity.type)) return "ignored";
-  if (activity.automated || activity.ai_generated) return "ignored";
+  if (activity.automated || activity.ai_generated || activity.recovered) return "ignored"; // recovered: hours old, too late to answer
   const subAccountId = activity.sub_account_id;
   if (!subAccountId || !activity.contact_id) return "ignored";
   const channel = activity.type;

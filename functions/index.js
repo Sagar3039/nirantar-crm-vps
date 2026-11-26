@@ -172,6 +172,8 @@ module.exports = {
   smsSettings: require("./src/sms").smsSettings, // provider choice, MSG91 key + test, DLT entity / headers / templates, CSV import
   msg91Webhook: require("./src/sms").msg91Webhook, // MSG91 delivery reports -> message status (URL in Settings → SMS Provider)
   smsQueueDrain: require("./src/sms").smsQueueDrain, // every 5 min: promotional SMS queued for 10:00 IST, late delivery reports
+  smsInboundHealth: require("./src/sms/inboundHealth").smsInboundHealth, // hourly: numbers point at the CRM, texts Twilio got but the CRM missed are recovered
+  recoverMissedTexts: require("./src/sms/inboundHealth").recoverMissedTexts, // Settings > Phone Numbers: recover texts of the last N days
   getTwilioVoiceToken: twilioVoice.getTwilioVoiceToken,
   invoke: twilioVoice.invoke, // in-call control: endCall, blindTransfer, setCallHold, start/pause/resume/stopRecording
 

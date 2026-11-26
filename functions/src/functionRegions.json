@@ -129,7 +129,8 @@
     "socialPlanner",
     "socialOAuthCallback",
     "socialPublishSweep",
-    "socialFeedSweep"
+    "socialFeedSweep",
+    "smsInboundHealth"
   ],
   "_transition": false,
   "_transition_comment": "Set to a list of regions (or true) while moving functions so clients on the previous site build keep working; those functions are then ALSO kept in us-central1. Set back to false after the new hosting build is live and redeploy them to delete the us-central1 copies.",
@@ -189,7 +190,8 @@
     "support",
     "platformEmail",
     "sendTestEmail",
-    "sesInbound"
+    "sesInbound",
+    "recoverMissedTexts"
   ],
   "_http_outside_central": [
     "metaOAuthCallback",

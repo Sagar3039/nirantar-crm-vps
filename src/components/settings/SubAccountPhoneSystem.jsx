@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { Section, EmptyState, StatusPill } from "@/components/app/kit";
-import { Phone, Plus, Trash2, Loader2, Star, RefreshCw, Lock, MessageSquare } from "lucide-react";
+import { Phone, Plus, Trash2, Loader2, Star, RefreshCw, Lock, MessageSquare, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
@@ -27,6 +27,13 @@ const COUNTRY_OPTIONS = [
   { code: "65", label: "🇸🇬 Singapore (+65)" },
   { code: "81", label: "🇯🇵 Japan (+81)" },
 ];
+
+/** Whether a number's incoming texts reach the CRM (getTwilioNumbers `receiving`). */
+const RECEIVING = {
+  ok: { tone: "green", label: "Receiving texts", hint: "Replies to this number show in Conversations." },
+  repaired: { tone: "green", label: "Receiving texts", hint: "This number's reply address was wrong and has just been fixed." },
+  elsewhere: { tone: "amber", label: "Texts go elsewhere", hint: "Twilio sends this number's texts to another system, so replies don't show here. Disconnect and add it again to point it at the CRM." },
+};
 
 function Capability({ ok, title, okText, missingText }) {
   return (
@@ -69,6 +76,8 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState(false);
   const [working, setWorking] = useState(null);
+  const [receiving, setReceiving] = useState({});
+  const [recovering, setRecovering] = useState(false);
   const [savingVoice, setSavingVoice] = useState(false);
   const [voiceSettings, setVoiceSettings] = useState({
     incoming_call_timeout: 20,
@@ -120,6 +129,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
     try {
       const res = await httpsCallable(functions, "getTwilioNumbers")({ accountId }).then((r) => r.data);
       setAllNumbers(res.all || []);
+      setReceiving(res.receiving || {});
       await loadStatus();
     } catch (e) {
       // stays with whatever cached numbers loadStatus already provided
@@ -168,6 +178,21 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
       toast.error(e.message || "Failed to set default number");
     } finally {
       setWorking(null);
+    }
+  };
+
+  // Texts that reached Twilio but not the CRM (the CRM also checks this every hour on its own).
+  const recoverTexts = async () => {
+    if (!canEdit) return;
+    setRecovering(true);
+    try {
+      const res = await httpsCallable(functions, "recoverMissedTexts", { timeout: 310000 })({ accountId, days: 30 }).then((r) => r.data);
+      if (res.recovered > 0) toast.success(`${res.recovered} missed ${res.recovered === 1 ? "text" : "texts"} recovered. ${res.recovered === 1 ? "It is" : "They are"} in Conversations now.`);
+      else toast.success("No missed texts: every text from the last 30 days is already in Conversations.");
+    } catch (e) {
+      toast.error(e.message || "Could not check Twilio for missed texts");
+    } finally {
+      setRecovering(false);
     }
   };
 
@@ -254,7 +279,23 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
         </div>
       </Section>
 
-      <Section flush title="Assigned Numbers" description={`${assignedNumbers.length} ${assignedNumbers.length === 1 ? "number" : "numbers"} this sub-account calls and texts from.`}>
+      <Section
+        flush
+        title="Assigned Numbers"
+        description={`${assignedNumbers.length} ${assignedNumbers.length === 1 ? "number" : "numbers"} this sub-account calls and texts from.`}
+        actions={assignedNumbers.length > 0 && canEdit ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={recoverTexts}
+            disabled={recovering}
+            title="Looks in Twilio for texts of the last 30 days that never reached the CRM and adds them to Conversations"
+          >
+            {recovering ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <History aria-hidden="true" className="w-3.5 h-3.5" />}
+            {recovering ? "Checking…" : "Recover missed texts"}
+          </Button>
+        ) : null}
+      >
         {assignedNumbers.length === 0 ? (
           <div className="border-t border-line">
             <EmptyState
@@ -278,6 +319,11 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
                       return f && f !== num ? <span className="text-[12px] text-ink-3 truncate">{f}</span> : null;
                     })()}
                     {isDefault && <StatusPill tone="blue" dot={false}>Default</StatusPill>}
+                    {RECEIVING[receiving[num]] && (
+                      <span title={RECEIVING[receiving[num]].hint}>
+                        <StatusPill tone={RECEIVING[receiving[num]].tone}>{RECEIVING[receiving[num]].label}</StatusPill>
+                      </span>
+                    )}
                   </div>
                   {!isDefault && (
                     <Button variant="ghost" size="sm" onClick={() => setDefault(num)} disabled={!canEdit || working === num}>

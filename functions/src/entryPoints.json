@@ -720,6 +720,10 @@
     "src/recordings.js",
     "recordingStatus"
   ],
+  "recoverMissedTexts": [
+    "src/sms/inboundHealth.js",
+    "recoverMissedTexts"
+  ],
   "removeSubAccountStaff": [
     "src/auth.js",
     "removeSubAccountStaff"
@@ -883,6 +887,10 @@
   "smsInbound": [
     "src/smsWebhooks.js",
     "smsInbound"
+  ],
+  "smsInboundHealth": [
+    "src/sms/inboundHealth.js",
+    "smsInboundHealth"
   ],
   "smsQueueDrain": [
     "src/sms/index.js",
