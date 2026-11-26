@@ -447,11 +447,13 @@ export default function AcceptInvitation() {
               <form onSubmit={handleAuthSubmit} className="space-y-3">
                 {authMode === "signup" && (
                   <div>
-                    <label className="text-[11px] font-medium text-[#d0d6e0] block mb-1">Your Full Name</label>
+                    <label htmlFor="invite-name" className="text-[11px] font-medium text-[#d0d6e0] block mb-1">Your Full Name</label>
                     <div className="relative">
                       <User className="w-3.5 h-3.5 text-[#8a8f98] absolute left-3 top-3" />
                       <input
+                        id="invite-name"
                         type="text"
+                        autoComplete="name"
                         value={authName}
                         onChange={(e) => setAuthName(e.target.value)}
                         placeholder="John Doe"
@@ -463,11 +465,13 @@ export default function AcceptInvitation() {
                 )}
 
                 <div>
-                  <label className="text-[11px] font-medium text-[#d0d6e0] block mb-1">Email Address</label>
+                  <label htmlFor="invite-email" className="text-[11px] font-medium text-[#d0d6e0] block mb-1">Email Address</label>
                   <div className="relative">
                     <Mail className="w-3.5 h-3.5 text-[#8a8f98] absolute left-3 top-3" />
                     <input
+                      id="invite-email"
                       type="email"
+                      autoComplete="email"
                       value={authEmail}
                       onChange={(e) => setAuthEmail(e.target.value)}
                       placeholder={invite.email_restricted ? `Use the invited address (${invite.restrict_email_hint || ""})` : "you@company.com"}
@@ -479,7 +483,7 @@ export default function AcceptInvitation() {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-medium text-[#d0d6e0] block">Password</label>
+                    <label htmlFor="invite-password" className="text-[11px] font-medium text-[#d0d6e0] block">Password</label>
                     {authMode === "login" && (
                       <button type="button" onClick={() => { rememberInvite(); setResetOpen(true); }} className="text-[11px] text-[#5b8dff] hover:underline font-medium cursor-pointer">
                         Forgot password?
@@ -489,12 +493,14 @@ export default function AcceptInvitation() {
                   <div className="relative">
                     <Lock className="w-3.5 h-3.5 text-[#8a8f98] absolute left-3 top-3" />
                     <input
+                      id="invite-password"
                       type="password"
+                      autoComplete={authMode === "signup" ? "new-password" : "current-password"}
                       value={authPassword}
                       onChange={(e) => setAuthPassword(e.target.value)}
                       placeholder="••••••••"
                       required
-                      minLength={6}
+                      minLength={authMode === "signup" ? 8 : undefined}
                       className="w-full h-9 pl-9 pr-3 text-xs bg-[#0f1011] border border-[#23252a] rounded-[8px] outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-[#f7f8f8]"
                     />
                   </div>

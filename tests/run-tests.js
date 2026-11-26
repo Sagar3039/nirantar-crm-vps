@@ -119,6 +119,8 @@ const waveFiles = [
   'platform-settings.test.js',
   // New sub-account: Launchpad reads in parallel; the wizard's industry is saved as business_industry.
   'launchpad-industry.test.js',
+  // Invitation form: labels tied to inputs, autocomplete hints, 8-character new passwords.
+  'invite-form.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');
