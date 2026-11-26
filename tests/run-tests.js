@@ -117,6 +117,8 @@ const waveFiles = [
   'onboarding-pipeline.test.js',
   // Platform Settings: menu and search, form checks in step with the server, Overview status words, Change History, wiring.
   'platform-settings.test.js',
+  // New sub-account: Launchpad reads in parallel; the wizard's industry is saved as business_industry.
+  'launchpad-industry.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

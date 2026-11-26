@@ -249,34 +249,23 @@ export default function Launchpad() {
   const evaluateSteps = useCallback(async () => {
     if (!accountId) return;
     try {
-      // 1. Fetch SubAccount doc
-      const accSnap = await getDoc(doc(db, "SubAccount", accountId));
-      const accData = accSnap.exists() ? accSnap.data() : null;
-      if (accData) {
-        setAccount({ id: accSnap.id, ...accData });
-      }
-
-      // 2. Fetch Assigned Twilio Phone Numbers
-      let assignedNums = [];
-      try {
-        const twilioRes = await httpsCallable(functions, "getTwilioNumbers")({ accountId });
-        const rawAssigned = twilioRes.data?.assigned || [];
-        const def = twilioRes.data?.defaultNumber;
-        assignedNums = def && rawAssigned.includes(def) ? [def, ...rawAssigned.filter((n) => n !== def)] : rawAssigned;
-      } catch (twErr) {
-        console.warn("Notice checking callable Twilio numbers:", twErr.message);
-      }
-      if (assignedNums.length === 0) {
-        if (accData?.twilio_phone_number) assignedNums.push(accData.twilio_phone_number);
-        if (accData?.phone_number && !assignedNums.includes(accData.phone_number)) {
-          assignedNums.push(accData.phone_number);
-        }
-      }
-      setAssignedPhoneNumbers(assignedNums);
-
-      // 3-6. Counts (aggregation queries: nothing is downloaded)
+      // Every read below is independent, so they all start at once: one after another they took about 13 s on a new
+      // sub-account (each Cloud Function call waits on its own cold start), and the page showed "Loading…" all that time.
       const byAccount = (coll, ...extra) => query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra);
-      const [numContacts, numDeals, numConvs, numTasks, numAutos, emailStatus] = await Promise.all([
+      const accountRead = getDoc(doc(db, "SubAccount", accountId));
+      // Assigned Twilio numbers (the default first).
+      const twilioRead = httpsCallable(functions, "getTwilioNumbers")({ accountId })
+        .then((res) => {
+          const rawAssigned = res.data?.assigned || [];
+          const def = res.data?.defaultNumber;
+          return def && rawAssigned.includes(def) ? [def, ...rawAssigned.filter((n) => n !== def)] : rawAssigned;
+        })
+        .catch((twErr) => {
+          console.warn("Notice checking callable Twilio numbers:", twErr.message);
+          return [];
+        });
+      // Counts (aggregation queries: nothing is downloaded)
+      const countsRead = Promise.all([
         countOf(byAccount("Contact")),
         // Staff limited to "only assigned data" may not count every deal: count the ones they own or follow.
         isRestrictedUser(user, accountId)
@@ -290,39 +279,50 @@ export default function Launchpad() {
         countOf(byAccount("Automation")),
         getEmailStatus(accountId).catch(() => null),
       ]);
+      // Staff: people invited to this sub-account (filtered below once the sub-account is read). crmListAssignees works
+      // for any member; the Users collection does not.
+      const teamRead = listAssignees(accountId).catch(() => []);
+
+      const accSnap = await accountRead;
+      const accData = accSnap.exists() ? accSnap.data() : null;
+      if (accData) {
+        setAccount({ id: accSnap.id, ...accData });
+      }
+
+      // Agency team for "Existing Member" in the Assign Staff dialog (agency owners / platform admins only)
+      const targetAgencyId = accData?.agency_id || user?.agency_id;
+      const agencyTeamRead = !canListAgencyTeam(user, accData) || !targetAgencyId
+        ? Promise.resolve([])
+        : getDocs(query(collection(db, "Users"), where("agency_id", "==", targetAgencyId)))
+          .then((snap) => (snap.docs || []).map((d) => ({ id: d.id, ...d.data() })))
+          .catch((agencyTeamErr) => {
+            console.warn("Could not load agency team members:", agencyTeamErr.message);
+            return [];
+          });
+
+      const [assignedNums, [numContacts, numDeals, numConvs, numTasks, numAutos, emailStatus], team, agencyTeam] =
+        await Promise.all([twilioRead, countsRead, teamRead, agencyTeamRead]);
+
+      if (assignedNums.length === 0) {
+        if (accData?.twilio_phone_number) assignedNums.push(accData.twilio_phone_number);
+        if (accData?.phone_number && !assignedNums.includes(accData.phone_number)) {
+          assignedNums.push(accData.phone_number);
+        }
+      }
+      setAssignedPhoneNumbers(assignedNums);
       setContactsCount(numContacts);
       setDealsCount(numDeals);
       setConversationsCount(numConvs);
       setTasksDueCount(numTasks);
       setAutomationsCount(numAutos);
 
-      // 7. Staff: people invited to this sub-account - not the person looking at the page, not its owner and not
-      // agency-wide roles (agency owners / platform admins can open every sub-account anyway), so "Invite your team"
-      // isn't ticked before anyone was invited. crmListAssignees works for any member; the Users collection does not.
-      const team = await listAssignees(accountId).catch(() => []);
+      // Not the person looking at the page, not its owner and not agency-wide roles (agency owners / platform admins can
+      // open every sub-account anyway), so "Invite your team" isn't ticked before anyone was invited.
       const numStaff = (Array.isArray(team) ? team : []).filter(
         (m) => m?.id && m.id !== user?.uid && m.id !== accData?.owner_uid && !AGENCY_WIDE_ROLES.has(m.role)
       ).length;
       setStaffCount(numStaff);
-
-      // Agency team for "Existing Member" in the Assign Staff dialog (agency owners / platform admins only)
-      const targetAgencyId = accData?.agency_id || user?.agency_id;
-      if (!canListAgencyTeam(user, accData)) {
-        setAgencyTeamMembers([]);
-      } else if (targetAgencyId) {
-        try {
-          const agencyUsersSnap = await getDocs(
-            query(collection(db, "Users"), where("agency_id", "==", targetAgencyId))
-          ).catch(() => ({ docs: [] }));
-          const memberList = (agencyUsersSnap.docs || []).map((d) => ({
-            id: d.id,
-            ...d.data(),
-          }));
-          setAgencyTeamMembers(memberList);
-        } catch (agencyTeamErr) {
-          console.warn("Could not load agency team members:", agencyTeamErr.message);
-        }
-      }
+      setAgencyTeamMembers(agencyTeam);
 
       // Evaluate live completion conditions
       const hasBusinessProfile = Boolean(
