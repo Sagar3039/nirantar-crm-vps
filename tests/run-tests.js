@@ -42,6 +42,7 @@ const waveFiles = [
   'forecast-math.test.js',
   'notifications-search.test.js',
   'notifications-center.test.js',
+  'notification-emails.test.js',
   'suggestions-model.test.js',
   'support-model.test.js',
   'conversation-state.test.js',

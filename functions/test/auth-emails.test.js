@@ -53,7 +53,7 @@ credentialMail.deps.fetch = async (url, init) => {
 };
 const { requestPasswordReset, ensureUserProfile } = require("../src/auth");
 const { authEmail } = require("../src/authEmail");
-const { renderEmail } = require("../src/lib/emailLayout");
+const { renderSpec: renderEmail } = require("../src/lib/emailLayout");
 
 const realNow = Date.now;
 let clock = realNow();
@@ -316,7 +316,7 @@ test("authEmail: unknown actions are refused", async () => {
 
 // ------------------------------------------------------------------ the layout
 
-test("the layout escapes everything, links only http(s), and works without its styles", () => {
+test("the layout escapes everything, links only http(s), and needs no style block", () => {
   const out = renderEmail({
     subject: "Hi\r\nBcc: x@y.z", heading: "<b>Head</b>", greeting: "Hi <img src=x onerror=1>,", intro: "\"quoted\" & more",
     rows: [["<i>k</i>", "<u>v</u>"], ["empty", ""]], code: "123456", paras: ["<script>1</script>"], after: ["<a href='//evil'>x</a>"],
@@ -325,10 +325,12 @@ test("the layout escapes everything, links only http(s), and works without its s
   assert.equal(out.subject, "Hi Bcc: x@y.z");
   for (const raw1 of ["<b>Head", "<img", "<u>v", "<i>k", "<script>1", "<a href='//evil'", "<Go>", "<Acme>", "\"><script>"]) assert.ok(!out.html.includes(raw1), raw1);
   assert.ok(!out.html.includes("empty"));
-  assert.equal(out.html.match(/href="https:\/\/app\.test[^"]*"/g).length, 2, "button and plain link");
-  assert.match(out.html, /<meta name="color-scheme" content="light dark">/);
-  assert.match(out.html, /prefers-color-scheme:dark/);
-  assert.match(out.html, /class="em-card" style="background:#ffffff/, "the light look is inline");
+  assert.ok(!out.html.includes("app.test"), "an address with quotes or brackets is no link at all");
+  const linked = renderEmail({ subject: "s", cta: { label: "Go", url: "https://app.test/a?b=1" } }, { brand: "B" });
+  assert.equal(linked.html.match(/href="https:\/\/app\.test[^"]*"/g).length, 2, "button and plain link");
+  assert.match(out.html, /<meta name="color-scheme" content="light">/);
+  assert.match(out.html, /style="background:#ffffff;border:1px solid #e5e7eb/, "the look is inline, no style block needed");
+  assert.doesNotMatch(out.html, /<style/);
   assert.doesNotMatch(out.html, /<!--|<script|<img/);
   assert.ok(out.text.startsWith("<Acme>\n\n<b>Head</b>"));
   assert.match(out.text, /^123456$/m);
