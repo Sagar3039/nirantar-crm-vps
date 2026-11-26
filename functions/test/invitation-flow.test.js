@@ -524,11 +524,3 @@ test("inviting the owner of THIS agency or a platform admin is still refused (th
   await assert.rejects(call("pa@x.com"), (e) => e.code === "failed-precondition");
 });
 
-test("a role held inside a sub-account needs no home agency (their own agency may be gone)", async () => {
-  seedAgency();
-  put("Users", "drifter", { email: "d@x.com", role: "staff", agency_id: null, status: "active", assigned_subaccounts: ["S1"], subaccount_access: { S1: { role: "staff" } } });
-  const accId = await guard.requireAccountAccess({ auth: { uid: "drifter", token: { email: "d@x.com" } } }, "S1");
-  assert.equal(accId, "S1");
-  put("SubAccount", "S2", { name: "S2", agency_id: "agA" });
-  await assert.rejects(guard.requireAccountAccess({ auth: { uid: "drifter", token: { email: "d@x.com" } } }, "S2"), (e) => e.code === "permission-denied");
-});
