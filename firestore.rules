@@ -438,7 +438,7 @@ service cloud.firestore {
       // for the sub-account's admins - above all external_tracking (HTML / JS that published sites embed), compliance,
       // scoring_rules, integrations and settings (see SETTINGS_TAB_ACCESS in src/components/access/SubAccountLocks.js).
       function staffEditableSubAccountFields() {
-        return ['name', 'friendly_business_name', 'legal_business_name', 'logo_url', 'email', 'phone', 'branded_domain', 'website',
+        return ['name', 'friendly_business_name', 'legal_business_name', 'logo_url', 'branded_domain', 'website',
           'business_niche', 'business_currency', 'business_type', 'business_industry', 'registration_id_type', 'registration_number',
           'is_not_registered', 'regions_of_operations', 'address', 'city', 'postal_code', 'state', 'country', 'timezone',
           'platform_language', 'outbound_language', 'rep_first_name', 'rep_last_name', 'rep_email', 'rep_job_position', 'rep_phone',
@@ -451,7 +451,8 @@ service cloud.firestore {
       allow update: if keepsRecordingSettings() && (isPlatformAdmin()
         // stripe_connect is a display mirror of PaySettings/{id}.stripe, written by the Stripe OAuth callback.
         || (writesAllowed()
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'saas_plan_id', 'created_via', 'plan_kind', 'lifecycle_status', 'paused_at', 'paused_by', 'pause_reason', 'purge_at', 'deletion_requested_at', 'deletion_requested_by', 'deletion_scope', 'previous_lifecycle_status', 'purge_started_at', 'purge_pending', 'purge_last_run_at', 'legal_hold_changed_at', 'stripe_connect', 'billing_locked', 'billing_locked_at'])
+          // The main email (= owner) and phone change only through the subAccountContact callable: a code to the current one.
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'email', 'phone', 'owner_email', 'saas_plan_id', 'created_via', 'plan_kind', 'lifecycle_status', 'paused_at', 'paused_by', 'pause_reason', 'purge_at', 'deletion_requested_at', 'deletion_requested_by', 'deletion_scope', 'previous_lifecycle_status', 'purge_started_at', 'purge_pending', 'purge_last_run_at', 'legal_hold_changed_at', 'stripe_connect', 'billing_locked', 'billing_locked_at'])
           && ((isAgencyOwner() && sameAgency(resource.data.get('agency_id', null))
             && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))
           // Viewers are read-only everywhere, including the sub-account's own settings document.

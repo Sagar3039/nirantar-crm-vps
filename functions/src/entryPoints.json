@@ -952,6 +952,10 @@
     "src/billing/api.js",
     "stripeWebhook"
   ],
+  "subAccountContact": [
+    "src/subAccountContact.js",
+    "subAccountContact"
+  ],
   "subAccountLifecycle": [
     "src/billing/api.js",
     "subAccountLifecycle"

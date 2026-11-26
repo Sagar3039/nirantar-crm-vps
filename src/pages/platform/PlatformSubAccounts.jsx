@@ -311,7 +311,7 @@ export default function PlatformSubAccounts() {
             }}
           >
             <div className="max-h-[60vh] overflow-y-auto pr-1">
-              <SubAccountForm form={form} setForm={setForm} agencies={agencies} />
+              <SubAccountForm form={form} setForm={setForm} agencies={agencies} editingId={editingSubAccount?.id || null} />
             </div>
             <DialogFooter className="mt-5 gap-2">
               <Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>Cancel</Button>

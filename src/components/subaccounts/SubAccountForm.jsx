@@ -4,7 +4,10 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { COUNTRIES, getDialCodeForCountry, normalizeTimezone, timezoneOptionsWith } from "@/utils/countries";
 import { BUSINESS_TYPES } from "@/utils/businessTypes";
+import { useState } from "react";
 import PhoneInput from "@/components/ui/phone-input";
+import { Button } from "@/components/ui/button";
+import ChangeMainContactDialog from "@/components/subaccounts/ChangeMainContactDialog";
 
 const SOCIALS = [
   { key: "facebook", label: "Facebook" },
@@ -17,8 +20,10 @@ const SOCIALS = [
   { key: "yelp", label: "Yelp" },
 ];
 
-export default function SubAccountForm({ form, setForm, agencies = [] }) {
+/** `editingId`: the sub-account being edited. Its main email / phone then change only through ChangeMainContactDialog. */
+export default function SubAccountForm({ form, setForm, agencies = [], editingId = null }) {
   const uid = useId();
+  const [contactField, setContactField] = useState(null);
   const fid = (k) => `${uid}-${k}`;
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
   const setSocial = (key) => (e) =>
@@ -117,32 +122,53 @@ export default function SubAccountForm({ form, setForm, agencies = [] }) {
           </div>
           <div className="sm:col-span-2">
             {lbl("email", "Owner email *")}
-            <Input
-              id={fid("email")}
-              spellCheck={false}
-              type="email"
-              value={form.email || ""}
-              onChange={set("email")}
-              placeholder="client.owner@example.com"
-              autoComplete="off"
-              aria-describedby={fid("email-hint")}
-              required
-            />
+            <div className="flex gap-2">
+              <Input
+                id={fid("email")}
+                spellCheck={false}
+                type="email"
+                value={form.email || ""}
+                onChange={set("email")}
+                readOnly={Boolean(editingId)}
+                placeholder="client.owner@example.com"
+                autoComplete="off"
+                aria-describedby={fid("email-hint")}
+                required
+              />
+              {editingId ? <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" onClick={() => setContactField("email")}>Change</Button> : null}
+            </div>
             <p id={fid("email-hint")} className="mt-1 text-[12px] text-ink-3">
-              We create a sign-in for this email and send the owner their login details.
+              {editingId
+                ? "The owner email is the sub-account's admin. Changing it needs a code sent to the current email or phone (or an agency override)."
+                : "We create a sign-in for this email and send the owner their login details."}
             </p>
           </div>
           <div className="sm:col-span-2">
             {lbl("phone", "Owner phone")}
-            <PhoneInput
-              id={fid("phone")}
-              value={form.phone || ""}
-              onChange={(e) => {
-                const val = e?.target ? e.target.value : e;
-                setForm(f => ({ ...f, phone: val }));
-              }}
-            />
+            <div className="flex gap-2">
+              <div className="min-w-0 flex-1">
+                <PhoneInput
+                  id={fid("phone")}
+                  value={form.phone || ""}
+                  disabled={Boolean(editingId)}
+                  onChange={(e) => {
+                    const val = e?.target ? e.target.value : e;
+                    setForm(f => ({ ...f, phone: val }));
+                  }}
+                />
+              </div>
+              {editingId ? <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" onClick={() => setContactField("phone")}>Change</Button> : null}
+            </div>
           </div>
+          {editingId ? (
+            <ChangeMainContactDialog
+              accountId={editingId}
+              field={contactField || "email"}
+              open={Boolean(contactField)}
+              onOpenChange={(o) => { if (!o) setContactField(null); }}
+              onChanged={(v) => setForm((f) => (contactField === "email" ? { ...f, email: v || "", owner_email: v || "" } : { ...f, phone: v || "" }))}
+            />
+          ) : null}
         </div>
       </section>
 

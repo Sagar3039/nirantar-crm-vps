@@ -20,6 +20,7 @@ const {
   VALID_ROLES,
   isPlatformAdmin,
   isAgencyOwner,
+  isAgencyOwnerOf,
   assignedSubaccountsOf,
   agencyDefaultKey,
   normalizePhoneNumber,
@@ -1902,6 +1903,15 @@ const assignSubAccountOwner = onCall(async (request) => {
   const { accountId, email, firstName, lastName, phoneNumber, phone } = request.data || {};
   const accId = requireString(accountId, "accountId");
   const caller = await requireSubAccountAdmin(request, accId);
+  // Who owns a sub-account is the agency's decision, and the owner is the CURRENT main email: this only (re)creates that
+  // owner's login. A different owner comes through subAccountContact (a code to the current email or phone).
+  if (!isPlatformAdmin(caller.profile) && !isAgencyOwnerOf(caller.profile, caller.subAccount)) {
+    throw new HttpsError("permission-denied", "Only the agency can set up the sub-account's owner. To change the main email, use Change in Business Profile.");
+  }
+  const currentMain = String(caller.subAccount?.email || caller.subAccount?.owner_email || "").trim().toLowerCase();
+  if (currentMain && String(email || "").trim().toLowerCase() !== currentMain) {
+    throw new HttpsError("failed-precondition", "The owner is the sub-account's main email. Change the main email first (a code goes to the current one).");
+  }
 
   const result = await provisionSubAccountOwnerInternal(accId, email, {
     firstName,

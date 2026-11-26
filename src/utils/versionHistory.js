@@ -141,7 +141,7 @@ export async function listSnapshots(subAccountId, scope = null) {
 // lifecycle and billing fields (firestore.rules refuses browser changes to them, and rolling them back would undo a
 // plan change, a pause or a billing lock).
 const NON_RESTORABLE_ACCOUNT_FIELDS = [
-  "id", "agency_id", "owner_uid", "owner_email", "saas_plan_id", "created_via", "plan_kind", "lifecycle_status",
+  "id", "agency_id", "owner_uid", "owner_email", "email", "phone", "saas_plan_id", "created_via", "plan_kind", "lifecycle_status",
   "paused_at", "paused_by", "pause_reason", "purge_at", "deletion_requested_at", "deletion_requested_by",
   "previous_lifecycle_status", "stripe_connect", "billing_locked", "billing_locked_at"
 ];

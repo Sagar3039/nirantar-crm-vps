@@ -9,6 +9,8 @@ import { COUNTRIES, TIMEZONES, getDialCodeForCountry, normalizeTimezone } from "
 import { browserTimeZone, currencyForAccount, defaultCurrency } from "@/lib/localeDefaults";
 import { Switch } from "@/components/ui/switch";
 import PhoneInput from "@/components/ui/phone-input";
+import ChangeMainContactDialog from "@/components/subaccounts/ChangeMainContactDialog";
+import { Button } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
@@ -201,6 +203,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
   };
 
   const [form, setForm] = useState(defaultForm);
+  const [contactField, setContactField] = useState(null); // "email" | "phone": the change dialog
   const [loading, setLoading] = useState(true);
   const [savingGeneral, setSavingGeneral] = useState(false);
   const [savingBusinessInfo, setSavingBusinessInfo] = useState(false);
@@ -366,8 +369,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
         friendly_business_name: form.name.trim(),
         legal_business_name: (form.legal_business_name || "").trim(),
         logo_url: form.logo_url || "",
-        email: (form.email || "").trim(),
-        phone: (form.phone || "").trim(),
+        // email / phone: the main contact, changed only through ChangeMainContactDialog (a code to the current one).
         branded_domain: (form.branded_domain || "").trim(),
         website: (form.website || "").trim(),
         business_niche: form.business_niche || "",
@@ -642,27 +644,44 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
                     <label htmlFor="bd-email" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                       Business Email
                     </label>
-                    <input id="bd-email" autoComplete="email" spellCheck={false}
-                      type="email"
-                      value={form.email}
-                      onChange={(e) => handleChange("email", e.target.value)}
-                      placeholder="contact@example.com"
-                      className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                    />
+                    <div className="flex gap-2">
+                      <input id="bd-email" autoComplete="email" spellCheck={false}
+                        type="email"
+                        value={form.email}
+                        readOnly
+                        aria-describedby="bd-email-hint"
+                        placeholder="No main email yet"
+                        className="w-full h-9 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] text-ink placeholder:text-ink-4"
+                      />
+                      {!readOnly ? <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" onClick={() => setContactField("email")}>Change</Button> : null}
+                    </div>
+                    <p id="bd-email-hint" className="mt-1 text-[11.5px] text-ink-3">The main email owns this sub-account. Changing it needs a code sent to the current email or phone.</p>
                   </div>
                   <div>
                     <label className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                       Business Phone
                     </label>
-                    <PhoneInput
-                      value={form.phone}
-                      onChange={(e) => handleChange("phone", e.target.value)}
-                      placeholder="Business Phone"
-                      size="sm"
-                      disabled={readOnly}
-                    />
+                    <div className="flex gap-2">
+                      <div className="min-w-0 flex-1">
+                        <PhoneInput
+                          value={form.phone}
+                          onChange={() => {}}
+                          placeholder="No main phone yet"
+                          size="sm"
+                          disabled
+                        />
+                      </div>
+                      {!readOnly ? <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" onClick={() => setContactField("phone")}>Change</Button> : null}
+                    </div>
                   </div>
                 </div>
+                <ChangeMainContactDialog
+                  accountId={accountId}
+                  field={contactField || "email"}
+                  open={Boolean(contactField)}
+                  onOpenChange={(o) => { if (!o) setContactField(null); }}
+                  onChanged={(v) => setForm((f) => ({ ...f, [contactField]: v || "" }))}
+                />
 
                 {/* Branded Domain */}
                 <div>

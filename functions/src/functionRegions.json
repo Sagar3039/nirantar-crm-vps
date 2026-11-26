@@ -192,7 +192,8 @@
     "platformEmail",
     "sendTestEmail",
     "sesInbound",
-    "recoverMissedTexts"
+    "recoverMissedTexts",
+    "subAccountContact"
   ],
   "_http_outside_central": [
     "metaOAuthCallback",
