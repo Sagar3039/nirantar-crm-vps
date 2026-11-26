@@ -216,7 +216,7 @@ export function DrivePanel({ accountId, status, folder, folderLabel, accept, can
   const [busy, setBusy] = useState(false);
   if (!status) return <p className="px-5 py-12 text-center text-[13px] text-ink-3">Loading…</p>;
   const d = status.drive || {};
-  if (!d.configured) return <NotSetUp title="Google Drive is not set up" body="Importing from Google Drive needs the Google sign-in app and a Google Picker key on the server. Ask the platform owner to add them." missing={d.missing} />;
+  if (!d.configured) return <NotSetUp title="Google Drive is not set up" body="Importing from Google Drive needs the Google sign-in app and a Google Picker key. Ask the platform admin to add them (Platform Settings > Media Storage Apps)." missing={d.missing} />;
   const connect = () => runConnect(accountId, "drive", refreshStatus, setBusy);
   if (!d.connected) {
     return <ConnectPrompt icon={<DriveMark className="h-8 w-8" />} title="Connect your Google Drive" body="Choose files from your Drive and copy them into Media Storage. Nirantar can only open the files you pick." onConnect={connect} busy={busy} canEdit={canEdit} />;
@@ -289,7 +289,7 @@ export function CanvaPanel({ accountId, status, query, folder, folderLabel, canE
   }, [ready, query, load]);
 
   if (!status) return <p className="px-5 py-12 text-center text-[13px] text-ink-3">Loading…</p>;
-  if (!c.configured) return <NotSetUp title="Canva is not set up" body="Importing Canva designs needs a Canva Connect integration on the server. Ask the platform owner to add it." missing={c.missing} />;
+  if (!c.configured) return <NotSetUp title="Canva is not set up" body="Importing Canva designs needs a Canva Connect integration. Ask the platform admin to add it (Platform Settings > Media Storage Apps)." missing={c.missing} />;
   const connect = () => runConnect(accountId, "canva", refreshStatus, setBusy);
   if (!c.connected) {
     return <ConnectPrompt icon={<CanvaMark className="h-8 w-8" />} title="Connect your Canva account" body="Bring your Canva designs into Media Storage as PNG, JPG or PDF files." onConnect={connect} busy={busy} canEdit={canEdit} />;

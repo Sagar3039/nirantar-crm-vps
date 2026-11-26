@@ -7,6 +7,8 @@
  *     stock_import | import_url | replace | ai_generate                              media write permission
  *     drive_start | drive_token | drive_import | drive_disconnect                     the caller's own Google Drive
  *     canva_start | canva_designs | canva_import | canva_disconnect                   the caller's own Canva
+ *     platform_apps | platform_apps_save                                              platform admin: Media Storage apps
+ *                                                                                     (Canva app, Picker key; no accountId)
  *   mediaZip({ accountId, fileIds, folderIds })    callable: one zip (24 hours) of the chosen files / folders
  *   mediaOAuthCallback                            onRequest: Google / Canva redirect back here after consent
  *
@@ -19,7 +21,9 @@ const guard = require("../lib/guard");
 const { enforceRateLimit } = require("../lib/rateLimit");
 const { directFunctionUrl } = require("../lib/functionUrl");
 const { encryptToken, decryptToken, randomUrlSafe, pkceChallenge } = require("../lib/tokenCrypto");
-const { mediaConfig, missingSetup, mediaSecretParams } = require("./config");
+const { mediaConfig, missingSetup, mediaSecretParams, loadPlatformApps } = require("./config");
+const platformApps = require("./platformApps");
+const { writeAudit } = require("../lib/audit");
 const { createMediaService } = require("./service");
 const { MediaError } = require("./remote");
 
@@ -33,6 +37,7 @@ const WRITE_ACTIONS = {
 };
 const OWN_CONNECTION_ACTIONS = new Set(["drive_disconnect", "canva_disconnect"]);
 const READ_ACTIONS = new Set(["status", "usage", "stock_search", "download_link", "used_in"]);
+const PLATFORM_ACTIONS = new Set(["platform_apps", "platform_apps_save"]);
 const RATE = {
   stock_search: ["media_stock", 60], stock_import: ["media_import", 30], import_url: ["media_import", 30], drive_import: ["media_import", 30],
   canva_import: ["media_import", 30], canva_designs: ["media_canva", 60], ai_generate: ["media_ai", 10], used_in: ["media_scan", 20],
@@ -115,15 +120,43 @@ function toHttps(err, where) {
   return new HttpsError("internal", "Something went wrong in Media Storage. Try again in a moment.");
 }
 
+const tokenKeySet = () => {
+  try {
+    return String(lazyMailbox().encKey() || "").length >= 16;
+  } catch {
+    return false;
+  }
+};
+
+/** Platform Settings -> Media Storage apps (platform admin only, no sub-account). */
+async function platformAction(request, action) {
+  const caller = await guard.requirePlatformAdmin(request);
+  const deps = { db, env: process.env, redirectUri: oauthRedirect(), hasTokenKey: tokenKeySet() };
+  if (action === "platform_apps") return platformApps.platformAppsView(deps);
+  const input = request.data || {};
+  let view;
+  try {
+    const key = lazyMailbox().encKey;
+    view = await platformApps.savePlatformApps(input, { ...deps, uid: caller.uid, encrypt: (plain) => encryptToken(plain, key()) });
+  } catch (err) {
+    throw new HttpsError("invalid-argument", err.message);
+  }
+  const what = input.app === "remove" ? `Removed the Media Storage ${String(input.target || "")} app` : `Saved the Media Storage ${String(input.app || "")} app settings`;
+  await writeAudit({ agencyId: "platform", actor: request.auth, action: "platform.media_app_saved", summary: what }).catch((e) => console.warn("[media] audit failed:", e?.message));
+  return view;
+}
+
 const mediaLibrary = onCall(
   { timeoutSeconds: 300, memory: "1GiB", secrets: [...lazyMailbox().MAILBOX_SECRETS, ...mediaSecretParams()] },
   async (request) => {
     const data = request.data || {};
     const action = String(data.action || "");
+    if (PLATFORM_ACTIONS.has(action)) return platformAction(request, action);
     if (!WRITE_ACTIONS[action] && !READ_ACTIONS.has(action) && !OWN_CONNECTION_ACTIONS.has(action)) {
       throw new HttpsError("invalid-argument", `Unknown Media Storage action "${action}".`);
     }
     const ctx = await contextFor(request, action);
+    await loadPlatformApps(); // the Canva app / Picker key saved in Platform Settings (cached a minute)
     if (RATE[action]) await enforceRateLimit(RATE[action][0], ctx.accountId, RATE[action][1]);
     const svc = service();
     try {
@@ -195,6 +228,7 @@ const mediaOAuthCallback = onRequest(
   async (req, res) => {
     const q = req.query || {};
     try {
+      await loadPlatformApps();
       const out = await service().oauthCallback({ state: q.state, code: q.code, error: q.error, errorDescription: q.error_description });
       callbackPage(res, { returnUrl: out.returnUrl, ok: true, provider: out.provider, label: out.label, email: out.email });
     } catch (err) {
@@ -204,4 +238,4 @@ const mediaOAuthCallback = onRequest(
   }
 );
 
-module.exports = { mediaLibrary, mediaZip, mediaOAuthCallback, WRITE_ACTIONS, READ_ACTIONS, _limitBytes: limitBytes };
+module.exports = { mediaLibrary, mediaZip, mediaOAuthCallback, WRITE_ACTIONS, READ_ACTIONS, PLATFORM_ACTIONS, _limitBytes: limitBytes };

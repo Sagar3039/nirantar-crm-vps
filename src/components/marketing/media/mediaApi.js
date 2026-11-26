@@ -281,6 +281,8 @@ export const importFromDrive = (accountId, fileIds, folder) => mediaCall(account
 export const listCanvaDesigns = (accountId, { query = "", continuation = "" } = {}) => mediaCall(accountId, "canva_designs", { query, continuation });
 export const importFromCanva = (accountId, designIds, format, folder) => mediaCall(accountId, "canva_import", { designIds, format, folder });
 export const disconnectSource = (accountId, provider) => mediaCall(accountId, `${provider}_disconnect`);
+/** Platform Settings > Media Storage apps (platform admin): "platform_apps" | "platform_apps_save". No sub-account. */
+export const mediaPlatformApps = (action, data = {}) => call("mediaLibrary", { action, ...data });
 export const zipMedia = (accountId, { fileIds = [], folderIds = [] }) => call("mediaZip", { accountId, fileIds, folderIds });
 
 /**

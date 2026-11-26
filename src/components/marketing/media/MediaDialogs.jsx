@@ -316,7 +316,7 @@ export function SetupDialog({ which, status, onOpenChange }) {
         <div className="flex flex-col gap-3 text-[13px] text-ink-2">
           <p className="flex gap-2"><Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />{copy.body}</p>
           {missing.length ? <p className="text-[12.5px] text-ink-3">Missing on the server: {missing.join(", ")}.</p> : null}
-          <p className="text-[12.5px] text-ink-3">The platform owner adds these (DEPLOY.md, "Media Storage"). Until then this button stays here and explains, and nothing is sent anywhere.</p>
+          <p className="text-[12.5px] text-ink-3">{which === "drive" || which === "canva" ? "The platform admin adds these in Platform Settings > Media Storage Apps." : "The platform owner adds these (DEPLOY.md, \"Media Storage\")."} Until then this button stays here and explains, and nothing is sent anywhere.</p>
         </div>
       ) : null}
     </FormDialog>

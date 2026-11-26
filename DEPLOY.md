@@ -1092,6 +1092,13 @@ CANVA_CLIENT_ID=OC-xxxxxxxx                 # not secret
 
 Do not put the same name both in `.env` and in `MEDIA_SECRETS` (Cloud Run refuses a secret that overlaps a plain env var).
 
+**Google Drive's Picker key and the Canva app need no env or secret at all:** the platform admin can paste them in
+**Platform Settings > Media Storage Apps** (saved server-only in `PlatformSecret/media`, the Canva secret encrypted with
+`MAILBOX_TOKEN_ENCRYPTION_KEY`; the page shows the redirect URI to register). They take effect within a minute, no
+redeploy. An env var / secret of the same name still wins. On nirantarcrm (2026-11-26) the Picker key
+"Media Storage - Google Picker" (Picker API only, the two hosting addresses only) is stored there, and the Drive and
+Picker APIs are enabled.
+
 1. **Stock images: Pexels** (free). Create a key at https://www.pexels.com/api/ and set `PEXELS_API_KEY`. Searches and
    downloads go through `mediaLibrary`; the key never reaches the browser. Imported photos keep the photographer's
    name and link (`attribution`), shown in Details and under each search result, as Pexels asks.

@@ -173,7 +173,8 @@ describe('Change History lines', () => {
     assert.equal(M.historyLine({ action: 'support.replied', summary: 'Replied to request 4F2A' }).what, 'replied to request 4F2A');
     const many = M.historyLine({ action: 'platform.settings_updated', document_id: 'platform_config', changes: Array.from({ length: 9 }, (_, i) => ({ label: `F${i}` })) });
     assert.match(many.fields, /and 3 more$/);
-    assert.deepEqual(M.HISTORY_FILTERS.map((f) => f.id), ['settings', 'social', 'all']);
+    assert.deepEqual(M.HISTORY_FILTERS.map((f) => f.id), ['settings', 'social', 'media', 'all']);
+    assert.deepEqual(M.historyFilter('media'), { action: 'platform.media_app_saved' });
     assert.deepEqual(M.historyFilter('nope'), { action: 'platform.settings_updated' });
   });
 });
@@ -190,7 +191,7 @@ describe('wiring', () => {
     assert.match(page, /registry\.any && !\(await confirmLeave\(\)\)/);
     for (const f of ['src/components/platform/settings/AccessSection.jsx', 'src/components/platform/settings/SupportSection.jsx', 'src/components/platform/settings/LegalSection.jsx',
       'src/components/platform/settings/AgencyDefaultsSection.jsx', 'src/components/settings/integrations/MetaConnectAppSettings.jsx', 'src/components/settings/integrations/WhatsAppPlatformSettings.jsx',
-      'src/components/settings/integrations/SocialAppsSettings.jsx', 'src/components/billing/PlatformTaxProfile.jsx', 'src/components/platform/PlatformEmailSettings.jsx']) {
+      'src/components/settings/integrations/SocialAppsSettings.jsx', 'src/components/settings/integrations/MediaAppsSettings.jsx', 'src/components/billing/PlatformTaxProfile.jsx', 'src/components/platform/PlatformEmailSettings.jsx']) {
       assert.match(read(f), /useReportDirty\(/, f);
     }
   });
@@ -198,7 +199,8 @@ describe('wiring', () => {
   it('secrets are write-only: never in React state, never pre-filled, cleared after saving', () => {
     const meta = read('src/components/settings/integrations/MetaConnectAppSettings.jsx');
     const social = read('src/components/settings/integrations/SocialAppsSettings.jsx');
-    for (const src of [meta, social]) {
+    const media = read('src/components/settings/integrations/MediaAppsSettings.jsx');
+    for (const src of [meta, social, media]) {
       assert.ok(!/useState\(\s*["']{2}\s*\)[^\n]*secret|\[secret, setSecret\]|app_secret: ""\s*,\s*verify/.test(src), 'no secret state');
       assert.match(src, /<SecretInput/);
       assert.match(src, /secretRef\.current\.value = ""|clearSecret\(\)/);
@@ -207,6 +209,21 @@ describe('wiring', () => {
     assert.match(parts, /export function SecretInput/);
     assert.ok(!/value=\{[^}]*secret/i.test(parts), 'the secret field is uncontrolled');
     assert.match(parts, /autoComplete: "off"/);
+  });
+
+  it('Media Storage apps: found by search, saved through mediaLibrary, same id / key checks as the server', async () => {
+    assert.equal(M.searchSections('canva')[0].id, 'media');
+    assert.equal(M.searchSections('google drive')[0].id, 'media');
+    const ui = read('src/components/settings/integrations/MediaAppsSettings.jsx');
+    assert.match(ui, /mediaPlatformApps\("platform_apps"\)/);
+    assert.match(ui, /mediaPlatformApps\("platform_apps_save"/);
+    assert.match(ui, /keyRef\.current\.value = ""/, 'the Picker key field is cleared after saving');
+    const server = require('../functions/src/media/config.js');
+    const src = ui;
+    const re = (name) => new RegExp(src.match(new RegExp(`export const ${name} = /(.+)/;`))[1]);
+    for (const name of ['CANVA_ID_RE', 'PICKER_KEY_RE']) assert.equal(String(re(name)), String(server[name]), name);
+    assert.match(read('functions/src/media/api.js'), /PLATFORM_ACTIONS\.has\(action\)\) return platformAction/);
+    assert.match(read('functions/src/media/api.js'), /requirePlatformAdmin\(request\)/);
   });
 
   it('the Overview callable is deployed to a region and the client calls it', () => {

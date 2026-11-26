@@ -20,6 +20,7 @@ import MetaConnectAppSettings from "@/components/settings/integrations/MetaConne
 import WhatsAppPlatformSettings from "@/components/settings/integrations/WhatsAppPlatformSettings";
 import LeadAdsAppSettings from "@/components/settings/integrations/LeadAdsAppSettings";
 import SocialAppsSettings from "@/components/settings/integrations/SocialAppsSettings";
+import MediaAppsSettings from "@/components/settings/integrations/MediaAppsSettings";
 import PlatformTaxProfile from "@/components/billing/PlatformTaxProfile";
 
 /** Sections that keep their data in SystemSettings/platform_config (loaded once for the page). */
@@ -32,7 +33,7 @@ const CONFIG_SECTIONS = new Set(["access", "legal", "support"]);
  *   platform_config sections   SystemSettings/platform_config (usePlatformConfig): sign-ups, legal links, support;
  *                              read again and enforced by the server (functions/src/agency/platform.js, support/model.js)
  *   service sections           their own callables (platformHealth, platformEmail, getTwilioStatus, metaAppStatus,
- *                              whatsapp, leadAds, socialPlanner, billing); secrets are write-only and never come back
+ *                              whatsapp, leadAds, socialPlanner, mediaLibrary, billing); secrets are write-only and never come back
  */
 export default function PlatformSettings() {
   const [params, setParams] = useSearchParams();
@@ -89,6 +90,7 @@ export default function PlatformSettings() {
       case "meta": return <MetaConnectAppSettings />;
       case "lead-ads": return <LeadAdsAppSettings />;
       case "social": return <SocialAppsSettings />;
+      case "media": return <MediaAppsSettings />;
       case "payments": return <PaymentsSection />;
       case "gst": return <PlatformTaxProfile />;
       case "history": return <ChangeHistorySection />;

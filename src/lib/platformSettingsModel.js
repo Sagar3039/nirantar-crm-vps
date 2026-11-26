@@ -16,6 +16,7 @@ export const SECTIONS = [
   { id: "meta", label: "Facebook & Instagram", group: "apps", summary: "The Meta app sub-accounts connect Pages through.", keywords: ["meta", "facebook", "instagram", "messenger", "app id", "app secret", "graph", "webhook", "verify token", "oauth"] },
   { id: "lead-ads", label: "Lead Ads", group: "apps", summary: "Leads from Facebook and Instagram ad forms.", keywords: ["lead ads", "leads", "leadgen", "facebook", "instagram", "forms"] },
   { id: "social", label: "Social Planner Apps", group: "apps", summary: "LinkedIn, Google, Threads, Pinterest and TikTok apps.", keywords: ["social", "planner", "linkedin", "google", "youtube", "business profile", "threads", "pinterest", "tiktok", "client id", "client secret", "publishing"] },
+  { id: "media", label: "Media Storage Apps", group: "apps", summary: "Google Drive and Canva imports in Media Storage.", keywords: ["media", "media storage", "google drive", "drive", "picker", "canva", "canva connect", "api key", "client id", "client secret", "import"] },
   { id: "payments", label: "Payments (Razorpay)", group: "billing", summary: "How agencies pay the platform.", keywords: ["payments", "razorpay", "stripe", "billing", "subscription", "keys", "test mode", "live mode", "webhook", "upi", "card"] },
   { id: "gst", label: "GST Invoices", group: "billing", summary: "The platform's GST registration and GSTR-1 files.", keywords: ["gst", "gstin", "tax", "invoice", "invoices", "gstr", "gstr-1", "sac", "lut", "credit note"] },
   { id: "history", label: "Change History", group: "security", summary: "Who changed which setting, and when.", keywords: ["audit", "history", "log", "changes", "who changed", "activity"] },
@@ -171,6 +172,7 @@ export function trialErrors(form, { claimed = 0, limits = TRIAL_LIMITS } = {}) {
 export const HISTORY_FILTERS = [
   { id: "settings", label: "Platform settings changes", filters: { action: "platform.settings_updated" } },
   { id: "social", label: "Social Planner apps", filters: { action: "platform.social_app_saved" } },
+  { id: "media", label: "Media Storage apps", filters: { action: "platform.media_app_saved" } },
   { id: "all", label: "Everything your team did", filters: {} },
 ];
 export const historyFilter = (id) => (HISTORY_FILTERS.find((f) => f.id === id) || HISTORY_FILTERS[0]).filters;
@@ -178,7 +180,7 @@ export const historyFilter = (id) => (HISTORY_FILTERS.find((f) => f.id === id) |
 /** What a logged document is, in words ("SystemSettings/platform_config" -> "the platform settings"). */
 const DOC_NAMES = {
   platform_config: "the platform settings", email: "the email settings (AWS SES)", meta: "the Meta app", whatsapp: "the WhatsApp settings",
-  lead_ads: "the Lead Ads setting", leadAds: "the Lead Ads setting", social: "a Social Planner app", tax_profile: "the GST settings", trial_policy: "the new agency defaults", suggestions_board: "the suggestions board",
+  lead_ads: "the Lead Ads setting", leadAds: "the Lead Ads setting", social: "a Social Planner app", media: "the Media Storage apps", tax_profile: "the GST settings", trial_policy: "the new agency defaults", suggestions_board: "the suggestions board",
 };
 
 /** One line of the list: { what: "changed the Meta app", fields: "App ID · App Secret" }. */

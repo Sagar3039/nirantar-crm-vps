@@ -94,7 +94,7 @@ const fake = (name, pick = (p) => p?.action || p?.op || '') => {
     return f ? f(p) : fail(`no fake for ${name} ${pick(p)}`, 'unknown');
   };
 };
-for (const n of ['platformHealth', 'billing', 'getTwilioStatus', 'metaAppStatus', 'metaSaveAppConfig', 'whatsapp', 'leadAds', 'socialPlanner', 'auditLogs', 'getPlatformStatus', 'platformEmail']) fake(n);
+for (const n of ['platformHealth', 'billing', 'getTwilioStatus', 'metaAppStatus', 'metaSaveAppConfig', 'whatsapp', 'leadAds', 'socialPlanner', 'mediaLibrary', 'auditLogs', 'getPlatformStatus', 'platformEmail']) fake(n);
 
 const HEALTH = {
   checked_at: new Date().toISOString(),
@@ -236,6 +236,36 @@ const leaked = [
 ].filter(Boolean);
 check('meta: after saving the secret is nowhere to be read back', leaked.length === 0, leaked.join(','));
 check('meta: back to "Saved", nothing unsaved', Boolean(btn('Replace')) && text().includes('All changes saved'));
+await unmount();
+
+// ================================================================ media storage apps ====
+const PICKER = 'AIzaSyA-test_key_0123456789abcdefghijkl';
+const CANVA_SECRET = 'cnvca-SECRET-1234567890';
+let mediaView = { token_key: true, redirect_uri: 'https://us-central1-demo.cloudfunctions.net/mediaOAuthCallback', canva: { client_id: '', has_secret: false, source: null }, drive: { has_picker_key: false, source: null }, updated_at: null };
+on['mediaLibrary:platform_apps'] = () => mediaView;
+on['mediaLibrary:platform_apps_save'] = (p) => {
+  if (p.app === 'drive') mediaView = { ...mediaView, drive: { has_picker_key: true, source: 'saved' } };
+  if (p.app === 'canva') mediaView = { ...mediaView, canva: { client_id: p.client_id, has_secret: true, source: 'saved' } };
+  return mediaView;
+};
+await mount('/platform/settings?section=media');
+check('media: loads through mediaLibrary with no sub-account; shows the redirect URI', last('mediaLibrary')?.action === 'platform_apps' && !('accountId' in (last('mediaLibrary') || {})) && text().includes('mediaOAuthCallback') && text().includes('0 of 2 set up'), JSON.stringify(last('mediaLibrary')));
+const typeInto = async (el, v) => { await act(async () => { el.value = v; el.dispatchEvent(new w.Event('input', { bubbles: true })); }); await settle(2); };
+await typeInto(document.getElementById('media-picker-key'), 'not-a-key');
+await submit(document.querySelector('form[aria-label="Google Drive"]'));
+check('media: a wrong Picker key is said before sending', text().includes('A Google API key starts with AIza') && !calls.some((c) => c.name === 'mediaLibrary' && c.p.action === 'platform_apps_save'));
+await typeInto(document.getElementById('media-picker-key'), PICKER);
+await submit(document.querySelector('form[aria-label="Google Drive"]'));
+check('media: the Picker key is sent once and the card says Set up', last('mediaLibrary')?.app === 'drive' && last('mediaLibrary')?.picker_api_key === PICKER && toasted(/Google Picker key saved/) && text().includes('1 of 2 set up'));
+await setValue(document.getElementById('media-canva-id'), 'wrong');
+await typeInto(document.getElementById('media-canva-secret'), CANVA_SECRET);
+await submit(document.querySelector('form[aria-label="Canva app"]'));
+check('media: a wrong Canva Client ID is said before sending', text().includes('The Canva Client ID starts with OC-') && last('mediaLibrary')?.app !== 'canva');
+await setValue(document.getElementById('media-canva-id'), 'OC-AZabc123def456');
+await submit(document.querySelector('form[aria-label="Canva app"]'));
+check('media: the Canva app is saved', last('mediaLibrary')?.app === 'canva' && last('mediaLibrary')?.client_secret === CANVA_SECRET && toasted(/Canva saved/) && text().includes('2 of 2 set up'));
+const mediaLeak = [PICKER, CANVA_SECRET].filter((v) => document.documentElement.outerHTML.includes(v) || [...document.querySelectorAll('input')].some((i) => i.value.includes(v)) || toasts.list.some((t) => t.message.includes(v)));
+check('media: neither the key nor the secret can be read back from the page', mediaLeak.length === 0, mediaLeak.join(','));
 await unmount();
 
 // ================================================================ change history ====

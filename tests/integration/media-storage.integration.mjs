@@ -138,6 +138,7 @@ check('storage used is shown (no plan limit)', text().includes('0 B used · no p
 // ---------- not set up: fail closed with an explanation ----------
 await click(btn('Connect Canva'));
 check('Connect Canva without keys explains what is missing', /Canva is not set up/.test(text(dialog())) && /CANVA_CLIENT_SECRET/.test(text(dialog())), text(dialog()).slice(0, 300));
+check('Connect Canva without keys says where the platform admin adds them', /Platform Settings > Media Storage Apps/.test(text(dialog())));
 await click(btn('Close', dialog()));
 await click(btn('Connect Drive'));
 check('Connect Drive without keys explains what is missing', /Google Drive is not set up/.test(text(dialog())) && /GOOGLE_PICKER_API_KEY/.test(text(dialog())));

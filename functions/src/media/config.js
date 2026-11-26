@@ -10,6 +10,10 @@
  *                                 calendar OAuth client, already deployed), GOOGLE_PICKER_API_KEY (browser key)
  *   Canva            Canva Connect CANVA_CLIENT_ID (env) + CANVA_CLIENT_SECRET (secret)
  *
+ * The Canva app and the Picker key can ALSO be saved by the platform admin in Platform Settings -> Media Storage apps
+ * (PlatformSecret/media, server-only; the Canva secret AES-256-GCM encrypted with MAILBOX_TOKEN_ENCRYPTION_KEY). An env
+ * var / bound secret wins over the saved value; api.js reloads the saved values (cached a minute) before each call.
+ *
  * Secrets are bound with defineSecret ONLY when their names are listed in MEDIA_SECRETS in the deploy-time dotenv
  * (functions/.env.<project>, read by lib/deployEnv.js): firebase-tools fails a non-interactive deploy when a declared
  * secret does not exist, so declaring them unconditionally would break deploys before the owner has created them.
@@ -42,6 +46,52 @@ function mediaSecretParams() {
 
 const read = (env, name) => String(env[name] ?? "").trim();
 
+// ------------------------------------------------------------------------- Platform Settings (PlatformSecret/media) --
+
+const PLATFORM_DOC = ["PlatformSecret", "media"];
+const PLATFORM_CACHE_MS = 60 * 1000;
+let platformCache = { at: 0, value: {} };
+
+const CANVA_ID_RE = /^OC-[A-Za-z0-9_-]{6,80}$/;
+const PICKER_KEY_RE = /^AIza[\w-]{30,60}$/;
+
+/** The saved Media Storage apps as plain values ({ canvaClientId, canvaClientSecret, pickerKey }), "" when unset. */
+function platformValues(doc, decrypt) {
+  const canva = doc?.canva || {};
+  const drive = doc?.drive || {};
+  let canvaClientSecret = "";
+  if (canva.client_secret_enc) {
+    try {
+      canvaClientSecret = String(decrypt(canva.client_secret_enc) || "");
+    } catch {
+      canvaClientSecret = ""; // wrong key / damaged value: treated as not set up
+    }
+  }
+  return { canvaClientId: String(canva.client_id || ""), canvaClientSecret, pickerKey: String(drive.picker_api_key || "") };
+}
+
+/** Reads PlatformSecret/media (cached a minute). `db` and `decrypt` are swappable for tests. */
+async function loadPlatformApps({ db, decrypt, fresh = false, now = Date.now() } = {}) {
+  if (!fresh && platformCache.at && now - platformCache.at < PLATFORM_CACHE_MS) return platformCache.value;
+  const database = db || require("../lib/admin").db;
+  const dec = decrypt || ((enc) => require("../lib/tokenCrypto").decryptToken(enc, encryptionKey()));
+  let value = {};
+  try {
+    const snap = await database.collection(PLATFORM_DOC[0]).doc(PLATFORM_DOC[1]).get();
+    value = platformValues(snap.exists ? snap.data() : {}, dec);
+  } catch (err) {
+    console.warn("[media] could not read PlatformSecret/media:", err?.message);
+    value = platformCache.value || {};
+  }
+  platformCache = { at: now, value };
+  return value;
+}
+
+const cachedPlatformApps = () => platformCache.value || {};
+function clearPlatformCache() {
+  platformCache = { at: 0, value: {} };
+}
+
 /** Google OAuth client of the Gmail / calendar connection (mailbox.js), read lazily so tests need no secrets. */
 function googleClient() {
   try {
@@ -61,12 +111,15 @@ function encryptionKey() {
 }
 
 /** The configuration as the service sees it. `env` and `google` are swappable for tests. */
-function mediaConfig({ env = process.env, google = googleClient(), encKey = encryptionKey() } = {}) {
+function mediaConfig({ env = process.env, google = googleClient(), encKey = encryptionKey(), platform = cachedPlatformApps() } = {}) {
   const stockKey = read(env, "PEXELS_API_KEY");
   const aiKey = read(env, "OPENAI_API_KEY");
-  const canvaId = read(env, "CANVA_CLIENT_ID");
-  const canvaSecret = read(env, "CANVA_CLIENT_SECRET");
-  const pickerKey = read(env, "GOOGLE_PICKER_API_KEY");
+  // Env / bound secret first; else what the platform admin saved in Platform Settings. The Canva id and secret are a
+  // pair: both come from the same place, so an env id never meets a saved secret of another app.
+  const envCanva = Boolean(read(env, "CANVA_CLIENT_ID") || read(env, "CANVA_CLIENT_SECRET"));
+  const canvaId = envCanva ? read(env, "CANVA_CLIENT_ID") : String(platform?.canvaClientId || "").trim();
+  const canvaSecret = envCanva ? read(env, "CANVA_CLIENT_SECRET") : String(platform?.canvaClientSecret || "").trim();
+  const pickerKey = read(env, "GOOGLE_PICKER_API_KEY") || String(platform?.pickerKey || "").trim();
   return {
     stock: { provider: "pexels", key: stockKey, configured: Boolean(stockKey) },
     ai: { provider: "openai", key: aiKey, model: read(env, "MEDIA_AI_IMAGE_MODEL") || "gpt-image-1", configured: Boolean(aiKey) },
@@ -96,4 +149,7 @@ function missingSetup(cfg) {
   };
 }
 
-module.exports = { SECRET_NAMES, declaredSecretNames, mediaSecretParams, mediaConfig, missingSetup };
+module.exports = {
+  SECRET_NAMES, declaredSecretNames, mediaSecretParams, mediaConfig, missingSetup,
+  PLATFORM_DOC, CANVA_ID_RE, PICKER_KEY_RE, platformValues, loadPlatformApps, cachedPlatformApps, clearPlatformCache,
+};

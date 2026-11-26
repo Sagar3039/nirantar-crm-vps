@@ -52,7 +52,7 @@ const bad = (msg) => new MediaError("invalid-argument", msg);
 function notConfigured(what, missing) {
   const names = missing && missing.length ? ` (${missing.join(", ")})` : "";
   const label = { stock: "Stock images", ai: "AI images", drive: "Google Drive", canva: "Canva" }[what] || what;
-  return new MediaError("failed-precondition", `${label} is not set up on this server${names}. See DEPLOY.md, "Media Storage".`);
+  return new MediaError("failed-precondition", `${label} is not set up on this server${names}. The platform admin adds it in Platform Settings > Media Storage apps (DEPLOY.md, "Media Storage").`);
 }
 
 function createMediaService({
