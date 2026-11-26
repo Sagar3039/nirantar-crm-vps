@@ -120,7 +120,7 @@ function billingEntry(id, before, after) {
 /** SystemSettings/platform_config - logged against no agency, so it goes to a platform pseudo-agency "platform". */
 function platformEntry(id, before, after) {
   if (!after) return null;
-  const keys = changedKeys(before, after).filter((k) => !/token|secret|password/i.test(k));
+  const keys = changedKeys(before, after).filter((k) => k !== "updated_by" && !/token|secret|password/i.test(k));
   const secretChanged = changedKeys(before, after).some((k) => /token|secret|password/i.test(k));
   if (!keys.length && !secretChanged) return null;
   const parts = [];
@@ -132,7 +132,63 @@ function platformEntry(id, before, after) {
   return {
     agencyId: "platform", action: "platform.settings_updated", targetType: "system_settings", targetId: id,
     summary: `Platform settings: ${parts.join("; ")}`, metadata: { keys },
+    documentName: id === "platform_config" ? "Platform settings" : id,
+    changes: platformChanges(before, after),
+    // Who saved it, when the write itself carries no sign-in: Platform Settings stamps updated_by with each save
+    // (firestore.rules: only platform admins write here, and only their own uid). An older stamp is never reused.
+    actorUid: typeof after.updated_by === "string" && after.updated_by && after.updated_at !== before?.updated_at ? after.updated_by : null,
   };
 }
 
-module.exports = { changedKeys, isClientWrite, apiKeyEntry, agencyEntry, subAccountEntry, billingEntry, platformEntry };
+/** Field-level rows; secret-looking fields (old plain-text Twilio keys) become one "Credentials" row, never named. */
+function platformChanges(before, after) {
+  const rows = labelled(diffFields(before, after, { nested: PLATFORM_NESTED }));
+  const secret = (r) => /token|secret|password/i.test(r.field);
+  const out = rows.filter((r) => !secret(r));
+  if (rows.some(secret)) out.push({ field: "credentials", label: "Credentials", before: "[hidden]", after: "[hidden]" });
+  return out;
+}
+
+/** Maps saved as one object whose fields are listed one by one (support_contact.email ...). */
+const PLATFORM_NESTED = new Set(["support_contact", "legal"]);
+
+/** Plain names for the Change History (Platform Settings) instead of "Allow Self Registration". */
+const PLATFORM_LABELS = {
+  allowSelfRegistration: "Allow agency sign-ups", maintenanceMode: "Maintenance mode", maintenanceMessage: "Maintenance message",
+  "support_contact.email": "Support email", "support_contact.phone": "Support phone", "support_contact.whatsapp": "Support WhatsApp",
+  "support_contact.help_url": "Help centre link", "support_contact.hours": "Support hours",
+  "legal.terms_url": "Terms of service link", "legal.privacy_url": "Privacy policy link", "legal.refund_url": "Refund policy link",
+  app_id: "App ID", app_secret: "App Secret", verify_token: "Verify token", graph_version: "Graph API version",
+  lead_ads_enabled: "Lead Ads for every sub-account", embedded_signup_config_id: "Embedded Signup configuration ID",
+  twilioAccountSid: "Old Twilio account SID", twilioAuthToken: "Old Twilio auth token", defaultSmsSender: "Old default SMS sender",
+  platformName: "Old platform name", supportEmail: "Old support email",
+};
+const labelled = (rows) => rows.map((r) => (PLATFORM_LABELS[r.field] ? { ...r, label: PLATFORM_LABELS[r.field] } : r));
+
+/** What each server-only platform document is, for the log. Social Planner apps log themselves. */
+const SECRET_DOCS = { meta: "Meta (Facebook & Instagram) app", whatsapp: "WhatsApp settings" };
+const SECRET_SKIP = new Set(["updated_by", "lead_ads_updated_by", "lead_ads_updated_at"]);
+
+/**
+ * PlatformSecret/{meta|whatsapp}: which fields changed (secret values hidden) and who saved them (the `updated_by` /
+ * `lead_ads_updated_by` the callable stores; the trigger itself only sees the Admin SDK). null when nothing a person
+ * changed (a server-side refresh of the same values) or for documents that log themselves.
+ */
+function platformSecretEntry(id, before, after) {
+  if (!SECRET_DOCS[id] || !after) return null;
+  const changes = labelled(diffFields(before, after, { ignore: SECRET_SKIP }));
+  if (!changes.length) return null;
+  const actorUid = (after.lead_ads_updated_by && after.lead_ads_updated_at !== before?.lead_ads_updated_at ? after.lead_ads_updated_by : null)
+    || (after.updated_by && after.updated_at !== before?.updated_at ? after.updated_by : null)
+    || null;
+  const parts = [];
+  if (changes.some((c) => c.field === "lead_ads_enabled")) parts.push(`Lead Ads turned ${after.lead_ads_enabled ? "on" : "off"}`);
+  const rest = changes.filter((c) => c.field !== "lead_ads_enabled").map((c) => c.label);
+  if (rest.length) parts.push(`changed ${rest.join(", ")}`);
+  return {
+    agencyId: "platform", action: "platform.settings_updated", targetType: "platform_secret", targetId: id, documentName: SECRET_DOCS[id],
+    summary: `${SECRET_DOCS[id]}: ${parts.join("; ")}`, changes, actorUid: typeof actorUid === "string" ? actorUid : null,
+  };
+}
+
+module.exports = { changedKeys, isClientWrite, apiKeyEntry, agencyEntry, subAccountEntry, billingEntry, platformEntry, platformSecretEntry };

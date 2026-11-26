@@ -20,8 +20,10 @@ async function invoke(name, payload = {}) {
 }
 
 export const revokeMySessions = () => invoke("revokeMySessions");
-/** Public: { maintenanceMode, maintenanceMessage, allowSelfRegistration }. */
+/** Public: { maintenanceMode, maintenanceMessage, allowSelfRegistration, legal: { terms_url, privacy_url, refund_url } }. */
 export const getPlatformStatus = () => invoke("getPlatformStatus");
+/** Platform admins: facts about every platform service for Platform Settings > Overview (functions/src/agency/health.js). */
+export const getPlatformHealth = () => invoke("platformHealth");
 /** { totalBytes, fileCount, byType, subAccounts?: [{ id, name, bytes, files }] } */
 export const getStorageUsage = (params = {}) => invoke("getStorageUsage", params);
 /** Suggestions board; use src/lib/suggestionsApi.js. */

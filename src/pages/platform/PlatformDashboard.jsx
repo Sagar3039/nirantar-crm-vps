@@ -117,7 +117,7 @@ export default function PlatformDashboard() {
             ? <span className="flex items-center gap-2 text-amber-300"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber-400" />Maintenance</span>
             : <span className="flex items-center gap-2 text-emerald-300"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400" />Open</span>}
           hint={platformStatus?.allowSelfRegistration === false ? "New agency sign-ups are closed" : "New agency sign-ups are open"}
-          to="/platform/settings"
+          to="/platform/settings?section=access"
           icon={Zap}
         />
       </StatGrid>

@@ -1378,8 +1378,13 @@ service cloud.firestore {
 
     // Platform-wide master configuration (maintenance mode, ...). Only the platform admin's Platform Settings page
     // reads or writes it. Without this block Firestore denies everything and that page can neither load nor save.
+    // updated_by (who saved it, for Platform Settings > Change History) can only name the writer, or stay as it was.
     match /SystemSettings/{docId} {
-      allow read, write: if isPlatformAdmin();
+      allow read, delete: if isPlatformAdmin();
+      allow create, update: if isPlatformAdmin()
+        && (request.resource.data.get('updated_by', null) == null
+          || request.resource.data.get('updated_by', null) == request.auth.uid
+          || (resource != null && request.resource.data.get('updated_by', null) == resource.data.get('updated_by', null)));
     }
 
     // ---- Secret-bearing settings -----------------------------------------

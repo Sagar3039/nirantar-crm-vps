@@ -1657,6 +1657,58 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     };
   }
 
+  /** New agencies' free trial length (BillingConfig/trial_policy, Platform Settings), cached a minute. */
+  let trialPolicyCache = { at: 0, value: null };
+  async function trialPolicy({ fresh = false } = {}) {
+    if (!fresh && trialPolicyCache.value && clock() - trialPolicyCache.at < 60 * 1000) return trialPolicyCache.value;
+    let raw = {};
+    try {
+      const snap = await col("BillingConfig").doc("trial_policy").get();
+      raw = snap.exists ? snap.data() : {};
+    } catch (err) {
+      console.warn("trialPolicy: using the built-in trial length:", err?.message || err);
+    }
+    const value = { trial_days: core.trialDaysOf(raw.trial_days), updated_at: raw.updated_at || null };
+    trialPolicyCache = { at: clock(), value };
+    return value;
+  }
+
+  /**
+   * Platform admin (Platform Settings > New Agency Defaults): the trial length and the founding-member offer.
+   * `input`: { trial_days, founding_enabled, founding_seats }. Founding places can't drop below those claimed (the
+   * claim counter is read and written in one transaction). Returns { trial, founding, changes } (changes for the log).
+   */
+  async function saveTrialPolicy(input = {}, { by = null } = {}) {
+    const days = Number(input.trial_days);
+    if (!Number.isInteger(days) || days < core.MIN_TRIAL_DAYS || days > core.MAX_TRIAL_DAYS) {
+      throw bad(`The free trial must be ${core.MIN_TRIAL_DAYS} to ${core.MAX_TRIAL_DAYS} days.`);
+    }
+    const now = iso(clock());
+    const changes = [];
+    const trialRef = col("BillingConfig").doc("trial_policy");
+    const foundingRef = col("BillingConfig").doc("founding");
+    await db.runTransaction(async (tx) => {
+      const t = await tx.get(trialRef);
+      const f = await tx.get(foundingRef);
+      const beforeDays = core.trialDaysOf(t.exists ? t.data().trial_days : undefined);
+      const cfg = f.exists ? f.data() : {};
+      const seats = Number(cfg.seats ?? core.FOUNDING_SEATS), claimed = Number(cfg.claimed || 0), enabled = cfg.enabled !== false;
+      const nextSeats = input.founding_seats === undefined ? seats : Number(input.founding_seats);
+      const nextEnabled = input.founding_enabled === undefined ? enabled : input.founding_enabled === true;
+      const problem = core.foundingSeatsProblem(nextSeats, claimed);
+      if (problem) throw bad(problem);
+      if (beforeDays !== days || !t.exists) tx.set(trialRef, { trial_days: days, updated_at: now, updated_by: by });
+      if (beforeDays !== days) changes.push({ field: "trial_days", label: "Free trial (days)", before: beforeDays, after: days });
+      if (nextSeats !== seats || nextEnabled !== enabled) {
+        tx.set(foundingRef, { ...cfg, seats: nextSeats, claimed, enabled: nextEnabled, updated_at: now, updated_by: by });
+        if (nextEnabled !== enabled) changes.push({ field: "founding_enabled", label: "Founding-member offer", before: enabled ? "on" : "off", after: nextEnabled ? "on" : "off" });
+        if (nextSeats !== seats) changes.push({ field: "founding_seats", label: "Founding-member places", before: seats, after: nextSeats });
+      }
+    });
+    trialPolicyCache = { at: 0, value: null };
+    return { trial: await trialPolicy({ fresh: true }), founding: await foundingOffer(), changes };
+  }
+
   /** Founding-member offer: seats left and whether it is open (BillingConfig/founding { seats, claimed, enabled }). */
   async function foundingOffer() {
     const snap = await col("BillingConfig").doc("founding").get();
@@ -1728,7 +1780,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
       });
     } else {
       if (!fresh.default_payment_method_id) throw precondition("Add a card to start your free trial. You won't be charged until the trial ends.");
-      next = await patchAccount(key, trialPatch(core.TRIAL_DAYS));
+      next = await patchAccount(key, trialPatch((await trialPolicy()).trial_days));
     }
     await emit("customer.subscription.created", next, { plan: plan.id, interval, trial: true, founding: Boolean(founding) });
     return { ok: true, account: await summaryOf(next) };
@@ -4362,7 +4414,7 @@ function createBillingService({ db, provider: rawProvider, clock = () => Date.no
     listPaymentMethods, addPaymentMethod, setDefaultPaymentMethod, removePaymentMethod, getCardExpirationAlert,
     startPaymentMethodSetup, completePaymentMethodSetup,
     // subscription
-    startTrial, foundingOffer, previewPlanChange, subscribe, cancelSubscription, adminCancelSubscription, pauseSubscription, resumeSubscription, refundSubscription, recordChargeback, setAddon, renew, retryOpenInvoice, tick,
+    startTrial, foundingOffer, trialPolicy, saveTrialPolicy, previewPlanChange, subscribe, cancelSubscription, adminCancelSubscription, pauseSubscription, resumeSubscription, refundSubscription, recordChargeback, setAddon, renew, retryOpenInvoice, tick,
     // platform agency lifecycle + admin tools (B6, B9, B13)
     setPlatformSuspension, closeAgencyBilling, adminAdjust, listAdjustments, repriceSubscription,
     // payments (one outcome path for sync charges, checkouts and webhooks)

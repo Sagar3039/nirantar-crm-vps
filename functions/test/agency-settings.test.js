@@ -31,6 +31,7 @@ test("platform: config is read from SystemSettings/platform_config with defaults
   platform._resetPlatformConfigCache();
   assert.deepEqual(await platform.getPlatformConfig(db, { fresh: true }), {
     maintenanceMode: false, maintenanceMessage: platform.DEFAULT_MAINTENANCE_MESSAGE, allowSelfRegistration: true,
+    legal: { terms_url: "/terms", privacy_url: "/privacy", refund_url: "" },
   });
   db.store.set("SystemSettings/platform_config", { maintenanceMode: true, allowSelfRegistration: false, twilioAuthToken: "x" });
   const cfg = await platform.getPlatformConfig(db, { fresh: true });

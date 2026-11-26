@@ -290,7 +290,7 @@ await unmount();
 
 // ---------------------------------------------------------------- platform settings ----
 mock.store.set('SystemSettings/platform_config', { maintenanceMode: false, supportEmail: 'old@x.test', support_contact: { email: 'care@nirantar.test', hours: 'Always' } });
-await mount('/platform/settings', [['/platform/settings', PlatformSettings]]);
+await mount('/platform/settings?section=support', [['/platform/settings', PlatformSettings]]);
 check('settings: what is stored is shown', field('Support email')?.value === 'care@nirantar.test' && field('Support hours').value === 'Always' && field('Phone').value === '');
 await setValue(field('Help centre link'), 'http://help.test');
 await setValue(field('WhatsApp number'), '12');
@@ -299,7 +299,7 @@ check('settings: what is wrong is said under the field, nothing is saved', text(
 await setValue(field('Help centre link'), 'https://help.test');
 await setValue(field('WhatsApp number'), '+91 98765 43210');
 await submit(document.querySelector('form'));
-check('settings: stored under the new key', JSON.stringify(mock.store.get('SystemSettings/platform_config').support_contact) === '{"email":"care@nirantar.test","phone":"","whatsapp":"919876543210","help_url":"https://help.test","hours":"Always"}' && toasted(/settings saved/), JSON.stringify(mock.store.get('SystemSettings/platform_config')));
+check('settings: stored under the new key', JSON.stringify(mock.store.get('SystemSettings/platform_config').support_contact) === '{"email":"care@nirantar.test","phone":"","whatsapp":"919876543210","help_url":"https://help.test","hours":"Always"}' && toasted(/Support details saved/), JSON.stringify(mock.store.get('SystemSettings/platform_config')));
 await unmount();
 
 const unexpected = errors.filter((e) => !/not wrapped in act|Warning: |useLayoutEffect|React Router Future Flag|Missing `Description`/.test(e));

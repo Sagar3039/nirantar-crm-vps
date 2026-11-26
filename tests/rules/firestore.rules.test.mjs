@@ -806,6 +806,14 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('ownerA'), 'SystemSettings', 'platform_config').get());
       await assertFails(ref(as('ownerA'), 'SystemSettings', 'platform_config').set({ maintenanceMode: true }));
     });
+    it('SystemSettings: "who saved it" can only be the platform admin who saves', async () => {
+      const cfg = (who) => ref(as(who), 'SystemSettings', 'platform_config');
+      await assertSucceeds(cfg('pa').set({ maintenanceMode: false, updated_by: 'pa' }, { merge: true }));
+      await assertFails(cfg('pa').set({ maintenanceMode: false, updated_by: 'someoneElse' }, { merge: true }));
+      // A save that leaves the earlier stamp alone is fine (the trigger only uses a stamp written with the save).
+      await assertSucceeds(cfg('pa').set({ maintenanceMessage: 'x' }, { merge: true }));
+      await assertFails(cfg('ownerA').set({ updated_by: 'ownerA' }, { merge: true }));
+    });
     it('quick notes belong to their author', async () => {
       await assertSucceeds(ref(as('staffS1'), 'QuickNote', 'n1').get());
       await assertFails(ref(as('viewerS1'), 'QuickNote', 'n1').get());

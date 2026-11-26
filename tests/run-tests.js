@@ -115,6 +115,8 @@ const waveFiles = [
   'signup-phone-optional.test.js',
   // Onboarding wizard: the picked pipeline is the one default; Back/Continue never makes a second sub-account.
   'onboarding-pipeline.test.js',
+  // Platform Settings: menu and search, form checks in step with the server, Overview status words, Change History, wiring.
+  'platform-settings.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

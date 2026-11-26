@@ -28,6 +28,7 @@ import {
 } from "./razorpay";
 import { Page, PageHeader as KitPageHeader, PageTabs, Section, Segmented, StatCard, StatusPill, EmptyState } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import LegalLinks from "@/components/app/LegalLinks";
 
 const FEATURE_LABELS = {
   white_label: "White-label & custom domain", api_access: "API access", snapshots: "Snapshots & templates",
@@ -712,6 +713,7 @@ export default function AgencyBilling({ initialTab = "plan" }) {
       {tab === "rebilling" && account.entitlements.features.rebilling && <RebillingTab {...common} />}
       {tab === "details" && <BillingDetailsPanel target={target} account={account} reload={reload} />}
       {tab === "sandbox" && <SandboxTab {...common} />}
+      <LegalLinks lead="Billing follows the platform's" className="border-t border-line pt-4" />
     </Page>
   );
 }

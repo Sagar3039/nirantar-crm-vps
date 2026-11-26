@@ -25,7 +25,7 @@ async function invoke(name, payload) {
 /** Anything that can change what the user is allowed to use re-fetches entitlements app-wide. */
 const READ_ONLY = new Set([
   "overview", "summary", "catalog", "invoices", "transactions", "usage", "events", "preview_plan_change", "list", "status", "admin_adjustments",
-  "credit_notes", "invoice_pdf", "credit_note_pdf", "gstr1_export", "tax_profile",
+  "credit_notes", "invoice_pdf", "credit_note_pdf", "gstr1_export", "tax_profile", "trial_policy",
 ]);
 const notifyChanged = () => { try { window.dispatchEvent(new Event("billing:changed")); } catch (err) { console.debug("billingApi notifyChanged non-browser:", err); } };
 

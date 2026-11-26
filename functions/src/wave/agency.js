@@ -6,7 +6,8 @@
  *   listAuditLogs({ scope: "agency"|"sub_account", agencyId?, accountId?, category?, search?, pageSize?, cursor? })
  *       -> { items: AuditLog[], nextCursor }
  *   revokeMySessions() -> { ok, revokedAt }
- *   getPlatformStatus() (public, no sign-in) -> { maintenanceMode, maintenanceMessage, allowSelfRegistration }
+ *   getPlatformStatus() (public, no sign-in) -> { maintenanceMode, maintenanceMessage, allowSelfRegistration, legal }
+ *   platformHealth() (platform admins) -> facts about every platform service for Platform Settings > Overview
  *   getStorageUsage({ accountId? }) -> { totalBytes, fileCount, byType, subAccounts? }
  *   ideas({ action, ... }) - suggestions board and the team's console; actions are listed in ../agency/ideasApi.js
  *   agencyAffiliate({ action: "get", agencyId? }) -> { code, link, signups, total, active }
@@ -16,6 +17,7 @@
  * Triggers
  *   agencyContactScore                 Contact/{id}    -> Contact.score from SubAccount.scoring_rules
  *   agencyAuditApiKey / agencyAuditAgency / agencyAuditSubAccount / agencyAuditBilling / agencyAuditPlatform -> AuditLog
+ *   agencyAuditPlatformSecret          PlatformSecret/{meta|whatsapp} -> AuditLog (which fields changed; secrets hidden)
  */
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const { onDocumentWritten, onDocumentWrittenWithAuthContext } = require("firebase-functions/v2/firestore");
@@ -114,7 +116,20 @@ const getPlatformStatus = onCall(async () => {
     maintenanceMode: cfg.maintenanceMode,
     maintenanceMessage: cfg.maintenanceMode ? cfg.maintenanceMessage : "",
     allowSelfRegistration: cfg.allowSelfRegistration,
+    // Public links (Platform Settings > Legal Links): shown where agencies start a trial, pay, and ask for support.
+    legal: cfg.legal,
   };
+});
+
+/**
+ * Platform Settings > Overview (platform admins only): the state of email, SMS, payments, webhooks, apps, GST and the
+ * last billing check in one answer (functions/src/agency/health.js). Facts only, never a secret.
+ */
+const platformHealth = onCall(async (request) => {
+  const caller = await guard.requirePlatformAdmin(request);
+  await enforceRateLimit("platform_health", caller.uid || request.auth?.uid, 60);
+  const credentials = require("../lib/credentialsStore");
+  return require("../agency/health").gatherHealth({ db, env: process.env, credentials });
 });
 
 // ---------------------------------------------------------- storage usage --
@@ -267,15 +282,47 @@ const agencyAuditBilling = onDocumentWritten({ document: "BillingAccount/{docId}
   await require("../lib/notifyEvents").billingAccountChanged(event.params.docId, before, after);
 });
 
+/** The person behind a uid, for the log (null when it can't be read). */
+async function actorFromUid(uid) {
+  if (!uid) return null;
+  try {
+    const snap = await db.collection("Users").doc(uid).get();
+    return { uid, profile: snap.exists ? snap.data() : null, email: snap.exists ? snap.data().email || null : null };
+  } catch {
+    return { uid };
+  }
+}
+
 const agencyAuditPlatform = onDocumentWrittenWithAuthContext({ document: "SystemSettings/{docId}", retry: false }, async (event) => {
   const entry = auditTriggers.platformEntry(event.params.docId, dataOf(event.data?.before), dataOf(event.data?.after));
-  if (entry) await writeAudit({ ...entry, actor: await actorFromAuth(event) });
+  if (!entry) return;
+  const { actorUid, ...rest } = entry;
+  // The signed-in writer when the event names a person we know; else the platform admin Platform Settings stamped on
+  // the save (firestore.rules only lets them stamp their own uid); else whatever the event said.
+  const fromAuth = await actorFromAuth(event);
+  const actor = fromAuth?.profile ? fromAuth : (await actorFromUid(actorUid)) || fromAuth;
+  await writeAudit({ ...rest, actor });
+});
+
+/**
+ * The Meta app (and its Lead Ads switch) and the WhatsApp settings are saved by callables through the Admin SDK, so the
+ * write itself has no person on it: the saving admin is the `updated_by` the callable stores. Social Planner apps log
+ * themselves (platform.social_app_saved) and are skipped here.
+ */
+const agencyAuditPlatformSecret = onDocumentWritten({ document: "PlatformSecret/{docId}", retry: false }, async (event) => {
+  const before = dataOf(event.data?.before);
+  const after = dataOf(event.data?.after);
+  const entry = auditTriggers.platformSecretEntry(event.params.docId, before, after);
+  if (!entry) return;
+  const { actorUid, ...rest } = entry;
+  await writeAudit({ ...rest, actor: await actorFromUid(actorUid) });
 });
 
 module.exports = {
   listAuditLogs,
   revokeMySessions,
   getPlatformStatus,
+  platformHealth,
   getStorageUsage,
   ideas,
   agencyAffiliate,
@@ -287,4 +334,5 @@ module.exports = {
   agencyAuditSubAccount,
   agencyAuditBilling,
   agencyAuditPlatform,
+  agencyAuditPlatformSecret,
 };

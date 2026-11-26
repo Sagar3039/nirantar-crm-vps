@@ -151,7 +151,9 @@ describe('firestore.rules - secrets and server-owned data are closed to the brow
   });
   it('platform-wide SystemSettings is for the platform admin only', () => {
     const a = allows(blocks.SystemSettings || '');
-    assert.ok(a.length > 0 && a.every((x) => x.cond === 'isPlatformAdmin()'));
+    // Every rule is the platform admin, possibly with more checks after it (who saved it: updated_by is their own uid).
+    assert.ok(a.length > 0 && a.every((x) => x.cond === 'isPlatformAdmin()' || /^isPlatformAdmin\(\)\s*&&/.test(x.cond)), JSON.stringify(a));
+    assert.ok(a.some((x) => x.ops.includes('update') && /updated_by.*request\.auth\.uid/s.test(x.cond)), 'updated_by can only be the writer');
   });
 });
 
