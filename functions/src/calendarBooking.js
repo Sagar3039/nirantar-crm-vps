@@ -395,6 +395,22 @@ function validRange(data) {
   return { from, to };
 }
 
+/**
+ * The video provider the booking page may promise. A Google Meet / Teams link is only made when the booked person has
+ * that calendar connected (calendar/providers.js creates it with the event), so with no working connection for any
+ * member the page promises no link ("none"). Before, a new sub-account's first calendar said "Google Meet (link sent
+ * after booking)" and no link ever came (new-client journey, 2026-11-26).
+ */
+const CONFERENCE_CONNECTION = { google_meet: "google", teams: "outlook" };
+const BROKEN_CONNECTION = new Set(["needs_reauth", "error", "disconnected"]);
+async function promisedConferenceProvider(cfg, members) {
+  const provider = CONFERENCE_CONNECTION[cfg?.conference_provider];
+  if (!provider) return cfg?.conference_provider || "none";
+  const uids = [...new Set((members || []).map((m) => m?.uid).filter(Boolean))].slice(0, 20);
+  const snaps = await Promise.all(uids.map((uid) => db.collection("CalendarConnections").doc(`${uid}_${cfg.sub_account_id}_${provider}`).get().catch(() => null)));
+  return snaps.some((s) => s?.exists && !BROKEN_CONNECTION.has(s.data()?.status)) ? cfg.conference_provider : "none";
+}
+
 function publicCalendarView(cfg, members, subAccount) {
   const host = members[0] || {};
   return {
@@ -845,7 +861,12 @@ const getPublicBookingCalendar = onCall({ timeoutSeconds: 30 }, async (request) 
   const { cfg, members, subAccount } = attempt.v;
   const prefs = cfg.sub_account_id === acc ? prefsGuess : await prefsFor(cfg.sub_account_id);
   const widget = prefs?.exists ? prefs.data().widget || {} : {};
-  return { ...publicCalendarView(cfg, members, subAccount), widget: { time_format: widget.time_format || "1:30 PM", week_starts_on: widget.week_starts_on || "Sunday" } };
+  const conferenceProvider = await promisedConferenceProvider(cfg, members);
+  return {
+    ...publicCalendarView(cfg, members, subAccount),
+    conference_provider: conferenceProvider,
+    widget: { time_format: widget.time_format || "1:30 PM", week_starts_on: widget.week_starts_on || "Sunday" },
+  };
 });
 
 const getPublicBookingAvailability = onCall({ timeoutSeconds: 60 }, async (request) => {

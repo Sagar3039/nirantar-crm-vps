@@ -250,6 +250,33 @@ test("public: unknown slugs, other accounts and inactive calendars are not found
   assert.equal(meta.consent.text, "OK to text me");
 });
 
+test("public: a Meet / Teams link is only promised when a member has that calendar connected", async () => {
+  seed();
+  const meta = () => booking.getPublicBookingCalendar.run(req({ accountId: "s1", slug: "consult" }));
+  const setProvider = (p) => store.set("BookingCalendar/cal1", { ...store.get("BookingCalendar/cal1"), conference_provider: p });
+  // New sub-account: Google Meet chosen, nobody connected Google Calendar -> no link is promised.
+  setProvider("google_meet");
+  assert.equal((await meta()).conference_provider, "none");
+  // A connection of the member in ANOTHER sub-account does not count.
+  store.set("CalendarConnections/u1_s2_google", { provider: "google", status: "connected" });
+  assert.equal((await meta()).conference_provider, "none");
+  // The member's Google Calendar here: the Meet link is promised.
+  store.set("CalendarConnections/u1_s1_google", { provider: "google", status: "connected" });
+  assert.equal((await meta()).conference_provider, "google_meet");
+  // ...but not while that connection needs to be reconnected.
+  store.set("CalendarConnections/u1_s1_google", { provider: "google", status: "needs_reauth" });
+  assert.equal((await meta()).conference_provider, "none");
+  // Teams needs the Outlook connection, not Google's.
+  setProvider("teams");
+  store.set("CalendarConnections/u1_s1_google", { provider: "google", status: "connected" });
+  assert.equal((await meta()).conference_provider, "none");
+  store.set("CalendarConnections/u1_s1_outlook", { provider: "outlook", status: "connected" });
+  assert.equal((await meta()).conference_provider, "teams");
+  // No video provider: unchanged.
+  setProvider("none");
+  assert.equal((await meta()).conference_provider, "none");
+});
+
 test("public: a calendar group slug lists the group's active calendars (calendar slugs win)", async () => {
   seed();
   store.set("CalendarGroup/g1", { sub_account_id: "s1", name: "Dental Team", slug: "team", description: "Pick a service" });
