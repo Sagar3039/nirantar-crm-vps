@@ -2,7 +2,10 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const twilio = require("twilio");
 const { requireAccountAccess, requireSubAccountAdmin, isAgencyDefaultKey } = require("./lib/guard");
 const { getTwilioCredDocExact, patchTwilioCredDoc, listTwilioCredDocs, agencyIdForKey } = require("./lib/credentialsStore");
-const { functionsOrigin } = require("./lib/appUrls");
+const { numberWebhooks, repairNumberWebhooks, repairVoiceApp } = require("./lib/twilioWebhooks");
+
+// Bumped when the dialer's TwiML App address changes: each Twilio record re-checks its app once after that.
+const VOICE_APP_CHECK = 2;
 
 function twilioClientFor(cred) {
   if (!cred?.account_sid) return null;
@@ -90,6 +93,7 @@ const getTwilioNumbers = onCall(async (request) => {
         friendly_name: n.friendlyName || n.phoneNumber,
       }));
       await patchTwilioCredDoc(cred.id, { phone_numbers: all });
+      await repairWebhooks(client, cred, live);
     } catch {
       // Twilio unreachable or creds invalid - fall back to the cache above.
     }
@@ -106,26 +110,31 @@ const getTwilioNumbers = onCall(async (request) => {
 
 async function configureTwilioNumber(client, phoneNumber) {
   if (!client || !phoneNumber) return;
-  const base = functionsOrigin(process.env.FUNCTION_REGION || "us-central1");
-  const smsUrl = `${base}/smsInbound`;
-  const statusCallback = `${base}/smsStatusCallback`;
-  const voiceUrl = `${base}/voiceInbound`;
-
   try {
     const list = await client.incomingPhoneNumbers.list({ phoneNumber, limit: 1 });
     if (list && list.length > 0) {
-      await client.incomingPhoneNumbers(list[0].sid).update({
-        smsUrl,
-        smsMethod: "POST",
-        statusCallback,
-        statusCallbackMethod: "POST",
-        voiceUrl,
-        voiceMethod: "POST",
-      });
+      await client.incomingPhoneNumbers(list[0].sid).update(numberWebhooks());
       console.log(`[configureTwilioNumber] Successfully configured webhooks for ${phoneNumber} (${list[0].sid})`);
     }
   } catch (err) {
     console.warn(`[configureTwilioNumber] Warning: Could not configure ${phoneNumber} on Twilio:`, err.message);
+  }
+}
+
+/**
+ * This sub-account's numbers (and its dialer's TwiML App, once per VOICE_APP_CHECK) point at the CRM's real webhook
+ * addresses: numbers set up while the setup callables built the address from their own region pointed at a function that
+ * does not exist, so their replies and calls were lost. Runs whenever the numbers are loaded (Conversations, a contact,
+ * the dialer, Settings). Never throws.
+ */
+async function repairWebhooks(client, cred, live) {
+  try {
+    await repairNumberWebhooks(client, live, [cred.default_number, ...(cred.assigned_numbers || [])]);
+    if (cred.twiml_app_sid && cred.voice_app_checked !== VOICE_APP_CHECK && await repairVoiceApp(client, cred.twiml_app_sid)) {
+      await patchTwilioCredDoc(cred.id, { voice_app_checked: VOICE_APP_CHECK });
+    }
+  } catch (err) {
+    console.warn("[getTwilioNumbers] Webhook check failed:", err?.message);
   }
 }
 
@@ -242,6 +251,8 @@ const setDefaultTwilioNumber = onCall(async (request) => {
     assigned_numbers: [phoneNumber, ...otherAssigned],
   };
   await patchTwilioCredDoc(cred.id, patch);
+  // A number that was not assigned before is set up like assignTwilioNumber does, so its replies reach the CRM.
+  if (!assigned.includes(phoneNumber)) await configureTwilioNumber(twilioClientFor(cred), phoneNumber);
   return { success: true };
 });
 

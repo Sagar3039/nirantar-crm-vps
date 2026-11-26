@@ -2,7 +2,7 @@ const { onRequest } = require("firebase-functions/v2/https");
 const twilio = require("twilio");
 const { db } = require("./lib/admin");
 const { isValidTwilioRequest } = require("./lib/twilioSignature");
-const { functionsOrigin } = require("./lib/appUrls");
+const { directFunctionUrl } = require("./lib/functionUrl");
 const { getTwilioCredDoc, getTwilioCredDocByAccountSid, getTwilioCredDocForInbound } = require("./lib/credentialsStore");
 const {
   getPhoneSearchCandidates, staffCan, requireAccountAccess, hasAcceptedRole, isPlatformAdmin, isAgencyOwner, isSuspendedInSubAccount,
@@ -34,13 +34,10 @@ const WEBHOOK_FUNCTION_MAP = {
  * hosting domain; we swap it out for the direct function URL.
  */
 function getCallbackUrl(req, webhookPath, queryParams) {
-  const region = process.env.FUNCTION_REGION || "us-central1";
   const project = process.env.GCLOUD_PROJECT;
   const funcName = WEBHOOK_FUNCTION_MAP[webhookPath];
-  if (project && funcName) {
-    const base = `${functionsOrigin(region)}/${funcName}`;
-    return queryParams ? `${base}?${queryParams}` : base;
-  }
+  // The target function's own region (functionRegions.json), not the region this webhook runs in.
+  if (project && funcName) return directFunctionUrl(funcName, queryParams);
   // Fallback: use the request host (works if hosting rewrites are fixed in future)
   const host = req.get("x-forwarded-host") || req.get("host");
   const base = `https://${host}${webhookPath}`;
