@@ -126,3 +126,14 @@ Commit ids before the last rebase onto main; titles are unchanged.
 ### Test data left on live
 
 Agency "Journey Test Agency" (owner: the owner's Gmail `+journey1126` alias, Unlimited plan on the mock provider), sub-accounts "Journey Dental (test)" and "Journey Salon (test)", 3 contacts, 1 appointment, 1 calendar, 1 draft workflow, 1 form, mock invoices INV-202611-JL5OHI ($25) and INV-202611-HMG8OA ($297). Delete them from Platform > Agencies when no longer needed.
+
+## Verified live after the second deploy (main b45bb11, deployed by the Chat session with its Platform Settings work)
+
+| Fix | Live check | Result |
+|---|---|---|
+| 4 Launchpad reads in parallel | Page load to checklist: 13.4 s before, ~9.5-10 s after. The reads now start together at ~5.9 s (after the app shell at 3.6 s and the access check); callables finish by 7.5 s, the Firestore counts at ~9.3 s | PASS (remaining time: app start-up and count queries) |
+| 5 Industry, not legal form | Switcher under "Journey Dental (test)": "Advertising & Marketing" (was "marketing_agency") | PASS |
+| 6 Phone System owner hint | "Connect your Twilio account in Agency Settings, under Phone Integration..." + "Open Phone Integration" | PASS (live-111) |
+| 8 Suspend asks first | Dialog "Suspend "Journey Test Agency"? Everyone in this agency and its 2 sub-accounts is locked out until you reactivate it. Nothing is deleted."; Cancel leaves it active | PASS |
+| 9 Booking page promise | Consultation page now says "Online" instead of "Google Meet (link sent after booking)" | PASS (live-112) |
+| 7 Invite form | Checked on local emulators (join as staff) and by `tests/invite-form.test.js`; not repeated live | - |
