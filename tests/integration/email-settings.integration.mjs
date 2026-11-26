@@ -340,11 +340,11 @@ await unmount();
 status = { ...STATUS, mode: 'none', connected: false, effective_from: null, effective_reply_to: null, from_email: 'no-reply@example.com', platform_available: false, problem: 'Emails can\'t be sent: the platform has no email service yet.' };
 await mount(services());
 check('problem: shown at the top', text(document.querySelector('[role="alert"]')) === status.problem && text().includes('Not set up') && row('From') === 'Nothing is sent yet' && !text().includes('example.com'));
-check('problem: the platform has none yet, only platform admins get the link', text().includes("The platform's email is not set up yet") && !document.querySelector('a[href="/platform/settings"]'));
+check('problem: the platform has none yet, only platform admins get the link', text().includes("The platform's email is not set up yet") && !document.querySelector('a[href^="/platform/settings"]'));
 await unmount();
 useAuth().user.isPlatformAdmin = true;
 await mount(services());
-check('problem: a platform admin gets the link', Boolean(document.querySelector('a[href="/platform/settings"]')));
+check('problem: a platform admin gets the link', Boolean(document.querySelector('a[href="/platform/settings?section=email"]')));
 useAuth().user.isPlatformAdmin = false;
 await unmount();
 

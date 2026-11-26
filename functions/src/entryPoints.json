@@ -40,6 +40,10 @@
     "src/wave/agency.js",
     "agencyAuditPlatform"
   ],
+  "agencyAuditPlatformSecret": [
+    "src/wave/agency.js",
+    "agencyAuditPlatformSecret"
+  ],
   "agencyAuditSubAccount": [
     "src/wave/agency.js",
     "agencyAuditSubAccount"
@@ -675,6 +679,10 @@
   "platformEmail": [
     "src/platformEmail.js",
     "platformEmail"
+  ],
+  "platformHealth": [
+    "src/wave/agency.js",
+    "platformHealth"
   ],
   "pollMailboxInbound": [
     "src/conversations/inboundEmail.js",

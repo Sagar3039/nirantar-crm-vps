@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Field, Section, StatusPill } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { When } from "@/components/support/parts";
+import { useReportDirty } from "@/components/platform/settings/parts";
 import {
   AwsKeyFields, Block, DnsRecords, DomainPill, Live, Notice, PolicyBlock, RadioCard, RegionField, SandboxNotice, SetupSteps, TextLink,
 } from "@/components/settings/email/parts";
@@ -40,8 +41,11 @@ export default function PlatformEmailSettings() {
   const [mx, setMx] = useState([]);
   const [inbound, setInbound] = useState("");
   const [testTo, setTestTo] = useState("");
+  const [keysTyped, setKeysTyped] = useState(false);
   const keyRef = useRef(null);
   const secretRef = useRef(null);
+  // Unsaved changes (Platform Settings asks before leaving): the form differs from what is saved, or a key is typed.
+  useReportDirty("email", Boolean(config && form) && (keysTyped || JSON.stringify(form) !== JSON.stringify(formOf(config))));
 
   /** Asks AWS. Never throws: a refusal is what the status at the top shows. */
   const readCheck = useCallback(async () => {
@@ -88,7 +92,8 @@ export default function PlatformEmailSettings() {
   };
 
   const typed = () => ({ access_key_id: keyRef.current?.value || "", secret_access_key: secretRef.current?.value || "" });
-  const clearTyped = () => { for (const r of [keyRef, secretRef]) if (r.current) r.current.value = ""; };
+  const clearTyped = () => { for (const r of [keyRef, secretRef]) if (r.current) r.current.value = ""; setKeysTyped(false); };
+  const onKeyInput = (e) => { if (e.target === keyRef.current || e.target === secretRef.current) setKeysTyped(Boolean(keyRef.current?.value || secretRef.current?.value)); };
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: undefined })); };
 
   const save = (e) => {
@@ -239,7 +244,7 @@ export default function PlatformEmailSettings() {
         </dl>
       )}
 
-      <form onSubmit={save} noValidate autoComplete="off" aria-label="AWS SES settings" aria-busy={locked} className="space-y-5 border-t border-line pt-5">
+      <form onSubmit={save} onInput={onKeyInput} noValidate autoComplete="off" aria-label="AWS SES settings" aria-busy={locked} className="space-y-5 border-t border-line pt-5">
         <fieldset className="space-y-2.5">
           <legend className="mb-2 text-[13px] font-semibold text-ink">Sign in to AWS with</legend>
           <div className="grid gap-2.5 sm:grid-cols-2">

@@ -103,7 +103,7 @@ export default function PlatformSupport() {
         description="Requests people send from Customer Support. Each one is private to its sender and the platform admins."
         actions={(
           <>
-            <Button asChild size="sm" variant="outline"><Link to="/platform/settings"><Settings2 aria-hidden="true" /> Contact Details</Link></Button>
+            <Button asChild size="sm" variant="outline"><Link to="/platform/settings?section=support"><Settings2 aria-hidden="true" /> Contact Details</Link></Button>
             <Button size="sm" variant="outline" onClick={exportCsv} disabled={exporting}>{exporting ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />} Export CSV</Button>
           </>
         )}

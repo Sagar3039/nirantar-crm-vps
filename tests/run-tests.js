@@ -109,6 +109,8 @@ const waveFiles = [
   'theme.test.js',
   // Email (AWS SES): status in words, form checks, what is saved, DNS rows, IAM and trust policies, wording.
   'email-model.test.js',
+  // Platform Settings: menu and search, form checks in step with the server, Overview status words, Change History, wiring.
+  'platform-settings.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

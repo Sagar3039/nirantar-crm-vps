@@ -482,9 +482,28 @@ function subAccountAccess(agencyAccess, subAccount, saasPlan, saasSettings = DEF
 
 const entitlementsFor = accessFor;
 
+/**
+ * Platform Settings > New Agency Defaults (BillingConfig/trial_policy { trial_days }): how long the free trial of a new
+ * agency lasts. Whole days, MIN_TRIAL_DAYS..MAX_TRIAL_DAYS; anything else is the built-in TRIAL_DAYS.
+ */
+const MIN_TRIAL_DAYS = 1;
+const MAX_TRIAL_DAYS = 60;
+function trialDaysOf(raw) {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= MIN_TRIAL_DAYS && n <= MAX_TRIAL_DAYS ? n : TRIAL_DAYS;
+}
+/** The founding-member places (BillingConfig/founding): never fewer than are claimed, at most 100000. */
+const MAX_FOUNDING_SEATS = 100000;
+function foundingSeatsProblem(seats, claimed = 0) {
+  const n = Number(seats);
+  if (!Number.isInteger(n) || n < 0 || n > MAX_FOUNDING_SEATS) return `Enter a whole number of places from 0 to ${MAX_FOUNDING_SEATS}.`;
+  if (n < Number(claimed || 0)) return `${claimed} places are already taken, so there must be at least ${claimed}.`;
+  return "";
+}
+
 module.exports = {
   MICROS_PER_CENT, MICROS_PER_USD, centsToMicros, microsToCents,
-  TRIAL_DAYS, FOUNDING_DAYS, FOUNDING_SEATS, DEFAULT_TRIAL_PLAN, DUNNING_MAX_ATTEMPTS, DUNNING_RETRY_DAYS, YEARLY_DISCOUNT_MONTHS,
+  TRIAL_DAYS, MIN_TRIAL_DAYS, MAX_TRIAL_DAYS, trialDaysOf, MAX_FOUNDING_SEATS, foundingSeatsProblem, FOUNDING_DAYS, FOUNDING_SEATS, DEFAULT_TRIAL_PLAN, DUNNING_MAX_ATTEMPTS, DUNNING_RETRY_DAYS, YEARLY_DISCOUNT_MONTHS,
   GRACE_DAYS, DUNNING_WINDOW_DAYS, PAUSE_PRICE_CENTS, SUB_ACCOUNT_UNDO_HOURS, SELF_DELETION_GRACE_DAYS, AGENCY_DELETION_GRACE_DAYS, DELETION_REMINDER_DAYS, DEFAULT_SAAS_SETTINGS,
   PLANS, ADDONS, RATE_CARD, SAAS_FEATURES, MODULES, ADDON_UNLOCKS, SAAS_FEATURE_MODULES, BLOCKED_STATUSES, PURGEABLE_STATUSES, TEST_CARDS, DAY,
   VALID_STATUSES, RETENTION_DAYS, isWithinRetentionPeriod, isCardExpiringSoon, terminatedAt, deletionAt, lockReason,

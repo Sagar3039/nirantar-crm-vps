@@ -12,6 +12,7 @@ import { AutoPayExplainer, LockedAction, ProcessingNotice, STAGE_LABEL, TestMode
 import { Segmented, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
+import LegalLinks from "@/components/app/LegalLinks";
 
 /**
  * GoHighLevel signup step 2: pick a plan and add a payment method to start the free trial.
@@ -224,6 +225,7 @@ export default function StartTrialScreen() {
           <p className="mt-3 flex items-center justify-center gap-1.5 text-[12px] text-ink-3"><ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> We verify your card but do not charge it until your trial ends.</p>
         )}
       </div>
+      <LegalLinks lead="By starting the trial you agree to the" className="mt-4 text-center" />
 
       {!rz && (
         <CardDialog open={cardOpen} onClose={() => setCardOpen(false)} onSubmit={start} testCards={cat.test_cards}

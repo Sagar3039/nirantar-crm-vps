@@ -12,6 +12,7 @@ import ContactCard from "@/components/support/ContactCard";
 import RequestThread from "@/components/support/RequestThread";
 import SupportForm from "@/components/support/SupportForm";
 import { RequestStatus, SkeletonRows, UnreadDot, When } from "@/components/support/parts";
+import LegalLinks from "@/components/app/LegalLinks";
 
 /** My own requests, newest activity first. Read again every time the list is shown. */
 function useRequests(shown) {
@@ -142,6 +143,7 @@ export default function SupportPage() {
           </aside>
         )}
       </div>
+      <LegalLinks className="border-t border-line pt-4" />
     </Page>
   );
 }

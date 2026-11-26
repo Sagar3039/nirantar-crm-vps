@@ -188,7 +188,7 @@ function EmailServices({ accountId, canEdit }) {
   );
   const platformMissing = !status.platform_available && (
     <Notice tone="amber">
-      <p>The platform&apos;s email is not set up yet, so emails can&apos;t be sent this way for now.{user?.isPlatformAdmin ? <> Set it up in <Link to="/platform/settings" className="underline underline-offset-2">Platform Settings</Link>.</> : null}</p>
+      <p>The platform&apos;s email is not set up yet, so emails can&apos;t be sent this way for now.{user?.isPlatformAdmin ? <> Set it up in <Link to="/platform/settings?section=email" className="underline underline-offset-2">Platform Settings</Link>.</> : null}</p>
     </Notice>
   );
 
@@ -198,7 +198,7 @@ function EmailServices({ accountId, canEdit }) {
       {lockNote}
       {status.problem && <Notice tone="red" role="alert"><p>{status.problem}</p></Notice>}
       {!isSubAccount && user?.isPlatformAdmin && (
-        <Notice><p>The platform&apos;s own AWS account is set up in <Link to="/platform/settings" className="underline underline-offset-2">Platform Settings</Link>.</p></Notice>
+        <Notice><p>The platform&apos;s own AWS account is set up in <Link to="/platform/settings?section=email" className="underline underline-offset-2">Platform Settings</Link>.</p></Notice>
       )}
 
       <Section title="What recipients see" actions={<StatusPill tone={summary.tone}>{summary.label}</StatusPill>}>

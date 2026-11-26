@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Download, Loader2, Save } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Section, Field, NativeSelect } from "@/components/app/kit";
+import { Section, Field, NativeSelect, StatusPill } from "@/components/app/kit";
+import { LoadingRows, SaveBar, SwitchRow, useReportDirty } from "@/components/platform/settings/parts";
 import { bill, saveBase64File } from "@/lib/billingApi";
 import { STATE_OPTIONS, GST_RATES, gstinProblem, gstinState, previousMonth } from "@/lib/gstModel";
 import { fmtMoney } from "./shared";
@@ -47,7 +48,9 @@ export default function PlatformTaxProfile() {
   const gstinErr = gstinProblem(f.gstin);
   const fromGstin = gstinState(f.gstin);
 
-  const save = async () => {
+  const save = async (e) => {
+    e?.preventDefault?.();
+    if (f.enabled && gstinErr) { document.getElementById("gst-gstin")?.focus(); return; }
     setBusy(true);
     try {
       const out = await bill({}, "tax_profile_save", { profile: f.enabled ? { ...f, state_code: fromGstin || f.state_code } : { enabled: false } });
@@ -75,20 +78,30 @@ export default function PlatformTaxProfile() {
     }
   };
 
-  const dirty = JSON.stringify(f) !== JSON.stringify(saved || BLANK);
+  const dirty = !loading && JSON.stringify(f) !== JSON.stringify(saved || BLANK);
+  useReportDirty("gst", dirty);
 
   return (
-    <Section title="GST invoices" description="The platform's GST registration. When it is on, GST is added to what agencies pay (plans, add-ons, wallet top-ups) and every paid invoice becomes a tax invoice with its own number series.">
-      <div className="flex flex-col gap-4" aria-busy={loading}>
-        <label className="flex items-center justify-between gap-6">
-          <span>
-            <span className="block text-[13.5px] font-medium text-ink">Issue GST tax invoices</span>
-            <span className="mt-0.5 block text-[12.5px] text-ink-3">Agencies in your state pay CGST + SGST, other states IGST; agencies outside India are billed as zero-rated exports.</span>
-          </span>
-          <Switch checked={f.enabled} disabled={loading} onCheckedChange={(v) => set({ enabled: v })} aria-label="Issue GST tax invoices" />
-        </label>
+    <Section
+      title="GST Invoices"
+      description="The platform's GST registration. When it is on, GST is added to what agencies pay (plans, add-ons, wallet top-ups) and every paid invoice becomes a tax invoice with its own number series."
+      actions={loading ? null : saved?.enabled ? <StatusPill tone="green">On</StatusPill> : <StatusPill tone="neutral">Off</StatusPill>}
+      flush
+    >
+      {loading ? <LoadingRows rows={2} /> : (
+      <form onSubmit={save} noValidate aria-label="GST settings">
+        <div className="border-t border-line">
+          <SwitchRow
+            id="gst-enabled"
+            label="Issue GST tax invoices"
+            description="Agencies in your state pay CGST + SGST, other states IGST; agencies outside India are billed as zero-rated exports."
+            checked={f.enabled}
+            disabled={busy}
+            onChange={(v) => set({ enabled: v })}
+          />
+        </div>
         {f.enabled && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 border-t border-line p-5 sm:grid-cols-2">
             <Field label="Registration">
               <NativeSelect value={f.registration} onChange={(e) => set({ registration: e.target.value })}>
                 <option value="regular">Registered (regular): tax invoices with GST</option>
@@ -96,7 +109,7 @@ export default function PlatformTaxProfile() {
                 <option value="unregistered">Not registered: bills of supply, no GST</option>
               </NativeSelect>
             </Field>
-            <Field label="GSTIN" error={gstinErr || null}>
+            <Field id="gst-gstin" label="GSTIN" error={gstinErr || null}>
               <Input className="font-mono uppercase" maxLength={15} autoComplete="off" spellCheck={false} value={f.gstin} onChange={(e) => set({ gstin: e.target.value.toUpperCase().replace(/\s/g, "") })} />
             </Field>
             <Field label="Legal name" hint="Exactly as on the GST registration."><Input autoComplete="organization" value={f.legal_name} onChange={(e) => set({ legal_name: e.target.value })} /></Field>
@@ -139,13 +152,11 @@ export default function PlatformTaxProfile() {
             </p>
           </div>
         )}
-        <div className="flex justify-end">
-          <Button type="button" onClick={save} disabled={busy || loading || !dirty || Boolean(f.enabled && gstinErr)}>
-            {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Save aria-hidden="true" />} {busy ? "Saving…" : "Save GST Settings"}
-          </Button>
-        </div>
-        {saved?.enabled && (
-          <div className="border-t border-line pt-4">
+        <SaveBar dirty={dirty} saving={busy} saveText="Save GST Settings" onDiscard={() => setF(saved || BLANK)} />
+      </form>
+      )}
+        {saved?.enabled && !loading && (
+          <div className="border-t border-line px-5 py-4">
             <p className="text-[13px] font-medium text-ink">GST returns</p>
             <p className="mt-0.5 text-[12.5px] text-ink-3">The platform&apos;s invoices and credit notes to agencies as GSTR-1 CSV files (B2B, B2CL, B2CS, credit notes, exports, HSN, documents issued).</p>
             <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -163,7 +174,6 @@ export default function PlatformTaxProfile() {
             )}
           </div>
         )}
-      </div>
     </Section>
   );
 }

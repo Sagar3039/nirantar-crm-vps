@@ -152,9 +152,11 @@ describe('wiring', () => {
   });
 
   it('platform settings: the new key only, the old supportEmail is still removed', () => {
-    const page = read('src/pages/platform/PlatformSettings.jsx');
-    assert.match(page, /support_contact: support,/);
-    assert.match(page, /supportEmail: deleteField\(\)/);
+    // Platform Settings > Customer Support saves the new key; every platform_config save removes the old fields.
+    assert.match(read('src/components/platform/settings/SupportSection.jsx'), /config\.save\(\{ support_contact: support \}\)/);
+    const store = read('src/components/platform/settings/usePlatformConfig.js');
+    assert.match(store, /LEGACY_KEYS = \[[^\]]*"supportEmail"/);
+    assert.match(store, /LEGACY_KEYS\.map\(\(k\) => \[k, deleteField\(\)\]\)/);
   });
 
   it('no page of it renders stored text as HTML, and screenshots are never linked', () => {

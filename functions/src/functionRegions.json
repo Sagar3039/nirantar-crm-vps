@@ -157,6 +157,7 @@
     "ensureUserProfile",
     "getAppointmentByToken",
     "getPlatformStatus",
+    "platformHealth",
     "getPublicBookingAvailability",
     "getPublicBookingCalendar",
     "getRescheduleAvailability",

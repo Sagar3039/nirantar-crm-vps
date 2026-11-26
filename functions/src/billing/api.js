@@ -152,7 +152,7 @@ const billing = onCall(
         // "wallet_when_platform_numbers" or "own_provider" (billed by the customer's own Twilio / SendGrid, not the wallet).
         usage_billing: describePolicy(Object.keys(core.RATE_CARD), await svc.usagePolicy()),
         plans, addons, rate_card: rateCard, test_cards: mode === "test" ? core.TEST_CARDS : [],
-        saas_features: core.SAAS_FEATURES, trial_days: core.TRIAL_DAYS, yearly_discount_months: core.YEARLY_DISCOUNT_MONTHS,
+        saas_features: core.SAAS_FEATURES, trial_days: (await svc.trialPolicy()).trial_days, yearly_discount_months: core.YEARLY_DISCOUNT_MONTHS,
         payment_mode: mode, stripe_publishable_key: mode === "stripe" ? String(process.env.STRIPE_PUBLISHABLE_KEY || "").trim() || null : null,
         provider: providerInfo(provider, currency),
         prices,
@@ -187,11 +187,36 @@ const billing = onCall(
       if (action === "tax_profile") return svc.getTaxProfile();
       if (action === "tax_profile_save") {
         await enforceRateLimit("billing_tax_profile", caller.uid, 20);
-        return svc.saveTaxProfile(data.profile || {}, { by: caller.uid });
+        const out = await svc.saveTaxProfile(data.profile || {}, { by: caller.uid });
+        await writeAudit({
+          agencyId: "platform", actor: caller, action: "platform.settings_updated", targetType: "billing_config", targetId: "tax_profile",
+          documentName: "GST invoices", summary: out.profile?.enabled ? "GST invoices: details saved" : "GST invoices: turned off",
+          metadata: { enabled: Boolean(out.profile?.enabled), registration: out.profile?.registration || null },
+        }).catch((err) => console.warn("tax_profile audit failed:", err?.message || err));
+        return out;
       }
       await enforceRateLimit("billing_gstr1", caller.uid, 10);
       const out = await svc.gstr1Documents("platform", { from: String(data.from || ""), to: String(data.to || "") });
       return { filename: out.filename, base64: zipBase64(out.files), summary: out.summary, warnings: out.warnings };
+    }
+
+    // ---- New agencies: free trial length and the founding-member offer (platform admins; Platform Settings). ----
+    if (action === "trial_policy" || action === "trial_policy_save") {
+      await guard.requirePlatformAdmin(request);
+      const caller = await guard.requireActiveUser(request);
+      if (action === "trial_policy") {
+        return { trial: await svc.trialPolicy({ fresh: true }), founding: await svc.foundingOffer(), limits: { min_days: core.MIN_TRIAL_DAYS, max_days: core.MAX_TRIAL_DAYS, max_seats: core.MAX_FOUNDING_SEATS, default_days: core.TRIAL_DAYS, founding_days: core.FOUNDING_DAYS } };
+      }
+      await enforceRateLimit("billing_trial_policy", caller.uid, 20);
+      const out = await svc.saveTrialPolicy({ trial_days: data.trial_days, founding_enabled: data.founding_enabled, founding_seats: data.founding_seats }, { by: caller.uid });
+      if (out.changes.length) {
+        await writeAudit({
+          agencyId: "platform", actor: caller, action: "platform.settings_updated", targetType: "billing_config", targetId: "trial_policy",
+          documentName: "New agency defaults", summary: `New agency defaults: ${out.changes.map((c) => `${c.label} ${c.before} -> ${c.after}`).join("; ")}`,
+          changes: out.changes,
+        }).catch((err) => console.warn("trial_policy audit failed:", err?.message || err));
+      }
+      return { trial: out.trial, founding: out.founding };
     }
 
     const t = await resolveTarget(request, data);
