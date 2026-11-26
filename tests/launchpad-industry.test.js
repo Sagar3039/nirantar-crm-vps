@@ -77,3 +77,21 @@ describe('sub-account Launchpad', () => {
     assert.match(body, /agencyTeamRead = [\s\S]*?\.catch\(/);
   });
 });
+
+describe('sub-account Phone System without Twilio', () => {
+  const src = read('src/components/settings/SubAccountPhoneSystem.jsx');
+
+  it('the agency owner (or a platform admin) gets the way to Phone Integration, not "ask your agency admin"', () => {
+    assert.match(src, /canConnectTwilio = Boolean\(user\?\.isAgencyOwner \|\| user\?\.isPlatformAdmin\)/);
+    assert.match(src, /navigate\("\/settings\?tab=phone"\)/);
+    assert.match(src, /canConnectTwilio\s*\?\s*"Connect your Twilio account in Agency Settings/);
+  });
+
+  it('everyone else is still told to ask the agency admin', () => {
+    assert.match(src, /: "Ask your agency admin to add Twilio credentials/);
+  });
+
+  it('the agency Settings page has the tab the button opens', () => {
+    assert.match(read('src/pages/Settings.jsx'), /\{ id: "phone", label: "Phone Integration" \}/);
+  });
+});

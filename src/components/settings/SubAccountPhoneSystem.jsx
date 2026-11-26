@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "@/lib/AuthContext";
 import { Section, EmptyState, StatusPill } from "@/components/app/kit";
 import { Phone, Plus, Trash2, Loader2, Star, RefreshCw, Lock, MessageSquare, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -81,6 +82,10 @@ function AdminOnlyNote({ accountId }) {
  */
 export default function SubAccountPhoneSystem({ canEdit = true }) {
   const { accountId } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  // The agency owner (or a platform admin) is the one who connects Twilio: they get the way there, not "ask your admin".
+  const canConnectTwilio = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
   const [status, setStatus] = useState(null);
   const [allNumbers, setAllNumbers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -247,7 +252,12 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
       <EmptyState
         icon={Phone}
         title="Twilio is not connected"
-        body="Ask your agency admin to add Twilio credentials in Agency Settings, under Phone Integration."
+        body={canConnectTwilio
+          ? "Connect your Twilio account in Agency Settings, under Phone Integration. Then assign one of its numbers to this sub-account here."
+          : "Ask your agency admin to add Twilio credentials in Agency Settings, under Phone Integration."}
+        action={canConnectTwilio
+          ? <Button size="sm" onClick={() => navigate("/settings?tab=phone")}><Phone aria-hidden="true" className="w-3.5 h-3.5" /> Open Phone Integration</Button>
+          : null}
       />
     </Section>
   );
