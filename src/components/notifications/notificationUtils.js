@@ -101,6 +101,7 @@ export const NOTIFICATION_CATEGORIES = [
   { key: "access", label: "Access requests", types: ["access_request", "access_request_resolved"] },
   { key: "suggestions", label: "Suggestions", types: ["suggestion_update", "suggestion_answer", "suggestion_new"] },
   { key: "support", label: "Support", types: ["support_reply", "support_status", "support_new"] },
+  { key: "bulk", label: "Bulk actions", types: ["bulk_action"] },
   { key: "other", label: "Other", types: [] },
 ];
 

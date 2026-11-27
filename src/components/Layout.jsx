@@ -24,6 +24,7 @@ import QuickNotesWidget from "./QuickNotesWidget";
 import Dialer from "./Dialer";
 import NavSearchBar from "./search/NavSearchBar";
 import NotificationBell from "./notifications/NotificationBell";
+import RunningBulkIndicator from "./bulk/RunningBulkIndicator";
 import HelpMenu from "@/components/help/HelpMenu";
 import ThemeToggle from "@/components/theme/ThemeToggle";
 import { useTheme } from "@/lib/theme";
@@ -411,6 +412,7 @@ export default function Layout() {
 
             {labEnabled(agency, "agency_header_dialer") && <Dialer />}
             {labEnabled(agency, "agency_quick_notes") && <QuickNotesWidget />}
+            <RunningBulkIndicator />
             <NotificationBell />
             <HelpMenu supportPath="/support" suggestionsPath="/ideas" />
             <ThemeToggle />

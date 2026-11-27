@@ -1,6 +1,8 @@
 /**
- * Bulk contact jobs run on the server: delete, add / remove tags, set a field (company, owner, Do Not Disturb) and
- * add to a workflow, for up to MAX_JOB_ITEMS selected contacts.
+ * Bulk contact jobs run on the server: delete, add / remove tags, set a field (company, owner, Do Not Disturb), add
+ * to a workflow and CSV imports (contacts/importJob.js: bulkJobs actions import_start / import_rows / import_commit,
+ * then processJob runs it like the others). The selection jobs below take
+ * up to MAX_JOB_ITEMS selected contacts.
  *
  * Why on the server: the browser used to loop over the contacts itself, so closing the tab stopped a delete half-way,
  * nothing recorded it, and a large selection could time out. Now:
@@ -14,7 +16,7 @@
  *     write batch, so a worker that dies mid-way never applies a chunk twice and never loses a count. A run stops at its
  *     time budget and the next one carries on. Cancel (controlBulkAction op "cancel") is honoured between chunks.
  *   bulkJobs({ action: "audit", accountId, actionId })
- *     browser-run operations (CSV imports, opportunity edits) call it when they start and finish, so the audit entry is
+ *     browser-run operations (opportunity imports and edits) call it when they start and finish, so the audit entry is
  *     written by the server, not the browser. The scheduler writes any entry such a tab could not (closed, offline).
  *
  * BulkActionChunk   { bulk_action_id, sub_account_id, seq, ids, status: pending | done | failed | cancelled, attempts,
@@ -35,6 +37,7 @@ const { addAuditToBatch } = require("./lib/audit");
 const { stampFields } = require("./audit/model");
 const auditEvents = require("./audit/events");
 const schedule = require("./lib/bulkSchedule");
+const importJob = require("./contacts/importJob");
 
 const MAX_JOB_ITEMS = 200000;
 const CHUNK_SIZE = 200; // contacts per write batch: 200 changes + snapshot + chunk + counters stays well under 500
@@ -330,6 +333,7 @@ async function enrollChunk(job, found, ctx) {
 
 /** Runs one chunk: everything it writes, plus its counters, in one batch. Returns { ok, counts }. */
 async function runChunk(job, chunkSnap, ctx) {
+  if (job.params?.op === "import") return importJob.runImportChunk(job, chunkSnap, ctx, { enrollChunk, loadContacts });
   const chunk = chunkSnap.data();
   const actionRef = db.collection("BulkAction").doc(job.id);
   const now = new Date().toISOString();
@@ -410,8 +414,28 @@ async function markChunkFailed(job, chunkSnap, ctx, err) {
   }
   const reason = `Could not be saved after ${MAX_CHUNK_ATTEMPTS} tries: ${String(err?.message || "server error").slice(0, 200)}`;
   const ids = chunk.ids || [];
-  ctx.errors = rec.capErrors(ctx.errors, ids.slice(0, 20).map((id) => ({ contact_id: id, reason, outcome: "failed" })));
   const batch = db.batch();
+  if (job.params?.op === "import") {
+    // An import chunk: its rows (or, in the workflow stage, adding its contacts to the workflow) failed for good.
+    const enrolling = chunk.stage === "enroll";
+    const n = enrolling ? 0 : Number(chunk.rows_count) || 0;
+    let first = null;
+    try {
+      first = JSON.parse(chunk.rows_json || "[]")[0] || null;
+    } catch {
+      first = null;
+    }
+    const why = enrolling ? `Imported, but not added to the workflow: ${reason}` : `${n} rows${first?._row ? ` from row ${first._row}` : ""} not imported. ${reason}`;
+    ctx.errors = rec.capErrors(ctx.errors, [{ ...(first?._row ? { row: first._row } : {}), reason: why.slice(0, 300), outcome: enrolling ? "warning" : "failed" }]);
+    batch.update(chunkSnap.ref, { status: "failed", attempts, last_error: reason, rows_json: FieldValue.delete() });
+    batch.update(db.collection("BulkAction").doc(job.id), {
+      ...(n ? { "stats.processed": FieldValue.increment(n), "stats.failed": FieldValue.increment(n) } : {}),
+      errors: ctx.errors, error_count: FieldValue.increment(Math.max(1, n)), updated_at: new Date().toISOString(),
+    });
+    await batch.commit();
+    return true;
+  }
+  ctx.errors = rec.capErrors(ctx.errors, ids.slice(0, 20).map((id) => ({ contact_id: id, reason, outcome: "failed" })));
   batch.update(chunkSnap.ref, { status: "failed", attempts, last_error: reason });
   batch.update(db.collection("BulkAction").doc(job.id), {
     "stats.processed": FieldValue.increment(ids.length), "stats.failed": FieldValue.increment(ids.length),
@@ -439,17 +463,23 @@ async function cancelPendingChunks(actionId) {
   }
 }
 
-async function finalize(actionId, { cancelled = false } = {}) {
+async function finalize(actionId, { cancelled = false, failReason = null } = {}) {
   const ref = db.collection("BulkAction").doc(actionId);
   const cur = (await ref.get()).data();
-  const isCancelled = cancelled || Boolean(cur.cancel_requested_at) || cur.status === "cancelled";
-  if (isCancelled) await cancelPendingChunks(actionId);
+  const isCancelled = !failReason && (cancelled || Boolean(cur.cancel_requested_at) || cur.status === "cancelled");
+  const isImport = cur.params?.op === "import";
+  if (isCancelled || failReason) {
+    if (isImport) await importJob.dropChunkRows(actionId, ["pending", "uploading"]);
+    else await cancelPendingChunks(actionId);
+  }
   const completedAt = new Date().toISOString();
-  const status = rec.finalStatus(cur.stats, { cancelled: isCancelled });
+  const status = failReason ? "failed" : rec.finalStatus(cur.stats, { cancelled: isCancelled });
   await ref.update({
     status, completed_at: completedAt, duration_ms: rec.durationMs(cur.started_at || cur.created_at, completedAt),
     lease_until: null, next_run_at: null, cancellable: false, updated_at: completedAt,
+    ...(failReason ? { last_error: failReason, errors: rec.capErrors(cur.errors, [{ reason: failReason, outcome: "failed" }]), error_count: FieldValue.increment(1) } : {}),
   });
+  if (isImport) await importJob.finishImport(actionId).catch((err) => console.error(`[bulkJobs] ${actionId}: import list / activity not written:`, err?.message || err));
   await rec.recordAudit(actionId);
   return status;
 }
@@ -464,6 +494,19 @@ async function processJob(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
   const ref = db.collection("BulkAction").doc(actionId);
   const started = Date.now();
   const ctx = { errors: Array.isArray(job.errors) ? job.errors : [] };
+  if (job.params?.op === "import") {
+    try {
+      ctx.import = await importJob.prepareRun(job);
+    } catch (err) {
+      console.error(`[bulkJobs] ${actionId}: import run not prepared:`, err);
+      await ref.update({ lease_until: null, next_run_at: new Date(Date.now() + 60000).toISOString(), last_error: String(err?.message || err).slice(0, 300) }).catch(() => null);
+      return { processed: true, retrying: true, chunks: 0 };
+    }
+    if (ctx.import.blocked) {
+      const status = await finalize(actionId, { failReason: ctx.import.blocked });
+      return { processed: true, status, chunks: 0 };
+    }
+  }
   const sched = job.schedule?.mode === "drip" ? job.schedule : null;
   let chunks = 0;
   let batchNo = null;
@@ -653,6 +696,10 @@ async function schedulerTick({ records = [], deadline = Date.now() + 8 * 60 * 10
   for (const a of records.filter((r) => r.runner === "browser" && rec.isRunning(r.status))) {
     if (await closeBrowserJob(a.id, { now }).catch(() => false)) out.closed++;
   }
+  out.closed += await importJob.closeStaleUploads({ now }).catch((err) => {
+    console.error("[bulkJobs] stale import uploads not closed:", err?.message || err);
+    return 0;
+  });
   const pending = await db.collection("BulkAction").where("needs_audit", "==", true).limit(50).get();
   for (const d of pending.docs) {
     const a = d.data();
@@ -689,9 +736,13 @@ async function handleBulkJobs(request) {
     if (!snap.exists || snap.data().sub_account_id !== accountId) throw new HttpsError("not-found", "Bulk action not found.");
     return { success: true, written: await rec.recordAudit(actionId) };
   }
+  // Contact imports run here too (contacts/importJob.js): the browser only sends the mapped rows.
+  if (action === "import_start") return importJob.startImport(request, data);
+  if (action === "import_rows") return importJob.addImportRows(request, data);
+  if (action === "import_commit") return importJob.commitImport(request, data);
   // Contacts > Recycle Bin (recycleBin/service.js checks the permissions: delete to see / restore, admin to purge).
   if (action === "recycle_bin") return require("./recycleBin/service").handleRecycleBin(request, data);
-  throw new HttpsError("invalid-argument", "action must be start, audit or recycle_bin.");
+  throw new HttpsError("invalid-argument", "action must be start, import_start, import_rows, import_commit, audit or recycle_bin.");
 }
 
 const bulkJobs = onCall({ timeoutSeconds: 120, memory: "512MiB" }, handleBulkJobs);

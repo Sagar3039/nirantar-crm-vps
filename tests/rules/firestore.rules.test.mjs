@@ -107,6 +107,9 @@ async function seed() {
     await put('BulkAction', 'bDone', { sub_account_id: 'S1', agency_id: 'A', status: 'completed' });
     await put('BulkAction', 'bServer', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'server', type: 'contacts_delete', status: 'in_progress', created_by_uid: 'staffS1', stats: { processed: 0 } });
     await put('BulkAction', 'bBrowser', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', type: 'contacts_import', status: 'in_progress', created_by_uid: 'staffS1', total: 10, stats: { processed: 0 }, audit_ids: [] });
+    await put('BulkAction', 'bMineS2', { sub_account_id: 'S2', agency_id: 'A', schema_version: 2, runner: 'server', type: 'contacts_import', status: 'in_progress', created_by_uid: 'staffS1', total: 10, stats: { processed: 2 } });
+    await put('BulkAction', 'bTheirsS2', { sub_account_id: 'S2', agency_id: 'A', schema_version: 2, runner: 'server', type: 'contacts_import', status: 'in_progress', created_by_uid: 'someoneElse', total: 10, stats: { processed: 2 } });
+    await put('BulkAction', 'bDisabledS2', { sub_account_id: 'S2', agency_id: 'A', schema_version: 2, runner: 'server', type: 'contacts_import', status: 'in_progress', created_by_uid: 'disabled', total: 10 });
     await put('BulkAction', 'bOppDone', { sub_account_id: 'S1', agency_id: 'A', schema_version: 2, runner: 'browser', module: 'opportunities', type: 'opportunities_update', status: 'completed_with_errors' });
     await put('BulkActionBatch', 'bDrip_b1', { sub_account_id: 'S1', bulk_action_id: 'bDrip', n: 1, sent: 5, delivered: 4 });
     await put('BulkActionBatch', 'bOther_b1', { sub_account_id: 'S2', bulk_action_id: 'bOther', n: 1, sent: 5 });
@@ -404,6 +407,16 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('adminS1'), 'BulkAction', 'bRun').update({ status: 'completed' }));
       await assertFails(ref(as('adminS1'), 'BulkAction', 'bRun').delete());
       await assertSucceeds(ref(as('adminS1'), 'BulkAction', 'bDone').delete());
+    });
+    it('your own bulk actions are readable in every sub-account (the header shows the ones still running), never those of others', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'BulkAction', 'bMineS2').get());
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'bTheirsS2').get());
+      await assertFails(ref(as('disabled'), 'BulkAction', 'bDisabledS2').get());
+      const running = ['queued', 'preparing', 'scheduled', 'in_progress', 'paused'];
+      await assertSucceeds(as('staffS1').collection('BulkAction').where('created_by_uid', '==', 'staffS1').where('status', 'in', running).get());
+      await assertFails(as('staffS1').collection('BulkAction').where('created_by_uid', '==', 'someoneElse').where('status', 'in', running).get());
+      await assertFails(as('staffS1').collection('BulkAction').where('status', 'in', running).get());
+      await assertFails(ref(as('staffS1'), 'BulkAction', 'bMineS2').update({ status: 'cancelled' }));
     });
     it('drip batch counters (BulkActionBatch): readable by the sub-account team only, written only by the server', async () => {
       await assertSucceeds(ref(as('staffS1'), 'BulkActionBatch', 'bDrip_b1').get());

@@ -30,6 +30,7 @@
  * support_reply / support_status (support/service.js: the team answered their request / changed its status),
  * support_new (platform admins: new support messages, one entry an hour),
  * email_paused (growth/emailGuard.js: bulk email of a workspace is stopped for bounces or spam reports),
+ * bulk_action (lib/bulkActionRecord.js: a bulk action they started - import, delete, tags, bulk message - is finished),
  * contact_assigned (automation/staffNotify.js: an existing contact was handed to them),
  * estimate_answered (a customer accepted or declined an estimate),
  * social_post_failed (social/publisher.js: a scheduled post did not go out),
@@ -45,7 +46,7 @@ const NOTIFICATION_TYPES = Object.freeze([
   "suggestion_update", "suggestion_answer", "suggestion_new",
   "support_reply", "support_status", "support_new",
   "email_paused",
-  "contact_assigned", "estimate_answered", "social_post_failed", "connection_lost",
+  "contact_assigned", "estimate_answered", "social_post_failed", "connection_lost", "bulk_action",
 ]);
 
 const ADMIN_ROLES = ["sub_account_admin", "sub_account_owner", "subaccount_admin"];

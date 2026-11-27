@@ -11,7 +11,7 @@
  *   title         one plain line ("Delete 120 contacts", "Import leads.csv", "Bulk SMS - Nov 22")
  *   runner        "server"    contacts jobs run by bulkJobs.js (batches, lease, resumable, cancellable)
  *                 "messaging" bulk SMS / email / WhatsApp run by bulkMessaging.js
- *                 "browser"   run by the tab that started it (CSV imports, opportunity edits); it registers the record
+ *                 "browser"   run by the tab that started it (opportunity imports and edits); it registers the record
  *                             before it starts and writes progress as it goes (firestore.rules: only its creator, only
  *                             the progress fields, only while in progress)
  *   status        running: queued | preparing | scheduled | in_progress | paused
@@ -122,19 +122,19 @@ function newRecord({ accountId, agencyId = null, type, title, runner, total, act
   };
 }
 
-/** Keeps the first ERROR_SAMPLE_MAX problems, failures before skips. */
+/** Keeps the first ERROR_SAMPLE_MAX problems: failures, then values left out (warnings), then skips. */
 function capErrors(existing = [], more = [], max = ERROR_SAMPLE_MAX) {
   const all = [...(Array.isArray(existing) ? existing : []), ...more.map((e) => ({
     ...(e.row !== undefined && e.row !== null ? { row: e.row } : {}),
     ...(e.contact_id ? { contact_id: String(e.contact_id) } : {}),
     ...(e.label ? { label: String(e.label).slice(0, 120) } : {}),
     reason: String(e.reason || "Unknown error").slice(0, 300),
-    outcome: e.outcome === "skipped" ? "skipped" : "failed",
+    outcome: e.outcome === "skipped" || e.outcome === "warning" ? e.outcome : "failed",
   }))];
   if (all.length <= max) return all;
-  const failed = all.filter((e) => e.outcome !== "skipped");
-  const skipped = all.filter((e) => e.outcome === "skipped");
-  return [...failed, ...skipped].slice(0, max);
+  const rank = (e) => (e.outcome === "failed" ? 0 : e.outcome === "warning" ? 1 : 2);
+  const sorted = all.map((e, i) => [e, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map(([e]) => e);
+  return sorted.slice(0, max);
 }
 
 const plural = (n, noun) => `${Number(n) || 0} ${noun}`;
@@ -227,7 +227,38 @@ function dueAuditEntries(a, id) {
  * calling it twice never writes twice, and stores their ids on the record. Never throws. Returns the ids written.
  * `actor` (optional) overrides the one looked up from created_by_uid.
  */
-async function recordAudit(actionId, { db = require("./admin").db, writeAudit = require("./audit").writeAudit, actor = null } = {}) {
+const BELL_WORD = { completed: "finished", completed_with_errors: "finished with errors", failed: "failed", cancelled: "was cancelled" };
+
+/** The bell entry when a bulk action is final: "Import leads.csv finished" / "120 created, ..." */
+function finishedNotification(a, id) {
+  const label = TYPES[a.type]?.label || "Bulk action";
+  const title = `${a.title || label} ${BELL_WORD[a.status] || a.status}`.slice(0, 200);
+  const reason = a.status === "failed" && a.last_error ? ` ${String(a.last_error).slice(0, 160)}` : "";
+  return {
+    type: "bulk_action", title, body: `${statsSentence(a)}.${reason}`.slice(0, 300),
+    link: `/account/${a.sub_account_id}/contacts?tab=bulk-actions&bulkAction=${id}`,
+    sub_account_id: a.sub_account_id || null, agency_id: a.agency_id || null, record_id: id, extra: { bulk_action_id: id, status: a.status },
+  };
+}
+
+/** Writes that bell entry for the person who started the action (once: its id is made from the action). Never throws. */
+async function notifyFinished(actionId, a, { db, notifier = null } = {}) {
+  try {
+    if (!a.created_by_uid) return false;
+    const n = notifier || require("./notify").createNotifier(db);
+    let name = "";
+    if (a.sub_account_id) {
+      const sub = await db.collection("SubAccount").doc(a.sub_account_id).get().catch(() => null);
+      name = (sub && sub.exists && sub.data().name) || "";
+    }
+    return await n.writeNotification(a.created_by_uid, { ...finishedNotification(a, actionId), sub_account_name: name }, `bulk_${actionId}_done`, { email: false });
+  } catch (err) {
+    console.warn(`[bulk] bell entry for ${actionId} not written:`, err?.message || err);
+    return false;
+  }
+}
+
+async function recordAudit(actionId, { db = require("./admin").db, writeAudit = require("./audit").writeAudit, actor = null, notifier = null } = {}) {
   try {
     const ref = db.collection("BulkAction").doc(actionId);
     const snap = await ref.get();
@@ -259,6 +290,8 @@ async function recordAudit(actionId, { db = require("./admin").db, writeAudit = 
       const all = Array.from(new Set([...(a.audit_ids || []), ...written]));
       const done = isFinal(a.status) && all.includes(`${actionId}_finished`);
       await ref.update({ audit_ids: all, needs_audit: !done });
+      // The "finished" entry is written once: so is the bell entry for the person who started it.
+      if (written.includes(`${actionId}_finished`)) await notifyFinished(actionId, a, { db, notifier });
     }
     return written;
   } catch (err) {
@@ -270,4 +303,5 @@ async function recordAudit(actionId, { db = require("./admin").db, writeAudit = 
 module.exports = {
   SCHEMA_VERSION, RUNNING, FINAL, TYPES, ERROR_SAMPLE_MAX, ZERO_STATS,
   isRunning, isFinal, finalStatus, durationMs, actorOf, newRecord, capErrors, dueAuditEntries, recordAudit, statsSentence,
+  finishedNotification, notifyFinished,
 };

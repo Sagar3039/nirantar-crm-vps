@@ -53,6 +53,9 @@ const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
+// The import runs on the server: its callables answer with the real Cloud Functions code on the same store.
+const { connectServerJobs } = await import('./server-jobs-bridge.mjs');
+const serverJobs = connectServerJobs(mock);
 const { default: ImportWizard } = await server.ssrLoadModule('/src/components/contacts/ImportWizard.jsx');
 const { MemoryRouter, BrowserRouter, Routes, Route, Link, useNavigate, useLocation } = await server.ssrLoadModule('react-router-dom');
 const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.jsx');
@@ -166,6 +169,8 @@ await act(async () => { consent.click(); });
 await settle(3);
 await click(btn('Start Import'));
 await settle(40);
+await serverJobs.idle();
+await settle(5);
 check('the wizard closes and the import runs in the background', closed, '');
 
 const contacts = [...store.entries()].filter(([k]) => k.startsWith('Contact/'));
@@ -405,34 +410,58 @@ check('large: the same file again adds nothing twice (also a row with only a nam
 const many = Array.from({ length: 1200 }, (_, i) => ({ first_name: `N${i}`, email: `n${i}@big.com` }));
 Object.assign(mock.reads, { docs: 0, byColl: {}, largest: 0 });
 const phases = new Set();
-const unsubscribe = bg.subscribeImport((j) => { if (bg.importPhaseLine(j)) phases.add(bg.importPhaseLine(j).replace(/[\d,]+ of/, 'N of')); });
-let held = false;
+let heldWhileSending = false;
+let heldOnServer = null;
+const unsubscribe = bg.subscribeImport((j) => {
+  if (bg.importPhaseLine(j)) phases.add(bg.importPhaseLine(j).replace(/[\d,]+ of/, 'N of'));
+  if (j?.phase === 'uploading') heldWhileSending = heldWhileSending || closingTabAsks();
+  if (j?.onServer && heldOnServer === null) heldOnServer = closingTabAsks();
+});
 const running = bg.runBackgroundImport({ accountId: 'big', fileName: 'many.csv', importMode: 'create', contactsToImport: rowsOf(many), createSmartList: true, smartListName: 'Many' });
-await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
-held = closingTabAsks();
 const big = await act(async () => running);
 unsubscribe();
-check('large: 1,200 contacts imported, with one id each', big?.imported === 1200 && new Set(big.createdIds).size === 1200 && big.createdIds.every((id) => store.has(`Contact/${id}`)), JSON.stringify({ ...big, createdIds: big?.createdIds?.length }));
-check('large: the duplicate check shows its progress', [...phases].some((x) => x === 'Checking for duplicates… N of 1,200'), [...phases].join(' | '));
-check('large: closing the tab is held while it runs, not after', held && !closingTabAsks(), String(held));
+const manyContacts = [...store.entries()].filter(([k, v]) => k.startsWith('Contact/') && v.import_file === 'many.csv');
+check('large: 1,200 contacts imported, with one id each', big?.imported === 1200 && manyContacts.length === 1200, JSON.stringify(big));
+check('large: sending the rows shows its progress', [...phases].some((x) => x === 'Sending the rows to the server… N of 1,200'), [...phases].join(' | '));
+check('large: closing the tab is held only while the rows are sent, not while the server imports them', heldWhileSending && heldOnServer === false && !closingTabAsks(), `${heldWhileSending} ${heldOnServer}`);
 const smart = [...store.entries()].find(([k, v]) => k.startsWith('SmartList/') && v.name === 'Many')?.[1];
 check('large: its smart list knows its contacts by a key, not by thousands of ids or a tag', smart?.import_list === 'import_many' && !smart?.tag && !('contact_ids' in (smart || {})), JSON.stringify(smart || {}).slice(0, 200));
-check('large: every new contact is in that list and got no tag from the import', big.createdIds.length === 1200 && big.createdIds.every((id) => { const c = store.get(`Contact/${id}`); return c.import_lists?.[0] === 'import_many' && !(c.tags || []).some((t) => /^import/i.test(t)); }));
+check('large: every new contact is in that list and got no tag from the import', manyContacts.every(([, c]) => c.import_lists?.[0] === 'import_many' && !(c.tags || []).some((t) => /^import/i.test(t))));
+
+// Closing the tab while the server imports: nothing stops it, and it is never closed as "the tab went away".
+serverJobs.pause();
+let closedTabRun = bg.runBackgroundImport({ accountId: 'big', fileName: 'closed-tab.csv', importMode: 'create', contactsToImport: rowsOf(Array.from({ length: 900 }, (_, i) => ({ first_name: `T${i}`, email: `t${i}@tab.com` }))) });
+for (let i = 0; i < 200 && !bg.getActiveImport()?.onServer; i++) await act(async () => { await new Promise((r) => setTimeout(r, 2)); });
+const closedId = bg.getActiveImport()?.bulkActionId;
+check('closed tab: the rows were sent and the job is on the server before the tab closes', Boolean(closedId) && bg.getActiveImport()?.onServer === true && !closingTabAsks(), JSON.stringify(bg.getActiveImport()));
+// The tab closes: its page, its popup, its listener and its promise are gone.
+bg.dismissActiveImport();
+closedTabRun = null;
+serverJobs.resume();
+await serverJobs.idle();
+const closedJob = store.get(`BulkAction/${closedId}`);
+const tabContacts = [...store.values()].filter((v) => v.import_file === 'closed-tab.csv');
+check('closed tab: the server imported every row anyway', closedJob?.status === 'completed' && closedJob.stats.created === 900 && tabContacts.length === 900, JSON.stringify(closedJob?.stats) + closedJob?.status);
+check('closed tab: no "the browser tab running it was closed" stop', !/browser tab/.test(String(closedJob?.last_error || '')) && !closedJob?.interrupted, String(closedJob?.last_error));
+await serverJobs.jobs.schedulerTick({ records: [{ id: closedId, ...closedJob }], now: Date.now() + 60 * 60 * 1000 });
+check('closed tab: an hour later the scheduler leaves the finished job alone', store.get(`BulkAction/${closedId}`).status === 'completed');
 
 // Cancelling a running import from the popup (imports started outside a sub-account page)
 w.history.replaceState(null, '', '/contacts');
 await mount(h(MemoryRouter, null, h(BackgroundImportPopup)));
 let result;
+serverJobs.pause(); // the server has not started on it yet when Cancel is pressed
 await act(async () => { result = bg.runBackgroundImport({ accountId: 'big', fileName: 'cancel.csv', importMode: 'create', contactsToImport: rowsOf(Array.from({ length: 20000 }, (_, i) => ({ first_name: `Z${i}`, email: `z${i}@z.com` }))) }); await new Promise((r) => setTimeout(r, 60)); });
-for (let i = 0; i < 40 && !btn('Cancel'); i++) await settle(1);
-check('running: the popup offers Cancel and no X that would hide a running import', Boolean(btn('Cancel')) && !btn('Close'), text().slice(0, 300));
+for (let i = 0; i < 80 && !(btn('Cancel') && bg.getActiveImport()?.onServer); i++) await settle(1);
+check('running: once the server runs it, the popup offers Cancel, and Close (the import goes on without this tab)', Boolean(btn('Cancel')) && Boolean(btn('Close')) && text().includes('Running on the server: you can close this tab.'), text().slice(0, 300));
 await act(async () => { btn('Cancel').dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await new Promise((r) => setTimeout(r, 5)); });
 check('running: it asks first', asked() && Boolean(btn('Keep Importing', dialog())) && Boolean(btn('Yes, Cancel Import', dialog())), text(dialog() || document.body).slice(0, 300));
 await act(async () => { btn('Keep Importing', dialog()).dispatchEvent(new w.MouseEvent('click', { bubbles: true })); });
 check('running: Keep Importing goes on', bg.getActiveImport()?.status === 'importing', JSON.stringify(bg.getActiveImport()?.status));
 await act(async () => { cancelActiveImport(); });
 const stopped = await act(async () => result);
-check('running: a cancelled import stops early and says so', stopped?.cancelled === true && stopped.imported < 20000, JSON.stringify({ ...stopped, createdIds: stopped?.createdIds?.length }));
+serverJobs.resume();
+check('running: a cancelled import stops early and says so', stopped?.cancelled === true && stopped.imported < 20000 && store.get(`BulkAction/${stopped.bulkActionId}`)?.status === 'cancelled', JSON.stringify(stopped));
 await unmount();
 
 check('no React errors', errors.length === 0, errors.join(' | '));

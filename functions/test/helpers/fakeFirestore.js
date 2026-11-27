@@ -1,7 +1,10 @@
 /** In-memory Firestore + module stubs shared by the tracking / campaign tests. */
 const path = require("node:path");
 // ---- tiny in-memory Firestore ----
-const store = new Map(); // "Coll/id" -> data
+let store = new Map(); // "Coll/id" -> data (bindStore: share another Map, e.g. the page tests' web SDK fake)
+/** Optional observers (page tests): onWrite(kind, key, data) after each write, onRead(coll, n) after each query. */
+const hooks = { onWrite: null, onRead: null };
+function bindStore(map) { store = map; }
 const INC = Symbol("inc");
 const DEL = Symbol("del");
 const FieldValue = { increment: (n) => ({ [INC]: n }), delete: () => ({ [DEL]: true }) };
@@ -37,10 +40,10 @@ function docRef(coll, id) {
   return {
     id,
     async get() { const d = store.get(key); return { id, exists: store.has(key), data: () => (d ? JSON.parse(JSON.stringify(d)) : undefined), ref: docRef(coll, id) }; },
-    async set(data, opts) { store.set(key, opts?.merge ? applyUpdate(store.get(key) || {}, data) : JSON.parse(JSON.stringify(data))); },
+    async set(data, opts) { store.set(key, opts?.merge ? applyUpdate(store.get(key) || {}, data) : JSON.parse(JSON.stringify(data))); hooks.onWrite?.("set", key, data); },
     async create(data) { if (store.has(key)) { const e = new Error("already exists"); e.code = 6; throw e; } store.set(key, JSON.parse(JSON.stringify(data))); },
-    async update(upd) { if (!store.has(key)) throw new Error("not found"); store.set(key, applyUpdate(store.get(key), upd)); },
-    async delete() { store.delete(key); },
+    async update(upd) { if (!store.has(key)) throw new Error("not found"); store.set(key, applyUpdate(store.get(key), upd)); hooks.onWrite?.("update", key, upd); },
+    async delete() { store.delete(key); hooks.onWrite?.("delete", key, null); },
   };
 }
 const fieldOf = (data, f) => (f in data ? data[f] : f.split(".").reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), data));
@@ -51,8 +54,8 @@ function query(coll, filters = [], lim = Infinity, order = [], after = null) {
     orderBy: (f, dir = "asc") => query(coll, filters, lim, [...order, [f, dir]], after),
     startAfter: (doc) => query(coll, filters, lim, order, doc.id),
     // Aggregation: query.count().get() -> { data: () => ({ count }) } (limit applies, like Firestore).
-    count: () => ({ async get() { const s = await query(coll, filters, lim, order).get(); return { data: () => ({ count: s.size }) }; } }),
-    async get() {
+    count: () => ({ async get() { const s = await query(coll, filters, lim, order).get({ silent: true }); return { data: () => ({ count: s.size }) }; } }),
+    async get({ silent = false } = {}) {
       const docs = [];
       for (const [key, data] of store) {
         if (!key.startsWith(`${coll}/`)) continue;
@@ -74,6 +77,7 @@ function query(coll, filters = [], lim = Infinity, order = [], after = null) {
       }
       const from = after === null ? 0 : docs.findIndex((d) => d.id === after) + 1;
       const sliced = docs.slice(from, from + lim);
+      if (!silent) hooks.onRead?.(coll, sliced.length);
       return { docs: sliced, empty: !sliced.length, size: sliced.length };
     },
   };
@@ -116,4 +120,4 @@ function stub(rel, exports_) {
 function stubFirestoreSdk() {
   require.cache[require.resolve("firebase-admin/firestore")] = { id: "x", filename: "x", loaded: true, exports: { FieldValue } };
 }
-module.exports = { store, fakeDb, FieldValue, stub, stubFirestoreSdk, batchLog };
+module.exports = { store, fakeDb, FieldValue, stub, stubFirestoreSdk, batchLog, bindStore, hooks };

@@ -297,3 +297,16 @@ export function useBulkActionTray(accountId) {
   }, [running.items, recent.items]);
   return { items, loading: running.loading && recent.loading };
 }
+
+/**
+ * Bulk actions the signed-in person started that are still running, in EVERY sub-account (the header indicator and
+ * the "running elsewhere" list on the Bulk Actions tab). firestore.rules lets everyone read their own records.
+ */
+export function useMyRunningBulkActions(uid) {
+  const live = useLiveQuery(
+    () => (uid ? query(collection(db, "BulkAction"), where("created_by_uid", "==", uid), where("status", "in", RUNNING_STATUSES), fsLimit(30)) : null),
+    [uid],
+  );
+  const items = useMemo(() => live.items.map((r) => ({ ...normalizeAction(r), accountId: r.sub_account_id || null })).sort(byNewest), [live.items]);
+  return { items, loading: live.loading, error: live.error };
+}

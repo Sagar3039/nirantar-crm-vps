@@ -511,3 +511,15 @@ export function shouldWriteProgress({ lastAt = 0, lastProcessed = 0, processed =
   if (total > 0 && Math.floor((processed / total) * 10) > Math.floor((lastProcessed / total) * 10)) return true;
   return false;
 }
+
+const RUNNING_WORD = { queued: "Starting", preparing: "Preparing", scheduled: "Scheduled", in_progress: "Running", paused: "Paused" };
+
+/** "Running · 4,000 of 79,999 (5%)" for a running (normalized) action; just the status word when it has no total. */
+export function runningProgressLine(v) {
+  const word = RUNNING_WORD[v?.status] || "Running";
+  const total = Number(v?.total) || 0;
+  if (!total) return word;
+  const done = Math.min(total, Number(v.stats?.processed) || 0);
+  const f = (x) => x.toLocaleString("en-US");
+  return `${word} · ${f(done)} of ${f(total)} (${Math.floor((done / total) * 100)}%)`;
+}

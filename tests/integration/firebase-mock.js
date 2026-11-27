@@ -40,6 +40,8 @@ const matches = (q) => {
 };
 const snapshot = (docs) => ({ docs, empty: !docs.length, size: docs.length, metadata: { fromCache: false, hasPendingWrites: false }, forEach: (fn) => docs.forEach(fn), docChanges: () => [] });
 const notify = () => listeners.forEach((l) => l());
+/** Lets code that writes `store` directly (server-jobs-bridge.mjs: the real Cloud Functions code) wake the listeners. */
+export const notifyListeners = () => notify();
 
 export const initializeApp = () => ({});
 export const getAuth = () => ({ currentUser: { uid: 'u1', email: 'agent@example.com', displayName: 'Agent' } });

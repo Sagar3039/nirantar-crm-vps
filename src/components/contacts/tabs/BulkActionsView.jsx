@@ -10,10 +10,11 @@ import { db } from "@/lib/firebase";
 import { controlBulkAction } from "@/lib/bulkMessagingApi";
 import { canEditSchedule, canPause, canResume, canRunNow, describeDelivery } from "@/lib/bulkMessagingModel";
 import { buildSchedulePayload, describeSchedule, scheduleToForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
-import { useBulkActions, useBulkActionBatches, isLocalBulkAction, requestLocalCancel } from "@/lib/bulkActions";
+import { useBulkActions, useBulkActionBatches, isLocalBulkAction, requestLocalCancel, useMyRunningBulkActions } from "@/lib/bulkActions";
+import { useAuth } from "@/lib/AuthContext";
 import {
   CATEGORY_FILTERS, STATUS_FILTERS, auditLogUrl, canCancel, csvFileName, failuresCsv, filterActions, formatDuration, formatInZone, isMessaging,
-  problemRank, progressOf, scheduleLine, statTiles, statusMeta, summaryLine, usersOf,
+  problemRank, progressOf, runningProgressLine, scheduleLine, statTiles, statusMeta, summaryLine, usersOf,
 } from "@/lib/bulkActionModel";
 import { downloadCsvFile } from "@/utils/csvHelper";
 import { Button } from "@/components/ui/button";
@@ -77,6 +78,10 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
   const accountId = accountIdProp || params.accountId || contacts[0]?.sub_account_id || localStorage.getItem("currentAccountId") || "";
   const [max, setMax] = useState(200);
   const { items, loading, error, maybeMore } = useBulkActions(accountId, { max });
+  // Your own bulk actions still running in other sub-accounts (they run on the server, wherever you are).
+  const { user: me } = useAuth();
+  const mineRunning = useMyRunningBulkActions(me?.uid || null);
+  const elsewhere = useMemo(() => mineRunning.items.filter((v) => v.accountId && v.accountId !== accountId), [mineRunning.items, accountId]);
 
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
@@ -168,6 +173,19 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
 
   return (
     <div className="flex w-full flex-col gap-3">
+      {elsewhere.length > 0 && (
+        <div className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px]" data-running-elsewhere>
+          <p className="font-medium text-ink">Running in your other sub-accounts</p>
+          <ul className="mt-1 flex flex-col gap-0.5">
+            {elsewhere.map((v) => (
+              <li key={v.id} className="flex flex-wrap items-center gap-x-2 text-ink-3">
+                <Link to={`/account/${v.accountId}/contacts?tab=bulk-actions&bulkAction=${v.id}`} className="text-ink-2 hover:underline">{v.title}</Link>
+                <span>{runningProgressLine(v)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <Toolbar>
         <SearchInput value={search} onChange={setSearch} placeholder="Search by name, file or person…" className="w-full sm:w-64" />
         <NativeSelect size="sm" className="w-44" aria-label="Type" value={category} onChange={(e) => setCategory(e.target.value)}>

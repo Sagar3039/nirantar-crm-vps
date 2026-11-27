@@ -700,7 +700,10 @@ service cloud.firestore {
     }
 
     match /BulkAction/{docId} {
-      allow read: if canReadTenantDoc(resource.data);
+      // Also your own records in any sub-account: the header shows the bulk actions you started that still run, wherever
+      // you are (src/lib/bulkActions.js useMyRunningBulkActions). Active users only.
+      allow read: if canReadTenantDoc(resource.data)
+        || (isActiveUser() && resource.data.get('created_by_uid', '') == request.auth.uid);
       allow create: if (
           request.resource.data.get('runner', '') == 'browser'
           && request.resource.data.get('status', '') == 'in_progress'

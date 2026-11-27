@@ -112,8 +112,9 @@ export default function BackgroundImportPopup() {
           >
             <ChevronDown aria-hidden="true" className="w-3.5 h-3.5" />
           </button>
-          {/* A running import is never hidden by closing its popup: it can be minimised, or cancelled below. */}
-          {!isImporting && (
+          {/* While the rows are still being sent the popup stays (closing the tab then would stop it); once the server
+              runs the import it can be closed: the import carries on and Bulk Actions shows it. */}
+          {(!isImporting || importJob.onServer) && (
             <button aria-label="Close"
               type="button"
               onClick={dismiss}
@@ -141,7 +142,7 @@ export default function BackgroundImportPopup() {
           </div>
           <div className="mt-1 flex items-center justify-between gap-2">
             <p className="text-[11px] text-ink-3 italic">
-              {cancelling ? "Stopping after the current batch…" : "You can keep working. Keep this tab open."}
+              {cancelling ? "Stopping after the current batch…" : importJob.onServer ? "Running on the server: you can close this tab." : "Keep this tab open until the rows are sent."}
             </p>
             {!cancelling && <button type="button" onClick={cancel} className="shrink-0 text-[11.5px] text-red-300 hover:underline">Cancel</button>}
           </div>

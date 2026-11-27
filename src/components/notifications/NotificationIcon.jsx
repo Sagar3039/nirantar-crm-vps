@@ -1,6 +1,6 @@
 import {
   Bell, Building2, CalendarCheck, CalendarX, CircleDollarSign, ClipboardList, CreditCard, FileText, GitBranch, KeyRound, LifeBuoy, Lightbulb,
-  MailWarning, MessageSquare, PhoneMissed, Share2, ShieldCheck, SquareCheck, Star, Trash2, Unplug, UserCheck, UserPlus, Workflow,
+  Layers, MailWarning, MessageSquare, PhoneMissed, Share2, ShieldCheck, SquareCheck, Star, Trash2, Unplug, UserCheck, UserPlus, Workflow,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { categoryOf } from "./notificationUtils";
@@ -35,6 +35,7 @@ const TYPE_ICON = {
   support_status: LifeBuoy,
   support_new: LifeBuoy,
   email_paused: MailWarning,
+  bulk_action: Layers,
   workflow: Workflow,
   internal: Workflow,
 };

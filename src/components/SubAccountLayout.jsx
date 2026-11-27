@@ -35,6 +35,7 @@ import IncomingCallListener from "./IncomingCallListener";
 import QuickNotesWidget from "./QuickNotesWidget";
 import BulkActionTray from "./bulk/BulkActionTray";
 import NotificationBell from "./notifications/NotificationBell";
+import RunningBulkIndicator from "./bulk/RunningBulkIndicator";
 import HelpMenu from "@/components/help/HelpMenu";
 import ThemeToggle from "@/components/theme/ThemeToggle";
 import { useTheme } from "@/lib/theme";
@@ -722,6 +723,7 @@ export default function SubAccountLayout() {
             <Dialer />
             <IncomingCallListener accountId={accountId} />
             <QuickNotesWidget />
+            <RunningBulkIndicator />
             <NotificationBell />
             <HelpMenu supportPath={`/account/${accountId}/support`} suggestionsPath={`/account/${accountId}/suggestions`} />
             <ThemeToggle />
