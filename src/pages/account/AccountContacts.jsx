@@ -39,7 +39,7 @@ import {
   downloadCsvFile
 } from "@/utils/csvHelper";
 import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates, withPendingTag } from "@/utils/validation";
-import { startBrowserBulkAction, startContactsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
+import { startContactsJob, startDealsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
 import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
@@ -1263,6 +1263,8 @@ export default function AccountContacts() {
       .catch(() => setOppPipelines([]));
   }, [showManageOpportunitiesModal, accountId]);
 
+  // Runs on the server (functions/src/opportunities/dealJobs.js, op create_opportunities): closing the tab never stops
+  // it; Bulk Actions lists one result per contact, failures with the reason.
   const handleSaveOpportunities = async () => {
     if (!selected.length) return;
     if (!oppPipeline || !oppStage) {
@@ -1270,80 +1272,27 @@ export default function AccountContacts() {
       return;
     }
     setBulkBusy(true);
-    toast.loading(`Creating opportunities for ${selected.length} contacts…`, { id: "manage-opps" });
-    const selectedContactsList = await loadSelectedContacts(5000, "Creating opportunities");
-    if (!selectedContactsList) {
-      setBulkBusy(false);
-      toast.dismiss("manage-opps");
-      return;
-    }
-    // Tracked in Bulk Actions from the start: one result per contact, failures listed with the reason.
-    const tracker = await startBrowserBulkAction({
-      accountId, agencyId: subAccountData?.agency_id || null, type: "opportunities_create",
-      title: `Create opportunities in ${oppPipeline.name} › ${oppStage} (${selectedContactsList.length} contacts)`,
-      total: selectedContactsList.length, pipeline: oppPipeline, params: { stage: oppStage, value: Number(oppValue) || 0 }
-    });
-    let created = 0;
-    let failedCount = 0;
     try {
-      const nowIso = new Date().toISOString();
-      const value = Number(oppValue) || 0;
-      const createOne = async c => {
-        const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.company || c.email || "Contact";
-        try {
-          await createDealFor(c, fullName, { nowIso, value });
-          created++;
-        } catch (err) {
-          failedCount++;
-          tracker.addErrors([{ contact_id: c.id, label: fullName, reason: err?.code === "permission-denied" ? "You do not have permission to create opportunities" : err?.message || "Could not be created", outcome: "failed" }]);
+      const res = await startDealsJob({
+        accountId, op: "create_opportunities", ids: [...selected],
+        params: {
+          pipeline_id: oppPipeline.id, stage: oppStage,
+          stage_id: (oppPipeline.stages || []).find(st => st?.name === oppStage)?.id || null, value: Number(oppValue) || 0
         }
-        tracker.progress({ processed: created + failedCount, succeeded: created, failed: failedCount });
-      };
-      // A few at a time: thousands of writes at once would stall the tab.
-      for (let i = 0; i < selectedContactsList.length; i += 25) {
-        await Promise.all(selectedContactsList.slice(i, i + 25).map(createOne));
-      }
-      await tracker.finish({ stats: { processed: created + failedCount, succeeded: created, failed: failedCount, skipped: 0 } });
-      if (failedCount && !created) {
-        toast.error(`No opportunities were created: ${tracker.errors[0]?.reason || "they could not be saved"}.`, { id: "manage-opps" });
-        return;
-      }
+      });
       setShowManageOpportunitiesModal(false);
       setSelected([]);
-      (failedCount ? toast.warning : toast.success)(`Created ${created} opportunities in ${oppPipeline.name}${failedCount ? ` (${failedCount} failed - see Bulk Actions)` : ""}`, { id: "manage-opps" });
+      toast.success(`Creating opportunities for ${res?.total ?? selected.length} contacts in ${oppPipeline.name} in the background. Follow it under Bulk Actions.`, {
+        duration: 6000,
+        action: { label: "Details", onClick: () => setActiveTab("Bulk Actions") }
+      });
     } catch (e) {
       console.error(e);
-      await tracker.fail(e);
-      toast.error(e?.code === "permission-denied" ? "You do not have permission to create opportunities." : "Could not create the opportunities.", { id: "manage-opps" });
+      toast.error(/permission/i.test(String(e?.code || "")) || /permission/i.test(String(e?.message || "")) ? "You do not have permission to create opportunities." : e?.message || "Could not create the opportunities.");
     } finally {
       setBulkBusy(false);
     }
   };
-
-  /** One Deal for a contact in the chosen pipeline / stage (Create Opportunities). */
-  const createDealFor = (c, fullName, { nowIso, value }) => _addDoc("Deal", {
-    title: `${fullName} Opportunity`,
-    stage: oppStage,
-    stage_id: (oppPipeline.stages || []).find(st => st?.name === oppStage)?.id || null,
-    value,
-    currency: accountCurrency,
-    pipeline_id: oppPipeline.id,
-    status: "open",
-    // null = the stage's own win probability (pipelineOps.dealProbability); a fixed 50 skewed the weighted forecast.
-    probability: null,
-    tags: [],
-    contact_id: c.id,
-    contact_name: fullName,
-    contact_email: c.email || null,
-    contact_phone: c.phone || null,
-    contact_company: c.company || null,
-    sub_account_id: accountId,
-    agency_id: subAccountData?.agency_id || null,
-    created_by: auth.currentUser?.uid || null,
-    created_at: nowIso,
-    updated_at: nowIso,
-    last_stage_change: nowIso
-  });
 
   // Request Reviews (callable `sendReviewRequest`, owned by the reputation module)
   const handleSendReviews = async () => {

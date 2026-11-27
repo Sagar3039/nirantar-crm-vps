@@ -104,8 +104,11 @@ export default function ImportOpportunitiesModal({
   const [lookups, setLookups] = useState({ pipelines: null, subAccount: null, assignees: null, customFields: [], contacts: null, tooManyContacts: false });
   const [contactMatch, setContactMatch] = useState({ rows: null, contacts: null, failed: false, done: 0, total: 0 });
   const [existing, setExisting] = useState({ loading: false, deals: null, limited: false, failed: false });
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [progress, setProgress] = useState({ done: 0, total: 0, phase: "sending" });
   const [outcome, setOutcome] = useState(null); // { results, counts }
+  // The import's job on the server (set once it has the rows): from then on this window may close, the import goes on.
+  const [serverJobId, setServerJobId] = useState(null);
+  const watchRef = useRef(null);
 
   const pipelines = useMemo(() => {
     const list = pipelinesProp || lookups.pipelines || [];
@@ -142,8 +145,9 @@ export default function ImportOpportunitiesModal({
     setSkipAutomation(false);
     setDateOrderChoice(null);
     setExisting({ loading: false, deals: null, limited: false, failed: false });
-    setProgress({ done: 0, total: 0 });
+    setProgress({ done: 0, total: 0, phase: "sending" });
     setOutcome(null);
+    setServerJobId(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -322,6 +326,7 @@ export default function ImportOpportunitiesModal({
       return;
     }
     setStep("importing");
+    setServerJobId(null);
     try {
       const res = await runOpportunityImport(
         plan,
@@ -329,16 +334,20 @@ export default function ImportOpportunitiesModal({
           accountId,
           agencyId: agencyId || subAccount?.agency_id || null,
           uid: user?.uid || null,
-          userEmail: user?.email || null,
           fileName: file?.name || "",
           batchId: newImportBatchId(),
           skipAutomation,
-          currency,
-          pipelines,
-          defaultPipeline
+          duplicateMode: dupMode
         },
-        (done, total) => setProgress({ done, total })
+        (done, total, phase) => setProgress({ done, total, phase }),
+        {
+          watchRef,
+          onStarted: (id) => {
+            setServerJobId(id);
+          }
+        }
       );
+      if (res.running) return; // this window was closed: the server carries on (Bulk Actions, the bell)
       setOutcome(res);
       setStep("done");
       const { created, updated, failed } = res.counts;
@@ -369,11 +378,20 @@ export default function ImportOpportunitiesModal({
   // ask first. While it imports the window can't be closed, and closing the tab asks.
   const { confirmLeave } = useAbandonGuard({
     active: open && (step === "map" || step === "review"),
-    running: open && step === "importing",
+    running: open && step === "importing" && !serverJobId,
     description: `Nothing has been imported yet. “${file?.name || "The file"}” (${plural(dataRows.length, "row")}) and the column matches will be discarded.`
   });
   const handleOpenChange = async (v) => {
-    if (!v && step === "importing") return; // never close mid-import
+    if (!v && step === "importing") {
+      if (!serverJobId) return; // the rows are still being sent: nothing is saved until they all arrived
+      // The server has the import: closing this window only stops following it.
+      watchRef.current?.stop?.();
+      toast.info("The import carries on on the server. Follow it under Bulk Actions; you get a notification when it is done.");
+      onImportComplete?.({ bulkActionId: serverJobId, running: true });
+      reset();
+      onOpenChange(false);
+      return;
+    }
     if (!v && !(await confirmLeave())) return;
     if (!v) reset();
     onOpenChange(v);
@@ -671,12 +689,16 @@ export default function ImportOpportunitiesModal({
 
           {step === "importing" && (
             <div className="space-y-3 py-8" role="status" aria-live="polite">
-              <p className="text-center text-[13.5px] font-medium text-ink">Importing… please keep this window open.</p>
+              <p className="text-center text-[13.5px] font-medium text-ink">
+                {progress.phase === "sending"
+                  ? "Sending the rows to the server… please keep this window open for a moment."
+                  : "Importing on the server. You can close this window: the import carries on, and you get a notification when it is done."}
+              </p>
               <div className="mx-auto h-2 max-w-md overflow-hidden rounded-full bg-surface-3">
                 <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${pct}%` }} />
               </div>
               <p className="text-center text-[12.5px] tabular-nums text-ink-3">
-                {progress.done.toLocaleString()} of {progress.total.toLocaleString()} saved ({pct}%)
+                {progress.done.toLocaleString()} of {progress.total.toLocaleString()} {progress.phase === "sending" ? "sent" : "saved"} ({pct}%)
               </p>
             </div>
           )}
@@ -709,8 +731,8 @@ export default function ImportOpportunitiesModal({
             )}
           </div>
           {step !== "done" && (
-            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={step === "importing"}>
-              Cancel
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={step === "importing" && !serverJobId}>
+              {step === "importing" ? "Close" : "Cancel"}
             </Button>
           )}
           {step === "map" && (

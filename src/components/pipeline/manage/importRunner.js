@@ -1,22 +1,30 @@
 /**
- * Runs an opportunity import planned by importModel.planImport(): creates the missing contacts, then writes the
- * opportunities in batches (every Deal write through pipelineOps.dealWriteFields). The run is a Bulk Action
- * (src/lib/bulkActions.js): its record is written before anything else, its counters as each batch lands, and every
- * row that failed or was skipped is listed with its line and reason. Rows of a batch that fails are reported as failed.
+ * Runs an opportunity import planned by importModel.planImport() ON THE SERVER (functions/src/opportunities/
+ * importJob.js): this tab sends the planned rows (which contact, which existing opportunity a duplicate updates, rows
+ * of the file folded together) and the server creates the missing contacts and writes the opportunities in batches,
+ * through the same deal rules. Closing the tab, going offline or switching sub-accounts no longer stops it; while the
+ * tab stays open it shows the progress and, at the end, the per-row report.
  *
  * Deals (and contacts) the import CREATES carry `import_batch_id` and `skip_automation` (true when the person ticked
- * "Don't trigger workflows"); workflow triggers ignore creates with skip_automation true. firestore.rules don't let
- * an update change those two fields, so updates made by an import run their workflows as usual.
+ * "Don't trigger workflows"); workflow triggers ignore creates with skip_automation true. Updates never change those
+ * two fields, so updates made by an import run their workflows as usual.
  */
-import { collection, doc, writeBatch } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { dealWriteFields, fetchDeals } from "@/lib/pipelineOps";
-import { startBrowserBulkAction } from "@/lib/bulkActions";
+import { fetchDeals } from "@/lib/pipelineOps";
+import { followBulkAction } from "@/lib/bulkActions";
+import { sendImportToServer } from "@/lib/serverImport";
+import { functions } from "@/lib/firebase";
+import { httpsCallable } from "@/lib/callable";
 import { findContactsByKeys, forgetContactCount } from "@/lib/contactsData";
 import { chunk as parts, duplicatePhoneForms } from "@/lib/accountStatsModel";
-import { contactDocFor, createPatch, emailKey, importContactKeys, updatePatch, mergeRows, withoutUndefined, importErrorReason as errorReason } from "./importModel";
+import { createPatch, emailKey, importContactKeys, updatePatch, mergeRows, withoutUndefined } from "./importModel";
 
-const CHUNK = 400; // Firestore batches hold up to 500 writes
+/** Fields of a deal patch the server sets itself (it ignores them from the browser anyway). */
+const SERVER_KEYS = ["sub_account_id", "agency_id", "created_by", "import_batch_id", "skip_automation"];
+const forServer = (patch) => {
+  const out = withoutUndefined(patch);
+  for (const k of SERVER_KEYS) delete out[k];
+  return out;
+};
 
 export function newImportBatchId() {
   return `imp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -57,175 +65,98 @@ export async function findImportContacts(accountId, rows, onProgress) {
 }
 
 /**
- * plan: { entries, newContacts } from planImport().
- * meta: { accountId, agencyId, uid, userEmail, fileName, batchId, skipAutomation, currency, pipelines, defaultPipeline }
- * onProgress(done, total)
- * Returns { results: [{ line, outcome, reason, title, cells }], counts: { created, updated, skipped, failed, contactsCreated } }.
+ * What the server is sent for a plan: one item per row that writes something, rows folded into an earlier row's new
+ * opportunity listed with it (`merged`), and the rows the plan already settled (`decided`).
  */
-export async function runOpportunityImport(plan, meta, onProgress) {
-  const now = new Date().toISOString();
-  const m = { ...meta, now };
-  const outcome = new Map(); // entry -> { outcome, reason }
-  const setOutcome = (entry, value, reason = null) => outcome.set(entry, { outcome: value, reason });
-
-  // Rows folded into an opportunity an earlier row of the file creates ("update that deal" for in-file repeats).
+export function importItems(plan, meta = {}) {
   const live = [];
-  const folded = [];
+  const folded = new Map(); // pending create entry -> [folded entries]
   for (const e of plan.entries) {
     if (e.action === "update" && e.target?.pending) {
       e.target.pending.row = mergeRows(e.target.pending.row, e.row);
-      folded.push(e);
+      folded.set(e.target.pending, [...(folded.get(e.target.pending) || []), e]);
     } else if (e.action === "create" || e.action === "update") live.push(e);
   }
+  const m = { ...meta, now: new Date().toISOString() };
+  const items = live.map((e) => {
+    const existing = e.contactRef?.existing || null;
+    const pending = e.contactRef?.pending || null;
+    const contact = existing ? { id: existing.id } : pending ? { key: pending.tempId, data: { ...pending.data } } : null;
+    const base = { _row: e.row.line, title: e.row.title || "", contact, merged: (folded.get(e) || []).map((f) => f.row.line), warnings: e.row.warnings || [] };
+    if (e.action === "create") return { ...base, kind: "create", patch: forServer(createPatch(e.row, existing, m)) };
+    return { ...base, kind: "update", deal_id: e.target.existing.id, patch: forServer(updatePatch(e.row, e.target.existing, existing)) };
+  });
+  const decided = plan.entries.filter((e) => e.action === "skip" || e.action === "fail");
+  return {
+    items,
+    lines: items.reduce((n, i) => n + 1 + i.merged.length, 0),
+    decided: {
+      skipped: decided.filter((e) => e.action === "skip").length,
+      failed: decided.filter((e) => e.action === "fail").length,
+      sample: decided.slice(0, 100).map((e) => ({ row: e.row.line, label: e.row.title || "", reason: e.reason || "", outcome: e.action === "skip" ? "skipped" : "failed" })),
+    },
+    newContacts: new Set(items.filter((i) => i.contact?.key).map((i) => i.contact.key)).size,
+  };
+}
 
-  const contactsNeeded = new Set(live.map((e) => e.contactRef?.pending).filter(Boolean));
-  const contacts = plan.newContacts.filter((c) => contactsNeeded.has(c));
-  const total = contacts.length + live.length || 1;
-
-  // Bulk Actions record, before anything is written. Rows the plan already skips / rejects are decided from the start.
-  const tracker = await startBrowserBulkAction({
+/**
+ * plan: { entries, newContacts } from planImport().
+ * meta: { accountId, uid, fileName, batchId, skipAutomation, duplicateMode }
+ * onProgress(done, total, phase) - phase "sending" while the rows go up, then "saving" (the server's progress).
+ * opts.onStarted(actionId) once the server has the job (from then on closing the tab doesn't stop it);
+ * opts.watchRef.current = the watch (watch.stop() stops following it; the import carries on).
+ * Resolves { results: [{ line, outcome, reason, title, cells }], counts: { created, updated, skipped, failed,
+ * contactsCreated }, cancelled, bulkActionId, bulkActionStatus } once the server finished - or { bulkActionId,
+ * running: true } when this tab stopped following it.
+ */
+export async function runOpportunityImport(plan, meta, onProgress, { onStarted = null, watchRef = null } = {}) {
+  const { items, lines, decided, newContacts } = importItems(plan, meta);
+  onProgress?.(0, Math.max(lines, 1), "sending");
+  const sent = await sendImportToServer({
     accountId: meta.accountId,
-    agencyId: meta.agencyId,
-    type: "opportunities_import",
-    title: `Import ${meta.fileName || "opportunities"}`,
-    total: plan.entries.length,
-    fileName: meta.fileName || null,
-    pipeline: meta.defaultPipeline || null,
-    user: meta.uid ? { uid: meta.uid, email: meta.userEmail || "" } : null,
-    extraStats: { created: 0, updated: 0, contacts_created: 0 },
-    params: { file_name: meta.fileName || "", import_batch_id: meta.batchId || null, skip_automation: Boolean(meta.skipAutomation) }
+    kind: "opp_import",
+    start: {
+      fileName: meta.fileName || "opportunities.csv",
+      rows: lines,
+      decided,
+      params: { duplicate_mode: meta.duplicateMode || "skip", skip_automation: Boolean(meta.skipAutomation), create_contacts: newContacts > 0, import_batch_id: meta.batchId || null },
+    },
+    rows: items,
+    onSent: (n, all, actionId) => {
+      if (n === 0) onStarted?.(actionId);
+      onProgress?.(n, Math.max(all, 1), "sending");
+    },
   });
-  const preSkipped = plan.entries.filter((e) => e.action === "skip").length;
-  const preFailed = plan.entries.filter((e) => e.action === "fail").length;
-  let contactsSoFar = 0;
-  const liveStats = () => {
-    let created = 0; let updated = 0; let failed = preFailed;
-    for (const o of outcome.values()) {
-      if (o.outcome === "created") created++;
-      else if (o.outcome === "updated") updated++;
-      else if (o.outcome === "failed") failed++;
-    }
-    return { processed: preSkipped + preFailed + outcome.size, succeeded: created + updated, failed, skipped: preSkipped, created, updated, contacts_created: contactsSoFar };
-  };
+  const actionId = sent.actionId;
+  onProgress?.(0, Math.max(lines, 1), "saving");
+  const watch = followBulkAction(actionId, (a) => {
+    const done = Math.max(0, (Number(a.stats?.processed) || 0) - decided.skipped - decided.failed);
+    onProgress?.(Math.min(done, lines), Math.max(lines, 1), "saving");
+  });
+  if (watchRef) watchRef.current = watch;
+  const final = await watch;
+  if (!final) return { bulkActionId: actionId, running: true, results: [], counts: { created: 0, updated: 0, skipped: 0, failed: 0, contactsCreated: 0 } };
+  if (newContacts) forgetContactCount(meta.accountId);
 
-  let done = 0;
-  const tick = (n) => {
-    done += n;
-    onProgress?.(Math.min(done, total), total);
-    tracker.progress(liveStats());
-  };
-  onProgress?.(0, total);
-  tracker.progress(liveStats());
-
-  // 1. Contacts
-  let contactsCreated = 0;
-  for (let i = 0; i < contacts.length && !tracker.cancelRequested; i += CHUNK) {
-    const chunk = contacts.slice(i, i + CHUNK);
-    const batch = writeBatch(db);
-    const refs = chunk.map((c) => {
-      const ref = doc(collection(db, "Contact"));
-      c.doc = contactDocFor(c.data, m);
-      batch.set(ref, withoutUndefined(c.doc));
-      return ref;
-    });
-    try {
-      await batch.commit();
-      chunk.forEach((c, j) => { c.id = refs[j].id; });
-      contactsCreated += chunk.length;
-      contactsSoFar = contactsCreated;
-    } catch (err) {
-      console.error("Import: contact batch failed", err);
-      chunk.forEach((c) => { c.error = errorReason(err); });
-    }
-    tick(chunk.length);
+  // The per-row report: the server's result for every row it was sent, the plan's for the rows it settled.
+  let serverRows = [];
+  try {
+    serverRows = (await httpsCallable(functions, "bulkJobs")({ action: "opp_import_results", accountId: meta.accountId, actionId })).data?.results || [];
+  } catch (err) {
+    console.warn("Import report not loaded:", err?.message || err);
   }
-
-  if (contactsCreated) forgetContactCount(meta.accountId);
-
-  // 2. Opportunities
-  const pipelineById = new Map((meta.pipelines || []).map((p) => [p.id, p]));
-  const ops = [];
-  for (const e of live) {
-    const pending = e.contactRef?.pending;
-    if (pending && !pending.id && !pending.error) continue; // cancelled before its contact was created
-    if (pending?.error) {
-      setOutcome(e, "failed", `Couldn't create the contact: ${pending.error}`);
-      continue;
-    }
-    const contact = e.contactRef?.existing || (pending ? { id: pending.id, ...pending.doc } : null);
-    try {
-      if (e.action === "create") {
-        const pipeline = pipelineById.get(e.row.pipeline.id) || e.row.pipeline;
-        const data = dealWriteFields(null, createPatch(e.row, contact, m), pipeline, { now, currency: meta.currency });
-        ops.push({ entry: e, kind: "set", ref: doc(collection(db, "Deal")), data: withoutUndefined(data) });
-      } else {
-        const existing = e.target.existing;
-        const pipeline = pipelineById.get(existing.pipeline_id) || e.row.pipeline;
-        const data = dealWriteFields(existing, updatePatch(e.row, existing, contact), pipeline, { now });
-        ops.push({ entry: e, kind: "update", ref: doc(db, "Deal", existing.id), data: withoutUndefined(data) });
-      }
-    } catch (err) {
-      setOutcome(e, "failed", errorReason(err));
-    }
-  }
-  tick(live.length - ops.length);
-
-  for (let i = 0; i < ops.length && !tracker.cancelRequested; i += CHUNK) {
-    const chunk = ops.slice(i, i + CHUNK);
-    const batch = writeBatch(db);
-    for (const op of chunk) {
-      if (op.kind === "set") batch.set(op.ref, op.data);
-      else batch.update(op.ref, op.data);
-    }
-    try {
-      await batch.commit();
-      for (const op of chunk) setOutcome(op.entry, op.kind === "set" ? "created" : "updated");
-    } catch (err) {
-      console.error("Import: opportunity batch failed", err);
-      const reason = errorReason(err);
-      for (const op of chunk) setOutcome(op.entry, "failed", reason);
-    }
-    tick(chunk.length);
-  }
-
-  // Cancel was pressed: what is saved stays, the rest is listed as not imported.
-  const cancelled = Boolean(tracker.cancelRequested) && live.some((e) => !outcome.has(e));
-  if (cancelled) for (const e of live) if (!outcome.has(e)) setOutcome(e, "skipped", "Cancelled before this row was imported");
-
-  // Folded rows share the fate of the opportunity they were merged into.
-  for (const e of folded) {
-    const target = outcome.get(e.target.pending);
-    if (cancelled && target?.outcome === "skipped") setOutcome(e, "skipped", target.reason);
-    else if (target?.outcome === "created") setOutcome(e, "updated", `Merged into the opportunity from row ${e.target.pending.row.line}`);
-    else setOutcome(e, "failed", target?.reason || "The opportunity from an earlier row wasn't created");
-  }
-
+  const byLine = new Map(serverRows.map((r) => [r.line, r]));
+  const cancelled = final.status === "cancelled";
   const results = plan.entries.map((e) => {
-    const o = outcome.get(e) || (e.action === "skip" ? { outcome: "skipped", reason: e.reason } : e.action === "fail" ? { outcome: "failed", reason: e.reason } : { outcome: "failed", reason: "Not saved" });
+    const s = byLine.get(e.row.line);
+    const o = s ? { outcome: s.outcome, reason: s.reason || null }
+      : e.action === "skip" ? { outcome: "skipped", reason: e.reason }
+        : e.action === "fail" ? { outcome: "failed", reason: e.reason }
+          : cancelled ? { outcome: "skipped", reason: "Cancelled before this row was imported" } : { outcome: "failed", reason: final.last_error || "Not saved" };
     const warnings = o.outcome === "created" || o.outcome === "updated" ? e.row.warnings || [] : [];
-    const reason = [o.reason, ...warnings].filter(Boolean).join("; ") || null;
-    return { line: e.row.line, outcome: o.outcome, reason, title: e.row.title, cells: e.row.cells, warnings };
+    return { line: e.row.line, outcome: o.outcome, reason: o.reason || null, title: e.row.title, cells: e.row.cells, warnings };
   });
-  const counts = { created: 0, updated: 0, skipped: 0, failed: 0, contactsCreated };
+  const counts = { created: 0, updated: 0, skipped: 0, failed: 0, contactsCreated: Number(final.stats?.contacts_created) || 0 };
   for (const r of results) counts[r.outcome] += 1;
-  const warned = results.filter((r) => r.warnings.length);
-
-  // 3. Final counters, the rows that did not make it and the notes on saved rows (a custom value left out, an owner
-  //    who isn't a team member, ...). The server writes the audit-log entry.
-  tracker.addErrors([
-    ...results
-      .filter((r) => r.outcome === "failed" || r.outcome === "skipped")
-      .map((r) => ({ row: r.line, label: r.title || "", reason: r.reason || (r.outcome === "skipped" ? "Skipped" : "Not saved"), outcome: r.outcome })),
-    ...warned.flatMap((r) => r.warnings.map((w) => ({ row: r.line, label: r.title || "", reason: w, outcome: "warning" }))),
-  ]);
-  const bulkActionStatus = await tracker.finish({
-    cancelled,
-    stats: {
-      processed: results.length, succeeded: counts.created + counts.updated, failed: counts.failed, skipped: counts.skipped,
-      created: counts.created, updated: counts.updated, contacts_created: contactsCreated,
-      ...(warned.length ? { warnings: warned.length } : {})
-    }
-  });
-
-  return { results, counts, cancelled, bulkActionId: tracker.id, bulkActionStatus };
+  return { results, counts, cancelled, bulkActionId: actionId, bulkActionStatus: final.status };
 }

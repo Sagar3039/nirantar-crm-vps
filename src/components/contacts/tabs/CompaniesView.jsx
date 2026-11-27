@@ -33,10 +33,10 @@ import ImportCompanyConfirmModal from "@/components/contacts/ImportCompanyConfir
 import {
   parseCompaniesCsv,
   exportCompaniesToCsv,
-  batchImportCompanies,
   downloadCsvFile
 } from "@/utils/csvHelper";
 import { confirmAction } from "@/components/app/confirm";
+import { importCompaniesOnServer } from "@/lib/companyImport";
 import { topIndustry } from "@/lib/contactListModel";
 
 /** At most this many contacts in a pick list; the rest are found by typing. */
@@ -110,8 +110,10 @@ export default function CompaniesView({
       const snap = await getDocs(q);
       const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       setDbCompanies(items);
+      return items;
     } catch (err) {
       console.error("Failed to load Company collection:", err);
+      return null;
     } finally {
       setLoadingDbCompanies(false);
     }
@@ -470,21 +472,31 @@ export default function CompaniesView({
     const { companies: parsed, fileName, startedAt } = csvPreview;
 
     setCsvImporting(true);
-    toast.loading(`Importing ${parsed.length} companies…`, { id: "import-companies" });
+    toast.loading(`Sending ${parsed.length} companies to the server…`, { id: "import-companies" });
 
     try {
-      const { imported, updated, errors, skippedDuplicates, createdIds } = await batchImportCompanies(
-        parsed,
-        (done, total) => {
-          toast.loading(`Importing ${done} of ${total} companies…`, { id: "import-companies" });
-        },
-        businessList,
+      // Runs on the server (src/lib/companyImport.js): this window may close, the import carries on.
+      const res = await importCompaniesOnServer({
         accountId,
-        duplicateStrategy
-      );
+        companies: parsed,
+        existing: businessList,
+        strategy: duplicateStrategy,
+        fileName,
+        onStarted: () => {
+          setCsvImporting(false);
+          setCsvPreview(null);
+          toast.loading(`Importing ${parsed.length} companies on the server… You can leave this page: it carries on.`, { id: "import-companies" });
+        },
+        onProgress: (done, total) => {
+          toast.loading(`Importing ${done} of ${total} companies on the server…`, { id: "import-companies" });
+        }
+      });
+      if (res.running) return;
+      const { imported, updated, errors, skippedDuplicates } = res;
 
       // Refresh both Firestore companies and parent contacts
-      await fetchDbCompanies();
+      const fresh = await fetchDbCompanies();
+      const createdIds = res.bulkActionId ? (fresh || []).filter((c) => c.created_bulk_action_id === res.bulkActionId).map((c) => c.id) : [];
       onRefresh?.();
 
       setImportHistory((prev) => [
@@ -533,7 +545,7 @@ export default function CompaniesView({
       });
     } catch (err) {
       console.error("Company import error:", err);
-      toast.error("Failed to import companies", { id: "import-companies" });
+      toast.error(`Failed to import companies${err?.message ? `: ${err.message}` : ""}`, { id: "import-companies" });
     } finally {
       setCsvImporting(false);
       setCsvPreview(null);

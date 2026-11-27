@@ -5,14 +5,14 @@
  * BulkAction/{id}   schema_version: 2
  *   sub_account_id, agency_id
  *   type          contacts_import | contacts_delete | contacts_add_tags | contacts_remove_tags | contacts_update_field
- *                 | contacts_add_to_workflow | contacts_restore | contacts_purge | contacts_bin_empty (Recycle Bin)
+ *                 | contacts_add_to_workflow | companies_import | contacts_restore | contacts_purge | contacts_bin_empty (Recycle Bin)
  *                 | tags_rename | tags_delete (Settings > Tags) | opportunities_create | opportunities_import | opportunities_update
  *                 | opportunities_delete | send_sms | send_email | send_whatsapp
  *   module        "contacts" | "opportunities"   - which Bulk Actions tab lists it
  *   title         one plain line ("Delete 120 contacts", "Import leads.csv", "Bulk SMS - Nov 22")
  *   runner        "server"    contacts jobs run by bulkJobs.js (batches, lease, resumable, cancellable)
  *                 "messaging" bulk SMS / email / WhatsApp run by bulkMessaging.js
- *                 "browser"   run by the tab that started it (opportunity imports and edits); it registers the record
+ *                 "browser"   run by the tab that started it (older records: opportunity / company work is a server job now); it registers the record
  *                             before it starts and writes progress as it goes (firestore.rules: only its creator, only
  *                             the progress fields, only while in progress)
  *   status        running: queued | preparing | scheduled | in_progress | paused
@@ -61,6 +61,7 @@ const TYPES = {
   contacts_bin_empty: { label: "Empty Recycle Bin", module: "contacts", noun: "contacts" },
   tags_rename: { label: "Rename tag", module: "contacts", noun: "contacts" },
   tags_delete: { label: "Remove tags", module: "contacts", noun: "contacts" },
+  companies_import: { label: "Import companies", module: "contacts", noun: "rows" },
   opportunities_create: { label: "Create opportunities", module: "contacts", noun: "contacts" },
   opportunities_import: { label: "Import opportunities", module: "opportunities", noun: "rows" },
   opportunities_update: { label: "Update opportunities", module: "opportunities", noun: "opportunities" },
@@ -158,7 +159,7 @@ function secondsText(ms) {
 function statsSentence(a) {
   const s = a.stats || {};
   const parts = [];
-  if (a.type === "contacts_import" || a.type === "opportunities_import") {
+  if (a.type === "contacts_import" || a.type === "opportunities_import" || a.type === "companies_import") {
     parts.push(`${s.created || 0} created`, `${s.updated || 0} updated`);
     if (s.duplicates) parts.push(`${s.duplicates} duplicates`);
     if (s.warnings) parts.push(`${s.warnings} with values left out`);
@@ -242,7 +243,7 @@ function finishedNotification(a, id) {
   const reason = a.status === "failed" && a.last_error ? ` ${String(a.last_error).slice(0, 160)}` : "";
   return {
     type: "bulk_action", title, body: `${statsSentence(a)}.${reason}`.slice(0, 300),
-    link: `/account/${a.sub_account_id}/contacts?tab=bulk-actions&bulkAction=${id}`,
+    link: `/account/${a.sub_account_id}/${a.module === "opportunities" ? "opportunities" : "contacts"}?tab=bulk-actions&bulkAction=${id}`,
     sub_account_id: a.sub_account_id || null, agency_id: a.agency_id || null, record_id: id, extra: { bulk_action_id: id, status: a.status },
   };
 }

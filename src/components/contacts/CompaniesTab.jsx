@@ -9,12 +9,12 @@ import { useAuth } from "@/lib/AuthContext";
 import {
   parseCompaniesCsv,
   exportCompaniesToCsv,
-  batchImportCompanies,
   downloadCsvFile
 } from "@/utils/csvHelper";
 import { _listDocs, _addDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import { listScoped } from "@/lib/tenantScope";
 import { confirmAction } from "@/components/app/confirm";
+import { importCompaniesOnServer } from "@/lib/companyImport";
 
 export default function CompaniesTab() {
   const { user } = useAuth();
@@ -100,16 +100,20 @@ export default function CompaniesTab() {
       toast.loading(`Importing ${parsed.length} companies…`, { id: "import-tab" });
       try {
         const sub_account_id = targetAccountId || subAccounts[0]?.id || null;
-        const targetSub = subAccounts.find((s) => s.id === sub_account_id);
-        const { imported, skippedDuplicates, errors } = await batchImportCompanies(
-          parsed,
-          sub_account_id,
-          companies,
-          targetSub?.agency_id || user?.agency_id || null,
-          "skip"
-        );
+        if (!sub_account_id) throw new Error("Pick a sub-account first.");
+        // Runs on the server (src/lib/companyImport.js): leaving the page doesn't stop it.
+        const res = await importCompaniesOnServer({
+          accountId: sub_account_id,
+          companies: parsed,
+          existing: companies.filter((c) => c.sub_account_id === sub_account_id),
+          strategy: "skip",
+          fileName: file.name,
+          onStarted: () => toast.loading(`Importing ${parsed.length} companies on the server… You can leave this page: it carries on.`, { id: "import-tab" }),
+          onProgress: (done, total) => toast.loading(`Importing ${done} of ${total} companies on the server…`, { id: "import-tab" })
+        });
+        if (res.running) return;
         await load();
-        toast.success(`Imported ${imported} companies (${skippedDuplicates} skipped as duplicates)`, { id: "import-tab" });
+        toast.success(`Imported ${res.imported} companies (${res.skippedDuplicates} skipped as duplicates${res.errors ? `, ${res.errors} failed` : ""})`, { id: "import-tab" });
       } catch (err) {
         toast.error("Failed to import companies", { id: "import-tab" });
       }

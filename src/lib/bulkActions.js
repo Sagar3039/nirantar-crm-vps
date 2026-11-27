@@ -52,6 +52,45 @@ export function watchBulkAction(actionId, onChange) {
   }, (err) => console.debug("Bulk action not readable:", err?.code || err?.message || err));
 }
 
+/**
+ * Server opportunity job (functions/src/opportunities/dealJobs.js): op deals_update (params.operation status | stage |
+ * pipeline | owner | tags) or deals_delete over deal ids, create_opportunities over contact ids. Resolves
+ * { actionId, total, title } at once; closing the tab never stops it.
+ */
+export const startDealsJob = ({ accountId, op, ids, params = null }) =>
+  call("bulkJobs", { action: "start", accountId, op, [op === "create_opportunities" ? "contactIds" : "dealIds"]: ids, params });
+
+/**
+ * Follows a BulkAction record while this tab is open: onUpdate(record) on every change. Resolves with the final record
+ * (or null when it can't be read); `stop()` on the returned promise ends the watch early (the job carries on).
+ */
+export function followBulkAction(actionId, onUpdate = null) {
+  let stop = () => {};
+  const done = new Promise((resolve) => {
+    let finished = false;
+    let unsub = null;
+    const end = (value) => {
+      if (finished) return;
+      finished = true;
+      if (unsub) unsub();
+      else setTimeout(() => unsub?.(), 0); // the first snapshot can arrive before onSnapshot returns
+      resolve(value);
+    };
+    unsub = onSnapshot(doc(db, "BulkAction", actionId), (snap) => {
+      const a = typeof snap.data === "function" ? snap.data() : null;
+      if (!a) return;
+      try { onUpdate?.(a); } catch (e) { console.warn("Bulk action watcher failed:", e); }
+      if (!RUNNING_STATUSES.includes(a.status)) end(a);
+    }, (err) => {
+      console.warn("Bulk action progress not readable:", err?.code || err);
+      end(null);
+    });
+    stop = () => end(null);
+  });
+  done.stop = () => stop();
+  return done;
+}
+
 const zoneCache = new Map(); // accountId -> SubAccount.timezone ("" when unset)
 
 /**

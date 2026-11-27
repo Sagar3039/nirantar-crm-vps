@@ -982,13 +982,19 @@ async function applyControl(actionId, accountId, op, { data = {}, actor = null }
   return { success: true };
 }
 
-const controlBulkAction = onCall(async (request) => {
+/** Who may control an action: "edit" in its module (an opportunity job needs Opportunities, not Contacts). */
+async function handleControlBulkAction(request) {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
-  const caller = await requirePermission(request, accountId, "contacts", "edit");
-  return applyControl(requireString(request.data?.actionId, "actionId"), accountId, String(request.data?.op || ""), {
+  const actionId = requireString(request.data?.actionId, "actionId");
+  const snap = await db.collection("BulkAction").doc(actionId).get();
+  const a = snap.exists ? snap.data() : null;
+  const moduleName = a && a.sub_account_id === accountId && a.module === "opportunities" ? "opportunities" : "contacts";
+  const caller = await requirePermission(request, accountId, moduleName, "edit");
+  return applyControl(actionId, accountId, String(request.data?.op || ""), {
     data: request.data || {}, actor: { uid: caller.uid, email: caller.profile?.email || request.auth?.token?.email || null },
   });
-});
+}
+const controlBulkAction = onCall(handleControlBulkAction);
 
 // ---- schedulers / triggers ---------------------------------------------------
 
@@ -1042,7 +1048,7 @@ const bulkActionOnReady = onDocumentUpdated({ document: "BulkAction/{docId}", ti
 
 module.exports = {
   startBulkMessage, sendBulkTestEmail, controlBulkAction, bulkActionScheduler, bulkActionOnReady,
-  handlers: { scheduler: bulkSchedulerHandler, onReady: onReadyHandler },
+  handlers: { scheduler: bulkSchedulerHandler, onReady: onReadyHandler, control: handleControlBulkAction },
   createBulkAction, processBulkAction, applyControl, resumePlan, classify, isMessagingRecord, resolveAttachments, cleanActionName,
   SKIP_LABELS, MAX_RECIPIENTS, MAX_ACTION_NAME, CONSENT_STATEMENT,
 };

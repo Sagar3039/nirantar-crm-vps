@@ -66,8 +66,8 @@ import {
   downloadTextFile,
   slugForFile
 } from "./board/boardModel";
-import { buildUpdateOps, buildDeleteOps, commitOps, opsStats, trackBulkAction, updatableFields, writeErrorMessage } from "./board/bulkOps";
-import { startContactsJob } from "@/lib/bulkActions";
+import { updatableFields, writeErrorMessage } from "./board/bulkOps";
+import { startContactsJob, startDealsJob, followBulkAction } from "@/lib/bulkActions";
 
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, PageTabs, Segmented, Section, Toolbar, EmptyState, SearchInput } from "@/components/app/kit";
@@ -689,56 +689,54 @@ export default function PipelineBoard({
 
   /* ── bulk actions ────────────────────────────────────────────────────────────────────────────── */
 
-  const runBulk = async ({ operation, label, details, makePatch, pipelineFor, verb }) => {
-    if (!canEdit) { toast.error(NO_EDIT); return; }
-    const targets = selectedDeals;
-    if (!targets.length) return;
+  /**
+   * Bulk edits and deletes run on the server (functions/src/opportunities/dealJobs.js): this tab sends the selected
+   * ids and follows the job while it stays open; closing it, going offline or switching sub-accounts never stops it.
+   * makePatch(deal) is only used here to say "nothing to change" before anything starts (the server decides per deal).
+   */
+  const bulkWatches = useRef(new Set());
+  useEffect(() => () => { bulkWatches.current.forEach((w) => w.stop()); bulkWatches.current.clear(); }, []);
+  const startServerBulk = async ({ op, params = null, label, verb, targets }) => {
     setBulkBusy(true);
     setBulkProgress({ done: 0, total: targets.length });
     try {
-      const ops = buildUpdateOps(targets, makePatch, {
-        pipelineFor: pipelineFor || ((d, patch) => pipelineOf(d, patch)),
-        currency,
-        accountId,
-        agencyId
-      });
-      if (!ops.length) {
-        toast.info("Nothing to change: the selected opportunities already match.");
-        return;
-      }
-      setBulkProgress({ done: 0, total: ops.length });
-      // The Bulk Actions record exists before the first write; selected deals that already match count as done.
-      const unchanged = targets.length - ops.length;
-      const tracker = await trackBulkAction({
-        accountId, agencyId, user, operation, details, total: targets.length, pipeline: activePipeline,
-        title: `${label} (${plural(targets.length)})`
-      });
-      tracker.progress(opsStats({ selected: unchanged, unchanged, done: 0, total: 0 }));
-      const res = await commitOps(ops, {
-        onProgress: (done, total) => {
-          setBulkProgress({ done, total });
-          tracker.progress(opsStats({ selected: unchanged + done, unchanged, done, total: done }));
-        }
-      });
-      const migrated = ops.filter((o) => o.kind === "migrate" && res.ids.includes(o.id)).map((o) => o.id);
-      if (migrated.length) dropLegacy(migrated);
-      if (res.error) tracker.addErrors([{ reason: `${res.total - res.done} not changed: ${writeErrorMessage(res.error, verb)}`, outcome: "failed" }]);
-      await tracker.finish({ stats: opsStats({ selected: targets.length, unchanged, done: res.done, total: res.total }) });
+      const res = await startDealsJob({ accountId, op, ids: targets.map((d) => d.id), params });
       setHistoryKey((k) => k + 1);
-      if (res.error) {
-        console.error("Bulk update stopped:", res.error);
-        toast.error(`${res.done} of ${res.total} updated. ${writeErrorMessage(res.error, verb)}`);
-      } else {
-        toast.success(`${label}: ${plural(res.done)}`);
-        clearSelection();
-      }
+      clearSelection();
+      toast.success(`${label}: ${plural(res?.total ?? targets.length)} on the server. You can leave this page; follow it in Bulk Actions.`, {
+        action: { label: "View", onClick: () => setActiveTab("bulk_actions") }
+      });
+      const legacy = targets.filter((d) => d._legacy).map((d) => d.id);
+      const watch = followBulkAction(res.actionId);
+      bulkWatches.current.add(watch);
+      watch.then((final) => {
+        bulkWatches.current.delete(watch);
+        if (!final) return;
+        // Migrated / deleted legacy docs: the server removed them, the board stops showing its copy.
+        if (legacy.length) dropLegacy(legacy);
+        setHistoryKey((k) => k + 1);
+        const s = final.stats || {};
+        if (final.status === "failed") toast.error(`${label}: ${final.last_error || writeErrorMessage(null, verb)}`);
+        else if (final.status === "completed_with_errors" || s.skipped) toast.warning(`${label}: ${plural(s.succeeded || 0)} done${s.failed ? `, ${s.failed} failed` : ""}${s.skipped ? `, ${s.skipped} skipped` : ""}. See Bulk Actions for the reasons.`);
+      });
     } catch (err) {
-      console.error("Bulk update failed:", err);
-      toast.error(writeErrorMessage(err, verb));
+      console.error(`Bulk ${op} could not start:`, err);
+      toast.error(err?.code === "functions/permission-denied" || err?.code === "permission-denied" ? writeErrorMessage({ code: "permission-denied" }, verb) : err?.message || writeErrorMessage(err, verb));
     } finally {
       setBulkBusy(false);
       setBulkProgress(null);
     }
+  };
+
+  const runBulk = async ({ operation, label, makePatch, params, verb }) => {
+    if (!canEdit) { toast.error(NO_EDIT); return; }
+    const targets = selectedDeals;
+    if (!targets.length) return;
+    if (!targets.some((d) => makePatch(d))) {
+      toast.info("Nothing to change: the selected opportunities already match.");
+      return;
+    }
+    await startServerBulk({ op: "deals_update", params: { operation, label, ...params }, label, verb, targets });
   };
 
   const bulkSetStatus = (status, { reason = null, note = null } = {}) => {
@@ -746,7 +744,7 @@ export default function PipelineBoard({
     return runBulk({
       operation: "status",
       label,
-      details: status === "lost" && reason ? `Reason: ${reason}` : null,
+      params: { status, ...(status === "lost" ? { lost_reason: reason || null, lost_note: note || null } : {}) },
       verb: "change the status",
       makePatch: (d) => {
         const cur = String(d.status || "open").toLowerCase();
@@ -765,21 +763,21 @@ export default function PipelineBoard({
   const bulkMoveToStage = (stage) => runBulk({
     operation: "stage",
     label: `Moved to "${stage.name}"`,
-    details: `${activePipeline?.name || ""} › ${stage.name}`,
+    params: { pipeline_id: activePipeline?.id || null, stage_id: stage.id, stage: stage.name },
     verb: "move these opportunities",
     makePatch: (d) => (findStage(d, stages)?.id === stage.id && d.pipeline_id ? null : { stage_id: stage.id, stage: stage.name })
   });
   const bulkMoveToPipeline = (pipeline, stage) => runBulk({
     operation: "pipeline",
     label: `Moved to ${pipeline.name}`,
-    details: `${pipeline.name} › ${stage.name}`,
+    params: { pipeline_id: pipeline.id, stage_id: stage.id, stage: stage.name },
     verb: "move these opportunities",
-    pipelineFor: () => pipeline,
-    makePatch: () => ({ pipeline_id: pipeline.id, stage_id: stage.id, stage: stage.name })
+    makePatch: (d) => (d.pipeline_id === pipeline.id && d.stage_id === stage.id ? null : { pipeline_id: pipeline.id, stage_id: stage.id, stage: stage.name })
   });
   const bulkAssignOwner = (assignee) => runBulk({
     operation: "owner",
     label: assignee ? `Assigned to ${assignee.name || assignee.email || "team member"}` : "Owner removed",
+    params: { owner_id: assignee?.id || null, owner_name: assignee ? assignee.name || assignee.email || null : null },
     verb: "change the owner",
     makePatch: (d) => ((d.owner_id || null) === (assignee?.id || null)
       ? null
@@ -791,8 +789,8 @@ export default function PipelineBoard({
     const parts = [add.length && `added ${add.join(", ")}`, remove.length && `removed ${remove.join(", ")}`].filter(Boolean);
     return runBulk({
       operation: "tags",
-      label: "Tags updated",
-      details: parts.join("; "),
+      label: parts.length ? `Tags ${parts.join("; ")}`.slice(0, 120) : "Tags updated",
+      params: { add, remove },
       verb: "update the tags",
       makePatch: (d) => {
         const cur = Array.isArray(d.tags) ? d.tags : [];
@@ -814,34 +812,7 @@ export default function PipelineBoard({
       tone: "danger"
     });
     if (!ok) return;
-    setBulkBusy(true);
-    setBulkProgress({ done: 0, total: targets.length });
-    try {
-      const tracker = await trackBulkAction({
-        accountId, agencyId, user, operation: "delete", total: targets.length, pipeline: activePipeline,
-        title: `Delete ${plural(targets.length)}`
-      });
-      const res = await commitOps(buildDeleteOps(targets), {
-        onProgress: (done, total) => {
-          setBulkProgress({ done, total });
-          tracker.progress({ processed: done, succeeded: done });
-        }
-      });
-      dropLegacy(targets.filter((d) => d._legacy && res.ids.includes(d.id)).map((d) => d.id));
-      if (res.error) tracker.addErrors([{ reason: `${res.total - res.done} not deleted: ${writeErrorMessage(res.error, "delete opportunities")}`, outcome: "failed" }]);
-      await tracker.finish({ stats: { processed: res.total, succeeded: res.done, failed: res.total - res.done, skipped: 0 } });
-      setHistoryKey((k) => k + 1);
-      if (res.error) toast.error(`${res.done} of ${res.total} deleted. ${writeErrorMessage(res.error, "delete opportunities")}`);
-      else {
-        toast.success(`Deleted ${plural(res.done)}`);
-        clearSelection();
-      }
-    } catch (err) {
-      toast.error(writeErrorMessage(err, "delete opportunities"));
-    } finally {
-      setBulkBusy(false);
-      setBulkProgress(null);
-    }
+    await startServerBulk({ op: "deals_delete", label: `Delete ${plural(targets.length)}`, verb: "delete opportunities", targets });
   };
   const selectedContactIds = useMemo(() => [...new Set(selectedDeals.map((d) => d.contact_id).filter(Boolean))], [selectedDeals]);
   // Runs as a server bulk job (functions/src/bulkJobs.js): tracked from the start, keeps going if this tab closes.

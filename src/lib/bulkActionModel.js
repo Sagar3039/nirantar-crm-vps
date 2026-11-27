@@ -35,6 +35,7 @@ export const TYPES = {
   contacts_bin_empty: { label: "Empty Recycle Bin", module: "contacts", category: "recycle_bin", noun: "contacts" },
   tags_rename: { label: "Rename tag", module: "contacts", category: "tags", noun: "contacts" },
   tags_delete: { label: "Remove tags", module: "contacts", category: "tags", noun: "contacts" },
+  companies_import: { label: "Import companies", module: "contacts", category: "import", noun: "rows" },
   opportunities_create: { label: "Create opportunities", module: "contacts", category: "opportunities", noun: "contacts" },
   opportunities_import: { label: "Import opportunities", module: "opportunities", category: "import", noun: "rows" },
   opportunities_update: { label: "Update opportunities", module: "opportunities", category: "update", noun: "opportunities" },
@@ -268,7 +269,7 @@ export function statTiles(view) {
   const s = view?.stats || {};
   const t = view?.type || "";
   const tiles = [{ key: "total", label: `Total ${view?.noun || "items"}`, value: num(view?.total), tone: "neutral" }];
-  if (t === "contacts_import" || t === "opportunities_import") {
+  if (t === "contacts_import" || t === "opportunities_import" || t === "companies_import") {
     tiles.push(
       { key: "created", label: "Created", value: num(s.created ?? (view?.legacy ? s.succeeded : 0)), tone: "green" },
       { key: "updated", label: "Updated", value: num(s.updated), tone: "blue" },
@@ -327,7 +328,7 @@ export function summaryLine(view) {
   const s = view.stats || {};
   const parts = [];
   const t = view.type;
-  if (t === "contacts_import" || t === "opportunities_import") {
+  if (t === "contacts_import" || t === "opportunities_import" || t === "companies_import") {
     if (num(s.created) || !view.legacy) parts.push(`${num(s.created).toLocaleString("en-US")} created`);
     else parts.push(`${num(s.succeeded).toLocaleString("en-US")} imported`);
     if (num(s.updated)) parts.push(`${num(s.updated).toLocaleString("en-US")} updated`);

@@ -478,3 +478,21 @@ test("the same number written with and without a country code is one contact", a
   assert.strictEqual(res.eligible, 1);
   assert.strictEqual(res.skippedBy.duplicate_address, 1);
 });
+
+test("controlBulkAction: an opportunity job is cancelled with Opportunities edit, a contacts job still needs Contacts edit", async () => {
+  store.clear();
+  store.set("SubAccount/s9", { agency_id: "ag9", name: "Nine" });
+  store.set("Users/oppOnly", { email: "o@x.com", status: "active", agency_id: "ag9", role: "staff", assigned_subaccounts: ["s9"], permissions: { contacts: { enabled: false } } });
+  const job = (id, module) => store.set(`BulkAction/${id}`, {
+    sub_account_id: "s9", runner: "server", status: "queued", module, type: module === "opportunities" ? "opportunities_update" : "contacts_add_tags",
+    stats: { processed: 0, succeeded: 0, failed: 0, skipped: 0 }, total: 1, params: { op: module === "opportunities" ? "deals_update" : "add_tags" }, audit_ids: [], created_at: new Date().toISOString(),
+  });
+  job("oppJob", "opportunities");
+  job("contactJob", "contacts");
+  const call = (actionId) => bulk.handlers.control({ auth: { uid: "oppOnly", token: { email: "o@x.com" } }, data: { accountId: "s9", actionId, op: "cancel" } });
+  const res = await call("oppJob");
+  assert.strictEqual(res.success, true);
+  assert.strictEqual(store.get("BulkAction/oppJob").status, "cancelled");
+  await assert.rejects(call("contactJob"), /permission/);
+  assert.strictEqual(store.get("BulkAction/contactJob").status, "queued");
+});

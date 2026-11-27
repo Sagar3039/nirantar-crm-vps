@@ -1,8 +1,10 @@
 /**
- * Bulk contact jobs run on the server: delete, add / remove tags, set a field (company, owner, Do Not Disturb), add
+ * Bulk jobs run on the server: contacts delete, add / remove tags, set a field (company, owner, Do Not Disturb), add
  * to a workflow and CSV imports (contacts/importJob.js: bulkJobs actions import_start / import_rows / import_commit,
- * then processJob runs it like the others). The selection jobs below take
- * up to MAX_JOB_ITEMS selected contacts.
+ * then processJob runs it like the others); opportunity bulk status / stage / pipeline / owner / tags / delete and
+ * Contacts > "Create opportunities" (opportunities/dealJobs.js, OPS deals_*); opportunity CSV imports
+ * (opportunities/importJob.js, opp_import_*) and company CSV imports (contacts/companyImport.js, company_import_*).
+ * The selection jobs below take up to MAX_JOB_ITEMS selected contacts / opportunities.
  *
  * Why on the server: the browser used to loop over the contacts itself, so closing the tab stopped a delete half-way,
  * nothing recorded it, and a large selection could time out. Now:
@@ -16,8 +18,8 @@
  *     write batch, so a worker that dies mid-way never applies a chunk twice and never loses a count. A run stops at its
  *     time budget and the next one carries on. Cancel (controlBulkAction op "cancel") is honoured between chunks.
  *   bulkJobs({ action: "audit", accountId, actionId })
- *     browser-run operations (opportunity imports and edits) call it when they start and finish, so the audit entry is
- *     written by the server, not the browser. The scheduler writes any entry such a tab could not (closed, offline).
+ *     browser-run operations (older records; nothing starts one any more) called it when they started and finished.
+ *     The scheduler writes any entry such a tab could not (closed, offline).
  *
  * BulkActionChunk   { bulk_action_id, sub_account_id, seq, ids, status: pending | done | failed | cancelled, attempts,
  *                   batch?, sweep? } server-only work lists, deleted with the sub-account (billing/lifecycle.js).
@@ -48,6 +50,9 @@ const schedule = require("./lib/bulkSchedule");
 const importJob = require("./contacts/importJob");
 const binJob = require("./recycleBin/binJob");
 const tagJob = require("./contacts/tagJob");
+const dealJobs = require("./opportunities/dealJobs");
+const oppImport = require("./opportunities/importJob");
+const companyImport = require("./contacts/companyImport");
 
 const MAX_JOB_ITEMS = 200000;
 const CHUNK_SIZE = 200; // contacts per write batch: 200 changes + snapshot + chunk + counters stays well under 500
@@ -98,13 +103,24 @@ const FIELDS = {
   },
 };
 
+/**
+ * `module`: whose permission the job needs (My Staff > Contacts / Opportunities). Opportunity jobs
+ * (opportunities/dealJobs.js) take deal ids, except create_opportunities (Contacts > "Create opportunities"), which
+ * takes contact ids and is listed with the contacts' bulk actions (`listIn`).
+ */
 const OPS = {
   delete: { type: "contacts_delete", permission: "delete", snapshot: true, extra: { deleted: 0 } },
   add_tags: { type: "contacts_add_tags", permission: "edit", snapshot: true, extra: { changed: 0 } },
   remove_tags: { type: "contacts_remove_tags", permission: "edit", snapshot: true, extra: { changed: 0 } },
   set_field: { type: "contacts_update_field", permission: "edit", snapshot: true, extra: { changed: 0 } },
   add_to_workflow: { type: "contacts_add_to_workflow", permission: "edit", snapshot: false, extra: { enrolled: 0 } },
+  deals_update: { type: "opportunities_update", module: "opportunities", ids: "deals", permission: "edit", snapshot: false, extra: { changed: 0, unchanged: 0 } },
+  deals_delete: { type: "opportunities_delete", module: "opportunities", ids: "deals", permission: "delete", snapshot: false, extra: { deleted: 0 } },
+  create_opportunities: { type: "opportunities_create", module: "opportunities", ids: "contacts", listIn: "contacts", permission: "create", snapshot: false, extra: { created: 0 } },
 };
+const isDealOp = (op) => OPS[op]?.module === "opportunities";
+/** File imports whose rows travel in BulkActionChunk.rows_json. */
+const ROW_IMPORTS = ["import", "opp_import", "company_import"];
 
 const lower = (t) => String(t).trim().toLowerCase();
 const nameOf = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || c.phone || c.id;
@@ -122,7 +138,8 @@ function cleanTags(input) {
 }
 
 /** Checks and normalises what the job was asked to do. Returns { params, title }. */
-async function prepareParams(op, raw, accountId, count) {
+async function prepareParams(op, raw, accountId, count, extra = {}) {
+  if (isDealOp(op)) return dealJobs.prepareParams(op, raw, accountId, count, extra);
   const p = raw || {};
   const who = plural(count, "contact", "contacts");
   if (op === "delete") return { params: null, title: `Delete ${who}` };
@@ -190,11 +207,16 @@ async function startJob({ accountId, caller, data, tokenEmail = "", subAccount =
   const d = data || {};
   const op = OPS[d.op] ? d.op : null;
   if (!op) throw new HttpsError("invalid-argument", `op must be one of: ${Object.keys(OPS).join(", ")}.`);
-  const ids = Array.from(new Set((Array.isArray(d.contactIds) ? d.contactIds : []).map((x) => String(x || "").trim()).filter(Boolean)));
-  if (!ids.length) throw new HttpsError("invalid-argument", "Select at least one contact.");
-  if (ids.length > MAX_JOB_ITEMS) throw new HttpsError("invalid-argument", `A bulk action can include at most ${MAX_JOB_ITEMS.toLocaleString("en-US")} contacts. Split the list.`);
-  const { params, title } = await prepareParams(op, d.params, accountId, ids.length);
+  const byDeal = OPS[op].ids === "deals";
+  const noun = byDeal ? "opportunities" : "contacts";
+  const raw = byDeal ? d.dealIds : d.contactIds;
+  const ids = Array.from(new Set((Array.isArray(raw) ? raw : []).map((x) => String(x || "").trim()).filter(Boolean)));
+  if (!ids.length) throw new HttpsError("invalid-argument", `Select at least one ${byDeal ? "opportunity" : "contact"}.`);
+  if (ids.length > MAX_JOB_ITEMS) throw new HttpsError("invalid-argument", `A bulk action can include at most ${MAX_JOB_ITEMS.toLocaleString("en-US")} ${noun}. Split the list.`);
   const sub = subAccount || (await guard.loadSubAccount(accountId));
+  // "Only assigned data": an opportunity job for such a person touches only what they own or follow (dealJobs.canSee).
+  const restrictedUid = isDealOp(op) && dealJobs.isRestricted({ ...(caller.profile || {}), uid: caller.uid }, accountId, sub, guard) ? caller.uid : null;
+  const { params, title } = await prepareParams(op, d.params, accountId, ids.length, { restrictedUid, subAccount: sub });
   const sched = scheduleOfRequest(op, d.schedule, sub);
 
   // The work list: CHUNK_SIZE ids per document; a drip job's batches are split into chunks that carry the batch number.
@@ -208,7 +230,7 @@ async function startJob({ accountId, caller, data, tokenEmail = "", subAccount =
   const out = await launchJob({
     accountId, sub, caller, tokenEmail, type: OPS[op].type, title, total: ids.length,
     params: { op, ...(params || {}), ...(sched ? { schedule: schedule.describeSchedule(sched) } : {}) },
-    module: d.origin === "opportunities" ? "opportunities" : "contacts", extraStats: OPS[op].extra,
+    module: OPS[op].listIn || OPS[op].module || (d.origin === "opportunities" ? "opportunities" : "contacts"), extraStats: OPS[op].extra,
     ids: sched?.mode === "drip" ? null : ids, groups: sched?.mode === "drip" ? groups : null, sched,
   });
   return {
@@ -428,6 +450,9 @@ async function runChunk(job, chunkSnap, ctx) {
   if (job.params?.op === "import") return importJob.runImportChunk(job, chunkSnap, ctx, { enrollChunk, loadContacts });
   if (binJob.isBinJob(job)) return binJob.runBinChunk(job, chunkSnap, ctx, chunkKit(job, chunkSnap, ctx));
   if (tagJob.isTagJob(job)) return tagJob.runTagChunk(job, chunkSnap, ctx, chunkKit(job, chunkSnap, ctx));
+  if (job.params?.op === "opp_import") return oppImport.runChunk(job, chunkSnap, ctx);
+  if (job.params?.op === "company_import") return companyImport.runChunk(job, chunkSnap, ctx);
+  if (isDealOp(job.params?.op)) return dealJobs.runChunk(job, chunkSnap, ctx);
   const chunk = chunkSnap.data();
   const now = new Date().toISOString();
   const { found, missing } = await loadContacts(chunk.ids || [], job.sub_account_id);
@@ -490,19 +515,22 @@ async function markChunkFailed(job, chunkSnap, ctx, err) {
     await batch.commit();
     return true;
   }
-  if (job.params?.op === "import") {
+  if (ROW_IMPORTS.includes(job.params?.op)) {
     // An import chunk: its rows (or, in the workflow stage, adding its contacts to the workflow) failed for good.
     const enrolling = chunk.stage === "enroll";
     const n = enrolling ? 0 : Number(chunk.rows_count) || 0;
-    let first = null;
+    let rows = [];
     try {
-      first = JSON.parse(chunk.rows_json || "[]")[0] || null;
+      rows = JSON.parse(chunk.rows_json || "[]");
     } catch {
-      first = null;
+      rows = [];
     }
+    const first = rows[0] || null;
     const why = enrolling ? `Imported, but not added to the workflow: ${reason}` : `${n} rows${first?._row ? ` from row ${first._row}` : ""} not imported. ${reason}`;
     ctx.errors = rec.capErrors(ctx.errors, [{ ...(first?._row ? { row: first._row } : {}), reason: why.slice(0, 300), outcome: enrolling ? "warning" : "failed" }]);
-    batch.update(chunkSnap.ref, { status: "failed", attempts, last_error: reason, rows_json: FieldValue.delete() });
+    // Opportunity imports keep a result per line (the import screen's report).
+    const results = job.params.op === "opp_import" ? rows.flatMap((r) => [r._row, ...(r.merged || [])]).map((line) => ({ line, outcome: "failed", reason: reason.slice(0, 300) })) : null;
+    batch.update(chunkSnap.ref, { status: "failed", attempts, last_error: reason, rows_json: FieldValue.delete(), ...(results ? { results } : {}) });
     batch.update(db.collection("BulkAction").doc(job.id), {
       ...(n ? { "stats.processed": FieldValue.increment(n), "stats.failed": FieldValue.increment(n) } : {}),
       errors: ctx.errors, error_count: FieldValue.increment(Math.max(1, n)), updated_at: new Date().toISOString(),
@@ -510,7 +538,8 @@ async function markChunkFailed(job, chunkSnap, ctx, err) {
     await batch.commit();
     return true;
   }
-  ctx.errors = rec.capErrors(ctx.errors, ids.slice(0, 20).map((id) => ({ contact_id: id, reason, outcome: "failed" })));
+  const byDeal = OPS[job.params?.op]?.ids === "deals";
+  ctx.errors = rec.capErrors(ctx.errors, ids.slice(0, 20).map((id) => ({ ...(byDeal ? { label: id } : { contact_id: id }), reason, outcome: "failed" })));
   batch.update(chunkSnap.ref, { status: "failed", attempts, last_error: reason });
   batch.update(db.collection("BulkAction").doc(job.id), {
     "stats.processed": FieldValue.increment(ids.length), "stats.failed": FieldValue.increment(ids.length),
@@ -549,7 +578,7 @@ async function finalize(actionId, { cancelled = false, failReason: failed = null
   const isCancelled = !failReason && (cancelled || Boolean(cur.cancel_requested_at) || cur.status === "cancelled");
   const isImport = cur.params?.op === "import";
   if (isCancelled || failReason) {
-    if (isImport) await importJob.dropChunkRows(actionId, ["pending", "uploading"]);
+    if (ROW_IMPORTS.includes(cur.params?.op)) await importJob.dropChunkRows(actionId, ["pending", "uploading"]);
     else await cancelPendingChunks(actionId);
   }
   const completedAt = new Date().toISOString();
@@ -594,6 +623,23 @@ async function processJob(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
       const status = await finalize(actionId, { failReason: ctx.import.blocked });
       return { processed: true, status, chunks: 0 };
     }
+  }
+  // Opportunity / company imports: the sub-account is still open (and, for companies, its companies by name).
+  const prep = job.params?.op === "opp_import" ? oppImport.prepareRun : job.params?.op === "company_import" ? companyImport.prepareRun : null;
+  if (prep) {
+    let run;
+    try {
+      run = await prep(job);
+    } catch (err) {
+      console.error(`[bulkJobs] ${actionId}: import run not prepared:`, err);
+      await ref.update({ lease_until: null, next_run_at: new Date(Date.now() + 60000).toISOString(), last_error: String(err?.message || err).slice(0, 300) }).catch(() => null);
+      return { processed: true, retrying: true, chunks: 0 };
+    }
+    if (run.blocked) {
+      const status = await finalize(actionId, { failReason: run.blocked });
+      return { processed: true, status, chunks: 0 };
+    }
+    ctx.companies = run;
   }
   const sched = job.schedule?.mode === "drip" ? job.schedule : null;
   let chunks = 0;
@@ -788,6 +834,10 @@ async function schedulerTick({ records = [], deadline = Date.now() + 8 * 60 * 10
     console.error("[bulkJobs] stale import uploads not closed:", err?.message || err);
     return 0;
   });
+  out.closed += await require("./lib/rowUpload").closeStaleUploads({ types: [oppImport.TYPE, companyImport.TYPE], now }).catch((err) => {
+    console.error("[bulkJobs] stale opportunity / company uploads not closed:", err?.message || err);
+    return 0;
+  });
   const pending = await db.collection("BulkAction").where("needs_audit", "==", true).limit(50).get();
   for (const d of pending.docs) {
     const a = d.data();
@@ -807,6 +857,16 @@ async function handleBulkJobs(request) {
     const op = OPS[data.op] ? data.op : null;
     if (!op) throw new HttpsError("invalid-argument", `op must be one of: ${Object.keys(OPS).join(", ")}.`);
     const accountId = await guard.requireAccountAccess(request, data.accountId);
+    if (isDealOp(op)) {
+      // Opportunity jobs: what firestore.rules asked of each browser write - My Staff > Opportunities "edit" /
+      // "delete" (an explicit grant) / "create", and the sub-account not locked. "Only assigned data" is applied
+      // per opportunity (opportunities/dealJobs.js).
+      const caller = await guard.requirePermission(request, accountId, "opportunities", OPS[op].permission);
+      const sub = await guard.loadSubAccount(accountId);
+      await require("./billing/hooks").checkNotLocked(accountId);
+      await require("./lib/rateLimit").enforceRateLimit("bulk_jobs", caller.uid, 30);
+      return startJob({ accountId, caller, data, tokenEmail: request.auth?.token?.email || "", subAccount: sub });
+    }
     // Deleting needs My Staff > Contacts "delete"; the others "edit". Every bulk job also needs
     // "Perform bulk contact operations", and adding to a workflow "Create and edit workflows" (it sends its messages).
     const caller = await guard.requirePermission(request, accountId, "contacts", OPS[op].permission);
@@ -828,6 +888,14 @@ async function handleBulkJobs(request) {
   if (action === "import_start") return importJob.startImport(request, data);
   if (action === "import_rows") return importJob.addImportRows(request, data);
   if (action === "import_commit") return importJob.commitImport(request, data);
+  // Opportunity imports (opportunities/importJob.js) and company imports (contacts/companyImport.js), the same way.
+  if (action === "opp_import_start") return oppImport.startImport(request, data);
+  if (action === "opp_import_rows") return oppImport.addRows(request, data);
+  if (action === "opp_import_commit") return oppImport.commitImport(request, data);
+  if (action === "opp_import_results") return oppImport.importResults(request, data);
+  if (action === "company_import_start") return companyImport.startImport(request, data);
+  if (action === "company_import_rows") return companyImport.addRows(request, data);
+  if (action === "company_import_commit") return companyImport.commitImport(request, data);
   // Contacts > Recycle Bin (recycleBin/service.js checks the permissions: delete to see / restore, admin to purge).
   if (action === "recycle_bin") return require("./recycleBin/service").handleRecycleBin(request, data);
   // ...and its bulk operations as jobs (recycleBin/binJob.js, the same permissions); tag rename / delete across contacts
@@ -835,7 +903,7 @@ async function handleBulkJobs(request) {
   const deps = { guard, rateLimit: require("./lib/rateLimit").enforceRateLimit, launchJob };
   if (action === "recycle_bin_job") return binJob.startBinJob(request, data, deps);
   if (action === "tag_job") return tagJob.startTagJob(request, data, deps);
-  throw new HttpsError("invalid-argument", "action must be start, import_start, import_rows, import_commit, audit, recycle_bin, recycle_bin_job or tag_job.");
+  throw new HttpsError("invalid-argument", "action must be start, import_start, import_rows, import_commit, opp_import_*, company_import_*, audit, recycle_bin, recycle_bin_job or tag_job.");
 }
 
 const bulkJobs = onCall({ timeoutSeconds: 120, memory: "512MiB" }, handleBulkJobs);
@@ -843,5 +911,5 @@ const bulkJobs = onCall({ timeoutSeconds: 120, memory: "512MiB" }, handleBulkJob
 module.exports = {
   bulkJobs,
   handleBulkJobs, startJob, launchJob, processJob, cancelJob, closeBrowserJob, schedulerTick, splitForSnapshot, planContact, prepareParams,
-  controlScheduledJob, OPS, FIELDS, SCHEDULABLE, MAX_JOB_ITEMS, CHUNK_SIZE, STALE_BROWSER_MS, BROWSER_CANCEL_AFTER_MS,
+  controlScheduledJob, OPS, FIELDS, SCHEDULABLE, MAX_JOB_ITEMS, CHUNK_SIZE, STALE_BROWSER_MS, BROWSER_CANCEL_AFTER_MS, ROW_IMPORTS,
 };
