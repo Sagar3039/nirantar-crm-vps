@@ -208,7 +208,7 @@ describe('wiring', () => {
     const parts = read('src/components/platform/settings/parts.jsx');
     assert.match(parts, /export function SecretInput/);
     assert.ok(!/value=\{[^}]*secret/i.test(parts), 'the secret field is uncontrolled');
-    assert.match(parts, /autoComplete: "off"/);
+    assert.match(parts, /autoComplete: "new-password"/, "Chrome ignores off on password fields");
   });
 
   it('Media Storage apps: found by search, saved through mediaLibrary, same id / key checks as the server', async () => {

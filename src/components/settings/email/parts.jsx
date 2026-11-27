@@ -174,7 +174,8 @@ export function SetupSteps({ steps, label }) {
 }
 
 /** Kept out of password managers, spell checkers and autofill. */
-const SECRET_PROPS = { autoComplete: "off", autoCorrect: "off", autoCapitalize: "off", spellCheck: false, "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "" };
+// "new-password": Chrome ignores "off" on password fields and fills a saved login into them.
+const SECRET_PROPS = { autoComplete: "new-password", autoCorrect: "off", autoCapitalize: "off", spellCheck: false, "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "" };
 
 /**
  * A key that is typed once and never comes back. Uncontrolled on purpose: the typed value is in the field until it is
@@ -183,7 +184,7 @@ const SECRET_PROPS = { autoComplete: "off", autoCorrect: "off", autoCapitalize: 
 export function SecretField({ id, label, hint, error, inputRef, saved, type = "password", disabled }) {
   return (
     <Field id={id} label={label} hint={hint} error={error}>
-      <Input ref={inputRef} type={type} disabled={disabled} placeholder={saved ? "••••••••••••" : ""} className="font-mono" {...SECRET_PROPS} />
+      <Input ref={inputRef} type={type} disabled={disabled} placeholder={saved ? "••••••••••••" : ""} className="font-mono" {...SECRET_PROPS} autoComplete={type === "password" ? "new-password" : "off"} />
     </Field>
   );
 }

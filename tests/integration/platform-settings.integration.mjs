@@ -217,7 +217,7 @@ await mount('/platform/settings?section=meta');
 check('meta: a saved secret is never shown: "Saved" and Replace, no field', text().includes('Saved') && Boolean(btn('Replace')) && !document.getElementById('meta-app-secret'));
 await click(btn('Replace'), 'Replace');
 const secretField = document.getElementById('meta-app-secret');
-check('meta: Replace gives an empty password field, kept out of autofill', secretField?.type === 'password' && secretField.value === '' && secretField.getAttribute('autocomplete') === 'off');
+check('meta: Replace gives an empty password field, kept out of autofill', secretField?.type === 'password' && secretField.value === '' && secretField.getAttribute('autocomplete') === 'new-password');
 await act(async () => { secretField.value = 'short'; secretField.dispatchEvent(new w.Event('input', { bubbles: true })); });
 await settle(2);
 check('meta: typing a secret counts as an unsaved change', text().includes('You have unsaved changes.'));

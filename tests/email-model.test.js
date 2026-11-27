@@ -278,7 +278,7 @@ describe('wording and wiring', () => {
     const parts = read('src/components/settings/email/parts.jsx');
     const field = parts.slice(parts.indexOf('export function SecretField'), parts.indexOf('export function AwsKeyFields'));
     assert.ok(/ref=\{inputRef\}/.test(field) && !/value=/.test(field) && /\{\.\.\.SECRET_PROPS\}/.test(field));
-    assert.match(parts, /SECRET_PROPS = \{ autoComplete: "off"/);
+    assert.match(parts, /SECRET_PROPS = \{ autoComplete: "new-password"/);
   });
   it('no em dashes in the new copy', () => {
     for (const f of ['src/lib/emailModel.js', 'src/components/platform/PlatformEmailSettings.jsx', 'src/components/settings/EmailServicesSettings.jsx', 'src/components/settings/email/parts.jsx', 'src/components/settings/email/WorkspaceDomain.jsx']) assert.ok(!read(f).includes('—'), f);

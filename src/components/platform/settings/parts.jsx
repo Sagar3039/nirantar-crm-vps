@@ -113,7 +113,9 @@ export function LoadingRows({ rows = 3, label = "Loading…" }) {
 // --------------------------------------------------------------------------------------------- secrets --
 
 /** Kept out of password managers, spell checkers and autofill. */
-const SECRET_PROPS = { autoComplete: "off", autoCorrect: "off", autoCapitalize: "off", spellCheck: false, "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "" };
+// "new-password": Chrome ignores "off" on password fields and fills a saved login (and the field before it as the
+// username), so a platform admin could save their own password as an app secret without noticing.
+const SECRET_PROPS = { autoComplete: "new-password", autoCorrect: "off", autoCapitalize: "off", spellCheck: false, "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "" };
 
 /**
  * A secret that is typed once and never comes back from the server. Saved: "Saved" and a Replace button, no field at
