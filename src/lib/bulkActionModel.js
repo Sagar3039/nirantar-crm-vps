@@ -30,6 +30,11 @@ export const TYPES = {
   contacts_remove_tags: { label: "Remove tags", module: "contacts", category: "tags", noun: "contacts" },
   contacts_update_field: { label: "Update contacts", module: "contacts", category: "update", noun: "contacts" },
   contacts_add_to_workflow: { label: "Add to workflow", module: "contacts", category: "workflow", noun: "contacts" },
+  contacts_restore: { label: "Restore contacts", module: "contacts", category: "recycle_bin", noun: "contacts" },
+  contacts_purge: { label: "Delete contacts forever", module: "contacts", category: "recycle_bin", noun: "contacts" },
+  contacts_bin_empty: { label: "Empty Recycle Bin", module: "contacts", category: "recycle_bin", noun: "contacts" },
+  tags_rename: { label: "Rename tag", module: "contacts", category: "tags", noun: "contacts" },
+  tags_delete: { label: "Remove tags", module: "contacts", category: "tags", noun: "contacts" },
   opportunities_create: { label: "Create opportunities", module: "contacts", category: "opportunities", noun: "contacts" },
   opportunities_import: { label: "Import opportunities", module: "opportunities", category: "import", noun: "rows" },
   opportunities_update: { label: "Update opportunities", module: "opportunities", category: "update", noun: "opportunities" },
@@ -47,6 +52,7 @@ export const CATEGORY_FILTERS = [
   { value: "tags", label: "Tags" },
   { value: "update", label: "Field updates" },
   { value: "workflow", label: "Add to workflow" },
+  { value: "recycle_bin", label: "Recycle Bin" },
   { value: "opportunities", label: "Create opportunities" },
 ];
 
@@ -296,15 +302,24 @@ export function statTiles(view) {
     );
     return tiles;
   }
-  const doneLabel = { contacts_delete: "Deleted", opportunities_delete: "Deleted", contacts_add_to_workflow: "Added to workflow", opportunities_create: "Created" }[t] || "Done";
+  const doneLabel = {
+    contacts_delete: "Deleted", opportunities_delete: "Deleted", contacts_add_to_workflow: "Added to workflow", opportunities_create: "Created",
+    contacts_restore: "Restored", contacts_purge: "Deleted forever", contacts_bin_empty: "Deleted forever", tags_rename: "Renamed", tags_delete: "Removed",
+  }[t] || "Done";
   tiles.push({ key: "succeeded", label: doneLabel, value: num(s.succeeded), tone: "green" });
   if (s.changed !== undefined) tiles.push({ key: "changed", label: "Actually changed", value: num(s.changed), tone: "blue" });
   tiles.push(
     { key: "failed", label: "Failed", value: num(s.failed), tone: "red" },
-    { key: "skipped", label: t === "contacts_add_to_workflow" ? "Skipped (already in it / not found)" : "Skipped (not found)", value: num(s.skipped), tone: "amber" },
+    { key: "skipped", label: SKIPPED_LABEL[t] || "Skipped (not found)", value: num(s.skipped), tone: "amber" },
   );
   return tiles;
 }
+
+const SKIPPED_LABEL = {
+  contacts_add_to_workflow: "Skipped (already in it / not found)",
+  contacts_restore: "Skipped (already back / no longer in the bin)",
+  contacts_purge: "Skipped (no longer in the bin)",
+};
 
 /** One line of results for lists and the tray ("7 created · 2 duplicates · 1 failed"). */
 export function summaryLine(view) {
@@ -324,7 +339,10 @@ export function summaryLine(view) {
     if (num(s.delivered)) parts.push(`${num(s.delivered).toLocaleString("en-US")} delivered`);
     if (num(s.skipped)) parts.push(`${num(s.skipped).toLocaleString("en-US")} skipped`);
   } else {
-    const verb = { contacts_delete: "deleted", opportunities_delete: "deleted", contacts_add_to_workflow: "added", opportunities_create: "created" }[t] || "done";
+    const verb = {
+      contacts_delete: "deleted", opportunities_delete: "deleted", contacts_add_to_workflow: "added", opportunities_create: "created",
+      contacts_restore: "restored", contacts_purge: "deleted forever", contacts_bin_empty: "deleted forever", tags_rename: "renamed", tags_delete: "removed",
+    }[t] || "done";
     parts.push(`${num(s.succeeded).toLocaleString("en-US")} ${verb}`);
     if (num(s.skipped)) parts.push(`${num(s.skipped).toLocaleString("en-US")} skipped`);
   }

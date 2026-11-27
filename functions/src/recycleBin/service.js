@@ -155,39 +155,58 @@ function createRecycleBin({ db, clock = () => Date.now() }) {
 
   // ---- restoring -----------------------------------------------------------------------------------------------
 
-  /** Restores one contact in a transaction. "restored" | "already" (the contact is back already) | "missing". */
-  async function restoreOne(accountId, contactId, { uid, stamp, now }) {
+  /**
+   * Restores one contact in a transaction. "restored" | "already" (the contact is back already) | "missing".
+   * `bulkActionId`: a Recycle Bin bulk job (binJob.js) marks what it restores, so a chunk that runs again after a crash
+   * (its entries are gone by then) still counts those contacts as restored, not as missing.
+   */
+  async function restoreOne(accountId, contactId, { uid, stamp, now, bulkActionId = null }) {
     return db.runTransaction(async (tx) => {
       const bRef = entryRef(contactId);
       const cRef = db.collection("Contact").doc(contactId);
       const b = await tx.get(bRef);
       const c = await tx.get(cRef);
-      if (!b.exists || !model.isLiveEntry(b.data(), accountId, now) || !b.data().data) return { outcome: "missing" };
+      if (!b.exists || !model.isLiveEntry(b.data(), accountId, now) || !b.data().data) {
+        const back = c.exists ? c.data() : null;
+        if (bulkActionId && back && back.sub_account_id === accountId && back.restored_bulk_action_id === bulkActionId) {
+          return { outcome: "restored", name: model.contactName(back), again: true };
+        }
+        return { outcome: "missing" };
+      }
       if (c.exists) {
         // Brought back another way (a version-history snapshot): the entry has nothing left to give.
         if (c.data().sub_account_id === accountId) tx.delete(bRef);
-        return { outcome: "already" };
+        return { outcome: "already", name: b.data().name || "Unnamed contact" };
       }
-      tx.create(cRef, model.restoredContact(b.data(), { now, uid, stamp }));
+      const back = model.restoredContact(b.data(), { now, uid, stamp });
+      tx.create(cRef, bulkActionId ? { ...back, restored_bulk_action_id: bulkActionId } : back);
       tx.delete(bRef);
       return { outcome: "restored", name: b.data().name || "Unnamed contact" };
     });
   }
 
-  async function restoreIds(accountId, ids, { uid = null, stamp = null } = {}) {
+  /** Restores each id, 10 at a time: [{ id, outcome: restored | already | missing | failed, name?, error? }]. */
+  async function restoreEach(accountId, ids, { uid = null, stamp = null, bulkActionId = null } = {}) {
     const now = clock();
-    const out = { restored: 0, already: 0, missing: 0, failed: 0, names: [] };
+    const out = [];
     for (let i = 0; i < ids.length; i += 10) {
-      const results = await Promise.allSettled(ids.slice(i, i + 10).map((id) => restoreOne(accountId, id, { uid, stamp, now })));
+      const part = ids.slice(i, i + 10);
+      const results = await Promise.allSettled(part.map((id) => restoreOne(accountId, id, { uid, stamp, now, bulkActionId })));
       results.forEach((r, k) => {
         if (r.status === "rejected") {
-          out.failed++;
-          console.error(`[recycleBin] restore ${ids[i + k]} failed:`, r.reason?.message || r.reason);
-          return;
-        }
-        out[r.value.outcome]++;
-        if (r.value.outcome === "restored" && out.names.length < 5) out.names.push(r.value.name);
+          console.error(`[recycleBin] restore ${part[k]} failed:`, r.reason?.message || r.reason);
+          out.push({ id: part[k], outcome: "failed", error: String(r.reason?.message || "server error").slice(0, 200) });
+        } else out.push({ id: part[k], ...r.value });
       });
+    }
+    return out;
+  }
+
+  async function restoreIds(accountId, ids, { uid = null, stamp = null } = {}) {
+    const out = { restored: 0, already: 0, missing: 0, failed: 0, names: [] };
+    for (const r of await restoreEach(accountId, ids, { uid, stamp })) {
+      out[r.outcome]++;
+      if (r.outcome === "restored" && out.names.length < 5) out.names.push(r.name);
     }
     return out;
   }
@@ -216,23 +235,31 @@ function createRecycleBin({ db, clock = () => Date.now() }) {
 
   // ---- deleting for good -----------------------------------------------------------------------------------------
 
-  async function purge({ accountId, ids, actor, agencyId }) {
+  /**
+   * Adds "delete forever" of these entries (and an audit entry each) to `batch`. `snaps`: the entries, read by the
+   * caller in the order of `ids`. `auditId(contactId)`: a fixed audit id (a bulk job's chunk may run again).
+   * Returns [{ id, outcome: deleted | missing, name? }].
+   */
+  function purgeIntoBatch(batch, { accountId, ids, snaps, actor, agencyId, auditId = null }) {
     const { addAuditToBatch } = require("../lib/audit");
+    return snaps.map((s, i) => {
+      const e = s.exists ? s.data() : null;
+      if (!e || e.skip || e.sub_account_id !== accountId) return { id: ids[i], outcome: "missing" };
+      batch.delete(s.ref);
+      addAuditToBatch(batch, db, {
+        agencyId: agencyId || e.agency_id || null, subAccountId: accountId, actor, action: "contact.purged", module: "contacts",
+        targetType: "Contact", documentId: ids[i], documentName: e.name || "Unnamed contact",
+        summary: `Deleted ${e.name || "a contact"} forever from the Recycle Bin`,
+      }, { now: clock(), ...(auditId ? { id: auditId(ids[i]) } : {}) });
+      return { id: ids[i], outcome: "deleted", name: e.name || "Unnamed contact" };
+    });
+  }
+
+  async function purge({ accountId, ids, actor, agencyId }) {
     const list = model.cleanIds(ids);
     const snaps = await Promise.all(list.map((id) => entryRef(id).get()));
     const batch = db.batch();
-    let deleted = 0;
-    snaps.forEach((s, i) => {
-      const e = s.exists ? s.data() : null;
-      if (!e || e.skip || e.sub_account_id !== accountId) return;
-      batch.delete(s.ref);
-      deleted++;
-      addAuditToBatch(batch, db, {
-        agencyId: agencyId || e.agency_id || null, subAccountId: accountId, actor, action: "contact.purged", module: "contacts",
-        targetType: "Contact", documentId: list[i], documentName: e.name || "Unnamed contact",
-        summary: `Deleted ${e.name || "a contact"} forever from the Recycle Bin`,
-      }, { now: clock() });
-    });
+    const deleted = purgeIntoBatch(batch, { accountId, ids: list, snaps, actor, agencyId }).filter((r) => r.outcome === "deleted").length;
     if (deleted) await batch.commit();
     return { deleted };
   }
@@ -253,7 +280,10 @@ function createRecycleBin({ db, clock = () => Date.now() }) {
     return { deleted, more: deleted === model.MAX_SWEEP_PER_CALL };
   }
 
-  return { capture, keepDeleted, forgetKept, skipMarkerFor, list, summary, restore, restoreBulkAction, purge, empty, entryRef };
+  return {
+    capture, keepDeleted, forgetKept, skipMarkerFor, list, summary, restore, restoreBulkAction, purge, empty, entryRef,
+    restoreEach, purgeIntoBatch, dropExpired,
+  };
 }
 
 // ---- callable part (bulkJobs action "recycle_bin") -----------------------------------------------------------------

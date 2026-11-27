@@ -5,7 +5,8 @@
  * BulkAction/{id}   schema_version: 2
  *   sub_account_id, agency_id
  *   type          contacts_import | contacts_delete | contacts_add_tags | contacts_remove_tags | contacts_update_field
- *                 | contacts_add_to_workflow | opportunities_create | opportunities_import | opportunities_update
+ *                 | contacts_add_to_workflow | contacts_restore | contacts_purge | contacts_bin_empty (Recycle Bin)
+ *                 | tags_rename | tags_delete (Settings > Tags) | opportunities_create | opportunities_import | opportunities_update
  *                 | opportunities_delete | send_sms | send_email | send_whatsapp
  *   module        "contacts" | "opportunities"   - which Bulk Actions tab lists it
  *   title         one plain line ("Delete 120 contacts", "Import leads.csv", "Bulk SMS - Nov 22")
@@ -55,6 +56,11 @@ const TYPES = {
   contacts_remove_tags: { label: "Remove tags", module: "contacts", noun: "contacts" },
   contacts_update_field: { label: "Update contacts", module: "contacts", noun: "contacts" },
   contacts_add_to_workflow: { label: "Add to workflow", module: "contacts", noun: "contacts" },
+  contacts_restore: { label: "Restore contacts", module: "contacts", noun: "contacts" },
+  contacts_purge: { label: "Delete contacts forever", module: "contacts", noun: "contacts" },
+  contacts_bin_empty: { label: "Empty Recycle Bin", module: "contacts", noun: "contacts" },
+  tags_rename: { label: "Rename tag", module: "contacts", noun: "contacts" },
+  tags_delete: { label: "Remove tags", module: "contacts", noun: "contacts" },
   opportunities_create: { label: "Create opportunities", module: "contacts", noun: "contacts" },
   opportunities_import: { label: "Import opportunities", module: "opportunities", noun: "rows" },
   opportunities_update: { label: "Update opportunities", module: "opportunities", noun: "opportunities" },

@@ -1,7 +1,8 @@
 /**
  * Page tests of bulk actions that run on the server: the browser's callables (bulkJobs, controlBulkAction) answer with
  * the REAL Cloud Functions code (functions/src/bulkJobs.js, contacts/importJob.js) on the same in-memory store the web
- * SDK fake (firebase-mock.js) reads, and a fake scheduler runs the queued jobs one chunk at a time, waking the page's
+ * SDK fake (firebase-mock.js) reads - also the Recycle Bin and tag jobs (recycleBin/binJob.js, contacts/tagJob.js) -
+ * and a fake scheduler runs the queued jobs one chunk at a time, waking the page's
  * listeners after each. The page can be unmounted (the tab closed) while the "server" carries on.
  *
  *   const server = connectServerJobs(mock, { uid: 'u1' });
@@ -40,6 +41,7 @@ export function connectServerJobs(mock, { uid = 'u1', email = 'agent@example.com
     ...realGuard,
     requireAccountAccess: async (_r, id) => realGuard.requireString(id, 'accountId'),
     requirePermission: async (r) => ({ uid: r.auth.uid, profile: { email, ...profile } }),
+    requireSubAccountAdmin: async (r, id) => ({ uid: r.auth.uid, profile: { email, ...profile }, accountId: id, subAccount: mock.store.get(`SubAccount/${id}`) || { agency_id: 'ag1', name: id } }),
     assertStaffCan: () => {},
     loadSubAccount: async (id) => mock.store.get(`SubAccount/${id}`) || { agency_id: 'ag1', name: id },
   });
@@ -72,7 +74,7 @@ export function connectServerJobs(mock, { uid = 'u1', email = 'agent@example.com
   const auth = { uid, token: { email } };
   mock.callables.bulkJobs = async (payload) => {
     const out = await jobs.handleBulkJobs({ auth, data: payload });
-    if (payload?.action === 'import_commit' || payload?.action === 'start') queueRun(out?.actionId);
+    if (['import_commit', 'start', 'recycle_bin_job', 'tag_job'].includes(payload?.action)) queueRun(out?.actionId);
     mock.notifyListeners();
     return out;
   };

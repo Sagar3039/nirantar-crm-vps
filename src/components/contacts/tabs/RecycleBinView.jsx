@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState, SearchInput, Section, StatusPill, Toolbar } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
-import { emptyRecycleBin, listRecycleBin, purgeContacts, restoreBulkDelete, restoreContacts } from "@/lib/recycleBinApi";
-import { RETENTION_DAYS, deletedByLabel, recycleBinPath, restoreMessage, timeLeft } from "@/lib/recycleBinModel";
+import { RECYCLE_BIN_JOB_TYPES, listRecycleBin, purgeContacts, restoreContacts, startRecycleBinJob } from "@/lib/recycleBinApi";
+import { RETENTION_DAYS, binJobMessage, deletedByLabel, recycleBinPath, restoreMessage, timeLeft } from "@/lib/recycleBinModel";
+import { useBulkActionTray } from "@/lib/bulkActions";
+import { bulkActionUrl, runningProgressLine } from "@/lib/bulkActionModel";
 import { cn } from "@/lib/utils";
 
 const PAGE = 50;
@@ -23,6 +25,10 @@ const count = (n, one, many) => `${Number(n || 0).toLocaleString("en-IN")} ${n =
  * admins only (`canPurge`) - delete them forever or empty the bin. The server checks every permission again.
  * `onRestored()`: contacts came back (the page reloads its list).
  * `embedded`: shown inside Settings (links to the Contacts page tab instead of filtering by bulk action).
+ *
+ * One row's Restore / Delete forever is one call. Selections, Empty and Restore All are server bulk jobs
+ * (src/lib/recycleBinApi.js): the page follows their BulkAction records (useBulkActionTray), shows the progress and
+ * reloads the list when one ends - also one started before this page was opened, or in another tab.
  */
 export default function RecycleBinView({ accountId, canPurge = false, bulkActionId = "", onClearBulk, onRestored, embedded = false }) {
   const [rows, setRows] = useState([]);
@@ -36,9 +42,13 @@ export default function RecycleBinView({ accountId, canPurge = false, bulkAction
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState(() => new Set());
   const [busy, setBusy] = useState(""); // "restore:<id>" | "purge:<id>" | "restore" | "purge" | "empty" | "bulk"
-  const [progress, setProgress] = useState("");
   const [reload, setReload] = useState(0);
+  const [job, setJob] = useState(null); // { id, key }: the server job this page started and waits for
   const seq = useRef(0);
+  const tray = useBulkActionTray(accountId);
+  const binJobs = useMemo(() => tray.items.filter((v) => RECYCLE_BIN_JOB_TYPES.includes(v.type)), [tray.items]);
+  const runningJobs = useMemo(() => binJobs.filter((v) => v.running), [binJobs]);
+  const mine = job ? binJobs.find((v) => v.id === job.id) || null : null;
 
   useEffect(() => {
     const t = setTimeout(() => setQ(search.trim()), 300);
@@ -90,11 +100,56 @@ export default function RecycleBinView({ accountId, canPurge = false, bulkAction
     setTotal((t) => (Number.isFinite(t) ? Math.max(0, t - ids.length) : t));
   };
 
-  const doRestore = async (ids, key) => {
+  // The job this page started has ended: say how it went, reload.
+  useEffect(() => {
+    if (!job || !mine?.final) return;
+    const m = binJobMessage(mine);
+    (m.ok ? toast.success : toast.error)(m.text);
+    if (mine.type === "contacts_restore" && Number(mine.stats?.succeeded) > 0) onRestored?.();
+    setJob(null);
+    setBusy("");
+    setSelected(new Set());
+    refresh();
+  }, [job, mine, onRestored, refresh]);
+
+  // Any Recycle Bin job that ends (another tab, another person, one started before this page opened): reload.
+  const runningKey = runningJobs.map((v) => v.id).sort().join(",");
+  const lastRunning = useRef("");
+  useEffect(() => {
+    const before = lastRunning.current ? lastRunning.current.split(",") : [];
+    lastRunning.current = runningKey;
+    const still = new Set(runningKey ? runningKey.split(",") : []);
+    if (before.some((id) => !still.has(id) && id !== job?.id)) refresh();
+  }, [runningKey, job, refresh]);
+
+  /** Starts a server job; the page then waits for its record. */
+  const startJob = async (key, request, errorText) => {
     setBusy(key);
-    setProgress("");
     try {
-      const r = await restoreContacts(accountId, ids, (done, all) => { if (all > 100) setProgress(`${done.toLocaleString("en-IN")} of ${all.toLocaleString("en-IN")}`); });
+      const r = await startRecycleBinJob({ accountId, ...request });
+      if (!r?.actionId) {
+        toast.success(request.op === "empty" ? "The Recycle Bin is already empty." : "Nothing left to do.");
+        setBusy("");
+        refresh();
+        return;
+      }
+      setJob({ id: r.actionId, key });
+      toast.info(`${r.title || "Recycle Bin action"} started. It runs on the server: you can close this tab or switch sub-account.`);
+    } catch (err) {
+      toast.error(err?.message || errorText);
+      setBusy("");
+      refresh();
+    }
+  };
+
+  const doRestore = async (ids, key) => {
+    if (ids.length > 1) {
+      await startJob(key, { op: "restore", ids }, "The contacts could not be restored.");
+      return;
+    }
+    setBusy(key);
+    try {
+      const r = await restoreContacts(accountId, ids);
       const m = restoreMessage(r);
       (m.ok ? toast.success : toast.error)(m.text);
       drop(ids);
@@ -104,7 +159,6 @@ export default function RecycleBinView({ accountId, canPurge = false, bulkAction
       refresh();
     } finally {
       setBusy("");
-      setProgress("");
     }
   };
 
@@ -117,9 +171,13 @@ export default function RecycleBinView({ accountId, canPurge = false, bulkAction
       tone: "danger",
     });
     if (!ok) return;
+    if (ids.length > 1) {
+      await startJob(key, { op: "purge", ids }, "The contacts could not be deleted.");
+      return;
+    }
     setBusy(key);
     try {
-      const r = await purgeContacts(accountId, ids, (done, all) => { if (all > 100) setProgress(`${done.toLocaleString("en-IN")} of ${all.toLocaleString("en-IN")}`); });
+      const r = await purgeContacts(accountId, ids);
       toast.success(`Deleted ${count(r.deleted, "contact", "contacts")} forever.`);
       drop(ids);
     } catch (err) {
@@ -127,7 +185,6 @@ export default function RecycleBinView({ accountId, canPurge = false, bulkAction
       refresh();
     } finally {
       setBusy("");
-      setProgress("");
     }
   };
 
@@ -140,17 +197,7 @@ export default function RecycleBinView({ accountId, canPurge = false, bulkAction
       typeToConfirm: "EMPTY",
     });
     if (!ok) return;
-    setBusy("empty");
-    try {
-      const r = await emptyRecycleBin(accountId, (done) => setProgress(`${done.toLocaleString("en-IN")} deleted`));
-      toast.success(`Emptied the Recycle Bin: ${count(r.deleted, "contact", "contacts")} deleted forever.`);
-    } catch (err) {
-      toast.error(err?.message || "The Recycle Bin could not be emptied.");
-    } finally {
-      setBusy("");
-      setProgress("");
-      refresh();
-    }
+    await startJob("empty", { op: "empty" }, "The Recycle Bin could not be emptied.");
   };
 
   const doRestoreBulk = async () => {
@@ -161,19 +208,7 @@ export default function RecycleBinView({ accountId, canPurge = false, bulkAction
       tone: "default",
     });
     if (!ok) return;
-    setBusy("bulk");
-    try {
-      const r = await restoreBulkDelete(accountId, bulkActionId, (done) => setProgress(`${done.toLocaleString("en-IN")} restored`));
-      const m = restoreMessage(r);
-      (m.ok ? toast.success : toast.error)(m.text);
-      if (r.restored) onRestored?.();
-    } catch (err) {
-      toast.error(err?.message || "The contacts could not be restored.");
-    } finally {
-      setBusy("");
-      setProgress("");
-      refresh();
-    }
+    await startJob("bulk", { op: "restore_bulk_action", bulkActionId }, "The contacts could not be restored.");
   };
 
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
@@ -186,7 +221,9 @@ export default function RecycleBinView({ accountId, canPurge = false, bulkAction
   });
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(ids));
   const chosen = [...selected];
-  const working = Boolean(busy);
+  const working = Boolean(busy) || Boolean(job);
+  const progress = mine ? runningProgressLine(mine) : "";
+  const others = runningJobs.filter((v) => v.id !== job?.id);
   const bulkTitle = bulkActionId ? rows.find((r) => r.bulk_action_title)?.bulk_action_title || "" : "";
 
   const description = bulkActionId
@@ -204,7 +241,7 @@ export default function RecycleBinView({ accountId, canPurge = false, bulkAction
           {canPurge && !bulkActionId && (
             <Button variant="outline" size="sm" className="text-red-300" disabled={working || !rows.length} onClick={doEmpty}>
               {busy === "empty" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Trash2 aria-hidden="true" />}
-              {busy === "empty" ? `Emptying… ${progress}` : "Empty Recycle Bin"}
+              {busy === "empty" ? `Emptying… ${progress}`.trim() : "Empty Recycle Bin"}
             </Button>
           )}
         </div>
@@ -227,22 +264,35 @@ export default function RecycleBinView({ accountId, canPurge = false, bulkAction
             {bulkActionId && rows.length > 0 && (
               <Button size="sm" disabled={working} onClick={doRestoreBulk}>
                 {busy === "bulk" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <RotateCcw aria-hidden="true" />}
-                {busy === "bulk" ? `Restoring… ${progress}` : `Restore All${Number.isFinite(total) ? ` ${total.toLocaleString("en-IN")}` : ""}`}
+                {busy === "bulk" ? `Restoring… ${progress}`.trim() : `Restore All${Number.isFinite(total) ? ` ${total.toLocaleString("en-IN")}` : ""}`}
               </Button>
             )}
           </div>
         </Toolbar>
+        {(mine || others.length > 0) && (
+          <div className="mt-3 space-y-1 rounded-lg border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-[12.5px] text-ink-2" role="status" data-bin-jobs>
+            {[...(mine ? [mine] : []), ...others].map((v) => (
+              <p key={v.id} className="flex flex-wrap items-center gap-x-2">
+                <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-blue-400" />
+                <span className="font-medium text-ink">{v.title}</span>
+                <span className="tabular-nums">{runningProgressLine(v)}</span>
+                <Link to={bulkActionUrl(accountId, v)} className="text-primary hover:underline">Details</Link>
+              </p>
+            ))}
+            <p className="text-[11.5px] text-ink-3">Runs on the server: closing this tab or switching sub-account does not stop it.</p>
+          </div>
+        )}
         {chosen.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2" role="region" aria-label="Selected contacts">
             <span className="text-[12.5px] font-medium text-ink">{count(chosen.length, "contact", "contacts")} selected</span>
             <Button size="sm" disabled={working} onClick={() => doRestore(chosen, "restore")}>
               {busy === "restore" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <RotateCcw aria-hidden="true" />}
-              {busy === "restore" ? `Restoring… ${progress}` : "Restore Selected"}
+              {busy === "restore" ? `Restoring… ${progress}`.trim() : "Restore Selected"}
             </Button>
             {canPurge && (
               <Button variant="outline" size="sm" className="text-red-300" disabled={working} onClick={() => doPurge(chosen, "purge")}>
                 {busy === "purge" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Trash2 aria-hidden="true" />}
-                {busy === "purge" ? `Deleting… ${progress}` : "Delete Forever"}
+                {busy === "purge" ? `Deleting… ${progress}`.trim() : "Delete Forever"}
               </Button>
             )}
             <Button variant="ghost" size="sm" disabled={working} onClick={() => setSelected(new Set())}>Clear</Button>

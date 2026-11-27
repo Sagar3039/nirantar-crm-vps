@@ -8,6 +8,8 @@ function bindStore(map) { store = map; }
 const INC = Symbol("inc");
 const DEL = Symbol("del");
 const FieldValue = { increment: (n) => ({ [INC]: n }), delete: () => ({ [DEL]: true }) };
+// FieldPath.documentId(): orderBy it sorts by document id; startAfter(id) then takes the id itself.
+const FieldPath = { documentId: () => "__name__" };
 // arrayUnion / arrayRemove sentinels (update() only, like increment / delete).
 const ARR_ADD = Symbol("arrayUnion");
 const ARR_REM = Symbol("arrayRemove");
@@ -52,7 +54,7 @@ function query(coll, filters = [], lim = Infinity, order = [], after = null) {
     where: (f, op, v) => query(coll, [...filters, [f, op, v]], lim, order, after),
     limit: (n) => query(coll, filters, n, order, after),
     orderBy: (f, dir = "asc") => query(coll, filters, lim, [...order, [f, dir]], after),
-    startAfter: (doc) => query(coll, filters, lim, order, doc.id),
+    startAfter: (doc) => query(coll, filters, lim, order, typeof doc === "string" ? doc : doc.id),
     // Aggregation: query.count().get() -> { data: () => ({ count }) } (limit applies, like Firestore).
     count: () => ({ async get() { const s = await query(coll, filters, lim, order).get({ silent: true }); return { data: () => ({ count: s.size }) }; } }),
     async get({ silent = false } = {}) {
@@ -68,12 +70,13 @@ function query(coll, filters = [], lim = Infinity, order = [], after = null) {
           if (op === ">=") return x !== undefined && x !== null && x >= v;
           if (op === "in") return Array.isArray(v) && v.includes(x);
           if (op === "array-contains") return Array.isArray(x) && x.includes(v);
+          if (op === "array-contains-any") return Array.isArray(x) && Array.isArray(v) && v.some((y) => x.includes(y));
           return false;
         });
         if (ok) docs.push({ id: key.split("/")[1], data: () => JSON.parse(JSON.stringify(data)), ref: docRef(coll, key.split("/")[1]) });
       }
       for (const [f, dir] of [...order].reverse()) {
-        docs.sort((a, b) => { const x = a.data()[f]; const y = b.data()[f]; const c = x === y ? 0 : x === undefined || x === null ? -1 : y === undefined || y === null ? 1 : x < y ? -1 : 1; return dir === "desc" ? -c : c; });
+        docs.sort((a, b) => { const x = f === "__name__" ? a.id : a.data()[f]; const y = f === "__name__" ? b.id : b.data()[f]; const c = x === y ? 0 : x === undefined || x === null ? -1 : y === undefined || y === null ? 1 : x < y ? -1 : 1; return dir === "desc" ? -c : c; });
       }
       const from = after === null ? 0 : docs.findIndex((d) => d.id === after) + 1;
       const sliced = docs.slice(from, from + lim);
@@ -118,6 +121,6 @@ function stub(rel, exports_) {
   require.cache[abs] = { id: abs, filename: abs, loaded: true, exports: exports_ };
 }
 function stubFirestoreSdk() {
-  require.cache[require.resolve("firebase-admin/firestore")] = { id: "x", filename: "x", loaded: true, exports: { FieldValue } };
+  require.cache[require.resolve("firebase-admin/firestore")] = { id: "x", filename: "x", loaded: true, exports: { FieldValue, FieldPath } };
 }
-module.exports = { store, fakeDb, FieldValue, stub, stubFirestoreSdk, batchLog, bindStore, hooks };
+module.exports = { store, fakeDb, FieldValue, FieldPath, stub, stubFirestoreSdk, batchLog, bindStore, hooks };

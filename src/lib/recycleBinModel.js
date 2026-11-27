@@ -73,3 +73,29 @@ export function canUndoBulkDelete(view = {}, now = Date.now()) {
   const at = typeof view.createdAt === "number" ? view.createdAt : Date.parse(view.createdAt || view.raw?.created_at || "");
   return !Number.isFinite(at) || now - at < (RETENTION_DAYS + 1) * 24 * 60 * 60 * 1000;
 }
+
+/**
+ * { ok, text } for the toast when a Recycle Bin server job (restore / purge / empty, functions/src/recycleBin/binJob.js)
+ * ends. `view`: its normalized BulkAction record (src/lib/bulkActionModel.js normalizeAction).
+ */
+export function binJobMessage(view = {}) {
+  const s = view.stats || {};
+  const done = Number(s.succeeded) || 0;
+  const skipped = Number(s.skipped) || 0;
+  const failed = Number(s.failed) || 0;
+  const t = view.type;
+  if (view.status === "failed" && !done) return { ok: false, text: view.lastError || "The Recycle Bin action failed. Try again." };
+  const main = t === "contacts_restore"
+    ? `Restored ${plural(done, "contact", "contacts")}`
+    : t === "contacts_bin_empty"
+      ? `Emptied the Recycle Bin: ${plural(done, "contact", "contacts")} deleted forever`
+      : `Deleted ${plural(done, "contact", "contacts")} forever`;
+  const notes = [];
+  if (skipped) notes.push(t === "contacts_restore" ? `${plural(skipped, "was", "were")} already back or no longer in the Recycle Bin` : `${plural(skipped, "was", "were")} no longer in the Recycle Bin`);
+  if (failed) notes.push(`${plural(failed, "could not be done", "could not be done")}`);
+  if (view.status === "cancelled") notes.push("cancelled before the end");
+  else if (view.status === "failed") notes.push(view.lastError || "it stopped before the end");
+  if (!done && t === "contacts_restore") return { ok: false, text: notes.length ? `Nothing restored: ${notes.join(", ")}.` : "Nothing was restored." };
+  const rest = notes.join(", ");
+  return { ok: !failed && view.status !== "failed", text: rest ? `${main}. ${rest.charAt(0).toUpperCase()}${rest.slice(1)}.` : `${main}.` };
+}

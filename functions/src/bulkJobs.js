@@ -20,7 +20,15 @@
  *     written by the server, not the browser. The scheduler writes any entry such a tab could not (closed, offline).
  *
  * BulkActionChunk   { bulk_action_id, sub_account_id, seq, ids, status: pending | done | failed | cancelled, attempts,
- *                   batch? } server-only work lists, deleted with the sub-account (billing/lifecycle.js).
+ *                   batch?, sweep? } server-only work lists, deleted with the sub-account (billing/lifecycle.js).
+ *
+ * Sweep jobs (BulkAction.sweep: true) do not list their items up front, because that would mean reading them all:
+ * Recycle Bin "Undo bulk delete" / "Empty" (recycleBin/binJob.js) and tag rename / delete across contacts
+ * (contacts/tagJob.js). Their first chunk is { sweep: { ...cursor } }; each chunk reads one page, does it and writes the
+ * next sweep chunk in the same batch that marks it done. Their total is a count taken at the start, corrected to what
+ * was really done when they finish. Recycle Bin restore / delete forever of selected contacts list their ids as usual.
+ *   bulkJobs({ action: "recycle_bin_job", op: restore | restore_bulk_action | purge | empty, ... })   binJob.js
+ *   bulkJobs({ action: "tag_job", op: rename | delete, ... })                                         tagJob.js
  *
  * Schedule (GoHighLevel offers it for these too): add / remove tags and add to workflow may run at a scheduled time or
  * in drip mode (BulkAction.schedule, lib/bulkSchedule.js - batch quantity, repeat after, weekdays, daily window, all in
@@ -38,6 +46,8 @@ const { stampFields } = require("./audit/model");
 const auditEvents = require("./audit/events");
 const schedule = require("./lib/bulkSchedule");
 const importJob = require("./contacts/importJob");
+const binJob = require("./recycleBin/binJob");
+const tagJob = require("./contacts/tagJob");
 
 const MAX_JOB_ITEMS = 200000;
 const CHUNK_SIZE = 200; // contacts per write batch: 200 changes + snapshot + chunk + counters stays well under 500
@@ -186,8 +196,6 @@ async function startJob({ accountId, caller, data, tokenEmail = "", subAccount =
   const { params, title } = await prepareParams(op, d.params, accountId, ids.length);
   const sub = subAccount || (await guard.loadSubAccount(accountId));
   const sched = scheduleOfRequest(op, d.schedule, sub);
-  const actor = rec.actorOf(caller, tokenEmail);
-  const now = new Date().toISOString();
 
   // The work list: CHUNK_SIZE ids per document; a drip job's batches are split into chunks that carry the batch number.
   const groups = [];
@@ -196,29 +204,57 @@ async function startJob({ accountId, caller, data, tokenEmail = "", subAccount =
       const part = ids.slice(i, i + sched.batch_size);
       for (let j = 0; j < part.length; j += CHUNK_SIZE) groups.push({ ids: part.slice(j, j + CHUNK_SIZE), batch: b });
     }
-  } else {
-    for (let j = 0; j < ids.length; j += CHUNK_SIZE) groups.push({ ids: ids.slice(j, j + CHUNK_SIZE) });
   }
+  const out = await launchJob({
+    accountId, sub, caller, tokenEmail, type: OPS[op].type, title, total: ids.length,
+    params: { op, ...(params || {}), ...(sched ? { schedule: schedule.describeSchedule(sched) } : {}) },
+    module: d.origin === "opportunities" ? "opportunities" : "contacts", extraStats: OPS[op].extra,
+    ids: sched?.mode === "drip" ? null : ids, groups: sched?.mode === "drip" ? groups : null, sched,
+  });
+  return {
+    ...out,
+    ...(sched ? { timezone: sched.tz, batches: sched.mode === "drip" ? schedule.batchCount(ids.length, sched.batch_size) : 1 } : {}),
+  };
+}
+
+/**
+ * Writes a server job: the BulkAction record (status "preparing"), its work list, then lets it go live (queued, or
+ * scheduled when its schedule is not due yet), and writes the "started" audit entry. The work list is `ids` (CHUNK_SIZE
+ * per chunk), `groups` ([{ ids, batch? }], drip jobs) or one `sweep` chunk (see the header).
+ */
+async function launchJob({
+  accountId, sub = null, caller, tokenEmail = "", type, title, total, params, module = "contacts", extraStats = {},
+  ids = null, groups = null, sweep = null, sched = null,
+}) {
+  const actor = rec.actorOf(caller, tokenEmail);
+  const now = new Date().toISOString();
+  let work = groups;
+  if (!work && ids) {
+    work = [];
+    for (let j = 0; j < ids.length; j += CHUNK_SIZE) work.push({ ids: ids.slice(j, j + CHUNK_SIZE) });
+  }
+  if (!work) work = [{ ids: [], sweep: sweep || {} }];
 
   const ref = db.collection("BulkAction").doc();
   const record = rec.newRecord({
-    accountId, agencyId: sub?.agency_id || null, type: OPS[op].type, title, runner: "server", total: ids.length, actor,
-    params: { op, ...(params || {}), ...(sched ? { schedule: schedule.describeSchedule(sched) } : {}) }, status: "preparing",
-    module: d.origin === "opportunities" ? "opportunities" : "contacts", extraStats: OPS[op].extra, now,
+    accountId, agencyId: sub?.agency_id || null, type, title, runner: "server", total, actor, params, status: "preparing",
+    module, extraStats, now,
   });
   await ref.set({
-    ...record, chunk_count: groups.length, next_run_at: null, lease_until: null,
+    ...record, chunk_count: work.length, next_run_at: null, lease_until: null,
+    ...(sweep ? { sweep: true } : {}),
     ...(sched ? { schedule: sched, mode: sched.mode } : {}),
-    ...(sched?.mode === "drip" ? { batch_progress: { current: 0, total: schedule.batchCount(ids.length, sched.batch_size), open: false } } : {}),
+    ...(sched?.mode === "drip" ? { batch_progress: { current: 0, total: schedule.batchCount(total, sched.batch_size), open: false } } : {}),
   });
 
   // Written before the job goes live, so the worker sees all of it.
-  for (let i = 0, seq = 0; i < groups.length; i += 400) {
+  for (let i = 0, seq = 0; i < work.length; i += 400) {
     const batch = db.batch();
-    for (const g of groups.slice(i, i + 400)) {
-      batch.set(db.collection("BulkActionChunk").doc(`${ref.id}_${String(seq).padStart(5, "0")}`), {
-        bulk_action_id: ref.id, sub_account_id: accountId, seq, ids: g.ids, status: "pending", attempts: 0, created_at: now,
+    for (const g of work.slice(i, i + 400)) {
+      batch.set(chunkRef(ref.id, seq), {
+        bulk_action_id: ref.id, sub_account_id: accountId, seq, ids: g.ids || [], status: "pending", attempts: 0, created_at: now,
         ...(g.batch ? { batch: g.batch } : {}),
+        ...(g.sweep ? { sweep: g.sweep } : {}),
       });
       seq++;
     }
@@ -230,11 +266,10 @@ async function startJob({ accountId, caller, data, tokenEmail = "", subAccount =
   const status = sched && firstAt > Date.now() + 5000 ? "scheduled" : "queued";
   await ref.update({ status, next_run_at: iso(firstAt), updated_at: new Date().toISOString() });
   await rec.recordAudit(ref.id, { actor: { uid: caller.uid, email: actor.email || null } });
-  return {
-    success: true, actionId: ref.id, total: ids.length, status, title, next_run_at: iso(firstAt),
-    ...(sched ? { timezone: sched.tz, batches: sched.mode === "drip" ? schedule.batchCount(ids.length, sched.batch_size) : 1 } : {}),
-  };
+  return { success: true, actionId: ref.id, total, status, title, next_run_at: iso(firstAt) };
 }
+
+const chunkRef = (actionId, seq) => db.collection("BulkActionChunk").doc(`${actionId}_${String(seq).padStart(5, "0")}`);
 
 // ---- processing -----------------------------------------------------------------------------------------------
 
@@ -331,11 +366,69 @@ async function enrollChunk(job, found, ctx) {
   return out;
 }
 
-/** Runs one chunk: everything it writes, plus its counters, in one batch. Returns { ok, counts }. */
+/** Version-history snapshots of `contacts` before a chunk changes them, added to `batch` (one per SNAPSHOT_MAX_BYTES). */
+function addSnapshots(batch, job, chunk, contacts, now = new Date().toISOString()) {
+  const parts = splitForSnapshot(contacts);
+  parts.forEach((list, k) => {
+    const part = parts.length > 1 ? `${chunk.seq + 1}.${k + 1}` : `${chunk.seq + 1}`;
+    batch.set(db.collection("VersionSnapshot").doc(), {
+      sub_account_id: job.sub_account_id, scope: "contacts", payload: { contacts: list },
+      summary: `Before bulk action "${job.title}" (part ${part}${job.sweep ? "" : ` of ${job.chunk_count || 1}`}, ${plural(list.length, "contact", "contacts")})`,
+      created_by_name: job.created_by?.name || "Bulk action", created_date: now, bulk_action_id: job.id,
+    });
+  });
+}
+
+/**
+ * Adds a chunk's result to `batch`: the chunk is done, the job's counters and problems grow, and - for a sweep job -
+ * `next` (its next cursor) becomes the next pending chunk. outcomes: [{ id, label?, outcome: succeeded | failed |
+ * skipped, reason?, counter? }]. Returns { counts, extra }.
+ */
+function finishChunk(batch, job, chunkSnap, ctx, outcomes, { now = new Date().toISOString(), next = null } = {}) {
+  const counts = { processed: outcomes.length, succeeded: 0, failed: 0, skipped: 0 };
+  const extra = {};
+  const problems = [];
+  for (const o of outcomes) {
+    counts[o.outcome] += 1;
+    if (o.counter) extra[o.counter] = (extra[o.counter] || 0) + 1;
+    if (o.outcome !== "succeeded") problems.push({ contact_id: o.id, label: o.label, reason: o.reason, outcome: o.outcome });
+  }
+  if (problems.length) ctx.errors = rec.capErrors(ctx.errors, problems);
+  const inc = (n) => FieldValue.increment(n);
+  batch.update(chunkSnap.ref, { status: "done", done_at: now, counts: { ...counts, ...extra } });
+  if (next) {
+    const seq = (Number(chunkSnap.data().seq) || 0) + 1;
+    batch.set(chunkRef(job.id, seq), {
+      bulk_action_id: job.id, sub_account_id: job.sub_account_id, seq, ids: [], sweep: next, status: "pending", attempts: 0, created_at: now,
+    });
+  }
+  batch.update(db.collection("BulkAction").doc(job.id), {
+    ...Object.fromEntries(Object.entries({ ...counts, ...extra }).filter(([, v]) => v).map(([k, v]) => [`stats.${k}`, inc(v)])),
+    ...(problems.length ? { errors: ctx.errors, error_count: inc(problems.length) } : {}),
+    ...(next ? { chunk_count: inc(1) } : {}),
+    updated_at: now,
+  });
+  return { counts, extra };
+}
+
+/** What the Recycle Bin and tag jobs (binJob.js, tagJob.js) use of this module for one chunk. */
+function chunkKit(job, chunkSnap, ctx) {
+  const now = new Date().toISOString();
+  return {
+    nameOf,
+    bulkActor,
+    stampOf: (j) => stampFields(bulkActor(j)),
+    addSnapshots: (batch, contacts) => addSnapshots(batch, job, chunkSnap.data(), contacts, now),
+    finishChunk: (batch, outcomes, { next = null } = {}) => finishChunk(batch, job, chunkSnap, ctx, outcomes, { now, next }),
+  };
+}
+
+/** Runs one chunk: everything it writes, plus its counters, in one batch. Returns { counts, extra }. */
 async function runChunk(job, chunkSnap, ctx) {
   if (job.params?.op === "import") return importJob.runImportChunk(job, chunkSnap, ctx, { enrollChunk, loadContacts });
+  if (binJob.isBinJob(job)) return binJob.runBinChunk(job, chunkSnap, ctx, chunkKit(job, chunkSnap, ctx));
+  if (tagJob.isTagJob(job)) return tagJob.runTagChunk(job, chunkSnap, ctx, chunkKit(job, chunkSnap, ctx));
   const chunk = chunkSnap.data();
-  const actionRef = db.collection("BulkAction").doc(job.id);
   const now = new Date().toISOString();
   const { found, missing } = await loadContacts(chunk.ids || [], job.sub_account_id);
   const outcomes = missing.map((id) => ({ id, outcome: "skipped", reason: MISSING }));
@@ -357,17 +450,7 @@ async function runChunk(job, chunkSnap, ctx) {
     if (deleting.length) {
       await recycleBin().keepDeleted(deleting, { actor: bulkActor(job), bulkAction: { id: job.id, title: job.title }, agencyId: job.agency_id || null });
     }
-    if (OPS[job.params.op].snapshot && changing.length) {
-      const parts = splitForSnapshot(changing.map(({ c }) => c));
-      parts.forEach((contacts, k) => {
-        const part = parts.length > 1 ? `${chunk.seq + 1}.${k + 1}` : `${chunk.seq + 1}`;
-        batch.set(db.collection("VersionSnapshot").doc(), {
-          sub_account_id: job.sub_account_id, scope: "contacts", payload: { contacts },
-          summary: `Before bulk action "${job.title}" (part ${part} of ${job.chunk_count || 1}, ${plural(contacts.length, "contact", "contacts")})`,
-          created_by_name: job.created_by?.name || "Bulk action", created_date: now, bulk_action_id: job.id,
-        });
-      });
-    }
+    if (OPS[job.params.op].snapshot && changing.length) addSnapshots(batch, job, chunk, changing.map(({ c }) => c), now);
     // Audit log: changed contacts carry the bulk action's stamp (the Contact audit trigger names the person who ran it,
     // "Bulk Action"); deleted ones get their entry here, in the same batch (a deleted document carries no stamp).
     const actor = bulkActor(job);
@@ -385,24 +468,9 @@ async function runChunk(job, chunkSnap, ctx) {
     }
   }
 
-  const counts = { processed: outcomes.length, succeeded: 0, failed: 0, skipped: 0 };
-  const extra = {};
-  const problems = [];
-  for (const o of outcomes) {
-    counts[o.outcome] += 1;
-    if (o.counter) extra[o.counter] = (extra[o.counter] || 0) + 1;
-    if (o.outcome !== "succeeded") problems.push({ contact_id: o.id, label: o.label, reason: o.reason, outcome: o.outcome });
-  }
-  if (problems.length) ctx.errors = rec.capErrors(ctx.errors, problems);
-  const inc = (n) => FieldValue.increment(n);
-  batch.update(chunkSnap.ref, { status: "done", done_at: now, counts: { ...counts, ...extra } });
-  batch.update(actionRef, {
-    ...Object.fromEntries(Object.entries({ ...counts, ...extra }).filter(([, v]) => v).map(([k, v]) => [`stats.${k}`, inc(v)])),
-    ...(problems.length ? { errors: ctx.errors, error_count: inc(problems.length) } : {}),
-    updated_at: now,
-  });
+  const result = finishChunk(batch, job, chunkSnap, ctx, outcomes, { now });
   await batch.commit();
-  return { counts, extra };
+  return result;
 }
 
 async function markChunkFailed(job, chunkSnap, ctx, err) {
@@ -415,6 +483,13 @@ async function markChunkFailed(job, chunkSnap, ctx, err) {
   const reason = `Could not be saved after ${MAX_CHUNK_ATTEMPTS} tries: ${String(err?.message || "server error").slice(0, 200)}`;
   const ids = chunk.ids || [];
   const batch = db.batch();
+  if (chunk.sweep) {
+    // A sweep chunk is the only way to the rest of the work: the job stops here (finalize says how far it got).
+    batch.update(chunkSnap.ref, { status: "failed", attempts, last_error: reason });
+    batch.update(db.collection("BulkAction").doc(job.id), { sweep_failed: reason, updated_at: new Date().toISOString() });
+    await batch.commit();
+    return true;
+  }
   if (job.params?.op === "import") {
     // An import chunk: its rows (or, in the workflow stage, adding its contacts to the workflow) failed for good.
     const enrolling = chunk.stage === "enroll";
@@ -463,9 +538,14 @@ async function cancelPendingChunks(actionId) {
   }
 }
 
-async function finalize(actionId, { cancelled = false, failReason = null } = {}) {
+async function finalize(actionId, { cancelled = false, failReason: failed = null } = {}) {
   const ref = db.collection("BulkAction").doc(actionId);
   const cur = (await ref.get()).data();
+  // A sweep job whose next page could not be saved (markChunkFailed) ends as failed, saying how far it got.
+  const sweepStop = !failed && cur.sweep_failed
+    ? `Stopped after ${(Number(cur.stats?.processed) || 0).toLocaleString("en-US")}${cur.total ? ` of about ${Number(cur.total).toLocaleString("en-US")}` : ""}: ${cur.sweep_failed} Start it again to do the rest.`
+    : null;
+  const failReason = failed || sweepStop;
   const isCancelled = !failReason && (cancelled || Boolean(cur.cancel_requested_at) || cur.status === "cancelled");
   const isImport = cur.params?.op === "import";
   if (isCancelled || failReason) {
@@ -474,12 +554,20 @@ async function finalize(actionId, { cancelled = false, failReason = null } = {})
   }
   const completedAt = new Date().toISOString();
   const status = failReason ? "failed" : rec.finalStatus(cur.stats, { cancelled: isCancelled });
+  // A sweep job's total was a count taken at the start: once it ran to the end, it is what it really went through.
+  const doneAll = cur.sweep && !isCancelled && !failReason;
   await ref.update({
     status, completed_at: completedAt, duration_ms: rec.durationMs(cur.started_at || cur.created_at, completedAt),
     lease_until: null, next_run_at: null, cancellable: false, updated_at: completedAt,
+    ...(doneAll ? { total: Number(cur.stats?.processed) || 0 } : {}),
     ...(failReason ? { last_error: failReason, errors: rec.capErrors(cur.errors, [{ reason: failReason, outcome: "failed" }]), error_count: FieldValue.increment(1) } : {}),
   });
   if (isImport) await importJob.finishImport(actionId).catch((err) => console.error(`[bulkJobs] ${actionId}: import list / activity not written:`, err?.message || err));
+  if (binJob.isBinJob(cur)) {
+    const job = { id: actionId, ...cur };
+    await binJob.afterBinJob(job, { status, stats: cur.stats, actor: bulkActor(job) })
+      .catch((err) => console.error(`[bulkJobs] ${actionId}: Recycle Bin audit entry not written:`, err?.message || err));
+  }
   await rec.recordAudit(actionId);
   return status;
 }
@@ -742,13 +830,18 @@ async function handleBulkJobs(request) {
   if (action === "import_commit") return importJob.commitImport(request, data);
   // Contacts > Recycle Bin (recycleBin/service.js checks the permissions: delete to see / restore, admin to purge).
   if (action === "recycle_bin") return require("./recycleBin/service").handleRecycleBin(request, data);
-  throw new HttpsError("invalid-argument", "action must be start, import_start, import_rows, import_commit, audit or recycle_bin.");
+  // ...and its bulk operations as jobs (recycleBin/binJob.js, the same permissions); tag rename / delete across contacts
+  // (contacts/tagJob.js, contacts "edit").
+  const deps = { guard, rateLimit: require("./lib/rateLimit").enforceRateLimit, launchJob };
+  if (action === "recycle_bin_job") return binJob.startBinJob(request, data, deps);
+  if (action === "tag_job") return tagJob.startTagJob(request, data, deps);
+  throw new HttpsError("invalid-argument", "action must be start, import_start, import_rows, import_commit, audit, recycle_bin, recycle_bin_job or tag_job.");
 }
 
 const bulkJobs = onCall({ timeoutSeconds: 120, memory: "512MiB" }, handleBulkJobs);
 
 module.exports = {
   bulkJobs,
-  handleBulkJobs, startJob, processJob, cancelJob, closeBrowserJob, schedulerTick, splitForSnapshot, planContact, prepareParams,
+  handleBulkJobs, startJob, launchJob, processJob, cancelJob, closeBrowserJob, schedulerTick, splitForSnapshot, planContact, prepareParams,
   controlScheduledJob, OPS, FIELDS, SCHEDULABLE, MAX_JOB_ITEMS, CHUNK_SIZE, STALE_BROWSER_MS, BROWSER_CANCEL_AFTER_MS,
 };

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Search, Plus, Pencil, Trash2, X, ChevronDown, ChevronRight, ArrowDown, ArrowUp,
   Loader2, FolderPlus, Tag as TagIcon, Palette, GitFork, CornerDownRight,
@@ -7,11 +7,13 @@ import {
 import { cn } from "@/lib/utils";
 import { PageHeader, PageTabs, Segmented, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
-import { doc, updateDoc, getDoc, writeBatch } from "firebase/firestore";
+import { doc, updateDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { isLargeAccount, loadAccountContacts } from "@/lib/contactsData";
-import { countTagged, countTags, forEachTaggedContactPage } from "@/lib/accountStats";
-import { chunk, retagged, tagsOfContacts } from "@/lib/accountStatsModel";
+import { loadAccountContacts } from "@/lib/contactsData";
+import { countTags } from "@/lib/accountStats";
+import { tagsOfContacts } from "@/lib/accountStatsModel";
+import { startTagJob, watchBulkAction } from "@/lib/bulkActions";
+import { runningProgressLine } from "@/lib/bulkActionModel";
 import { captureSnapshot, isPermissionDenied } from "@/utils/versionHistory";
 import {
   Dialog,
@@ -127,6 +129,12 @@ export default function TagsManager({ accountId }) {
   // A sub-account too large to list every contact: how many there are, and how many tags have been counted so far.
   const [largeTotal, setLargeTotal] = useState(null);
   const [counting, setCounting] = useState(null); // { done, total }
+  // Tag jobs this page follows (stopped when it closes; the jobs themselves carry on on the server).
+  const tagJobWatchers = useRef(new Set());
+  useEffect(() => {
+    const watchers = tagJobWatchers.current;
+    return () => { watchers.forEach((stop) => stop()); watchers.clear(); };
+  }, []);
 
   // Load ACTUAL tags present on this sub-account and its contacts
   useEffect(() => {
@@ -330,42 +338,44 @@ export default function TagsManager({ accountId }) {
     }
   };
 
-  // Contacts helper: rename or remove tag across all contacts in this sub-account
-  const updateContactsTag = async (oldTagName, newTagName = null) => {
-    const toastId = `tag-contacts-${oldTagName.toLowerCase()}`;
-    let changed = 0;
-    let progressShown = false;
-    // Firestore takes at most 500 writes per batch.
-    const save = async (contacts) => {
-      const updates = contacts
-        .map(c => ({ id: c.id, tags: retagged(c.tags, oldTagName, newTagName) }))
-        .filter(u => u.tags);
-      for (const part of chunk(updates, 400)) {
-        const batch = writeBatch(db);
-        part.forEach(u => batch.update(doc(db, "Contact", u.id), { tags: u.tags }));
-        await batch.commit();
-        changed += part.length;
-      }
-    };
+  /**
+   * Renames a tag on every contact ({ op: "rename", tag, to }) or takes tags off them ({ op: "delete", tags }). It runs
+   * on the server as a bulk job (functions/src/contacts/tagJob.js): closing this tab or switching sub-account does not
+   * stop it. A toast follows its progress while the page is open; the Bulk Actions tab, the header indicator and a
+   * bell entry when it ends show it everywhere. Never throws: the tag list itself is already saved.
+   */
+  const runTagJob = async (request) => {
+    const what = request.op === "rename" ? `"${request.tag}"` : request.tags.length === 1 ? `"${request.tags[0]}"` : `${request.tags.length} tags`;
+    const toastId = `tag-job-${request.op}-${(request.tag || request.tags.join(",")).toLowerCase()}`;
     try {
-      if (!(await isLargeAccount(accountId))) {
-        const { contacts, complete } = await loadAccountContacts(accountId);
-        if (complete) {
-          await save(contacts);
+      const r = await startTagJob({ accountId, ...request });
+      if (!r?.actionId) return; // no contact carries it
+      toast.loading(`${r.title}: running on the server. You can close this tab.`, { id: toastId });
+      let done = false;
+      let stop = null;
+      const end = () => {
+        done = true;
+        if (stop) { stop(); tagJobWatchers.current.delete(stop); }
+      };
+      stop = watchBulkAction(r.actionId, (v) => {
+        if (done) return;
+        if (v.running) {
+          toast.loading(`${v.title} · ${runningProgressLine(v)}`, { id: toastId });
           return;
         }
-      }
-      // Large sub-account: page through the contacts that carry the tag, a few hundred at a time.
-      const total = await countTagged(accountId, oldTagName).catch(() => null);
-      await forEachTaggedContactPage(accountId, oldTagName, async (docs) => {
-        await save(docs.map(d => ({ id: d.id, ...d.data() })));
-        progressShown = true;
-        toast.loading(`${newTagName ? "Renaming" : "Removing"} "${oldTagName}" on contacts: ${changed.toLocaleString()}${total ? ` of ${total.toLocaleString()}` : ""}`, { id: toastId });
+        const n = Number(v.stats?.succeeded) || 0;
+        const on = `${n.toLocaleString()} contact${n === 1 ? "" : "s"}`;
+        const verb = request.op === "rename" ? `${what} renamed to "${request.to}" on ${on}` : `${what} removed from ${on}`;
+        if (v.status === "completed") toast.success(`${verb}.`, { id: toastId });
+        else if (v.status === "cancelled") toast.error(`Cancelled: ${verb}; the others still carry it.`, { id: toastId });
+        else toast.error(`${verb}, then it stopped: ${v.lastError || "some contacts could not be changed"}. See Contacts > Bulk Actions.`, { id: toastId });
+        end();
       });
-      if (progressShown) toast.success(`"${oldTagName}" ${newTagName ? "renamed" : "removed"} on ${changed.toLocaleString()} contact${changed === 1 ? "" : "s"}`, { id: toastId });
+      if (done) stop();
+      else tagJobWatchers.current.add(stop);
     } catch (err) {
-      console.warn("Failed to update contacts tag:", err);
-      if (progressShown || changed) toast.error(`Stopped after ${changed.toLocaleString()} contacts: "${oldTagName}" is still on the others. Try again.`, { id: toastId });
+      console.warn("Tag job not started:", err);
+      toast.error(`Contacts still carry ${what}: ${err?.message || "the change could not be started"}. Try again.`, { id: toastId });
     }
   };
 
@@ -780,7 +790,7 @@ export default function TagsManager({ accountId }) {
       await saveToSubAccount(nextTags, categories);
 
       if (nameChanged) {
-        await updateContactsTag(tagToEdit.name, trimmed);
+        await runTagJob({ op: "rename", tag: tagToEdit.name, to: trimmed });
       }
 
       toast.success("Tag updated successfully");
@@ -827,7 +837,7 @@ export default function TagsManager({ accountId }) {
       await saveToSubAccount(nextTags, categories);
 
       // Remove from contacts
-      await updateContactsTag(tagToDelete.name, null);
+      await runTagJob({ op: "delete", tags: [tagToDelete.name] });
 
       toast.success(`Tag "${tagToDelete.name}" deleted`);
       setShowDeleteTagModal(false);
@@ -848,9 +858,8 @@ export default function TagsManager({ accountId }) {
       const tagsToDeleteList = tags.filter(t => selectedTags.includes(t.id));
       const deletedIds = new Set(selectedTags);
 
-      for (const t of tagsToDeleteList) {
-        await updateContactsTag(t.name, null);
-      }
+      // One server job takes all of them off the contacts.
+      await runTagJob({ op: "delete", tags: tagsToDeleteList.map((t) => t.name) });
 
       // Promote any children of deleted tags to root
       const nextTags = tags
@@ -2151,14 +2160,15 @@ export default function TagsManager({ accountId }) {
               <ShieldAlert aria-hidden="true" className="w-5 h-5 text-red-500" />
               Delete Tag
             </DialogTitle>
-            <DialogDescription className="text-xs text-ink-3 mt-1 space-y-2">
+            <DialogDescription asChild>
+              <div className="text-xs text-ink-3 mt-1 space-y-2">
               <p>
                 Are you sure you want to delete the tag{" "}
                 <span className="font-semibold text-ink">"{tagToDelete?.name}"</span>?
               </p>
               {tagToDelete?.contact_count > 0 && (
                 <p className="text-amber-300 bg-amber-500/10 p-2 rounded-md border border-amber-500/30">
-                  ⚠️ This tag is currently assigned to <strong>{tagToDelete.contact_count} contact(s)</strong>. It will be removed from all of them.
+                  ⚠️ This tag is currently assigned to <strong>{tagToDelete.contact_count} contact(s)</strong>. It is taken off all of them on the server: closing this tab does not stop it.
                 </p>
               )}
               {tagToDelete && (tagChildrenMap.get(tagToDelete.id) || []).length > 0 && (
@@ -2166,6 +2176,7 @@ export default function TagsManager({ accountId }) {
                   ℹ️ This tag has <strong>{(tagChildrenMap.get(tagToDelete.id) || []).length} sub-tag(s)</strong>. They will automatically be converted to top-level tags so your sub-tags are preserved.
                 </p>
               )}
+              </div>
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="pt-3">

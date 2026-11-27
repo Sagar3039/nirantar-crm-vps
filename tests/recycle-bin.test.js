@@ -59,3 +59,17 @@ describe('Bulk Actions log: undo a bulk delete', () => {
     assert.equal(M.canUndoBulkDelete(view({ createdAt: now - 40 * 86400000 }), now), false);
   });
 });
+
+describe('Recycle Bin server jobs: the toast when one ends', () => {
+  const job = (type, status, stats, extra = {}) => ({ type, status, stats: { processed: 0, succeeded: 0, failed: 0, skipped: 0, ...stats }, ...extra });
+  it('says what was done, and what was not', () => {
+    assert.deepEqual(M.binJobMessage(job('contacts_restore', 'completed', { succeeded: 2 })), { ok: true, text: 'Restored 2 contacts.' });
+    assert.deepEqual(M.binJobMessage(job('contacts_restore', 'completed', { succeeded: 1, skipped: 2 })), { ok: true, text: 'Restored 1 contact. 2 were already back or no longer in the Recycle Bin.' });
+    assert.deepEqual(M.binJobMessage(job('contacts_restore', 'completed', { skipped: 1 })), { ok: false, text: 'Nothing restored: 1 was already back or no longer in the Recycle Bin.' });
+    assert.deepEqual(M.binJobMessage(job('contacts_purge', 'completed', { succeeded: 3 })), { ok: true, text: 'Deleted 3 contacts forever.' });
+    assert.deepEqual(M.binJobMessage(job('contacts_bin_empty', 'completed', { succeeded: 4 })), { ok: true, text: 'Emptied the Recycle Bin: 4 contacts deleted forever.' });
+    assert.deepEqual(M.binJobMessage(job('contacts_bin_empty', 'cancelled', { succeeded: 200 })), { ok: true, text: 'Emptied the Recycle Bin: 200 contacts deleted forever. Cancelled before the end.' });
+    assert.deepEqual(M.binJobMessage(job('contacts_purge', 'failed', {}, { lastError: 'Server busy' })), { ok: false, text: 'Server busy' });
+    assert.equal(M.binJobMessage(job('contacts_restore', 'completed_with_errors', { succeeded: 5, failed: 1 })).ok, false);
+  });
+});

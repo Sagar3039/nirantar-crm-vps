@@ -32,6 +32,26 @@ const call = async (name, data) => (await httpsCallable(functions, name)(data)).
 export const startContactsJob = ({ accountId, op, contactIds, params = null, origin = "contacts", schedule = null }) =>
   call("bulkJobs", { action: "start", accountId, op, contactIds, params, origin, ...(schedule && schedule.mode !== "now" ? { schedule } : {}) });
 
+/**
+ * Settings > Tags: rename a tag on every contact ({ op: "rename", tag, to }) or take tags off them ({ op: "delete",
+ * tags }) as a server job (functions/src/contacts/tagJob.js). -> { actionId, total, title }; actionId is null when no
+ * contact carries the tag.
+ */
+export const startTagJob = ({ accountId, op, tag = null, to = null, tags = null }) =>
+  call("bulkJobs", { action: "tag_job", accountId, op, ...(op === "rename" ? { tag, to } : { tags }) });
+
+/**
+ * Follows one BulkAction record while this page is open: onChange(normalized view) on every change. Returns the
+ * function that stops following it.
+ */
+export function watchBulkAction(actionId, onChange) {
+  if (!actionId) return () => {};
+  return onSnapshot(doc(db, "BulkAction", actionId), (snap) => {
+    const a = typeof snap.data === "function" ? snap.data() : null;
+    if (a) onChange(normalizeAction({ id: snap.id || actionId, ...a }));
+  }, (err) => console.debug("Bulk action not readable:", err?.code || err?.message || err));
+}
+
 const zoneCache = new Map(); // accountId -> SubAccount.timezone ("" when unset)
 
 /**
