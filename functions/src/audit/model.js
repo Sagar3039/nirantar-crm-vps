@@ -139,6 +139,7 @@ const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
  */
 const IGNORED_KEYS = new Set([
   "updated_at", "updated_date", "updatedAt", "modified_at", "last_used_at", "last_activity_at", "last_activity_type",
+  "conversation_number", // the number a contact last talked with (conversations/conversationNumber.js), kept by the server
   "automation_meta", "updated_by", "updated_by_source", "updated_by_at", "updated_by_ref", "updated_by_name",
   "score", "lead_score", "score_updated_at", "version", "_version", "schema_version", "rev", "revision",
   "reminders_sent", "lease_until", "next_run_at", "heartbeat_at", "stats", "metrics", "counters", "sync_state",

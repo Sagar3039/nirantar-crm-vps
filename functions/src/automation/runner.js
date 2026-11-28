@@ -579,6 +579,8 @@ async function actionSendSms(cfg, run) {
       message,
       ...(content.mediaUrls.length ? { mediaUrls: content.mediaUrls } : {}),
       fallbackFrom: true,
+      // "Default number" in the step: the number this contact last talked with, else the sub-account default.
+      contactId: contact.id,
     });
   } catch (err) {
     throw providerError(err);
@@ -602,6 +604,8 @@ async function actionSendSms(cfg, run) {
     status: sent.queued ? "queued" : "sent", // updated by smsStatusCallback / msg91Webhook; queued = promotional MSG91 SMS waiting for 10:00 IST
     provider_sid: sid,
     direction: "outbound",
+    to_number: formattedTo,
+    ...(sent.formattedFrom ? { from_number: sent.formattedFrom } : {}),
     ...(sent.provider === "msg91" ? { provider: "msg91", dlt_template_id: sent.dlt?.template_id || null } : {}),
     ...(sent.queued ? { queued_until: sent.send_after || null } : {}),
     automated: true, // sent by a workflow, not typed by a person: it must not mark the customer's message as read

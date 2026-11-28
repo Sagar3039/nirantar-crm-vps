@@ -2,7 +2,7 @@ const { onRequest } = require("firebase-functions/v2/https");
 const { db } = require("./lib/admin");
 const { FieldValue } = require("firebase-admin/firestore");
 const { isValidTwilioRequest } = require("./lib/twilioSignature");
-const { getTwilioCredDocForInbound } = require("./lib/credentialsStore");
+const { getTwilioCredDoc, getTwilioCredDocForInbound } = require("./lib/credentialsStore");
 const { getPhoneSearchCandidates } = require("./lib/guard");
 const { twilioStatusPatch } = require("./lib/messageStatus");
 const { parseOptKeyword, optKeywordToken, customOptOutWords, applyOptKeyword, optConfirmationText, twimlMessage, twilioMediaAttachments } = require("./conversations/helpers");
@@ -207,6 +207,10 @@ async function saveInboundSms({ cred, from, to, body = "", messageSid = null, at
       .catch((err) => console.warn("[smsInbound] seen marker not written:", err?.message));
   }
   console.log(`[smsInbound] Saved ${recovered ? "recovered " : ""}inbound Activity ${activityRef.id} for contact ${contactId}`);
+  // The number the contact texted becomes the one we answer from (SMS / MMS; WhatsApp has its own sender).
+  if (!isWhatsApp && to) {
+    await require("./conversations/conversationNumber").recordConversationNumber(db, { contactId, cred, number: to, source: "inbound_sms", at: receivedIso });
+  }
   if (!optKeyword) await recordBulkReply({ accountId, contactId, channel: isWhatsApp ? "whatsapp" : "sms", now: received.getTime() || Date.now() });
 
   await require("./billing/hooks").recordInboundSms(accountId, {
@@ -347,14 +351,38 @@ async function applyTwilioStatus({ accountId, messageSid, status, errorCode = nu
   });
 }
 
+/**
+ * The credentials (and sub-account) a delivery report belongs to. Several sub-accounts can share one Twilio account,
+ * and on a status report `To` is the CUSTOMER's number, so matching by `To` (as for an incoming text) never found the
+ * sending sub-account and fell back to the first one on that Twilio account: every other sub-account's reports were
+ * then dropped (its messages stayed "Sent", never "Delivered"). The message's own Activity (MessageSid is unique)
+ * names the sub-account, accepted only when that sub-account uses the Twilio account that reported; otherwise the
+ * sub-account owning our sending number (`From`).
+ */
+async function statusReportCred(body = {}) {
+  const { MessageSid: messageSid, AccountSid: accountSid } = body;
+  if (!accountSid) return null;
+  if (messageSid) {
+    try {
+      const snap = await db.collection("Activity").where("provider_sid", "==", String(messageSid)).limit(1).get();
+      const subId = snap.empty ? null : snap.docs[0].data().sub_account_id;
+      if (subId) {
+        const cred = await getTwilioCredDoc(subId);
+        if (cred && cred.account_sid === accountSid) return { ...cred, sub_account_id: subId };
+      }
+    } catch (err) {
+      console.warn("[smsStatusCallback] Activity lookup failed, matching by number:", err?.message);
+    }
+  }
+  return getTwilioCredDocForInbound(accountSid, body.From, body.To);
+}
+
 const smsStatusCallback = onRequest(async (req, res) => {
   const messageSid = req.body.MessageSid;
   const messageStatus = req.body.MessageStatus;
   const errorCode = req.body.ErrorCode;
-  const accountSid = req.body.AccountSid;
-  const to = req.body.To;
 
-  const cred = await getTwilioCredDocForInbound(accountSid, to);
+  const cred = await statusReportCred(req.body);
   if (!cred || !isValidTwilioRequest(req, cred.auth_token, { functionName: "smsStatusCallback" })) {
     res.status(403).send("Invalid Twilio signature");
     return;
@@ -382,5 +410,5 @@ const smsStatusCallback = onRequest(async (req, res) => {
 
 module.exports = {
   smsInbound, smsStatusCallback, applyTwilioStatus, recordBulkDelivery, recordBulkReply, handleOptKeyword, resolveOptKeyword,
-  saveInboundSms, inboundSeen, findContactDocByPhone, SEEN_COLLECTION: SEEN,
+  saveInboundSms, inboundSeen, findContactDocByPhone, statusReportCred, SEEN_COLLECTION: SEEN,
 };

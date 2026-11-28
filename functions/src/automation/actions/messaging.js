@@ -153,6 +153,7 @@ async function runWhatsApp(cfg, run, H) {
     contact_id: contact.id, contact_name: H.contactName(contact), sub_account_id: automation.sub_account_id,
     owner_email: "", owner_name: label, sender_id: automation.owner_uid || null, sender_name: label, sender_email: "",
     status: "sent", provider_sid: res.sid, direction: "outbound", automated: true,
+    ...(res.formattedTo ? { to_number: res.formattedTo } : {}), ...(res.formattedFrom ? { from_number: res.formattedFrom } : {}),
     template_id: content.templateId, automation_id: automation.id, automation_name: automation.name || "", automation_run_id: runId,
     created_date: new Date().toISOString(),
   });

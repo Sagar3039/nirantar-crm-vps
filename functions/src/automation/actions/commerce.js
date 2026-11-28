@@ -31,11 +31,11 @@ const deps = {
       const notify = {
         email: ({ accountId, to, subject, html, text, replyTo, senderName, category }) => require("../../email").sendEmailInternal({ to, subject, html, text, subAccountId: accountId, replyTo, senderName, category: category || "invoice", disableTracking: true }),
         async sms({ accountId, to, message, contactId }) {
-          const res = await require("../../twilioMessaging").deliverSms(accountId, { to, message });
+          const res = await require("../../twilioMessaging").deliverSms(accountId, { to, message, contactId: contactId || null });
           await db.collection("Activity").add({
             type: "sms", title: `SMS Sent to ${res.formattedTo || to}`, description: message, contact_id: contactId || null, sub_account_id: accountId,
             sender_name: "Payments", owner_name: "Payments", status: "sent", provider_sid: res.sid || null, direction: "outbound", automated: true,
-            to_number: res.formattedTo || to, source: "payments", created_date: new Date().toISOString(),
+            to_number: res.formattedTo || to, ...(res.formattedFrom ? { from_number: res.formattedFrom } : {}), source: "payments", created_date: new Date().toISOString(),
           }).catch((err) => console.warn("[automation] invoice SMS activity not logged:", err?.message));
           return res;
         },
@@ -98,7 +98,7 @@ async function runOtp(cfg, run, H) {
     } catch (err) {
       throw H.providerError(err);
     }
-    await H.db.collection("Activity").add({ ...activity, type: res.isWhatsApp ? "whatsapp" : "sms", title: `SMS Sent to ${res.formattedTo}`, description: message.replace(code, "••••••"), provider_sid: res.sid });
+    await H.db.collection("Activity").add({ ...activity, type: res.isWhatsApp ? "whatsapp" : "sms", title: `SMS Sent to ${res.formattedTo}`, description: message.replace(code, "••••••"), provider_sid: res.sid, ...(res.formattedTo ? { to_number: res.formattedTo } : {}), ...(res.formattedFrom ? { from_number: res.formattedFrom } : {}) });
     return `One-time code saved to ${where} and sent by SMS to ${res.formattedTo}.`;
   }
   const subject = (await renderOtp(run, H, cfg.subject || "Your verification code", code)).replace(/[\r\n]+/g, " ").trim();

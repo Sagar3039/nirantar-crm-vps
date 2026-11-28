@@ -207,7 +207,12 @@ export function partiesOf(src, { contactName = "" } = {}) {
     add("to", "To", inbound ? OUR_CHAT[type] : who);
     return rows;
   }
-  add("from", "From", stripWa(src.from_number), inbound ? who : "Your number");
+  // Texts sent before the sender was stored (only a Twilio delivery report filled it in, and on a Twilio account shared
+  // by several sub-accounts those reports did not arrive): say so instead of leaving From out.
+  const phoneLike = (v) => (/^\+?[\d\s()-]{7,}$/.test(stripWa(v)) ? stripWa(v) : "");
+  const ours = stripWa(src.from_number) || (!inbound ? phoneLike(src.from) : "");
+  if (ours || inbound) add("from", "From", ours, inbound ? who : "Your number");
+  else if (src.provider !== "msg91" && clean(src.to_number)) add("from", "From", "Not recorded", "This older message did not save the number it was sent from");
   add("to", "To", stripWa(src.to_number), inbound ? "Your number" : who);
   return rows;
 }
