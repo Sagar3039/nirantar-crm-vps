@@ -19,6 +19,7 @@ import {
   coerceCustomFieldValue, parseImportDate, detectDateOrder,
 } from "./customFieldValues.js";
 import { eachInSlices } from "./importRun.js";
+import { mergeTags } from "./tagNames.js";
 
 const N = normalizeFieldName;
 
@@ -247,7 +248,8 @@ function recordBuilder({ rows = [], mapping = [], fields = contactImportFields()
       }
       switch (f.kind) {
         case "match": contact._contact_id = cell; break;
-        case "tags": contact.tags = Array.from(new Set([...(contact.tags || []), ...splitList(cell)])); break;
+        // Several tag columns: "Lead" in one and "lead" in another is one tag (the first spelling stays).
+        case "tags": contact.tags = mergeTags(contact.tags, splitList(cell)); break;
         case "status": {
           const s = parseContactStatus(cell);
           if (s.error) warnings.push(s.error);

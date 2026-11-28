@@ -101,7 +101,9 @@ function cleanContactInput(body, { partial = false } = {}) {
     if (!Array.isArray(body.tags) || body.tags.length > 50 || body.tags.some((t) => typeof t !== "string")) {
       throw new ApiError(400, "invalid_tags", "tags must be an array of up to 50 strings.");
     }
-    out.tags = Array.from(new Set(body.tags.map((t) => t.trim().slice(0, 100)).filter(Boolean)));
+    // Once each whatever the case: ["Lead", "lead "] is one tag, "Lead" (the first spelling).
+    const seen = new Set();
+    out.tags = body.tags.map((t) => t.trim().slice(0, 100)).filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()));
   }
   if (body.custom_fields !== undefined) {
     const cf = body.custom_fields;

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeUid } from "@/lib/assignees";
 import { splitImportRows, RUNNING_STATUSES } from "@/lib/bulkActionModel";
+import { mergeTags } from "@/lib/tagNames";
 import { dialCodes, forgetContactCount } from "@/lib/contactsData";
 import { stampImportIds } from "@/lib/importDuplicates";
 import { eachInSlices, runPool, withRetry, isTransientError } from "@/lib/importRun";
@@ -233,7 +234,8 @@ export async function runBackgroundImport({
     const extraTags = addTags && Array.isArray(selectedTags) ? selectedTags : [];
     if (extraTags.length > 0 || importListKey) {
       await eachInSlices(rows, (c) => {
-        if (extraTags.length > 0) c.tags = Array.from(new Set([...(c.tags || []), ...extraTags]));
+        // The file's "lead" and the chosen "Lead" are one tag: the file's spelling stays.
+        if (extraTags.length > 0) c.tags = mergeTags(c.tags, extraTags);
         if (importListKey) c.import_lists = [importListKey];
       });
     }

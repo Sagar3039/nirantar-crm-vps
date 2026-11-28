@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Plus, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,9 @@ import { addTagsCaseInsensitive } from "@/utils/validation";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import TagBadge from "@/components/common/TagBadge";
+import TagSuggestInput from "@/components/common/TagSuggestInput";
+import useAccountTags from "@/hooks/useAccountTags";
+import { canonicalTagText, mergeTags, tagKey } from "@/lib/tagNames";
 import { startContactsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
 import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
@@ -17,13 +20,16 @@ import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from 
  * HighLevel, in the sub-account's time zone); `onApplied(contactIds, tags, merge)` lets a page show the new tags right
  * away when they are added at once (merge(currentTags) -> tags after the change).
  */
+// A stable default: a new [] each render re-ran the loading effect below forever (and cleared the picked tags).
+const NO_TAGS = [];
+
 export default function BulkTagModal({
   open,
   onClose,
   selectedCount,
   selectedContacts = [],
   accountId,
-  tagsMeta: initialTagsMeta = [],
+  tagsMeta: initialTagsMeta = NO_TAGS,
   onComplete,
   onApplied,
   timeZone: knownTz = null,
@@ -36,6 +42,9 @@ export default function BulkTagModal({
   const [searchTag, setSearchTag] = useState("");
   const [saving, setSaving] = useState(false);
   const [loadingTags, setLoadingTags] = useState(false);
+  // Suggestions while typing: the tags listed below first (they carry colours), then the rest of the saved list.
+  const { tags: savedTags } = useAccountTags(open ? accountId : null);
+  const knownTags = useMemo(() => [...availableTags, ...savedTags], [availableTags, savedTags]);
 
   // Fetch sub-account tags metadata if not provided
   useEffect(() => {
@@ -80,47 +89,22 @@ export default function BulkTagModal({
     }
   };
 
-  // Add custom tag from input
-  const handleAddCustomTag = () => {
-    const parts = customTagInput
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean);
+  // Add custom tag(s) from the input (Enter, comma, a picked suggestion or the Add Tag button). One that exists
+  // already in another case or with extra spaces is added the way the sub-account spells it.
+  const handleAddCustomTag = (text = customTagInput) => {
+    const parts = canonicalTagText(text, knownTags).split(", ").filter(Boolean);
     if (parts.length === 0) return;
-
-    setSelectedTagsToAdd((prev) => {
-      const next = [...prev];
-      parts.forEach((p) => {
-        if (!next.some((t) => t.toLowerCase() === p.toLowerCase())) {
-          next.push(p);
-        }
-      });
-      return next;
-    });
-
+    setSelectedTagsToAdd((prev) => mergeTags(prev, parts));
     setCustomTagInput("");
   };
 
   const handleRemoveSelectedTag = (tagName) => {
-    setSelectedTagsToAdd((prev) =>
-      prev.filter((t) => t.toLowerCase() !== tagName.toLowerCase())
-    );
+    setSelectedTagsToAdd((prev) => prev.filter((t) => tagKey(t) !== tagKey(tagName)));
   };
 
   const handleSave = async () => {
     // If user has uncommitted text in customTagInput, add it
-    let finalTags = [...selectedTagsToAdd];
-    if (customTagInput.trim()) {
-      const parts = customTagInput
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean);
-      parts.forEach((p) => {
-        if (!finalTags.some((t) => t.toLowerCase() === p.toLowerCase())) {
-          finalTags.push(p);
-        }
-      });
-    }
+    const finalTags = mergeTags(selectedTagsToAdd, canonicalTagText(customTagInput, knownTags).split(", "));
 
     if (finalTags.length === 0) {
       toast.error("Please select or enter at least one tag.");
@@ -203,24 +187,24 @@ export default function BulkTagModal({
         <div className="space-y-1.5">
           <label htmlFor="bulk-tag-custom" className="block text-[12.5px] font-medium text-ink-2">New or Custom Tag</label>
           <div className="flex items-center gap-2">
-            <Input
+            <TagSuggestInput
+              as={Input}
               id="bulk-tag-custom"
+              className="min-w-0 flex-1"
               value={customTagInput}
-              onChange={(e) => setCustomTagInput(e.target.value)}
+              onChange={setCustomTagInput}
+              onCommit={handleAddCustomTag}
+              suggestions={knownTags}
+              exclude={selectedTagsToAdd}
+              commaCommits={false}
+              onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
               placeholder="e.g. VIP, Follow-up"
-              autoComplete="off"
               aria-describedby="bulk-tag-custom-hint"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  handleAddCustomTag();
-                }
-              }}
             />
             <Button
               type="button"
               variant="outline"
-              onClick={handleAddCustomTag}
+              onClick={() => handleAddCustomTag()}
               disabled={!customTagInput.trim()}
               className="shrink-0"
             >
@@ -228,7 +212,7 @@ export default function BulkTagModal({
               Add Tag
             </Button>
           </div>
-          <p id="bulk-tag-custom-hint" className="text-[12px] text-ink-3">Separate several tags with commas, then press Enter.</p>
+          <p id="bulk-tag-custom-hint" className="text-[12px] text-ink-3">Start typing to pick an existing tag, or separate several new tags with commas, then press Enter.</p>
         </div>
 
         {/* Existing tags */}

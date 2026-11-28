@@ -23,6 +23,9 @@ import useContactSearch from "@/components/conversations/useContactSearch";
 import { contactsOfCompany } from "@/components/conversations/companyContacts";
 import { CHAT_DND_TOGGLES, hasContactChannels } from "@/lib/conversationChannels";
 import { defaultCurrency, phoneExampleE164 } from "@/lib/localeDefaults";
+import TagSuggestInput from "@/components/common/TagSuggestInput";
+import useAccountTags from "@/hooks/useAccountTags";
+import { addTagsCaseInsensitive } from "@/utils/validation";
 
 const memberKey = (m) => (m ? m.id || m.uid || m.email : null);
 
@@ -181,6 +184,7 @@ export default function ConversationContextPanel({
   const [tags, setTags] = useState([]);
   const [tagInput, setTagInput] = useState("");
   const [showTagInput, setShowTagInput] = useState(false);
+  const { tags: knownTags } = useAccountTags(showTagInput ? accountId || contact?.sub_account_id : null);
   const [showFollowersMenu, setShowFollowersMenu] = useState(false);
   const [fieldSearch, setFieldSearch] = useState("");
   const [notes, setNotes] = useState([]);
@@ -625,13 +629,13 @@ export default function ConversationContextPanel({
 
   /* ── Tags ────────────── */
 
-  const addTag = async (e) => {
-    if (e.key !== "Enter") return;
-    const tag = tagInput.trim();
-    if (!tag || tags.includes(tag)) return;
-    const nextTags = [...tags, tag];
-    setTags(nextTags);
+  // Enter / comma / a picked suggestion (TagSuggestInput hands over the sub-account's spelling). "Lead" on the
+  // contact already: typing "lead " adds nothing (it used to add a second, lower-case copy).
+  const addTag = async (text) => {
+    const nextTags = addTagsCaseInsensitive(text, tags);
     setTagInput("");
+    if (nextTags.length === tags.length) return;
+    setTags(nextTags);
     try {
       await updateDoc(doc(db, "Contact", contact.id), { tags: nextTags, updated_at: new Date().toISOString() });
       onContactUpdated?.({ ...contact, tags: nextTags });
@@ -901,14 +905,17 @@ export default function ConversationContextPanel({
             )}
           </div>
           {showTagInput && (
-            <input
+            <TagSuggestInput
               autoFocus
+              className="mt-2"
               value={tagInput}
-              onChange={e => setTagInput(e.target.value)}
-              onKeyDown={addTag}
+              onChange={setTagInput}
+              onCommit={addTag}
+              suggestions={knownTags}
+              exclude={tags}
               aria-label="New tag"
               placeholder="Type a tag and press Enter"
-              className="mt-2 h-8 w-full rounded-lg border border-line-2 bg-surface-2 px-2.5 text-[13px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+              inputClassName="h-8 w-full rounded-lg border border-line-2 bg-surface-2 px-2.5 text-[13px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             />
           )}
         </div>

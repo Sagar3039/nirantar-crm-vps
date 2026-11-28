@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown, Plus, Search, User, Check, ExternalLink, Building2, History, Trash2, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import PhoneInput from "@/components/ui/phone-input";
 import TagBadge from "@/components/common/TagBadge";
+import TagSuggestInput from "@/components/common/TagSuggestInput";
+import useAccountTags from "@/hooks/useAccountTags";
 import { Button } from "@/components/ui/button";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 import { CHAT_DND_TOGGLES } from "@/lib/conversationChannels";
@@ -61,6 +63,9 @@ export default function ContactDetailsPanel({
 }) {
   const [search, setSearch] = useState("");
   const [showTagInput, setShowTagInput] = useState(false);
+  // Suggestions: the sub-account's tags (tags_meta first, with colours and parents), never read from its contacts.
+  const { tags: savedTags } = useAccountTags(contact?.sub_account_id);
+  const knownTags = useMemo(() => [...tagsMeta, ...savedTags], [tagsMeta, savedTags]);
   const [showFollowersMenu, setShowFollowersMenu] = useState(false);
 
   const text = (key, extra = "") => ({
@@ -303,48 +308,19 @@ export default function ContactDetailsPanel({
               )}
             </div>
             {showTagInput && (
-              <div className="relative mt-2">
-                <input
-                  autoFocus
-                  aria-label="New tag"
-                  autoComplete="off"
-                  value={tagInput}
-                  onChange={e => setTagInput(e.target.value)}
-                  onKeyDown={onAddTag}
-                  placeholder="Type a tag and press Enter…"
-                  className={lineInput}
-                />
-                {tagsMeta.length > 0 && tagInput.trim() && (
-                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-44 space-y-0.5 overflow-y-auto rounded-xl border border-line-2 bg-surface-2 p-1 shadow-[0_12px_32px_var(--shade-45)]">
-                    {tagsMeta
-                      .filter(m =>
-                        !tags.some(t => t.toLowerCase() === m.name.toLowerCase()) &&
-                        (m.name.toLowerCase().includes(tagInput.toLowerCase()) ||
-                         m.parent_name?.toLowerCase().includes(tagInput.toLowerCase()))
-                      )
-                      .slice(0, 6)
-                      .map(m => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => {
-                            onAddTag({ key: "Enter", preventDefault: () => {} }, m.name);
-                          }}
-                          className="group flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left hover:bg-surface-4"
-                        >
-                          <TagBadge
-                            tag={m.name}
-                            color={m.color}
-                            parentName={m.parent_name}
-                            showParent={Boolean(m.parent_name)}
-                            size="xs"
-                          />
-                          <span className="text-[11.5px] text-ink-3 group-hover:text-ink-2">Add</span>
-                        </button>
-                      ))}
-                  </div>
-                )}
-              </div>
+              <TagSuggestInput
+                className="mt-2"
+                autoFocus
+                aria-label="New tag"
+                value={tagInput}
+                onChange={setTagInput}
+                onCommit={(t) => onAddTag(null, t)}
+                suggestions={knownTags}
+                exclude={tags}
+                onKeyDown={onAddTag}
+                placeholder="Type a tag and press Enter…"
+                inputClassName={lineInput}
+              />
             )}
           </div>
         </section>

@@ -384,7 +384,7 @@ function planChunk(job, rows, existing) {
         if (k.startsWith("custom_fields.")) base.custom_fields = { ...(base.custom_fields || {}), [k.slice(14)]: v };
         else base[k] = v;
       }
-      if (extraTags?.length) base.tags = Array.from(new Set([...(base.tags || []), ...extraTags]));
+      if (extraTags?.length) base.tags = M.uniqueTags([...(base.tags || []), ...extraTags]);
       if (extraLists?.length) base.import_lists = Array.from(new Set([...(base.import_lists || []), ...extraLists]));
     } else ops.push({ kind: "update", row: step.row, target });
   }

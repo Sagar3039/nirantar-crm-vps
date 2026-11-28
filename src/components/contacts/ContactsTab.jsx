@@ -20,6 +20,8 @@ import { toast } from "sonner";
 import { exportContactsToCsv, downloadCsvFile } from "@/utils/csvHelper";
 import { validateContactForm, addTagsCaseInsensitive, withPendingTag } from "@/utils/validation";
 import TagBadge from "@/components/common/TagBadge";
+import TagSuggestInput from "@/components/common/TagSuggestInput";
+import useAccountTags from "@/hooks/useAccountTags";
 import ImportWizard from "@/components/contacts/ImportWizard";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
 import { auth } from "@/lib/firebase";
@@ -261,6 +263,7 @@ export default function ContactsTab() {
   // Sort contacts (contacts without a value - never active, no name - go last either way)
   const sorted = useMemo(() => sortContacts(filtered, sortField, sortDirection), [filtered, sortField, sortDirection]);
   const tagOptions = useMemo(() => contactTagOptions(contacts), [contacts]);
+  const { tags: knownTags } = useAccountTags(form.sub_account_id || targetAccountId, tagOptions);
   const activeSort = CONTACT_SORT_OPTIONS.find(o => o.field === sortField && o.dir === sortDirection);
   const setFilter = (key, value) => { setFilters(f => ({ ...f, [key]: value })); setPage(1); };
   const openContact = (c) => {
@@ -387,13 +390,13 @@ export default function ContactsTab() {
     }
   };
 
+  // Enter / comma / a picked suggestion (TagSuggestInput): the tag as the sub-account spells it.
+  const commitTag = (text) => {
+    setForm(p => ({ ...p, tags: addTagsCaseInsensitive(text, p.tags || []) }));
+    setTagInput("");
+  };
   const handleAddTagKey = (e) => {
-    if ((e.key === "Enter" || e.key === ",") && tagInput.trim()) {
-      e.preventDefault();
-      const updated = addTagsCaseInsensitive(tagInput, form.tags || []);
-      setForm(p => ({ ...p, tags: updated }));
-      setTagInput("");
-    } else if (e.key === "Backspace" && !tagInput && (form.tags || []).length > 0) {
+    if (e.key === "Backspace" && !tagInput && (form.tags || []).length > 0) {
       setForm(p => ({ ...p, tags: p.tags.slice(0, -1) }));
     }
   };
@@ -416,7 +419,7 @@ export default function ContactsTab() {
       const payload = stripServerContactFields({
         ...form,
         // A tag still typed in the tag box (not confirmed with Enter) is saved too.
-        tags: withPendingTag(form.tags, tagInput),
+        tags: withPendingTag(form.tags, tagInput, knownTags),
         first_name: form.first_name.trim(),
         last_name: (form.last_name || "").trim(),
         email: (form.email || "").trim(),
@@ -879,7 +882,7 @@ export default function ContactsTab() {
                    </span>
                  ))}
                </div>
-               <Input value={tagInput} onChange={e => setTagInput(e.target.value)} onKeyDown={handleAddTagKey} placeholder="Type tag and press Enter" className="mt-1.5 h-10 border-line-2" />
+               <TagSuggestInput as={Input} aria-label="Add tag" value={tagInput} onChange={setTagInput} onCommit={commitTag} suggestions={knownTags} exclude={form.tags || []} onKeyDown={handleAddTagKey} placeholder="Type tag and press Enter" className="mt-1.5" inputClassName="h-10 border-line-2" />
              </div>
           </div>
           <DialogFooter>

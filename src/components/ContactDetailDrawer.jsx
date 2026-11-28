@@ -5,6 +5,9 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, arrayUnion, arrayRemove } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import TagSuggestInput from "@/components/common/TagSuggestInput";
+import useAccountTags from "@/hooks/useAccountTags";
+import { canonicalTagText } from "@/lib/tagNames";
 import { phoneExampleE164, contactFormDefaults } from "@/lib/localeDefaults";
 
 
@@ -129,6 +132,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
   const [dnd, setDnd] = useState(DEFAULT_DND);
   const [tags, setTags] = useState([]);
   const [tagInput, setTagInput] = useState("");
+  const { tags: knownTags } = useAccountTags(accountId || contact?.sub_account_id);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [hideEmpty, setHideEmpty] = useState(false);
@@ -218,13 +222,13 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
     }));
   };
 
+  // Enter / comma / picking a suggestion: TagSuggestInput hands over the tag(s) as the sub-account spells them.
+  const commitTag = (text) => {
+    setTags(prev => addTagsCaseInsensitive(text, prev));
+    setTagInput("");
+  };
   const handleAddTag = (e) => {
-    if ((e.key === "Enter" || e.key === ",") && tagInput.trim()) {
-      e.preventDefault();
-      const updated = addTagsCaseInsensitive(tagInput, tags);
-      setTags(updated);
-      setTagInput("");
-    } else if (e.key === "Backspace" && !tagInput && tags.length > 0) {
+    if (e.key === "Backspace" && !tagInput && tags.length > 0) {
       setTags(prev => prev.slice(0, -1));
     }
   };
@@ -233,7 +237,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
     e.preventDefault();
     const pasted = e.clipboardData.getData("text");
     if (pasted) {
-      const updated = addTagsCaseInsensitive(pasted, tags);
+      const updated = addTagsCaseInsensitive(canonicalTagText(pasted, knownTags), tags);
       setTags(updated);
       setTagInput("");
     }
@@ -303,7 +307,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
         if (Boolean(initialDnd[ch]) !== Boolean(val)) payload[`dnd_settings.${ch}`] = Boolean(val);
       }
       // A tag still typed in the tag box (not confirmed with Enter) is saved too.
-      const finalTags = withPendingTag(tags, tagInput);
+      const finalTags = withPendingTag(tags, tagInput, knownTags);
       const added = finalTags.filter(t => !initialTags.includes(t));
       const removed = initialTags.filter(t => !finalTags.includes(t));
       for (const k of Object.keys({ ...initialCustom, ...customValues })) {
@@ -827,14 +831,17 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                 <p className="text-xs text-ink-3 italic">No tags added yet</p>
               )}
             </div>
-            <input
-              type="text"
+            <TagSuggestInput
+              aria-label="Add tag"
               value={tagInput}
-              onChange={e => setTagInput(e.target.value)}
+              onChange={setTagInput}
+              onCommit={commitTag}
+              suggestions={knownTags}
+              exclude={tags}
               onKeyDown={handleAddTag}
               onPaste={handlePasteTag}
               placeholder="Add tag and press Enter or comma…"
-              className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
+              inputClassName="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
             />
           </Section>
 

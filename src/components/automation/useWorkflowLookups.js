@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { listAssignees } from "@/lib/crmApi";
+import { mergeTags } from "@/lib/tagNames";
 import { loadScopedList } from "./catalog/useScopedLookups";
 
 const NO_MEMBERSHIP = { courses: [], lessons: [] };
@@ -59,7 +60,8 @@ export function useWorkflowLookups(accountId, { membership = false } = {}) {
         smsTemplates: Array.from(sms.values()),
         pipelines: pipelines.map((p) => ({ id: p.id, name: p.name || "Pipeline", stages: (p.stages || []).map((s) => ({ id: s.id, name: s.name })), lost_reasons: Array.isArray(p.lost_reasons) ? p.lost_reasons.filter(Boolean) : [] })),
         lostReasons: Array.isArray(subAccount?.lost_reasons) ? subAccount.lost_reasons.filter(Boolean) : [],
-        tags: tags.map((t) => t.name).filter(Boolean),
+        // The Tag collection and the sub-account's saved tag list (Settings > Tags), once each whatever the case.
+        tags: mergeTags(tags, Array.isArray(subAccount?.tags_meta) ? subAccount.tags_meta : [], Array.isArray(subAccount?.tags) ? subAccount.tags : []),
         // `type` (text / number / date) lets conditions and date fields pick the right inputs without another read.
         customFields: customFields.filter((f) => (f.object_type || "Contact") === "Contact").map((f) => {
           const t = String(f.field_type || f.type || f.data_type || "").toLowerCase();

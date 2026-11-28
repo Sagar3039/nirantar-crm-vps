@@ -1,7 +1,6 @@
-import { useId } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
-import { NativeSelect, TextInput } from "../ui";
+import { NativeSelect, TagField, TextInput } from "../ui";
 import { DocumentTemplateField } from "../actionFields/ActionExtras";
 import { MAX_SCHEDULE_CONTACTS, SCHEDULE_AUDIENCES, SCHEDULE_FREQUENCY_OPTIONS, WEEKDAY_OPTIONS } from "./extraTriggers";
 import { useCourseLessons, useFormQuestions, useScopedList } from "./useScopedLookups";
@@ -213,7 +212,6 @@ function ScheduleField({ value, onChange, config, lookups }) {
 
 /** Scheduler audience: a tag or a saved smart list, plus the most contacts one run enrolls. */
 function AudienceField({ value, onChange, config, lookups }) {
-  const listId = useId();
   const audience = value || "tag";
   const lists = useScopedList("smartLists", { enabled: audience === "smart_list" });
   return (
@@ -228,10 +226,7 @@ function AudienceField({ value, onChange, config, lookups }) {
           {lists.items.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </NativeSelect>
       ) : (
-        <>
-          <TextInput list={listId} placeholder="Tag" value={config.tag || ""} onChange={(e) => onChange(audience, { tag: e.target.value })} aria-label="Tag" />
-          <datalist id={listId}>{(lookups?.tags || []).map((t) => <option key={t} value={t} />)}</datalist>
-        </>
+        <TagField aria-label="Tag" placeholder="Tag" value={config.tag} onChange={(tag) => onChange(audience, { tag })} tags={lookups?.tags || []} />
       )}
       <span className="flex items-center gap-2 text-[13px] text-ink-2">
         At most

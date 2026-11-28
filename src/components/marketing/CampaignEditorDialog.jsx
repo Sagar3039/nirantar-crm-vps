@@ -15,6 +15,8 @@ import { FormDialog, Field, NativeSelect, Segmented, fieldClass } from "@/compon
 import { cn } from "@/lib/utils";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import AsyncContactPicker from "./AsyncContactPicker";
+import { SingleTagInput } from "@/components/common/TagSuggestInput";
+import useAccountTags from "@/hooks/useAccountTags";
 import EmailBuilder from "./EmailBuilder";
 import { renderBlocksToHtml, starterBlocks } from "./emailBlocks";
 
@@ -61,6 +63,7 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
   const editing = Boolean(campaign?.id);
   const readOnly = editing && !EDITABLE_STATUSES.includes(campaign.status || "draft");
   const [f, setF] = useState(() => initialState(campaign));
+  const { tags: knownTags } = useAccountTags(open ? accountId : null);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [emailStatus, setEmailStatus] = useState(null);
@@ -292,7 +295,7 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
             </NativeSelect>
           </Field>
           {f.targetMode === "tagged" ? (
-            <Field label="Tag"><input type="text" className={inputCls} value={f.targetTag} onChange={(e) => set({ targetTag: e.target.value })} placeholder="e.g. customer" /></Field>
+            <Field label="Tag"><SingleTagInput inputClassName={inputCls} value={f.targetTag} onChange={(targetTag) => set({ targetTag })} tags={knownTags} placeholder="e.g. customer" /></Field>
           ) : null}
           {f.targetMode === "ids" ? (
             <AsyncContactPicker accountId={accountId} selected={f.targetContacts} onChange={(targetContacts) => set({ targetContacts })} />

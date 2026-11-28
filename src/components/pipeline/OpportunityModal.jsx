@@ -13,6 +13,10 @@ import { listAssignees } from "@/lib/crmApi";
 import { lostReasonsFor } from "@/lib/crmModel";
 import { _getDoc } from "@/lib/firestoreCrud";
 import { currencyFor, dealProbability, formatMoney } from "@/lib/pipelineOps";
+import TagSuggestInput from "@/components/common/TagSuggestInput";
+import useAccountTags from "@/hooks/useAccountTags";
+import { canonicalTagText } from "@/lib/tagNames";
+import { addTagsCaseInsensitive } from "@/utils/validation";
 import QuickContactModal from "./QuickContactModal";
 import CustomizeCardDrawer from "./CustomizeCardDrawer";
 import { dealStageName, stageWriteFields } from "./pipelineConstants";
@@ -324,13 +328,12 @@ export default function OpportunityModal({
     setError(null);
   };
 
+  // Suggestions while typing a tag: the sub-account's saved tags (TagSuggestInput); an existing one typed in another
+  // case is added the way it is spelled there.
+  const { tags: knownTags } = useAccountTags(open ? accountId : null);
   const addTag = (raw) => {
-    const clean = String(raw || "").trim().replace(/^,+|,+$/g, "");
-    setForm((f) => ({
-      ...f,
-      tagInput: "",
-      tags: clean && !f.tags.some((t) => t.toLowerCase() === clean.toLowerCase()) ? [...f.tags, clean] : f.tags,
-    }));
+    const clean = canonicalTagText(raw, knownTags);
+    setForm((f) => ({ ...f, tagInput: "", tags: clean ? addTagsCaseInsensitive(clean, f.tags) : f.tags }));
   };
 
   const focusField = (fieldId) =>
@@ -844,21 +847,23 @@ export default function OpportunityModal({
                           </button>
                         </span>
                       ))}
-                      <input
+                      <TagSuggestInput
                         id="opp-tags"
+                        className="min-w-[120px] flex-1"
                         value={form.tagInput}
-                        onChange={(e) => setField("tagInput", e.target.value)}
+                        onChange={(v) => setField("tagInput", v)}
+                        onCommit={addTag}
+                        suggestions={knownTags}
+                        exclude={form.tags}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === ",") {
-                            e.preventDefault();
-                            addTag(form.tagInput);
-                          } else if (e.key === "Backspace" && !form.tagInput && form.tags.length) {
+                          if (e.key === "Enter") e.preventDefault();
+                          else if (e.key === "Backspace" && !form.tagInput && form.tags.length) {
                             setField("tags", form.tags.slice(0, -1));
                           }
                         }}
                         onBlur={() => { if (form.tagInput.trim()) addTag(form.tagInput); }}
                         placeholder={form.tags.length === 0 ? "Type a tag and press Enter" : ""}
-                        className="min-w-[120px] flex-1 bg-transparent px-1 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
+                        inputClassName="w-full bg-transparent px-1 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
                       />
                     </div>
                   </div>

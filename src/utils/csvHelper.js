@@ -551,6 +551,20 @@ export function importRowFields(row) {
   const out = stripServerContactFields(row);
   for (const k of IMPORT_INTERNAL_KEYS) delete out[k];
   if (!isBlank(row.last_activity_at) && isBlank(row.last_activity)) out.last_activity = row.last_activity_at;
+  if (Array.isArray(row.tags)) out.tags = uniqueTags(row.tags);
+  return out;
+}
+
+/** Tags once each, trimmed: "Lead", "lead " and "LEAD" are one tag (the first spelling stays). Same as the server. */
+function uniqueTags(list) {
+  const seen = new Set();
+  const out = [];
+  for (const t of Array.isArray(list) ? list : []) {
+    const s = typeof t === "string" ? t.trim() : "";
+    if (!s || seen.has(s.toLowerCase())) continue;
+    seen.add(s.toLowerCase());
+    out.push(s);
+  }
   return out;
 }
 
@@ -614,8 +628,8 @@ export function buildImportUpdate(row, existing = {}) {
       patch.custom_fields = { ...(existing.custom_fields || {}), ...Object.fromEntries(changed) };
     }
   }
-  const have = new Set((Array.isArray(existing.tags) ? existing.tags : []).map((t) => String(t).toLowerCase()));
-  const newTags = (Array.isArray(row?.tags) ? row.tags : []).filter((t) => t && !have.has(String(t).toLowerCase()));
+  const have = new Set((Array.isArray(existing.tags) ? existing.tags : []).map((t) => String(t).trim().toLowerCase()));
+  const newTags = uniqueTags(row?.tags).filter((t) => !have.has(t.toLowerCase()));
   if (newTags.length) patch.tags = newTags; // applied with arrayUnion
   // The import's smart list (backgroundImport.js): added to the lists the contact is in already.
   const inLists = new Set(Array.isArray(existing.import_lists) ? existing.import_lists : []);

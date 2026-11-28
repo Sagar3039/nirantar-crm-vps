@@ -59,6 +59,8 @@ const waveFiles = [
   'access-requests.test.js',
   'version-history.test.js',
   'seo.test.js',
+  // Tag boxes: suggestions while typing (starts-with first), one tag per name ignoring case / spaces, import merges.
+  'tag-suggestions.test.js',
   'app-urls.test.js',
   'landing-calculator.test.js',
   'memberships-model.test.js',

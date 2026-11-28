@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import TagBadge from "@/components/common/TagBadge";
 import TagColorPicker from "@/components/common/TagColorPicker";
 import { DEFAULT_TAG_COLOR } from "@/utils/tagColors";
+import { forgetAccountTags } from "@/hooks/useAccountTags";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -317,6 +318,7 @@ export default function TagsManager({ accountId }) {
 
   // Persist tags & categories to SubAccount doc
   const saveToSubAccount = async (newTags, newCategories = categories) => {
+    forgetAccountTags(accountId); // the tag boxes' suggestions read the list again
     try {
       const tagNames = newTags.map(t => t.name);
       // For staff this records nothing (only account admins may create snapshots) and stays quiet; the catch only
