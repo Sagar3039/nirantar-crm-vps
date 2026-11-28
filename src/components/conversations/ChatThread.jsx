@@ -75,6 +75,7 @@ import DltAssist from "@/components/sms/DltAssist";
 import WhatsAppComposerBar from "@/components/whatsapp/WhatsAppComposerBar";
 import { useWhatsAppStatus } from "@/components/whatsapp/useWhatsApp";
 import { whatsappWindow } from "@/lib/whatsappModel";
+import { senderNoteFor, sameNumber } from "@/lib/conversationNumber";
 
 function formatDayLabel(ts) {
   if (!ts) return "";
@@ -175,6 +176,7 @@ export default function ChatThread({
   selectedNumber = "",
   setSelectedNumber,
   defaultNumber = "",
+  conversationNumber = "", // the number this contact last talked with (src/lib/conversationNumber.js)
   emailSubject,
   setEmailSubject,
   snippets = [],
@@ -1016,11 +1018,14 @@ export default function ChatThread({
                         onChange={(e) => setSelectedNumber?.(e.target.value)}
                         className="cursor-pointer appearance-none rounded bg-transparent py-0.5 pr-5 text-[12px] text-ink-2 tabular-nums hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                       >
-                        {phoneNumbers.map((num) => (
-                          <option key={num} value={num}>
-                            {num}{defaultNumber && num === defaultNumber ? " (Default)" : ""}
-                          </option>
-                        ))}
+                        {phoneNumbers.map((num) => {
+                          const note = senderNoteFor(num, { conversation: conversationNumber, defaultNumber });
+                          return (
+                            <option key={num} value={num}>
+                              {num}{note ? ` (${note})` : ""}
+                            </option>
+                          );
+                        })}
                       </select>
                       <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 h-3 w-3 -translate-y-1/2 text-ink-4" />
                     </div>
@@ -1059,6 +1064,12 @@ export default function ChatThread({
                     )
                   ) : (
                     <span className="text-ink-2 tabular-nums">{selectedNumber || defaultNumber || "Default"}</span>
+                  )}
+                  {channel === "SMS" && conversationNumber && phoneNumbers?.length > 0
+                    && sameNumber(selectedNumber || defaultNumber || phoneNumbers[0], conversationNumber) && (
+                    <span className="text-[11.5px] text-ink-4" title="This contact last texted or called this number, so replies go out from it. Pick another number to change it.">
+                      Last used with this contact
+                    </span>
                   )}
                 </div>
 

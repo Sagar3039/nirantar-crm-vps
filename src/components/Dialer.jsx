@@ -8,6 +8,7 @@ import { HoldAudioManager } from "@/utils/holdAudio";
 import { renderTemplate } from "@/lib/templateRender";
 import { listScoped } from "@/lib/tenantScope";
 import { afterCallPatch, newCallActivity, phoneLookupCandidates } from "@/lib/callLog";
+import { digitsOf, matchNumber, sameNumber, storedConversationNumber } from "@/lib/conversationNumber";
 import { loadAccountContacts } from "@/lib/contactsData";
 
 // --- Web Audio tone helpers ---
@@ -805,6 +806,15 @@ export default function Dialer({ accountId: propAccountId }) {
   const [selectedNumber, setSelectedNumber] = useState(defaultNumber || phoneNumbers[0] || "");
   const [showNumberPicker, setShowNumberPicker] = useState(false);
   const [input, setInput] = useState("");
+  // Caller ID for the number being dialled (src/lib/conversationNumber.js): picked by hand for this call (manualPick),
+  // else the number that contact last talked with (callerFor), else the saved / default caller ID.
+  const [manualPick, setManualPick] = useState(false);
+  const manualPickRef = useRef(false);
+  const [callerFor, setCallerFor] = useState({ key: "", number: "" });
+  const callerForRef = useRef({ key: "", number: "" });
+  const [callFrom, setCallFrom] = useState(""); // the caller ID the current / last call actually used
+  const pickManually = (n) => { manualPickRef.current = true; setManualPick(true); setSelectedNumber(n); };
+  const clearManualPick = () => { manualPickRef.current = false; setManualPick(false); };
   const [tab, setTab] = useState("keypad");
   const [callState, setCallState] = useState(null);
   const [afterCall, setAfterCall] = useState(false);
@@ -860,6 +870,30 @@ export default function Dialer({ accountId: propAccountId }) {
     }
   }, [defaultNumber, phoneNumbers, selectedNumber]);
 
+  // The conversation number of the contact with this phone (one bounded query), cached for the number typed.
+  const conversationCallerFor = async (target) => {
+    const key = digitsOf(target);
+    if (key.length < 7) return "";
+    if (callerForRef.current.key === key) return callerForRef.current.number;
+    const contact = await findContactByPhone(accountId, String(target));
+    const found = { key, number: storedConversationNumber(contact) };
+    callerForRef.current = found;
+    setCallerFor(found);
+    return found.number;
+  };
+
+  // Look the contact up while the number is typed, so the caller ID shown is the one the call will use.
+  useEffect(() => {
+    const key = digitsOf(input);
+    if (key.length < 7 || !accountId || callerForRef.current.key === key) return undefined;
+    const t = setTimeout(() => { conversationCallerFor(input).catch(() => {}); }, 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [input, accountId]);
+  useEffect(() => { callerForRef.current = { key: "", number: "" }; setCallerFor({ key: "", number: "" }); }, [accountId]);
+
+  const contactCaller = callerFor.key && callerFor.key === digitsOf(input) ? matchNumber(phoneNumbers, callerFor.number) : "";
+
   const redirectToAssignNumber = () => {
     setCallState(null);
     setOpen(false);
@@ -888,7 +922,7 @@ export default function Dialer({ accountId: propAccountId }) {
     if (!target) return;
     setInput(String(target));
 
-    const fromNum = selectedNumber || defaultNumber || phoneNumbers[0];
+    let fromNum = selectedNumber || defaultNumber || phoneNumbers[0];
 
     // Check if a real Twilio number is available
     if (!fromNum || phoneNumbers.length === 0) {
@@ -1002,7 +1036,15 @@ export default function Dialer({ accountId: propAccountId }) {
 
       recordedThisCallRef.current = false;
       currentCallSidRef.current = null;
-      const params = { To: target, From: fromNum, accountId };
+      // Not picked by hand for this call: call from the number this contact last talked with (still assigned).
+      const chosenByHand = manualPickRef.current;
+      if (!chosenByHand) {
+        const conv = matchNumber(phoneNumbers, await conversationCallerFor(target).catch(() => ""));
+        if (conv) fromNum = conv;
+      }
+      setCallFrom(fromNum);
+      // FromChosen: the server stores a hand-picked caller ID as this contact's number (voiceOutbound).
+      const params = { To: target, From: fromNum, accountId, ...(chosenByHand ? { FromChosen: "1" } : {}) };
       const call = await device.connect({ params });
       twilioCallRef.current = call;
 
@@ -1087,6 +1129,7 @@ export default function Dialer({ accountId: propAccountId }) {
       setOpen(true);
       setTab("keypad");
       if (number) {
+        clearManualPick(); // a new contact: its own number decides the caller ID again
         setInput(String(number));
         if (autoDial) {
           dialNumber(String(number));
@@ -1234,6 +1277,9 @@ export default function Dialer({ accountId: propAccountId }) {
       currentCallSidRef.current = callSid;
     }
     const wasHeld = heldRef.current;
+    // The next call looks the contact up again (this call may have changed its number) and decides its own caller ID.
+    callerForRef.current = { key: "", number: "" };
+    clearManualPick();
     if (twilioCallRef.current) {
       try { twilioCallRef.current.disconnect(); } catch (e) { console.debug("Twilio call disconnect:", e); }
       twilioCallRef.current = null;
@@ -1295,7 +1341,7 @@ export default function Dialer({ accountId: propAccountId }) {
       toast.error("Please provide a valid destination number");
       throw new Error("No destination number provided");
     }
-    const fromNum = selectedNumber || defaultNumber || phoneNumbers[0];
+    const fromNum = callFrom || selectedNumber || defaultNumber || phoneNumbers[0];
     const action = type === "warm" ? "warmTransfer" : "blindTransfer";
     const res = await httpsCallable(functions, "invoke")({
       action,
@@ -1419,7 +1465,7 @@ export default function Dialer({ accountId: propAccountId }) {
       const contact = await findContactByPhone(accountId, dialed);
       const activityData = newCallActivity({
         dialed,
-        fromNumber: selectedNumber,
+        fromNumber: callFrom || selectedNumber,
         callSid,
         contact,
         ownerEmail: auth.currentUser?.email,
@@ -1487,7 +1533,7 @@ export default function Dialer({ accountId: propAccountId }) {
           zIndex: 9999,
         };
 
-  const activeNumber = selectedNumber || phoneNumbers[0];
+  const activeNumber = (!manualPick && contactCaller) || selectedNumber || phoneNumbers[0];
   const onDialFromTab = (n) => { setInput(n); setTab("keypad"); };
   const headerStatus = callState
     ? null
@@ -1578,7 +1624,7 @@ export default function Dialer({ accountId: propAccountId }) {
           {callState ? (
             <InCallView
               callee={input}
-              callingFrom={selectedNumber}
+              callingFrom={callFrom || selectedNumber}
               onHangup={hangup}
               callState={callState}
               callRef={twilioCallRef}
@@ -1599,7 +1645,7 @@ export default function Dialer({ accountId: propAccountId }) {
           ) : afterCall ? (
             <AfterCallView
               callee={input}
-              callingFrom={selectedNumber}
+              callingFrom={callFrom || selectedNumber}
               duration={callDurationRef.current}
               initialNotes={callNotes}
               onDone={doneAfterCall}
@@ -1637,7 +1683,9 @@ export default function Dialer({ accountId: propAccountId }) {
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="flex-shrink-0 text-[12px] text-ink-4">From</span>
                       <span className="truncate text-[13px] font-medium tabular-nums text-ink">{activeNumber}</span>
-                      {defaultNumber === activeNumber && (
+                      {contactCaller && sameNumber(contactCaller, activeNumber) ? (
+                        <span className="flex-shrink-0 rounded-md bg-surface-3 px-1.5 text-[11px] leading-4 text-ink-3" title="This contact last texted or called this number. Pick another number to change it.">Last used with this contact</span>
+                      ) : defaultNumber === activeNumber && (
                         <span className="flex-shrink-0 rounded-md bg-surface-3 px-1.5 text-[11px] leading-4 text-ink-3">Default</span>
                       )}
                     </span>
@@ -1701,7 +1749,7 @@ export default function Dialer({ accountId: propAccountId }) {
                                     role="option"
                                     aria-selected={isActive}
                                     onClick={() => {
-                                      setSelectedNumber(n);
+                                      pickManually(n);
                                       localStorage.setItem("nirantar_last_caller_number", n);
                                       setShowNumberPicker(false);
                                     }}
@@ -1712,7 +1760,9 @@ export default function Dialer({ accountId: propAccountId }) {
                                   >
                                     <span className="min-w-0 flex-1">
                                       <span className={cn("block truncate text-[13px] tabular-nums", isActive ? "font-medium text-ink" : "text-ink-2")}>{n}</span>
-                                      {defaultNumber === n && <span className="block text-[11.5px] text-ink-4">Default caller ID</span>}
+                                      {contactCaller && sameNumber(contactCaller, n)
+                                        ? <span className="block text-[11.5px] text-ink-4">Last used with this contact</span>
+                                        : defaultNumber === n && <span className="block text-[11.5px] text-ink-4">Default caller ID</span>}
                                     </span>
                                     {isActive && <Check aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-blue-300" />}
                                   </button>

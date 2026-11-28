@@ -3,7 +3,7 @@
  * Wired as triggers in functions/src/wave/agency.js.
  */
 
-const IGNORED_KEYS = new Set(["updated_at", "updated_date", "updatedAt", "last_used_at", "last_activity_at", "last_activity_type"]);
+const IGNORED_KEYS = new Set(["updated_at", "updated_date", "updatedAt", "last_used_at", "last_activity_at", "last_activity_type", "conversation_number"]);
 // Field-level before / after for settings changes (values cut, secret-looking fields hidden): audit/model.js.
 const { diffFields } = require("../audit/model");
 

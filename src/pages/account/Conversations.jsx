@@ -12,6 +12,7 @@ import {
   Building2
 } from "lucide-react";
 import useTwilioNumbers from "@/hooks/useTwilioNumbers";
+import useConversationSender from "@/hooks/useConversationSender";
 import { toast } from "sonner";
 import {
   TooltipProvider,
@@ -29,7 +30,7 @@ import SimilarMessagesModal from "@/components/conversations/SimilarMessagesModa
 import BulkSmsModal from "@/components/contacts/BulkSmsModal";
 import BulkEmailModal from "@/components/contacts/BulkEmailModal";
 import { selectionToContacts, planMarkUnread, groupSimilarMessages } from "@/lib/conversationBulkModel";
-import { activityIsInbound, messageRole, conversationReadState, buildMarkReadWrites, countUnreadConversations, receiptAfterReading, manualFlagSeen, readShortcut, withKeys, withoutKeys } from "@/lib/conversationReadModel";
+import { activityIsInbound, messageRole, conversationReadState, buildMarkReadWrites, countUnreadConversations, receiptAfterReading, manualFlagSeen, readShortcut, withKeys, withoutKeys, nextUnreadRow } from "@/lib/conversationReadModel";
 import { formatCallDuration } from "@/lib/callUtils";
 import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
 import { pickMessageMeta } from "@/lib/messageInfoModel";
@@ -364,19 +365,6 @@ export default function Conversations() {
   const { accountId } = useParams();
   const navigate = useNavigate();
   const { numbers: phoneNumbers, defaultNumber } = useTwilioNumbers(accountId);
-  const [selectedNumber, setSelectedNumber] = useState("");
-
-  const prevDefaultRef = useRef(defaultNumber);
-  useEffect(() => {
-    if (!selectedNumber || !phoneNumbers.includes(selectedNumber)) {
-      setSelectedNumber(defaultNumber || phoneNumbers[0] || "");
-    } else if (prevDefaultRef.current !== defaultNumber && defaultNumber) {
-      if (selectedNumber === prevDefaultRef.current) {
-        setSelectedNumber(defaultNumber);
-      }
-    }
-    prevDefaultRef.current = defaultNumber;
-  }, [phoneNumbers, defaultNumber, selectedNumber]);
 
   const location = useLocation();
   // Saved messages: the newest ones live, older ones on request - never all of them (components/conversations/useInboxMessages).
@@ -629,6 +617,10 @@ export default function Conversations() {
   }, [contactById, aliasToCanonicalMap, phoneToCanonicalMap, emailToCanonicalMap]);
 
   const activeSelected = useMemo(() => (selected ? sanitizeContact(findCanonical(selected) || selected) : null), [selected, findCanonical]);
+  // From number: picked by hand for this contact, else the number the contact last talked with, else the default.
+  const { selectedNumber, setSelectedNumber, fromChosen, conversationNumber } = useConversationSender({
+    contactId: activeSelected?.id, contact: activeSelected, numbers: phoneNumbers, defaultNumber,
+  });
 
   const selectedThreadMessages = useMemo(() => {
     if (!activeSelected) return [];
@@ -994,7 +986,7 @@ export default function Conversations() {
           accountId,
           to: isWhatsApp ? `whatsapp:${targetContact.phone}` : targetContact.phone,
           // WhatsApp always goes out from the WhatsApp sender configured in Phone Integration.
-          ...(isWhatsApp ? {} : { from: fromNumber }),
+          ...(isWhatsApp ? {} : { from: fromNumber, ...(fromChosen ? { fromChosen: true } : {}) }),
           message: text,
           contactId: targetContact.id,
           senderName: senderLabel(u),
@@ -1514,7 +1506,10 @@ export default function Conversations() {
     const { canonId } = idsForConversation(contactId);
     const isUnread = Boolean(rowById.get(canonId)?.isUnread);
     if (read && isUnread) {
+      // The open conversation: move on to the next unread one in the list as shown (below, else above).
+      const next = canonId === activeSelected?.id ? nextUnreadRow(items, canonId) : null;
       const failed = await markConversationAsRead(canonId);
+      if (next) openConversation(next.contact);
       if (failed) toast.warning("Marked as read on this device. The update could not be shared with the team.");
       else toast.success("Marked as read");
     } else if (!read && !isUnread) {
@@ -1768,6 +1763,7 @@ export default function Conversations() {
                     selectedNumber={selectedNumber}
                     setSelectedNumber={setSelectedNumber}
                     defaultNumber={defaultNumber}
+                    conversationNumber={conversationNumber}
                     emailSubject={emailSubject}
                     setEmailSubject={setEmailSubject}
                     snippets={snippetsList}

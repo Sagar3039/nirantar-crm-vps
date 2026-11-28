@@ -60,13 +60,13 @@ const notify = {
   },
   async sms({ accountId, to, message, contactId }) {
     const { deliverSms } = require("../twilioMessaging");
-    const res = await deliverSms(accountId, { to, message });
+    const res = await deliverSms(accountId, { to, message, contactId: contactId || null });
     // Show the message in the contact's conversation like any other outbound SMS.
     try {
       await db.collection("Activity").add({
         type: "sms", title: `SMS Sent to ${res.formattedTo || to}`, description: message, contact_id: contactId || null, sub_account_id: accountId,
         sender_name: "Payments", owner_name: "Payments", status: "sent", provider_sid: res.sid || null, direction: "outbound",
-        to_number: res.formattedTo || to, source: "payments", created_date: new Date().toISOString(),
+        to_number: res.formattedTo || to, ...(res.formattedFrom ? { from_number: res.formattedFrom } : {}), source: "payments", created_date: new Date().toISOString(),
       });
     } catch (err) { console.warn("[payments] could not log SMS activity:", err.message); }
     return res;

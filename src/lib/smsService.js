@@ -14,7 +14,8 @@ import { httpsCallable } from "@/lib/callable";
  * @param {string} [params.from] - Sender phone number override
  * @param {string} params.message - Message body
  */
-export async function sendSmsMessage({ accountId, to, from, message, contactId, senderName, senderPhoto }) {
-  const res = await httpsCallable(functions, "sendSms")({ accountId, to, from, message, contactId, senderName, senderPhoto });
+export async function sendSmsMessage({ accountId, to, from, fromChosen, message, contactId, senderName, senderPhoto }) {
+  // fromChosen: the person picked `from` by hand, so it becomes the contact's conversation number.
+  const res = await httpsCallable(functions, "sendSms")({ accountId, to, from, ...(fromChosen ? { fromChosen: true } : {}), message, contactId, senderName, senderPhoto });
   return res.data;
 }

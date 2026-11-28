@@ -47,6 +47,7 @@ const waveFiles = [
   'suggestions-model.test.js',
   'support-model.test.js',
   'conversation-state.test.js',
+  'conversation-number.test.js',
   'conversation-inbox-window.test.js',
   'conversations-channels.test.js',
   'message-info.test.js',

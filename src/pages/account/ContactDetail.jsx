@@ -6,6 +6,7 @@ import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import useTwilioNumbers from "@/hooks/useTwilioNumbers";
+import useConversationSender from "@/hooks/useConversationSender";
 import { requestDialer } from "@/lib/dialerStore";
 import { sendEmail } from "@/lib/emailService";
 import { sendSmsMessage } from "@/lib/smsService";
@@ -192,7 +193,10 @@ export default function ContactDetail() {
   const [msgInput, setMsgInput] = useState("");
   const [emailSubject, setEmailSubject] = useState("");
   const [mailboxProvider, setMailboxProvider] = useState(null);
-  const [selectedNumber, setSelectedNumber] = useState("");
+  // From number: picked by hand here, else the number this contact last talked with, else the sub-account default.
+  const { selectedNumber, setSelectedNumber, fromChosen, conversationNumber } = useConversationSender({
+    contactId, contact, numbers: twilioNumbers, defaultNumber,
+  });
   const [msgSending, setMsgSending] = useState(false);
   const [msgError, setMsgError] = useState("");
   const [selectedMsgDetails, setSelectedMsgDetails] = useState(null);
@@ -313,17 +317,6 @@ export default function ContactDetail() {
   useEffect(() => { contactRef.current = contact; }, [contact]);
   useEffect(() => { selectedNumberRef.current = selectedNumber; }, [selectedNumber]);
 
-  const prevDefaultRef = useRef(defaultNumber);
-  useEffect(() => {
-    if (!selectedNumber || !twilioNumbers.includes(selectedNumber)) {
-      setSelectedNumber(defaultNumber || twilioNumbers[0] || "");
-    } else if (prevDefaultRef.current !== defaultNumber && defaultNumber) {
-      if (selectedNumber === prevDefaultRef.current) {
-        setSelectedNumber(defaultNumber);
-      }
-    }
-    prevDefaultRef.current = defaultNumber;
-  }, [twilioNumbers, defaultNumber, selectedNumber]);
 
   // Load Contact, Custom Fields, User, Activities, and Associated Deals
   const loadAll = async () => {
@@ -1013,6 +1006,7 @@ export default function ContactDetail() {
           accountId,
           to: form.phone,
           from: activeFrom,
+          fromChosen,
           message: text,
           contactId,
           senderName: senderDisplayName,
@@ -1828,6 +1822,7 @@ export default function ContactDetail() {
           selectedNumber={selectedNumber}
           setSelectedNumber={setSelectedNumber}
           defaultNumber={defaultNumber}
+          conversationNumber={conversationNumber}
           twilioNumbers={twilioNumbers}
           msgSending={msgSending}
           msgError={msgError}

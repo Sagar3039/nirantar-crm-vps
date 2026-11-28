@@ -11,6 +11,7 @@ const billingHooks = require("./billing/hooks");
 const { twilioAccountOf } = require("./billing/whoPays");
 const { smsSegments } = require("./billing/core");
 const { isChannelDnd, dndRefusalMessage, cleanAttachments } = require("./conversations/helpers");
+const conversationNumber = require("./conversations/conversationNumber");
 
 const SMS_RATE_LIMIT_PER_MINUTE = 60;
 
@@ -85,8 +86,12 @@ async function findContactByPhone(accountId, phoneDigits) {
  * `fallbackFrom: true` (workflows): a saved `from` number that is no longer assigned to the sub-account falls back to
  * the sub-account's default number instead of failing every send (a person sending by hand still gets the error).
  * `originKey` (bulk sends): a stable key for the wallet prepay, so a retried send is never charged twice.
+ * `contact` / `contactId`: the contact this text goes to. With no `from` (or a `from` that fell back), the contact's
+ * conversation number (the sub-account number it last talked with, conversations/conversationNumber.js) is the
+ * sender while it is still assigned; else the sub-account default.
+ * Returns { sid, status, formattedTo, formattedFrom, fromSource: "chosen" | "conversation" | "default", isWhatsApp }.
  */
-async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFrom = false, contactId = null, originKey = null }) {
+async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFrom = false, contactId = null, contact = null, originKey = null }) {
   const rawTo = requireString(to, "to");
   const media = Array.isArray(mediaUrls) ? mediaUrls.filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10) : [];
   // A picture message (MMS / WhatsApp media) may have no text.
@@ -131,6 +136,7 @@ async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFro
   const formattedTo = formatE164(rawTo, defaultCountryCode);
 
   let formattedFrom;
+  let fromSource = "default";
   if (isWhatsApp) {
     // The configured WhatsApp sender wins. A client-supplied `from` is only used when none is configured, and then
     // only if it is one of this sub-account's own numbers (never another number on a shared Twilio account).
@@ -169,7 +175,14 @@ async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFro
         requested = null;
       }
     }
-    const chosen = requested || senderNumber;
+    // No number chosen for this text: the one this contact last talked with, while it is still this sub-account's.
+    let preferred = null;
+    if (!requested) {
+      const target = contact && contact.sub_account_id === accountId ? contact : await contactOf(accountId, contactId);
+      preferred = conversationNumber.conversationSenderFor(cred, target);
+    }
+    const chosen = requested || preferred || senderNumber;
+    fromSource = requested ? "chosen" : preferred ? "conversation" : "default";
     if (!chosen) {
       throw new HttpsError("failed-precondition", "No Twilio phone number assigned to this sub-account. Assign one in Settings → Phone Numbers.");
     }
@@ -214,7 +227,24 @@ async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFro
 
   // Usage record (charge 0 on the customer's own Twilio; captures the prepaid charge otherwise).
   await billingHooks.recordSms(accountId, { sid: result.sid, body, isWhatsApp, mediaCount: media.length, account, ticket });
-  return { sid: result.sid, status: result.status, formattedTo, isWhatsApp };
+  return { sid: result.sid, status: result.status, formattedTo, formattedFrom, fromSource, isWhatsApp };
+}
+
+/** The Contact (with id) when it belongs to `accountId`, else null. Never throws. */
+async function contactOf(accountId, contactId) {
+  if (!contactId) return null;
+  try {
+    const snap = await db.collection("Contact").doc(String(contactId)).get();
+    return snap.exists && snap.data().sub_account_id === accountId ? { ...snap.data(), id: snap.id } : null;
+  } catch (err) {
+    console.warn(`[deliverSms] contact ${contactId} not read:`, err?.message);
+    return null;
+  }
+}
+
+/** The sender number to store on an outbound Activity (from_number), from a deliverSms result; {} when unknown. */
+function fromNumberField(sent) {
+  return sent?.formattedFrom ? { from_number: String(sent.formattedFrom) } : {};
 }
 
 function displayNameOf(profile, token, fallbackEmail) {
@@ -291,6 +321,7 @@ async function performSmsSend(accountId, sender, data = {}) {
     message,
     mediaUrls: attachments.map((a) => a.url),
     contactId: contact?.id || null,
+    contact,
   });
   const { sid, status, formattedTo, isWhatsApp } = sent;
 
@@ -317,6 +348,7 @@ async function performSmsSend(accountId, sender, data = {}) {
     provider_sid: sid,
     direction: "outbound",
     to_number: formattedTo,
+    ...fromNumberField(sent),
     ...(sent.provider === "msg91" ? { provider: "msg91", dlt_template_id: sent.dlt?.template_id || null } : {}),
     ...(sent.queued ? { queued_until: sent.send_after || null } : {}),
     ...(attachments.length ? { attachments: attachments.map(({ path, url, name, content_type, size }) => ({ path, url, name, content_type, size })) } : {}),
@@ -324,6 +356,13 @@ async function performSmsSend(accountId, sender, data = {}) {
     ...(data.scheduledMessageId ? { scheduled_message_id: String(data.scheduledMessageId) } : {}),
     created_date: new Date().toISOString(),
   });
+  // The person picked this number by hand (composer From): from now on it is this contact's conversation number.
+  if (!isWhatsApp && contact?.id && data.from && conversationNumber.isManualFlag(data.fromChosen) && sent.fromSource === "chosen") {
+    const cred = await getTwilioCredDoc(accountId);
+    await conversationNumber.recordConversationNumber(db, {
+      contactId: contact.id, cred: cred ? { ...cred, sub_account_id: accountId } : null, number: sent.formattedFrom, source: "manual_sms",
+    });
+  }
   // Audit log (Settings > Audit Logs): "Message Sent" by the person who sent it.
   await require("./audit/events").messageSent({ accountId, caller: sender, channel: isWhatsApp ? "whatsapp" : attachments.length ? "mms" : "sms", to: formattedTo, contact, activityId: activityRef.id });
 
@@ -352,4 +391,4 @@ const sendSms = onCall({ secrets: require("./conversations/whatsapp/secrets").SE
   return performSmsSend(accountId, { uid: request.auth.uid, profile: caller.profile, token: request.auth.token }, data);
 });
 
-module.exports = { sendSms, deliverSms, formatE164, performSmsSend, findContactByPhone };
+module.exports = { sendSms, deliverSms, formatE164, performSmsSend, findContactByPhone, fromNumberField };

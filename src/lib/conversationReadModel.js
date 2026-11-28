@@ -214,6 +214,21 @@ export function unreadBadge(row) {
   return n > 1 ? { kind: "count", count: n > 99 ? "99+" : String(n) } : { kind: "dot" };
 }
 
+/**
+ * After "Mark as read" on the open conversation: the unread conversation to open next, in the list as shown (its
+ * tab, filters, search and sort) - the nearest one below it, else the nearest one above, else null (stay put).
+ * `rows` = the shown list BEFORE the mark (so the position is known even in the Unread tab, which then drops it).
+ */
+export function nextUnreadRow(rows, currentId) {
+  const list = (rows || []).filter((r) => r?.contact?.id);
+  const at = list.findIndex((r) => r.contact.id === currentId);
+  const isNext = (r) => r.isUnread && r.contact.id !== currentId;
+  if (at < 0) return list.find(isNext) || null;
+  for (let i = at + 1; i < list.length; i++) if (isNext(list[i])) return list[i];
+  for (let i = at - 1; i >= 0; i--) if (isNext(list[i])) return list[i];
+  return null;
+}
+
 /** localStorage-shaped map helpers (pure): drop ids from / add ids to a { id: ms } map. */
 export const withoutKeys = (map, ids) => {
   const base = map || {};

@@ -257,6 +257,12 @@ const voiceOutbound = onRequest(async (req, res) => {
           to_number: to,
           created_date: new Date().toISOString(),
         });
+        // The caller ID was picked by hand in the dialer: it becomes this contact's conversation number.
+        const cn = require("./conversations/conversationNumber");
+        if (contact?.id && from && cn.isManualFlag(req.body.FromChosen)) {
+          const own = await getTwilioCredDoc(accountId);
+          if (own) await cn.recordConversationNumber(db, { contactId: contact.id, cred: { ...own, sub_account_id: accountId }, number: from, source: "manual_call" });
+        }
       } catch (err) {
         console.error("Failed to open outbound call Activity:", err);
       }
@@ -447,6 +453,10 @@ const voiceInbound = onRequest(async (req, res) => {
         to_number: to || null,
         created_date: new Date().toISOString(),
       });
+      // The number the contact called becomes the one we call / text them back from.
+      if (contact?.id && to) {
+        await require("./conversations/conversationNumber").recordConversationNumber(db, { contactId: contact.id, cred, number: to, source: "inbound_call" });
+      }
     } catch (err) {
       console.error("Failed to open inbound call Activity:", err);
     }

@@ -271,6 +271,7 @@ async function sendSmsOne({ action, contact, recipientId, creator }) {
     sub_account_id: action.sub_account_id,
     owner_email: creator?.email || "", owner_name: creatorName, sender_id: action.created_by_uid || null, sender_name: creatorName, sender_email: creator?.email || "",
     status: sent.queued ? "queued" : "sent", provider_sid: sid, direction: "outbound", // queued: promotional MSG91 SMS waiting for 10:00 IST
+    to_number: formattedTo, ...(sent.formattedFrom ? { from_number: sent.formattedFrom } : {}), // Message info: To / From
     ...(sent.provider === "msg91" ? { provider: "msg91", dlt_template_id: sent.dlt?.template_id || null } : {}),
     ...(sent.queued ? { queued_until: sent.send_after || null } : {}),
     automated: true, // a bulk send, not a person replying: it must not mark the customer's message as read
