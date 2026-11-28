@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, Field, FormDialog, NativeSelect, Page, PageHeader, Segmented, StatusPill } from "@/components/app/kit";
 import { confirmAction, promptText } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
 import SiteRenderer from "./SiteRenderer";
 import { FONTS, PADDINGS, SECTION_LIBRARY, WIDTHS, duplicateSection, newPage, newSection, sectionDef, sitePath, slugify, videoEmbedUrl } from "./blockLibrary";
 import { uid } from "./formModel";
@@ -313,7 +314,7 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
           {value && !videoEmbedUrl(value) ? <p className="text-[12px] text-amber-300">Only YouTube, Vimeo, Loom and Wistia links can be embedded.</p> : null}
         </div>
       );
-      case "datetime": return <input type="datetime-local" className={inputCls} value={isoToLocalInput(value)} onChange={(e) => onChange(localInputToIso(e.target.value))} />;
+      case "datetime": return <DateTimePicker aria-label={f.label} value={isoToLocalInput(value)} onChange={(v) => onChange(localInputToIso(v))} />;
       case "select": return <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>{f.options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</NativeSelect>;
       case "toggle": return <Toggle checked={value} onChange={onChange} label="Yes" />;
       case "form": return (

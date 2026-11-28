@@ -413,6 +413,23 @@ export function trayItems(views, { uid, showAll = false, now = Date.now(), dismi
   return [...running.sort(newest), ...recent.sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))];
 }
 
+/** How long the tray stays open after a bulk action starts before it shrinks to its chip. */
+export const TRAY_PEEK_MS = 5000;
+/** A running action first seen this long after it was created is not "just started" (it was already running). */
+export const TRAY_FRESH_MS = 2 * 60 * 1000;
+
+/**
+ * The tray's "a bulk action just started" check: ids of running items in `shown` (trayItems()) that are not in
+ * `known` (ids this page has already seen) and were created in the last TRAY_FRESH_MS. `known` null = the first load:
+ * nothing counts as new (what was already running when the page opened does not pop the tray open).
+ */
+export function freshTrayIds(shown, known, { now = Date.now(), freshMs = TRAY_FRESH_MS } = {}) {
+  if (!known) return [];
+  return (shown || [])
+    .filter((v) => v?.id && v.running && !known.has(v.id) && (v.createdAt == null || now - v.createdAt <= freshMs))
+    .map((v) => v.id);
+}
+
 /**
  * Can Cancel be offered? Server jobs and messages while they run; a browser-run job only from the tab running it
  * (`local`), or once it has gone quiet (its tab is gone).

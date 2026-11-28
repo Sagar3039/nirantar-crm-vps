@@ -7,6 +7,7 @@ import { WAIT_UNITS, WAIT_EVENTS, WEEKDAY_LABELS, REPLY_CHANNEL_OPTIONS, isoToZo
 import { Field, NativeSelect, TextInput } from "../ui";
 import ConditionsEditor from "../ConditionsEditor";
 import { Group } from "./shared";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
 
 const MODES = [
   { value: "duration", label: "Wait for a time span" },
@@ -204,7 +205,7 @@ export default function WaitFields({ step, config, setConfig, lookups, allSteps 
       {mode === "event" && <EventWait step={step} config={config} setConfig={setConfig} lookups={lookups} allSteps={allSteps} />}
       {mode === "until" && (
         <Field label="Continue at" hint={`${tz ? `In the sub-account's time zone (${tz})` : "In your browser's time zone"}. A date in the past continues immediately. Up to 365 days ahead.`}>
-          <TextInput type="datetime-local" value={isoToZonedLocal(config.until, tz)} onChange={(e) => setConfig({ until: e.target.value ? zonedLocalToIso(e.target.value, tz) : "" })} />
+          <DateTimePicker aria-label="Continue at" value={isoToZonedLocal(config.until, tz)} timeZone={tz || undefined} onChange={(v) => setConfig({ until: v ? zonedLocalToIso(v, tz) : "" })} />
         </Field>
       )}
       {(mode === "duration" || mode === "reply" || mode === "click") && (

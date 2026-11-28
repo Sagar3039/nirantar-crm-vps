@@ -84,6 +84,7 @@ const waveFiles = [
   'field-sweep.test.js',
   // Bulk SMS / email / WhatsApp dialogs: the Mode section (now / scheduled / drip) must plan what the server plans.
   'bulk-schedule-model.test.js',
+  'date-time-picker-model.test.js',
   // Workflows list helpers (counters, folders, import / export) - existed but was never run by `npm test`.
   'workflow-list.test.js',
   'workflow-sweep.test.js',

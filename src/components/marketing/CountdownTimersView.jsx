@@ -24,6 +24,7 @@ import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
 
 // Same clamp and storage key as the embed page (functions/src/tracking.js timerPage): an evergreen timer
 // stores each visitor's own deadline under "nrt_<timerId>" the first time they see it.
@@ -388,13 +389,7 @@ export default function CountdownTimersView({ accountId }) {
               ) : (
               <div>
                 <label className="block text-xs font-medium text-ink mb-1">Expiration Date & Time</label>
-                <input
-                  type="datetime-local"
-                  required
-                  value={newEndDate}
-                  onChange={(e) => setNewEndDate(e.target.value)}
-                  className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
-                />
+                <DateTimePicker aria-label="Expiration date and time" required value={newEndDate} onChange={setNewEndDate} />
               </div>
               )}
 

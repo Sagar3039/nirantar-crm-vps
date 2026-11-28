@@ -354,7 +354,7 @@ export function useBulkActionTray(accountId) {
     for (const r of [...running.items, ...recent.items]) map.set(r.id, r);
     return [...map.values()].map(normalizeAction).sort(byNewest);
   }, [running.items, recent.items]);
-  return { items, loading: running.loading && recent.loading };
+  return { items, loading: running.loading || recent.loading };
 }
 
 /**

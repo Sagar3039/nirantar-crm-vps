@@ -11,6 +11,7 @@ import { FormDialog, Field, StatusPill, fieldClass } from "@/components/app/kit"
 import { confirmAction } from "@/components/app/confirm";
 import { scheduleConversationMessage } from "@/lib/conversationMessaging";
 import { cn } from "@/lib/utils";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
 
 const CHANNEL_LABEL = { sms: "SMS", whatsapp: "WhatsApp", email: "Email" };
 
@@ -79,7 +80,7 @@ export function ScheduleDialog({ open, onOpenChange, title = "Schedule Message",
     >
       <div className="space-y-4">
         <Field label="Send At" required error={error}>
-          <input type="datetime-local" className={fieldClass} value={when} min={toLocalInputValue(new Date(Date.now() + 60 * 1000))} onChange={(e) => { setWhen(e.target.value); setError(""); }} />
+          <DateTimePicker aria-label="Send At" value={when} min={toLocalInputValue(new Date(Date.now() + 60 * 1000))} minuteStep={1} onChange={(v) => { setWhen(v); setError(""); }} />
         </Field>
         <div className="flex flex-wrap gap-1.5">
           {quick.map((q) => (

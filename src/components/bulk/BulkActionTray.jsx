@@ -5,12 +5,11 @@ import { toast } from "sonner";
 import { controlBulkAction } from "@/lib/bulkMessagingApi";
 import { isLocalBulkAction, requestLocalCancel, useBulkActionTray } from "@/lib/bulkActions";
 import { importPhaseLine, useBackgroundImport } from "@/lib/backgroundImport";
-import { bulkActionUrl, canCancel, isMessaging, progressOf, scheduleLine, statusMeta, summaryLine, trayItems } from "@/lib/bulkActionModel";
+import { bulkActionUrl, canCancel, isMessaging, progressOf, scheduleLine, statusMeta, summaryLine, trayItems, freshTrayIds, TRAY_PEEK_MS } from "@/lib/bulkActionModel";
 import { canPause, canResume } from "@/lib/bulkMessagingModel";
 import { confirmAction } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
 
-const MIN_KEY = "bulkTray:minimized";
 const ALL_KEY = "bulkTray:showAll";
 const dismissedKey = (accountId) => `bulkTray:dismissed:${accountId}`;
 
@@ -41,16 +40,20 @@ function StatusIcon({ view }) {
  */
 export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
   const navigate = useNavigate();
-  const { items } = useBulkActionTray(accountId);
-  const { importJob } = useBackgroundImport(); // the contact import this tab runs
-  const [minimized, setMinimized] = useState(() => readJson(MIN_KEY, false));
+  const { items, loading } = useBulkActionTray(accountId);
+  const { importJob } = useBackgroundImport(); // the contact import this tab is still sending rows for
+  // Collapsed to the chip by default. A bulk action that starts while the page is open opens the panel for
+  // TRAY_PEEK_MS ("peek"), then it shrinks back by itself; the work goes on on the server either way.
+  const [expanded, setExpanded] = useState(false);
+  const [peek, setPeek] = useState(0); // > 0 while an automatic opening is counting down (bumped per new start)
+  const [hold, setHold] = useState(false); // pointer over / focus inside the panel: don't shrink under the person
   const [showAll, setShowAll] = useState(() => readJson(ALL_KEY, false));
   const [dismissed, setDismissed] = useState(() => readJson(dismissedKey(accountId), []));
   const [now, setNow] = useState(Date.now());
   const seenStatus = useRef(new Map());
+  const known = useRef({ accountId, ids: null }); // ids this page has seen; null until the first load
 
   useEffect(() => setDismissed(readJson(dismissedKey(accountId), [])), [accountId]);
-  useEffect(() => writeJson(MIN_KEY, minimized), [minimized]);
   useEffect(() => writeJson(ALL_KEY, showAll), [showAll]);
 
   const shown = useMemo(
@@ -58,6 +61,30 @@ export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
     [items, uid, canSeeAll, showAll, dismissed, now],
   );
   const running = shown.filter((v) => v.running);
+
+  // A bulk action just started (here or in another tab): show the panel, then let it shrink after a few seconds.
+  useEffect(() => {
+    if (known.current.accountId !== accountId) {
+      known.current = { accountId, ids: null }; // switched sub-account: its first load is not "new"
+      return;
+    }
+    if (loading) return;
+    const fresh = freshTrayIds(shown, known.current.ids);
+    known.current.ids = new Set([...(known.current.ids || []), ...shown.map((v) => v.id)]);
+    if (fresh.length) {
+      setExpanded(true);
+      setPeek((n) => n + 1);
+    }
+  }, [shown, loading, accountId]);
+
+  useEffect(() => {
+    if (!peek || hold) return undefined;
+    const t = setTimeout(() => { setExpanded(false); setPeek(0); }, TRAY_PEEK_MS);
+    return () => clearTimeout(t);
+  }, [peek, hold]);
+
+  const open = () => { setPeek(0); setExpanded(true); };
+  const collapse = () => { setPeek(0); setHold(false); setExpanded(false); };
 
   // Ticks while something runs (elapsed time, recent items ageing out).
   useEffect(() => {
@@ -121,13 +148,15 @@ export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
     ? Math.floor(running.reduce((n, v) => n + progressOf(v).percent, 0) / running.length)
     : 100;
 
-  if (minimized) {
+  if (!expanded) {
     return (
       <button
         type="button"
-        onClick={() => setMinimized(false)}
-        className="fixed bottom-5 right-5 z-[55] flex items-center gap-2 rounded-full border border-line-2 bg-surface-1 px-3 py-1.5 text-[12px] text-ink-2 shadow-xl transition-colors hover:bg-surface-2"
-        aria-label="Show bulk actions"
+        onClick={open}
+        data-bulk-tray-chip=""
+        className="fixed bottom-5 right-5 z-[55] flex items-center gap-2 rounded-full border border-line-2 bg-surface-1 px-3 py-1.5 text-[12px] text-ink-2 shadow-xl transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        aria-label={running.length ? `Show bulk actions: ${running.length} running, ${overall}%` : "Show bulk actions"}
+        title="They run on the server: closing this tab or switching sub-account doesn't stop them"
       >
         {running.length ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-blue-400" /> : <Layers aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />}
         <span className="font-medium">
@@ -141,6 +170,12 @@ export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
   return (
     <section
       aria-label="Bulk actions"
+      data-bulk-tray-panel=""
+      onMouseEnter={() => setHold(true)}
+      onMouseLeave={() => setHold(false)}
+      onFocus={() => setHold(true)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHold(false); }}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); collapse(); } }}
       className="fixed bottom-5 right-5 z-[55] flex max-h-[min(460px,calc(100vh-6rem))] w-[22rem] max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-2xl"
     >
       <header className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
@@ -155,12 +190,15 @@ export default function BulkActionTray({ accountId, uid, canSeeAll = false }) {
               {showAll ? "Everyone" : "Mine"}
             </button>
           )}
-          <button type="button" aria-label="Minimize" onClick={() => setMinimized(true)} className="grid h-6 w-6 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink">
+          <button type="button" aria-label="Minimize" onClick={collapse} className="grid h-6 w-6 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink">
             <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         </div>
       </header>
 
+      {running.length > 0 && importJob?.phase !== "uploading" && importJob?.phase !== "preparing" && (
+        <p className="border-b border-line px-3.5 py-1.5 text-[11.5px] text-ink-3">Runs on the server: you can close this tab or switch sub-account.</p>
+      )}
       <ul className="flex-1 divide-y divide-line overflow-y-auto" aria-live="polite">
         {shown.map((v) => {
           const p = progressOf(v);
