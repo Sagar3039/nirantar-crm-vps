@@ -726,6 +726,8 @@ async function findOrCreateMember({ subAccount, email, fields, existing = null }
  *   transactionId     the PayTransaction that paid (refund / dispute revokes); subscriptionId likewise
  *   planChecked       the caller already checked the memberships plan (callables)
  *   trustedNames      false: `name` came from an anonymous caller, keep it out of the email
+ *   bulkAction        { id, chunk }: the members import job (and its chunk) granting it, stored on a new grant as
+ *                     bulk_action_id / bulk_action_chunk (growth/memberImport.js: a re-run chunk counts it once)
  * Staff (manual / import) granting an offer the person already has through a purchase marks the grant
  * manual_override: payment refunds / chargebacks / cancellations no longer revoke it.
  * Returns { memberId, created, newGrant, welcome_email } or { skipped: "plan", reason } when the plan lacks it.
@@ -734,7 +736,7 @@ async function findOrCreateMember({ subAccount, email, fields, existing = null }
  */
 async function grantAccess({
   subAccount, offer, email: rawEmail, name = "", source = "manual", grantedBy = null, sendWelcome = true,
-  transactionId = null, subscriptionId = null, planChecked = false, trustedNames = source !== "free",
+  transactionId = null, subscriptionId = null, planChecked = false, trustedNames = source !== "free", bulkAction = null,
 }) {
   const email = normalizeEmail(rawEmail);
   if (!validEmail(email)) throw new HttpsError("invalid-argument", "Enter a valid email address.");
@@ -817,6 +819,8 @@ async function grantAccess({
     history,
     ...(manualOverride ? { manual_override: true } : {}),
     ...(prior?.welcome_email ? { welcome_email: prior.welcome_email } : {}),
+    // the members import job that granted it (growth/memberImport.js: a retried chunk counts it once, sends nothing)
+    ...(newGrant && bulkAction?.id ? { bulk_action_id: String(bulkAction.id), bulk_action_chunk: String(bulkAction.chunk || "") } : {}),
   };
   await accessRef.set(record);
 

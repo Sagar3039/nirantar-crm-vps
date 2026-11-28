@@ -31,6 +31,12 @@
  * was really done when they finish. Recycle Bin restore / delete forever of selected contacts list their ids as usual.
  *   bulkJobs({ action: "recycle_bin_job", op: restore | restore_bulk_action | purge | empty, ... })   binJob.js
  *   bulkJobs({ action: "tag_job", op: rename | delete, ... })                                         tagJob.js
+ *   bulkJobs({ action: "conversation_delete_job", conversations: [...] })      conversations/deleteJob.js (one sweep
+ *       chunk per conversation, at seq conv * SEQ_STRIDE so its next pages never meet the next conversation's chunk)
+ *   bulkJobs({ action: "pipeline_job", op: stage_changes | move_pipeline, ... })  opportunities/stageJob.js (pipeline
+ *       editor: deals of deleted stages, renamed stages; pipeline delete: move every deal, then delete the pipeline)
+ * Memberships CSV imports upload their rows like the other file imports: members_import_start / _rows / _commit
+ * (growth/memberImport.js).
  *
  * Schedule (GoHighLevel offers it for these too): add / remove tags and add to workflow may run at a scheduled time or
  * in drip mode (BulkAction.schedule, lib/bulkSchedule.js - batch quantity, repeat after, weekdays, daily window, all in
@@ -53,6 +59,9 @@ const tagJob = require("./contacts/tagJob");
 const dealJobs = require("./opportunities/dealJobs");
 const oppImport = require("./opportunities/importJob");
 const companyImport = require("./contacts/companyImport");
+const conversationDelete = require("./conversations/deleteJob");
+const stageJob = require("./opportunities/stageJob");
+const memberImport = require("./growth/memberImport");
 
 const MAX_JOB_ITEMS = 200000;
 const CHUNK_SIZE = 200; // contacts per write batch: 200 changes + snapshot + chunk + counters stays well under 500
@@ -120,7 +129,7 @@ const OPS = {
 };
 const isDealOp = (op) => OPS[op]?.module === "opportunities";
 /** File imports whose rows travel in BulkActionChunk.rows_json. */
-const ROW_IMPORTS = ["import", "opp_import", "company_import"];
+const ROW_IMPORTS = ["import", "opp_import", "company_import", "members_import"];
 
 const lower = (t) => String(t).trim().toLowerCase();
 const nameOf = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || c.phone || c.id;
@@ -242,7 +251,8 @@ async function startJob({ accountId, caller, data, tokenEmail = "", subAccount =
 /**
  * Writes a server job: the BulkAction record (status "preparing"), its work list, then lets it go live (queued, or
  * scheduled when its schedule is not due yet), and writes the "started" audit entry. The work list is `ids` (CHUNK_SIZE
- * per chunk), `groups` ([{ ids, batch? }], drip jobs) or one `sweep` chunk (see the header).
+ * per chunk), `groups` ([{ ids, batch?, seq?, sweep? }], drip jobs, one sweep per item) or one `sweep` chunk (see the
+ * header); `sweep` (an object, or true with sweep groups) marks the record as a sweep job.
  */
 async function launchJob({
   accountId, sub = null, caller, tokenEmail = "", type, title, total, params, module = "contacts", extraStats = {},
@@ -273,8 +283,9 @@ async function launchJob({
   for (let i = 0, seq = 0; i < work.length; i += 400) {
     const batch = db.batch();
     for (const g of work.slice(i, i + 400)) {
-      batch.set(chunkRef(ref.id, seq), {
-        bulk_action_id: ref.id, sub_account_id: accountId, seq, ids: g.ids || [], status: "pending", attempts: 0, created_at: now,
+      const at = Number.isInteger(g.seq) ? g.seq : seq; // a sweep chunk per item leaves room for its next pages
+      batch.set(chunkRef(ref.id, at), {
+        bulk_action_id: ref.id, sub_account_id: accountId, seq: at, ids: g.ids || [], status: "pending", attempts: 0, created_at: now,
         ...(g.batch ? { batch: g.batch } : {}),
         ...(g.sweep ? { sweep: g.sweep } : {}),
       });
@@ -450,6 +461,9 @@ async function runChunk(job, chunkSnap, ctx) {
   if (job.params?.op === "import") return importJob.runImportChunk(job, chunkSnap, ctx, { enrollChunk, loadContacts });
   if (binJob.isBinJob(job)) return binJob.runBinChunk(job, chunkSnap, ctx, chunkKit(job, chunkSnap, ctx));
   if (tagJob.isTagJob(job)) return tagJob.runTagChunk(job, chunkSnap, ctx, chunkKit(job, chunkSnap, ctx));
+  if (conversationDelete.isConversationJob(job)) return conversationDelete.runDeleteChunk(job, chunkSnap, ctx, chunkKit(job, chunkSnap, ctx));
+  if (stageJob.isStageJob(job)) return stageJob.runStageChunk(job, chunkSnap, ctx, chunkKit(job, chunkSnap, ctx));
+  if (job.params?.op === "members_import") return memberImport.runChunk(job, chunkSnap, ctx);
   if (job.params?.op === "opp_import") return oppImport.runChunk(job, chunkSnap, ctx);
   if (job.params?.op === "company_import") return companyImport.runChunk(job, chunkSnap, ctx);
   if (isDealOp(job.params?.op)) return dealJobs.runChunk(job, chunkSnap, ctx);
@@ -597,6 +611,11 @@ async function finalize(actionId, { cancelled = false, failReason: failed = null
     await binJob.afterBinJob(job, { status, stats: cur.stats, actor: bulkActor(job) })
       .catch((err) => console.error(`[bulkJobs] ${actionId}: Recycle Bin audit entry not written:`, err?.message || err));
   }
+  // Pipeline delete: the pipeline goes once every opportunity is out of it.
+  if (stageJob.isStageJob(cur)) {
+    await stageJob.afterStageJob({ id: actionId, ...cur }, { status })
+      .catch((err) => console.error(`[bulkJobs] ${actionId}: pipeline not deleted after the move:`, err?.message || err));
+  }
   await rec.recordAudit(actionId);
   return status;
 }
@@ -624,8 +643,9 @@ async function processJob(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
       return { processed: true, status, chunks: 0 };
     }
   }
-  // Opportunity / company imports: the sub-account is still open (and, for companies, its companies by name).
-  const prep = job.params?.op === "opp_import" ? oppImport.prepareRun : job.params?.op === "company_import" ? companyImport.prepareRun : null;
+  // Opportunity / company / members imports: the sub-account is still open (for companies, its companies by name; for
+  // members, the plan and the offer).
+  const prep = { opp_import: oppImport.prepareRun, company_import: companyImport.prepareRun, members_import: memberImport.prepareRun }[job.params?.op] || null;
   if (prep) {
     let run;
     try {
@@ -640,6 +660,7 @@ async function processJob(actionId, { budgetMs = RUN_BUDGET_MS } = {}) {
       return { processed: true, status, chunks: 0 };
     }
     ctx.companies = run;
+    ctx.run = run;
   }
   const sched = job.schedule?.mode === "drip" ? job.schedule : null;
   let chunks = 0;
@@ -834,8 +855,8 @@ async function schedulerTick({ records = [], deadline = Date.now() + 8 * 60 * 10
     console.error("[bulkJobs] stale import uploads not closed:", err?.message || err);
     return 0;
   });
-  out.closed += await require("./lib/rowUpload").closeStaleUploads({ types: [oppImport.TYPE, companyImport.TYPE], now }).catch((err) => {
-    console.error("[bulkJobs] stale opportunity / company uploads not closed:", err?.message || err);
+  out.closed += await require("./lib/rowUpload").closeStaleUploads({ types: [oppImport.TYPE, companyImport.TYPE, memberImport.TYPE], now }).catch((err) => {
+    console.error("[bulkJobs] stale opportunity / company / members uploads not closed:", err?.message || err);
     return 0;
   });
   const pending = await db.collection("BulkAction").where("needs_audit", "==", true).limit(50).get();
@@ -896,6 +917,10 @@ async function handleBulkJobs(request) {
   if (action === "company_import_start") return companyImport.startImport(request, data);
   if (action === "company_import_rows") return companyImport.addRows(request, data);
   if (action === "company_import_commit") return companyImport.commitImport(request, data);
+  // Memberships CSV imports (growth/memberImport.js), the same way.
+  if (action === "members_import_start") return memberImport.startImport(request, data);
+  if (action === "members_import_rows") return memberImport.addRows(request, data);
+  if (action === "members_import_commit") return memberImport.commitImport(request, data);
   // Contacts > Recycle Bin (recycleBin/service.js checks the permissions: delete to see / restore, admin to purge).
   if (action === "recycle_bin") return require("./recycleBin/service").handleRecycleBin(request, data);
   // ...and its bulk operations as jobs (recycleBin/binJob.js, the same permissions); tag rename / delete across contacts
@@ -903,7 +928,11 @@ async function handleBulkJobs(request) {
   const deps = { guard, rateLimit: require("./lib/rateLimit").enforceRateLimit, launchJob };
   if (action === "recycle_bin_job") return binJob.startBinJob(request, data, deps);
   if (action === "tag_job") return tagJob.startTagJob(request, data, deps);
-  throw new HttpsError("invalid-argument", "action must be start, import_start, import_rows, import_commit, opp_import_*, company_import_*, audit, recycle_bin, recycle_bin_job or tag_job.");
+  // Conversations delete (conversations/deleteJob.js, General "delete") and pipeline edits that rewrite opportunities
+  // (opportunities/stageJob.js, Opportunities "edit", "delete" to delete the pipeline).
+  if (action === "conversation_delete_job") return conversationDelete.startConversationDeleteJob(request, data, deps);
+  if (action === "pipeline_job") return stageJob.startPipelineJob(request, data, deps);
+  throw new HttpsError("invalid-argument", "action must be start, import_start, import_rows, import_commit, opp_import_*, company_import_*, members_import_*, audit, recycle_bin, recycle_bin_job, tag_job, conversation_delete_job or pipeline_job.");
 }
 
 const bulkJobs = onCall({ timeoutSeconds: 120, memory: "512MiB" }, handleBulkJobs);

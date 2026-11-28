@@ -14,7 +14,7 @@
  *   SubAccount { business_currency, lost_reasons, opportunity_settings: { allow_duplicate_opportunities } }
  *   OpportunityView { sub_account_id, agency_id, owner_uid, name, shared, filters, sort, created_at }  (saved filters)
  */
-import { collection, query, where, limit, onSnapshot, getDocs, writeBatch, doc, getCountFromServer } from "firebase/firestore";
+import { collection, query, where, limit, onSnapshot, getDocs, getCountFromServer } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { currencyForAccount } from "@/lib/localeDefaults";
 
@@ -242,14 +242,6 @@ async function dealsWhere(accountId, conds) {
   return snap.docs;
 }
 
-async function commitInChunks(updates) {
-  for (let i = 0; i < updates.length; i += 400) {
-    const batch = writeBatch(db);
-    for (const [ref, data] of updates.slice(i, i + 400)) batch.update(ref, data);
-    await batch.commit();
-  }
-}
-
 /** How many deals sit in a pipeline (and optionally one stage). */
 export async function countDeals(accountId, pipelineId, stage = null) {
   const conds = [where("sub_account_id", "==", accountId), where("pipeline_id", "==", pipelineId)];
@@ -258,30 +250,8 @@ export async function countDeals(accountId, pipelineId, stage = null) {
   return docs.filter((d) => findStage(d.data(), [stage]) === stage).length;
 }
 
-/** Moves every deal in `fromStage` (matched by id or name) of a pipeline to `toStage`. Returns how many moved. */
-export async function moveStageDeals(accountId, pipelineId, fromStage, toStage) {
-  const now = new Date().toISOString();
-  const docs = await dealsWhere(accountId, [where("pipeline_id", "==", pipelineId)]);
-  const updates = docs
-    .filter((d) => findStage(d.data(), [fromStage]) === fromStage)
-    .map((d) => [doc(db, "Deal", d.id), { stage_id: toStage.id, stage: toStage.name, last_stage_change: now, updated_at: now }]);
-  await commitInChunks(updates);
-  return updates.length;
-}
-
-/** Moves every deal of one pipeline into another pipeline's stage (before deleting the first). */
-export async function movePipelineDeals(accountId, fromPipelineId, toPipeline, toStage) {
-  const now = new Date().toISOString();
-  const docs = await dealsWhere(accountId, [where("pipeline_id", "==", fromPipelineId)]);
-  const updates = docs.map((d) => [doc(db, "Deal", d.id), { pipeline_id: toPipeline.id, stage_id: toStage.id, stage: toStage.name, last_stage_change: now, updated_at: now }]);
-  await commitInChunks(updates);
-  return updates.length;
-}
-
-/** After a stage is renamed, rewrites the stage name copied onto its deals so reports and filters stay right. */
-export async function renameStageOnDeals(accountId, pipelineId, stage) {
-  const docs = await dealsWhere(accountId, [where("pipeline_id", "==", pipelineId), where("stage_id", "==", stage.id)]);
-  const updates = docs.filter((d) => d.data().stage !== stage.name).map((d) => [doc(db, "Deal", d.id), { stage: stage.name }]);
-  await commitInChunks(updates);
-  return updates.length;
-}
+/*
+ * Moving the deals of a deleted stage, of a deleted pipeline, and writing a renamed stage's name onto its deals are
+ * server jobs now (functions/src/opportunities/stageJob.js, started with src/lib/bulkActions.js startPipelineJob): they
+ * used to rewrite every deal from the browser, so closing the tab left a pipeline half moved.
+ */

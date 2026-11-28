@@ -1,33 +1,36 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FileUp, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, FormDialog, NativeSelect, StatusPill } from "@/components/app/kit";
-import { staffCall } from "./membershipsApi";
-import { chunk, parseMemberCsv, plural, skipReasonLabel, IMPORT_CHUNK, MAX_IMPORT_ROWS } from "./membershipsModel";
+import { sendImportToServer } from "@/lib/serverImport";
+import { followBulkAction } from "@/lib/bulkActions";
+import { parseMemberCsv, plural, MAX_IMPORT_ROWS } from "./membershipsModel";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const PREVIEW_ROWS = 8;
 const EMPTY = { fileName: "", parsed: null, offerId: "", sendWelcome: false };
-const RATE_WAIT_MS = 61000; // importMembers allows 400 rows a minute per account
-const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 /**
- * Import members from a CSV (email + optional name): preview, pick the offer, optionally send the welcome email,
- * then grant in batches of 200 through membershipsStaff `importMembers`. Rows the server skips are listed with
- * the reason.
+ * Import members from a CSV (email + optional name): preview, pick the offer, optionally send the welcome email.
+ * The import runs on the SERVER (functions/src/growth/memberImport.js, a bulkJobs job): this window sends the rows once
+ * and can then be closed - closing it or the tab no longer stops the import, which shows under Bulk Actions. While it
+ * stays open it follows the job and lists the rows that were not imported, with the reason.
  */
 export default function ImportMembersDialog({ open, onOpenChange, accountId, offers, onDone }) {
   const [state, setState] = useState(EMPTY);
-  const [running, setRunning] = useState(null); // { done, total, waiting? }
-  const [result, setResult] = useState(null); // { granted, skipped: [{ email, reason }], stoppedAt?, error? }
+  const [running, setRunning] = useState(null); // { phase: "sending" | "server", done, total }
+  const [result, setResult] = useState(null); // { granted, problems: [{ label, reason }], more, error? }
   const fileId = useId();
+  const watch = useRef(null);
+  useEffect(() => () => watch.current?.stop(), []);
 
-  const reset = () => { setState(EMPTY); setRunning(null); setResult(null); };
+  const reset = () => { watch.current?.stop(); watch.current = null; setState(EMPTY); setRunning(null); setResult(null); };
   const close = (o) => {
     if (o) return;
-    if (running) return; // don't drop an import half way
-    const imported = Boolean(result);
+    if (running?.phase === "sending") return; // the rows are still going up: nothing is imported until they all arrived
+    const imported = Boolean(result) || running?.phase === "server";
+    if (running?.phase === "server") toast.message("The import carries on on the server.", { description: "Follow it under Bulk Actions." });
     reset();
     onOpenChange(false);
     if (imported) onDone?.();
@@ -49,41 +52,45 @@ export default function ImportMembersDialog({ open, onOpenChange, accountId, off
 
   const run = async () => {
     const rows = state.parsed?.rows || [];
+    const invalid = state.parsed?.invalid || [];
     if (!rows.length) { toast.error("Choose a CSV with at least one valid email."); return; }
     if (!state.offerId) { toast.error("Choose the offer to grant."); return; }
-    const batches = chunk(rows, IMPORT_CHUNK);
-    let granted = 0;
-    const skipped = [];
-    setRunning({ done: 0, total: rows.length });
-    for (let i = 0; i < batches.length; i++) {
-      try {
-        let res;
-        for (let attempt = 0; ; attempt++) {
-          try {
-            res = await staffCall(accountId, "importMembers", { offerId: state.offerId, rows: batches[i], sendWelcome: state.sendWelcome });
-            break;
-          } catch (e) {
-            const limited = /resource-exhausted/.test(String(e.code || "")) || /too many|rate limit|try again (in|later)/i.test(e.message || "");
-            if (!limited || attempt >= 3) throw e;
-            setRunning({ done: i * IMPORT_CHUNK, total: rows.length, waiting: true });
-            await wait(RATE_WAIT_MS);
-            setRunning({ done: i * IMPORT_CHUNK, total: rows.length });
-          }
-        }
-        granted += typeof res?.granted === "number" ? res.granted : Array.isArray(res?.granted) ? res.granted.length : 0;
-        if (Array.isArray(res?.skipped)) skipped.push(...res.skipped);
-        setRunning({ done: Math.min(rows.length, (i + 1) * IMPORT_CHUNK), total: rows.length });
-      } catch (e) {
-        const notSent = rows.length - i * IMPORT_CHUNK;
-        setResult({ granted, skipped, error: `${e.message || "The import stopped."} ${plural(notSent, "row")} were not imported; fix the problem and import the file again (members already added are skipped).` });
-        setRunning(null);
-        if (granted) toast.message(`${plural(granted, "member")} imported before the error.`);
-        return;
-      }
+    setRunning({ phase: "sending", done: 0, total: rows.length });
+    let actionId;
+    try {
+      const sent = await sendImportToServer({
+        accountId,
+        kind: "members_import",
+        start: {
+          fileName: state.fileName, offerId: state.offerId, sendWelcome: state.sendWelcome, rows: rows.length,
+          decided: { skipped: invalid.length, sample: invalid.slice(0, 100).map((x) => ({ row: x.line, label: x.value || `Row ${x.line}`, reason: x.reason, outcome: "skipped" })) },
+        },
+        rows: rows.map((r) => ({ email: r.email, name: r.name || "" })),
+        onSent: (done, total) => setRunning({ phase: "sending", done, total }),
+      });
+      actionId = sent.actionId;
+    } catch (e) {
+      setRunning(null);
+      setResult({ granted: 0, problems: [], more: 0, error: `${e.message || "The import could not start."} Nothing was imported; fix the problem and import the file again.` });
+      return;
     }
+    toast.success("Import started on the server", { description: "You can close this window: it shows under Bulk Actions." });
+    setRunning({ phase: "server", done: 0, total: rows.length + invalid.length });
+    const follow = followBulkAction(actionId, (a) => setRunning({ phase: "server", done: Number(a.stats?.processed) || 0, total: Number(a.total) || rows.length }));
+    watch.current = follow;
+    const final = await follow;
+    if (watch.current !== follow) return; // the window was closed: the server carries on
+    watch.current = null;
+    if (!final) return;
     setRunning(null);
-    setResult({ granted, skipped });
-    toast.success(`${plural(granted, "member")} imported${skipped.length ? `, ${skipped.length} skipped` : ""}.`);
+    const granted = Number(final.stats?.granted) || 0;
+    const problems = (Array.isArray(final.errors) ? final.errors : []).map((x) => ({ label: x.label || (x.row ? `Row ${x.row}` : ""), reason: x.reason }));
+    const more = Math.max(0, (Number(final.error_count) || 0) - problems.length);
+    const error = final.status === "failed" ? final.last_error || "The import stopped." : final.status === "cancelled" ? "The import was cancelled. Rows imported before that keep their access." : null;
+    setResult({ granted, problems, more, error });
+    if (final.status === "completed" || final.status === "completed_with_errors") {
+      toast.success(`${plural(granted, "member")} imported${problems.length + more ? `, ${problems.length + more} not imported` : ""}.`);
+    }
   };
 
   const p = state.parsed;
@@ -97,19 +104,18 @@ export default function ImportMembersDialog({ open, onOpenChange, accountId, off
           {result.error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-red-200">{result.error}</p>}
           <p className="text-ink-2" role="status">
             {plural(result.granted, "member")} got {offer ? `“${offer.name}”` : "the offer"}.
-            {result.skipped.length ? ` ${plural(result.skipped.length, "row")} skipped.` : ""}
-            {p?.invalid.length ? ` ${plural(p.invalid.length, "row")} had no valid email.` : ""}
+            {result.problems.length + result.more ? ` ${plural(result.problems.length + result.more, "row")} not imported.` : ""}
           </p>
-          {(result.skipped.length > 0 || p?.invalid.length > 0) && (
+          {result.problems.length > 0 && (
             <div className="max-h-72 overflow-y-auto rounded-lg border border-line">
               <table className="w-full text-left text-[12.5px]">
                 <caption className="sr-only">Rows not imported</caption>
                 <thead className="sticky top-0 bg-surface-2 text-ink-3"><tr><th scope="col" className="px-3 py-2 font-medium">Email</th><th scope="col" className="px-3 py-2 font-medium">Reason</th></tr></thead>
                 <tbody className="divide-y divide-line">
-                  {result.skipped.map((s, i) => <tr key={`s-${i}`}><td className="break-all px-3 py-1.5 text-ink-2">{s.email}</td><td className="px-3 py-1.5 text-ink-3">{skipReasonLabel(s.reason)}</td></tr>)}
-                  {(p?.invalid || []).map((s, i) => <tr key={`i-${i}`}><td className="break-all px-3 py-1.5 text-ink-2">{s.value || `Row ${s.line}`}</td><td className="px-3 py-1.5 text-ink-3">{s.reason} (row {s.line})</td></tr>)}
+                  {result.problems.map((s, i) => <tr key={`s-${i}`}><td className="break-all px-3 py-1.5 text-ink-2">{s.label}</td><td className="px-3 py-1.5 text-ink-3">{s.reason}</td></tr>)}
                 </tbody>
               </table>
+              {result.more > 0 && <p className="border-t border-line px-3 py-1.5 text-[12px] text-ink-4">and {plural(result.more, "more row")} (see Bulk Actions)</p>}
             </div>
           )}
         </div>
@@ -126,7 +132,7 @@ export default function ImportMembersDialog({ open, onOpenChange, accountId, off
       onSubmit={run}
       submitting={Boolean(running)}
       submitDisabled={!p?.rows.length || !state.offerId}
-      submitText={running ? `Importing ${running.done} of ${running.total}…` : p?.rows.length ? `Import ${plural(p.rows.length, "Member")}` : "Import"}
+      submitText={running ? (running.phase === "sending" ? `Sending ${running.done} of ${running.total}…` : `Importing ${running.done} of ${running.total}…`) : p?.rows.length ? `Import ${plural(p.rows.length, "Member")}` : "Import"}
       size="lg"
     >
       <div className="flex flex-col gap-4">
@@ -139,7 +145,7 @@ export default function ImportMembersDialog({ open, onOpenChange, accountId, off
             </Button>
             {state.fileName && <span className="min-w-0 break-all text-[12.5px] text-ink-3">{state.fileName}</span>}
           </div>
-          <p className="text-[12px] text-ink-3">Up to {plural(MAX_IMPORT_ROWS, "row")}, 2 MB. Imported in batches of {IMPORT_CHUNK}.</p>
+          <p className="text-[12px] text-ink-3">Up to {plural(MAX_IMPORT_ROWS, "row")}, 2 MB. The import runs on the server: you can close this window once it started.</p>
         </div>
 
         {p && (
@@ -192,7 +198,9 @@ export default function ImportMembersDialog({ open, onOpenChange, accountId, off
         {running && (
           <div role="status" className="flex items-center gap-2 text-[12.5px] text-ink-3">
             <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-            {running.waiting ? `Imported ${running.done} of ${running.total}. Pausing a minute for the import limit, then continuing.` : `Imported ${running.done} of ${running.total}.`} Keep this window open.
+            {running.phase === "sending"
+              ? `Sending the rows to the server: ${running.done} of ${running.total}. Keep this window open until they are sent.`
+              : `Importing on the server: ${running.done} of ${running.total} done. You can close this window; the import carries on (Bulk Actions).`}
           </div>
         )}
       </div>

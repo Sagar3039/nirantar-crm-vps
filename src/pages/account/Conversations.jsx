@@ -55,7 +55,8 @@ import { renderTemplate } from "@/lib/templateRender";
 import { dialCodes } from "@/lib/contactsData";
 import { messagesFrom, threadTarget } from "@/lib/inboxWindow";
 import { phoneLookupVariants } from "@/components/pipeline/modal/opportunityForm";
-import useInboxMessages, { allThreadMessageIds, useThreadMessages } from "@/components/conversations/useInboxMessages";
+import useInboxMessages, { useThreadMessages } from "@/components/conversations/useInboxMessages";
+import { followBulkAction, startConversationDeleteJob } from "@/lib/bulkActions";
 import useInboxContacts from "@/components/conversations/useInboxContacts";
 import useContactSearch from "@/components/conversations/useContactSearch";
 import BulkTagModal from "@/components/contacts/BulkTagModal";
@@ -64,7 +65,6 @@ import {
   query,
   where,
   doc,
-  deleteDoc,
   updateDoc,
   addDoc,
   onSnapshot
@@ -84,11 +84,6 @@ const _addDoc = async (coll, data) => {
 const _updateDoc = async (coll, id, data) => {
   await updateDoc(doc(db, coll, id), data);
   return { id, ...data };
-};
-
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
 };
 
 /* ── Activity → Message mapper ─────────────────── */
@@ -1069,30 +1064,53 @@ export default function Conversations() {
 
   /* ── Delete Conversation ─────────────────────── */
 
-  /** Deletes every message of these conversations, also the ones that are not loaded, and their unsent bubbles. */
+  /**
+   * Deletes every message of these conversations, also the ones that are not loaded, as a SERVER job
+   * (functions/src/conversations/deleteJob.js): this tab only says which conversations (their contact records and
+   * numbers, threadTarget) and follows the job while it stays open; closing it never stops the delete. The Bulk Actions
+   * tray shows its progress. Once it is done, what this tab still holds of those conversations is dropped.
+   * Resolves once the job started: { actionId, finished } (finished: the final record, null when this tab stopped
+   * following it).
+   */
+  const deleteWatches = useRef(new Set());
+  useEffect(() => () => { deleteWatches.current.forEach((w) => w.stop()); deleteWatches.current.clear(); }, []);
   const deleteThreads = async (conversations) => {
-    for (const c of conversations) {
+    const threads = conversations.map((c) => {
       const thread = canonicalMessages[c.id] || [];
-      const ids = await allThreadMessageIds(accountId, targetOf(c, thread));
-      thread.forEach((m) => { if (typeof m.id === "string") ids.add(m.id); });
-      const list = [...ids];
-      for (let i = 0; i < list.length; i += 100) {
-        const part = list.slice(i, i + 100);
-        await Promise.all(part.map((id) => _deleteDoc("Activity", id)));
-        inbox.forget(part);
-      }
-      setPending((prev) => withoutKeys(prev, [c.id, ...(c._allIds || [])]));
-    }
+      return { c, ids: thread.map((m) => m.id).filter((id) => typeof id === "string"), target: targetOf(c, thread) };
+    });
+    const { actionId } = await startConversationDeleteJob({
+      accountId,
+      conversations: threads.filter((t) => t.target).map((t) => ({ contactIds: t.target.contactIds, numbers: t.target.numbers })),
+    });
+    threads.forEach(({ c }) => setPending((prev) => withoutKeys(prev, [c.id, ...(c._allIds || [])])));
+    const watch = followBulkAction(actionId);
+    deleteWatches.current.add(watch);
+    const finished = watch.then((final) => {
+      deleteWatches.current.delete(watch);
+      if (final && final.status !== "cancelled") inbox.forget(threads.flatMap((t) => t.ids));
+      return final;
+    });
+    return { actionId, finished };
+  };
+  const deletedText = (final, label) => {
+    if (!final) return null;
+    const n = Number(final.stats?.deleted) || 0;
+    if (final.status === "completed") return { ok: true, text: `${label} deleted (${n.toLocaleString("en-US")} ${n === 1 ? "message" : "messages"})` };
+    if (final.status === "cancelled") return { ok: false, text: `Delete cancelled after ${n.toLocaleString("en-US")} ${n === 1 ? "message" : "messages"}` };
+    return { ok: false, text: final.last_error || "Some messages could not be deleted. See Bulk Actions for details." };
   };
 
   const deleteConversation = async () => {
-    if (!activeSelected || !(await confirmAction({ title: "Delete this conversation?", description: "All messages in this conversation are permanently deleted. The contact is kept.", confirmText: "Delete Conversation" }))) return;
+    if (!activeSelected || !(await confirmAction({ title: "Delete this conversation?", description: "All messages in this conversation are permanently deleted. The contact is kept. It runs on the server: you can close this page.", confirmText: "Delete Conversation" }))) return;
     try {
-      await deleteThreads([activeSelected]);
-      toast.success("Conversation deleted");
+      const job = await deleteThreads([activeSelected]);
+      toast.message("Deleting the conversation", { description: "It runs on the server and shows under Bulk Actions." });
+      const out = deletedText(await job.finished, "Conversation");
+      if (out) (out.ok ? toast.success : toast.error)(out.text);
     } catch (err) {
       console.error("Delete conversation:", err);
-      toast.error("Could not delete the whole conversation. Check your connection and permissions, then try again.");
+      toast.error(err?.message ? `Could not delete the conversation: ${err.message}` : "Could not delete the conversation. Check your connection and permissions, then try again.");
     }
   };
 
@@ -1263,14 +1281,17 @@ export default function Conversations() {
 
   const handleBulkDelete = async () => {
     if (checked.length === 0) return;
-    if (!(await confirmAction({ title: checked.length === 1 ? "Delete 1 conversation?" : `Delete ${checked.length} conversations?`, description: "All messages with the selected contacts are permanently deleted. The contacts are kept.", confirmText: "Delete Conversations" }))) return;
+    if (!(await confirmAction({ title: checked.length === 1 ? "Delete 1 conversation?" : `Delete ${checked.length} conversations?`, description: "All messages with the selected contacts are permanently deleted. The contacts are kept. It runs on the server: you can close this page.", confirmText: "Delete Conversations" }))) return;
 
+    const label = `${checked.length} ${checked.length === 1 ? "conversation" : "conversations"}`;
     try {
-      await deleteThreads(checked.map((cid) => rowById.get(cid)?.contact || { id: cid, _allIds: [cid] }));
-      toast.success(`Deleted messages for ${checked.length} conversations`);
+      const job = await deleteThreads(checked.map((cid) => rowById.get(cid)?.contact || { id: cid, _allIds: [cid] }));
       setChecked([]);
+      toast.message(`Deleting ${label}`, { description: "It runs on the server and shows under Bulk Actions: you can close this page." });
+      const out = deletedText(await job.finished, label.charAt(0).toUpperCase() + label.slice(1));
+      if (out) (out.ok ? toast.success : toast.error)(out.text);
     } catch (err) {
-      toast.error("Failed to delete selected conversations");
+      toast.error(err?.message ? `Could not delete the selected conversations: ${err.message}` : "Could not delete the selected conversations");
     }
   };
 

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FormDialog, Field, NativeSelect } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
-import { countDeals, movePipelineDeals } from "@/lib/pipelineOps";
+import { countDeals } from "@/lib/pipelineOps";
+import { followBulkAction, startPipelineJob } from "@/lib/bulkActions";
 import { stagesForEditing } from "./stageModel";
 import { setDefaultPipelineDirect, deletePipelineDirect, friendlyError } from "./pipelineAdmin";
 
@@ -95,7 +96,8 @@ export function DeletePipelineDialog({ open, onOpenChange, pipeline, count = nul
 
 /**
  * Safe pipeline delete for any screen: counts the pipeline's opportunities; none -> a plain confirm; some -> the
- * dialog above, which moves them (pipelineOps.movePipelineDeals) before deleting. The last pipeline can't be deleted,
+ * dialog above, which starts the server job that moves them and then deletes the pipeline (stageJob.js). The last
+ * pipeline can't be deleted,
  * and deleting the default makes another pipeline the default first.
  *
  *   const { requestDelete, checkingId, dialog } = usePipelineDelete({ accountId, pipelines, deals, onDeletePipeline, onSetDefaultPipeline, onDeleted });
@@ -117,26 +119,35 @@ export function usePipelineDelete({ accountId = null, pipelines = [], deals = nu
     const acc = accountId || pipeline.sub_account_id || null;
     const rest = pipelines.filter((p) => p.id !== pipeline.id);
     try {
-      let moved = 0;
       if (dest) {
+        // Opportunities to move: a SERVER job moves them all, then deletes the pipeline (and makes the destination the
+        // default when this one was). It runs on its own (Bulk Actions tray): closing the window or the tab doesn't
+        // stop it, and the pipeline is only deleted once every opportunity is out of it.
         if (!acc) throw new Error("No sub-account selected.");
-        moved = await movePipelineDeals(acc, pipeline.id, dest.pipeline, dest.stage);
-      }
-      if (pipeline.is_default && rest.length) {
-        const nextDefault = dest?.pipeline || rest[0];
-        if (onSetDefaultPipeline) await onSetDefaultPipeline(nextDefault.id);
-        else await setDefaultPipelineDirect(pipelines, nextDefault.id);
-      }
-      const res = onDeletePipeline ? await onDeletePipeline(pipeline.id, { confirmed: true, moved }) : await deletePipelineDirect(pipeline.id);
-      if (res === false) {
-        if (moved) toast.info(`“${pipeline.name}” wasn't deleted. Its opportunities are now in “${dest.pipeline.name}”.`);
+        const job = await startPipelineJob({ accountId: acc, op: "move_pipeline", pipelineId: pipeline.id, toPipelineId: dest.pipeline.id, toStageId: dest.stage.id, toStage: dest.stage.name, deletePipeline: true });
+        toast.success(`Moving the opportunities of “${pipeline.name}” to “${dest.pipeline.name}” › ${dest.stage.name}, then deleting it.`, {
+          description: "It runs on the server and shows under Bulk Actions. You can close this window.",
+        });
+        followBulkAction(job.actionId).then((final) => {
+          if (!final) return;
+          const n = Number(final.stats?.moved) || 0;
+          if (final.pipeline_deleted) {
+            toast.success(`Deleted “${pipeline.name}”. Moved ${plural(n)} to “${dest.pipeline.name}” › ${dest.stage.name}.`);
+            onDeleted?.(pipeline);
+          } else if (final.status !== "cancelled" || final.pipeline_kept) {
+            toast.warning(final.pipeline_kept || final.last_error || `“${pipeline.name}” was not deleted.`);
+          }
+        });
         return;
       }
-      toast.success(
-        moved
-          ? `Deleted “${pipeline.name}”. Moved ${plural(moved)} to “${dest.pipeline.name}” › ${dest.stage.name}.`
-          : `Deleted “${pipeline.name}”.`
-      );
+      // No opportunities: the pipeline is deleted right here (one document).
+      if (pipeline.is_default && rest.length) {
+        if (onSetDefaultPipeline) await onSetDefaultPipeline(rest[0].id);
+        else await setDefaultPipelineDirect(pipelines, rest[0].id);
+      }
+      const res = onDeletePipeline ? await onDeletePipeline(pipeline.id, { confirmed: true, moved: 0 }) : await deletePipelineDirect(pipeline.id);
+      if (res === false) return;
+      toast.success(`Deleted “${pipeline.name}”.`);
       onDeleted?.(pipeline);
     } catch (err) {
       console.error("Pipeline delete failed:", err);

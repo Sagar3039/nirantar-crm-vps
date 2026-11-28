@@ -5,7 +5,10 @@
  *   the board's bulk status / delete start a server job, and the job finishes after the page is closed mid-way;
  *   an opportunity import planned in the browser is done by the server: new contacts once, the per-row report, and it
  *     carries on when the window stops following it;
- *   Contacts > "Create opportunities" and company imports run the same way.
+ *   Contacts > "Create opportunities" and company imports run the same way;
+ *   deleting a pipeline with opportunities (usePipelineDelete): a server job moves them all, then deletes the pipeline
+ *     and makes the destination the default - also when the window is closed right after it started; the pipeline
+ *     editor's stage moves / renames (startPipelineJob stage_changes) the same way.
  * Run: node tests/integration/opportunity-server-jobs.integration.mjs   (also part of `npm run test:pages`)
  */
 import { JSDOM } from 'jsdom';
@@ -56,7 +59,8 @@ const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.
 const { MemoryRouter, Routes, Route } = await server.ssrLoadModule('react-router-dom');
 const importModel = await server.ssrLoadModule('/src/components/pipeline/manage/importModel.js');
 const runner = await server.ssrLoadModule('/src/components/pipeline/manage/importRunner.js');
-const { startDealsJob } = await server.ssrLoadModule('/src/lib/bulkActions.js');
+const { startDealsJob, startPipelineJob } = await server.ssrLoadModule('/src/lib/bulkActions.js');
+const { usePipelineDelete } = await server.ssrLoadModule('/src/components/pipeline/manage/DeletePipelineDialog.jsx');
 const { importCompaniesOnServer } = await server.ssrLoadModule('/src/lib/companyImport.js');
 const h = React.createElement;
 
@@ -213,6 +217,44 @@ check('companies: imported by the server (existing, contact-only and repeated na
 check('companies: the record is a server job', store.get(`BulkAction/${cr.bulkActionId}`)?.runner === 'server' && store.get(`BulkAction/${cr.bulkActionId}`)?.type === 'companies_import');
 const cu = await importCompaniesOnServer({ accountId: 'acc1', companies: [{ name: 'ACME', website: 'acme.com' }], existing: [], strategy: 'update', fileName: 'co2.csv' });
 check('companies: update fills the empty website', cu.updated === 1 && store.get('Company/acme').website === 'acme.com', JSON.stringify(cu));
+
+// ---- pipeline delete with opportunities: moved and deleted by the server --------------------------------------------
+seed();
+store.set('Pipeline/p2', { sub_account_id: 'acc1', agency_id: 'ag1', name: 'Partners', stages: [{ id: 'q1', name: 'Intro', order: 0 }, { id: 'q2', name: 'Signed', order: 1 }], created_at: '2026-03-02T00:00:00.000Z' });
+for (let i = 0; i < 230; i++) store.set(`Deal/m${String(i).padStart(3, '0')}`, { sub_account_id: 'acc1', agency_id: 'ag1', pipeline_id: 'p1', status: 'open', title: `Bulk ${i}`, stage_id: 's2', stage: 'Proposal' });
+const pipelinesNow = () => all('Pipeline').filter((x) => x.sub_account_id === 'acc1');
+const deleted = [];
+function Harness() {
+  const { requestDelete, dialog } = usePipelineDelete({ accountId: 'acc1', pipelines: pipelinesNow(), onDeleted: (pp) => deleted.push(pp.id) });
+  return h('div', null, h('button', { type: 'button', onClick: () => requestDelete(pipelinesNow().find((x) => x.id === 'p1')) }, 'Delete Sales'), dialog);
+}
+document.body.innerHTML = '<div id="root"></div>';
+root = createRoot(document.getElementById('root'));
+await act(async () => { root.render(h(React.Fragment, null, h(Harness), h(ConfirmHost))); });
+await settle(6);
+jobs.pause();
+await click(btn('Delete Sales'));
+const moveBtn = btn('Move 233 opportunities & Delete');
+check('pipeline delete: asks where its 233 opportunities go', Boolean(moveBtn), text().slice(0, 400));
+await click(moveBtn);
+const pj = actions().find((x) => x.type === 'opportunities_stage_move');
+check('pipeline delete: one server job (Opportunities module), named for what it does', pj?.runner === 'server' && pj?.module === 'opportunities' && /Move opportunities to "Partners" › Intro and delete "Sales"/.test(pj?.title || ''), JSON.stringify(pj?.title));
+check('pipeline delete: nothing deleted by the browser', store.has('Pipeline/p1') && all('Deal').filter((d) => d.pipeline_id === 'p1').length === 233);
+check('pipeline delete: says it runs on the server', toasts.list.some((t) => /then deleting it/.test(t.message)), JSON.stringify(toasts.list.slice(-2)));
+await unmount(); // the window / tab goes away
+jobs.resume();
+await act(async () => { await jobs.idle(); });
+await settle(6);
+const pjDone = store.get(`BulkAction/${pj?.id}`);
+check('pipeline delete: the server moved every opportunity and then deleted the pipeline', pjDone?.status === 'completed' && pjDone?.stats?.moved === 233 && pjDone?.pipeline_deleted === true && !store.has('Pipeline/p1'), JSON.stringify(pjDone?.stats));
+check('pipeline delete: every deal is in Partners › Intro', all('Deal').every((d) => d.pipeline_id === 'p2' && d.stage_id === 'q1' && d.stage === 'Intro'));
+check('pipeline delete: Partners became the default', store.get('Pipeline/p2')?.is_default === true);
+
+// ---- pipeline editor: deleted stage + renamed stage ------------------------------------------------------------------
+seed();
+const sj = await startPipelineJob({ accountId: 'acc1', op: 'stage_changes', pipelineId: 'p1', moves: [{ from: { id: 's1', name: 'New Lead' }, to: { id: 's2', name: 'Proposal' } }], renamed: [{ before: { id: 's2', name: 'Proposal' }, after: { id: 's2', name: 'Quote' } }], savedIds: ['s1', 's2'] });
+await act(async () => { await jobs.idle(); });
+check('stage changes: the deals of the deleted stage moved, the renamed stage\'s name written, by the server', ['d1', 'd2', 'd3'].every((id) => store.get(`Deal/${id}`).stage_id === 's2' && store.get(`Deal/${id}`).stage === 'Quote') && store.get(`BulkAction/${sj.actionId}`)?.status === 'completed', JSON.stringify(store.get('Deal/d1')));
 
 check('no React errors or unhandled rejections', errors.length === 0, errors.join(' | '));
 const fails = results.filter((r) => r[0] === 'FAIL');

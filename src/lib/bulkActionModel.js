@@ -40,6 +40,9 @@ export const TYPES = {
   opportunities_import: { label: "Import opportunities", module: "opportunities", category: "import", noun: "rows" },
   opportunities_update: { label: "Update opportunities", module: "opportunities", category: "update", noun: "opportunities" },
   opportunities_delete: { label: "Delete opportunities", module: "opportunities", category: "delete", noun: "opportunities" },
+  opportunities_stage_move: { label: "Move opportunities", module: "opportunities", category: "update", noun: "opportunities" },
+  conversations_delete: { label: "Delete conversations", module: "contacts", category: "delete", noun: "messages" },
+  members_import: { label: "Import members", module: "contacts", category: "import", noun: "rows" },
   send_sms: { label: "Send SMS", module: "contacts", category: "messages", noun: "contacts" },
   send_email: { label: "Send email", module: "contacts", category: "messages", noun: "contacts" },
   send_whatsapp: { label: "Send WhatsApp", module: "contacts", category: "messages", noun: "contacts" },
@@ -306,6 +309,7 @@ export function statTiles(view) {
   const doneLabel = {
     contacts_delete: "Deleted", opportunities_delete: "Deleted", contacts_add_to_workflow: "Added to workflow", opportunities_create: "Created",
     contacts_restore: "Restored", contacts_purge: "Deleted forever", contacts_bin_empty: "Deleted forever", tags_rename: "Renamed", tags_delete: "Removed",
+    conversations_delete: "Messages deleted", opportunities_stage_move: "Changed", members_import: "Got access",
   }[t] || "Done";
   tiles.push({ key: "succeeded", label: doneLabel, value: num(s.succeeded), tone: "green" });
   if (s.changed !== undefined) tiles.push({ key: "changed", label: "Actually changed", value: num(s.changed), tone: "blue" });
@@ -320,6 +324,7 @@ const SKIPPED_LABEL = {
   contacts_add_to_workflow: "Skipped (already in it / not found)",
   contacts_restore: "Skipped (already back / no longer in the bin)",
   contacts_purge: "Skipped (no longer in the bin)",
+  members_import: "Skipped (already members, invalid emails)",
 };
 
 /** One line of results for lists and the tray ("7 created · 2 duplicates · 1 failed"). */
@@ -343,6 +348,7 @@ export function summaryLine(view) {
     const verb = {
       contacts_delete: "deleted", opportunities_delete: "deleted", contacts_add_to_workflow: "added", opportunities_create: "created",
       contacts_restore: "restored", contacts_purge: "deleted forever", contacts_bin_empty: "deleted forever", tags_rename: "renamed", tags_delete: "removed",
+      conversations_delete: "messages deleted", opportunities_stage_move: "changed", members_import: "got access",
     }[t] || "done";
     parts.push(`${num(s.succeeded).toLocaleString("en-US")} ${verb}`);
     if (num(s.skipped)) parts.push(`${num(s.skipped).toLocaleString("en-US")} skipped`);

@@ -129,6 +129,8 @@ export default function PipelinesSettings({ accountId, canEdit }) {
     pipelines,
     onDeletePipeline: deletePipeline,
     onSetDefaultPipeline: writeDefault, // no toast here: the delete flow reports the result
+    // A pipeline with opportunities is deleted by the server job that moves them: reload once it is gone.
+    onDeleted: () => { load(); },
   });
 
   const persistReasons = async (next) => {

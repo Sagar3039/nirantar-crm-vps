@@ -6,6 +6,9 @@
  *   C  700 pending manual actions
  * Opening the screens must read bounded amounts, list the right conversations, show whole threads, and reach everything
  * else by searching, by link, or by loading more. Opening a conversation still never marks it read.
+ * Deleting a conversation is a SERVER job (functions/src/conversations/deleteJob.js through server-jobs-bridge.mjs): the
+ * browser deletes nothing itself, the job finishes after the page is closed, and it deletes exactly what the inbox
+ * reads for that conversation (allThreadMessageIds).
  * Run: node tests/integration/conversations-large.integration.mjs   (also part of `npm run test:pages`)
  */
 import { JSDOM } from 'jsdom';
@@ -295,15 +298,35 @@ const { allThreadMessageIds } = await server.ssrLoadModule('/src/components/conv
 store.set('Activity/nocontact', { sub_account_id: 'acc1', contact_id: null, type: 'call', direction: 'inbound', status: 'missed', from_number: phoneOf(1), to_number: '+1555', created_date: iso(10) });
 const whole = await allThreadMessageIds('acc1', { contactIds: [kid(1)], numbers: [phoneOf(1)] });
 check('B every message of a conversation is found to delete it: 451 and the missed call of its number, nothing else', whole.size === 452 && whole.has('nocontact') && !whole.has(`contact_created_${kid(1)}`), whole.size);
+const { connectServerJobs } = await import('./server-jobs-bridge.mjs');
+const serverJobs = connectServerJobs(mock, { uid: 'u1' });
+const bulkCalls = [];
+const realBulkJobs = mock.callables.bulkJobs;
+mock.callables.bulkJobs = async (payload) => { bulkCalls.push(payload); return realBulkJobs(payload); };
+const deleteRecords = () => [...store.entries()].filter(([k, v]) => k.startsWith('BulkAction/') && v.type === 'conversations_delete').map(([k, v]) => ({ id: k.slice(11), ...v }));
 await click(tabBtn('Unread'));
 await click(rowOf('Person0002'));
+serverJobs.pause(); // look at it before the "server" runs it
 await click(btn('Delete conversation'));
 const confirmBtn = [...document.querySelectorAll('[role="alertdialog"] button, [data-confirm-host] button')].find((b) => b.textContent.trim() === 'Delete Conversation');
 check('B (setup) deleting asks first', Boolean(confirmBtn));
 if (confirmBtn) await click(confirmBtn, 20);
-await until(() => !store.has('Activity/w2'));
-check('B a deleted conversation leaves the inbox, the contact stays', !store.has('Activity/w2') && store.has(`Contact/${kid(2)}`) && !rowOf('Person0002') && /No Messages Yet/.test(chatText()), names().join());
+const delJob = deleteRecords()[0];
+check('B deleting starts ONE server job naming the conversation (its contact records and number), the browser deletes nothing', bulkCalls.length === 1 && bulkCalls[0].action === 'conversation_delete_job' && bulkCalls[0].conversations?.[0]?.contactIds?.includes(kid(2)) && delJob?.runner === 'server' && delJob?.title === 'Delete 1 conversation' && store.has('Activity/w2'), JSON.stringify(bulkCalls[0]));
+await unmount(); // the tab is closed before the server got to it
+serverJobs.resume();
+await act(async () => { await serverJobs.idle(); });
+check('B the server finished it without the page: the messages are gone, the contact stays', !store.has('Activity/w2') && store.has(`Contact/${kid(2)}`) && store.get(`BulkAction/${delJob?.id}`)?.status === 'completed' && store.get(`BulkAction/${delJob?.id}`)?.stats?.deleted === 1, JSON.stringify(store.get(`BulkAction/${delJob?.id}`)?.stats));
+await mount();
+await click(tabBtn('Unread'));
+check('B a deleted conversation leaves the inbox', !rowOf('Person0002'), names().join());
 await unmount();
+// The server deletes exactly what the inbox reads for a conversation (the 452 found above), in pages.
+reads.largest = 0;
+const big = await mock.callables.bulkJobs({ action: 'conversation_delete_job', accountId: 'acc1', conversations: [{ contactIds: [kid(1)], numbers: [phoneOf(1)] }] });
+await act(async () => { await serverJobs.idle(); });
+const bigRec = store.get(`BulkAction/${big.actionId}`);
+check('B the server job deletes the same 452 messages, one page of at most 200 at a time', bigRec?.status === 'completed' && bigRec?.stats?.deleted === 452 && [...whole].every((id) => !store.has(`Activity/${id}`)) && store.has(`Activity/contact_created_${kid(1)}`) && reads.largest <= 200, `${bigRec?.stats?.deleted} / ${reads.largest}`);
 
 // ------------------------------------------------------------------------------------------------------------------
 // C. manual actions

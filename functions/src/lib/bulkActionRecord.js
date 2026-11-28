@@ -7,7 +7,8 @@
  *   type          contacts_import | contacts_delete | contacts_add_tags | contacts_remove_tags | contacts_update_field
  *                 | contacts_add_to_workflow | companies_import | contacts_restore | contacts_purge | contacts_bin_empty (Recycle Bin)
  *                 | tags_rename | tags_delete (Settings > Tags) | opportunities_create | opportunities_import | opportunities_update
- *                 | opportunities_delete | send_sms | send_email | send_whatsapp
+ *                 | opportunities_delete | opportunities_stage_move (pipeline editor / pipeline delete) | conversations_delete
+ *                 | members_import (Memberships) | send_sms | send_email | send_whatsapp
  *   module        "contacts" | "opportunities"   - which Bulk Actions tab lists it
  *   title         one plain line ("Delete 120 contacts", "Import leads.csv", "Bulk SMS - Nov 22")
  *   runner        "server"    contacts jobs run by bulkJobs.js (batches, lease, resumable, cancellable)
@@ -66,6 +67,9 @@ const TYPES = {
   opportunities_import: { label: "Import opportunities", module: "opportunities", noun: "rows" },
   opportunities_update: { label: "Update opportunities", module: "opportunities", noun: "opportunities" },
   opportunities_delete: { label: "Delete opportunities", module: "opportunities", noun: "opportunities" },
+  opportunities_stage_move: { label: "Move opportunities", module: "opportunities", noun: "opportunities" },
+  conversations_delete: { label: "Delete conversations", module: "contacts", noun: "messages" },
+  members_import: { label: "Import members", module: "contacts", noun: "rows" },
   send_sms: { label: "Send SMS", module: "contacts", noun: "contacts" },
   send_email: { label: "Send email", module: "contacts", noun: "contacts" },
   send_whatsapp: { label: "Send WhatsApp", module: "contacts", noun: "contacts" },

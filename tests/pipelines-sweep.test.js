@@ -10,11 +10,13 @@
  */
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { firebase } from './helpers/src-loader.js';
 
 const { store, log } = firebase;
 const admin = await import('../src/components/pipeline/manage/pipelineAdmin.js');
 const ops = await import('../src/lib/pipelineOps.js');
+const stageServer = createRequire(import.meta.url)('../functions/src/opportunities/stageJob.js');
 const F = await import('../src/components/pipeline/modal/opportunityForm.js');
 const B = await import('../src/components/pipeline/board/boardModel.js');
 const I = await import('../src/components/pipeline/manage/importModel.js');
@@ -31,25 +33,29 @@ const PIPE = { id: 'p1', name: 'Sales', is_default: true, stages: STAGES };
 
 beforeEach(() => { store.clear(); log.length = 0; });
 
-describe('renaming a stage (pipelineAdmin.relinkRenamedStages + pipelineOps.renameStageOnDeals)', () => {
-  it('links a name-only deal to the stage id WITHOUT changing its name in the same write', async () => {
-    store.set('Deal/old', { sub_account_id: 'acc1', pipeline_id: 'p1', stage: 'Proposal', status: 'open' });
-    store.set('Deal/new', { sub_account_id: 'acc1', pipeline_id: 'p1', stage_id: 's2', stage: 'Proposal', status: 'open' });
-    const renamed = [{ before: { id: 's2', name: 'Proposal' }, after: { id: 's2', name: 'Quote Sent' } }];
-
-    const relinked = await admin.relinkRenamedStages('acc1', 'p1', renamed, ['s1', 's2', 's3']);
-    assert.equal(relinked, 1);
-    const relink = log.find((w) => w.key === 'Deal/old');
+describe('renaming a stage (server job: functions/src/opportunities/stageJob.js planDeal)', () => {
+  // The browser used to relink and rename (pipelineAdmin.relinkRenamedStages + pipelineOps.renameStageOnDeals); the
+  // server job does it now, part 0 then part 1 of its sweep. functions/test/bulk-browser-loop-jobs.test.js runs it.
+  it('links a name-only deal to the stage id WITHOUT changing its name in the same write', () => {
+    const p = { op: 'pipeline_stage_changes', moves: [], renamed: [{ before: { id: 's2', name: 'Proposal' }, after: { id: 's2', name: 'Quote Sent' } }], saved_ids: ['s1', 's2', 's3'] };
+    const old = { sub_account_id: 'acc1', pipeline_id: 'p1', stage: 'Proposal', status: 'open' };
+    const withId = { ...old, stage_id: 's2' };
+    const relink = stageServer.planDeal(p, 0, old, 'now');
     // The workflow engine compares stage NAMES when the deal had no stage_id before: id + new name in one write
-    // fired "Pipeline stage changed" for every older deal. Only the id is written here.
-    assert.deepEqual(Object.keys(relink.data), ['stage_id']);
-    assert.equal(store.get('Deal/old').stage, 'Proposal');
-
-    await ops.renameStageOnDeals('acc1', 'p1', { id: 's2', name: 'Quote Sent' });
-    assert.deepEqual(store.get('Deal/old'), { sub_account_id: 'acc1', pipeline_id: 'p1', stage_id: 's2', stage: 'Quote Sent', status: 'open' });
-    assert.equal(store.get('Deal/new').stage, 'Quote Sent');
+    // fired "Pipeline stage changed" for every older deal. Only the id is written first.
+    assert.deepEqual(relink, { patch: { stage_id: 's2' }, counter: 'relinked' });
+    assert.equal(stageServer.planDeal(p, 0, withId, 'now'), null, 'a deal with the id is not relinked');
+    assert.deepEqual(stageServer.planDeal(p, 1, withId, 'now'), { patch: { stage: 'Quote Sent' }, counter: 'renamed' });
+    assert.equal(stageServer.planDeal(p, 1, { ...withId, stage: 'Quote Sent' }, 'now'), null, 'already renamed');
     // Every write that renames carries an id the deal already had: never an id + name change at once.
-    for (const w of log.filter((x) => 'stage' in x.data)) assert.ok(!('stage_id' in w.data), JSON.stringify(w));
+    assert.ok(!('stage_id' in stageServer.planDeal(p, 1, withId, 'now').patch));
+  });
+  it('moves the deals of a deleted stage (by id, or by name for older deals) like moveStageDeals did', () => {
+    const p = { op: 'pipeline_stage_changes', moves: [{ from: { id: 's1', name: 'New Lead' }, to: { id: 's3', name: 'Negotiation' } }], renamed: [], saved_ids: ['s1', 's2', 's3'] };
+    const out = stageServer.planDeal(p, 0, { stage_id: 's1', stage: 'New Lead' }, 'T');
+    assert.deepEqual(out, { patch: { stage_id: 's3', stage: 'Negotiation', last_stage_change: 'T', updated_at: 'T' }, counter: 'moved' });
+    assert.equal(stageServer.planDeal(p, 0, { stage: 'new lead' }, 'T').counter, 'moved');
+    assert.equal(stageServer.planDeal(p, 0, { stage_id: 's2', stage: 'Proposal' }, 'T'), null);
   });
 });
 

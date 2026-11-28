@@ -173,6 +173,19 @@ test("importMembers: grants valid rows, reports bad / duplicate / existing ones,
   await assert.rejects(staff({ action: "importMembers", offerId: "nope", rows: [{ email: "z@x.com" }] }), /not found/i);
 });
 
+test("grantAccess from the members import job: a new grant names the job and its chunk; a repeat grant is not new", async () => {
+  reset();
+  const first = await grant("job@x.com", "o1", { source: "import", bulkAction: { id: "ba1", chunk: "ba1_000_00" } });
+  assert.strictEqual(first.newGrant, true);
+  const g = docs("MemberAccess").find((x) => x.member_email === "job@x.com");
+  assert.strictEqual(g.bulk_action_id, "ba1");
+  assert.strictEqual(g.bulk_action_chunk, "ba1_000_00");
+  const again = await grant("job@x.com", "o1", { source: "import", bulkAction: { id: "ba2", chunk: "ba2_000_00" } });
+  assert.strictEqual(again.newGrant, false);
+  await grant("plain@x.com");
+  assert.strictEqual(docs("MemberAccess").find((x) => x.member_email === "plain@x.com").bulk_action_id, undefined);
+});
+
 test("memberDetail and stats", async () => {
   reset();
   const { memberId } = await grant("d@x.com");

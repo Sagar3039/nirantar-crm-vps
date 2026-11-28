@@ -2,7 +2,8 @@
  * Page tests of bulk actions that run on the server: the browser's callables (bulkJobs, controlBulkAction) answer with
  * the REAL Cloud Functions code (functions/src/bulkJobs.js, contacts/importJob.js, opportunities/*, contacts/companyImport.js)
  * on the same in-memory store the web SDK fake (firebase-mock.js) reads - also the Recycle Bin and tag jobs
- * (recycleBin/binJob.js, contacts/tagJob.js) - and a fake scheduler runs the queued jobs one chunk at a time, waking the page's
+ * (recycleBin/binJob.js, contacts/tagJob.js), conversations delete, pipeline stage moves and members imports - and a
+ * fake scheduler runs the queued jobs one chunk at a time, waking the page's
  * listeners after each. The page can be unmounted (the tab closed) while the "server" carries on.
  *
  *   const server = connectServerJobs(mock, { uid: 'u1' });
@@ -49,6 +50,7 @@ export function connectServerJobs(mock, { uid = 'u1', email = 'agent@example.com
   require('../../functions/src/contacts/importJob.js').setPace(0);
   require('../../functions/src/opportunities/importJob.js').setPace(0);
   require('../../functions/src/contacts/companyImport.js').setPace(0);
+  require('../../functions/src/growth/memberImport.js').setPace(0);
 
   const runs = new Map();
   let paused = false;
@@ -76,7 +78,7 @@ export function connectServerJobs(mock, { uid = 'u1', email = 'agent@example.com
   const auth = { uid, token: { email } };
   mock.callables.bulkJobs = async (payload) => {
     const out = await jobs.handleBulkJobs({ auth, data: payload });
-    if (['import_commit', 'opp_import_commit', 'company_import_commit', 'start', 'recycle_bin_job', 'tag_job'].includes(payload?.action)) queueRun(out?.actionId);
+    if (['import_commit', 'opp_import_commit', 'company_import_commit', 'start', 'recycle_bin_job', 'tag_job', 'conversation_delete_job', 'pipeline_job', 'members_import_commit'].includes(payload?.action)) queueRun(out?.actionId);
     mock.notifyListeners();
     return out;
   };

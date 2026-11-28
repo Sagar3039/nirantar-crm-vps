@@ -55,7 +55,7 @@ function holdTab() {
 }
 
 /**
- * kind: "opp_import" | "company_import" (bulkJobs actions <kind>_start / _rows / _commit).
+ * kind: "opp_import" | "company_import" | "members_import" (bulkJobs actions <kind>_start / _rows / _commit).
  * start: what the start call carries besides accountId (fileName, rows, decided, params).
  * onSent(sent, total) while the rows go up; shouldStop() cancels before the job goes live (then nothing is imported).
  * Resolves { actionId, total, cancelled }. Throws when the job can't start or the rows can't be sent (the half-sent

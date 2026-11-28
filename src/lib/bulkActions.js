@@ -3,6 +3,7 @@
  *
  *   startContactsJob({ accountId, op, contactIds, params, origin })   delete / add_tags / remove_tags / set_field /
  *       add_to_workflow, run on the server (functions/src/bulkJobs.js). Resolves { actionId, total, title } at once.
+ *   startConversationDeleteJob / startPipelineJob / startTagJob / startDealsJob   the other server jobs (same record).
  *   startBrowserBulkAction({ accountId, type, title, total, ... })     for work this tab does itself (CSV imports,
  *       opportunity edits): writes the BulkAction record BEFORE the work starts and returns a tracker:
  *         tracker.progress(stats)    throttled progress writes (every PROGRESS_WRITE_MS / 10% step)
@@ -39,6 +40,21 @@ export const startContactsJob = ({ accountId, op, contactIds, params = null, ori
  */
 export const startTagJob = ({ accountId, op, tag = null, to = null, tags = null }) =>
   call("bulkJobs", { action: "tag_job", accountId, op, ...(op === "rename" ? { tag, to } : { tags }) });
+
+/**
+ * Conversations > Delete (one or many) as a server job (functions/src/conversations/deleteJob.js).
+ * conversations: [{ contactIds, numbers }] (src/lib/inboxWindow.js threadTarget). -> { actionId, total, title }.
+ */
+export const startConversationDeleteJob = ({ accountId, conversations }) =>
+  call("bulkJobs", { action: "conversation_delete_job", accountId, conversations });
+
+/**
+ * Pipeline edits that rewrite opportunities, as a server job (functions/src/opportunities/stageJob.js):
+ *   { op: "stage_changes", pipelineId, moves: [{ from, to }], renamed: [{ before, after }], savedIds }
+ *   { op: "move_pipeline", pipelineId, toPipelineId, toStageId, deletePipeline }
+ * -> { actionId, total, title }.
+ */
+export const startPipelineJob = ({ accountId, ...job }) => call("bulkJobs", { action: "pipeline_job", accountId, ...job });
 
 /**
  * Follows one BulkAction record while this page is open: onChange(normalized view) on every change. Returns the

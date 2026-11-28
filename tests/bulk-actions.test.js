@@ -4,6 +4,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import * as M from '../src/lib/bulkActionModel.js';
 import { batchImportContacts, parseContactsCsvReport, parseContactsCsv } from '../src/utils/csvHelper.js';
 
@@ -250,5 +251,30 @@ describe('contact import counters, end to end', () => {
     assert.equal(M.importRowProblem({ first_name: 'A', phone: '12' }), 'Invalid phone number "12"');
     assert.equal(M.importRowProblem({ first_name: 'Unknown' }), 'Empty row: no name, email, phone or company');
     assert.equal(M.importRowProblem({ company: 'Acme' }), null);
+  });
+});
+
+describe('server jobs that used to be browser loops (conversations delete, pipeline moves, members import)', () => {
+  const serverTypes = createRequire(import.meta.url)('../functions/src/lib/bulkActionRecord.js').TYPES;
+  it('the browser and the server know the same types, in the same tab', () => {
+    for (const [t, def] of Object.entries(serverTypes)) {
+      assert.ok(M.TYPES[t], `${t} missing in src/lib/bulkActionModel.js`);
+      assert.equal(M.TYPES[t].module, def.module, t);
+      assert.equal(M.TYPES[t].label, def.label, t);
+    }
+    assert.deepEqual(['conversations_delete', 'members_import', 'opportunities_stage_move'].map((t) => M.TYPES[t]?.module), ['contacts', 'contacts', 'opportunities']);
+  });
+  it('the tray and the tiles say what was done', () => {
+    const del = M.normalizeAction(v2({ type: 'conversations_delete', title: 'Delete 12 conversations', total: 300, stats: { processed: 120, succeeded: 120, failed: 0, skipped: 0, deleted: 120 } }));
+    assert.equal(del.typeLabel, 'Delete conversations');
+    assert.equal(del.noun, 'messages');
+    assert.equal(M.summaryLine(del), '120 messages deleted');
+    assert.equal(M.progressOf(del).done, 120);
+    const imp = M.normalizeAction(v2({ type: 'members_import', title: 'Import members to "Gold" (m.csv)', total: 10, stats: { processed: 10, succeeded: 7, failed: 1, skipped: 2, granted: 7 } }));
+    assert.equal(M.summaryLine(imp), '7 got access · 2 skipped · 1 failed');
+    assert.ok(M.statTiles(imp).some((t) => t.label === 'Got access' && t.value === 7));
+    const mv = M.normalizeAction(v2({ type: 'opportunities_stage_move', module: 'opportunities', title: 'Move opportunities to "Won" (Sales)', stats: { processed: 5, succeeded: 5, failed: 0, skipped: 0, moved: 5 } }));
+    assert.equal(mv.category, 'update');
+    assert.equal(M.summaryLine(mv), '5 changed');
   });
 });

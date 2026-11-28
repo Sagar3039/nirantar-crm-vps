@@ -14,15 +14,14 @@ import {
   validateStages,
   newStageId,
   defaultStageProbability,
-  countDeals,
-  moveStageDeals,
-  renameStageOnDeals
+  countDeals
 } from "@/lib/pipelineOps";
+import { followBulkAction, startPipelineJob } from "@/lib/bulkActions";
 import StageEditor from "./manage/StageEditor";
 import LostReasonsEditor from "./manage/LostReasonsEditor";
 import MoveStageDealsDialog from "./manage/MoveStageDealsDialog";
 import { usePipelineDelete } from "./manage/DeletePipelineDialog";
-import { relinkRenamedStages, friendlyError } from "./manage/pipelineAdmin";
+import { friendlyError } from "./manage/pipelineAdmin";
 import {
   PIPELINE_TEMPLATES,
   colorForIndex,
@@ -213,30 +212,39 @@ export default function PipelineManagerModal({
 
     setSaving(true);
     try {
-      // 1. Move the opportunities of deleted stages (before the stage disappears).
-      let moved = 0;
-      if (draft.moves.length && acc && pipeline?.id) {
-        for (const m of draft.moves) {
-          const to = stages.find((s) => s.id === m.toId) || stages[0];
-          moved += await moveStageDeals(acc, pipeline.id, m.from, to);
-        }
+      // 1. The opportunities of deleted stages, and the name of renamed stages on opportunities: one SERVER job
+      //    (functions/src/opportunities/stageJob.js), started before the pipeline is saved so a refusal saves nothing.
+      //    It runs on its own (Bulk Actions tray): closing this window or the tab doesn't stop it.
+      const { renamed } = stageChanges(draft.saved, stages);
+      const moves = draft.moves.map((m) => {
+        const to = stages.find((s) => s.id === m.toId) || stages[0];
+        return { from: { id: m.from.id, name: m.from.name }, to: { id: to.id, name: to.name } };
+      });
+      let job = null;
+      if ((moves.length || renamed.length) && acc && pipeline?.id) {
+        job = await startPipelineJob({
+          accountId: acc, op: "stage_changes", pipelineId: pipeline.id, moves,
+          renamed: renamed.map((r) => ({ before: { id: r.before.id, name: r.before.name }, after: { id: r.after.id, name: r.after.name } })),
+          savedIds: draft.saved.map((s) => s.id),
+        });
       }
       // 2. Save the pipeline.
       await onSavePipeline?.({ id: pipeline.id, name, stages, lost_reasons: lostReasonsToSave() });
-      // 3. Keep the stage name copied onto deals right after a rename.
-      const { renamed } = stageChanges(draft.saved, stages);
-      let renameFailed = false;
-      if (renamed.length && acc && pipeline?.id) {
-        try {
-          await relinkRenamedStages(acc, pipeline.id, renamed, draft.saved.map((s) => s.id));
-          for (const r of renamed) await renameStageOnDeals(acc, pipeline.id, r.after);
-        } catch (err) {
-          console.error("Stage rename on deals failed:", err);
-          renameFailed = true;
-        }
+      if (job?.actionId) {
+        toast.success(moves.length ? "Pipeline saved. Moving the opportunities of deleted stages on the server." : "Pipeline saved. Updating the stage name on its opportunities on the server.", {
+          description: "Follow it under Bulk Actions. You can close this window.",
+        });
+        followBulkAction(job.actionId).then((final) => {
+          if (!final) return;
+          if (final.status === "completed") {
+            toast.success(moves.length ? `Moved ${plural(Number(final.stats?.moved) || 0)} out of deleted stages.` : `Stage name updated on ${plural(Number(final.stats?.renamed) || 0)}.`);
+          } else if (final.status !== "cancelled") {
+            toast.warning(`Some opportunities were not updated: ${final.last_error || "see Bulk Actions for which ones"}`);
+          }
+        });
+      } else {
+        toast.success("Pipeline saved");
       }
-      if (renameFailed) toast.warning("Pipeline saved, but some opportunities still show the old stage name. Save again to retry.");
-      else toast.success(moved ? `Pipeline saved. Moved ${plural(moved)} out of deleted stages.` : "Pipeline saved");
       onOpenChange?.(false);
     } catch (err) {
       console.error("Error saving pipeline:", err);
