@@ -164,7 +164,8 @@ const fakeClient = {
       (tw.calls[callSid] = tw.calls[callSid] || []).push({ sid, status: "in-progress", source: "StartCallRecordingAPI" });
       return { sid };
     };
-    return { recordings, fetch: async () => tw.callInfo[callSid] || { sid: callSid } };
+    const update = async (params) => { (tw.callUpdates = tw.callUpdates || []).push({ callSid, params }); return { sid: callSid }; };
+    return { recordings, update, fetch: async () => tw.callInfo[callSid] || { sid: callSid } };
   },
   recordings: (sid) => ({
     remove: async () => {
@@ -180,6 +181,7 @@ const fakeClient = {
     },
   }),
 };
+fakeClient.calls.list = async () => [];
 const fakeTwilio = Object.assign((...args) => { tw.clientArgs.push(args); return fakeClient; }, realTwilio);
 stubModule(require.resolve("twilio"), fakeTwilio);
 
@@ -197,7 +199,7 @@ const audits = (action) => Object.values(store.AuditLog || {}).filter((a) => !ac
 
 test.beforeEach(() => {
   for (const k of Object.keys(store)) delete store[k];
-  Object.assign(tw, { calls: {}, callInfo: {}, recInfo: {}, removed: [], updates: [], created: [], removeError: null, clientArgs: [], onUpdate: null });
+  Object.assign(tw, { calls: {}, callInfo: {}, recInfo: {}, removed: [], updates: [], created: [], removeError: null, clientArgs: [], onUpdate: null, callUpdates: [] });
   Object.assign(hooks, { moduleError: null, recordings: [] });
   store.Users = {
     owner: { role: "agency_owner", status: "active", agency_id: "A", email: "o@x.com" },
@@ -212,7 +214,7 @@ test.beforeEach(() => {
   };
   store.SubAccount = { a1: { agency_id: "A", settings: {} }, a2: { agency_id: "A" }, b1: { agency_id: "B" } };
   store.TwilioCredentials = {
-    c1: { sub_account_id: "a1", account_sid: TW_ACCOUNT, auth_token: "secret-token" },
+    c1: { sub_account_id: "a1", account_sid: TW_ACCOUNT, auth_token: "secret-token", assigned_numbers: ["+15550001111"] },
     c2: { sub_account_id: "b1", account_sid: "AC" + "9".repeat(32), auth_token: "other-token" },
   };
   store.Activity = {
@@ -1173,10 +1175,10 @@ test("outbound call, auto-record ON with notice disabled: records silently; inbo
 
 test("outbound: the dialer's accountId is used only when the caller (client:<uid>) may use that sub-account", async () => {
   // a2 shares a1's Twilio account
-  store.TwilioCredentials.c3 = { sub_account_id: "a2", account_sid: TW_ACCOUNT, auth_token: "secret-token" };
+  store.TwilioCredentials.c3 = { sub_account_id: "a2", account_sid: TW_ACCOUNT, auth_token: "secret-token", assigned_numbers: ["+15550002222"] };
   store.SubAccount.a2.settings = { call_recording_mode: "all" };
   const other = "CA" + "d".repeat(32);
-  let out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: other, accountId: "a2", Caller: "client:owner" }));
+  let out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: other, accountId: "a2", Caller: "client:owner", From: "+15550002222" }));
   assert.match(out.body, /record="record-from-answer-dual"/); // a2's policy applied
   assert.strictEqual(store.Activity[`call_${other}`].sub_account_id, "a2");
   assert.strictEqual(store.Activity[`call_${other}`].agent_uid, "owner");
@@ -1198,6 +1200,62 @@ test("outbound: the dialer's accountId is used only when the caller (client:<uid
   out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: spoof, accountId: "b1", Caller: "client:otherOwner" }));
   assert.doesNotMatch(out.body, /record=/);
   assert.notStrictEqual(store.Activity[`call_${spoof}`].sub_account_id, "b1");
+});
+
+test("outbound: the caller ID must be a number assigned to the calling sub-account, not any number of the shared Twilio account", async () => {
+  // a2 shares a1's Twilio account (one Account SID, 3 numbers); a1 has +15550001111 assigned, a2 has +15550002222
+  store.TwilioCredentials.c1.phone_numbers = [{ phone_number: "+15550001111" }, { phone_number: "+15550002222" }, { phone_number: "+15550003333" }];
+  store.TwilioCredentials.c3 = { sub_account_id: "a2", account_sid: TW_ACCOUNT, auth_token: "secret-token", assigned_numbers: ["+15550002222"] };
+  const place = async (n, extra) => {
+    const sid = "CA" + String(n).repeat(32);
+    const out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: sid, ...extra }));
+    assert.strictEqual(out.statusCode, 200);
+    return { body: out.body, activity: store.Activity?.[`call_${sid}`] };
+  };
+
+  // its own number: dialled with that caller ID
+  let r = await place(1, {});
+  assert.match(r.body, /<Dial [^>]*callerId="\+15550001111"/);
+  assert.strictEqual(r.activity.from_number, "+15550001111");
+
+  // another number of the same Twilio account (unassigned, or assigned to the sibling a2): refused, nothing logged
+  for (const [n, From] of [[2, "+15550003333"], [3, "+15550002222"]]) {
+    r = await place(n, { From });
+    assert.doesNotMatch(r.body, /<Dial/, From);
+    assert.match(r.body, /not assigned to this account/, From);
+    assert.match(r.body, /<Hangup\/>/, From);
+    assert.strictEqual(r.activity, undefined, From);
+  }
+
+  // the dialer of a2 may use a2's number (digits compared, formatting aside), but not a1's
+  r = await place(4, { accountId: "a2", Caller: "client:owner", From: "+1 (555) 000-2222" });
+  assert.match(r.body, /<Dial [^>]*callerId="\+1 \(555\) 000-2222"/);
+  assert.strictEqual(r.activity.sub_account_id, "a2");
+  r = await place(5, { accountId: "a2", Caller: "client:owner", From: "+15550001111" });
+  assert.doesNotMatch(r.body, /<Dial/);
+
+  // nothing picked (From is the browser identity): the sub-account's default number
+  store.TwilioCredentials.c1.default_number = "+15550001111";
+  r = await place(6, { From: "client:staffYes" });
+  assert.match(r.body, /<Dial [^>]*callerId="\+15550001111"/);
+  // ... and no number assigned at all: refused
+  store.TwilioCredentials.c1.assigned_numbers = [];
+  store.TwilioCredentials.c1.default_number = "";
+  r = await place(7, { From: "client:staffYes" });
+  assert.doesNotMatch(r.body, /<Dial/);
+  assert.match(r.body, /No phone number is assigned/);
+});
+
+test("transfer: a caller ID that is not assigned to the sub-account is refused; its own number is used", async () => {
+  store.TwilioCredentials.c1.phone_numbers = [{ phone_number: "+15550001111" }, { phone_number: "+15550003333" }];
+  await assert.rejects(
+    invoke("staffYes", { action: "blindTransfer", target: "+15557778888", callerId: "+15550003333" }),
+    (e) => e.code === "permission-denied" && /not assigned/.test(e.message)
+  );
+  assert.deepStrictEqual(tw.callUpdates, [], "the call is not touched");
+  const ok = await invoke("staffYes", { action: "blindTransfer", target: "+15557778888", callerId: "+15550001111" });
+  assert.strictEqual(ok.data.success, true);
+  assert.match(tw.callUpdates[0].params.twiml, /<Dial callerId="\+15550001111">\+15557778888<\/Dial>/);
 });
 
 test("outbound: a suspended or removed dialer is refused even with a voice token issued before (no Dial, no Activity)", async () => {

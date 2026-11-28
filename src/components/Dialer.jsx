@@ -181,13 +181,12 @@ import useTwilioNumbers from "@/hooks/useTwilioNumbers";
 import { subscribeDialer } from "@/lib/dialerStore";
 import { RecentsTab, ContactsTab, VoicemailTab, QueueTab } from "./DialerTabs";
 import CallRecordingControl from "@/components/recordings/CallRecordingControl";
-import { assignTwilioNumber } from "@/lib/twilioCredentialsService";
 import {
   Phone, PhoneOff, X, Delete, ChevronDown,
   GripHorizontal,
   Pin, Maximize2, Minimize2, Check, MessageSquare, FileText,
-  ArrowRightLeft, Pause, Play, Mic, MicOff, BookOpen, Hash, Loader2, AlertCircle,
-  Send, Settings, ExternalLink, Plus
+  ArrowRightLeft, Pause, Play, Mic, MicOff, BookOpen, Hash, AlertCircle,
+  Send, Settings, ExternalLink
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -755,8 +754,10 @@ export default function Dialer({ accountId: propAccountId }) {
   });
 
   const accountId = selectedAccountId || propAccountId || urlAccountId;
-  const { numbers: phoneNumbers, availableNumbers = [], defaultNumber, loading: loadingNumbers, refetch: refetchNumbers } = useTwilioNumbers(accountId);
-  const [assigningNumber, setAssigningNumber] = useState(null);
+  // Caller IDs: only the numbers assigned to this sub-account in Settings > Phone System (default first). The other
+  // numbers of a Twilio account shared with other sub-accounts are not offered (voiceOutbound refuses them too);
+  // they are assigned in Phone System ("Manage Numbers" below).
+  const { numbers: phoneNumbers, defaultNumber, loading: loadingNumbers } = useTwilioNumbers(accountId);
 
   useEffect(() => {
     if (urlAccountId) {
@@ -879,26 +880,6 @@ export default function Dialer({ accountId: propAccountId }) {
       navigate(`/account/${accountId}/phone-system`);
     } else {
       navigate(`/settings`);
-    }
-  };
-
-  const handleQuickAssign = async (numToAssign) => {
-    if (!accountId || assigningNumber) return;
-    setAssigningNumber(numToAssign);
-    try {
-      await assignTwilioNumber(accountId, numToAssign);
-      toast.success(`Assigned ${numToAssign} to this account`);
-      if (typeof refetchNumbers === "function") {
-        await refetchNumbers();
-      }
-      setSelectedNumber(numToAssign);
-      localStorage.setItem("nirantar_last_caller_number", numToAssign);
-      setShowNumberPicker(false);
-    } catch (err) {
-      console.error("Failed to assign number:", err);
-      toast.error(err?.message || "Failed to assign number");
-    } finally {
-      setAssigningNumber(null);
     }
   };
 
@@ -1742,47 +1723,9 @@ export default function Dialer({ accountId: propAccountId }) {
                         )}
                       </div>
 
-                      {/* Unassigned pool numbers */}
-                      {availableNumbers && availableNumbers.length > 0 && (
-                        <div className="border-t border-line py-1">
-                          <p className="eyebrow px-3 py-1.5">
-                            Unassigned <span className="tabular-nums">({availableNumbers.length})</span>
-                          </p>
-                          <ul className="px-1">
-                            {availableNumbers.map((n) => (
-                              <li key={n} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 hover:bg-surface-2">
-                                <span className="truncate text-[13px] tabular-nums text-ink-3">{n}</span>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-7 flex-shrink-0 px-2 text-[12px]"
-                                  disabled={assigningNumber === n}
-                                  onClick={() => handleQuickAssign(n)}
-                                >
-                                  {assigningNumber === n ? (
-                                    <>
-                                      <Loader2 aria-hidden="true" className="!size-3 animate-spin" />
-                                      Assigning…
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Plus aria-hidden="true" className="!size-3" />
-                                      Assign and Use
-                                    </>
-                                  )}
-                                </Button>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      {phoneNumbers.length === 1 && availableNumbers.length === 0 && (
-                        <p className="border-t border-line px-3 py-2.5 text-[12px] text-ink-3">
-                          This account has 1 number. Assign or buy more in Phone System settings.
-                        </p>
-                      )}
+                      <p className="border-t border-line px-3 py-2.5 text-[12px] text-ink-3">
+                        Only numbers assigned to this account in Phone System can be used. Assign more there.
+                      </p>
                     </div>
 
                     <div className="border-t border-line p-1.5">

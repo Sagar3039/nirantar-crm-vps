@@ -80,7 +80,15 @@ store.set('CustomValue/v1', { sub_account_id: 'acc1', name: 'Offer Code', value:
 store.set('CustomField/f1', { sub_account_id: 'acc1', field_name: 'Designation', field_type: 'text', folder: 'Additional Info', object_type: 'Contact', unique_key: '{{contact.designation}}' });
 store.set('CustomField/f2', { sub_account_id: 'acc1', field_name: 'Email', field_type: 'text', object_type: 'Contact', unique_key: '{{contact.email}}' });
 store.set('CustomField/f3', { sub_account_id: 'acc1', field_name: 'Deal Value', field_type: 'number', object_type: 'Opportunity', unique_key: '{{opportunity.deal_value}}' });
-mock.callables.getTwilioNumbers = async () => ({ all: [{ phone_number: '+15550000000', friendly_name: 'Main line' }, { phone_number: '+15550000001' }], defaultNumber: '+15550000000' });
+// What getTwilioNumbers returns for a sub-account sharing its Twilio account: `all` is every number of that account
+// (5 here), `assigned` the 2 given to this sub-account in Settings > Phone System.
+const SHARED_ALL = [
+  { phone_number: '+15550000000', friendly_name: 'Main line' }, { phone_number: '+15550000001', friendly_name: '+15550000001' },
+  { phone_number: '+15550000007' }, { phone_number: '+15550000008' }, { phone_number: '+15550000009', friendly_name: 'Other branch' },
+];
+mock.callables.getTwilioNumbers = async () => ({
+  all: SHARED_ALL, assigned: ['+15550000001', '+15550000000'], available: SHARED_ALL.slice(2), defaultNumber: '+15550000000',
+});
 mock.callables.smsSettings = async () => ({ provider: 'twilio', templates: [] });
 let started = null;
 mock.callables.startBulkMessage = async (p) => { started = p; return { success: true, actionId: 'new1', eligible: 18, skipped: 2, status: 'scheduled', batches: 4, timezone: 'Asia/Kolkata' }; };
@@ -112,7 +120,8 @@ check('who is skipped is said up front (DND, duplicate)', text(dlg()).includes('
 const name = byId('bulk-sms-name');
 check('Action name: required, 0 / 256, tracking-report placeholder', Boolean(name) && name.required && name.maxLength === 256 && text(dlg()).includes('0 / 256') && /tracking report/.test(name.placeholder));
 const from = byId('bulk-sms-from');
-check('From phone number lists the sub-account numbers, default first', from && [...from.options].map((o) => o.value).join() === '+15550000000,+15550000001' && from.value === '+15550000000', from ? [...from.options].map((o) => o.textContent).join(' | ') : 'missing');
+check('From phone number lists only the numbers assigned in Phone System, default first (not the shared Twilio account\'s 5)', from && [...from.options].map((o) => o.value).join() === '+15550000000,+15550000001' && from.value === '+15550000000', from ? [...from.options].map((o) => o.textContent).join(' | ') : 'missing');
+check('From phone number shows the number\'s name; the unassigned numbers are not offered', from && [...from.options].map((o) => o.textContent).join(' | ') === 'Main line (+15550000000) | +15550000001' && !text(dlg()).includes('Other branch'), from ? [...from.options].map((o) => o.textContent).join(' | ') : 'missing');
 check('Pick an SMS template lists templates / snippets', Boolean(labelled(/^Pick an SMS template$/)) && text(byId('bulk-sms-template')).includes('Diwali greeting'));
 check('SMS Message toolbar: media, emoji, custom values, more', ['Insert media', 'Insert emoji', 'Custom values', 'More options'].every((l) => btn(l, dlg())), [...dlg().querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).filter(Boolean).join(','));
 check('attaching a file: one way only, in the toolbar\'s More menu', !text(dlg()).includes('Attach files (max 5 MB each)') && Boolean(btn('More options', dlg())));

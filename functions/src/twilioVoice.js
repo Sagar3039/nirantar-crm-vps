@@ -9,6 +9,7 @@ const { getTwilioCredDoc } = require("./lib/credentialsStore");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { writeAudit } = require("./lib/audit");
 const recording = require("./lib/callRecording");
+const { isOwnNumber, isPickedNumber } = require("./lib/senderNumbers");
 
 const { AccessToken } = twilio.jwt;
 const { VoiceGrant } = AccessToken;
@@ -237,7 +238,12 @@ const invoke = onCall(async (request) => {
           }
         }
 
-        let callerId = request.data?.callerId;
+        let callerId = typeof request.data?.callerId === "string" ? request.data.callerId.trim() : "";
+        // A caller ID picked in the dialer must be one of this sub-account's own numbers (Settings > Phone System),
+        // never another number of a Twilio account it shares with other sub-accounts.
+        if (isPickedNumber(callerId) && !isOwnNumber(cred, callerId)) {
+          throw new HttpsError("permission-denied", "That number is not assigned to this sub-account. Pick one of its numbers.");
+        }
         if (!callerId || callerId.startsWith("client:")) {
           if (currentCall?.from && !currentCall.from.startsWith("client:")) {
             callerId = currentCall.from;

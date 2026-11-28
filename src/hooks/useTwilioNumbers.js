@@ -1,6 +1,7 @@
 import { functions } from "@/lib/firebase";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { httpsCallable } from "@/lib/callable";
+import { defaultSenderOf, senderOptions } from "@/lib/senderNumbers";
 
 /**
  * Loads phone numbers for an account via the getTwilioNumbers Cloud
@@ -36,14 +37,13 @@ export default function useTwilioNumbers(accountId) {
       // Only assigned numbers are usable senders for this sub-account.
       // `all` is every number on the shared Twilio account and must not
       // leak into senders/pickers.
-      const { assigned = [], available = [], all = [], defaultNumber: defNum = null } = res.data || {};
-      const nums = assigned.map((n) => n.phone_number || n);
+      const data = res.data || {};
+      const { available = [], all = [] } = data;
+      const options = senderOptions(data); // assigned only, default first
       const avail = available.map((n) => n.phone_number || n);
       const allNums = all.map((n) => n.phone_number || n);
-      const def = defNum && nums.includes(defNum) ? defNum : nums[0] || null;
-      // Prioritize the default number at the top of the numbers array
-      const sorted = def && nums.includes(def) ? [def, ...nums.filter((n) => n !== def)] : nums;
-      setNumbers(sorted);
+      const def = defaultSenderOf(data, options) || null;
+      setNumbers(options.map((o) => o.phone_number));
       setAvailableNumbers(avail);
       setAllNumbers(allNums);
       setDefaultNumber(def);

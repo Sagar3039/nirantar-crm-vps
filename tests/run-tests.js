@@ -81,6 +81,8 @@ const waveFiles = [
   'pwa.test.js',
   'bulk-actions.test.js',
   'recycle-bin.test.js',
+  // From / caller ID pickers: only the numbers assigned in Phone System, never the shared Twilio account's list.
+  'sender-numbers.test.js',
   'field-sweep.test.js',
   // Bulk SMS / email / WhatsApp dialogs: the Mode section (now / scheduled / drip) must plan what the server plans.
   'bulk-schedule-model.test.js',

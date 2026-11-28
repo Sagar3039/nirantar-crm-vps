@@ -13,6 +13,7 @@ const {
 } = require("./lib/callRecording");
 const { saveVoicemailRecording } = require("./recordings");
 const { twilioAccountOf } = require("./billing/whoPays");
+const { isOwnNumber, defaultSender, isPickedNumber } = require("./lib/senderNumbers");
 
 const VoiceResponse = twilio.twiml.VoiceResponse;
 
@@ -141,6 +142,28 @@ async function dialerBlocked(profile, accountId) {
   return isSuspendedInSubAccount(profile, accountId, subAgencyId) ? "suspended in this sub-account" : null;
 }
 
+/**
+ * The caller ID of a dialer call: the number picked in the dialer when it is assigned to the sub-account placing the
+ * call (Settings > Phone System), else its default number when nothing was picked. Never another number of a Twilio
+ * account it shares with other sub-accounts. Returns { number } or { refused, picked }.
+ */
+async function outboundCallerId(cred, accountId, from) {
+  let own = cred;
+  if (accountId !== cred.sub_account_id) {
+    try {
+      own = await getTwilioCredDoc(accountId);
+    } catch (err) {
+      console.warn(`[voiceOutbound] Could not read the numbers of ${accountId}:`, err.message);
+      own = null;
+    }
+  }
+  if (isPickedNumber(from)) {
+    return isOwnNumber(own, from) ? { number: from.trim() } : { refused: `${from} is not assigned to it`, picked: true };
+  }
+  const fallback = defaultSender(own);
+  return fallback ? { number: fallback } : { refused: "it has no assigned number", picked: false };
+}
+
 /** Deterministic Activity ID per CallSid so retried/duplicate webhook posts can't double-log a call. */
 function callActivityRef(callSid) {
   return db.collection("Activity").doc(`call_${callSid}`);
@@ -186,6 +209,7 @@ const voiceOutbound = onRequest(async (req, res) => {
   // cannot call, and when the platform pays Twilio for calls (billing/whoPays.js) the call needs a funded wallet and
   // is cut off when the balance runs out (timeLimit).
   const gate = blocked || !to ? null : await require("./billing/hooks").callGate(accountId, { account: twilioAccountOf(cred) });
+  let caller = null; // the caller ID: { number } or { refused, picked }
   if (blocked) {
     console.warn(`[voiceOutbound] Refused call from ${agent?.uid} for ${accountId}: ${blocked}.`);
     twiml.say("This user can't place calls right now.");
@@ -195,6 +219,12 @@ const voiceOutbound = onRequest(async (req, res) => {
   } else if (gate && !gate.allowed) {
     console.warn(`[voiceOutbound] Refused call for ${accountId}: ${gate.message}`);
     twiml.say("Calling is paused for this account. Please contact your administrator.");
+    twiml.hangup();
+  } else if (!(caller = await outboundCallerId(cred, accountId, from)).number) {
+    console.warn(`[voiceOutbound] Refused call from ${agent?.uid || "?"} for ${accountId}: ${caller.refused}.`);
+    twiml.say(caller.picked
+      ? "The number you are calling from is not assigned to this account. Pick one of its numbers and try again."
+      : "No phone number is assigned to this account yet.");
     twiml.hangup();
   } else {
     // Sub-account policy: automatically record outbound calls. The announcement is whispered only when the notice
@@ -223,7 +253,7 @@ const voiceOutbound = onRequest(async (req, res) => {
           status: "initiated",
           provider_sid: callSid,
           direction: "outbound",
-          from_number: from || null,
+          from_number: caller.number,
           to_number: to,
           created_date: new Date().toISOString(),
         });
@@ -237,7 +267,7 @@ const voiceOutbound = onRequest(async (req, res) => {
       : to.replace(/\D/g, "");
 
     const dialAttrs = {
-      callerId: from || undefined,
+      callerId: caller.number,
       answerOnBridge: true,
       action: getCallbackUrl(req, "/webhooks/outbound-call-status", `accountId=${encodeURIComponent(accountId)}`),
     };

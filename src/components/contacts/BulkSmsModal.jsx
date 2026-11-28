@@ -21,6 +21,7 @@ import { NativeSelect } from "@/components/app/kit";
 import DltAssist from "@/components/sms/DltAssist";
 import { useSmsProvider } from "@/lib/smsProviderApi";
 import { findTemplate } from "@/lib/smsDlt";
+import { defaultSenderOf, senderLabel, senderOptions } from "@/lib/senderNumbers";
 import { cn } from "@/lib/utils";
 
 const LABEL = "block text-[12.5px] font-medium text-ink-2";
@@ -81,11 +82,13 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
       httpsCallable(functions, "getTwilioNumbers")({ accountId })
         .then((res) => {
           if (!alive) return;
+          // Only the numbers assigned to this sub-account (Settings → Phone System), default first: never every
+          // number of a Twilio account shared with other sub-accounts (the server refuses those too).
           const d = res?.data || {};
-          const list = d.all || [];
+          const list = senderOptions(d);
           setNumbers(list);
-          setSenderNumber(d.defaultNumber || list[0]?.phone_number || "");
-          setNumbersError(list.length ? "" : "No phone number is assigned to this sub-account yet (Settings → Phone Numbers).");
+          setSenderNumber(defaultSenderOf(d, list));
+          setNumbersError(list.length ? "" : "No phone number is assigned to this sub-account yet (Settings → Phone System).");
         })
         .catch(() => { if (alive) setNumbersError("Could not load your phone numbers. Twilio may not be set up."); });
       const scoped = (c) => getDocs(query(collection(db, c), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
@@ -181,7 +184,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
             ) : (
               <NativeSelect id="bulk-sms-from" value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} disabled={!numbers.length}>
                 {numbers.length === 0 && <option value="">Enter a valid phone number</option>}
-                {numbers.map((n) => <option key={n.phone_number || n} value={n.phone_number || n}>{n.friendly_name && n.friendly_name !== n.phone_number ? `${n.friendly_name} (${n.phone_number})` : n.phone_number || n}</option>)}
+                {numbers.map((n) => <option key={n.phone_number} value={n.phone_number}>{senderLabel(n)}</option>)}
               </NativeSelect>
             )}
             {numbersError && !sms.isMsg91 && <p role="alert" className="text-[12px] text-amber-300">{numbersError}</p>}
