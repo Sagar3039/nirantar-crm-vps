@@ -69,6 +69,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
 import {
   Select,
   SelectContent,
@@ -1695,21 +1696,11 @@ export default function AccountCalendars() {
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label className="text-[12.5px] font-medium text-ink-2">Start Time *</Label>
-                    <Input
-                      type="datetime-local"
-                      value={form.start_time}
-                      onChange={(e) => setForm({ ...form, start_time: e.target.value })}
-                      className="rounded-lg text-[13px] font-mono"
-                    />
+                    <DateTimePicker aria-label="Start time" value={form.start_time} onChange={(v) => setForm((f) => ({ ...f, start_time: v }))} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-[12.5px] font-medium text-ink-2">End Time</Label>
-                    <Input
-                      type="datetime-local"
-                      value={form.end_time}
-                      onChange={(e) => setForm({ ...form, end_time: e.target.value })}
-                      className="rounded-lg text-[13px] font-mono"
-                    />
+                    <DateTimePicker aria-label="End time" value={form.end_time} onChange={(v) => setForm((f) => ({ ...f, end_time: v }))} />
                   </div>
                 </div>
                 <div className="space-y-1.5">
@@ -1797,21 +1788,11 @@ export default function AccountCalendars() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label className="text-[12.5px] font-medium text-ink-2">Start Time *</Label>
-                  <Input
-                    type="datetime-local"
-                    value={form.start_time}
-                    onChange={(e) => setForm({ ...form, start_time: e.target.value })}
-                    className="rounded-lg text-[13px] font-mono"
-                  />
+                  <DateTimePicker aria-label="Start time" value={form.start_time} onChange={(v) => setForm((f) => ({ ...f, start_time: v }))} />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-[12.5px] font-medium text-ink-2">End Time</Label>
-                  <Input
-                    type="datetime-local"
-                    value={form.end_time}
-                    onChange={(e) => setForm({ ...form, end_time: e.target.value })}
-                    className="rounded-lg text-[13px] font-mono"
-                  />
+                  <DateTimePicker aria-label="End time" value={form.end_time} onChange={(v) => setForm((f) => ({ ...f, end_time: v }))} />
                 </div>
               </div>
               )}

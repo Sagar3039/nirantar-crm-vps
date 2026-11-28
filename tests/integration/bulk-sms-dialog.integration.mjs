@@ -148,7 +148,39 @@ check('drip: Mon..Sun all ticked by default', dayBoxes.length === 7 && dayBoxes.
 check('drip: the note about tracking progress on the Bulk Actions page', /performed over a period of time.*Bulk Actions page/.test(text(dlg())));
 
 const start = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10) + 'T10:00';
-await setValue(byId('bulk-sms-start'), start);
+// The start date & time picker: calendar + hour / minute / AM-PM, Clear / Today, Cancel / Set.
+const picker = () => document.querySelector('[data-date-time-picker]');
+const option = (column, label) => [...picker().querySelectorAll(`[role="listbox"][aria-label="${column}"] [role="option"]`)].find((o) => o.textContent.trim() === label);
+const pickDay = async (ymd) => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  for (let i = 0; i < 3 && !text(picker()).includes(`${months[m - 1]} ${y}`); i++) await click(btn('Go to next month', picker()), 'next month');
+  const day = [...picker().querySelectorAll('button[name="day"]')].find((b) => b.textContent.trim() === String(d) && !b.className.includes('day-outside'));
+  await click(day, `day ${ymd}`);
+};
+const trigger = byId('bulk-sms-start');
+check('drip: the start is a picker button, empty at first', trigger?.tagName === 'BUTTON' && trigger.getAttribute('aria-haspopup') === 'dialog' && trigger.dataset.value === '', trigger?.outerHTML?.slice(0, 200));
+await click(trigger, 'start picker');
+check('picker: calendar, time columns, Clear / Today, Cancel / Set', Boolean(picker()) && ['Hour', 'Minute', 'AM or PM'].every((c) => picker().querySelector(`[role="listbox"][aria-label="${c}"]`)) && ['Clear', 'Today', 'Cancel', 'Set'].every((l) => btn(l, picker())), text(picker() || document.body).slice(0, 300));
+await pickDay(start.slice(0, 10));
+await click(option('Hour', '10'), 'hour 10');
+await click(option('Minute', '00'), 'minute 00');
+await click(option('AM or PM', 'AM'), 'AM');
+check('picker: nothing changes before Set', trigger.dataset.value === '');
+await click(btn('Cancel', picker()));
+check('picker: Cancel closes and keeps the previous value', !picker() && trigger.dataset.value === '', trigger.dataset.value);
+await click(trigger, 'start picker');
+await pickDay(start.slice(0, 10));
+await click(option('Hour', '10'), 'hour 10');
+await click(option('Minute', '00'), 'minute 00');
+await click(option('AM or PM', 'AM'), 'AM');
+await click(btn('Set', picker()));
+check('picker: Set applies the date & time', !picker() && trigger.dataset.value === start && /10:00 AM/.test(trigger.textContent), `${trigger.dataset.value} ${trigger.textContent}`);
+await click(trigger, 'start picker');
+await click(option('Hour', '3'), 'hour 3');
+await act(async () => { picker().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+await settle(3);
+check('picker: Escape closes it and keeps the value (the dialog stays open)', !picker() && trigger.dataset.value === start && Boolean(dlg()), `${trigger.dataset.value} ${Boolean(picker())}`);
 await setValue(byId('bulk-sms-batch'), '5');
 await click(btn('Increase batch quantity', dlg())); // 6
 await setValue(byId('bulk-sms-repeat'), '2');

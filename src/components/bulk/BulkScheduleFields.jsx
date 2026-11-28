@@ -1,6 +1,7 @@
 import { Info, Minus, Plus } from "lucide-react";
 import { MODES, REPEAT_UNITS, WEEKDAYS, MAX_BATCH, MAX_INTERVAL, localInputValue, planSummary, zoneLabel } from "@/lib/bulkScheduleModel";
 import { NativeSelect, fieldClass } from "@/components/app/kit";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { cn } from "@/lib/utils";
 
 const LABEL = "block text-[12.5px] font-medium text-ink-2";
@@ -73,13 +74,15 @@ export default function BulkScheduleFields({ value, onChange, timeZone, recipien
           <label htmlFor={`${idPrefix}-start`} className={LABEL} title={timeZone}>
             {value.mode === "drip" ? "Pick a start date & time" : "Pick a date & time"} ({zone})<Req />
           </label>
-          <input
+          <DateTimePicker
             id={`${idPrefix}-start`}
-            type="datetime-local"
-            className={cn(fieldClass, "h-9 w-full max-w-[16rem] tabular-nums")}
+            className="max-w-[16rem]"
             value={value.startLocal}
             min={minLocal}
-            onChange={(e) => set({ startLocal: e.target.value })}
+            timeZone={timeZone}
+            disabled={disabled}
+            required
+            onChange={(startLocal) => set({ startLocal })}
             aria-describedby={`${idPrefix}-start-hint`}
           />
           <p id={`${idPrefix}-start-hint`} className="text-[12px] text-ink-3">Time zone of this sub-account: {timeZone}.</p>

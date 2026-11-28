@@ -4,8 +4,9 @@
  *   a running job is listed with its progress the moment its record exists, and moves on its own as the record changes
  *   details drawer: counters, problems with rows and reasons, who / when, the link to the audit log
  *   filters (status), old records still listed
- *   tray: my running and just-finished actions only (everyone's for admins), progress, minimise / expand across a
- *   remount (it reads records, not page state), completion refreshes contact lists and says so, Cancel calls the server
+ *   tray: my running and just-finished actions only (everyone's for admins), progress, a chip on page load, a new
+ *   action opens the panel for ~5 s then it shrinks to the chip (not while hovered), minimise / expand / Escape,
+ *   completion refreshes contact lists and says so, Cancel calls the server
  * Run: node tests/integration/bulk-actions.integration.mjs   (also part of `npm run test:pages`)
  */
 import { JSDOM } from 'jsdom';
@@ -149,7 +150,11 @@ store.delete('BulkAction/new1');
 let refreshed = 0;
 w.addEventListener('crm-contacts-updated', () => { refreshed++; });
 const tray = () => document.querySelector('section[aria-label="Bulk actions"]');
+const chip = () => document.querySelector('[data-bulk-tray-chip]');
+const wait = async (ms) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await settle(2); };
 await mount(h(BulkActionTray, { accountId: 'acc1', uid: 'u1', canSeeAll: false }));
+check('tray: what was already running when the page opened shows as the small chip, not the panel', !tray() && chip() && text(chip()).includes('1 bulk action running · 40%'), text());
+await click(chip());
 check('tray: shows my running job with its progress', Boolean(tray()) && text(tray()).includes('Delete 100 contacts') && text(tray()).includes('40 of 100') && text(tray()).includes('40%'), text());
 check("tray: shows my just-finished import with its result", text(tray()).includes('Import leads.csv') && text(tray()).includes('7 created · 2 duplicates · 1 failed'));
 check("tray: not someone else's job, not other sub-accounts, not old runs", !text(tray()).includes('Bulk SMS') && !text(tray()).includes('Not mine') && !text(tray()).includes('old.csv'));
@@ -162,13 +167,40 @@ const confirm = [...document.querySelectorAll('button')].find((b) => b.textConte
 if (confirm) await click(confirm);
 check('tray: Cancel asks, then calls the server', cancelled && cancelled.actionId === 'del1' && cancelled.op === 'cancel', JSON.stringify(cancelled));
 
+check('tray: says the work runs on the server', text(tray()).includes('Runs on the server: you can close this tab or switch sub-account.'));
+await wait(5300);
+check('tray: opened by hand, it stays open (no timer)', Boolean(tray()));
 await click(btn('Minimize', tray()));
 check('tray: minimises to a pill with the overall progress', !tray() && text().includes('1 bulk action running · 40%'), text());
+
+// a bulk action that starts while the page is open: the panel shows for ~5 seconds, then shrinks to the chip
+rec('tag2', { type: 'contacts_add_tags', title: 'Add tags: Hot (30 contacts)', total: 30, created_at: iso(Date.now()), stats: { processed: 3, succeeded: 3, failed: 0, skipped: 0 } });
+await update('tag2', { updated_at: iso(Date.now()) });
+check('tray: a new bulk action opens the panel', Boolean(tray()) && text(tray()).includes('Add tags: Hot (30 contacts)') && text(tray()).includes('2 running'), text());
+await wait(2500);
+check('tray: still open after 2.5 s', Boolean(tray()));
+await wait(3000);
+check('tray: after ~5 s it shrinks to the chip by itself', !tray() && chip() && text(chip()).includes('2 bulk actions running'), text());
+check('tray: shrinking is display only - the job record is untouched (nothing in the page drives it)', store.get('BulkAction/tag2')?.status === 'in_progress' && !cancelled?.actionId?.startsWith('tag2'), JSON.stringify(store.get('BulkAction/tag2')?.status));
+rec('tag3', { type: 'contacts_add_tags', title: 'Add tags: Cold (8 contacts)', total: 8, created_at: iso(Date.now()) });
+await update('tag3', { updated_at: iso(Date.now()) });
+check('tray: the next new one opens it again', Boolean(tray()) && text(tray()).includes('Add tags: Cold'), text());
+await act(async () => { tray().dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })); });
+await wait(5300);
+check('tray: does not shrink while the pointer is over it', Boolean(tray()));
+await act(async () => { tray().dispatchEvent(new w.MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
+await wait(5300);
+check('tray: shrinks once the pointer leaves', !tray() && Boolean(chip()), text());
+store.delete('BulkAction/tag2'); store.delete('BulkAction/tag3');
 await unmount();
 await mount(h(BulkActionTray, { accountId: 'acc1', uid: 'u1', canSeeAll: false }));
-check('tray: stays minimised after a reload / page change', !tray() && text().includes('1 bulk action running'), text());
-await click(btn('Show bulk actions'));
+check('tray: after a reload / page change it is the chip (nothing pops open)', !tray() && text().includes('1 bulk action running'), text());
+await click(chip());
 check('tray: expands again', Boolean(tray()));
+await act(async () => { tray().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+await settle(2);
+check('tray: Escape shrinks it to the chip', !tray() && Boolean(chip()));
+await click(chip());
 
 await update('del1', { status: 'completed', completed_at: iso(Date.now()), stats: { processed: 100, succeeded: 100, failed: 0, skipped: 0, deleted: 100 } });
 check('tray: a finished job shows its result', text(tray()).includes('Completed · 100 deleted'), text(tray() || document.body));
@@ -183,6 +215,7 @@ await unmount();
 
 seed();
 await mount(h(BulkActionTray, { accountId: 'acc1', uid: 'u1', canSeeAll: true }));
+await click(chip());
 await click(btn('Mine', tray()));
 check("tray (admin): Everyone shows other people's running jobs with their name", text(tray()).includes('Bulk SMS - Nov 22') && text(tray()).includes('Bo'), text(tray() || document.body));
 await unmount();

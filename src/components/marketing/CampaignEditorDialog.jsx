@@ -13,6 +13,7 @@ import { getEmailStatus } from "@/lib/emailService";
 import { emailSummary } from "@/lib/emailModel";
 import { FormDialog, Field, NativeSelect, Segmented, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
 import AsyncContactPicker from "./AsyncContactPicker";
 import EmailBuilder from "./EmailBuilder";
 import { renderBlocksToHtml, starterBlocks } from "./emailBlocks";
@@ -299,7 +300,7 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
         </div>
 
         <Field label="Send time (optional)" error={errors.scheduled} hint="Leave empty to save a draft you send manually.">
-          <input type="datetime-local" className={inputCls} value={f.scheduled} onChange={(e) => set({ scheduled: e.target.value })} />
+          <DateTimePicker aria-label="Send time" value={f.scheduled} placeholder="Not scheduled" onChange={(scheduled) => set({ scheduled })} />
         </Field>
       </fieldset>
     </FormDialog>

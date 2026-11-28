@@ -124,6 +124,14 @@ describe('the floating tray', () => {
   it("admins can see everyone's running actions (finished ones stay personal)", () => {
     assert.deepEqual(M.trayItems(list, { uid: 'u1', now, showAll: true, dismissed: ['mineDismissed'] }).map((v) => v.id), ['mineRunning', 'otherRunning', 'mineDoneRecent']);
   });
+  it('opens by itself only for an action that just started (not on the first load, not for old or finished ones)', () => {
+    const shown = M.trayItems(list, { uid: 'u1', now, showAll: true, dismissed: ['mineDismissed'] });
+    assert.deepEqual(M.freshTrayIds(shown, null, { now }), [], 'first load: nothing is new');
+    assert.deepEqual(M.freshTrayIds(shown, new Set(), { now }), ['mineRunning', 'otherRunning']);
+    assert.deepEqual(M.freshTrayIds(shown, new Set(['mineRunning']), { now }), ['otherRunning']);
+    assert.deepEqual(M.freshTrayIds(shown, new Set(), { now: now + M.TRAY_FRESH_MS + 61000 }), [], 'created minutes ago: was already running');
+    assert.equal(M.TRAY_PEEK_MS, 5000);
+  });
   it('nothing for a signed-out user, duplicates collapse', () => {
     assert.deepEqual(M.trayItems(list, { uid: null, now }), []);
     assert.equal(M.trayItems([list[0], list[0]], { uid: 'u1', now }).length, 1);
