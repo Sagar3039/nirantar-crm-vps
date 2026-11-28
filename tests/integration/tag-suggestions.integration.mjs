@@ -6,6 +6,8 @@
  *   a new tag is still created with Enter; Escape closes the list but not the dialog; the job gets the right tags
  *   the suggestions never read the Contact collection (a sub-account can have ~79k contacts)
  *   a single-tag field (workflow steps, scoring rules): every tag while empty, a typed "lost" saved as "Lost"
+ *   a tag just created in one tag box is suggested at once in the other tag boxes of that sub-account (this tab), with
+ *   no new read and before the server adds it to the saved list; other sub-accounts do not get it
  * Run: node tests/integration/tag-suggestions.integration.mjs   (also part of `npm run test:pages`)
  */
 import { JSDOM } from 'jsdom';
@@ -45,8 +47,8 @@ const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
 const { default: BulkTagModal } = await server.ssrLoadModule('/src/components/contacts/BulkTagModal.jsx');
-const { SingleTagInput } = await server.ssrLoadModule('/src/components/common/TagSuggestInput.jsx');
-const { forgetAccountTags } = await server.ssrLoadModule('/src/hooks/useAccountTags.js');
+const { SingleTagInput, default: TagSuggestInput } = await server.ssrLoadModule('/src/components/common/TagSuggestInput.jsx');
+const { forgetAccountTags, default: useAccountTags } = await server.ssrLoadModule('/src/hooks/useAccountTags.js');
 const h = React.createElement;
 
 const results = [];
@@ -140,6 +142,32 @@ await settle(6);
 const start = calls.find((c) => c.action === 'start' && c.op === 'add_tags');
 check('the bulk job gets the tags as the sub-account spells them, once each', JSON.stringify(start?.params?.tags) === JSON.stringify(['Lost', 'Loyal', 'Lead', 'Brand new']), JSON.stringify(start));
 await act(async () => { root.unmount(); });
+
+// ------------------------------------------------- a new tag is suggested at once elsewhere ----
+const rootN = createRoot(container);
+function OtherBox({ accountId, label }) {
+  const { tags } = useAccountTags(accountId);
+  const [v, setV] = React.useState('');
+  // A list built from the hook's records (as pages do): the tag box still knows whose tags they are.
+  const list = React.useMemo(() => [{ name: 'Zed' }, ...tags], [tags]);
+  return h(TagSuggestInput, { 'aria-label': label, value: v, onChange: setV, onCommit: () => setV(''), suggestions: list });
+}
+await act(async () => { rootN.render(h('div', null, h(OtherBox, { accountId: 'acc1', label: 'Other acc1' }), h(OtherBox, { accountId: 'acc2', label: 'Other acc2' }))); });
+await settle(10);
+const other1 = container.querySelector('input[aria-label="Other acc1"]');
+await focus(other1);
+await setValue(other1, 'bra');
+check('a tag created in the Add Tags dialog is suggested at once in another tag box of the sub-account', JSON.stringify(optionNames(other1)) === JSON.stringify(['Brand new']), JSON.stringify(optionNames(other1)));
+check('... before the server has added it to the saved list (no refresh needed)', !(store.get('SubAccount/acc1').tags || []).includes('Brand new'), JSON.stringify(store.get('SubAccount/acc1').tags));
+await setValue(other1, 'Fresh one');
+await key(other1, 'Enter');
+await setValue(other1, 'fre');
+check('a tag created in a tag box (list built from the saved tags, no accountId prop) is suggested back in it straight away', JSON.stringify(optionNames(other1)) === JSON.stringify(['Fresh one']), JSON.stringify(optionNames(other1)));
+const other2 = container.querySelector('input[aria-label="Other acc2"]');
+await focus(other2);
+await setValue(other2, 'bra');
+check('another sub-account does not get the new tags', optionNames(other2).length === 0, JSON.stringify(optionNames(other2)));
+await act(async () => { rootN.unmount(); });
 
 // ------------------------------------------------------------- one-tag field ----
 const root2 = createRoot(container);

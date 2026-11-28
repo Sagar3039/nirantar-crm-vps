@@ -87,7 +87,7 @@ const dataOf = (s) => (s && s.exists ? s.data() : null);
  * `onDeleted({ id, before, authType, authId })`: also run for a deleted document, on its own (a failing audit entry
  * never stops it, and the other way round).
  */
-function recordTrigger(collection, { onDeleted = null } = {}) {
+function recordTrigger(collection, { onDeleted = null, onWritten = null } = {}) {
   return onDocumentWrittenWithAuthContext({ document: `${collection}/{docId}`, retry: false }, async (event) => {
     const before = dataOf(event.data?.before);
     const after = dataOf(event.data?.after);
@@ -107,6 +107,13 @@ function recordTrigger(collection, { onDeleted = null } = {}) {
         console.error(`[audit] ${collection}/${event.params?.docId} on-delete step failed:`, err?.message || err);
       }
     }
+    if (onWritten && after) {
+      try {
+        await onWritten({ id: event.params.docId, before, after });
+      } catch (err) {
+        console.error(`[audit] ${collection}/${event.params?.docId} on-write step failed:`, err?.message || err);
+      }
+    }
   });
 }
 
@@ -123,7 +130,16 @@ async function keepDeletedContact({ id, before, authType, authId, service = null
   });
 }
 
-const auditContactWrite = recordTrigger("Contact", { onDeleted: keepDeletedContact });
+/**
+ * A tag put on a contact (from any source: forms, bulk jobs, imports, workflows, the API, lead ads...) joins the
+ * sub-account's tag list straight away, so the tag boxes suggest it (contacts/accountTagList.js). Writes that add no
+ * tag read nothing.
+ */
+function addNewTagsToAccountList({ before, after, list = null }) {
+  return (list || require("../contacts/accountTagList").defaultAccountTagList()).onContactWrite(before, after);
+}
+
+const auditContactWrite = recordTrigger("Contact", { onDeleted: keepDeletedContact, onWritten: addNewTagsToAccountList });
 const auditDealWrite = recordTrigger("Deal");
 const auditAppointmentWrite = recordTrigger("Appointment");
 const auditWorkflowWrite = recordTrigger("Automation");
@@ -306,6 +322,7 @@ module.exports = {
   // helpers (not Cloud Functions: no __endpoint) for tests
   handleRecordWrite,
   keepDeletedContact,
+  addNewTagsToAccountList,
   resolveScope,
   listActors,
 };

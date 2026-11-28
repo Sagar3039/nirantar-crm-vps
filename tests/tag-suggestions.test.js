@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tagKey, cleanTagName, mergeTags, existingTag, canonicalTagText, tagSuggestions } from '../src/lib/tagNames.js';
+import { tagKey, cleanTagName, mergeTags, existingTag, canonicalTagText, tagSuggestions, withAddedTags } from '../src/lib/tagNames.js';
 import { addTagsCaseInsensitive, withPendingTag } from '../src/utils/validation.js';
 import { buildImportUpdate, importRowFields } from '../src/utils/csvHelper.js';
 
@@ -116,5 +116,16 @@ describe('every typed tag box uses the shared combobox', () => {
     assert.doesNotMatch(hook, /"Contact"|loadAccountContacts/);
     assert.match(hook, /doc\(db, "SubAccount", accountId\)/);
     assert.match(hook, /collection\(db, "Tag"\), where\("sub_account_id", "==", accountId\), limit\(/);
+  });
+});
+
+describe('withAddedTags: a tag just added in this tab is suggested at once', () => {
+  it('appends only new names (case / spaces ignored), keeps records and the same array when nothing is new', () => {
+    const known = [{ name: 'Lead', color: '#f00' }, { name: 'VIP' }];
+    assert.deepEqual(withAddedTags(known, ['lead ', 'Brand  new', 'brand new']), [{ name: 'Lead', color: '#f00' }, { name: 'VIP' }, { name: 'Brand new' }]);
+    assert.equal(withAddedTags(known, ['LEAD', 'vip']), known);
+    assert.equal(withAddedTags(known, undefined), known);
+    assert.deepEqual(withAddedTags(undefined, 'X'), [{ name: 'X' }]);
+    assert.deepEqual(names(tagSuggestions(withAddedTags(known, ['Brand new']), 'br')), ['Brand new']);
   });
 });

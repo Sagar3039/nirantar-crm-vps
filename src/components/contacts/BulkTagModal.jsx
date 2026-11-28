@@ -195,6 +195,7 @@ export default function BulkTagModal({
               onChange={setCustomTagInput}
               onCommit={handleAddCustomTag}
               suggestions={knownTags}
+              accountId={accountId}
               exclude={selectedTagsToAdd}
               commaCommits={false}
               onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}

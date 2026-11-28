@@ -35,6 +35,24 @@ export function mergeTags(...lists) {
   return out;
 }
 
+/**
+ * `known` (records { name, ... } or strings, as useAccountTags gives them) with the `added` names that are not in it
+ * yet appended as { name } - a tag just typed in this tab, suggested before the server adds it to the saved list.
+ * Returns `known` itself when nothing is new.
+ */
+export function withAddedTags(known, added) {
+  const list = Array.isArray(known) ? known : [];
+  const seen = new Set(list.map((t) => tagKey(tagNameOf(t))));
+  const extra = [];
+  for (const name of mergeTags(Array.isArray(added) ? added : [added])) {
+    const key = tagKey(name);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    extra.push({ name });
+  }
+  return extra.length ? [...list, ...extra] : list;
+}
+
 /** The existing spelling of `typed` among `known` (strings or { name }), or null when it is a new tag. */
 export function existingTag(known, typed) {
   const key = tagKey(typed);

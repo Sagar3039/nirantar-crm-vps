@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useId, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { canonicalTagText, existingTag, tagKey, tagSuggestions } from "@/lib/tagNames";
 import { getTagColorStyle } from "@/utils/tagColors";
+import { accountOfTags, rememberAccountTags } from "@/hooks/useAccountTags";
 
 /**
  * The one tag box: type a tag and press Enter (or a comma) to add it - as before - while the sub-account's existing
@@ -16,6 +17,9 @@ import { getTagColorStyle } from "@/utils/tagColors";
  *   value, onChange(text)       the text in the box (controlled)
  *   onCommit(text)              a tag (or "a, b" typed with commas) to add, written as the existing tags are
  *   suggestions                 the sub-account's tags: strings or { name, color?, parent_name? } (useAccountTags)
+ *   accountId                   whose tags they are (optional: known by itself when `suggestions` is what
+ *                               useAccountTags returned). A tag added here is then suggested at once in every tag box
+ *                               of that sub-account in this tab (rememberAccountTags), before the server lists it.
  *   exclude                     tags not to offer (the ones already on the record)
  *   onKeyDown                   other keys (Backspace to remove the last chip, ...) go to the caller
  *   commaCommits                a comma adds the tag too (default true)
@@ -25,7 +29,7 @@ import { getTagColorStyle } from "@/utils/tagColors";
  * Anything else (id, aria-label, placeholder, autoFocus, disabled, onBlur, onPaste ...) goes to the input.
  */
 const TagSuggestInput = forwardRef(function TagSuggestInput({
-  value = "", onChange, onCommit, suggestions = [], exclude = [], onKeyDown, commaCommits = true,
+  value = "", onChange, onCommit, suggestions = [], exclude = [], onKeyDown, commaCommits = true, accountId = null,
   showAllWhenEmpty = false, limit = 50, className, inputClassName, listClassName, onFocus, onBlur, as: Field = "input", ...inputProps
 }, ref) {
   const listId = `${useId()}-tags`;
@@ -67,7 +71,9 @@ const TagSuggestInput = forwardRef(function TagSuggestInput({
   const commit = (raw) => {
     const out = canonicalTagText(raw, suggestions);
     setActive(-1);
-    if (out) onCommit?.(out);
+    if (!out) return;
+    onCommit?.(out);
+    rememberAccountTags(accountId || accountOfTags(suggestions), out.split(", "));
   };
 
   const handleKeyDown = (e) => {
