@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react"
+import { keepOpenForExternalOverlay } from "@/lib/externalOverlays"
 import * as SheetPrimitive from "@radix-ui/react-dialog"
 import { cva } from "class-variance-authority";
 import { X } from "lucide-react"
@@ -44,10 +45,16 @@ const sheetVariants = cva(
   }
 )
 
-const SheetContent = React.forwardRef(({ side = "right", className, children, ...props }, ref) => (
+const SheetContent = React.forwardRef(({ side = "right", className, children, onPointerDownOutside, onInteractOutside, onFocusOutside, ...props }, ref) => (
   <SheetPortal>
     <SheetOverlay />
-    <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), className)} {...props}>
+    <SheetPrimitive.Content
+      ref={ref}
+      className={cn(sheetVariants({ side }), className)}
+      {...props}
+      onPointerDownOutside={keepOpenForExternalOverlay(onPointerDownOutside)}
+      onInteractOutside={keepOpenForExternalOverlay(onInteractOutside)}
+      onFocusOutside={keepOpenForExternalOverlay(onFocusOutside)}>
       <SheetPrimitive.Close
         className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary">
         <X aria-hidden="true" className="h-4 w-4" />

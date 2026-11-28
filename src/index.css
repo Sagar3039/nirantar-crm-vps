@@ -211,3 +211,12 @@
   a.panel-hover:hover, button.panel-hover:hover { transform: translateY(-2px); }
   .eyebrow { @apply text-[11px] font-semibold uppercase text-ink-3; letter-spacing: 0.06em; }
 }
+
+/* The Google Drive picker (and other windows another service draws on <body>) must stay clickable while one of our
+   modal dialogs is open: the dialog sets pointer-events:none on <body>, which these windows would otherwise inherit.
+   Kept in step with src/lib/externalOverlays.js. */
+.picker-dialog,
+.picker-dialog-bg,
+[data-external-overlay] {
+  pointer-events: auto;
+}
