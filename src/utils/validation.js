@@ -1,6 +1,7 @@
 /**
  * Contact Form, Data Validation and Deduplication Utility
  */
+import { canonicalTagText, cleanTagName, tagKey } from "../lib/tagNames.js";
 
 /**
  * Validates a contact form object.
@@ -74,13 +75,14 @@ export function validateContactForm(form) {
 export function addTagsCaseInsensitive(tagInput, existingTags = []) {
   if (!tagInput) return existingTags;
 
-  const rawTags = String(tagInput).split(/[,;]/).map(t => t.trim()).filter(Boolean);
+  // "Lead", "lead " and "LEAD" are one tag (lib/tagNames.js tagKey): the first spelling stays.
+  const rawTags = String(tagInput).split(/[,;]/).map(cleanTagName).filter(Boolean);
   const result = [...existingTags];
-  const existingLower = new Set(existingTags.map(t => t.toLowerCase()));
+  const existingLower = new Set(existingTags.map(tagKey));
 
   for (const t of rawTags) {
-    if (!existingLower.has(t.toLowerCase())) {
-      existingLower.add(t.toLowerCase());
+    if (!existingLower.has(tagKey(t))) {
+      existingLower.add(tagKey(t));
       result.push(t);
     }
   }
@@ -93,11 +95,14 @@ export function addTagsCaseInsensitive(tagInput, existingTags = []) {
  * tag typed without pressing Enter used to be dropped silently on save).
  * @param {string[]} tags - confirmed tags
  * @param {string} pendingInput - text still in the tag input
+ * @param {Array<string|{name:string}>} [knownTags] - the sub-account's tags (their spelling wins)
  * @returns {string[]}
  */
-export function withPendingTag(tags, pendingInput) {
+export function withPendingTag(tags, pendingInput, knownTags = null) {
   const base = Array.isArray(tags) ? tags : [];
-  return String(pendingInput || "").trim() ? addTagsCaseInsensitive(pendingInput, base) : base;
+  if (!String(pendingInput || "").trim()) return base;
+  // Typed as an existing tag in another case ("lead " for "Lead"): saved the way the sub-account spells it.
+  return addTagsCaseInsensitive(Array.isArray(knownTags) ? canonicalTagText(pendingInput, knownTags) : pendingInput, base);
 }
 
 /**

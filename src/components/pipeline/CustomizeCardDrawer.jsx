@@ -21,7 +21,9 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/
 import { PageTabs, Segmented, SearchInput, EmptyState, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { addDoc, collection, getDocs, query, where } from "firebase/firestore";
+import { addDoc, collection } from "firebase/firestore";
+import { forgetAccountTags, loadAccountTags } from "@/hooks/useAccountTags";
+import { cleanTagName, existingTag } from "@/lib/tagNames";
 import { db } from "@/lib/firebase";
 import { promptText } from "@/components/app/confirm";
 import {
@@ -110,15 +112,17 @@ export default function CustomizeCardDrawer({
       placeholder: "e.g. hot-lead",
       confirmText: "Create Tag"
     });
-    const clean = String(name || "").trim();
+    const clean = cleanTagName(name);
     if (!clean) return;
     try {
-      const existing = await getDocs(query(collection(db, "Tag"), where("sub_account_id", "==", accountId), where("name", "==", clean)));
-      if (!existing.empty) {
-        toast.info(`The tag "${clean}" already exists.`);
+      // Already there in any case or spacing ("Lead" for "lead "): the saved tag list and the Tag collection.
+      const known = existingTag(await loadAccountTags(accountId, { fresh: true }), clean);
+      if (known) {
+        toast.info(`The tag "${known}" already exists.`);
         return;
       }
       await addDoc(collection(db, "Tag"), { name: clean, sub_account_id: accountId, agency_id: agencyId || null, created_at: new Date().toISOString() });
+      forgetAccountTags(accountId);
       toast.success(`Tag "${clean}" created`);
     } catch (err) {
       console.error("Create tag failed:", err);

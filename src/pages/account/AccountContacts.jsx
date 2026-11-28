@@ -39,6 +39,8 @@ import {
   downloadCsvFile
 } from "@/utils/csvHelper";
 import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates, withPendingTag } from "@/utils/validation";
+import TagSuggestInput from "@/components/common/TagSuggestInput";
+import useAccountTags from "@/hooks/useAccountTags";
 import { startContactsJob, startDealsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
 import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
@@ -617,6 +619,8 @@ export default function AccountContacts() {
     (large ? serverTags || [] : []).forEach((t) => seen.add(t));
     return [...seen].sort();
   }, [contacts, large, serverTags]);
+  // Suggestions in the tag boxes: the saved tag list plus the tags found above.
+  const { tags: knownTags } = useAccountTags(accountId, allAvailableTags);
   useEffect(() => { setServerTags(null); }, [accountId]);
   useEffect(() => {
     if (!large || !accountId || serverTags || !(showAdvancedFilters || showAddSmartListModal)) return undefined;
@@ -991,13 +995,13 @@ export default function AccountContacts() {
     }));
   };
 
+  // Enter / comma / a picked suggestion (TagSuggestInput): the tag as the sub-account spells it.
+  const commitAddTag = (text) => {
+    setAddForm(p => ({ ...p, tags: addTagsCaseInsensitive(text, p.tags || []) }));
+    setAddTagInput("");
+  };
   const handleAddTagKey = (e) => {
-    if ((e.key === "Enter" || e.key === ",") && addTagInput.trim()) {
-      e.preventDefault();
-      const updated = addTagsCaseInsensitive(addTagInput, addForm.tags || []);
-      setAddForm(p => ({ ...p, tags: updated }));
-      setAddTagInput("");
-    } else if (e.key === "Backspace" && !addTagInput && (addForm.tags || []).length > 0) {
+    if (e.key === "Backspace" && !addTagInput && (addForm.tags || []).length > 0) {
       setAddForm(p => ({ ...p, tags: p.tags.slice(0, -1) }));
     }
   };
@@ -1032,7 +1036,7 @@ export default function AccountContacts() {
       const nowIso = new Date().toISOString();
       const currentUser = auth.currentUser;
       // A tag typed but not yet confirmed with Enter is still a tag the person meant to add.
-      const tags = withPendingTag(addForm.tags, addTagInput);
+      const tags = withPendingTag(addForm.tags, addTagInput, knownTags);
       const payload = stripServerContactFields({
         ...addForm,
         tags,
@@ -2666,17 +2670,19 @@ export default function AccountContacts() {
                       ))}
                     </div>
                   )}
-                  <input
+                  <TagSuggestInput
                     id="add-tags"
-                    autoComplete="off"
                     aria-describedby="add-tags-hint"
                     placeholder="new lead, vip…"
                     value={addTagInput}
-                    onChange={e => setAddTagInput(e.target.value)}
+                    onChange={setAddTagInput}
+                    onCommit={commitAddTag}
+                    suggestions={knownTags}
+                    exclude={addForm.tags || []}
                     onKeyDown={handleAddTagKey}
-                    className={FIELD}
+                    inputClassName={FIELD}
                   />
-                  <p id="add-tags-hint" className="mt-1 text-[12px] text-ink-4">Press Enter or comma to add a tag.</p>
+                  <p id="add-tags-hint" className="mt-1 text-[12px] text-ink-4">Press Enter or comma to add a tag, or pick an existing one.</p>
                 </div>
               </fieldset>
 
@@ -3030,7 +3036,7 @@ export default function AccountContacts() {
         selectedCount={selected.length}
         selectedContacts={showBulkTagModal ? (selectedContacts.length === selected.length ? selectedContacts : selected.map(id => ({ id }))) : []}
         accountId={accountId}
-        tagsMeta={subAccountData?.tags_meta || []}
+        tagsMeta={subAccountData?.tags_meta}
         timeZone={bulkTimeZone}
         onApplied={(ids, _tags, merge) => { const done = new Set(ids); setContacts(prev => prev.map(c => (done.has(c.id) ? { ...c, tags: merge(c.tags) } : c))); }}
         onComplete={() => setSelected([])}

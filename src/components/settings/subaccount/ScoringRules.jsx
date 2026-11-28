@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Target, Plus, Trash2, Loader2, RefreshCw, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SingleTagInput } from "@/components/common/TagSuggestInput";
+import useAccountTags from "@/hooks/useAccountTags";
 import { Section, EmptyState, Field, NativeSelect, FormDialog } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import LockedButton from "@/components/access/LockedButton";
@@ -44,6 +46,7 @@ const newRule = () => ({ id: `r_${Date.now().toString(36)}`, type: "has_tag", ta
  * Admins only (`canEdit`): everyone else sees the rules read-only, with "Add Rule" locked and a "Request edit access" note.
  */
 export default function ScoringRules({ accountId, canEdit }) {
+  const { tags: knownTags } = useAccountTags(accountId);
   const [rules, setRules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dialog, setDialog] = useState(null);
@@ -187,7 +190,7 @@ export default function ScoringRules({ accountId, canEdit }) {
             </Field>
             {TYPE[dialog.type].needs.includes("tag") && (
               <Field label="Tag" required error={errors.tag}>
-                <Input value={dialog.tag} onChange={(e) => setDialog((d) => ({ ...d, tag: e.target.value }))} placeholder="hot-lead" autoComplete="off" />
+                <SingleTagInput as={Input} value={dialog.tag} onChange={(tag) => setDialog((d) => ({ ...d, tag }))} tags={knownTags} placeholder="hot-lead" />
               </Field>
             )}
             {TYPE[dialog.type].needs.includes("field") && (

@@ -29,6 +29,19 @@ const IMPORT_INTERNAL_KEYS = ["_row", "_warnings", "_clear", "_contact_id", "_im
 
 const isBlank = (v) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
 
+/** Tags once each, trimmed: "Lead", "lead " and "LEAD" are one tag (the first spelling stays). src/lib/tagNames.js. */
+function uniqueTags(list) {
+  const seen = new Set();
+  const out = [];
+  for (const t of Array.isArray(list) ? list : []) {
+    const s = typeof t === "string" ? t.trim() : "";
+    if (!s || seen.has(s.toLowerCase())) continue;
+    seen.add(s.toLowerCase());
+    out.push(s);
+  }
+  return out;
+}
+
 /** The row as contact data: no server-kept fields, no bookkeeping; a file's "Last Activity At" kept as last_activity. */
 function importRowFields(row) {
   if (!row || typeof row !== "object") return row;
@@ -37,6 +50,7 @@ function importRowFields(row) {
   for (const f of ACTOR_STAMP_FIELDS) delete out[f];
   for (const k of IMPORT_INTERNAL_KEYS) delete out[k];
   if (!isBlank(row.last_activity_at) && isBlank(row.last_activity)) out.last_activity = row.last_activity_at;
+  if (Array.isArray(row.tags)) out.tags = uniqueTags(row.tags);
   return out;
 }
 
@@ -84,8 +98,8 @@ function buildImportUpdate(row, existing = {}) {
       patch.custom_fields = { ...(existing.custom_fields || {}), ...Object.fromEntries(changed) };
     }
   }
-  const have = new Set((Array.isArray(existing.tags) ? existing.tags : []).map((t) => String(t).toLowerCase()));
-  const newTags = (Array.isArray(row?.tags) ? row.tags : []).filter((t) => t && !have.has(String(t).toLowerCase()));
+  const have = new Set((Array.isArray(existing.tags) ? existing.tags : []).map((t) => String(t).trim().toLowerCase()));
+  const newTags = uniqueTags(row?.tags).filter((t) => !have.has(t.toLowerCase()));
   if (newTags.length) patch.tags = newTags; // applied with arrayUnion
   const inLists = new Set(Array.isArray(existing.import_lists) ? existing.import_lists : []);
   const newLists = (Array.isArray(row?.import_lists) ? row.import_lists : []).filter((k) => k && !inLists.has(k));
@@ -270,5 +284,5 @@ const SKIP_REASON = {
 module.exports = {
   importEmailKey, importPhoneKey, IMPORT_PROTECTED_FIELDS, importRowFields, buildImportUpdate, fieldPathSafe,
   importPlanner, planContactImport, storedFormats, storedEmailForms, storedPhoneForms, rowLabel, cleanRow,
-  importWriteError, SKIP_REASON, EMAIL_CASINGS,
+  importWriteError, SKIP_REASON, EMAIL_CASINGS, uniqueTags,
 };

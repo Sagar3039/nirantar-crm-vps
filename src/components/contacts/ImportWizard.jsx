@@ -19,6 +19,9 @@ import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { runBackgroundImport } from "@/lib/backgroundImport";
 import { loadAccountContacts } from "@/lib/contactsData";
+import TagSuggestInput from "@/components/common/TagSuggestInput";
+import useAccountTags from "@/hooks/useAccountTags";
+import { addTagsCaseInsensitive } from "@/utils/validation";
 import useAbandonGuard from "@/components/import/useAbandonGuard";
 
 const rowsText = (n) => `${Number(n || 0).toLocaleString("en-US")} row${Number(n) === 1 ? "" : "s"}`;
@@ -665,38 +668,17 @@ function StepVerify({
   fields = []
 }) {
   const [tagInput, setTagInput] = useState("");
-  const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
-  const tagDropdownRef = useRef(null);
+  const tagInputRef = useRef(null);
 
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (tagDropdownRef.current && !tagDropdownRef.current.contains(e.target)) {
-        setTagDropdownOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  const handleAddTag = (tagToAdd) => {
-    const trimmed = (tagToAdd || tagInput).trim();
-    if (!trimmed) return;
-    if (!selectedTags.includes(trimmed)) {
-      setSelectedTags([...selectedTags, trimmed]);
-    }
+  // Enter / comma / a picked suggestion (TagSuggestInput gives the existing spelling): "Lead" and "lead " are one tag.
+  const handleAddTag = (text) => {
+    setSelectedTags(addTagsCaseInsensitive(text, selectedTags));
     setTagInput("");
   };
 
   const handleRemoveTag = (tagToRemove) => {
     setSelectedTags(selectedTags.filter((t) => t !== tagToRemove));
   };
-
-  const filteredTagSuggestions = useMemo(() => {
-    const q = tagInput.trim().toLowerCase();
-    return availableTags.filter(
-      (t) => !selectedTags.includes(t) && (!q || t.toLowerCase().includes(q))
-    );
-  }, [availableTags, selectedTags, tagInput]);
 
   const getSampleValue = (colIdx) => {
     for (let i = 0; i < Math.min(5, csvRows.length); i++) {
@@ -799,9 +781,9 @@ function StepVerify({
                 Add tags to imported contacts
               </span>
             </label>
-            <div className="w-full sm:w-80 relative" ref={tagDropdownRef}>
+            <div className="w-full sm:w-80 relative">
               <div
-                onClick={() => addTags && setTagDropdownOpen(true)}
+                onClick={() => addTags && tagInputRef.current?.focus()}
                 className={cn(
                   "w-full min-h-[38px] border rounded-lg px-2.5 py-1.5 flex flex-wrap items-center gap-1.5 transition-colors cursor-pointer",
                   addTags
@@ -827,60 +809,30 @@ function StepVerify({
                     </button>
                   </span>
                 ))}
-                <input
-                  type="text"
+                {/* The list opens under the whole box (the outer div is `relative`): the wrapper here is static. */}
+                <TagSuggestInput
+                  ref={tagInputRef}
+                  aria-label="Tags to add to the imported contacts"
                   disabled={!addTags}
                   value={tagInput}
-                  onChange={(e) => {
-                    setTagInput(e.target.value);
-                    if (!tagDropdownOpen) setTagDropdownOpen(true);
-                  }}
+                  onChange={setTagInput}
+                  onCommit={handleAddTag}
+                  suggestions={availableTags}
+                  exclude={selectedTags}
+                  showAllWhenEmpty
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === ",") {
-                      e.preventDefault();
-                      handleAddTag();
-                    } else if (e.key === "Backspace" && !tagInput && selectedTags.length > 0) {
+                    if (e.key === "Enter") e.preventDefault();
+                    else if (e.key === "Backspace" && !tagInput && selectedTags.length > 0) {
                       handleRemoveTag(selectedTags[selectedTags.length - 1]);
-                    } else if (e.key === "Escape" && tagDropdownOpen) {
-                      e.preventDefault(); // closes the suggestions, not the import
-                      setTagDropdownOpen(false);
                     }
                   }}
                   placeholder={selectedTags.length === 0 ? "Select tags" : "Add tag…"}
-                  className="flex-1 min-w-[80px] bg-transparent text-xs text-ink outline-none placeholder:text-ink-4"
+                  className="static flex-1 min-w-[80px]"
+                  inputClassName="w-full bg-transparent text-xs text-ink outline-none placeholder:text-ink-4"
                 />
                 <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 shrink-0 ml-auto" />
               </div>
 
-              {/* Tag suggestions dropdown */}
-              {addTags && tagDropdownOpen && (
-                <div className="absolute top-full left-0 right-0 mt-1 bg-surface-1 border border-line rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto py-1">
-                  {tagInput.trim() && !selectedTags.includes(tagInput.trim()) && (
-                    <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                      onClick={() => handleAddTag(tagInput.trim())}
-                      className="px-3 py-1.5 text-xs text-blue-400 hover:bg-blue-500/10 cursor-pointer font-medium flex items-center justify-between"
-                    >
-                      <span>Create "{tagInput.trim()}"</span>
-                      <span className="text-[11px] text-ink-3">Press Enter</span>
-                    </div>
-                  )}
-                  {filteredTagSuggestions.length > 0 ? (
-                    filteredTagSuggestions.map((tag) => (
-                      <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                        key={tag}
-                        onClick={() => handleAddTag(tag)}
-                        className="px-3 py-1.5 text-xs text-ink-2 hover:bg-surface-2 cursor-pointer flex items-center justify-between"
-                      >
-                        <span>{tag}</span>
-                      </div>
-                    ))
-                  ) : !tagInput.trim() ? (
-                    <div className="px-3 py-2 text-xs text-ink-3 italic">
-                      Type a tag name and press Enter to add
-                    </div>
-                  ) : null}
-                </div>
-              )}
             </div>
           </div>
         </div>
@@ -1042,6 +994,9 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   // Dynamic data for Step 4
   const [workflows, setWorkflows] = useState([]);
   const [availableTags, setAvailableTags] = useState([]);
+  // The saved tag list (Settings > Tags) first, then those found below: one suggestion per tag, whatever the case.
+  const { tags: savedTags } = useAccountTags(accountId);
+  const suggestTags = useMemo(() => [...savedTags, ...availableTags], [savedTags, availableTags]);
   const [loadingWorkflows, setLoadingWorkflows] = useState(false);
 
   // Load workflows and available contact tags for this account
@@ -1390,7 +1345,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
             selectedTags={selectedTags}
             setSelectedTags={setSelectedTags}
             workflows={workflows}
-            availableTags={availableTags}
+            availableTags={suggestTags}
             loadingWorkflows={loadingWorkflows}
             fields={fields}
           />

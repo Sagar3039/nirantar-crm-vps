@@ -4,7 +4,7 @@
  * runner.computeEventWait, actions/flow.js).
  */
 import { WAIT_UNITS, WAIT_EVENTS, WEEKDAY_LABELS, REPLY_CHANNEL_OPTIONS, isoToZonedLocal, zonedLocalToIso } from "../workflowModel";
-import { Field, NativeSelect, TextInput } from "../ui";
+import { Field, NativeSelect, TagField, TextInput } from "../ui";
 import ConditionsEditor from "../ConditionsEditor";
 import { Group } from "./shared";
 
@@ -51,8 +51,7 @@ function EventWait({ step, config, setConfig, lookups, allSteps }) {
       </Field>
       {config.event === "tag_added" && (
         <Field label="Tag" hint="Leave empty for any tag. If the contact already has this tag, they continue at once.">
-          <TextInput list="wf-wait-tags" placeholder="Any tag" value={config.tag || ""} onChange={(e) => setConfig({ tag: e.target.value })} />
-          <datalist id="wf-wait-tags">{lookups.tags.map((t) => <option key={t} value={t} />)}</datalist>
+          <TagField aria-label="Tag" placeholder="Any tag" value={config.tag} onChange={(tag) => setConfig({ tag })} tags={lookups.tags} />
         </Field>
       )}
       {(config.event === "email_opened" || config.event === "email_clicked") && (

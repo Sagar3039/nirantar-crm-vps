@@ -1,5 +1,6 @@
 import { STEP_ICONS, FALLBACK_STEP_ICON } from "./stepIcons";
 import { cn } from "@/lib/utils";
+import { SingleTagInput } from "@/components/common/TagSuggestInput";
 import { StatusPill as KitStatusPill } from "@/components/app/kit";
 
 /** Icon by name (names come from the catalogs in workflowModel.js). */
@@ -23,6 +24,14 @@ const controlClass =
 
 export function TextInput({ className, ...props }) {
   return <input className={cn(controlClass, className)} {...props} />;
+}
+
+/**
+ * One tag (Add / Remove tag steps, the Tag added trigger, Wait for tag): the sub-account's tags starting with what is
+ * typed are listed to pick from (TagSuggestInput); an existing tag typed in another case is saved as it is spelled.
+ */
+export function TagField(props) {
+  return <SingleTagInput as={TextInput} {...props} />;
 }
 
 export function TextArea({ className, ...props }) {

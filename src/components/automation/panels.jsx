@@ -9,7 +9,7 @@ import {
   FORMATTER_OPERATIONS, OPPORTUNITY_STATUSES, OPPORTUNITY_CHANGE_FIELDS, CONTACT_OWNER, upgradeOpportunityConfig,
   countSteps, isValidTimeZone, GOAL_EVENT_OPTIONS,
 } from "./workflowModel";
-import { Field, NativeSelect, StepIcon, TextArea, TextInput } from "./ui";
+import { Field, NativeSelect, StepIcon, TagField, TextArea, TextInput } from "./ui";
 import ConditionsEditor from "./ConditionsEditor";
 import { EXTRA_FIELD_KINDS } from "./catalog/extraTriggerFields";
 import { confirmAction } from "@/components/app/confirm";
@@ -131,8 +131,7 @@ function TriggerField({ def, value, onChange, lookups, config }) {
     case "tag":
       return (
         <>
-          <TextInput list="wf-trigger-tags" placeholder="Any tag" value={value || ""} onChange={(e) => onChange(e.target.value)} />
-          <datalist id="wf-trigger-tags">{lookups.tags.map((t) => <option key={t} value={t} />)}</datalist>
+          <TagField aria-label="Tag" placeholder="Any tag" value={value} onChange={onChange} tags={lookups.tags} />
         </>
       );
     case "trigger_link":
@@ -439,8 +438,7 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
     case "remove_tag":
       return (
         <Field label="Tag">
-          <TextInput list="wf-step-tags" placeholder="Tag name" value={config.tag || ""} onChange={(e) => setConfig({ tag: e.target.value })} />
-          <datalist id="wf-step-tags">{lookups.tags.map((t) => <option key={t} value={t} />)}</datalist>
+          <TagField aria-label="Tag" placeholder="Tag name" value={config.tag} onChange={(tag) => setConfig({ tag })} tags={lookups.tags} />
         </Field>
       );
     case "add_note":
