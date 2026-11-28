@@ -25,9 +25,12 @@ precisely: spacing, alignment, hierarchy), and Playwright CLI (check every scree
 
 ### Light mode
 
-The table shows the dark values. The sun / moon in the top bar switches the whole CRM to light (`src/lib/theme.js` puts
-`data-theme="light"` on `<html>`; the same classes then take the light values in `src/index.css`). Landing, sign-in,
-booking, forms, published sites and the portal keep their own look. So, on every CRM screen:
+The table shows the dark values. The theme menu beside "?" in the top bar offers four themes (`src/lib/themeModel.js`):
+dark, light, dark navigation with light content, light navigation with dark content. The content's look goes on `<html>`
+(`src/lib/theme.js` puts `data-theme="light"` there), so dialogs, popovers, dropdowns and toasts follow the content; the
+three layouts put the navigation's look on their sidebars, mobile menu and top bar (`data-theme={navTheme}`). The same
+classes then take the values of the nearest `data-theme` in `src/index.css`, so pages need nothing of their own.
+Landing, sign-in, booking, forms, published sites and the portal keep their own look. So, on every CRM screen:
 
 - Use the classes above, never a fixed dark hex (`bg-[#141516]`) or `hover:text-white` without a solid fill under it.
 - Coloured text: `text-red-300`, `text-amber-300`, `text-blue-400`... turn into a dark shade of the same hue in light mode
@@ -35,6 +38,8 @@ booking, forms, published sites and the portal keep their own look. So, on every
 - Chart parts: `hsl(var(--line))` grid, `hsl(var(--ink-3))` ticks, `hsl(var(--chart-pale))` / `--chart-quiet` series.
 - Overlays `bg-scrim`; floating panels `shadow-[0_16px_48px_var(--shade-50)]`; no `[color-scheme:dark]`.
 - A part that must stay dark in light mode: put `data-theme="dark"` on it.
+- No CSS of the form `[data-theme="light"] .thing`: it would reach into a dark sidebar inside a light page. Use a token
+  (declared in both theme blocks) instead, as `.panel` does with `--panel-shadow`.
 
 `tests/theme.test.js` fails on new dark-only colours.
 

@@ -38,7 +38,7 @@ import NotificationBell from "./notifications/NotificationBell";
 import RunningBulkIndicator from "./bulk/RunningBulkIndicator";
 import HelpMenu from "@/components/help/HelpMenu";
 import ThemeToggle from "@/components/theme/ThemeToggle";
-import { useTheme } from "@/lib/theme";
+import { useNavTheme } from "@/lib/theme";
 import NavSearchBar from "./search/NavSearchBar";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -220,7 +220,8 @@ const settingsNavSections = [
 ];
 
 export default function SubAccountLayout() {
-  const theme = useTheme();
+  const navTheme = useNavTheme(); // the look of the sidebars and top bar
+  const theme = navTheme; // the logo sits on them
   useNoIndex(); // signed-in or private screen: keep it out of search results
   const [collapsed, setCollapsed] = useState(() => {
     return localStorage.getItem("nexus_subaccount_sidebar_collapsed") === "true";
@@ -600,7 +601,7 @@ export default function SubAccountLayout() {
     <div className="flex h-screen bg-canvas overflow-hidden font-sans">
       {/* Desktop Sidebar - hidden on the Settings page, which has its own menu (with a Back link) */}
       {!isSettingsRoute && (
-      <aside
+      <aside data-theme={navTheme}
         className={cn(
           "hidden md:flex flex-col flex-shrink-0 border-r border-line bg-surface-1 text-ink transition-[width] duration-200 z-30",
           collapsed ? "w-[60px]" : "w-[248px]"
@@ -641,7 +642,7 @@ export default function SubAccountLayout() {
 
       {/* Settings menu: a second column beside the main sidebar, only on the Settings page */}
       {isSettingsRoute && (
-        <aside className="hidden md:flex w-[248px] flex-col flex-shrink-0 border-r border-line bg-surface-1 z-20" aria-label="Settings menu">
+        <aside data-theme={navTheme} className="hidden md:flex w-[248px] flex-col flex-shrink-0 border-r border-line bg-surface-1 z-20" aria-label="Settings menu">
           <div className="flex h-14 flex-shrink-0 items-center px-3">
             <button
               type="button"
@@ -668,7 +669,7 @@ export default function SubAccountLayout() {
 
       {/* Mobile Drawer */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 text-ink">
+        <SheetContent data-theme={navTheme} side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 text-ink">
           <SheetTitle className="sr-only">Navigation menu</SheetTitle>
           <div className="flex h-14 flex-shrink-0 items-center justify-between px-4">
             {brand}
@@ -701,7 +702,7 @@ export default function SubAccountLayout() {
       {/* Main Container */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top Header Bar */}
-        <header className="sticky top-0 z-30 flex h-14 flex-shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas px-4 sm:px-6">
+        <header data-theme={navTheme} className="sticky top-0 z-30 flex h-14 flex-shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -827,7 +828,7 @@ export default function SubAccountLayout() {
         </header>
 
         {isSettingsRoute && (
-          <nav className="md:hidden flex flex-shrink-0 gap-1 overflow-x-auto border-b border-line bg-canvas px-3 py-2" aria-label="Settings menu">
+          <nav data-theme={navTheme} className="md:hidden flex flex-shrink-0 gap-1 overflow-x-auto border-b border-line bg-canvas px-3 py-2" aria-label="Settings menu">
             {settingsNavWithLocks.flatMap((section) => section.items).map((item) => {
               const locked = isShownLock(item.lock);
               return (

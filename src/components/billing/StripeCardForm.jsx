@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import { Elements, CardElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 import { useTheme } from "@/lib/theme";
+import { contentTheme } from "@/lib/themeModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,7 +25,7 @@ const stripeFor = (key) => {
 };
 
 function Fields({ clientSecret, onSubmit, onCancel, cta }) {
-  const theme = useTheme();
+  const theme = contentTheme(useTheme()); // the card form sits in the page content
   const stripe = useStripe();
   const elements = useElements();
   const [name, setName] = useState("");

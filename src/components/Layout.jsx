@@ -27,7 +27,7 @@ import NotificationBell from "./notifications/NotificationBell";
 import RunningBulkIndicator from "./bulk/RunningBulkIndicator";
 import HelpMenu from "@/components/help/HelpMenu";
 import ThemeToggle from "@/components/theme/ThemeToggle";
-import { useTheme } from "@/lib/theme";
+import { useNavTheme } from "@/lib/theme";
 import useAgencyBranding, { useApplyBranding } from "@/components/settings/agency/useAgencyBranding";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
 import VerifyContactBanner from "@/components/auth/VerifyContactBanner";
@@ -121,7 +121,8 @@ export default function Layout() {
   const { agency, branding } = useAgencyBranding(user?.agency_id || null);
   useApplyBranding(branding);
   const appName = branding.app_name || branding.portal_title || "Nirantar";
-  const theme = useTheme();
+  const navTheme = useNavTheme(); // the look of the sidebars and top bar
+  const theme = navTheme; // the logo sits on them
   const logoUrl = (theme === "light" ? branding.logo_light_url || branding.logo_dark_url : branding.logo_dark_url || branding.logo_light_url) || "";
   const customLinks = labEnabled(agency, "agency_custom_links") ? agencyMenuLinks(agency).filter((l) => isSafeUrl(l.url)) : [];
 
@@ -274,7 +275,7 @@ export default function Layout() {
     <div className="flex h-screen bg-canvas overflow-hidden font-sans">
       {/* Desktop Sidebar - hidden on the Settings page, which has its own menu (with a Back link) */}
       {!isSettingsRoute && (
-      <aside
+      <aside data-theme={navTheme}
         className={cn(
           "hidden md:flex flex-col flex-shrink-0 border-r border-line bg-surface-1 text-ink transition-[width] duration-200 z-30",
           collapsed ? "w-[60px]" : "w-[248px]"
@@ -313,7 +314,7 @@ export default function Layout() {
 
       {/* Mobile Navigation Sheet */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 font-sans text-ink">
+        <SheetContent data-theme={navTheme} side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 font-sans text-ink">
           <SheetTitle className="sr-only">Navigation menu</SheetTitle>
           <div className="flex h-14 flex-shrink-0 items-center px-4">{brand}</div>
           <div className="flex-shrink-0 px-3 pb-3">
@@ -331,7 +332,7 @@ export default function Layout() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top Header */}
-        <header className="sticky top-0 z-30 flex h-14 flex-shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas px-4 sm:px-6">
+        <header data-theme={navTheme} className="sticky top-0 z-30 flex h-14 flex-shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"

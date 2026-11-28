@@ -23,6 +23,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import QuickNotesWidget from "./QuickNotesWidget";
 import HelpMenu from "@/components/help/HelpMenu";
 import ThemeToggle from "@/components/theme/ThemeToggle";
+import { useNavTheme } from "@/lib/theme";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
 import VerifyContactBanner from "@/components/auth/VerifyContactBanner";
 import { useNoIndex } from "@/hooks/usePageHead";
@@ -48,6 +49,7 @@ export default function PlatformLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout, setActiveAgencyId } = useAuth();
+  const navTheme = useNavTheme(); // the look of the sidebar and top bar
   const [agencies, setAgencies] = useState([]);
   const [subAccounts, setSubAccounts] = useState([]);
   const [collapsed, setCollapsed] = useState(false);
@@ -171,7 +173,7 @@ export default function PlatformLayout() {
 
   return (
     <div className="flex h-screen bg-canvas overflow-hidden font-sans">
-      <aside
+      <aside data-theme={navTheme}
         className={cn(
           "hidden md:flex flex-col flex-shrink-0 border-r border-line bg-surface-1 text-ink transition-[width] duration-200 z-30",
           collapsed ? "w-[60px]" : "w-[248px]"
@@ -215,7 +217,7 @@ export default function PlatformLayout() {
       </aside>
 
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 font-sans text-ink">
+        <SheetContent data-theme={navTheme} side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 font-sans text-ink">
           <SheetTitle className="sr-only">Navigation menu</SheetTitle>
           <div className="flex h-14 flex-shrink-0 items-center px-4">{brand}</div>
           <nav aria-label="Platform" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
@@ -227,7 +229,7 @@ export default function PlatformLayout() {
       </Sheet>
 
       <div className="flex-1 flex flex-col overflow-hidden">
-        <header className="sticky top-0 z-20 flex h-14 flex-shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas px-4 sm:px-6">
+        <header data-theme={navTheme} className="sticky top-0 z-20 flex h-14 flex-shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               aria-label="Open navigation menu"
