@@ -38,7 +38,8 @@
 @tailwind utilities;
 
 @layer base {
-  /* Dark is the base look. [data-theme="dark"] re-declares it for a part of a page that stays dark in light mode. */
+  /* Dark is the base look. [data-theme="dark"] re-declares it for a part of a page that stays dark in light mode, and for
+     the sidebars and top bar in "dark navigation, light content" (src/lib/themeModel.js). */
   :root, [data-theme="dark"] {
     color-scheme: dark;
     /* the ladder (hex in comments): canvas #08090a, surfaces #0f1011 #141516 #18191a #1c1d1f */
@@ -74,19 +75,26 @@
     --chart-pale: 212 96% 78%;
     --chart-quiet: 218 5% 41%;
     --chart-track: 220 5% 12%;
+    /* the lifted panel's edge (a faint top highlight on dark); grounds of popovers and muted fills */
+    --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03);
+    --popover-ground: var(--surface-2);
+    --muted-ground: var(--surface-2);
+  }
 
-    /* shadcn tokens mapped onto the ladder */
+  /* shadcn tokens mapped onto the ladder. Declared on every themed element, not only on <html>: a var() resolves where it
+     is declared, so a light sidebar inside a dark page (or the other way round) needs its own copy. */
+  :root, [data-theme] {
     --background: var(--canvas);
     --foreground: var(--ink);
     --card: var(--surface-1);
     --card-foreground: var(--ink);
-    --popover: var(--surface-2);
+    --popover: var(--popover-ground);
     --popover-foreground: var(--ink);
     --primary: 221 83% 53%; /* Electric Blue #2563EB */
     --primary-foreground: 0 0% 100%;
     --secondary: var(--surface-3);
     --secondary-foreground: var(--ink);
-    --muted: var(--surface-2);
+    --muted: var(--muted-ground);
     --muted-foreground: var(--ink-3);
     --accent: var(--surface-3);
     --accent-foreground: var(--ink);
@@ -113,7 +121,8 @@
     --sidebar-width: 260px;
   }
 
-  /* Light mode of the CRM (src/lib/theme.js puts data-theme="light" on <html>; picked with the sun / moon in the top bar).
+  /* Light look of the CRM: on <html> for light content (src/lib/theme.js), on the sidebars and top bar for light navigation
+     (the theme menu beside "?" in the top bar).
      Same ladder, other direction: canvas a cool near-white, cards white, hover and chips a step darker. */
   [data-theme="light"] {
     color-scheme: light;
@@ -147,10 +156,9 @@
     --chart-pale: 213 94% 68%;
     --chart-quiet: 219 9% 56%;
     --chart-track: 220 18% 90%;
-
-    --popover: var(--surface-1);
-    --muted: 220 16% 95%;
-    --sidebar-bg: var(--surface-1);
+    --panel-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
+    --popover-ground: var(--surface-1);
+    --muted-ground: 220 16% 95%;
   }
   [data-theme] { color: hsl(var(--ink)); }
   /* The switch itself: every color changes at once instead of each element fading on its own. */
@@ -197,8 +205,7 @@
 
 @layer components {
   /* Linear-style lifted panel: surface-1, hairline, faint top-edge highlight */
-  .panel { @apply rounded-xl border border-line bg-surface-1; box-shadow: inset 0 1px 0 rgb(var(--edge)); }
-  [data-theme="light"] .panel { box-shadow: 0 1px 2px rgb(16 24 40 / 0.04); }
+  .panel { @apply rounded-xl border border-line bg-surface-1; box-shadow: var(--panel-shadow); }
   .panel-hover { transition: border-color .15s ease, background-color .15s ease, transform .15s ease; }
   .panel-hover:hover { @apply border-line-2 bg-surface-2; }
   a.panel-hover:hover, button.panel-hover:hover { transform: translateY(-2px); }

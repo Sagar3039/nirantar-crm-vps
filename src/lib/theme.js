@@ -1,6 +1,9 @@
-/** Light / dark mode: the chosen theme, kept on this device, shared by every tab, put on <html data-theme>. */
+/**
+ * The chosen theme (themeModel.js: dark, light, dark-nav, light-nav), kept on this device, shared by every tab.
+ * The content's look goes on <html data-theme>; the layouts put the nav's look on their sidebars and top bar.
+ */
 import { useSyncExternalStore } from "react";
-import { DEFAULT_THEME, THEME_BAR_COLOR, THEME_KEY, isTheme, themeForPath } from "./themeModel.js";
+import { DEFAULT_THEME, THEME_BAR_COLOR, THEME_KEY, isTheme, navTheme, themeForPath } from "./themeModel.js";
 
 function readStored() {
   try {
@@ -13,6 +16,7 @@ function readStored() {
 
 let theme = (typeof window !== "undefined" && readStored()) || DEFAULT_THEME;
 let applied = null;
+let appliedTheme = null; // the theme last put on the page (the nav may change while <html> stays as it is)
 let pickedHere = false; // the person used the toggle in this visit: a theme saved on their profile no longer replaces it
 const listeners = new Set();
 const notify = () => listeners.forEach((fn) => fn());
@@ -65,21 +69,27 @@ export function applyTheme(pathname) {
   const html = document.documentElement;
   const want = themeForPath(theme, pathname);
   const attr = want === "light" ? "light" : null;
-  if ((html.getAttribute("data-theme") || null) !== attr) {
+  const changed = (html.getAttribute("data-theme") || null) !== attr || (appliedTheme !== null && appliedTheme !== theme);
+  if (changed) {
     html.setAttribute("data-theme-switching", "");
-    if (attr) html.setAttribute("data-theme", attr);
-    else html.removeAttribute("data-theme");
     window.setTimeout(() => html.removeAttribute("data-theme-switching"), 60);
   }
+  appliedTheme = theme;
+  if ((html.getAttribute("data-theme") || null) !== attr) {
+    if (attr) html.setAttribute("data-theme", attr);
+    else html.removeAttribute("data-theme");
+  }
   const bar = document.querySelector('meta[name="theme-color"]');
-  if (bar) bar.setAttribute("content", THEME_BAR_COLOR[want] || THEME_BAR_COLOR.dark);
+  if (bar) bar.setAttribute("content", want ? THEME_BAR_COLOR[navTheme(theme)] : THEME_BAR_COLOR.dark);
   if (applied !== want) {
     applied = want;
     notify();
   }
 }
 
-/** The theme the person picked: "dark" | "light". */
+/** The theme the person picked: "dark" | "light" | "dark-nav" | "light-nav". */
 export const useTheme = () => useSyncExternalStore(subscribe, () => theme, () => DEFAULT_THEME);
-/** The theme on screen now: "dark" | "light", or null on pages with their own look. */
+/** The look of the sidebars and top bar: "dark" | "light" (put it on them as data-theme). */
+export const useNavTheme = () => navTheme(useTheme());
+/** The look of the page content on screen now: "dark" | "light", or null on pages with their own look. */
 export const useAppliedTheme = () => useSyncExternalStore(subscribe, () => applied, () => null);

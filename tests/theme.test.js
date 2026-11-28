@@ -1,6 +1,7 @@
 /**
- * Light / dark mode of the CRM: which pages follow it, the start-up script, the color tokens of both themes (complete,
- * and readable on white), the toggle in every top bar, and no new colors that only work on the dark ground.
+ * Theme of the CRM (dark, light, dark nav + light content, light nav + dark content): which pages follow it, the start-up
+ * script, the color tokens of both looks (complete, readable, scoped per region), the menu and the nav regions in every
+ * layout, and no new colors that only work on the dark ground.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +11,8 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
-  DEFAULT_THEME, THEMES, THEME_BAR_COLOR, THEME_KEY, isTheme, isThemedPath, otherTheme, themeBootScript, themeForPath,
+  DEFAULT_THEME, LIGHT_CONTENT_THEMES, THEMES, THEME_BAR_COLOR, THEME_KEY, THEME_LABELS, THEME_PARTS, contentTheme, isTheme,
+  isThemedPath, navTheme, themeBootScript, themeForPath,
 } from '../src/lib/themeModel.js';
 import { MARKETING_PATHS, VISITOR_PREFIXES, isMarketingPath, isVisitorPath } from '../src/lib/publicPaths.js';
 
@@ -19,13 +21,24 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g,
 const require = createRequire(import.meta.url);
 
 describe('Theme: which pages follow it', () => {
-  it('dark is the default; light is the other one', () => {
-    assert.deepEqual(THEMES, ['dark', 'light']);
+  it('four themes, dark the default; each paints the navigation and the content dark or light', () => {
+    assert.deepEqual(THEMES, ['dark', 'light', 'dark-nav', 'light-nav']);
     assert.equal(DEFAULT_THEME, 'dark');
-    assert.equal(otherTheme('dark'), 'light');
-    assert.equal(otherTheme('light'), 'dark');
     assert.equal(isTheme('blue'), false);
-    for (const t of THEMES) assert.match(THEME_BAR_COLOR[t], /^#[0-9a-f]{6}$/);
+    const parts = (t) => `${navTheme(t)}/${contentTheme(t)}`;
+    assert.equal(parts('dark'), 'dark/dark');
+    assert.equal(parts('light'), 'light/light');
+    assert.equal(parts('dark-nav'), 'dark/light');
+    assert.equal(parts('light-nav'), 'light/dark');
+    assert.equal(parts('nonsense'), 'dark/dark');
+    assert.equal(parts(undefined), 'dark/dark');
+    assert.deepEqual(LIGHT_CONTENT_THEMES, ['light', 'dark-nav']);
+    assert.equal(new Set(THEMES.map(parts)).size, 4);
+    for (const t of THEMES) {
+      assert.ok(THEME_LABELS[t], t);
+      assert.deepEqual(Object.keys(THEME_PARTS[t]).sort(), ['content', 'nav']);
+    }
+    for (const t of ['dark', 'light']) assert.match(THEME_BAR_COLOR[t], /^#[0-9a-f]{6}$/);
   });
 
   it('every page of the signed-in app follows it, every public page keeps its own look', () => {
@@ -47,7 +60,10 @@ describe('Theme: which pages follow it', () => {
     for (const p of VISITOR_PREFIXES) assert.equal(isThemedPath(`${p}abc`), false, p);
     for (const p of ['/', '/login', '/signup', '/join/t', '/invite/t', '/status', '/portal/a', '/about-us', '/contactsx', '', undefined]) assert.equal(isThemedPath(p), false, String(p));
     assert.equal(themeForPath('light', '/account/a1/contacts'), 'light');
+    assert.equal(themeForPath('dark-nav', '/account/a1/contacts'), 'light');
+    assert.equal(themeForPath('light-nav', '/dashboard'), 'dark');
     assert.equal(themeForPath('nonsense', '/platform'), 'dark');
+    assert.equal(themeForPath('dark-nav', '/login'), null);
     assert.equal(themeForPath('light', '/book/a1/slug'), null);
   });
 
@@ -65,6 +81,9 @@ describe('Theme: which pages follow it', () => {
     assert.equal(run('/account/a1/dashboard', 'light'), 'light');
     assert.equal(run('/dashboard', 'light'), 'light');
     assert.equal(run('/dashboard', 'dark'), null);
+    assert.equal(run('/account/a1/contacts', 'dark-nav'), 'light');
+    assert.equal(run('/account/a1/contacts', 'light-nav'), null);
+    assert.equal(run('/login', 'dark-nav'), null);
     assert.equal(run('/dashboard', null), null);
     assert.equal(run('/login', 'light'), null);
     assert.equal(run('/book/a1/x', 'light'), null);
@@ -73,13 +92,40 @@ describe('Theme: which pages follow it', () => {
   });
 });
 
-describe('Theme: the toggle', () => {
+describe('Theme: the menu and the navigation regions', () => {
   it('sits beside the "?" in all three top bars', () => {
     for (const f of ['SubAccountLayout', 'Layout', 'PlatformLayout']) {
       assert.match(read(`src/components/${f}.jsx`), /<HelpMenu [^\n]*\/>\s*<ThemeToggle \/>/, f);
     }
     assert.match(read('src/App.jsx'), /<ThemeHost \/>/);
     assert.match(read('src/lib/AuthContext.jsx'), /ui_theme: data\.ui_theme \|\| null/);
+  });
+
+  it('a radio menu of the four themes, each with a preview, labelled for screen readers', () => {
+    const src = read('src/components/theme/ThemeToggle.jsx');
+    assert.match(src, /DropdownMenuRadioGroup/);
+    assert.match(src, /THEMES\.map\(\(t\) => \(\s*<DropdownMenuRadioItem key=\{t\} value=\{t\}/);
+    assert.match(src, /<ThemePreview theme=\{t\} \/>/);
+    assert.match(src, /aria-label=\{label\}/);
+    assert.match(src, /saveToProfile\(next\)/);
+  });
+
+  it('every layout puts the navigation look on its sidebar(s), mobile menu and top bar; the page keeps the content look', () => {
+    const want = {
+      Layout: ['<aside', '<SheetContent', '<header'],
+      PlatformLayout: ['<aside', '<SheetContent', '<header'],
+      SubAccountLayout: ['<aside', '<aside', '<SheetContent', '<header', '<nav'],
+    };
+    for (const [f, tags] of Object.entries(want)) {
+      const src = read(`src/components/${f}.jsx`);
+      assert.match(src, /const navTheme = useNavTheme\(\);/, f);
+      const got = [...src.matchAll(/(<[A-Za-z]+) data-theme=\{navTheme\}/g)].map((m) => m[1]);
+      assert.deepEqual(got, tags, f);
+      assert.doesNotMatch(src, /<main[^>]*data-theme/, f);
+    }
+    // what floats over the page (portals at body level) follows <html>, i.e. the content
+    assert.match(read('src/components/billing/StripeCardForm.jsx'), /contentTheme\(useTheme\(\)\)/);
+    assert.match(read('src/components/ui/sonner.jsx'), /useAppliedTheme\(\)/);
   });
 
   it('the field saved on the profile is one people may change themselves', () => {
@@ -103,6 +149,7 @@ describe('Theme: colors', () => {
   };
   const dark = block(':root, [data-theme="dark"]');
   const light = block('[data-theme="light"]');
+  const mapped = block(':root, [data-theme]');
   const rgb = (hsl) => {
     const [h, s, l] = hsl.match(/[\d.]+/g).map(Number);
     const f = (n) => { const k = (n + h / 30) % 12; const a = (s / 100) * Math.min(l / 100, 1 - l / 100); return l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
@@ -120,10 +167,23 @@ describe('Theme: colors', () => {
     assert.match(css, /html\[data-theme-switching\] \*/);
   });
 
-  it('text inks are readable on every light ground', () => {
+  it('text inks are readable on every ground of both looks (so in every region of all four themes)', () => {
     const grounds = ['--canvas', '--surface-1', '--surface-2', '--surface-3'];
-    for (const ink of ['--ink', '--ink-2', '--ink-3']) for (const g of grounds) assert.ok(ratio(rgb(light[ink]), rgb(light[g])) >= 4.5, `${ink} on ${g}: ${ratio(rgb(light[ink]), rgb(light[g])).toFixed(2)}`);
-    for (const g of grounds) assert.ok(ratio(rgb(light['--ink-4']), rgb(light[g])) >= 4, `--ink-4 on ${g}`);
+    for (const [name, look, min4] of [['light', light, 4], ['dark', dark, 2.9]]) {
+      for (const ink of ['--ink', '--ink-2', '--ink-3']) for (const g of grounds) assert.ok(ratio(rgb(look[ink]), rgb(look[g])) >= 4.5, `${name} ${ink} on ${g}: ${ratio(rgb(look[ink]), rgb(look[g])).toFixed(2)}`);
+      for (const g of grounds) assert.ok(ratio(rgb(look['--ink-4']), rgb(look[g])) >= min4, `${name} --ink-4 on ${g}: ${ratio(rgb(look['--ink-4']), rgb(look[g])).toFixed(2)}`);
+    }
+  });
+
+  it('a region with its own data-theme gets its own copy of every token: no value leaks in from <html>', () => {
+    // the two looks hold values (or a var() declared in both); everything mapped onto them is declared on every [data-theme]
+    for (const [k, v] of [...Object.entries(dark), ...Object.entries(light)]) {
+      if (v.includes('var(')) assert.ok(dark[k] !== undefined && light[k] !== undefined, `${k}: ${v} must be declared in both looks`);
+    }
+    for (const k of ['--background', '--foreground', '--card', '--popover', '--muted', '--border', '--input', '--sidebar-bg', '--sidebar-accent']) assert.match(mapped[k] || '', /var\(--/, k);
+    // no rule reaching from a light <html> into a dark sidebar (or back); a fill that resolves per element is fine
+    const reach = [...css.matchAll(/\[data-theme="(?:light|dark)"\] +[^{,]+\{[^}]*\}/g)].map((m) => m[0]);
+    assert.deepEqual(reach.filter((r) => !/^\[data-theme="light"\] :where\(input[^{]*\{ background-color: hsl\(var\(--surface-1\)\); \}$/.test(r)), []);
   });
 
   it('colored text: the Tailwind color on dark, a darker shade readable on white in light', () => {
