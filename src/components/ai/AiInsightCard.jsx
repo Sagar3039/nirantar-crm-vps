@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { errorText } from "@/lib/aiAssistModel";
 import { contactsBackendFor } from "@/lib/contactsApiModel";
 import { runAiAction } from "@/lib/aiAssistApi";
+import { backendEnv } from "@/lib/backendEnv";
 import { useAiAssistStatus } from "./useAiAssist";
 
 const TITLES = { contact_summary: "AI Summary", deal_insights: "AI Insights", daily_briefing: "AI Daily Briefing" };
@@ -35,7 +36,7 @@ export default function AiInsightCard({ kind, accountId, contactId, dealId, reco
     setBusy(true);
     setError("");
     try {
-      const onPg = contactsBackendFor(acc, import.meta.env || {}) === "postgres";
+      const onPg = contactsBackendFor(acc, backendEnv) === "postgres";
       const body = { action: kind, surface: kind === "deal_insights" ? "opportunities" : kind === "daily_briefing" ? "dashboard" : "contacts", contactId, dealId, ...(!onPg && records ? { records } : {}) };
       const out = await runAiAction(acc, body, { signal: ctrl.signal });
       if (out.status === "refused") setError(out.message);

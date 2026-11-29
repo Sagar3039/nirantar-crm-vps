@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { TONES, LANGUAGES, QUICK_ACTIONS, actionTitle, applyText, appendText, channelOf, errorText, conversationBody } from "@/lib/aiAssistModel";
 import { streamAiText, runAiAction } from "@/lib/aiAssistApi";
+import { backendEnv } from "@/lib/backendEnv";
 
 const chip = "rounded-full border border-line-2 bg-surface-2 px-2.5 py-1 text-[12px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40";
 const row = "flex w-full items-center rounded-md px-2 py-1.5 text-left text-[13px] text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40";
@@ -30,7 +31,7 @@ export default function AiAssistPanel({ accountId, value = "", onApply, surface 
   const abortRef = useRef(null);
   const firstRef = useRef(null);
   const hasText = String(value || "").trim().length > 0;
-  const env = import.meta.env || {};
+  const env = backendEnv; // live backend switch (src/lib/backendEnv.js): which sub-accounts are on PostgreSQL
 
   useEffect(() => () => abortRef.current?.abort(), []);
   useEffect(() => { if (autoFocus) firstRef.current?.focus(); }, [autoFocus]);

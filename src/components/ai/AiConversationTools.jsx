@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { channelOf, conversationBody, errorText } from "@/lib/aiAssistModel";
 import { runAiAction, streamAiText } from "@/lib/aiAssistApi";
 import { useAiAssistStatus } from "./useAiAssist";
+import { backendEnv } from "@/lib/backendEnv";
 
 const SENTIMENT_TONE = { positive: "text-emerald-300", negative: "text-red-300", mixed: "text-amber-300", neutral: "text-ink-2" };
 const pill = "inline-flex h-7 items-center gap-1.5 rounded-full border border-line-2 bg-surface-1 px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40";
@@ -33,7 +34,7 @@ export default function AiConversationTools({ accountId, contact, messages, chan
   useEffect(() => () => abortRef.current?.abort(), []);
 
   if (!flag || !acc || !contact?.id) return null;
-  const env = import.meta.env || {};
+  const env = backendEnv; // live backend switch (src/lib/backendEnv.js): which sub-accounts are on PostgreSQL
   const isNote = channelOf(channel) === "note";
   const conv = () => conversationBody(acc, {
     contactId: contact.id,
