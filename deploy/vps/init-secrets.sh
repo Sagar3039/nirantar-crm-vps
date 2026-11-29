@@ -74,7 +74,10 @@ ensure "$DIR/staging-api.env" DATABASE_URL "postgres://nirantar_staging_api:$STG
 ensure "$DIR/staging-api.env" PG_POOL_MAX 5
 ensure "$DIR/staging-api.env" CORS_ORIGINS "https://$SITE,http://localhost:5173"
 ensure "$DIR/staging-api.env" LOG_LEVEL info
-ensure "$DIR/staging-api.env" NODE_ENV production
+ensure "$DIR/staging-api.env" NODE_ENV staging
+# Staging-only test sign-in for load tests (server/src/auth/stagingTestAuth.js): off until STAGING_TEST_AUTH_UIDS names uids.
+ensure "$DIR/staging-api.env" STAGING_TEST_AUTH_SECRET "$(gen)"
+ensure "$DIR/staging-api.env" STAGING_TEST_AUTH_UIDS ""
 ensure "$DIR/staging-api.env" FIREBASE_PROJECT_ID nirantarcrm
 ensure "$DIR/staging-api.env" STREAM_SECRET "$(gen)"
 ensure "$DIR/staging-api.env" METRICS_TOKEN "$(gen)"

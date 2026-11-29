@@ -4,10 +4,17 @@
 # exits 1 on any CRIT (so `systemctl --failed` / journal show it).
 # Optional push monitor: set PUSH_URL in /etc/nirantar/health.env (e.g. an Uptime Kuma
 # "Push" monitor or healthchecks.io URL); it is called only when everything is OK.
+# Alerts: on CRIT an e-mail goes to ALERT_EMAIL through SES (server/src/ops/alert.js in a throw-away container of the
+# API image, so it works while api / worker are down). Rate limited: the same set of problems is mailed at most once
+# per ALERT_REPEAT_MIN (60); a new problem mails at once; one "recovered" mail when everything is OK again.
+# ALERT=off in health.env switches the mails off. State: /var/lib/nirantar/alert.state.
 set -uo pipefail
 COMPOSE_DIR=/opt/nirantar/deploy
 SITE=srv2214325.hstgr.cloud
 PUSH_URL=
+ALERT=on
+ALERT_EMAIL=sagar.nirjaninternational@gmail.com
+ALERT_REPEAT_MIN=60
 # shellcheck disable=SC1091
 [ -f /etc/nirantar/health.env ] && . /etc/nirantar/health.env
 LOG=/var/log/nirantar/health.log
@@ -49,6 +56,24 @@ if PG pg_isready -q -U postgres 2>/dev/null; then
   if [ -n "$used" ] && [ "$used" -gt $(( max * 80 / 100 )) ]; then res WARN postgres "connections $c"; else res OK postgres "up, connections $c"; fi
 else
   res CRIT postgres "not accepting connections"
+fi
+
+# queues + worker heartbeat (server/src/ops/status.js LIMITS): production CRIT, staging WARN
+queue_check() { # db level label
+  local db=$1 bad=$2 label=$3 q
+  q=$(PG psql -U postgres -d "$db" -AtF' ' -c "
+    SELECT coalesce((SELECT extract(epoch FROM now() - min(created_at))::int FROM outbox WHERE processed_at IS NULL), 0),
+           coalesce((SELECT extract(epoch FROM now() - min(run_after))::int FROM jobs WHERE status IN ('queued','scheduled') AND run_after <= now()), 0),
+           coalesce((SELECT extract(epoch FROM now() - min(resume_at))::int FROM automation_runs WHERE status = 'waiting' AND resume_at <= now()), 0),
+           coalesce((SELECT extract(epoch FROM now() - beat_at)::int FROM worker_heartbeats WHERE name = 'worker'), -1)" 2>/dev/null)
+  if [ -z "$q" ]; then res WARN "$label" "queue check failed (migration 990 not applied yet?)"; return; fi
+  read -r ob jb wr hb <<<"$q"
+  local d="outbox lag ${ob}s, jobs ${jb}s, workflow runs ${wr}s, worker heartbeat ${hb}s"
+  if [ "$hb" -lt 0 ] || [ "$hb" -gt 120 ] || [ "$ob" -gt 300 ] || [ "$jb" -gt 900 ] || [ "$wr" -gt 300 ]; then res "$bad" "$label" "$d"; else res OK "$label" "$d"; fi
+}
+if PG pg_isready -q -U postgres 2>/dev/null; then
+  queue_check nirantar CRIT queues
+  queue_check nirantar_staging WARN queues-stg
 fi
 
 # containers (running + not unhealthy)
@@ -99,5 +124,36 @@ ufw status | grep -q '^Status: active' && res OK service "ufw active" || res CRI
 
 lvl=OK; [ $worst -eq 1 ] && lvl=WARN; [ $worst -eq 2 ] && lvl=CRIT
 echo "$(date -Is) $lvl ${summary[*]:-}" >> "$LOG"
+
+# ---- e-mail alert on CRIT (rate limited) ------------------------------------------------------------------------
+STATE=/var/lib/nirantar/alert.state      # "<epoch> <crit-set>" of the last mail
+send_alert() { # subject body
+  local tag
+  tag=$(sed -n 's/^API_TAG=//p' "$COMPOSE_DIR/.env" 2>/dev/null | tail -1)
+  [ -n "$tag" ] || { echo "alert: no API_TAG"; return 1; }
+  printf '%s\n' "$2" | timeout 60 docker run --rm -i --env-file /etc/nirantar/api.env -e ALERT_EMAIL="$ALERT_EMAIL" \
+    --entrypoint node "nirantar-api:$tag" src/ops/alert.js "$1" 2>&1 | tail -1
+  return "${PIPESTATUS[1]}"
+}
+if [ "$ALERT" != off ]; then
+  crit=$(printf '%s\n' "${summary[@]:-}" | grep '^CRIT:' | sort | tr '\n' ' ' | sed 's/ $//')
+  read -r last_at last_set <<<"$(cat "$STATE" 2>/dev/null || echo "0 -")"
+  now=$(date +%s)
+  if [ -n "$crit" ]; then
+    if [ "$crit" != "${last_set:-}" ] || [ $(( now - ${last_at:-0} )) -ge $(( ALERT_REPEAT_MIN * 60 )) ]; then
+      body="$(hostname) $(date -Is): CRIT ${crit}
+
+$(tail -n 40 "$LOG")
+
+Checks this run:
+$(printf '%s\n' "${summary[@]:-}")
+
+Status page: GET https://$SITE/api/v1/admin/status (platform admin token)."
+      send_alert "[Nirantar VPS] CRIT: ${crit}" "$body" && echo "$now $crit" > "$STATE"
+    fi
+  elif [ -n "${last_set:-}" ] && [ "${last_set}" != "-" ] && [ "${last_set}" != "OK" ]; then
+    send_alert "[Nirantar VPS] recovered" "$(hostname) $(date -Is): all checks OK again (was: ${last_set})." && echo "$now OK" > "$STATE"
+  fi
+fi
 if [ $worst -eq 0 ] && [ -n "$PUSH_URL" ]; then curl -fsS -m 10 "$PUSH_URL" >/dev/null 2>&1 || true; fi
 [ $worst -lt 2 ]

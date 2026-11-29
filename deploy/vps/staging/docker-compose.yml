@@ -14,9 +14,11 @@ x-app: &app
   init: true
   environment:
     TZ: Asia/Kolkata
-    NODE_ENV: production
+    # "staging", not "production": the staging-only test sign-in (STAGING_TEST_AUTH_SECRET) is refused on production.
+    NODE_ENV: staging
   networks: [backend]
   stop_grace_period: 15s
+  # Logs: JSON lines (pino); rotation by the Docker daemon (/etc/docker/daemon.json: json-file, 3 x 10 MB).
 
 services:
   staging-migrate:

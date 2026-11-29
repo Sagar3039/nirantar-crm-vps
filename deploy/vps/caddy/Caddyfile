@@ -37,6 +37,8 @@
 		lb_try_duration 5s
 		lb_try_interval 250ms
 		header_up X-Real-IP {remote_host}
+		# One id per request in Caddy's and the API's JSON logs (the API echoes it as X-Request-Id).
+		header_up X-Request-Id {http.request.uuid}
 	}
 }
 
@@ -121,6 +123,13 @@
 			}
 			header @nocache Cache-Control "no-cache"
 			header /manifest.webmanifest Content-Type "application/manifest+json"
+			# The signed-in app (staff screens) may not be framed by other sites (clickjacking). Visitor pages that customers
+			# embed (forms /f/, booking, pay, appointment links, widgets, sites) stay frameable, as on Firebase Hosting.
+			@staff path /account/* /platform/* /sub-accounts/* /contacts/* /custom/* /v2/* /dashboard* /launchpad* /pipelines* /campaigns* /automations* /reports* /team* /snapshots* /reselling* /add-ons* /affiliate* /templates* /settings* /notifications* /app /app.html /invite/* /join/*
+			header @staff {
+				X-Frame-Options "SAMEORIGIN"
+				Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+			}
 			@framed path / /pricing /integrations /faq /privacy /terms /features /compare /product/* /portal/*
 			header @framed {
 				X-Frame-Options "SAMEORIGIN"
@@ -148,7 +157,7 @@
 
 	log {
 		output stdout
-		format console
+		format json
 	}
 }
 
@@ -191,6 +200,6 @@ https:// {
 	}
 	log {
 		output stdout
-		format console
+		format json
 	}
 }
