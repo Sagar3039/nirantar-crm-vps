@@ -13,6 +13,7 @@ import { loadConfig } from "./config.js";
 import { createConversationsContext } from "./conversations/context.js";
 import { CONVERSATION_JOB_HANDLERS } from "./conversations/routes.js";
 import { conversationsHousekeeping, createScheduledRunner, messageLastActivityHandler } from "./conversations/scheduler.js";
+import { startLeadAdsSweep } from "./routes/intake.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -34,6 +35,7 @@ await workflows.start({ connect });
 // Conversations: "Schedule send" messages (src/conversations/scheduler.js).
 const scheduled = createScheduledRunner({ cx: createConversationsContext({ pool, config: loadConfig() }), log: (m) => console.warn(`[scheduled] ${m}`) });
 scheduled.start();
+const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] ${m}`) });
 
 const HOUR = 60 * 60 * 1000;
 const tidy = () => Promise.all([housekeeping(pool), conversationsHousekeeping(pool)])
@@ -45,6 +47,7 @@ const shutdown = async () => {
   clearInterval(tidyTimer);
   await workflows.stop();
   await scheduled.stop();
+  leadAds.stop();
   await jobs.stop();
   await worker.stop();
   await pool.end();

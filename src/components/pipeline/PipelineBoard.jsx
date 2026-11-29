@@ -73,6 +73,7 @@ import { startContactsJob } from "@/lib/contactsWrite";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, PageTabs, Segmented, Section, Toolbar, EmptyState, SearchInput } from "@/components/app/kit";
 import { db } from "@/lib/firebase";
+import { usesPgOpportunities, pgCreateDeal, pgUpdateDeal, pgDeleteDeal, pgCreatePipeline, pgUpdatePipeline, pgSetDefaultPipeline, pgDeletePipeline } from "@/lib/opportunitiesApi";
 import { cleanData } from "@/lib/firestoreCrud";
 import { useAuth } from "@/lib/AuthContext";
 import { confirmAction } from "@/components/app/confirm";
@@ -268,6 +269,8 @@ export default function PipelineBoard({
   // Deferred callbacks (undo buttons in toasts) must see the latest data, not the render they were created in.
   const latest = useRef({});
   latest.current = { rawById, pipelines, pipelineById, activePipeline, currency, agencyId };
+  // Sub-accounts on PostgreSQL write through the VPS API (src/lib/opportunitiesApi.js); the API applies dealWriteFields.
+  const onPg = usesPgOpportunities(accountId);
 
   const pipelineOf = (deal, patch = {}) => {
     const { pipelineById: byId, activePipeline: active } = latest.current;
@@ -277,6 +280,7 @@ export default function PipelineBoard({
   // `extra` carries ids for reports (from_stage_id / to_stage_id give exact time-in-stage in the Forecast tab).
   const logActivity = (deal, activityTitle, description, extra = null) => {
     if (!deal?.id || !accountId) return;
+    if (onPg) return; // the opportunity timeline entry moves with the activity module (deal.* outbox events carry it meanwhile)
     addDoc(collection(db, "Activity"), cleanData({
       type: "opportunity",
       title: activityTitle,
@@ -301,7 +305,10 @@ export default function PipelineBoard({
   const writeDeal = async (deal, patch, { exact = null } = {}) => {
     const prev = latest.current.rawById.get(deal.id) || deal;
     const fields = { ...dealWriteFields(prev, patch, pipelineOf(prev, patch), { currency: latest.current.currency }), ...(exact || {}) };
-    if (prev._legacy) {
+    if (onPg) {
+      // `exact` (undo) carries server-kept times the API sets itself: the undo restores stage / status, not their dates.
+      await pgUpdateDeal(accountId, prev.id, { ...patch, ...(exact ? Object.fromEntries(Object.entries(exact).filter(([k]) => ["probability", "lost_reason", "lost_note", "status", "stage_id", "stage", "pipeline_id"].includes(k))) : {}) });
+    } else if (prev._legacy) {
       const dataToWrite = cleanData({
         ...dealFromLegacy(prev, fields),
         sub_account_id: accountId,
@@ -404,7 +411,8 @@ export default function PipelineBoard({
     if (!canDelete) { toast.error(NO_DELETE); return; }
     const raw = rawById.get(dealId);
     try {
-      await deleteDoc(doc(db, raw?._legacy ? "Opportunity" : "Deal", dealId));
+      if (onPg) await pgDeleteDeal(accountId, dealId);
+      else await deleteDoc(doc(db, raw?._legacy ? "Opportunity" : "Deal", dealId));
       if (raw?._legacy) dropLegacy(dealId);
       toast.success("Opportunity deleted", { description: raw?.title });
     } catch (err) {
@@ -530,7 +538,9 @@ export default function PipelineBoard({
           agency_id: agencyId,
           created_by: uid
         });
-        const ref = await addDoc(collection(db, "Deal"), dataToWrite);
+        const ref = onPg
+          ? await pgCreateDeal(accountId, { ...fields, ...ownerFix, pipeline_id: fields.pipeline_id || pipeline?.id || undefined })
+          : await addDoc(collection(db, "Deal"), dataToWrite);
         logActivity({ id: ref.id, ...dataToWrite }, `New Opportunity: ${dataToWrite.title}`,
           `Value: ${formatMoney(dataToWrite.value, dataToWrite.currency || currency)} in stage "${dataToWrite.stage}"`);
         const hiddenByFilter = applyFilters([dataToWrite], filters, { uid, stages, customFields, now: Date.now() }).length === 0;
@@ -573,6 +583,10 @@ export default function PipelineBoard({
     const nextStages = normalizeStages(rest.stages || before?.stages || []);
     const problem = validateStages(nextStages);
     if (problem) throw new Error(problem);
+    if (onPg) {
+      await pgUpdatePipeline(accountId, id, { name: String(rest.name || "").trim() || before?.name || "Pipeline", stages: nextStages, ...(Array.isArray(rest.lost_reasons) ? { lost_reasons: rest.lost_reasons } : {}) });
+      return;
+    }
     await updateDoc(doc(db, "Pipeline", id), cleanData({
       ...rest,
       name: String(rest.name || "").trim() || before?.name || "Pipeline",
@@ -589,7 +603,7 @@ export default function PipelineBoard({
     const problem = validateStages(nextStages);
     if (problem) throw new Error(problem);
     const nowIso = new Date().toISOString();
-    const ref = await addDoc(collection(db, "Pipeline"), cleanData({
+    const ref = onPg ? await pgCreatePipeline(accountId, { name: String(rest.name || "").trim() || "New Pipeline", stages: nextStages, lost_reasons: Array.isArray(rest.lost_reasons) ? rest.lost_reasons : [] }) : await addDoc(collection(db, "Pipeline"), cleanData({
       ...rest,
       name: String(rest.name || "").trim() || "New Pipeline",
       stages: nextStages,
@@ -612,7 +626,7 @@ export default function PipelineBoard({
       const { id: _id, is_default: _d, created_at: _c, updated_at: _u, sub_account_id: _s, agency_id: _a, created_via: _v, ...rest } = source || {};
       const nowIso = new Date().toISOString();
       const name = `${source?.name || "Pipeline"} (Copy)`;
-      const ref = await addDoc(collection(db, "Pipeline"), cleanData({
+      const ref = onPg ? await pgCreatePipeline(accountId, { name, stages: source?.stages || [], fresh_ids: true, lost_reasons: Array.isArray(source?.lost_reasons) ? source.lost_reasons : [] }) : await addDoc(collection(db, "Pipeline"), cleanData({
         ...rest,
         name,
         stages: normalizeStages(source?.stages || [], { freshIds: true }),
@@ -641,6 +655,11 @@ export default function PipelineBoard({
     }
     const target = latest.current.pipelineById.get(pipelineId);
     try {
+      if (onPg) {
+        await pgSetDefaultPipeline(accountId, pipelineId);
+        toast.success(`"${target?.name || "Pipeline"}" is now the default pipeline`);
+        return;
+      }
       const batch = writeBatch(db);
       const nowIso = new Date().toISOString();
       for (const p of latest.current.pipelines) {
@@ -672,6 +691,11 @@ export default function PipelineBoard({
         new Error(`"${target?.name || "This pipeline"}" still has ${plural(left)}. Move them to another pipeline first.`),
         { code: "deals-left" }
       );
+    }
+    if (onPg) {
+      await pgDeletePipeline(accountId, pipelineId); // the server passes the default flag on
+      if (activePipeline?.id === pipelineId) setActivePipelineId(null);
+      return true;
     }
     await deleteDoc(doc(db, "Pipeline", pipelineId));
     try {

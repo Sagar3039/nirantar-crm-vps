@@ -43,7 +43,7 @@ export function jobDoc(row) {
     sub_account_id: row.sub_account_id,
     agency_id: row.agency_id,
     type: row.type,
-    module: "contacts",
+    module: String(row.type || "").startsWith("opportunities") ? "opportunities" : "contacts",
     title: row.title,
     status: row.status,
     total: row.total,

@@ -1,0 +1,134 @@
+/**
+ * Contacts from the outside world (forms, surveys, site forms, lead ads, the public API) and the definitions they need.
+ *
+ *   upsertFormDoc / upsertCustomFieldDoc / upsertLeadAdsPageDoc / upsertLeadAdsFormDoc
+ *        Firestore document -> row, for the export loader (Form, CustomField, MetaConnection, LeadAdsForm).
+ *   findIntakeContact(db, accountId, { email, phone })
+ *        same sub-account, live contacts: email (case-insensitive) first, then the phone's last 10 digits.
+ *   saveIntakeContact(db, {...})
+ *        create or update through repo/contacts.js, so the outbox trigger fires contact.created / contact.updated.
+ *        Existing contact: non-empty mapped fields overwrite, email / phone only fill when empty, custom fields set,
+ *        tags merged (existing spelling kept), attribution only when it has none (first touch). status / source /
+ *        assigned_to are never changed. New contact: status "lead", the given source / created_source.
+ */
+import { contactDoc, parseContactInput } from "../lib/contactModel.js";
+import { mergeTags, normalizePhoneNumber } from "../lib/formModel.js";
+import { insertContact, updateContact } from "./contacts.js";
+
+const iso = (v) => (v ? new Date(v).toISOString() : null);
+const tsOr = (v) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : new Date().toISOString());
+
+export async function upsertFormDoc(db, id, doc) {
+  const { sub_account_id, agency_id, name, kind, status, archived, steps, settings, submission_count, last_submission_at, created_at, updated_at, ...rest } = doc;
+  await db.query(
+    `INSERT INTO forms (id, sub_account_id, agency_id, name, kind, status, archived, steps, settings, submission_count, last_submission_at, data, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+     ON CONFLICT (id) DO UPDATE SET sub_account_id = EXCLUDED.sub_account_id, agency_id = EXCLUDED.agency_id, name = EXCLUDED.name, kind = EXCLUDED.kind,
+       status = EXCLUDED.status, archived = EXCLUDED.archived, steps = EXCLUDED.steps, settings = EXCLUDED.settings, data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+    [id, sub_account_id, agency_id || null, name || null, kind || null, status || null, Boolean(archived), JSON.stringify(steps || []), JSON.stringify(settings || {}),
+      Number(submission_count) || 0, iso(last_submission_at), JSON.stringify(rest), tsOr(created_at), tsOr(updated_at)],
+  );
+}
+
+export async function upsertCustomFieldDoc(db, id, doc) {
+  await db.query(
+    `INSERT INTO custom_field_defs (id, sub_account_id, object_type, name, field_type, data) VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (id) DO UPDATE SET sub_account_id = EXCLUDED.sub_account_id, object_type = EXCLUDED.object_type, name = EXCLUDED.name, field_type = EXCLUDED.field_type, data = EXCLUDED.data, updated_at = now()`,
+    [id, doc.sub_account_id || null, doc.object_type || null, doc.name || doc.label || null, doc.field_type || doc.type || null, JSON.stringify(doc)],
+  );
+}
+
+export async function upsertLeadAdsPageDoc(db, pageId, doc) {
+  const { sub_account_id, agency_id, page_name, page_token, status, leads_permission, leads_subscribed, leads_error, leads_last_at, ...rest } = doc;
+  await db.query(
+    `INSERT INTO lead_ads_pages (page_id, sub_account_id, agency_id, page_name, page_token, status, leads_permission, leads_subscribed, leads_error, leads_last_at, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+     ON CONFLICT (page_id) DO UPDATE SET sub_account_id = EXCLUDED.sub_account_id, agency_id = EXCLUDED.agency_id, page_name = EXCLUDED.page_name, page_token = EXCLUDED.page_token,
+       status = EXCLUDED.status, leads_permission = EXCLUDED.leads_permission, leads_subscribed = EXCLUDED.leads_subscribed, leads_error = EXCLUDED.leads_error, data = EXCLUDED.data, updated_at = now()`,
+    [pageId, sub_account_id, agency_id || null, page_name || null, page_token || null, status || null, leads_permission ?? null, leads_subscribed ?? null, leads_error || null, iso(leads_last_at), JSON.stringify(rest)],
+  );
+}
+
+export async function upsertLeadAdsFormDoc(db, id, doc) {
+  await db.query(
+    `INSERT INTO lead_ads_forms (id, sub_account_id, agency_id, page_id, page_name, form_id, form_name, form_status, questions, mapping, tags, pipeline_id, stage_id, enabled, configured, last_lead_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+     ON CONFLICT (id) DO UPDATE SET sub_account_id = EXCLUDED.sub_account_id, form_name = EXCLUDED.form_name, form_status = EXCLUDED.form_status, questions = EXCLUDED.questions,
+       mapping = EXCLUDED.mapping, tags = EXCLUDED.tags, pipeline_id = EXCLUDED.pipeline_id, stage_id = EXCLUDED.stage_id, enabled = EXCLUDED.enabled, configured = EXCLUDED.configured, updated_at = now()`,
+    [id, doc.sub_account_id, doc.agency_id || null, doc.page_id, doc.page_name || null, doc.form_id, doc.form_name || null, doc.form_status || null, JSON.stringify(doc.questions || []),
+      JSON.stringify(doc.mapping || {}), doc.tags || [], doc.pipeline_id || null, doc.stage_id || null, doc.enabled !== false, doc.configured === true, iso(doc.last_lead_at)],
+  );
+}
+
+/** Ids among `ids` that are custom fields of this sub-account (or shared ones). */
+export async function ownCustomFieldIds(db, accountId, ids) {
+  if (!ids.length) return new Set();
+  const { rows } = await db.query("SELECT id FROM custom_field_defs WHERE id = ANY ($1::text[]) AND (sub_account_id IS NULL OR sub_account_id = '' OR sub_account_id = $2)", [ids, accountId]);
+  return new Set(rows.map((r) => r.id));
+}
+
+export async function findIntakeContact(db, accountId, { email, phone, contactId = null } = {}) {
+  if (contactId) {
+    const { rows } = await db.query("SELECT * FROM contacts WHERE sub_account_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE", [accountId, contactId]);
+    if (rows[0]) return rows[0];
+  }
+  const e = String(email || "").trim().toLowerCase();
+  if (e) {
+    const { rows } = await db.query("SELECT * FROM contacts WHERE sub_account_id = $1 AND email_key = $2 AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1 FOR UPDATE", [accountId, e]);
+    if (rows[0]) return rows[0];
+  }
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (digits.length >= 7) {
+    const { rows } = await db.query("SELECT * FROM contacts WHERE sub_account_id = $1 AND phone_tail = $2 AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1 FOR UPDATE", [accountId, digits.slice(-10)]);
+    if (rows[0]) return rows[0];
+  }
+  return null;
+}
+
+/**
+ * -> { row, created }
+ * fields: standard contact fields (first_name, last_name, company, job_title, website, address, city, state,
+ * postal_code, country, date_of_birth); custom: { customFieldId: value }; createDefaults: extra fields for a new
+ * contact (source, created_source, ...); lastActivityType: "form" | "lead_ad" (last_activity is moved by the
+ * activity row the caller writes; see events/handlers.js lastActivityHandler).
+ */
+export async function saveIntakeContact(db, { accountId, agencyId = null, actorUid = null, source = "form", existing = undefined, email = "", phone = "", fields = {}, custom = {}, tags = [], attribution = null, createDefaults = {}, firstNameFallback = "" }) {
+  const cur = existing === undefined ? await findIntakeContact(db, accountId, { email, phone }) : existing;
+  const normPhone = phone ? normalizePhoneNumber(String(phone)) || String(phone) : "";
+  if (cur) {
+    const body = {};
+    for (const [k, v] of Object.entries(fields)) {
+      if (v === undefined || v === null || v === "" || k === "email" || k === "phone") continue;
+      body[k] = v;
+    }
+    if (email && !cur.email) body.email = email;
+    if (normPhone && !cur.phone) body.phone = normPhone;
+    for (const [id, v] of Object.entries(custom)) body[`custom_fields.${id}`] = v;
+    if (tags.length) {
+      const merged = mergeTags(cur.tags || [], tags);
+      if (merged.length !== (cur.tags || []).length) body.tags = merged;
+    }
+    if (attribution && !cur.extra?.attribution) body.attribution = attribution;
+    if (!Object.keys(body).length) return { row: cur, created: false };
+    const row = await updateContact(db, { accountId, id: cur.id, actorUid, source, input: parseContactInput(body) });
+    return { row: row || cur, created: false };
+  }
+  const body = {
+    first_name: fields.first_name || (email ? email.split("@")[0] : "") || firstNameFallback || null,
+    last_name: fields.last_name || null,
+    ...Object.fromEntries(Object.entries(fields).filter(([k, v]) => v !== "" && v !== null && v !== undefined && !["first_name", "last_name", "email", "phone"].includes(k))),
+    email: email || null,
+    phone: normPhone || null,
+    tags,
+    status: "lead",
+    ...createDefaults,
+    ...(attribution ? { attribution } : {}),
+  };
+  if (Object.keys(custom).length) body.custom_fields = custom;
+  const row = await insertContact(db, { accountId, agencyId, actorUid, source, input: parseContactInput(body) });
+  return { row, created: true };
+}
+
+export const contactName = (row) => [row?.first_name, row?.last_name].filter(Boolean).join(" ").trim() || row?.email || row?.phone || "";
+
+export { contactDoc };

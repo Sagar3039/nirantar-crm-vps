@@ -10,6 +10,7 @@ import { collection, doc, getDoc, getDocs, onSnapshot, query, where, writeBatch 
 import { toast } from "sonner";
 import { db } from "@/lib/firebase";
 import { subscribeDeals, normalizeStages, currencyFor, isRestrictedUser } from "@/lib/pipelineOps";
+import { usesPgOpportunities, pgSubscribePipelines, pgSubscribeDeals } from "@/lib/opportunitiesApi";
 import { getScopedUser } from "@/lib/permissions";
 import { combineDeals } from "@/lib/crmModel";
 import { listAssignees, migrateOpportunities } from "@/lib/crmApi";
@@ -143,6 +144,13 @@ export function useBoardData({ accountId, user, activePipelineId }) {
   useEffect(() => {
     if (!accountId) return undefined;
     setPipeState((s) => ({ ...s, status: "loading", error: null }));
+    // PostgreSQL: the API lists them (and creates the three defaults on the first read).
+    if (usesPgOpportunities(accountId)) {
+      return pgSubscribePipelines(accountId, (list) => setPipeState({ status: "ready", list: sortPipelines(list), error: null }), (err) => {
+        console.error("Pipelines failed to load:", err);
+        setPipeState({ status: "error", list: [], error: err });
+      });
+    }
     const unsub = onSnapshot(
       query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId)),
       (snap) => {
@@ -212,6 +220,7 @@ export function useBoardData({ accountId, user, activePipelineId }) {
   useEffect(() => {
     setOrphans([]);
     if (!accountId || !activeIsDefault) return undefined;
+    if (usesPgOpportunities(accountId)) return pgSubscribeDeals({ accountId, orphans: true, onChange: setOrphans, onError: (err) => console.warn("Older opportunities without a pipeline could not be loaded:", err?.code || err) });
     const coll = collection(db, "Deal");
     const queries = [];
     for (const empty of ["", null]) {
@@ -235,7 +244,8 @@ export function useBoardData({ accountId, user, activePipelineId }) {
   }, [accountId]);
   useEffect(() => {
     // Staff limited to their own deals cannot list the old collection; the server migration covers them.
-    if (!accountId || restricted) return undefined;
+    // PostgreSQL holds no legacy Opportunity docs: the loader migrates them into deals.
+    if (!accountId || restricted || usesPgOpportunities(accountId)) return undefined;
     let alive = true;
     loadLegacy()
       .then((list) => {

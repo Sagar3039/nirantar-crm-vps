@@ -132,6 +132,28 @@ chunks retry with backoff, then the job fails. Job changes are outbox events (`e
 live. Not on PostgreSQL yet: drip schedules, "add to workflow" (the workflow engine is on Firebase), the import's
 workflow enrolment and Activity entry (the browser writes the import's SmartList).
 
+**Opportunities** (`migrations/301_opportunities.sql`, `src/routes/opportunities.js`, `src/repo/deals.js`,
+`src/lib/dealModel.js` = server mirror of `src/lib/pipelineOps.js`): permission module `opportunities` (aliases
+`view_deals`, `create_deals` / `edit`, `edit_deals`, `delete_deals`; delete needs an explicit true). "Only assigned data"
+limits every read and write to deals the person owns or follows (DECISIONS.md #1); new deals are theirs; pipeline
+deletes and stage jobs are refused for them.
+
+| Method and path | What |
+| --- | --- |
+| `GET /accounts/:a/pipelines` (`?summary=1`), `POST`, `PATCH /:id` (`moves` -> stage job), `POST /:id/default`, `DELETE /:id` | pipelines; the first read creates the three defaults |
+| `GET /accounts/:a/pipelines/:id/board` | per stage `{ stage_id, count, total, weighted, deals (first per_stage), nextCursor }` in 2 queries; filters as the board (status, owner incl. `__me` / `__unassigned`, follower, tag, source, lost_reason, value_min/max, created_/stage_changed_/close_ from/to, stale, q, custom) and sort (created, updated, value, name, contact, owner, source, status, days_in_stage, close_date) |
+| `GET /accounts/:a/deals` (same filters + `pipeline_id`, `stage_id`, `contact_id`, `orphans`, cursor, `total=1`), `POST .../lookup`, `GET/PATCH/DELETE /:id`, `POST /:id/move` | deals; `If-Match` version |
+| `GET/POST /accounts/:a/deals/:id/contacts`, `POST .../contacts/unlink`, `GET /accounts/:a/contacts/:id/deals` | more contacts on a deal |
+| `GET/POST /accounts/:a/opportunity-views`, `PATCH/DELETE /:id` | saved filters (OpportunityView rules) |
+| `POST /accounts/:a/jobs/opportunities` (`update` kind status / stage / pipeline / owner / tags, `delete`, `create_from_contacts`), `POST .../jobs/pipelines` (`move_pipeline`, `deletePipeline`), `POST .../jobs/opportunity-imports` (+ generic rows / commit / cancel) | server jobs (BulkAction-shaped, module "opportunities") |
+
+**Public intake** (`migrations/302_public_intake.sql`, no sign-in, own Fastify scopes in `src/routes/intake.js`):
+`POST /submitForm`, `GET /sitesPublic/form` (forms, surveys, site forms; `src/routes/publicForms.js`), the public REST API
+with API keys (`/v1/contacts`, `/v1/opportunities`, `/v1/pipelines`; `src/routes/publicApi.js`, keys managed at
+`/v1/agencies/:id/api-keys`), Meta lead ads (`/hooks/meta/leadgen`, `src/leadAds/*`). Every contact they write goes
+through `repo/contacts.js` (outbox contact.*), deals through `repo/deals.js` (outbox deal.*); submissions emit
+form_submission.created, saved leads lead_ad.saved. Rate limits are fixed one-minute windows in `rate_limits`.
+
 Not yet (later rounds): smart-list conditions and the other `contactsQuery` actions (duplicates, facets, CSV export),
 custom field definitions.
 

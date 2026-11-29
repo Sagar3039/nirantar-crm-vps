@@ -20,12 +20,30 @@ Each agent updates its own lines; branch names say where the work is until it is
   sender, delete job and the front-end flag (`VITE_CONVERSATIONS_BACKEND`) on branch `conversations`
   ([CONVERSATIONS.md](CONVERSATIONS.md)). Not partitioned (deterministic ids are the dedupe). Still to do: importer
   wiring, billing hooks, MSG91 / Meta WhatsApp, inbound recovery, recordings page; then per-sub-account number cutover.
+- [~] **2. Opportunities** (branch `opportunities`): `server/migrations/301_opportunities.sql` (pipelines, deals,
+  deal_contacts, opportunity_views; outbox deal.created / updated / stage_changed / status_changed / assigned / deleted,
+  pipeline.*), API `server/src/routes/opportunities.js` (board per stage with counts / sums / weighted sums and a cursor
+  per column, list, CRUD, move, links, saved views), jobs (bulk update / delete / create from contacts, stage delete +
+  rename, move / delete pipeline, CSV import), worker handlers (audit, contact -> deal copies, deal -> contact roll-up),
+  "only assigned data" in SQL (owner or follower). Front end behind `VITE_OPPORTUNITIES_BACKEND=postgres`
+  (`src/lib/opportunitiesApi*.js`; board reads, deal create / edit / delete, pipeline CRUD). Still to do: pipeline
+  manager stage moves through PATCH `moves` (the browser still starts the Firebase stage job), bulk / import dialogs on
+  the PG job routes, opportunity Activity entries, the Firestore -> Postgres loader for Pipeline / Deal / Opportunity /
+  OpportunityView, workflow consumption of deal.* (branch `workflows`), stale-deal sweep.
+- [ ] **3. Conversations, SMS, voice**: webhooks dual-run per number, `messages` partitioned by month.
 - [ ] **4. Email**: AWS SES worker jobs, SNS events.
 - [~] **5. Automations / workflows**: engine, schema, API, scheduler and tests on branch `workflows` (detail below);
   front end behind `VITE_WORKFLOWS_BACKEND=postgres` (callables routed; builder / list writes still Firestore).
 - [ ] **6. Calendars / bookings**.
-- [ ] **7. Marketing, social, reputation, lead ads**.
-- [ ] **8. Sites, forms, memberships, documents**.
+- [~] **7. Marketing, social, reputation, lead ads**: lead ads ingestion done on branch `opportunities`
+  (`server/src/leadAds/*`, `POST /hooks/meta/leadgen` with X-Hub-Signature-256, retry sweep in the worker every
+  10 min, contact + optional deal + activity, outbox lead_ad.saved). Still to do: the lead-ads settings callable
+  (forms list / mapping / enable page / import of past leads), moving the shared Meta webhook (with conversations).
+- [~] **8. Sites, forms, memberships, documents**: public intake done on branch `opportunities`
+  (`server/migrations/302_public_intake.sql`, `POST /submitForm`, `GET /sitesPublic/form`: honeypot, fill-time trap,
+  6/min per IP, 120/min per form, validation port of sites/forms.js, contact through repo/contacts.js, FormSubmission
+  row with outbox form_submission.created, activity). Still to do: staff notification e-mail (needs SES, phase 4),
+  site page rendering / `/track` / conversions, the form builder writes (forms are loaded from the export).
 - [ ] **9. Payments** (Razorpay; Stripe legacy read-only).
 - [~] **10. Tenancy, users, team, billing locks**: reads done on branch `tenancy` (below); writes not started.
 - [~] **11. Storage / media**: export and mirror tooling on branch `migration-auth-storage` (AUTH_STORAGE.md); the 11
@@ -77,7 +95,10 @@ To do:
   - [ ] billing locks derived on write (port of `billing/lockMarkers.js`: markers follow Agency.billing_locked /
     status and SubAccount.billing_locked / lifecycle_status), instead of being loaded from TenantLock
   - [ ] platform settings (maintenance mode, self-registration) for platform admins
-  - [ ] BrandSettings, ApiKey, RateLimits, snapshots, data rights / account export
+  - [x] ApiKey (branch `opportunities`): `api_keys` table, `GET/POST /v1/agencies/:id/api-keys`, `.../:keyId/revoke`;
+    public REST API `/v1/contacts`, `/v1/opportunities`, `/v1/pipelines` with the Firebase shapes; RateLimits in
+    `rate_limits`. Plan check (`api_access` feature) not ported yet (billing is still on Firebase).
+  - [ ] BrandSettings, snapshots, data rights / account export
 - [ ] Drop the unused `firebase-admin` dependency from `server/package.json` (left in to avoid lockfile conflicts
   with parallel branches).
 - [ ] Invalidate the 30 s cache on tenancy writes once they run on the VPS (today a change applies within 30 s).
