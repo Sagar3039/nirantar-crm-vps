@@ -147,6 +147,7 @@ export function contactDoc(row) {
     updated_at: iso(row.updated_at),
     created_by: row.created_by,
     updated_by: row.updated_by,
+    ...(row.updated_by_source ? { updated_by_source: row.updated_by_source } : {}),
     version: row.version,
   };
   if (row.deleted_at) {

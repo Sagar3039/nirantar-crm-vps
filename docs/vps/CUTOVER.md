@@ -81,4 +81,30 @@ Every step is timed in `cutover_log` (`cutover.sh <env> status <id>`).
 
 ## Staging dry run: "Testing" (2026-11-29)
 
-TIMINGS_PLACEHOLDER
+`deploy/vps/cutover.sh staging dryrun nRfdfjqM3WvMGV0DmONY` (export READ-ONLY from Firestore, load into
+`nirantar_staging`), third run, all steps ok:
+
+| Step | Seconds | Notes |
+| --- | --- | --- |
+| freeze | 1 | `frozen_accounts` = Testing; a write through the API answered 423, a read 200 (checked separately) |
+| export | 32 | 97 top-level collections queried with `sub_account_id ==` + tenancy whole: 1,480 documents, 1.4 MB |
+| load + verify + vacuum | 85 | loader `--sub-account`; verify: 61 / 61 contacts, 286 / 286 activities, conversations, Twilio credentials, workflows, pipelines, deals all equal, 200-activity sample identical, search spot checks 167 / 167; ~23 s of that is the search check |
+| flip | 2 | `pg_accounts` = Testing; `/staging/api/v1/public/backend-config` showed it at once |
+| unfreeze | 2 | |
+| **freeze -> unfreeze** | **139** | without the 70 s settle wait the real freeze step adds (dry run skips it) |
+| unflip | 1 | dry run only: staging back to all-Firestore |
+
+A delta export (`--since` one day back) read the same 97 collections in 33 s and wrote 11 changed documents
+(+ `Contact.ids` 61, `Activity.ids` 286 for the deletion check).
+
+Problems found by the dry runs and fixed: verify compared a per-sub-account export with the whole database
+(`to-vps.sh` now passes `--sub-account` to verify); the API contact document lacked `updated_by_source`, which
+Firebase writes since 2026-11-25 (added to `contactDoc`).
+
+**FranNest estimate**: the full export of 2026-11-29 read Contact at ~200 documents/s and Activity at ~310/s with the
+default limiter (400/s). FranNest has ~160k contacts + ~160k activities + audit / runs, so a per-sub-account export
+is ~15-25 min even at `MAX_DOCS_PER_SEC=1500` (Firestore cannot filter on `updateTime`, so a delta reads every
+document of the sub-account too). Plan for FranNest: full per-sub-account export + load + verify the day before
+(no freeze); in the window export only the collections that change during the day (`--collections
+Contact,Activity,ConversationState,SmsInboundSeen,Deal,Appointment,AutomationRun,ScheduledMessage,CampaignRecipient
+--since <the day-before export start>`) and run a staging FranNest dry run first to time it.
