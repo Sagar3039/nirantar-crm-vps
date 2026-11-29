@@ -6,7 +6,7 @@
  * Reply-To = the visitor's email, and records what really happened: "sent", or "failed" with the reason.
  * A failure never fails the event (the visitor's submission is saved either way); it is not retried, like Firebase.
  */
-import { workflowServices } from "../workflows/services.js";
+import { automatedSendsOff, workflowServices } from "../workflows/services.js";
 import * as F from "../lib/formModel.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -37,7 +37,8 @@ export function formNotifyHandler({ email = null, appUrl = process.env.PUBLIC_BA
       let status = "sent";
       let reason = null;
       const service = email || workflowServices().email;
-      if (!to.length) { status = "failed"; reason = "The form has no notification addresses any more."; }
+      if (!email && automatedSendsOff()) { status = "failed"; reason = "Notification emails are turned off in this environment (staging)."; }
+      else if (!to.length) { status = "failed"; reason = "The form has no notification addresses any more."; }
       else {
         let contactName = "";
         if (s.contact_id) {

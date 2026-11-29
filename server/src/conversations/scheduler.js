@@ -7,6 +7,7 @@
  *   createScheduledRunner({ cx, log }) -> { runOnce(), start({ everyMs }), stop() }
  */
 import { lastActivityHandler } from "../events/handlers.js";
+import { automatedSendsOff } from "../workflows/services.js";
 import { checkAccountAccess, checkActiveUser } from "../auth/permissions.js";
 import * as tenancy from "../repo/tenancy.js";
 import { sendRefusal } from "./access.js";
@@ -16,7 +17,7 @@ import { performSmsSend } from "./send.js";
 const MAX_RATE_LIMITED = 60;
 const STUCK_MINUTES = 15;
 
-export function createScheduledRunner({ cx, log = () => {} }) {
+export function createScheduledRunner({ cx, log = () => {}, env = process.env }) {
   let timer = null;
   let stopped = false;
   let running = null;
@@ -37,6 +38,8 @@ export function createScheduledRunner({ cx, log = () => {} }) {
 
   async function runOnce({ now = new Date() } = {}) {
     const out = { sent: 0, failed: 0, retried: 0 };
+    // Staging (AUTOMATED_SENDS=off): scheduled messages stay scheduled and are never sent from here.
+    if (automatedSendsOff(env)) return { ...out, off: true };
     // A row left "sending" by a worker that died: it may or may not have gone out, so it fails (never sent twice).
     await cx.pool.query(
       `UPDATE scheduled_messages SET status = 'failed', error = 'The send was interrupted; check the conversation before sending it again.', failed_at = now(), updated_at = now()

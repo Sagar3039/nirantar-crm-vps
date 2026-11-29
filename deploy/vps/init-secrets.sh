@@ -61,6 +61,8 @@ ensure "$DIR/api.env" RESTRICT_ASSIGNED_CONTACTS false
 # server/src/lib/secretBox.js), and the public URL Twilio calls (webhook signatures are checked against it).
 ensure "$DIR/api.env" CREDENTIALS_KEY "$(gen)"
 ensure "$DIR/api.env" PUBLIC_BASE_URL "https://$SITE"
+# Public URL of this API (inbound workflow webhook URLs shown in the builder).
+ensure "$DIR/api.env" PUBLIC_API_URL "https://$SITE/api"
 
 [ -f "$DIR/migrate.env" ] || printf '# Production migrations (owner role)\n' > "$DIR/migrate.env"
 ensure "$DIR/migrate.env" DATABASE_URL "postgres://nirantar:$APP_PW@postgres:5432/nirantar"
@@ -79,6 +81,10 @@ ensure "$DIR/staging-api.env" METRICS_TOKEN "$(gen)"
 ensure "$DIR/staging-api.env" RESTRICT_ASSIGNED_CONTACTS false
 ensure "$DIR/staging-api.env" CREDENTIALS_KEY "$(gen)"
 ensure "$DIR/staging-api.env" PUBLIC_BASE_URL "https://$SITE/staging"
+ensure "$DIR/staging-api.env" PUBLIC_API_URL "https://$SITE/staging/api"
+# Staging holds a copy of real customer data and real Twilio / SES credentials: workflows, scheduled messages and
+# form notifications never text or email anyone from here (a person's own send from the staging inbox still works).
+ensure "$DIR/staging-api.env" AUTOMATED_SENDS off
 
 [ -f "$DIR/staging-migrate.env" ] || printf '# Staging migrations (owner role)\n' > "$DIR/staging-migrate.env"
 ensure "$DIR/staging-migrate.env" DATABASE_URL "postgres://nirantar_staging:$STG_OWNER_PW@postgres:5432/nirantar_staging"

@@ -312,3 +312,16 @@ describe("one Activity table", () => {
     assert.equal((await q("SELECT last_activity_type FROM contacts WHERE id = $1", [c.id]))[0].last_activity_type, "note");
   });
 });
+
+describe("staging guard", () => {
+  test("AUTOMATED_SENDS=off: workflow texts and emails fail clearly, scheduled messages are not sent", async () => {
+    const env = { AUTOMATED_SENDS: "off" };
+    const s = workflowServices({ sms: createWorkflowSmsService(cx), email: fakeEmail }, env);
+    await assert.rejects(s.sms.send({ accountId: "S1", to: "+15551110010", message: "x" }), (e) => e.isStepFailure && /turned off/.test(e.message));
+    await assert.rejects(s.email.send({ to: "a@example.test", subject: "x", text: "x" }), (e) => e.isStepFailure);
+    assert.equal(twilio.sent.length, 0);
+    const { createScheduledRunner } = await import("../src/conversations/scheduler.js");
+    const r = await createScheduledRunner({ cx, env }).runOnce();
+    assert.equal(r.off, true);
+  });
+});
