@@ -66,6 +66,7 @@ import { serverSpec } from "@/lib/contactListQuery";
 import { fetchCompactContacts, fetchFullContacts, queryContactFacets, queryContactIds, warmContacts } from "@/lib/contactsServer";
 import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
+import { usesPostgres } from "@/lib/contactsApi";
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -480,7 +481,8 @@ export default function AccountContacts() {
     setLoading(true);
     try {
       const total = await countContacts(accountId, { fresh: true });
-      if (total !== null && total > SMALL_ACCOUNT_MAX) {
+      // On PostgreSQL (contactsApiModel.js flag) every list is read page by page from the API, whatever its size.
+      if ((total !== null && total > SMALL_ACCOUNT_MAX) || usesPostgres(accountId)) {
         setLarge(true);
         setAccountTotal(total);
         setContacts([]);

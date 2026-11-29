@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Section, EmptyState, Toolbar, Segmented, StatCard, StatGrid, Pagination } from "@/components/app/kit";
 import ImportCompaniesModal from "@/components/contacts/ImportCompaniesModal";
 import { fetchCompactContacts } from "@/lib/contactsServer";
+import { usesPostgres, pgListCompanies } from "@/lib/contactsApi";
 import ImportCompanyConfirmModal from "@/components/contacts/ImportCompanyConfirmModal";
 import {
   parseCompaniesCsv,
@@ -106,9 +107,10 @@ export default function CompaniesView({
     if (!accountId) return;
     try {
       setLoadingDbCompanies(true);
-      const q = query(collection(db, "Company"), where("sub_account_id", "==", accountId));
-      const snap = await getDocs(q);
-      const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      // PostgreSQL sub-accounts (contactsApiModel.js flag) list companies from the VPS API.
+      const items = usesPostgres(accountId)
+        ? await pgListCompanies(accountId)
+        : (await getDocs(query(collection(db, "Company"), where("sub_account_id", "==", accountId)))).docs.map(d => ({ id: d.id, ...d.data() }));
       setDbCompanies(items);
       return items;
     } catch (err) {

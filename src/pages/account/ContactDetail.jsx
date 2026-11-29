@@ -44,6 +44,7 @@ import { contactFormDefaults, currencyForAccount } from "@/lib/localeDefaults";
 import { formatMoney as formatMinor, toMinor } from "@/lib/money";
 import { paymentRecordView } from "@/lib/paymentDisplay";
 import { forgetContactCount } from "@/lib/contactsData";
+import { usesPostgres, pgGetContact, watchContact, pgListCompanies } from "@/lib/contactsApi";
 import { CONTACT_ACTIVITY_MAX, contactActivities, contactNeighbours, possibleDuplicates, watchContactActivities } from "@/lib/accountStats";
 import { neighboursInList } from "@/lib/accountStatsModel";
 
@@ -325,9 +326,13 @@ export default function ContactDetail() {
     const stale = () => loadSeqRef.current !== seq;
     try {
       // 1. This contact, shown as soon as it is there (the sub-account's other contacts are never loaded here)
-      const snap = await getDoc(doc(db, "Contact", contactId)).catch(() => null);
+      // A sub-account on PostgreSQL (contactsApiModel.js flag) reads the contact from the VPS API.
+      // (Previous / next by date then needs the list the person came from: there is no Firestore cursor.)
+      const onPg = usesPostgres(accountId);
+      const snap = onPg ? null : await getDoc(doc(db, "Contact", contactId)).catch(() => null);
+      const fromApi = onPg ? await pgGetContact(accountId, contactId).catch(() => null) : null;
       if (stale()) return;
-      const stored = snap?.exists() && snap.data().sub_account_id === accountId ? { id: snap.id, ...snap.data() } : null;
+      const stored = onPg ? fromApi : snap?.exists() && snap.data().sub_account_id === accountId ? { id: snap.id, ...snap.data() } : null;
       const passed = location.state?.contact;
       const currentContact = stored || (passed?.id === contactId ? passed : null);
 
@@ -473,7 +478,7 @@ export default function ContactDetail() {
 
       // 12. Load companies for association linking
       try {
-        const comps = await _getDocs("Company", { sub_account_id: accountId });
+        const comps = usesPostgres(accountId) ? await pgListCompanies(accountId) : await _getDocs("Company", { sub_account_id: accountId });
         setSubAccountCompanies(comps || []);
       } catch (cErr) {
         setSubAccountCompanies([]);
@@ -599,33 +604,33 @@ export default function ContactDetail() {
   // Live listener for contact document so phone, tags, and status update instantaneously
   useEffect(() => {
     if (!contactId) return;
-    const unsub = onSnapshot(doc(db, "Contact", contactId), (docSnap) => {
-      if (docSnap.exists()) {
-        const data = { id: docSnap.id, ...docSnap.data() };
-        setContact(prev => ({ ...prev, ...data }));
-        // Tags and DND are saved the moment they change, so the stored doc is authoritative
-        // (e.g. a STOP reply sets dnd_settings.sms on the server).
-        if (Array.isArray(data.tags)) setTags(data.tags);
-        if (data.dnd_settings && typeof data.dnd_settings === "object") setDnd({ ...DEFAULT_DND, ...data.dnd_settings });
-        setForm(f => ({
-          ...f,
-          phone: f.phone ? f.phone : (data.phone || ""),
-          first_name: f.first_name ? f.first_name : (data.first_name || ""),
-          last_name: f.last_name ? f.last_name : (data.last_name || ""),
-          email: f.email ? f.email : (data.email || ""),
-          additional_emails: f.additional_emails?.length
-            ? f.additional_emails
-            : (Array.isArray(data.additional_emails) ? data.additional_emails : []),
-          additional_phones: f.additional_phones?.length
-            ? f.additional_phones
-            : (Array.isArray(data.additional_phones) ? data.additional_phones : []),
-        }));
-      }
-    }, (err) => {
-      console.warn("Contact onSnapshot error:", err);
-    });
+    const apply = (data) => {
+      setContact(prev => ({ ...prev, ...data }));
+      // Tags and DND are saved the moment they change, so the stored doc is authoritative
+      // (e.g. a STOP reply sets dnd_settings.sms on the server).
+      if (Array.isArray(data.tags)) setTags(data.tags);
+      if (data.dnd_settings && typeof data.dnd_settings === "object") setDnd({ ...DEFAULT_DND, ...data.dnd_settings });
+      setForm(f => ({
+        ...f,
+        phone: f.phone ? f.phone : (data.phone || ""),
+        first_name: f.first_name ? f.first_name : (data.first_name || ""),
+        last_name: f.last_name ? f.last_name : (data.last_name || ""),
+        email: f.email ? f.email : (data.email || ""),
+        additional_emails: f.additional_emails?.length
+          ? f.additional_emails
+          : (Array.isArray(data.additional_emails) ? data.additional_emails : []),
+        additional_phones: f.additional_phones?.length
+          ? f.additional_phones
+          : (Array.isArray(data.additional_phones) ? data.additional_phones : []),
+      }));
+    };
+    const onError = (err) => console.warn("Contact live update error:", err);
+    // PostgreSQL sub-accounts: the API's live stream (contactsApi.watchContact) instead of onSnapshot.
+    const unsub = usesPostgres(accountId)
+      ? watchContact(accountId, contactId, apply, onError)
+      : onSnapshot(doc(db, "Contact", contactId), (docSnap) => { if (docSnap.exists()) apply({ id: docSnap.id, ...docSnap.data() }); }, onError);
     return () => unsub();
-  }, [contactId]);
+  }, [contactId, accountId]);
 
   // Real-time listener for Snippets in this sub-account
   useEffect(() => {

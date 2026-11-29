@@ -17,6 +17,7 @@ import { db } from "@/lib/firebase";
 import { guessCountryCode, phoneExampleE164 } from "@/lib/localeDefaults";
 import { contactMatches, rankContacts, phoneLookupVariants } from "@/components/pipeline/modal/opportunityForm";
 import { searchSpecs } from "@/lib/contactListQuery";
+import { usesPostgres, pgCountContacts, pgSearchContacts, pgContactsByIds } from "@/lib/contactsApi";
 
 /** Up to this many contacts a screen may still load the whole list (and filter / sort it itself). */
 export const SMALL_ACCOUNT_MAX = 2000;
@@ -38,8 +39,12 @@ export function countContacts(accountId, { fresh = false } = {}) {
   if (!accountId) return Promise.resolve(0);
   const hit = countCache.get(accountId);
   if (!fresh && hit && Date.now() - hit.at < COUNT_TTL_MS) return hit.promise;
-  const promise = getCountFromServer(contactsOf(accountId))
-    .then((s) => Number(s.data().count) || 0)
+  // A sub-account moved to PostgreSQL (VITE_CONTACTS_BACKEND, see contactsApiModel.js) is counted by the VPS API.
+  const counting = usesPostgres(accountId)
+    ? pgCountContacts(accountId)
+    : getCountFromServer(contactsOf(accountId)).then((s) => Number(s.data().count) || 0);
+  const promise = counting
+    .then((n) => Number(n) || 0)
     .catch((err) => {
       countCache.delete(accountId);
       console.warn("Contacts could not be counted:", err?.code || err?.message);
@@ -92,6 +97,7 @@ export async function getContactsByIds(accountId, ids) {
   const list = [...new Set((ids || []).map((x) => String(x || "").trim()).filter((x) => x && !x.includes("/")))];
   const out = new Map();
   if (!accountId || !list.length) return out;
+  if (usesPostgres(accountId)) return pgContactsByIds(accountId, list);
   const chunks = [];
   for (let i = 0; i < list.length; i += ID_LIMIT) chunks.push(list.slice(i, i + ID_LIMIT));
   const readChunk = async (chunk) => {
@@ -123,6 +129,7 @@ const prefix = (accountId, field, value, max) => contactsOf(accountId, where(fie
 export async function searchContacts(accountId, term, { max = 20 } = {}) {
   const t = String(term || "").trim();
   if (!accountId || !t) return [];
+  if (usesPostgres(accountId)) return pgSearchContacts(accountId, t, { max });
   const found = new Map();
   let failed = 0;
   const specs = searchSpecs(t, (phone) => phoneLookupVariants(phone, dialCodes()));

@@ -7,18 +7,22 @@
  * useLargeContacts({ accountId, enabled, spec, page, pageSize, version }) ->
  *   { rows, total (null = not known yet), loading, error, quick, slow, plan }
  * `version`: change it to read again (after a bulk action, an import, ...).
+ * A sub-account moved to PostgreSQL (contactsApiModel.contactsBackendFor) reads every page from the VPS API instead
+ * (plan.kind "pg": cursor pages, search and sorts on the server); `unsupported` then lists what it cannot do yet.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { contactsPage, countContacts, countMatching, getContactsByIds, searchContacts } from "@/lib/contactsData";
 import { planContactList } from "@/lib/contactListQuery";
 import { queryContactsPage } from "@/lib/contactsServer";
+import { usesPostgres, pgContactsPage } from "@/lib/contactsApi";
 
 const SEARCH_DELAY_MS = 350;
 const SLOW_MS = 1500;
 const EMPTY = { rows: [], total: null, loading: false, error: "", quick: false };
 
 export function useLargeContacts({ accountId, enabled, spec, page, pageSize, version = 0 }) {
-  const plan = useMemo(() => (enabled ? planContactList(spec) : null), [enabled, spec]);
+  const pg = usesPostgres(accountId);
+  const plan = useMemo(() => (!enabled ? null : pg ? { kind: "pg", spec } : planContactList(spec)), [enabled, pg, spec]);
   const key = useMemo(() => (plan ? JSON.stringify([accountId, pageSize, plan.kind, plan.filters || null, plan.direction || null, plan.spec || null, plan.ids ? plan.ids.length : 0]) : ""), [accountId, pageSize, plan]);
   const [state, setState] = useState(EMPTY);
   const [slow, setSlow] = useState(false);
@@ -94,7 +98,21 @@ export function useLargeContacts({ accountId, enabled, spec, page, pageSize, ver
       done({ rows: r.contacts || [], total: r.total ?? 0 });
     };
 
-    const start = () => (plan.kind === "none" ? Promise.resolve(done({ rows: [], total: 0 })) : plan.kind === "ids" ? byIds() : plan.kind === "indexed" ? indexed() : server())
+    const viaApi = async () => {
+      const list = cursors.current.list;
+      let at = Math.min(page - 1, list.length - 1);
+      let result = null;
+      for (; at < page; at++) {
+        result = await pgContactsPage(accountId, plan.spec, { cursor: list[at], pageSize, withTotal: totals.current.total === null });
+        if (!current()) return;
+        if (typeof result.total === "number") totals.current = { key, total: result.total };
+        if (result.nextCursor) list[at + 1] = result.nextCursor;
+        if (!result.nextCursor) break;
+      }
+      done({ rows: result?.contacts || [], total: totals.current.total, unsupported: result?.unsupported || [] });
+    };
+
+    const start = () => (plan.kind === "pg" ? viaApi() : plan.kind === "none" ? Promise.resolve(done({ rows: [], total: 0 })) : plan.kind === "ids" ? byIds() : plan.kind === "indexed" ? indexed() : server())
       .catch((err) => {
         console.error("Contacts could not be loaded:", err?.code || err);
         if (!current()) return;
@@ -104,7 +122,7 @@ export function useLargeContacts({ accountId, enabled, spec, page, pageSize, ver
         setState((prev) => ({ ...prev, loading: false, error: err?.message || "The contacts could not be loaded." }));
       });
 
-    const delay = plan.kind === "server" && plan.spec.search ? SEARCH_DELAY_MS : 0;
+    const delay = (plan.kind === "server" || plan.kind === "pg") && plan.spec?.search ? SEARCH_DELAY_MS : 0;
     const timer = setTimeout(start, delay);
     return () => { clearTimeout(timer); clearTimeout(slowTimer); };
   }, [enabled, accountId, key, plan, page, pageSize, version]);
