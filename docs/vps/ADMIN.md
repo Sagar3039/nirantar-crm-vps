@@ -97,3 +97,11 @@ The VPS has no Firebase Admin credential (DECISIONS.md #8 / #9), so these differ
 `normalizeEntry` reads them; entries without `created_at` are rejected), Notification, SubAccountInvitations,
 CustomValue (when exported). Report roll-ups are recomputed from the loaded contacts / activities / appointments and
 compared with the exported ReportRollup day documents per sub-account (`report.reportsParity`).
+
+Staging (`nirantar_staging`, 2026-11-29, export 2026-11-29T02-57-15, `to-vps.sh ... --only admin --migrate`):
+AuditLog 448,166 / 448,166 loaded, Notification 478, SubAccountInvitations 8, CustomValue not in the export; roll-ups
+rebuilt for 10 sub-accounts (FranNest 159,848 contacts in 19 s); verify OK. Parity: 5 of the 6 sub-accounts that have
+Firebase roll-ups match exactly. FranNest differs (Firebase roll-ups: 158,267 contacts / 1 outbound SMS; PostgreSQL:
+159,848 / 24): running the same vendored Firebase rollup code over the exported Contact / Activity documents gives the
+PostgreSQL numbers, so the stored Firebase roll-ups had drifted (1,581 imported contacts and 23 SMS never counted by the
+incremental trigger); a Firebase rebuild would show the same figures as the VPS.
