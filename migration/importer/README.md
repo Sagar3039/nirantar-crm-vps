@@ -16,7 +16,11 @@ Needs `npm install` in `server/` once (`pg`, `embedded-postgres` are taken from 
 | `contacts` | Contact | `contacts`: columns as in `server/src/lib/contactModel.js`; address fields -> `address`; every other field -> `extra` |
 | `recyclebin` | RecycleBin `Contact_<id>` (not expired, not merge markers) | `contacts` with `deleted_at / deleted_by / deleted_via / delete_action_id`; a contact that is live in the export stays live |
 | `tags` | SubAccount `tags_meta[]` (name, colour), SubAccount `tags[]`, Tag, tags on contacts | `account_tags` (key computed by `crm_tag_key`, first spelling of the best source) |
-| `activities` | Activity with a `contact_id` | `contact_activities` (whole document in `data`, text copied to `body`) |
+| `activities` | Activity (all of it) | `activities` (migration 102: the one Activity table; `contact_activities` is a view) via `server/src/conversations/model.js` `activityRowFromDoc`, batched |
+| `conversations` | TwilioCredentials, ConversationState, SmsInboundSeen, ScheduledMessage, CallRecording | `twilio_credentials` (secrets sealed with the target's `CREDENTIALS_KEY`, read from the VPS by `to-vps.sh`, never printed) + `phone_number_assignments`, `conversation_states`, `sms_inbound_seen` (expired skipped), `scheduled_messages` (pending ones as `canceled` unless `--keep-scheduled`), `call_recordings` |
+| `workflows` | Automation, AutomationVersion, AutomationRun | `automations` (webhook secrets -> `automation_secrets`), `automation_versions`, `automation_runs` (running / waiting only unless `--all-runs`; running loads as waiting, due now) |
+| `opportunities` | Pipeline, Deal (+ legacy Opportunity), OpportunityView | `pipelines` (one default per sub-account), `deals` (unknown status -> open, foreign company -> extra), `opportunity_views` |
+| `intake` | Form, CustomField, MetaConnection, LeadAdsForm | `forms`, `custom_field_defs`, `lead_ads_pages`, `lead_ads_forms` (`server/src/repo/intake.js`) |
 
 Mapping rules (`lib/map.mjs`): ids stay the Firestore ids; text columns trimmed, `""` -> NULL; tags cleaned like the
 API (trimmed, single spaces, once each ignoring case); a legacy `dnd` channel map becomes `dnd` (= `all`) +
@@ -55,12 +59,15 @@ migration/importer/to-vps.sh --verify-only <dir>
 migration/importer/files-to-vps.sh            # Storage mirror -> /srv/nirantar/files/staging (uid 1000, 750/640)
 ```
 
-Options: `--sub-account <id>`, `--only <steps>`, `--batch 1000`, `--activity-types note,task`, `--report <file>`,
+Options: `--sub-account <id>`, `--only <steps>`, `--batch 1000`, `--keep-scheduled`, `--all-runs`, `--report <file>`,
 `--expect-db <name>` (stop unless connected to it); the production database `nirantar` is refused unless
 `--allow-production` is given (owner decision, not yet).
 
 `verify.mjs`: per sub-account counts export vs PostgreSQL (contacts live and in the Recycle Bin, per status, per tag,
-companies, tags, activities), tenancy counts, contact tags missing from the tag list, a seeded random sample
+companies, tags, activities), the same per sub-account for activities, conversation states, inbound markers, scheduled
+messages, recordings, Twilio credentials, workflows, active runs, pipelines, deals, views, forms, lead-ad forms (and totals
+for custom fields / Meta pages), a check that every stored auth token is sealed, a seeded sample of activities compared
+column by column and as the API document, tenancy counts, contact tags missing from the tag list, a seeded random sample
 (`--sample 200 --seed 1`) compared column by column and as the API document vs the Firestore document, and search
 spot checks with the API's own queries (email, phone, name: found by the filter, and in the top 20). Exit code 1 on
 any difference.
