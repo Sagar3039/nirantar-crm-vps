@@ -106,5 +106,5 @@ default limiter (400/s). FranNest has ~160k contacts + ~160k activities + audit 
 is ~15-25 min even at `MAX_DOCS_PER_SEC=1500` (Firestore cannot filter on `updateTime`, so a delta reads every
 document of the sub-account too). Plan for FranNest: full per-sub-account export + load + verify the day before
 (no freeze); in the window export only the collections that change during the day (`--collections
-Contact,Activity,ConversationState,SmsInboundSeen,Deal,Appointment,AutomationRun,ScheduledMessage,CampaignRecipient
+SubAccount,Users,Agency,TenantLock,Contact,Activity,ConversationState,SmsInboundSeen,Deal,Appointment,AutomationRun,ScheduledMessage,CampaignRecipient
 --since <the day-before export start>`) and run a staging FranNest dry run first to time it.
