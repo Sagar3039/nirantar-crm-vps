@@ -8,6 +8,7 @@
  *   recyclebin  RecycleBin (Contact_<id>, not expired)                  -> contacts with deleted_at (Recycle Bin)
  *   tags        SubAccount.tags_meta / tags, Tag, tags on contacts     -> account_tags
  *   activities  Activity with a contact_id                             -> contact_activities
+ *   marketing   EmailTemplate, Campaign, CampaignRecipient, MediaFolder, MediaFile, storage manifest, suppressions (lib/marketing.mjs)
  *
  * Idempotent: every row is upserted by its Firestore id and only rewritten when something changed, so a re-run with
  * the same export changes nothing and a re-run with a newer export applies the differences. The session runs with
@@ -30,6 +31,7 @@ import { readCollection, collectionState } from "./lib/ndjson.mjs";
 import { newContext, mapContact, mapCompany, mapRecycleBin, mapActivity, cleanValue, TagCollector, CONTACT_COLUMNS, COMPANY_COLUMNS, ACTIVITY_COLUMNS, TAG_COLUMNS } from "./lib/map.mjs";
 import { openTarget, connectChecked, upsertSql, runUpsert, migrate, pg, assertOutsideGit } from "./lib/db.mjs";
 import { upsertUserDoc, upsertAgencyDoc, upsertSubAccountDoc, setTenantLock, upsertPlatformSetting } from "../../server/src/repo/tenancy.js";
+import { loadMarketing } from "./lib/marketing.mjs";
 
 /**
  * Importer bookkeeping (not an app table, so not a server migration): the Firestore createTime / updateTime of each
@@ -52,7 +54,7 @@ const VERSIONS_SQL = `INSERT INTO import_doc_versions (collection, id, sub_accou
     update_time = EXCLUDED.update_time, export_name = EXCLUDED.export_name, loaded_at = now()
   WHERE (import_doc_versions.update_time, import_doc_versions.sub_account_id) IS DISTINCT FROM (EXCLUDED.update_time, EXCLUDED.sub_account_id)`;
 
-export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities"];
+export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "marketing"];
 const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
 
 export function parseArgs(argv) {
@@ -383,6 +385,14 @@ export async function runLoad(opts, { log = console.log } = {}) {
         finishStats(st);
         log(`Activity: read ${st.read}, accepted ${st.accepted}, inserted ${st.inserted}, updated ${st.updated}, rejected ${sum(st.rejected)}, skipped ${sum(st.skipped)}`);
       }
+    }
+
+    /* ---- marketing: email templates, campaigns, recipients, media, stored files, suppressions (lib/marketing.mjs) ---- */
+    if (only.includes("marketing")) {
+      const manifestLines = opts.storageManifest && opts.storageManifest !== true
+        ? fs.readFileSync(opts.storageManifest, "utf8").split(/\r?\n/).filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch { return null; } })
+        : null;
+      await loadMarketing({ dir, ctx, client, usable, readCollection, allowPartial, batchSize, newStats, reject, accept, finishStats, noteVersion, flushVersions, manifestLines, log, report });
     }
 
     if (client) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { mediaStatus } from "./mediaApi";
+import { pgWatchMedia, usesPgMarketing } from "@/lib/marketingApi";
 
 const OFF = (missing = []) => ({ configured: false, missing, connected: false });
 
@@ -21,6 +22,14 @@ export function useMediaLibrary(accountId, { enabled = true } = {}) {
     if (!enabled || !accountId) return undefined;
     setLoading(true);
     setError("");
+    if (usesPgMarketing(accountId)) {
+      // Sub-account on the VPS: the library is read from the API and again on every media change (live stream).
+      return pgWatchMedia(
+        accountId,
+        (lib) => { setFiles(lib.files); setFolders(lib.folders); setLoading(false); },
+        (err) => { setError(err?.code === "permission-denied" ? "You don't have access to this account's Media Storage." : err?.message || "Could not load media."); setLoading(false); }
+      );
+    }
     let gotFiles = false;
     let gotFolders = false;
     const ready = () => { if (gotFiles && gotFolders) setLoading(false); };

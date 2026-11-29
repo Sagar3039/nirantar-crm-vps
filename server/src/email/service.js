@@ -1,0 +1,198 @@
+/**
+ * The one email send path on the VPS, shared by workflows (registerWorkflowService("email", ...)), campaigns, bulk
+ * email, staff notifications and test sends:
+ *
+ *   createEmailService({ pool, transport, files, env }) -> { idempotent: true, provider, send(msg), limits() }
+ *   send({ accountId, to, from, fromName, replyTo, subject, text, html, headers, tags, category, recipientId,
+ *          idempotencyKey, attachments, skipSuppression }) -> { id, from, provider, messageRef, duplicate? }
+ *
+ *   1. the address is not on the sub-account's suppression list (hard bounce, spam complaint, unsubscribe, manual)
+ *   2. the 24-hour quota (SES Max24HourSend, or EMAIL_MAX_24H) is not used up; sends are paced to EMAIL_MAX_RATE / s
+ *   3. an email_messages row is written BEFORE the provider is called; with an idempotency key the same key never
+ *      sends twice (a repeat returns the first result; one that was cut off mid-send fails "interrupted")
+ *   4. links to this server's files (/api/v1/files/...) become absolute; private ones are signed for 7 days
+ *   5. From: only addresses on a verified domain (EMAIL_FROM_DOMAINS, default the domain of EMAIL_FROM); any other
+ *      address the sender asked for becomes the Reply-To and the email comes from EMAIL_FROM
+ * Errors: .retryable (throttling, quota, 5xx), .isStepFailure (the workflow step fails with the message), .suppressed.
+ */
+import { newId } from "../lib/ids.js";
+import * as F from "../files/store.js";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const isValidEmail = (v) => typeof v === "string" && EMAIL_RE.test(v.trim());
+export const emailKey = (v) => String(v || "").trim().toLowerCase();
+
+const RESERVED_HEADER = /^(from|to|cc|bcc|subject|reply-to|sender|date|message-id|mime-version|content-.*|return-path|received|dkim-signature)$/i;
+export function cleanMailHeaders(headers) {
+  const out = {};
+  if (!headers || typeof headers !== "object") return out;
+  for (const [k, v] of Object.entries(headers).slice(0, 20)) {
+    const key = String(k || "").trim();
+    if (!/^[A-Za-z0-9-]{1,76}$/.test(key) || RESERVED_HEADER.test(key)) continue;
+    const value = String(v ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 2000);
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
+const REASON_TEXT = { hard_bounce: "an earlier email to it bounced", complaint: "it reported an email as spam", unsubscribe: "it unsubscribed", manual: "it was added to the suppression list" };
+
+/** Token bucket: `take()` resolves when the next email may go (rate per second, burst = rate). */
+export function createPacer(ratePerSecond = 1, { now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  let rate = Math.max(0.1, Number(ratePerSecond) || 1);
+  let tokens = rate;
+  let last = now();
+  let chain = Promise.resolve();
+  const take = () => {
+    chain = chain.then(async () => {
+      for (;;) {
+        const t = now();
+        tokens = Math.min(rate, tokens + ((t - last) / 1000) * rate);
+        last = t;
+        if (tokens >= 1) { tokens -= 1; return; }
+        await sleep(Math.ceil(((1 - tokens) / rate) * 1000));
+      }
+    });
+    return chain;
+  };
+  return { take, setRate: (r) => { rate = Math.max(0.1, Number(r) || rate); }, get rate() { return rate; } };
+}
+
+/** /api/v1/files/<path> links in an email body -> absolute (and signed for 7 days when the file is private). */
+export function absolutizeFileLinks(html, files) {
+  if (!html || !files?.publicApiUrl) return html;
+  const prefix = new URL(files.publicApiUrl).pathname.replace(/\/+$/, "");
+  const re = new RegExp(`(["'(])((?:https?://[^"'()\\s]+)?${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/v1/files/([^"'()\\s?#]+))`, "g");
+  return String(html).replace(re, (m, q, _url, enc) => {
+    let p;
+    try { p = enc.split("/").map(decodeURIComponent).join("/"); } catch { return m; }
+    const c = F.classify(p);
+    if (!c) return m;
+    if ((c.kind === "private" || c.kind === "platform") && files.secret) return `${q}${F.signPath(files, c.path, { ttlS: 7 * 86400 }).url}`;
+    return `${q}${F.stableUrl(files, c.path, { absolute: true })}`;
+  });
+}
+
+export function createEmailService({ pool, transport, files = null, env = process.env, now = () => Date.now() } = {}) {
+  if (!transport) return null;
+  const defaultFrom = transport.defaultFrom;
+  const fromDomains = new Set(String(env.EMAIL_FROM_DOMAINS || String(defaultFrom).split("@")[1] || "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean));
+  const pacer = createPacer(Number(env.EMAIL_MAX_RATE) || 1);
+  let max24h = Number(env.EMAIL_MAX_24H) || null;
+  let quotaCache = { at: 0, sent: 0 };
+  let accountChecked = false;
+
+  async function checkAccount() {
+    if (accountChecked) return;
+    accountChecked = true;
+    try {
+      const a = await transport.account?.();
+      if (a?.maxRate && !Number(env.EMAIL_MAX_RATE)) pacer.setRate(Math.max(1, Math.floor(a.maxRate * 0.8)));
+      if (a?.max24h && !max24h) max24h = a.max24h;
+    } catch {
+      /* keep the configured limits */
+    }
+  }
+
+  async function sentLast24h() {
+    if (now() - quotaCache.at < 30000) return quotaCache.sent;
+    const { rows } = await pool.query("SELECT count(*)::int AS n FROM email_messages WHERE created_at > now() - interval '24 hours' AND status <> 'failed'");
+    quotaCache = { at: now(), sent: rows[0].n };
+    return quotaCache.sent;
+  }
+
+  async function suppressed(accountId, to) {
+    if (!accountId) return null;
+    const { rows } = await pool.query("SELECT reason FROM email_suppressions WHERE sub_account_id = $1 AND email_key = $2", [accountId, emailKey(to)]);
+    return rows[0]?.reason || null;
+  }
+
+  /** The From we may use, and the Reply-To that carries an address we may not send from. */
+  function senderFor(from, replyTo) {
+    const want = emailKey(from);
+    if (!want || !isValidEmail(want)) return { from: defaultFrom, replyTo };
+    if (fromDomains.has(want.split("@")[1])) return { from: want, replyTo };
+    return { from: defaultFrom, replyTo: replyTo || want };
+  }
+
+  async function claim(row, key) {
+    if (!key) {
+      await pool.query(
+        `INSERT INTO email_messages (id, sub_account_id, category, recipient_id, to_email, from_email, subject, tags) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [row.id, row.accountId, row.category, row.recipientId, row.to, row.from, row.subject, row.tags],
+      );
+      return { fresh: true, id: row.id };
+    }
+    const ins = await pool.query(
+      `INSERT INTO email_messages (id, sub_account_id, category, idempotency_key, recipient_id, to_email, from_email, subject, tags)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
+      [row.id, row.accountId, row.category, key, row.recipientId, row.to, row.from, row.subject, row.tags],
+    );
+    if (ins.rows[0]) return { fresh: true, id: row.id };
+    // the key was used before: a retryable failure may go again; a sent one is the answer; a cut-off one is not resent
+    const again = await pool.query("UPDATE email_messages SET status = 'sending', error = NULL, updated_at = now() WHERE idempotency_key = $1 AND status = 'retry' RETURNING id", [key]);
+    if (again.rows[0]) return { fresh: true, id: again.rows[0].id };
+    const { rows } = await pool.query("SELECT * FROM email_messages WHERE idempotency_key = $1", [key]);
+    return { fresh: false, existing: rows[0] };
+  }
+
+  async function send(msg = {}) {
+    const to = String(msg.to || "").trim();
+    if (!isValidEmail(to)) throw Object.assign(new Error(`Invalid recipient email address: ${to || "(none)"}`), { isStepFailure: true });
+    const subject = String(msg.subject || "").replace(/[\r\n]+/g, " ").trim().slice(0, 998) || "(no subject)";
+    if (!msg.text && !msg.html) throw Object.assign(new Error("Provide text or html content."), { isStepFailure: true });
+    const accountId = msg.accountId || null;
+    const category = String(msg.category || msg.tags?.category || "other").slice(0, 40);
+    if (!msg.skipSuppression) {
+      const why = await suppressed(accountId, to);
+      if (why) throw Object.assign(new Error(`Not sent: ${to} is on this sub-account's suppression list (${REASON_TEXT[why] || why}).`), { isStepFailure: true, suppressed: why });
+    }
+    await checkAccount();
+    if (max24h && (await sentLast24h()) >= max24h) {
+      throw Object.assign(new Error(`Email not sent: the ${max24h.toLocaleString("en-US")} emails per 24 hours allowed by Amazon SES are used up. It is sent later.`), { retryable: true, quota: true });
+    }
+    const sender = senderFor(msg.from, msg.replyTo && isValidEmail(msg.replyTo) ? msg.replyTo : null);
+    const id = `em_${newId()}`;
+    const tags = { ...(msg.tags || {}), category, ...(accountId ? { sub_account_id: accountId } : {}), ...(msg.recipientId ? { recipient_id: msg.recipientId } : {}), message_ref: id };
+    const c = await claim({ id, accountId, category, recipientId: msg.recipientId || null, to, from: sender.from, subject, tags }, msg.idempotencyKey ? String(msg.idempotencyKey).slice(0, 300) : null);
+    if (!c.fresh) {
+      const e = c.existing;
+      if (e?.status === "sent" || e?.status === "delivered") return { id: e.provider_message_id, from: e.from_email, provider: e.provider || "ses", messageRef: e.id, duplicate: true };
+      throw Object.assign(new Error("Email not sent: an earlier attempt was interrupted, so it was not sent again (it may have gone out). Use Retry to send it again."), { isStepFailure: true, interrupted: true });
+    }
+    const html = msg.html ? absolutizeFileLinks(msg.html, files) : null;
+    quotaCache.sent += 1;
+    await pacer.take();
+    let result;
+    try {
+      result = await transport.send({
+        from: sender.from, fromName: msg.fromName, to, replyTo: sender.replyTo, subject, html, text: msg.text || null,
+        headers: cleanMailHeaders(msg.headers), tags, attachments: Array.isArray(msg.attachments) ? msg.attachments : [],
+      });
+    } catch (err) {
+      const retry = err.retryable && !err.uncertain;
+      await pool.query("UPDATE email_messages SET status = $2, error = $3, updated_at = now() WHERE id = $1", [c.id, retry ? "retry" : "failed", String(err.message || err).slice(0, 500)]).catch(() => {});
+      throw err;
+    }
+    await pool.query("UPDATE email_messages SET status = 'sent', provider = $2, provider_message_id = $3, from_email = $4, updated_at = now() WHERE id = $1", [c.id, result.provider || "ses", result.id || null, result.from || sender.from]);
+    return { id: result.id || null, from: result.from || sender.from, provider: result.provider || "ses", messageRef: c.id };
+  }
+
+  return {
+    idempotent: true,
+    provider: transport.provider || "ses",
+    defaultFrom,
+    send,
+    pacer,
+    async limits() {
+      await checkAccount();
+      return { max24h, ratePerSecond: pacer.rate, sentLast24h: await sentLast24h() };
+    },
+    /** Used by the dispatcher: is the 24-hour quota used up (it waits instead of failing every row). */
+    async quotaLeft() {
+      await checkAccount();
+      if (!max24h) return Infinity;
+      return Math.max(0, max24h - (await sentLast24h()));
+    },
+  };
+}

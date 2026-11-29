@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { auth, db } from "@/lib/firebase";
 import { getEmailStatus } from "@/lib/emailService";
 import { emailSummary } from "@/lib/emailModel";
+import { pgCreateCampaign, pgUpdateCampaign, usesPgMarketing } from "@/lib/marketingApi";
 import { FormDialog, Field, NativeSelect, Segmented, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
@@ -149,7 +150,12 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
 
     setSaving(true);
     try {
-      if (editing) {
+      if (usesPgMarketing(accountId)) {
+        // Sub-account on the VPS (src/lib/marketingApi.js): the server keeps the owner and the counters.
+        const saved = editing ? await pgUpdateCampaign(accountId, campaign.id, { ...fields, last_error: null }) : await pgCreateCampaign(accountId, fields);
+        toast.success(editing ? "Campaign saved" : scheduledIso ? "Campaign scheduled" : "Campaign saved as a draft");
+        onSaved?.(saved, !editing);
+      } else if (editing) {
         // a failed campaign that is edited becomes a draft again (or scheduled), its error is cleared
         await updateDoc(doc(db, "Campaign", campaign.id), { ...fields, last_error: null, owner_uid: campaign.owner_uid || auth.currentUser?.uid || null });
         toast.success("Campaign saved");

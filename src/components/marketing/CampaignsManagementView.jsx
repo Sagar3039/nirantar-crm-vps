@@ -35,6 +35,7 @@ import {
 } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
 import { auth, db, functions } from "@/lib/firebase";
+import { pgCreateCampaign, pgDeleteCampaign, pgDispatchCampaign, pgListCampaigns, pgListEmailTemplates, pgSendCampaignTest, pgUpdateCampaign, usesPgMarketing } from "@/lib/marketingApi";
 import { Button } from "@/components/ui/button";
 import { Section, StatGrid, StatCard, EmptyState, StatusPill, Toolbar, Segmented } from "@/components/app/kit";
 import { toast } from "sonner";
@@ -85,6 +86,10 @@ export default function CampaignsManagementView({
   const loadCampaigns = async () => {
     setLoading(true);
     try {
+      if (usesPgMarketing(accountId)) {
+        setCampaigns(await pgListCampaigns(accountId));
+        return;
+      }
       const q = query(
         collection(db, "Campaign"),
         where("sub_account_id", "==", accountId)
@@ -101,6 +106,10 @@ export default function CampaignsManagementView({
 
   const loadTemplates = async () => {
     try {
+      if (usesPgMarketing(accountId)) {
+        setTemplates(await pgListEmailTemplates(accountId));
+        return;
+      }
       const q = query(
         collection(db, "EmailTemplate"),
         where("sub_account_id", "==", accountId)
@@ -144,6 +153,12 @@ export default function CampaignsManagementView({
       created_date: new Date().toISOString(),
     };
     try {
+      if (usesPgMarketing(accountId)) {
+        const saved = await pgCreateCampaign(accountId, copy);
+        setCampaigns((prev) => [saved, ...prev]);
+        toast.success(`Duplicated as "${copy.name}"`);
+        return;
+      }
       const ref = await addDoc(collection(db, "Campaign"), copy);
       setCampaigns((prev) => [{ id: ref.id, ...copy }, ...prev]);
       toast.success(`Duplicated as "${copy.name}"`);
@@ -165,11 +180,9 @@ export default function CampaignsManagementView({
     setDispatchProgress({ phase: "preparing", sent: 0, failed: 0, total: 0 });
 
     try {
-      const invokeFn = httpsCallable(functions, "dispatchCampaign");
-      const result = await invokeFn({
-        campaignId: selectedCampaign.id,
-        accountId,
-      });
+      const result = usesPgMarketing(accountId)
+        ? { data: await pgDispatchCampaign(accountId, selectedCampaign.id) }
+        : await httpsCallable(functions, "dispatchCampaign")({ campaignId: selectedCampaign.id, accountId });
 
       const data = result.data;
       setDispatchProgress({
@@ -202,7 +215,8 @@ export default function CampaignsManagementView({
   const handleToggleStatus = async (camp) => {
     const nextStatus = camp.status === "scheduled" ? "paused" : camp.scheduled_at ? "scheduled" : "draft";
     try {
-      await updateDoc(doc(db, "Campaign", camp.id), { status: nextStatus });
+      if (usesPgMarketing(accountId)) await pgUpdateCampaign(accountId, camp.id, { status: nextStatus });
+      else await updateDoc(doc(db, "Campaign", camp.id), { status: nextStatus });
       toast.success(nextStatus === "paused" ? "Schedule paused" : nextStatus === "scheduled" ? "Schedule resumed" : "Campaign is a draft again");
       setCampaigns((prev) => prev.map((c) => (c.id === camp.id ? { ...c, status: nextStatus } : c)));
     } catch (err) {
@@ -213,7 +227,7 @@ export default function CampaignsManagementView({
 
   const handleSendTest = async (camp) => {
     try {
-      const res = await httpsCallable(functions, "sendCampaignTest")({ campaignId: camp.id, accountId });
+      const res = usesPgMarketing(accountId) ? { data: await pgSendCampaignTest(accountId, camp.id) } : await httpsCallable(functions, "sendCampaignTest")({ campaignId: camp.id, accountId });
       toast.success(`Test email sent to ${res.data?.to}`);
     } catch (err) {
       toast.error(err?.message || "Could not send the test email.");
@@ -222,7 +236,8 @@ export default function CampaignsManagementView({
 
   const handleDeleteCampaign = async (id) => {
     try {
-      await deleteDoc(doc(db, "Campaign", id));
+      if (usesPgMarketing(accountId)) await pgDeleteCampaign(accountId, id);
+      else await deleteDoc(doc(db, "Campaign", id));
       toast.success("Campaign deleted");
       setCampaigns((prev) => prev.filter((c) => c.id !== id));
     } catch (err) {

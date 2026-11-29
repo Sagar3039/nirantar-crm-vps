@@ -5,6 +5,7 @@ import { functions } from "@/lib/firebase";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { buildCampaignStats } from "@/lib/campaignStatsModel";
+import { pgCampaignStats, usesPgMarketing } from "@/lib/marketingApi";
 
 /** Per-campaign results (the data comes from the getCampaignStats Cloud Function, which checks the caller's access). */
 export default function CampaignStatsDialog({ campaign, accountId, onClose }) {
@@ -14,7 +15,10 @@ export default function CampaignStatsDialog({ campaign, accountId, onClose }) {
     if (!campaign) return undefined;
     let alive = true;
     setState({ loading: true, error: null, view: null, raw: null });
-    httpsCallable(functions, "getCampaignStats")({ accountId, campaignId: campaign.id })
+    const load = usesPgMarketing(accountId)
+      ? pgCampaignStats(accountId, campaign.id).then((data) => ({ data }))
+      : httpsCallable(functions, "getCampaignStats")({ accountId, campaignId: campaign.id });
+    load
       .then((res) => { if (alive) setState({ loading: false, error: null, view: buildCampaignStats(res.data), raw: res.data }); })
       .catch((err) => { if (alive) setState({ loading: false, error: err?.message || "Could not load statistics.", view: null, raw: null }); });
     return () => { alive = false; };

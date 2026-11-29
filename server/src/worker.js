@@ -14,6 +14,7 @@ import { createConversationsContext } from "./conversations/context.js";
 import { CONVERSATION_JOB_HANDLERS } from "./conversations/routes.js";
 import { conversationsHousekeeping, createScheduledRunner, messageLastActivityHandler } from "./conversations/scheduler.js";
 import { startLeadAdsSweep } from "./routes/intake.js";
+import { startEmailWorker } from "./email/register.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -30,6 +31,8 @@ const worker = createWorker({ pool, handlers: [...defaultHandlers(), messageLast
 await worker.start({ connect });
 const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS }, log: (m) => console.warn(`[jobs] ${m}`) });
 await jobs.start({ connect });
+// Email (campaigns, bulk email, staff notification emails); registers the workflow "email" / "templates" services first.
+const email = await startEmailWorker({ pool, connect, log: (m) => console.warn(`[email] ${m}`) });
 const workflows = createWorkflowScheduler({ pool, log: (m) => console.warn(`[workflows] ${m}`) });
 await workflows.start({ connect });
 // Conversations: "Schedule send" messages (src/conversations/scheduler.js).
@@ -46,6 +49,7 @@ tidy();
 const shutdown = async () => {
   clearInterval(tidyTimer);
   await workflows.stop();
+  await email.stop();
   await scheduled.stop();
   leadAds.stop();
   await jobs.stop();

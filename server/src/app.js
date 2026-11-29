@@ -26,6 +26,7 @@ import { webhookRoutes } from "./conversations/webhooks.js";
 import { opportunityRoutes } from "./routes/opportunities.js";
 import { apiKeyRoutes } from "./routes/apiKeys.js";
 import { registerIntake, PUBLIC_CORS_PATHS } from "./routes/intake.js";
+import { createMarketingContext, marketingApiRoutes, marketingPublicRoutes, registerWorkflowEmail } from "./email/register.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -193,6 +194,10 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   /* ---- public Twilio webhooks (signature-checked, no sign-in): src/conversations/webhooks.js ------------------- */
   const conversationsCx = createConversationsContext({ pool, config });
   webhookRoutes(app, { cx: conversationsCx, identity, log: (m) => app.log.warn(m) });
+  /* ---- files, media, email (src/files, src/email): public file links, tracking, unsubscribe, SES events ---------- */
+  const marketingCx = createMarketingContext({ pool, config });
+  if (!config.workflowServices) registerWorkflowEmail(pool, marketingCx);
+  marketingPublicRoutes(app, { pool, identity, guard, HttpError, cx: marketingCx });
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 
@@ -211,6 +216,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     conversationsRoutes(api, { pool, HttpError, guard, cx: conversationsCx });
     opportunityRoutes(api, { pool, guard, HttpError });
     apiKeyRoutes(api, { pool, identity, HttpError });
+    marketingApiRoutes(api, { pool, guard, HttpError, cx: marketingCx });
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {

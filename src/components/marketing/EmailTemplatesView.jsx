@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
+import { pgCreateEmailTemplate, pgDeleteEmailTemplate, pgListEmailTemplates, pgSendTemplateTest, pgUpdateEmailTemplate, usesPgMarketing } from "@/lib/marketingApi";
 import { db, functions } from "@/lib/firebase";
 import { MERGE_TAGS, renderTemplate } from "@/lib/templateRender";
 import { SYSTEM_EMAIL_TEMPLATES, TEMPLATE_CATEGORIES } from "./systemEmailTemplates";
@@ -64,15 +65,13 @@ export default function EmailTemplatesView({ accountId }) {
     if (!accountId) return;
     setLoading(true);
     try {
-      const q = query(
-        collection(db, "EmailTemplate"),
-        where("sub_account_id", "==", accountId)
-      );
-      const snap = await getDocs(q);
+      // Sub-accounts on the VPS keep their templates there (src/lib/marketingApi.js).
+      const onVps = usesPgMarketing(accountId);
+      const snap = onVps ? null : await getDocs(query(collection(db, "EmailTemplate"), where("sub_account_id", "==", accountId)));
       getDocs(query(collection(db, "TriggerLink"), where("sub_account_id", "==", accountId)))
         .then((s) => setTriggerLinks(s.docs.map((d) => ({ id: d.id, ...d.data() }))))
         .catch(() => {});
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const list = onVps ? await pgListEmailTemplates(accountId) : snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       list.sort((a, b) => new Date(b.updated_at || b.created_at || 0) - new Date(a.updated_at || a.created_at || 0));
       setTemplates(list);
     } catch (err) {
@@ -142,7 +141,7 @@ export default function EmailTemplatesView({ accountId }) {
   const handleSendTest = async (template) => {
     setTestingId(template.id);
     try {
-      const res = await httpsCallable(functions, "sendTemplateTest")({ accountId, templateId: template.id });
+      const res = usesPgMarketing(accountId) ? { data: await pgSendTemplateTest(accountId, template.id) } : await httpsCallable(functions, "sendTemplateTest")({ accountId, templateId: template.id });
       toast.success(`Test email sent to ${res.data?.to}`);
     } catch (err) {
       toast.error(err?.message || "Could not send the test email.");
@@ -154,7 +153,8 @@ export default function EmailTemplatesView({ accountId }) {
   const handleDuplicate = async (template) => {
     try {
       const newName = `${template.name || "Email Template"} (Copy)`;
-      const docRef = await addDoc(collection(db, "EmailTemplate"), {
+      const save = (data) => (usesPgMarketing(accountId) ? pgCreateEmailTemplate(accountId, data) : addDoc(collection(db, "EmailTemplate"), data));
+      await save({
         sub_account_id: accountId,
         name: newName,
         subject: template.subject || "",
@@ -178,7 +178,8 @@ export default function EmailTemplatesView({ accountId }) {
     if (!deletingTemplate) return;
     setDeleting(true);
     try {
-      await deleteDoc(doc(db, "EmailTemplate", deletingTemplate.id));
+      if (usesPgMarketing(accountId)) await pgDeleteEmailTemplate(accountId, deletingTemplate.id);
+      else await deleteDoc(doc(db, "EmailTemplate", deletingTemplate.id));
       toast.success(`Deleted template "${deletingTemplate.name}"`);
       setDeletingTemplate(null);
       fetchTemplates();
@@ -236,7 +237,7 @@ export default function EmailTemplatesView({ accountId }) {
     setSaving(true);
     try {
       if (editingTemplate) {
-        await updateDoc(doc(db, "EmailTemplate", editingTemplate.id), {
+        await (usesPgMarketing(accountId) ? (data) => pgUpdateEmailTemplate(accountId, editingTemplate.id, data) : (data) => updateDoc(doc(db, "EmailTemplate", editingTemplate.id), data))({
           name: formData.name.trim(),
           subject: formData.subject.trim(),
           ...bodyFields,
@@ -245,7 +246,7 @@ export default function EmailTemplatesView({ accountId }) {
         });
         toast.success("Email template updated successfully");
       } else {
-        await addDoc(collection(db, "EmailTemplate"), {
+        await (usesPgMarketing(accountId) ? (data) => pgCreateEmailTemplate(accountId, data) : (data) => addDoc(collection(db, "EmailTemplate"), data))({
           sub_account_id: accountId,
           name: formData.name.trim(),
           subject: formData.subject.trim(),

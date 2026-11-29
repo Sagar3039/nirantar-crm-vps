@@ -7,6 +7,7 @@ import { getEmailStatus } from "@/lib/emailService";
 import { emailSummary } from "@/lib/emailModel";
 import { useConnectedMailboxes } from "@/hooks/useConnectedMailboxes";
 import { sendBulkTestEmail, startBulkMessage } from "@/lib/bulkMessagingApi";
+import { pgListEmailTemplates, usesPgMarketing } from "@/lib/marketingApi";
 import { useSubAccountTimeZone } from "@/lib/bulkActions";
 import { buildBulkMessagePayload, previewText, startedMessage, summarizeRecipients, toCustomValues, validateBulkMessage } from "@/lib/bulkMessagingModel";
 import {
@@ -60,7 +61,9 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
   const [sending, setSending] = useState(false);
   const [testing, setTesting] = useState(false);
   const [tried, setTried] = useState(false);
-  const mailboxes = useConnectedMailboxes({ enabled: open });
+  // A sub-account on the VPS sends through its SES sender (Gmail / Outlook sending is not on the VPS yet).
+  const onVps = usesPgMarketing(accountId);
+  const mailboxes = useConnectedMailboxes({ enabled: open && !onVps });
   const bodyRef = useRef(null);
   const uploadRef = useRef(null);
 
@@ -72,16 +75,17 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
     setAttachments([]); setPicker(null); setUploading(false);
     setSchedule(defaultScheduleForm()); setConsent(false); setSending(false); setTried(false);
     let alive = true;
-    getEmailStatus(accountId).then((s) => alive && setEmailStatus(s)).catch(() => {});
+    if (!onVps) getEmailStatus(accountId).then((s) => alive && setEmailStatus(s)).catch(() => {});
     const scoped = (c) => getDocs(query(collection(db, c), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
-    Promise.all([scoped("EmailTemplate"), scoped("TriggerLink"), scoped("CustomValue")]).then(([t, links, values]) => {
+    const templatesOf = onVps ? pgListEmailTemplates(accountId).catch(() => []) : scoped("EmailTemplate");
+    Promise.all([templatesOf, scoped("TriggerLink"), scoped("CustomValue")]).then(([t, links, values]) => {
       if (!alive) return;
       setTemplates(t.sort((a, b) => (a.name || "").localeCompare(b.name || "")));
       setTriggerLinks(links);
       setCustomValues(toCustomValues(values));
     });
     return () => { alive = false; };
-  }, [open, accountId]);
+  }, [open, accountId, onVps]);
 
   const sample = summary.eligible[0] || selectedContacts[0] || {};
   const renderedSubject = previewText(subject, sample, customValues) || "(no subject)";

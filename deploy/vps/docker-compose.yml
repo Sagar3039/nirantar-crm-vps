@@ -64,6 +64,9 @@ services:
   api:
     <<: *app
     env_file: /etc/nirantar/api.env        # DATABASE_URL (runtime role), FIREBASE_PROJECT_ID, STREAM_SECRET, ...
+    # Files (DECISIONS.md #7): served by the API (/api/v1/files/*), never by Caddy. Owned by uid 1000 (node).
+    volumes:
+      - /srv/nirantar/files/production:/srv/files
     expose: ["8080"]
     networks: [backend, web]
     mem_limit: 1g
@@ -80,6 +83,8 @@ services:
     <<: *app
     env_file: /etc/nirantar/api.env
     command: ["node", "src/worker.js"]
+    volumes:
+      - /srv/nirantar/files/production:/srv/files   # email attachments from Media Storage
     mem_limit: 512m
     healthcheck:
       disable: true

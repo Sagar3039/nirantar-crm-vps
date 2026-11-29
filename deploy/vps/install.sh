@@ -13,6 +13,8 @@ chmod 700 ./*.sh postgres/roles.sh; chmod 755 postgres/initdb/*.sh
 ./init-secrets.sh >/dev/null
 install -d -m 700 /srv/nirantar /srv/nirantar/backups
 install -d /srv/nirantar/pg/data /var/lib/nirantar /var/log/nirantar
+# Files served by the API (DECISIONS.md #7), mounted at /srv/files in api + worker; the containers run as uid 1000.
+install -d -m 750 -o 1000 -g 1000 /srv/nirantar/files /srv/nirantar/files/production /srv/nirantar/files/staging
 install -d -m 755 /opt/nirantar/web /opt/nirantar/web/releases
 # Before the first web release Caddy serves the placeholder page.
 if [ ! -e /opt/nirantar/web/current ]; then
