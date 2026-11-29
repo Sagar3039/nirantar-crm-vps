@@ -67,7 +67,7 @@ Each agent updates its own lines; branch names say where the work is until it is
   6/min per IP, 120/min per form, validation port of sites/forms.js, contact through repo/contacts.js, FormSubmission
   row with outbox form_submission.created, activity). Still to do: staff notification e-mail (needs SES, phase 4),
   site page rendering / `/track` / conversions, the form builder writes (forms are loaded from the export).
-- [ ] **9. Payments** (Razorpay; Stripe legacy read-only).
+- [~] **9. Payments + platform billing** (branch `billing`, [BILLING.md](BILLING.md)): plans / entitlements / trial / dunning / locks / retention sweep, usage metering + wallets (whoPays), GST invoices + PDFs, notices via SES, admin endpoints (manual payments); sub-account invoices, estimates, links, products, coupons, credit notes, subscriptions, recurring, reminders, overdue events; `manual` provider + Razorpay adapter and webhook behind config (off); importer step `billing`; front-end flag `VITE_BILLING_BACKEND`. Still to do: gateway charging, SaaS mode, add-ons / pause, GSTR-1, usage call sites in conversations / email.
 - [~] **10. Tenancy, users, team, billing locks**: reads done on branch `tenancy` (below); writes not started.
 - [~] **11. Storage / media**: export and mirror tooling on branch `migration-auth-storage` (AUTH_STORAGE.md); the 11
   objects copied to `/srv/nirantar/files/staging` (uid 1000, not web-public; `migration/importer/files-to-vps.sh`); the
