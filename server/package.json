@@ -1,0 +1,24 @@
+{
+  "name": "nirantar-crm-api",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Nirantar CRM API on the VPS: PostgreSQL system of record (contacts and companies first).",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "worker": "node src/worker.js",
+    "migrate": "node src/db/migrate.js",
+    "test": "node --test --test-concurrency=1 --test-timeout=180000 test/"
+  },
+  "dependencies": {
+    "fastify": "5.6.2",
+    "firebase-admin": "13.6.0",
+    "pg": "8.16.3"
+  },
+  "devDependencies": {
+    "embedded-postgres": "17.12.0-beta.19"
+  }
+}

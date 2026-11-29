@@ -1,0 +1,4 @@
+node_modules/
+.pgtest/
+.env
+!.env.example
