@@ -4,7 +4,8 @@
  * firestore.rules (canReadTenantDoc, canWriteTenantDoc, TenantLock, maintenance mode). Keep the two in step: the tests in
  * test/permissions.test.js spell out each case of the Firebase version.
  *
- * Inputs are plain objects read from Firestore (read-only) by src/auth/firebase.js:
+ * Inputs are plain objects shaped like the Firestore documents, read from PostgreSQL (migrations/003_tenancy.sql) by
+ * src/auth/firebase.js:
  *   profile    Users/{uid}       role, status, agency_id, assigned_subaccounts, subaccount_access, permissions, restrict_assigned_data
  *   subAccount SubAccount/{id}   id, agency_id, owner_uid
  *   locks      { users, all }    TenantLock/{id} and TenantLock/{id}__all exist
@@ -147,6 +148,31 @@ export function checkLocks({ profile, subAccount, locks = {}, maintenance = fals
   if (locks.users && !isAgencyOwnerOf(profile, subAccount)) return deny("This sub-account is locked. Contact your agency.", 423, "locked");
   if (write && maintenance) return deny("The platform is in maintenance mode; changes are paused for a few minutes.", 503, "maintenance");
   return ok;
+}
+
+/**
+ * firestore.rules `match /SubAccount/{id}` read, plus everyone guard.requireAccountAccess lets in (cross-agency
+ * invitations via subaccount_access): who may see a sub-account's document (switcher, settings header). The rule:
+ * platform admin; agency owner of its agency; an active user it is assigned to, who owns it (owner_uid), or whose
+ * VERIFIED token email is its owner_email. Locks do not hide the document (the app shows the lock screen instead).
+ */
+export function canReadSubAccount({ uid, token, profile, subAccount }) {
+  if (!subAccount || !profile || profile.status !== "active") return false;
+  if (token?.chat_session || String(uid || "").startsWith("chat_")) return false;
+  if (isPlatformAdmin(profile)) return true;
+  if (isAgencyOwnerOf(profile, subAccount)) return true;
+  if (assignedSubaccountsOf(profile).includes(subAccount.id)) return true;
+  if (isSubAccountOwnerOf(subAccount, uid)) return true;
+  const email = token?.email_verified === true && typeof token.email === "string" ? token.email.trim().toLowerCase() : null;
+  if (email && String(subAccount.owner_email || "").toLowerCase() === email) return true; // stored lower-cased
+  return checkActiveUser(token, profile).ok && checkAccountAccess({ uid, profile, accountId: subAccount.id, subAccount }).ok;
+}
+
+/** firestore.rules `match /Agency/{id}` read: platform admin, or an active user of that agency. */
+export function canReadAgency({ uid, token, profile }, agencyId) {
+  if (!agencyId || !profile || profile.status !== "active") return false;
+  if (token?.chat_session || String(uid || "").startsWith("chat_")) return false;
+  return isPlatformAdmin(profile) || profile.agency_id === agencyId;
 }
 
 /** "Only assigned data" (Users.restrict_assigned_data) for this caller in this sub-account: true = filter by assigned_to. */

@@ -21,7 +21,7 @@ checks, profile reads, the one-time export) and nothing else.
    |
    +--> api (Node 22, Fastify)  --pg pool-->  PostgreSQL 17  <--LISTEN/NOTIFY-- api (SSE hub)
    |        | verifyIdToken (Google public keys)                    ^
-   |        | read-only: Users, SubAccount, TenantLock (Firestore)  |
+   |        | tenancy (users, sub_accounts, locks) in PostgreSQL     |
    |                                                                 |
    +--> worker (same image)  --claims outbox rows--------------------+
             handlers: audit log, last activity, (later) workflows, counters, ...
@@ -180,10 +180,12 @@ Design (`server/migrations/002_outbox.sql`, `src/events/worker.js`, `src/events/
 
 * **Identity**: Firebase Auth stays. The API verifies the ID token with `firebase-admin` `verifyIdToken` (signature
   against Google's public keys; no write ever). Website-chat tokens (`chat_session`, uid `chat_...`) are refused.
-* **Profile and tenant data** stay in Firestore for now; the API reads `Users/{uid}`, `SubAccount/{id}`,
-  `TenantLock/{id}` and `{id}__all`, `SystemSettings/platform_config` with a service account that only has
-  **Cloud Datastore Viewer**, cached 30 s (a removed role applies within 30 s; the Firebase rules apply it at once.
-  Owner decision: shorter TTL vs Firestore read cost).
+* **Profile and tenant data** live in PostgreSQL (`server/migrations/003_tenancy.sql`: `users`,
+  `user_subaccount_access`, `agencies`, `sub_accounts`, `tenant_locks`, `platform_settings`), loaded from the read-only
+  Firestore export of `Users`, `Agency`, `SubAccount`, `TenantLock`, `SystemSettings` (DECISIONS.md #8: no service
+  account, the API never reads Firestore). The token check uses Google's public certificates only
+  (`server/src/auth/firebase.js`). Reads cached 30 s (DECISIONS.md #5). Until tenancy writes move too, the tables
+  must be re-loaded from a fresh export whenever roles / invitations change in Firebase (docs/vps/ROADMAP_STATUS.md).
 * **Rules** (`server/src/auth/permissions.js`, a port of `functions/src/lib/guard.js` + the Contact / Company blocks of
   `firestore.rules`, covered case by case in `server/test/permissions.test.js`):
   * active profile with a known role (`requireActiveUser`);

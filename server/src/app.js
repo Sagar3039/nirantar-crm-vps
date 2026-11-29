@@ -1,6 +1,6 @@
 /**
  * The HTTP API (Fastify). buildApp({ pool, identity, hub, config }) -> fastify instance (not listening).
- *   identity: { verifyToken(idToken), loadAccess(uid, accountId) }   src/auth/firebase.js (tests pass a fake)
+ *   identity: { verifyToken(idToken), loadAccess(uid, accountId) }   src/auth/firebase.js (Google public keys + PostgreSQL tenancy)
  *   hub:      src/events/hub.js (live updates)
  * Routes: see docs/vps/DESIGN.md "API surface". Every /v1 route needs `Authorization: Bearer <Firebase ID token>`,
  * except the SSE stream, which takes a short-lived signed ticket (EventSource cannot send headers).
@@ -13,6 +13,7 @@ import { InputError, parseContactInput, parseCompanyInput, contactDoc, companyDo
 import { isId, newId } from "./lib/ids.js";
 import * as contacts from "./repo/contacts.js";
 import * as companies from "./repo/companies.js";
+import { tenancyRoutes } from "./routes/tenancy.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -174,6 +175,9 @@ export function buildApp({ pool, identity, hub, config }) {
       if (/^\/v1\/accounts\/[^/]+\/stream(\?|$)/.test(req.url)) return; // ticket instead
       await authenticate(req);
     });
+
+    /* tenancy reads: /me, /agencies/:id, /accounts/:id (src/routes/tenancy.js) */
+    tenancyRoutes(api, { pool, HttpError });
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {

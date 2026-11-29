@@ -13,9 +13,8 @@ export function loadConfig(env = process.env) {
     corsOrigins: list(env.CORS_ORIGINS),
     // Firebase project whose ID tokens are accepted (identity provider during the migration). Read-only use.
     firebaseProjectId: env.FIREBASE_PROJECT_ID || "",
-    // Service-account JSON path for READ-ONLY Firestore reads of Users / SubAccount / TenantLock (role: Cloud Datastore Viewer).
-    googleCredentials: env.GOOGLE_APPLICATION_CREDENTIALS || "",
-    // How long a Users / SubAccount read is reused (a changed role applies after at most this long).
+    // No Google credentials: tokens are checked with Google's public keys, tenancy is read from PostgreSQL (DECISIONS.md #8).
+    // How long a profile / sub-account / lock read is reused (a changed role applies after at most this long).
     profileTtlMs: num(env.PROFILE_TTL_MS, 30000),
     // "Only assigned data" also limits contacts (Firebase applies it to opportunities only; see DESIGN.md).
     restrictAssignedContacts: bool(env.RESTRICT_ASSIGNED_CONTACTS, false),

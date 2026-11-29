@@ -28,7 +28,7 @@ const hub = createHub({
 });
 await hub.start();
 
-const app = buildApp({ pool, identity: createFirebaseIdentity(config), hub, config });
+const app = buildApp({ pool, identity: createFirebaseIdentity(config, { pool }), hub, config });
 await app.listen({ port: config.port, host: config.host });
 
 const shutdown = async () => {
