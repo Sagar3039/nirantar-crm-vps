@@ -24,6 +24,8 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 KEY="${KEY:-$HOME/.ssh/nirantar_vps_ed25519}"
 HOST="${HOST:-deploy@189.72.185.30}"
 EXPORT_BASE="${EXPORT_BASE:-C:/nirantar-migration-data/firestore}"
+# own SSH tunnel port for to-vps.sh (15432 is the importer default other tools use)
+export LPORT="${LPORT:-15461}"
 
 ENV="${1:?usage: cutover.sh <staging|production> <step> <sub-account> [options]}"; STEP="${2:?step}"; ACC="${3:?sub-account id}"; shift 3
 [[ "$ACC" =~ ^[A-Za-z0-9_-]{1,128}$ ]] || { echo "invalid sub-account id" >&2; exit 2; }

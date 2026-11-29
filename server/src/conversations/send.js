@@ -57,15 +57,9 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
   if (!M.isLikelyPhone(rawTo)) throw new InputError(`"${rawTo}" doesn't look like a valid phone number.`);
   if (body.length > 1600) throw new InputError("Message is too long (max 1600 characters).");
   if (rawTo.startsWith("whatsapp:") && whatsappRouter) {
-    // The sub-account's own Meta WhatsApp account (whoPays: customer): locks only, metered with charge 0.
-    if (cx.billing) {
-      try { await cx.billing.checkNotLocked(accountId); } catch (err) { throw billingRefusal(err); }
-    }
+    // Meta WhatsApp meters itself (src/meta billingImpl: lock / wallet check, usage, refunds on failed statuses).
     const viaMeta = await whatsappRouter(accountId, { to: rawTo, message: body, mediaUrls: media, contactId: contact?.id || null });
-    if (viaMeta) {
-      if (cx.billing && viaMeta.sid) await cx.billing.recordSms(accountId, { sid: viaMeta.sid, body, isWhatsApp: true, account: "customer" });
-      return { ...viaMeta, formattedFrom: viaMeta.formattedFrom || null, fromSource: "whatsapp_cloud", cred: null };
-    }
+    if (viaMeta) return { ...viaMeta, formattedFrom: viaMeta.formattedFrom || null, fromSource: "whatsapp_cloud", cred: null };
   }
   if (!cx.rateLimit.take(`sms:${accountId}`, SMS_RATE_LIMIT_PER_MINUTE)) {
     throw new SendError(429, "resource-exhausted", `Too many messages: at most ${SMS_RATE_LIMIT_PER_MINUTE} a minute from this sub-account. Try again in a moment.`);

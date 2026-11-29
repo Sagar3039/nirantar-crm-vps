@@ -140,6 +140,9 @@ describe("apps modules send through the metered paths", () => {
       const src = fs.readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
       assert.doesNotMatch(src, /\/Messages\.json|SendEmail|sesv2|createSesTransport/, `${f} sends on its own`);
     }
+    // WhatsApp Cloud / Messenger (src/meta) meter through billing/metering.js themselves: usage, lock check, refunds
+    const meta = fs.readFileSync(new URL("../src/meta/index.js", import.meta.url), "utf8");
+    for (const fn of ["assertCanSend", "recordUsage", "refundFailedMessage"]) assert.ok(meta.includes(`${fn}(`),`src/meta does not call ${fn}`);
     const { deliverSms } = await import("../src/conversations/send.js");
     const { createConversationsContext } = await import("../src/conversations/context.js");
     const cx = createConversationsContext({ pool: db.pool, config: { credentialsKey: KEY, publicBaseUrl: BASE, twilioFetch: fakeFetch, billing } });

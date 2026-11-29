@@ -28,6 +28,13 @@ const PUBLIC = {
   "GET /v1/public/chat/:op": "website chat: visitor session token",
   "POST /v1/public/chat/:op": "website chat: visitor session token",
   "GET /v1/public/chat/messages": "website chat: visitor session token",
+  "GET /hooks/meta": "Meta webhook verify token",
+  "POST /hooks/meta": "Meta X-Hub-Signature-256 (app secret)",
+  "GET /hooks/whatsapp": "WhatsApp Cloud webhook verify token",
+  "POST /hooks/whatsapp": "WhatsApp Cloud X-Hub-Signature-256",
+  "GET /hooks/meta/oauth": "Facebook Login redirect: OAuth state signed by the API",
+  "GET /hooks/social/oauth": "Social Planner OAuth redirect: signed state",
+  "POST /v1/public/social/invite": "Social Planner client invite: random invite token",
   "GET /metrics": "METRICS_TOKEN bearer; Caddy keeps it off the public site",
   "POST /v1/hooks/workflows/:automationId/:secret": "per-workflow secret in the URL (timing-safe), rate limited",
   "GET /v1/public/booking/:accountId/:slug": "public booking page (published calendars only)",
@@ -134,10 +141,11 @@ after(async () => {
 // Callables take the sub-account / agency in the body (the Firebase callable data): name this agency's.
 // Action dispatchers check the action name first (not a permission question): give each a real one.
 const ACTION = { subAccountContact: "options", customSchema: "save_value" };
+const OP = { socialPlanner: "status" };
 const bodyFor = (url) => {
   if (!url.startsWith("/v1/callables/")) return "{}";
   const name = url.slice("/v1/callables/".length);
-  return JSON.stringify({ accountId: "S1", agencyId: "A1", subAccountId: "S1", token: "x1", uid: "x1", inviteId: "x1", action: ACTION[name] || "get" });
+  return JSON.stringify({ accountId: "S1", agencyId: "A1", subAccountId: "S1", token: "x1", uid: "x1", inviteId: "x1", action: ACTION[name] || "get", op: OP[name] || "get" });
 };
 const hit = (method, url, headers = {}) => app.inject({ method, url, headers: { ...headers, ...(["POST", "PATCH", "PUT"].includes(method) ? { "content-type": "application/json" } : {}) }, ...(["POST", "PATCH", "PUT"].includes(method) ? { payload: bodyFor(url) } : {}) });
 const key = (r) => `${r.method} ${r.url}`;
