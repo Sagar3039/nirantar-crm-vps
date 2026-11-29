@@ -15,12 +15,12 @@ const sms = [];
 const billing = [];
 let reply = "We are open 9 to 5.";
 const aiFetch = async (url, init) => {
-  calls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
-  if (reply === null) return new Response(JSON.stringify({ error: { message: "overloaded" } }), { status: 529 });
-  return new Response(JSON.stringify({ model: "claude-opus-5-5", stop_reason: "end_turn", content: [{ type: "text", text: reply }], usage: { input_tokens: 10, output_tokens: 5 } }), { status: 200 });
+  calls.push({ url: String(url), headers: Object.fromEntries(new Headers(init.headers)), body: JSON.parse(init.body) });
+  if (reply === null) return new Response(JSON.stringify({ error: { message: "overloaded" } }), { status: 529, headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify({ model: "claude-opus-5-5", stop_reason: "end_turn", content: [{ type: "text", text: reply }], usage: { input_tokens: 10, output_tokens: 5 } }), { status: 200, headers: { "content-type": "application/json" } });
 };
 const config = {
-  logger: false, streamSecret: "s", corsOrigins: [], publicBaseUrl: "https://crm.example.test", emailTransport: null, aiFetch,
+  logger: false, streamSecret: "s", corsOrigins: [], publicBaseUrl: "https://crm.example.test", emailTransport: null, aiFetch, aiMaxRetries: 0,
   aiDeps: {
     checkModule: async () => null, checkCanSend: async () => ({}),
     authorizeAi: async (a, ref) => { billing.push(["authorize", ref]); }, releaseAi: async (a, ref, why) => { billing.push(["release", ref, why]); }, recordAiMessage: async (a, ref) => { billing.push(["record", ref]); },
@@ -41,13 +41,13 @@ after(async () => { await app?.close(); await db?.stop(); });
 const call = (name, body, uid = "agencyOwner") => app.inject({ method: "POST", url: `/v1/callables/${name}`, headers: auth(uid), payload: { accountId: "S1", ...body } });
 const agent = { name: "Front desk", status: "active", channels: ["sms"], mode: "auto", prompt: "Be brief.", knowledge: { text: "Open 9-5 weekdays." }, max_auto_replies_per_contact_per_day: 1 };
 
-test("the fetch client speaks the Messages API", async () => {
-  const c = anthropicClient("k", aiFetch);
+test("the SDK client speaks the Messages API", async () => {
+  const c = anthropicClient("k", aiFetch, { maxRetries: 0 });
   const r = await c.beta.messages.create({ model: "claude-opus-5-5", max_tokens: 10, betas: ["server-side-fallback-2026-07-01"], messages: [{ role: "user", content: "hi" }] });
   assert.equal(r.content[0].text, reply);
   const last = calls.at(-1);
   assert.equal(last.url, "https://api.anthropic.com/v1/messages");
-  assert.equal(last.headers["x-api-key"], "k");
+  assert.equal(last.headers.authorization, "Bearer k"); // the official SDK (src/ai/client.js)
   assert.equal(last.headers["anthropic-beta"], "server-side-fallback-2026-07-01");
   assert.equal("betas" in last.body, false);
 });

@@ -1,7 +1,7 @@
 /**
  * Conversation AI (AI agents) and the workflow AI step on the VPS (docs/vps/APPS.md). functions/src/growth/aiAgents.js
  * is vendored unchanged (./vendor/aiAgents.cjs); its `deps` are pointed at the VPS:
- *   Claude          the Messages API over fetch (no SDK dependency), same model / parameters as Firebase
+ *   Claude          the official SDK (src/ai/client.js), same model / parameters as Firebase
  *   key             ANTHROPIC_API_KEY, else PlatformSecret/ai.anthropic_api_key_sealed (sealed with CREDENTIALS_KEY by the
  *                   importer; never printed), re-read every 5 minutes
  *   SMS / WhatsApp  conversations deliverSms; email replies need a connected mailbox (not on the VPS yet -> suggestion)
@@ -34,6 +34,7 @@ import { automatedSendsOff } from "../workflows/services.js";
 import { renderFor } from "../workflows/context.js";
 import { updateContact } from "../repo/contacts.js";
 import { parseContactInput, contactDoc } from "../lib/contactModel.js";
+import { createAnthropicClient } from "../ai/client.js";
 
 const require = createRequire(import.meta.url);
 const V = require("./vendor/aiAgents.cjs");
@@ -42,25 +43,12 @@ registerCollections({ AIAgent: "app_ai_agents", AISuggestion: "app_ai_suggestion
 
 export const MODEL = V.MODEL;
 
-/** The Anthropic Messages API over fetch: the `client.beta.messages.create(params)` surface the vendored code calls. */
-export function anthropicClient(apiKey, fetchImpl = fetch) {
-  return {
-    beta: {
-      messages: {
-        async create({ betas = [], ...body }) {
-          const res = await fetchImpl("https://api.anthropic.com/v1/messages", {
-            method: "POST",
-            headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01", ...(betas.length ? { "anthropic-beta": betas.join(",") } : {}) },
-            body: JSON.stringify(body),
-            signal: AbortSignal.timeout(120000),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw Object.assign(new Error(data?.error?.message || `Anthropic API error ${res.status}`), { status: res.status });
-          return data;
-        },
-      },
-    },
-  };
+/**
+ * The Anthropic client the vendored code calls (`client.beta.messages.create(params)`): the official SDK through the
+ * shared factory in src/ai/client.js. `fetchImpl` is a fake Messages API in tests.
+ */
+export function anthropicClient(apiKey, fetchImpl, { maxRetries } = {}) {
+  return createAnthropicClient({ apiKey, fetch: fetchImpl, maxRetries, timeout: 120000 });
 }
 
 class AiError extends Error {
@@ -94,7 +82,7 @@ export function configureAi(pool, config = {}, env = process.env) {
       conversations ||= createConversationsContext({ pool, config });
       return deliverSms(conversations, accountId, { to, message });
     },
-    createClient: (apiKey) => anthropicClient(apiKey, config.aiFetch || fetch),
+    createClient: (apiKey) => anthropicClient(apiKey, config.aiFetch, { maxRetries: config.aiMaxRetries }),
     apiKey: () => {
       if (Date.now() - st.loadedAt > 5 * 60 * 1000) loadKey();
       return st.key;
@@ -127,6 +115,15 @@ const ready = async (pool, config) => {
   if (!state.loadedAt) await state.loadKey();
   return state;
 };
+
+/** The Anthropic key (env or sealed platform secret), "" when AI is not set up. Shared with AI assist (src/aiAssist). */
+export async function aiApiKey(pool, config = {}) {
+  await ready(pool, config);
+  return V.deps.apiKey();
+}
+
+/** Plan gate shared with AI assist: throws (code permission-denied / failed-precondition) unless the plan has ai_agents. */
+export const checkAiPlan = (accountId) => V.deps.checkModule(accountId);
 
 /* ---- inbound: outbox handler + worker queue --------------------------------------------------------------------- */
 
