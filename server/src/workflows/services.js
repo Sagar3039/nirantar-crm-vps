@@ -49,11 +49,26 @@ export const guardedHttp = {
   },
 };
 
+/**
+ * AUTOMATED_SENDS=off (staging: a copy of real customer data with real Twilio / SES credentials): workflow texts and
+ * emails fail with a clear step message instead of reaching a customer. A person's own send is not affected.
+ */
+export const automatedSendsOff = (env = process.env) => String(env.AUTOMATED_SENDS || "").toLowerCase() === "off";
+const switchedOff = (what) => ({
+  idempotent: true,
+  async send() {
+    const err = new Error(`${what} is turned off in this environment (AUTOMATED_SENDS=off, staging) - nothing was sent.`);
+    err.isStepFailure = true;
+    throw err;
+  },
+});
+
 /** Services for a runner: explicit ones (tests) over registered ones over the defaults. */
 export function workflowServices(overrides = {}, env = process.env) {
+  const off = automatedSendsOff(env);
   return {
-    sms: overrides.sms || registered.sms || notSetUp("SMS / WhatsApp sending"),
-    email: overrides.email || registered.email || createSesEmailService(env) || notSetUp("Email sending (set WORKFLOW_EMAIL_FROM and the AWS credentials)"),
+    sms: off ? switchedOff("Automated SMS / WhatsApp") : overrides.sms || registered.sms || notSetUp("SMS / WhatsApp sending"),
+    email: off ? switchedOff("Automated email") : overrides.email || registered.email || createSesEmailService(env) || notSetUp("Email sending (set WORKFLOW_EMAIL_FROM and the AWS credentials)"),
     http: overrides.http || registered.http || guardedHttp,
     templates: overrides.templates || registered.templates || null,
     now: overrides.now || (() => Date.now()),

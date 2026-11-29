@@ -23,6 +23,9 @@ import { cleanRow } from "./lib/importModel.js";
 import { createConversationsContext } from "./conversations/context.js";
 import { conversationsRoutes } from "./conversations/routes.js";
 import { webhookRoutes } from "./conversations/webhooks.js";
+import { createWorkflowSmsService } from "./conversations/workflowSms.js";
+import { workflowServices } from "./workflows/services.js";
+import { activityDoc } from "./conversations/model.js";
 import { opportunityRoutes } from "./routes/opportunities.js";
 import { apiKeyRoutes } from "./routes/apiKeys.js";
 import { registerIntake, PUBLIC_CORS_PATHS } from "./routes/intake.js";
@@ -41,6 +44,9 @@ const MAX_JOB_IDS = 100000;
 const JOB_BODY_LIMIT = 4 * 1024 * 1024;
 const IMPORT_MODES = ["create", "create_update", "update", "create_all"];
 const TICKET_TTL_S = 60;
+
+/** An activities row as the contact page reads it (the Activity document + body / created_by as before). */
+const noteOut = (r) => ({ ...activityDoc(r), body: r.body, created_by: r.sender_id ?? r.data?.created_by ?? null });
 
 const arr = (v) => (v === undefined ? [] : Array.isArray(v) ? v : String(v).split(",")).map((s) => String(s).trim()).filter(Boolean);
 const flag = (v) => v === "1" || v === "true" || v === true;
@@ -205,7 +211,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
 
     /* tenancy reads: /me, /agencies/:id, /accounts/:id (src/routes/tenancy.js) */
     tenancyRoutes(api, { pool, HttpError });
-    workflowRoutes(api, { pool, guard, HttpError, services: config.workflowServices, publicApiUrl: config.publicApiUrl });
+    // Workflow steps text through the conversations send path (sender rules, idempotency keys); tests pass fakes.
+    workflowRoutes(api, { pool, guard, HttpError, services: config.workflowServices || workflowServices({ sms: createWorkflowSmsService(conversationsCx) }), publicApiUrl: config.publicApiUrl });
 
     /* conversations, SMS, voice (src/conversations/routes.js) */
     conversationsRoutes(api, { pool, HttpError, guard, cx: conversationsCx });
@@ -341,11 +348,12 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       const ctx = await guard(req, req.params.accountId, VIEW);
       const c = await contacts.getContact(pool, ctx.accountId, req.params.id);
       if (!c || (ctx.onlyAssignedUid && c.assigned_to !== ctx.onlyAssignedUid)) throw new HttpError(404, "not-found", "Contact not found.");
+      // activities is the one Activity table (migration 102): notes, tasks, messages, calls, form / lead-ad entries.
       const { rows } = await pool.query(
-        "SELECT * FROM contact_activities WHERE sub_account_id = $1 AND contact_id = $2 ORDER BY created_at DESC, id DESC LIMIT 200",
+        "SELECT * FROM activities WHERE sub_account_id = $1 AND contact_id = $2 ORDER BY created_at DESC, id DESC LIMIT 200",
         [ctx.accountId, req.params.id],
       );
-      return { activities: rows.map((a) => ({ ...a.data, id: a.id, contact_id: a.contact_id, sub_account_id: a.sub_account_id, type: a.type, body: a.body, created_date: a.created_at.toISOString(), created_by: a.created_by })) };
+      return { activities: rows.map(noteOut) };
     });
 
     api.post("/accounts/:accountId/contacts/:id/notes", async (req, reply) => {
@@ -356,12 +364,13 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
         const c = await contacts.getContact(db, ctx.accountId, req.params.id);
         if (!c || (ctx.onlyAssignedUid && c.assigned_to !== ctx.onlyAssignedUid)) throw new HttpError(404, "not-found", "Contact not found.");
         const { rows } = await db.query(
-          "INSERT INTO contact_activities (id, sub_account_id, contact_id, type, body, created_by) VALUES ($1, $2, $3, 'note', $4, $5) RETURNING *",
-          [newId(), ctx.accountId, c.id, body, ctx.uid],
+          `INSERT INTO activities (id, sub_account_id, agency_id, contact_id, type, direction, status, body, sender_id, data)
+           VALUES ($1, $2, $3, $4, 'note', 'internal', 'completed', $5, $6, $7) RETURNING *`,
+          [newId(), ctx.accountId, c.agency_id || null, c.id, body, ctx.uid, { owner_email: ctx.token?.email || "", sender_name: String(ctx.actor?.name || "") }],
         );
         return rows[0];
       });
-      return reply.code(201).send({ activity: { id: row.id, contact_id: row.contact_id, type: row.type, body: row.body, created_date: row.created_at.toISOString() } });
+      return reply.code(201).send({ activity: noteOut(row) });
     });
 
     api.get("/accounts/:accountId/tags", async (req) => {
@@ -479,7 +488,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       const only = ctx.onlyAssignedUid;
       const row = await tx(ctx, async (db) => {
         const { rows } = await db.query(
-          `UPDATE contact_activities a SET body = $4, data = a.data || jsonb_build_object('edited_at', now(), 'edited_by', $5::text)
+          `UPDATE activities a SET body = $4, data = a.data || jsonb_build_object('edited_at', now(), 'edited_by', $5::text), updated_at = now()
             FROM contacts c
             WHERE a.sub_account_id = $1 AND a.contact_id = $2 AND a.id = $3 AND a.type = 'note'
               AND c.id = a.contact_id AND c.deleted_at IS NULL${only ? " AND c.assigned_to = $6" : ""}
@@ -489,13 +498,13 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
         return rows[0];
       });
       if (!row) throw new HttpError(404, "not-found", "Note not found.");
-      return { activity: { ...row.data, id: row.id, contact_id: row.contact_id, type: row.type, body: row.body, created_date: row.created_at.toISOString() } };
+      return { activity: noteOut(row) };
     });
     api.delete("/accounts/:accountId/contacts/:id/notes/:noteId", async (req) => {
       const ctx = await noteGuard(req, "edit");
       const only = ctx.onlyAssignedUid;
       const n = await tx(ctx, async (db) => (await db.query(
-        `DELETE FROM contact_activities a USING contacts c
+        `DELETE FROM activities a USING contacts c
           WHERE a.sub_account_id = $1 AND a.contact_id = $2 AND a.id = $3 AND a.type = 'note' AND c.id = a.contact_id${only ? " AND c.assigned_to = $4" : ""}`,
         [ctx.accountId, req.params.id, req.params.noteId, ...(only ? [only] : [])],
       )).rowCount);

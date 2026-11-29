@@ -245,7 +245,7 @@ describe("triggers and actions", () => {
     assert.equal(F.sms[0].message, "Hi Asha!");
     assert.equal(F.sms[0].idempotencyKey, `${run.id}:${wf.steps[1].id}:2`);
     assert.equal(F.email[0].text, "Hello Asha");
-    const acts = await q("SELECT type, data FROM contact_activities WHERE contact_id = $1 ORDER BY created_at", [c.id]);
+    const acts = await q("SELECT type, data FROM activities WHERE contact_id = $1 ORDER BY created_at", [c.id]);
     assert.deepEqual(acts.map((a) => a.type).sort(), ["email", "sms"]);
     assert.equal(acts[0].data.automation_run_id, run.id);
     const a = await automationRow(wf);
@@ -369,7 +369,7 @@ describe("triggers and actions", () => {
     await pump();
     await ok("POST", `/v1/accounts/S1/contacts/${c1.id}/notes`, { body: "not a reply" }, "agencyOwner", 201).catch(() => null);
     // The conversations module writes inbound messages; here an Activity row with the same shape.
-    await db.pool.query("INSERT INTO contact_activities (id, sub_account_id, contact_id, type, body, data) VALUES ('in1', 'S1', $1, 'sms', 'yes please', '{\"direction\":\"inbound\"}')", [c1.id]);
+    await db.pool.query("INSERT INTO activities (id, sub_account_id, contact_id, type, direction, body) VALUES ('in1', 'S1', $1, 'sms', 'inbound', 'yes please')", [c1.id]);
     await pump();
     const [r1] = await q("SELECT * FROM automation_runs WHERE contact_id = $1 AND automation_id = $2", [c1.id, wf.id]);
     assert.equal(r1.status, "success", JSON.stringify(r1.steps));
@@ -388,7 +388,7 @@ describe("triggers and actions", () => {
     const wf = await flow({ name: "Stop", triggers: [trig("tag_added", { tag: "stopme" })], steps: [action("send_sms", { mode: "inline", body: "Hi" }), wait({ mode: "duration", amount: 3, unit: "days" }), action("add_tag", { tag: "never" })], settings: { stop_on_response: true } });
     const c = await contact({ first_name: "S", phone: "+919811111111", tags: ["stopme"] });
     await pump();
-    await db.pool.query("INSERT INTO contact_activities (id, sub_account_id, contact_id, type, body, data) VALUES ('in2', 'S1', $1, 'sms', 'who is this', '{\"direction\":\"inbound\"}')", [c.id]);
+    await db.pool.query("INSERT INTO activities (id, sub_account_id, contact_id, type, direction, body) VALUES ('in2', 'S1', $1, 'sms', 'inbound', 'who is this')", [c.id]);
     await pump();
     const [run] = await runsOf(wf);
     assert.equal(run.status, "stopped");
@@ -475,8 +475,9 @@ describe("triggers and actions", () => {
     assert.deepEqual(assignees, ["staff", "staff2"], "round robin alternates");
     assert.ok(r1.goal_reached_at);
     assert.equal((await automationRow(wf)).goal_count, 2);
-    const [task] = await q("SELECT data FROM contact_activities WHERE contact_id = $1 AND type = 'task'", [c1.id]);
-    assert.equal(task.data.status, "pending");
+    const [task] = await q("SELECT status, direction, data FROM activities WHERE contact_id = $1 AND type = 'task'", [c1.id]);
+    assert.equal(task.status, "pending");
+    assert.equal(task.data.automation_id, wf.id);
     await unpublish(wf);
   });
 

@@ -4,9 +4,12 @@
  *
  *   entity_type        Firestore collection     detector                          written by
  *   contact            Contact                  detectContactEvents               contacts (this repo)
- *   activity           Activity                 detectActivityEvents              contact_activities (notes, tasks, ...)
- *   message            Activity (inbound msgs)  detectActivityEvents              conversations module (its table + outbox trigger)
- *   deal               Deal                     detectDealEvents                  opportunities module
+ *   activity           Activity                 detectActivityEvents              (legacy topic; migration 102 folded contact_activities into activities)
+ *   message            Activity                 detectActivityEvents              `activities` (messages, calls, notes, tasks: one table, outbox message.*)
+ *   deal               Deal                     detectDealEvents                  opportunities module (deal.created / updated / deleted; the derived
+ *                                                                                  deal.stage_changed / status_changed / assigned rows are skipped: the
+ *                                                                                  detector diffs before / after itself)
+ *   lead_ad            LeadAdsLead              (lead_ad.saved)                   lead ads (302_public_intake.sql): facebook_lead_form_submitted
  *   appointment        Appointment              detectAppointmentEvents           calendars module
  *   form_submission    FormSubmission           detectFormSubmissionEvents        sites / forms module
  *   campaign_recipient CampaignRecipient        detectCampaignRecipientEvents     email / campaigns module (opens, clicks, bounces)
@@ -22,6 +25,8 @@
  * engine works from the event record only (registerRecordProvider).
  */
 import { contactDoc } from "../lib/contactModel.js";
+import { dealDoc, pipelineDoc } from "../lib/dealModel.js";
+import { activityDoc as activityRowDoc } from "../conversations/model.js";
 import { engine } from "./engine.js";
 
 const iso = (v) => (v instanceof Date ? v.toISOString() : v);
@@ -55,18 +60,38 @@ export function activityDoc(row) {
   };
 }
 
-/** Inbound / outbound messages of the conversations module -> the Activity shape detectActivityEvents reads. */
+/**
+ * An `activities` row (messages, calls, notes, tasks) -> the Activity document detectActivityEvents reads: the same
+ * mapping the API uses (conversations/model.js activityDoc: data first, non-null columns over it, body = description).
+ */
 export function messageDoc(row) {
-  const d = genericDoc(row);
-  if (!d) return null;
-  return { ...d, type: d.type || d.channel, description: d.description ?? d.body ?? d.text ?? "", direction: d.direction };
+  if (!row) return null;
+  const d = activityRowDoc({ ...row, created_at: row.created_at, updated_at: row.updated_at });
+  return { ...d, description: d.description ?? row.body ?? d.text ?? "", body: row.body ?? d.body };
+}
+
+/** lead_ads_leads row (lead_ad.saved) -> the facebook_lead_form_submitted event of functions/src/leadAds/process.js. */
+function detectLeadAdEvents(leadId, _before, after) {
+  if (!after || !after.sub_account_id || !after.contact_id || after.status !== "saved" || after.run_workflows === false) return [];
+  const answers = {};
+  for (const a of Array.isArray(after.answers) ? after.answers.slice(0, 50) : []) if (a && a.key) answers[a.key] = a.value;
+  return [{
+    subAccountId: after.sub_account_id, contactId: after.contact_id, collection: "LeadAdsLead", recordId: leadId,
+    type: "facebook_lead_form_submitted",
+    payload: {
+      page_id: after.page_id || "", page_name: after.page_name || "", form_id: after.form_id || "", form_name: after.form_name || "", leadgen_id: leadId,
+      platform: after.platform || "", ad_id: after.ad_id || "", ad_name: after.ad_name || "", adset_id: after.adset_id || "", adset_name: after.adset_name || "",
+      campaign_id: after.campaign_id || "", campaign_name: after.campaign_name || "", is_organic: after.is_organic ?? null, is_test: Boolean(after.is_test),
+      source: after.source === "import" ? "import" : "webhook", answers,
+    },
+  }];
 }
 
 const SOURCES = {
   contact: { collection: "Contact", detect: (id, b, a) => engine.detectContactEvents(id, b, a), toDoc: contactDoc },
   activity: { collection: "Activity", detect: (id, b, a) => engine.detectActivityEvents(id, b, a), toDoc: activityDoc },
   message: { collection: "Activity", detect: (id, b, a) => engine.detectActivityEvents(id, b, a), toDoc: messageDoc },
-  deal: { collection: "Deal", detect: (id, b, a) => engine.detectDealEvents(id, b, a), toDoc: genericDoc },
+  deal: { collection: "Deal", detect: (id, b, a) => engine.detectDealEvents(id, b, a), toDoc: (row) => (row ? dealDoc(row) : null) },
   appointment: { collection: "Appointment", detect: (id, b, a) => engine.detectAppointmentEvents(id, b, a), toDoc: genericDoc },
   form_submission: { collection: "FormSubmission", detect: (id, b, a) => engine.detectFormSubmissionEvents(id, b, a), toDoc: genericDoc },
   campaign_recipient: { collection: "CampaignRecipient", detect: (id, b, a) => engine.detectCampaignRecipientEvents(id, b, a), toDoc: genericDoc },
@@ -74,7 +99,11 @@ const SOURCES = {
   invoice: { collection: "PayInvoice", detect: (id, b, a) => engine.detectInvoiceEvents(id, b, a), toDoc: genericDoc },
   subscription: { collection: "PaySubscription", detect: (id, b, a) => engine.detectSubscriptionEvents(id, b, a), toDoc: genericDoc },
   link_click: { collection: "TriggerLinkClick", detect: (id, b, a) => engine.detectLinkClickEvents(id, b, a), toDoc: genericDoc },
+  lead_ad: { collection: "LeadAdsLead", detect: detectLeadAdEvents, toDoc: genericDoc },
 };
+
+/** Outbox topics that repeat another row of the same write (deal.stage_changed next to deal.updated): not new events. */
+const DERIVED_TOPICS = new Set(["deal.stage_changed", "deal.status_changed", "deal.assigned"]);
 
 export function registerSource(entityType, def) {
   SOURCES[entityType] = { ...(SOURCES[entityType] || {}), ...def };
@@ -109,7 +138,7 @@ export function eventsFromOutbox(ev) {
     }];
   }
   const src = SOURCES[ev.entity_type];
-  if (!src) return [];
+  if (!src || DERIVED_TOPICS.has(ev.topic)) return [];
   const action = ev.topic.split(".")[1];
   if (action === "purged" || action === "deleted") {
     if (ev.entity_type !== "deal") return []; // only deals have a "deleted" trigger (opportunity_deleted)
@@ -137,12 +166,25 @@ export function eventsFromOutbox(ev) {
 
 /* ---- optional record providers (other modules) ------------------------------------------------------------------ */
 
+// Deals and pipelines are on PostgreSQL (301_opportunities.sql): the defaults read them; appointments wait for the
+// calendars module (registerRecordProvider).
 const providers = {
-  latestDealOf: async () => null,
+  latestDealOf: async (db, accountId, contactId) => {
+    if (!contactId) return null;
+    const { rows } = await db.query("SELECT * FROM deals WHERE sub_account_id = $1 AND contact_id = $2 ORDER BY updated_at DESC, id DESC LIMIT 1", [accountId, contactId]);
+    return rows[0] ? dealDoc(rows[0]) : null;
+  },
   nextAppointmentOf: async () => null,
-  loadPipeline: async () => null,
+  loadPipeline: async (db, accountId, id) => {
+    const { rows } = await db.query("SELECT * FROM pipelines WHERE sub_account_id = $1 AND id = $2", [accountId, id]);
+    return rows[0] ? pipelineDoc(rows[0]) : null;
+  },
   /** (db, accountId, collection, id) -> doc | null (missing) | undefined (this collection is not on PostgreSQL yet) */
-  loadRecord: async () => undefined,
+  loadRecord: async (db, accountId, collection, id) => {
+    if (collection !== "Deal") return undefined;
+    const { rows } = await db.query("SELECT * FROM deals WHERE sub_account_id = $1 AND id = $2", [accountId, id]);
+    return rows[0] ? dealDoc(rows[0]) : null;
+  },
 };
 
 export function registerRecordProvider(name, fn) {

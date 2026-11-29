@@ -7,7 +7,11 @@
  *   contacts    Contact                                                -> contacts
  *   recyclebin  RecycleBin (Contact_<id>, not expired)                  -> contacts with deleted_at (Recycle Bin)
  *   tags        SubAccount.tags_meta / tags, Tag, tags on contacts     -> account_tags
- *   activities  Activity with a contact_id                             -> contact_activities
+ *   activities  Activity (all of it: messages, calls, notes, tasks)     -> activities (migration 102: the one Activity table)
+ *   conversations  TwilioCredentials, ConversationState, SmsInboundSeen, ScheduledMessage, CallRecording (lib/steps.mjs)
+ *   workflows   Automation, AutomationVersion, AutomationRun (active runs)  -> 201_workflows.sql tables
+ *   opportunities  Pipeline, Deal (+ legacy Opportunity), OpportunityView  -> 301_opportunities.sql tables
+ *   intake      Form, CustomField, MetaConnection, LeadAdsForm           -> 302_public_intake.sql tables
  *
  * Idempotent: every row is upserted by its Firestore id and only rewritten when something changed, so a re-run with
  * the same export changes nothing and a re-run with a newer export applies the differences. The session runs with
@@ -19,15 +23,18 @@
  *   node migration/importer/load.mjs --export <dir> --dry-run
  *   node migration/importer/load.mjs --export <dir> --local-pg C:\nirantar-migration-data\pg-local --migrate
  *   IMPORT_DATABASE_URL=... node migration/importer/load.mjs --export <dir> --expect-db nirantar_staging
- * Options: --sub-account <id>  --only tenancy,companies,contacts,recyclebin,tags,activities  --batch 1000
- *   --allow-partial  --keep-orphans  --activity-types note,task  --files-base /api/v1/files/  --storage-manifest <file>
+ * Options: --sub-account <id>  --only tenancy,companies,contacts,recyclebin,tags,activities,conversations,workflows,opportunities,intake
+ *   --batch 1000  --allow-partial  --keep-orphans  --files-base /api/v1/files/  --storage-manifest <file>
+ *   --keep-scheduled (cutover: pending ScheduledMessage stay scheduled)  --all-runs (finished AutomationRun history too)
+ *   Twilio secrets are sealed with CREDENTIALS_KEY from the environment (to-vps.sh reads the target's key from the VPS).
  *   --prune (delete rows of the loaded sub-accounts that are no longer in the export)  --report <file>  --via host:port
  */
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { readCollection, collectionState } from "./lib/ndjson.mjs";
-import { newContext, mapContact, mapCompany, mapRecycleBin, mapActivity, cleanValue, TagCollector, CONTACT_COLUMNS, COMPANY_COLUMNS, ACTIVITY_COLUMNS, TAG_COLUMNS } from "./lib/map.mjs";
+import { newContext, mapContact, mapCompany, mapRecycleBin, cleanValue, TagCollector, CONTACT_COLUMNS, COMPANY_COLUMNS } from "./lib/map.mjs";
+import { newStats as stepStats, loadActivities, loadConversations, loadWorkflows, loadOpportunities, loadIntake } from "./lib/steps.mjs";
 import { openTarget, connectChecked, upsertSql, runUpsert, migrate, pg, assertOutsideGit } from "./lib/db.mjs";
 import { upsertUserDoc, upsertAgencyDoc, upsertSubAccountDoc, setTenantLock, upsertPlatformSetting } from "../../server/src/repo/tenancy.js";
 
@@ -52,7 +59,7 @@ const VERSIONS_SQL = `INSERT INTO import_doc_versions (collection, id, sub_accou
     update_time = EXCLUDED.update_time, export_name = EXCLUDED.export_name, loaded_at = now()
   WHERE (import_doc_versions.update_time, import_doc_versions.sub_account_id) IS DISTINCT FROM (EXCLUDED.update_time, EXCLUDED.sub_account_id)`;
 
-export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities"];
+export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake"];
 const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
 
 export function parseArgs(argv) {
@@ -115,7 +122,7 @@ export async function runLoad(opts, { log = console.log } = {}) {
   const only = opts.only && opts.only !== true ? String(opts.only).split(",").map((s) => s.trim()) : STEPS;
   for (const s of only) if (!STEPS.includes(s)) throw new Error(`Unknown step ${s}; steps: ${STEPS.join(", ")}`);
   const onlySub = opts.subAccount && opts.subAccount !== true ? String(opts.subAccount) : null;
-  const activityTypes = opts.activityTypes && opts.activityTypes !== true ? new Set(String(opts.activityTypes).split(",").map((s) => s.trim())) : null;
+  if (opts.activityTypes) throw new Error("--activity-types is gone: the whole Activity collection loads into activities (migration 102).");
   if (opts.prune && (allowPartial || dry)) throw new Error("--prune needs finished collections and a real load (not --allow-partial / --dry-run).");
 
   const ctx = newContext({ onlySub, keepOrphans: !!opts.keepOrphans, files: { base: opts.filesBase && opts.filesBase !== true ? opts.filesBase : "/api/v1/files/", known: knownObjects(opts.storageManifest) } });
@@ -148,9 +155,11 @@ export async function runLoad(opts, { log = console.log } = {}) {
       const pool = new pg.Pool({ connectionString: t.url, max: 1 });
       try { const applied = await migrate(pool); log(`migrations applied: ${applied.length}`); } finally { await pool.end(); }
     }
-    const c = await connectChecked(t.url, { expectDb: opts.expectDb && opts.expectDb !== true ? opts.expectDb : null, allowProduction: !!opts.allowProduction, needTables: ["contacts", "companies", "account_tags", "contact_activities", "users", "sub_accounts", "outbox"] });
+    const c = await connectChecked(t.url, { expectDb: opts.expectDb && opts.expectDb !== true ? opts.expectDb : null, allowProduction: !!opts.allowProduction, needTables: ["contacts", "companies", "account_tags", "activities", "users", "sub_accounts", "outbox", ...(only.includes("conversations") ? ["twilio_credentials", "conversation_states"] : []), ...(only.includes("workflows") ? ["automations", "automation_runs"] : []), ...(only.includes("opportunities") ? ["pipelines", "deals"] : []), ...(only.includes("intake") ? ["forms", "custom_field_defs"] : [])] });
     client = c.client;
     report.database = c.database;
+    const kind = (await client.query("SELECT relkind FROM pg_class WHERE oid = to_regclass('contact_activities')")).rows[0]?.relkind;
+    if (kind === "r") throw new Error(`Database "${c.database}" still has the contact_activities TABLE: run the server migrations (102) first.`);
     await client.query("SET crm.suppress_outbox = on");
     await client.query("SET synchronous_commit = off");
     await client.query("SET statement_timeout = 0");
@@ -167,7 +176,6 @@ export async function runLoad(opts, { log = console.log } = {}) {
   };
 
   const tags = new TagCollector();
-  const contactSubs = dry ? new Map() : null; // dry-run: id -> sub for the activity check
   const seen = { contacts: opts.prune ? new Set() : null, companies: opts.prune ? new Set() : null };
 
   try {
@@ -267,7 +275,6 @@ export async function runLoad(opts, { log = console.log } = {}) {
         accept(st, m, "extra");
         ids.add(m.row.id);
         tags.addContactTags(m.row.sub_account_id, m.row.tags); // Recycle Bin contacts too: a restore brings their tags back
-        if (contactSubs && !(binOnly && contactSubs.has(m.row.id))) contactSubs.set(m.row.id, m.row.sub_account_id);
         seen.contacts?.add(m.row.id);
         noteVersion(key, r, m.row.sub_account_id);
         batch.push(m.row);
@@ -334,61 +341,32 @@ export async function runLoad(opts, { log = console.log } = {}) {
       log(`account_tags: ${rows.length} tags (sources ${JSON.stringify(tags.counts)}), inserted ${st.inserted}, updated ${st.updated}`);
     }
 
-    /* ---- activities ---- */
+    /* ---- activities: the whole Activity collection -> activities ---- */
+    const stepArgs = { dir, client, ctx, report, usable, allowPartial, noteVersion, flushVersions, log, batchSize, keepScheduled: !!opts.keepScheduled, allRuns: !!opts.allRuns, credentialsKey: process.env.CREDENTIALS_KEY || "" };
     if (only.includes("activities")) {
       const u = usable("Activity");
       if (u !== "ok") { report.collections.Activity = { note: u === "missing" ? "not in the export" : "export not finished (not loaded)" }; log(`Activity: ${report.collections.Activity.note}`); }
       else {
-        const st = (report.collections.Activity = newStats());
-        const sql = upsertSql("contact_activities", ACTIVITY_COLUMNS);
-        let dryContacts = contactSubs;
-        if (dry && !only.includes("contacts")) {
-          dryContacts = new Map();
-          for await (const r of readCollection(dir, "Contact", { allowPartial: true })) if (r.data?.sub_account_id) dryContacts.set(r.id, r.data.sub_account_id);
-        }
-        let raw = [];
-        const flush = async () => {
-          let lookup;
-          if (client) {
-            const cids = [...new Set(raw.map((r) => r.data?.contact_id).filter((x) => typeof x === "string" && x))];
-            const res = cids.length ? await client.query("SELECT id, sub_account_id FROM contacts WHERE id = ANY($1::text[])", [cids]) : { rows: [] };
-            const m = new Map(res.rows.map((x) => [x.id, x.sub_account_id]));
-            lookup = (id) => m.get(id);
-          } else lookup = (id) => dryContacts.get(id);
-          const rows = [];
-          const ids = new Set();
-          for (const r of raw) {
-            const m = mapActivity(r, ctx, lookup, { types: activityTypes });
-            if (m.skip) { bump(st.skipped, m.skip); continue; }
-            if (m.reject) { reject(st, m.reject, r.id); continue; }
-            if (ids.has(m.row.id)) { reject(st, "duplicate id in export", r.id); continue; }
-            ids.add(m.row.id);
-            accept(st, m, "data");
-            noteVersion("Activity", r, m.row.sub_account_id);
-            rows.push(m.row);
-          }
-          if (client && rows.length) { const res = await runUpsert(client, sql, rows); st.inserted += res.inserted; st.updated += res.updated; await flushVersions(); }
-          raw = [];
-        };
-        let lastLog = Date.now();
-        for await (const r of readCollection(dir, "Activity", { allowPartial })) {
-          st.read++;
-          if (r._bad) { reject(st, r._bad); continue; }
-          raw.push(r);
-          if (raw.length >= batchSize) await flush();
-          if (Date.now() - lastLog > 15000) { lastLog = Date.now(); log(`  Activity: ${st.read} read, ${st.accepted} accepted`); }
-        }
-        await flush();
-        st.extraFieldNames = Object.keys(st.extraFields).length;
+        const st = (report.collections.Activity = stepStats());
+        await loadActivities({ ...stepArgs, st });
         finishStats(st);
-        log(`Activity: read ${st.read}, accepted ${st.accepted}, inserted ${st.inserted}, updated ${st.updated}, rejected ${sum(st.rejected)}, skipped ${sum(st.skipped)}`);
+        log(`Activity: read ${st.read}, accepted ${st.accepted}, inserted ${st.inserted}, updated ${st.updated}, unchanged ${dry ? "-" : st.unchanged}, rejected ${sum(st.rejected)}, skipped ${sum(st.skipped)}`);
       }
+    }
+    /* ---- conversations, workflows, opportunities, intake (lib/steps.mjs), each in one transaction ---- */
+    for (const [step, fn] of [["conversations", loadConversations], ["workflows", loadWorkflows], ["opportunities", loadOpportunities], ["intake", loadIntake]]) {
+      if (!only.includes(step)) continue;
+      if (client) await client.query("BEGIN");
+      try {
+        await fn(stepArgs);
+        if (client) await client.query("COMMIT");
+      } catch (e) { if (client) await client.query("ROLLBACK").catch(() => {}); throw e; }
     }
 
     if (client) {
       report.outboxAfter = Number((await client.query("SELECT coalesce(max(id), 0) AS m FROM outbox")).rows[0].m);
       report.outboxEventsWritten = report.outboxAfter - report.outboxBefore;
-      await client.query("ANALYZE contacts; ANALYZE companies; ANALYZE account_tags; ANALYZE contact_activities");
+      await client.query("ANALYZE contacts; ANALYZE companies; ANALYZE account_tags; ANALYZE activities; ANALYZE conversations");
     }
   } finally {
     if (client) await client.end().catch(() => {});

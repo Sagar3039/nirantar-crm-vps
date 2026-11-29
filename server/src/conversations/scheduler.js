@@ -6,6 +6,8 @@
  *
  *   createScheduledRunner({ cx, log }) -> { runOnce(), start({ everyMs }), stop() }
  */
+import { lastActivityHandler } from "../events/handlers.js";
+import { automatedSendsOff } from "../workflows/services.js";
 import { checkAccountAccess, checkActiveUser } from "../auth/permissions.js";
 import * as tenancy from "../repo/tenancy.js";
 import { sendRefusal } from "./access.js";
@@ -15,7 +17,7 @@ import { performSmsSend } from "./send.js";
 const MAX_RATE_LIMITED = 60;
 const STUCK_MINUTES = 15;
 
-export function createScheduledRunner({ cx, log = () => {} }) {
+export function createScheduledRunner({ cx, log = () => {}, env = process.env }) {
   let timer = null;
   let stopped = false;
   let running = null;
@@ -36,6 +38,8 @@ export function createScheduledRunner({ cx, log = () => {} }) {
 
   async function runOnce({ now = new Date() } = {}) {
     const out = { sent: 0, failed: 0, retried: 0 };
+    // Staging (AUTOMATED_SENDS=off): scheduled messages stay scheduled and are never sent from here.
+    if (automatedSendsOff(env)) return { ...out, off: true };
     // A row left "sending" by a worker that died: it may or may not have gone out, so it fails (never sent twice).
     await cx.pool.query(
       `UPDATE scheduled_messages SET status = 'failed', error = 'The send was interrupted; check the conversation before sending it again.', failed_at = now(), updated_at = now()
@@ -81,20 +85,8 @@ export function createScheduledRunner({ cx, log = () => {} }) {
   };
 }
 
-/** Worker outbox handler: a message moves the contact's last activity forward (functions/src/lib/lastActivity.js). */
-export const messageLastActivityHandler = {
-  name: "message_last_activity",
-  topics: ["message.created"],
-  async handle(ev, tx) {
-    const a = ev.after || {};
-    if (!a.contact_id || a.type === "note") return;
-    await tx.query(
-      `UPDATE contacts SET last_activity_at = $3::timestamptz, last_activity_type = $4
-        WHERE sub_account_id = $1 AND id = $2 AND (last_activity_at IS NULL OR last_activity_at < $3::timestamptz)`,
-      [ev.sub_account_id, a.contact_id, a.created_at, a.type],
-    );
-  },
-};
+/** Kept for callers of the old name: last activity is one handler for every Activity row (events/handlers.js). */
+export const messageLastActivityHandler = lastActivityHandler;
 
 /** Hourly: SmsInboundSeen markers past their 120 days, webhook receipts older than 2 days. */
 export async function conversationsHousekeeping(pool) {

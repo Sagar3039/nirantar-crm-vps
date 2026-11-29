@@ -426,7 +426,7 @@ describe("conversations list, threads, read state, stars, notes, Message info", 
     assert.ok(t.nextCursor);
     const rest = await ok("GET", `/v1/accounts/S1/conversations/${c.id}/messages?limit=50&cursor=${t.nextCursor}`);
     const all = [...t.messages, ...rest.messages];
-    assert.ok(all.some((m) => m.type === "note" && m.description === "note from the contact page" && m._source === "contact_activities"));
+    assert.ok(all.some((m) => m.type === "note" && m.description === "note from the contact page" && m.direction === "internal"));
     assert.equal(new Set(all.map((m) => m.id)).size, all.length);
     const times = all.map((m) => m.created_date);
     assert.deepEqual([...times].sort().reverse(), times, "newest first");

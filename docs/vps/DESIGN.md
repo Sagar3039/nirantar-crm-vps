@@ -77,7 +77,8 @@ Full DDL: `server/migrations/001_contacts_companies.sql`, `002_outbox.sql`. High
   updates `company_name` on its linked contacts; deleting it unlinks them (they keep the name as text).
 * **`account_tags`**: the sub-account tag list (Settings > Tags and tag suggestions), kept in the same transaction as
   the contact write (replaces `SubAccount.tags_meta` maintenance in the audit trigger).
-* **`contact_activities`**: notes and the activity the contact page needs (`last_activity_*` is server-only, as in
+* **`activities`** (one table for the whole Activity collection since migration 102; `contact_activities` is a writable
+  compatibility view over it): notes and the activity the contact page needs (`last_activity_*` is server-only, as in
   firestore.rules `contactServerKeys`). The full Activity / Conversation history moves with the conversations module.
 * **Ownership / assignment**: `assigned_to` (Users uid). See section 6 for "only assigned data".
 * **Optimistic concurrency**: `version` increments on every write; `PATCH` with `If-Match: <version>` returns 409 when
@@ -163,7 +164,7 @@ custom field definitions.
 
 The app uses Firestore `onSnapshot` today. Replacement:
 
-1. Every write to `contacts`, `companies`, `contact_activities` fires a row trigger that inserts an **outbox** row in
+1. Every write to `contacts`, `companies`, `activities` fires a row trigger that inserts an **outbox** row in
    the same transaction (section 5), and an outbox trigger calls `pg_notify('crm_outbox', <sub_account_id>)`.
    PostgreSQL folds identical payloads in one transaction, so a bulk tag of 79,000 contacts is one notification.
 2. Each API process holds one `LISTEN crm_outbox` connection (`src/events/hub.js`). On a notification for a sub-account

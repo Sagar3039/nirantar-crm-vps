@@ -14,6 +14,7 @@ import { createUrlRewriter, mapContact, newContext } from "../lib/map.mjs";
 import { readCollection } from "../lib/ndjson.mjs";
 import { getUserDoc, getLocks } from "../../../server/src/repo/tenancy.js";
 import { pg as pgLib, migrate } from "../lib/db.mjs";
+import { createSecretBox } from "../../../server/src/lib/secretBox.js";
 
 const PgPool = pgLib.Pool;
 
@@ -60,6 +61,36 @@ function fixtures() {
       rec("Activity", "a3", { type: "note", contact_id: "nobody", sub_account_id: "S1", created_date: T0 }),
       rec("Activity", "a4", { type: "note", contact_id: "k3", sub_account_id: "S1", created_date: T0 }),
     ],
+    TwilioCredentials: [
+      rec("TwilioCredentials", "tc1", { sub_account_id: "S1", agency_id: "A1", account_sid: "AC" + "1".repeat(32), auth_token: "fixture-token", api_key_sid: "SK1", api_secret: "fixture-api-secret",
+        default_number: "+15550001111", assigned_numbers: ["+15550001111", "+15550003333"], phone_numbers: [{ phone_number: "+15550001111" }], status: "active", updated_at: T0 }),
+      rec("TwilioCredentials", "tcd", { sub_account_id: "agency_default:A1", agency_id: "A1", account_sid: "AC" + "2".repeat(32), auth_token: "fixture-default-token", default_number: "+15550002222", updated_at: T0 }),
+      rec("TwilioCredentials", "tcx", { sub_account_id: "GONE", auth_token: "x" }),
+    ],
+    ConversationState: [rec("ConversationState", "S1_k1", { sub_account_id: "S1", contact_id: "k1", read_by: { u1: 1700000000000 }, last_read_at: 1700000000000, last_read_by: "u1", updated_at: T0 })],
+    SmsInboundSeen: [rec("SmsInboundSeen", "SMseen1", { sub_account_id: "S1", at: T0, expires_at: FUTURE }), rec("SmsInboundSeen", "SMold", { sub_account_id: "S1", at: T0, expires_at: PAST })],
+    ScheduledMessage: [rec("ScheduledMessage", "sm1", { sub_account_id: "S1", contact_id: "k1", channel: "sms", to: "+919876543210", body: "later", send_at: FUTURE, status: "scheduled", created_by: "u1", created_at: T0 })],
+    CallRecording: [rec("CallRecording", "RE1", { sub_account_id: "S1", call_sid: "CA1", kind: "call", trigger: "auto", status: "completed", direction: "outbound", from_number: "+15550001111", to_number: "+919876543210", duration_seconds: 12, channels: 2, created_date: T0 })],
+    Automation: [
+      rec("Automation", "wf1", { sub_account_id: "S1", name: "Welcome", status: "active", owner_uid: "u1", created_at: T0, updated_at: T0, enrolled_total: 3,
+        triggers: [{ id: "t1", type: "inbound_webhook", config: { webhook_secret: "fixture-hook-secret" } }, { id: "t2", type: "tag_added", config: { tag: "new" } }], steps: [{ id: "s1", kind: "action", type: "add_tag", config: { tag: "x" } }], settings: {} }),
+      rec("Automation", "wf9", { sub_account_id: "GONE", name: "Orphan" }),
+    ],
+    AutomationVersion: [rec("AutomationVersion", "v1", { automation_id: "wf1", label: "Published", name: "Welcome", steps: [], triggers: [{ id: "t1", type: "inbound_webhook", config: { webhook_secret: "fixture-hook-secret" } }], settings: {}, created_by: "o@example.test", created_at: T0 })],
+    AutomationRun: [
+      rec("AutomationRun", "run1", { sub_account_id: "S1", automation_id: "wf1", automation_name: "Welcome", contact_id: "k1", contact_name: "Asha", status: "waiting", resume_at: FUTURE, current_node_id: "s1", steps: [{ index: 0, message: "Waiting" }], trigger_type: "tag_added", trigger_payload: {}, created_at: T0, is_test: false, watch_events: [] }),
+      rec("AutomationRun", "run2", { sub_account_id: "S1", automation_id: "wf1", contact_id: "k2", status: "success", created_at: T0, finished_at: T0 }),
+    ],
+    Pipeline: [
+      rec("Pipeline", "S1_cold", { sub_account_id: "S1", name: "Cold", is_default: true, stages: [{ id: "st1", name: "New", order: 0 }], lost_reasons: [], created_at: T0, preset_id: "cold" }),
+      rec("Pipeline", "S1_warm", { sub_account_id: "S1", name: "Warm", is_default: true, stages: [], created_at: T0 }),
+    ],
+    Deal: [
+      rec("Deal", "d1", { sub_account_id: "S1", title: "Big", value: 1200, status: "open", pipeline_id: "S1_cold", stage_id: "st1", stage: "New", contact_id: "k1", tags: ["hot"], created_at: T0, updated_at: T0, notes: "n" }),
+      rec("Deal", "d2", { sub_account_id: "S1", title: "Odd", status: "weird", probability: 400, company_id: "C9", created_at: T0 }),
+    ],
+    Form: [rec("Form", "F1", { sub_account_id: "S1", name: "Contact us", status: "published", steps: [{ id: "st", fields: [] }], settings: { notify_emails: ["o@example.test"] }, submission_count: 2, created_at: T0, updated_at: T0 })],
+    CustomField: [rec("CustomField", "cf1", { sub_account_id: "S1", field_name: "Budget", field_type: "number", object_type: "contact" }), rec("CustomField", "cf2", { field_name: "Shared", field_type: "text" })],
   };
 }
 
@@ -82,6 +113,7 @@ const base = () => ({ export: exportDir, databaseUrlEnv: "IMPORTER_TEST_URL", ba
 before(async () => {
   pg = await startPg();
   process.env.IMPORTER_TEST_URL = pg.url;
+  process.env.CREDENTIALS_KEY = "33".repeat(32); // a test key (the real one is read from the VPS by to-vps.sh)
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "importer-test-"));
   exportDir = path.join(tmp, "firestore", "2026-01-01T00-00-00");
   writeExport(exportDir, fixtures());
@@ -140,10 +172,12 @@ test("dry run: counts, rejects with reasons, no database needed", async () => {
   assert.equal(r.collections.RecycleBin.accepted, 2); // k7 and the stale k1 entry (which never overrides the live k1)
   assert.equal(r.collections.RecycleBin.skipped["expired (past the 30-day retention)"], 1);
   assert.equal(r.collections.RecycleBin.skipped["merge marker"], 1);
-  assert.equal(r.collections.Activity.accepted, 1);
-  assert.equal(r.collections.Activity.skipped["no contact_id (not a contact activity)"], 1);
-  assert.equal(r.collections.Activity.rejected["contact not loaded (deleted or missing)"], 1);
-  assert.equal(r.collections.Activity.rejected["contact belongs to another sub-account"], 1);
+  // the whole Activity collection (one table, migration 102): history of contacts that are gone is kept
+  assert.equal(r.collections.Activity.accepted, 4);
+  assert.deepEqual(r.collections.Activity.rejected, {});
+  assert.equal(r.collections.Automation.accepted, 1);
+  assert.equal(r.collections.AutomationRun.accepted, 1);
+  assert.equal(r.collections.AutomationRun.skipped["finished run (history not loaded; --all-runs)"], 1);
   assert.equal(r.collections.Users.accepted, 1);
   assert.ok(r.storageLinks.links >= 2);
 });
@@ -169,10 +203,14 @@ test("load: every table filled, no outbox events, recycle bin, tags, tenancy", a
   const tags = (await db.query("SELECT sub_account_id, tag_key, name, color FROM account_tags ORDER BY 1, 2")).rows;
   assert.deepEqual(tags.map((t) => `${t.sub_account_id}:${t.name}`), ["S1:a", "S1:b", "S1:gone", "S1:lead", "S1:new", "S1:Partner", "S1:VIP", "S2:vip"]);
   assert.equal(tags.find((t) => t.name === "VIP").color, "#ff0000");
-  const acts = (await db.query("SELECT * FROM contact_activities")).rows;
-  assert.equal(acts.length, 1);
+  const acts = (await db.query("SELECT * FROM activities ORDER BY id")).rows;
+  assert.deepEqual(acts.map((a) => a.id), ["a1", "a2", "a3", "a4"]);
   assert.equal(acts[0].body, "Called, will buy");
-  assert.equal(acts[0].data.title, "Note");
+  assert.equal(acts[0].title, "Note");
+  assert.equal(acts[0].data.owner_email, "o@example.test");
+  assert.equal((await db.query("SELECT body FROM contact_activities WHERE id = 'a1'")).rows[0].body, "Called, will buy", "the compatibility view");
+  const conv = (await db.query("SELECT conv_key, last_message_id FROM conversations WHERE sub_account_id = 'S1' ORDER BY conv_key")).rows;
+  assert.ok(conv.some((c) => c.conv_key === "k1" && c.last_message_id === "a1"), "the conversation summary fills itself from the triggers");
   assert.equal((await db.query("SELECT name FROM companies WHERE id = 'C1'")).rows[0].name, "Acme");
   const u1 = await getUserDoc(db, "u1");
   assert.equal(u1.email, "owner@example.test");
@@ -180,7 +218,7 @@ test("load: every table filled, no outbox events, recycle bin, tags, tenancy", a
   assert.deepEqual(await getLocks(db, "S2"), { users: false, all: true });
   // Firestore updateTime kept per document for the delta pass
   const ver = (await db.query("SELECT collection, count(*)::int n, min(update_time) t FROM import_doc_versions GROUP BY 1 ORDER BY 1")).rows;
-  assert.deepEqual(ver.map((v) => `${v.collection}:${v.n}`), ["Activity:1", "Agency:2", "Company:1", "Contact:4", "RecycleBin:2", "SubAccount:2", "SystemSettings:1", "TenantLock:1", "Users:1"]);
+  assert.deepEqual(ver.map((v) => `${v.collection}:${v.n}`), ["Activity:4", "Agency:2", "Automation:1", "AutomationRun:1", "AutomationVersion:1", "CallRecording:1", "Company:1", "Contact:4", "ConversationState:1", "CustomField:2", "Deal:2", "Form:1", "Pipeline:2", "RecycleBin:2", "ScheduledMessage:1", "SmsInboundSeen:1", "SubAccount:2", "SystemSettings:1", "TenantLock:1", "TwilioCredentials:2", "Users:1"]);
   assert.equal(ver[0].t.toISOString(), T0);
   const logo = (await db.query("SELECT logo_url FROM sub_accounts WHERE id = 'S1'")).rows[0].logo_url;
   assert.equal(logo, "/api/v1/files/accounts/S1/media/root/pic%201.png");
@@ -265,4 +303,50 @@ test("safety: wrong target database and unfinished collections are refused", asy
   let n = 0;
   for await (const x of readCollection(dir2, "Contact", { allowPartial: true })) { assert.ok(!x._bad); n++; }
   assert.equal(n, ck.docs);
+});
+
+test("conversations, workflows, opportunities and intake: secrets sealed, pending sends canceled, active runs only, one default pipeline", async () => {
+  const r = await runLoad(base(), quiet);
+  const db = pg.pool;
+  assert.equal(r.outboxEventsWritten, 0);
+  const cred = (await db.query("SELECT * FROM twilio_credentials WHERE cred_key = 'S1'")).rows[0];
+  assert.match(cred.auth_token_enc, /^v1\./);
+  assert.ok(!JSON.stringify(cred).includes("fixture-token"), "never stored in clear");
+  assert.equal(createSecretBox(process.env.CREDENTIALS_KEY).open(cred.auth_token_enc), "fixture-token");
+  assert.equal((await db.query("SELECT count(*)::int n FROM twilio_credentials WHERE cred_key = 'agency_default:A1'")).rows[0].n, 1);
+  assert.deepEqual((await db.query("SELECT digits FROM phone_number_assignments WHERE sub_account_id = 'S1' ORDER BY 1")).rows.map((x) => x.digits), ["15550001111", "15550003333"]);
+  assert.equal(r.collections.TwilioCredentials.rejected["sub-account not in the SubAccount export"], 1);
+  assert.equal((await db.query("SELECT last_read_by FROM conversation_states WHERE id = 'S1_k1'")).rows[0].last_read_by, "u1");
+  assert.deepEqual((await db.query("SELECT message_sid FROM sms_inbound_seen")).rows.map((x) => x.message_sid), ["SMseen1"], "expired markers are not loaded");
+  assert.equal((await db.query("SELECT status FROM scheduled_messages WHERE id = 'sm1'")).rows[0].status, "canceled", "Firebase still sends it");
+  assert.equal((await db.query("SELECT status FROM call_recordings WHERE recording_sid = 'RE1'")).rows[0].status, "completed");
+  const wf = (await db.query("SELECT * FROM automations WHERE id = 'wf1'")).rows[0];
+  assert.equal(wf.status, "active");
+  assert.deepEqual(wf.trigger_types.sort(), ["inbound_webhook", "tag_added"]);
+  assert.ok(!JSON.stringify(wf.doc).includes("fixture-hook-secret"), "webhook secret not in the document");
+  assert.equal((await db.query("SELECT secret FROM automation_secrets WHERE automation_id = 'wf1'")).rows[0].secret, "fixture-hook-secret");
+  assert.equal(wf.enrolled_total, 3);
+  const ver = (await db.query("SELECT sub_account_id, triggers FROM automation_versions WHERE id = 'v1'")).rows[0];
+  assert.equal(ver.sub_account_id, "S1");
+  assert.ok(!JSON.stringify(ver.triggers).includes("fixture-hook-secret"));
+  const runs = (await db.query("SELECT id, status, lock_record FROM automation_runs")).rows;
+  assert.deepEqual(runs, [{ id: "run1", status: "waiting", lock_record: "" }]);
+  const pipes = (await db.query("SELECT id, is_default FROM pipelines ORDER BY id")).rows;
+  assert.deepEqual(pipes, [{ id: "S1_cold", is_default: true }, { id: "S1_warm", is_default: false }]);
+  const d1 = (await db.query("SELECT * FROM deals WHERE id = 'd1'")).rows[0];
+  assert.equal(Number(d1.value), 1200);
+  assert.equal(d1.extra.notes, "n");
+  const d2 = (await db.query("SELECT status, probability, company_id, extra FROM deals WHERE id = 'd2'")).rows[0];
+  assert.deepEqual([d2.status, d2.probability, d2.company_id, d2.extra.original_status, d2.extra.company_id], ["open", null, null, "weird", "C9"]);
+  assert.equal((await db.query("SELECT name FROM forms WHERE id = 'F1'")).rows[0].name, "Contact us");
+  assert.deepEqual((await db.query("SELECT id, sub_account_id, name FROM custom_field_defs ORDER BY id")).rows, [{ id: "cf1", sub_account_id: "S1", name: "Budget" }, { id: "cf2", sub_account_id: null, name: "Shared" }]);
+  // re-run: nothing changes
+  const again = await runLoad(base(), quiet);
+  assert.equal(again.collections.Activity.inserted + again.collections.Activity.updated, 0);
+  assert.equal(again.collections.Automation.updated + again.collections.Deal.updated + again.collections.Pipeline.updated, 0);
+  const v = await runVerify({ ...base(), sample: "10" }, quiet);
+  assert.deepEqual(v.problems.filter((p) => !/^search|contact/.test(p)), []);
+  assert.equal(v.more.Activity.db, 4);
+  assert.equal(v.more.Automation.export, 1);
+  assert.equal(v.activitySample.identical, v.activitySample.size);
 });

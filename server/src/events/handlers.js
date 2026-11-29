@@ -24,12 +24,28 @@ export const auditHandler = {
   },
 };
 
+const FAILED = new Set(["failed", "undelivered", "bounced", "error", "rejected", "canceled", "cancelled"]);
+
+/**
+ * Does a new Activity row count as the contact's "last activity" (functions/src/lib/lastActivity.js, simplified)?
+ * Messages either way (workflow sends included) but not an outbound one that failed outright; calls; notes and tasks
+ * a person adds; form / lead-ad entries. Not: opt-in / opt-out logs, notes and tasks a workflow made, system notes.
+ */
+export function countsAsLastActivity(a) {
+  if (!a || !a.contact_id) return false;
+  const data = a.data && typeof a.data === "object" ? a.data : {};
+  if (data.system === true || data.dnd_event || data.visibility === "system") return false;
+  if ((a.type === "note" || a.type === "task") && (data.automated === true || data.automation_id)) return false;
+  if (a.direction === "outbound" && FAILED.has(String(a.status || "").toLowerCase())) return false;
+  return true;
+}
+
 export const lastActivityHandler = {
   name: "last_activity",
-  topics: ["activity.created"],
+  topics: ["activity.created", "message.created"],
   async handle(ev, tx) {
     const a = ev.after || {};
-    if (!a.contact_id) return;
+    if (!countsAsLastActivity(a)) return;
     await tx.query(
       `UPDATE contacts SET last_activity_at = $3::timestamptz, last_activity_type = $4
         WHERE sub_account_id = $1 AND id = $2 AND (last_activity_at IS NULL OR last_activity_at < $3::timestamptz)`,

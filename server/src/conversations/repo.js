@@ -328,8 +328,8 @@ export async function listMessages(db, accountId, { contactId = null, direction 
 }
 
 /**
- * One conversation's thread, newest first: its messages, plus the contact-page notes of the contacts module
- * (contact_activities, type note) so a note written on the contact page shows in the conversation as in Firebase.
+ * One conversation's thread, newest first. Notes written on the contact page are Activity rows of type note in the
+ * same table (migration 102), so they show in the conversation as in Firebase.
  */
 export async function listThread(db, accountId, { contactId = null, digits = null, cursor = null, limit = 200 } = {}) {
   const n = Math.min(Math.max(Number(limit) || 200, 1), 500);
@@ -338,18 +338,9 @@ export async function listThread(db, accountId, { contactId = null, digits = nul
   const key = contactId || `n:${digits}`;
   const p = [accountId, key];
   const after = cur ? (p.push(cur.value, cur.id), `AND (created_at, id) < ($${p.length - 1}::timestamptz, $${p.length})`) : "";
-  const notes = contactId
-    ? `UNION ALL SELECT id, sub_account_id, NULL::text AS agency_id, contact_id, type, 'internal' AS direction, 'completed' AS status, 'Note' AS title, body,
-              NULL AS from_number, NULL AS to_number, NULL AS provider_sid, created_by AS sender_id, data, created_at, created_at AS updated_at, 'contact_activities' AS source_table
-         FROM contact_activities WHERE sub_account_id = $1 AND contact_id = $2 AND type = 'note' ${after}`
-    : "";
   const { rows } = await db.query(
-    `SELECT * FROM (
-       SELECT id, sub_account_id, agency_id, contact_id, type, direction, status, title, body, from_number, to_number, provider_sid, sender_id,
-              data, created_at, updated_at, NULL::text AS source_table
-         FROM activities WHERE sub_account_id = $1 AND conv_key = $2 AND type = ANY (crm_inbox_types()) ${after}
-       ${notes}
-     ) t ORDER BY created_at DESC, id DESC LIMIT ${n + 1}`,
+    `SELECT * FROM activities WHERE sub_account_id = $1 AND conv_key = $2 AND type = ANY (crm_inbox_types()) ${after}
+      ORDER BY created_at DESC, id DESC LIMIT ${n + 1}`,
     p,
   );
   const more = rows.length > n;

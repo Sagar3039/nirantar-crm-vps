@@ -43,7 +43,7 @@ export async function mergeContacts(tx, { accountId, primaryId, duplicateIds, fi
   const saved = await updateContact(tx, { accountId, id: primaryId, actorUid, input: parseContactInput(body) });
 
   const moved = await tx.query(
-    "UPDATE contact_activities SET contact_id = $2 WHERE sub_account_id = $1 AND contact_id = ANY ($3::text[])",
+    "UPDATE activities SET contact_id = $2, updated_at = now() WHERE sub_account_id = $1 AND contact_id = ANY ($3::text[])",
     [accountId, primaryId, dupIds],
   );
   await tx.query(
@@ -54,9 +54,9 @@ export async function mergeContacts(tx, { accountId, primaryId, duplicateIds, fi
   );
   const label = (d) => `${d.first_name || ""} ${d.last_name || ""}`.trim() || d.email || d.phone || d.id;
   await tx.query(
-    `INSERT INTO contact_activities (id, sub_account_id, contact_id, type, body, data, created_by)
-     VALUES ($1, $2, $3, 'note', $4, $5, $6)`,
-    [newId(), accountId, primaryId, duplicates.map(label).join(", "), { title: `Merged ${dupIds.length} duplicate contact${dupIds.length === 1 ? "" : "s"}`, merged_ids: dupIds, status: "completed" }, actorUid],
+    `INSERT INTO activities (id, sub_account_id, contact_id, type, direction, status, title, body, data, sender_id)
+     VALUES ($1, $2, $3, 'note', 'internal', 'completed', $4, $5, $6, $7)`,
+    [newId(), accountId, primaryId, `Merged ${dupIds.length} duplicate contact${dupIds.length === 1 ? "" : "s"}`, duplicates.map(label).join(", "), { merged_ids: dupIds, system: true }, actorUid],
   );
   return {
     primaryId,

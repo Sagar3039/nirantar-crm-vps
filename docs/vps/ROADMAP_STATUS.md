@@ -17,9 +17,10 @@ Each agent updates its own lines; branch names say where the work is until it is
   cutover (Testing first, FranNest last; DECISIONS.md #4).
 - [ ] **2. Opportunities**: Pipeline, Deal / Opportunity, OpportunityView; "only assigned data" filter in SQL (DECISIONS.md #1).
 - [~] **3. Conversations, SMS, voice**: schema, API, signed Twilio webhooks, voice token / call control, scheduled
-  sender, delete job and the front-end flag (`VITE_CONVERSATIONS_BACKEND`) on branch `conversations`
-  ([CONVERSATIONS.md](CONVERSATIONS.md)). Not partitioned (deterministic ids are the dedupe). Still to do: importer
-  wiring, billing hooks, MSG91 / Meta WhatsApp, inbound recovery, recordings page; then per-sub-account number cutover.
+  sender, delete job and the front-end flag (`VITE_CONVERSATIONS_BACKEND`) ([CONVERSATIONS.md](CONVERSATIONS.md)).
+  Workflows wired (branch `integrate`): SMS service, inbound / call triggers; importer loads Activity (one `activities`
+  table, migration 102), ConversationState, SmsInboundSeen, ScheduledMessage, TwilioCredentials, CallRecording. Still to
+  do: billing hooks, MSG91 / Meta WhatsApp, inbound recovery, recordings page; then per-sub-account number cutover.
 - [~] **2. Opportunities** (branch `opportunities`): `server/migrations/301_opportunities.sql` (pipelines, deals,
   deal_contacts, opportunity_views; outbox deal.created / updated / stage_changed / status_changed / assigned / deleted,
   pipeline.*), API `server/src/routes/opportunities.js` (board per stage with counts / sums / weighted sums and a cursor
@@ -137,12 +138,13 @@ Parity with Firebase (done / partial / missing):
 | Trigger | Status | Note |
 | --- | --- | --- |
 | contact created / updated / field changed / status changed / tag added / removed / DND / assigned | done | contacts outbox |
-| note added, task added | done | contact_activities outbox (INSERT) |
-| note changed, task completed | partial | needs UPDATE rows from contact_activities (its outbox trigger is INSERT only) |
-| inbound message (reply, stop on response, wait for reply), call missed / completed | partial | engine ready (`message` / `activity` rows); conversations module must write them |
-| opportunity created / stage / status / changed / assigned / deleted | partial | engine ready (`deal` rows); opportunities module; `opportunity_stale` sweep missing |
+| note added, task added | done | `activities` outbox (message.created; migration 102 folded contact_activities in) |
+| note changed, task completed | done | `activities` outbox UPDATE rows (message.updated) |
+| inbound message (reply, stop on response, wait for reply), call missed / completed | done | signed Twilio webhooks -> `activities` -> outbox message.* (server/test/integration.test.js) |
+| opportunity created / stage / status / changed / assigned / deleted | done | deal.created / updated / deleted (derived deal.* topics skipped), deal + pipeline record providers; `opportunity_stale` sweep missing |
 | appointment created / status changed, waits relative to an appointment | partial | engine + retarget ready; calendars module + record provider |
-| form / survey submitted, payment received / refunded, order, invoice sent / paid, subscription, membership, documents, lead ads | partial | `form_submission` / `payment` / `invoice` / `subscription` rows or `crm_workflow_event()`; emitting modules not on the VPS yet |
+| form / survey submitted, Facebook / Instagram lead | done | form_submission.created, lead_ad.saved (302_public_intake.sql); staff notification email through SES (events/formNotify.js) |
+| payment received / refunded, order, invoice sent / paid, subscription, membership, documents, lead ads | partial | `form_submission` / `payment` / `invoice` / `subscription` rows or `crm_workflow_event()`; emitting modules not on the VPS yet |
 | email opened / clicked / bounced | partial | `campaign_recipient` rows; workflow emails do not create tracked recipient rows yet |
 | trigger link clicked | partial | `link_click` rows / `crm_workflow_event()`; the trackLink endpoint is not on the VPS |
 | inbound webhook | done | `POST /v1/hooks/workflows/:id/:secret`, field mapping, external id, rate limit per process |
@@ -156,7 +158,7 @@ Parity with Firebase (done / partial / missing):
 | add to / remove from workflow | done | hop guard |
 | wait: duration, until, reply, link click, until event, time of day, contact date | done | appointment anchor needs the calendars provider |
 | if / else, A/B split, go to, time window, stop on response, re-entry | done | |
-| send SMS, send WhatsApp (free form) | done | through the `sms` service interface |
+| send SMS, send WhatsApp (free form) | done | conversations `sms` service: sender rules, message in `activities`, idempotent per key |
 | send email | partial | SES, inline or `templates` service; no owner mailbox (Gmail / Outlook), no open / click tracking or unsubscribe link, no attachments, HTML templates rendered without the block builder |
 | webhook (+ response mapping), Slack, Google Sheets | done | premium-action metering not ported; custom values not on the VPS |
 | internal notification | done | in-app + email + SMS through the services |

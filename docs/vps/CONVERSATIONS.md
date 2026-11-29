@@ -33,7 +33,7 @@ engine can see "customer replied" / "contact created" exactly like the other mod
 | --- | --- | --- |
 | `GET /accounts/:a/conversations?filter=all\|unread\|starred\|inbound\|unassigned&cursor&limit&keys` | inbox list, keyset on (last message, key); contact, last message, unread, stars, state | access |
 | `GET /accounts/:a/conversations/unread-count` | `{ unread }` for this person | access |
-| `GET /accounts/:a/conversations/:key/messages` | thread, newest first; includes contact-page notes (`contact_activities`) | access |
+| `GET /accounts/:a/conversations/:key/messages` | thread, newest first; contact-page notes are Activity rows of the same table (migration 102) | access |
 | `POST /accounts/:a/conversations/:key/read {seenUpTo}`, `/unread`, `/star {starred}` | ConversationState (receipts only move forward; unread also flags the last message) | edit (star: access) |
 | `POST /accounts/:a/conversations/:key/notes`, `PATCH, DELETE /accounts/:a/notes/:id` | internal notes; edit = author or admin; delete = author or "Delete messages" | edit / delete_messages |
 | `GET /accounts/:a/conversation-states?keys=` | the docs useConversationStates reads | access |
@@ -133,8 +133,12 @@ meanwhile stay in PostgreSQL; exporting them back is a deliberate owner step.
 - Recordings page: list, delete, legal hold, retention sweep, stuck-recording reconcile, recording settings save.
 - Number management callables (buy / assign numbers, save credentials, webhook repair) stay on Firebase; a change
   there needs a re-import of `TwilioCredentials` (or the admin `PATCH /phone-system`).
-- Workflows sending SMS for a cut-over sub-account still run on Firebase until the workflows module moves (their
-  messages land in Firestore); "Customer replied" triggers are emitted as outbox events for the new engine.
+- Workflow SMS / WhatsApp on the VPS go through this module (`src/conversations/workflowSms.js`, registered with
+  `registerWorkflowService("sms")`): same sender rules, the message in `activities` (automated), idempotent per step key
+  (`message_send_keys`). Inbound texts and calls reach the engine as outbox `message.*` rows (Customer replied, Call
+  missed / completed, wait for reply, stop on response).
+- Staging (`AUTOMATED_SENDS=off` in staging-api.env): workflow texts / emails, scheduled messages and form notification
+  emails are never sent from there (it holds real data and real credentials); a person's own send still works.
 - Other inbox views still on Firestore: snippets, trigger links, manual actions (tasks), analytics counts, AI suggestions.
 - The send rate limit (60 / minute / sub-account) is per API process; the server unread count is an approximation of
   `conversationReadModel` (the browser still decides from loaded messages); read state of contact-less threads is
