@@ -84,6 +84,7 @@ cmd_web() {
   log "building the web app ($tag) in node:22-bookworm-slim"
   docker run --rm --memory 6g -v "$src:/src" -v nirantar_npm_cache:/root/.npm -w /src \
     -e VITE_APP_HOSTS="$SITE" -e VITE_BUILD_ID="$tag" -e CI=true \
+    -e VITE_CRM_API_URL="https://$SITE/api" -e VITE_AI_ASSIST="${WEB_AI_ASSIST:-on}" \
     node:22-bookworm-slim sh -c 'npm ci --no-audit --no-fund --loglevel=error && npm run build' > "$STATE/web-build-$tag.log" 2>&1 \
     || { tail -30 "$STATE/web-build-$tag.log"; rm -rf "$src"; die "web build failed (full log $STATE/web-build-$tag.log)"; }
   [ -f "$src/dist/index.html" ] && [ -f "$src/dist/app.html" ] || { rm -rf "$src"; die "dist/ has no index.html / app.html"; }
