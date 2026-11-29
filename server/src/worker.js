@@ -12,7 +12,10 @@ import { JOB_HANDLERS } from "./jobs/handlers.js";
 import { loadConfig } from "./config.js";
 import { createConversationsContext } from "./conversations/context.js";
 import { CONVERSATION_JOB_HANDLERS } from "./conversations/routes.js";
-import { conversationsHousekeeping, createScheduledRunner, messageLastActivityHandler } from "./conversations/scheduler.js";
+import { conversationsHousekeeping, createScheduledRunner } from "./conversations/scheduler.js";
+import { createWorkflowSmsService } from "./conversations/workflowSms.js";
+import { registerWorkflowService, workflowServices } from "./workflows/services.js";
+import { formNotifyHandler } from "./events/formNotify.js";
 import { startLeadAdsSweep } from "./routes/intake.js";
 
 const url = process.env.DATABASE_URL;
@@ -26,14 +29,17 @@ const connect = async () => {
   await c.connect();
   return c;
 };
-const worker = createWorker({ pool, handlers: [...defaultHandlers(), messageLastActivityHandler, ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) })], log: (m) => console.warn(`[worker] ${m}`) });
+const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler({ log: (m) => console.warn(`[forms] ${m}`) }), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) })], log: (m) => console.warn(`[worker] ${m}`) });
 await worker.start({ connect });
 const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS }, log: (m) => console.warn(`[jobs] ${m}`) });
 await jobs.start({ connect });
-const workflows = createWorkflowScheduler({ pool, log: (m) => console.warn(`[workflows] ${m}`) });
+// Conversations context shared by the scheduled sender and the workflow SMS / WhatsApp steps (same sender rules).
+const conversationsCx = createConversationsContext({ pool, config: loadConfig() });
+registerWorkflowService("sms", createWorkflowSmsService(conversationsCx));
+const workflows = createWorkflowScheduler({ pool, services: workflowServices(), log: (m) => console.warn(`[workflows] ${m}`) });
 await workflows.start({ connect });
 // Conversations: "Schedule send" messages (src/conversations/scheduler.js).
-const scheduled = createScheduledRunner({ cx: createConversationsContext({ pool, config: loadConfig() }), log: (m) => console.warn(`[scheduled] ${m}`) });
+const scheduled = createScheduledRunner({ cx: conversationsCx, log: (m) => console.warn(`[scheduled] ${m}`) });
 scheduled.start();
 const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] ${m}`) });
 

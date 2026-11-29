@@ -85,7 +85,7 @@ export function createSesEmailService(env = process.env, { fetchImpl = fetch, cr
   return {
     idempotent: false,
     provider: "ses",
-    async send({ to, subject, text, html, fromName, from: stepFrom, headers = {}, tags = {} }) {
+    async send({ to, subject, text, html, fromName, from: stepFrom, headers = {}, tags = {}, replyTo = null }) {
       const sender = address({ email: stepFrom || from, name: fromName || env.WORKFLOW_EMAIL_FROM_NAME || "" });
       const content = {
         Simple: {
@@ -97,6 +97,7 @@ export function createSesEmailService(env = process.env, { fetchImpl = fetch, cr
       const body = JSON.stringify({
         FromEmailAddress: sender,
         Destination: { ToAddresses: [to] },
+        ...(replyTo ? { ReplyToAddresses: [replyTo] } : {}),
         Content: content,
         ...(env.SES_CONFIGURATION_SET ? { ConfigurationSetName: env.SES_CONFIGURATION_SET } : {}),
         EmailTags: Object.entries(tags).filter(([, v]) => v).map(([Name, Value]) => ({ Name, Value: String(Value).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256) })),

@@ -6,6 +6,7 @@
  *
  *   createScheduledRunner({ cx, log }) -> { runOnce(), start({ everyMs }), stop() }
  */
+import { lastActivityHandler } from "../events/handlers.js";
 import { checkAccountAccess, checkActiveUser } from "../auth/permissions.js";
 import * as tenancy from "../repo/tenancy.js";
 import { sendRefusal } from "./access.js";
@@ -81,20 +82,8 @@ export function createScheduledRunner({ cx, log = () => {} }) {
   };
 }
 
-/** Worker outbox handler: a message moves the contact's last activity forward (functions/src/lib/lastActivity.js). */
-export const messageLastActivityHandler = {
-  name: "message_last_activity",
-  topics: ["message.created"],
-  async handle(ev, tx) {
-    const a = ev.after || {};
-    if (!a.contact_id || a.type === "note") return;
-    await tx.query(
-      `UPDATE contacts SET last_activity_at = $3::timestamptz, last_activity_type = $4
-        WHERE sub_account_id = $1 AND id = $2 AND (last_activity_at IS NULL OR last_activity_at < $3::timestamptz)`,
-      [ev.sub_account_id, a.contact_id, a.created_at, a.type],
-    );
-  },
-};
+/** Kept for callers of the old name: last activity is one handler for every Activity row (events/handlers.js). */
+export const messageLastActivityHandler = lastActivityHandler;
 
 /** Hourly: SmsInboundSeen markers past their 120 days, webhook receipts older than 2 days. */
 export async function conversationsHousekeeping(pool) {

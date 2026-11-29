@@ -41,14 +41,20 @@ async function writeContact(tx, run, patch) {
   return run.contact;
 }
 
-/** contact_activities row (the Activity stand-in on PostgreSQL: notes, tasks, sent messages). */
+/**
+ * An Activity row (migration 102: `activities` is the one table for notes, tasks and messages). Fields that are
+ * columns there (direction, status, title, numbers, provider sid, sender) are taken out of `data`.
+ */
 async function addActivity(tx, run, type, body, data) {
   const id = newId();
+  const { direction = null, status = null, title = null, from_number: fromNumber = null, to_number: toNumber = null, provider_sid: providerSid = null, sender_id: senderId = null, description: _d, ...rest } = data || {}; // eslint-disable-line no-unused-vars
   await tx.query(
-    "INSERT INTO contact_activities (id, sub_account_id, contact_id, type, body, data, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    [id, run.automation.sub_account_id, run.contact.id, type, body, {
-      ...data, automation_id: run.automation.id, automation_name: run.automation.name || "", automation_run_id: run.runId, ...(run.isTest ? { test: true } : {}),
-    }, `workflow:${run.automation.id}`],
+    `INSERT INTO activities (id, sub_account_id, contact_id, type, direction, status, title, body, from_number, to_number, provider_sid, sender_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    [id, run.automation.sub_account_id, run.contact.id, type, direction || (type === "note" || type === "task" ? "internal" : null), status, title, body,
+      fromNumber, toNumber, providerSid, senderId, {
+        ...rest, created_by: `workflow:${run.automation.id}`, automation_id: run.automation.id, automation_name: run.automation.name || "", automation_run_id: run.runId, ...(run.isTest ? { test: true } : {}),
+      }],
   );
   return id;
 }
