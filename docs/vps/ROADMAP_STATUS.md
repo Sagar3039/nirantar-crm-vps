@@ -82,6 +82,10 @@ Each agent updates its own lines; branch names say where the work is until it is
   memberships content / offers / grants / drip / portal (access from PostgreSQL, Firebase email-link sign-in kept),
   welcome e-mails via SES, imports as jobs, payment-linked grants from billing's `payment.*` / `subscription.*` outbox events,
   importer steps `sites`, `memberships`, flags `VITE_SITES_BACKEND` / `VITE_MEMBERSHIPS_BACKEND`. Documents not started.
+  Branch `gaps-app`: custom-domain re-verification sweep (993), VPS DNS help in the editor (A / AAAA to the server),
+  conversions once per page and browser session, live SSE reloads in Sites / Memberships / AI agents / reputation /
+  chat (`src/lib/liveUpdates.js`), audit entries for Automation / Campaign / Form / Document / CustomField / Tag (992),
+  app CSP in report-only mode with `POST /v1/public/csp-report` (994, SECURITY.md).
 - [~] **9. Payments + platform billing** (branch `billing`, [BILLING.md](BILLING.md)): plans / entitlements / trial / dunning / locks / retention sweep, usage metering + wallets (whoPays), GST invoices + PDFs, notices via SES, admin endpoints (manual payments); sub-account invoices, estimates, links, products, coupons, credit notes, subscriptions, recurring, reminders, overdue events; `manual` provider + Razorpay adapter and webhook behind config (off); importer step `billing`; front-end flag `VITE_BILLING_BACKEND`. Still to do: gateway charging, SaaS mode, add-ons / pause, GSTR-1, usage call sites in conversations / email.
 - [~] **10. Tenancy, users, team, billing locks**: reads done on branch `tenancy`; writes, audit log, bell, reporting roll-ups,
   custom values on branch `admin` ([ADMIN.md](ADMIN.md): `801_admin.sql`, `server/src/admin/*`, callables at
