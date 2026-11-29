@@ -100,6 +100,44 @@ export function createTwilioClient({ accountSid, authToken = null, apiKeySid = n
     createCallRecording: (callSid, params) => call("POST", `/Calls/${encodeURIComponent(callSid)}/Recordings.json`, params),
     updateCallRecording: (callSid, recordingSid, status) =>
       call("POST", `/Calls/${encodeURIComponent(callSid)}/Recordings/${encodeURIComponent(recordingSid)}.json`, { Status: status }),
+    /** DELETE /Recordings/{RE}: removes the audio at Twilio (callRecording.removeRecordings). */
+    deleteRecording: async (recordingSid) => {
+      let res;
+      try {
+        res = await fetchImpl(`${base}/Recordings/${encodeURIComponent(recordingSid)}.json`, { method: "DELETE", headers: { authorization: authHeader, accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+      } catch (err) {
+        throw new TwilioError(`Twilio could not be reached: ${err?.message}`, { code: "ETIMEDOUT" });
+      }
+      if (res.status === 204 || res.ok) return true;
+      const data = await res.json().catch(() => ({}));
+      throw new TwilioError(data?.message || `Twilio answered ${res.status}.`, { status: res.status, code: data?.code ?? null });
+    },
+    fetchRecording: (recordingSid) => call("GET", `/Recordings/${encodeURIComponent(recordingSid)}.json`),
+    /** GET /IncomingPhoneNumbers.json (one page of up to 500). */
+    listIncomingNumbers: async ({ limit = 500 } = {}) => (await call("GET", `/IncomingPhoneNumbers.json?PageSize=${Math.min(limit, 1000)}`)).incoming_phone_numbers || [],
+    /**
+     * GET /Messages.json with To / From and DateSent> / DateSent< (inboundHealth.recoverTexts), following next_page_uri
+     * up to `limit` messages.
+     */
+    listMessages: async ({ to = null, from = null, sentAfter = null, sentBefore = null, limit = 500 } = {}) => {
+      const q = new URLSearchParams({ PageSize: String(Math.min(limit, 1000)) });
+      if (to) q.set("To", to);
+      if (from) q.set("From", from);
+      if (sentAfter) q.set("DateSent>", new Date(sentAfter).toISOString().slice(0, 10));
+      if (sentBefore) q.set("DateSent<", new Date(sentBefore).toISOString().slice(0, 10));
+      const out = [];
+      let page = await call("GET", `/Messages.json?${q}`);
+      for (;;) {
+        out.push(...(page.messages || []));
+        const next = page.next_page_uri;
+        if (!next || out.length >= limit) break;
+        const m = /\/Messages\.json\?(.*)$/.exec(next);
+        if (!m) break;
+        page = await call("GET", `/Messages.json?${m[1]}`);
+      }
+      return out.slice(0, limit);
+    },
+    listMessageMedia: async (messageSid) => (await call("GET", `/Messages/${encodeURIComponent(messageSid)}/Media.json?PageSize=10`)).media_list || [],
     fetchRecordingMedia: (recordingSid) => fetchImpl(`${base}/Recordings/${encodeURIComponent(recordingSid)}.mp3`, {
       method: "GET", headers: { authorization: authHeader }, redirect: "follow", signal: AbortSignal.timeout(60000),
     }),

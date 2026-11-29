@@ -66,7 +66,7 @@ export function createJobRunner({ pool, handlers = JOB_HANDLERS, owner = `w_${pr
     return status;
   }
 
-  /** One chunk. -> "more" | "done" | "lost" (lease gone) */
+  /** One chunk. -> "more" | "done" | "lost" (lease gone) | "deferred" (the handler asked to come back later) */
   async function runChunk(claimed) {
     return withTx(pool, actorOf(claimed), async (tx) => {
       const { rows: jr } = await tx.query("SELECT * FROM jobs WHERE id = $1 FOR UPDATE", [claimed.id]);
@@ -89,15 +89,25 @@ export function createJobRunner({ pool, handlers = JOB_HANDLERS, owner = `w_${pr
         await finish(tx, job);
         return "done";
       }
-      const { counts, problems = [] } = await h.run(tx, job, items.map((i) => i.data), { seqs: items.map((i) => i.seq) });
+      // A handler may stop early: `consumed` items done (the cursor moves past those only) and `deferMs` = come back
+      // later (pacing, a send window, the next drip batch): the lease is handed back and run_after moves.
+      const { counts, problems = [], consumed = null, deferMs = null } = await h.run(tx, job, items.map((i) => i.data), { seqs: items.map((i) => i.seq) });
+      const n = consumed === null || consumed === undefined ? items.length : Math.max(0, Math.min(Number(consumed) || 0, items.length));
       const stats = add(job.stats, counts);
       const errors = problems.length ? capErrors([...(job.errors || []), ...problems.map(cleanProblem)]) : job.errors;
       await tx.query(
         `UPDATE jobs SET cursor = $2, stats = $3, errors = $4, error_count = error_count + $5, attempts = 0, last_error = NULL,
                 lease_until = now() + make_interval(secs => $6), updated_at = now()
           WHERE id = $1`,
-        [job.id, items[items.length - 1].seq, stats, JSON.stringify(errors || []), problems.length, leaseMs / 1000],
+        [job.id, n > 0 ? items[n - 1].seq : job.cursor, stats, JSON.stringify(errors || []), problems.length, leaseMs / 1000],
       );
+      if (deferMs !== null && deferMs !== undefined) {
+        await tx.query(
+          "UPDATE jobs SET run_after = now() + make_interval(secs => $2), lease_owner = NULL, lease_until = NULL, updated_at = now() WHERE id = $1",
+          [job.id, Math.max(Number(deferMs) || 0, 0) / 1000],
+        );
+        return "deferred";
+      }
       return "more";
     });
   }

@@ -4,6 +4,7 @@
  * runner.js buildContext / withAssignee / withConditionData / teamMember / activeTeamMember / mergeContextFor.
  * `db` is a pool or a transaction client.
  */
+import { loadAccountMergeData } from "../lib/mergeData.js";
 import { contactDoc } from "../lib/contactModel.js";
 import { getSubAccountDoc, getUserDoc } from "../repo/tenancy.js";
 import { checkAccountAccess, isAdminOf } from "../auth/permissions.js";
@@ -154,7 +155,7 @@ export function accountTimeZone(run) {
 
 /**
  * runner.mergeContextFor: contact, assigned user, location (the sub-account), opportunity, appointment, trigger data,
- * AI output. Custom values / custom field keys / trigger links are not on PostgreSQL yet (their tags render empty).
+ * AI output, custom values / custom field keys / trigger links (src/lib/mergeData.js).
  */
 export async function mergeContextFor(db, run, texts) {
   const list = Array.isArray(texts) ? texts : [texts];
@@ -164,13 +165,15 @@ export async function mergeContextFor(db, run, texts) {
   if (need.user && run.contact?.assigned_to) user = await resolveAssignedUser(db, run.contact.assigned_to, run.automation.sub_account_id, run.mergeUsers).catch(() => null);
   const wantsOpp = list.some((t) => /\{\{\s*opportunity\./i.test(String(t ?? "")));
   const wantsAppt = list.some((t) => /\{\{\s*appointment\./i.test(String(t ?? "")));
+  if (!run.mergeData) run.mergeData = new Map();
+  const acc = await loadAccountMergeData(db, run.automation.sub_account_id, list, run.mergeData).catch(() => ({ customValues: {}, customFieldKeys: null, triggerLinks: null }));
   return {
     contact: run.contact || {},
     user: user || {},
     location: run.subAccount ? { ...run.subAccount } : { id: run.automation.sub_account_id },
-    customValues: {},
-    customFieldKeys: null,
-    triggerLinks: null,
+    customValues: acc.customValues,
+    customFieldKeys: acc.customFieldKeys,
+    triggerLinks: acc.triggerLinks,
     extra: {},
     opportunity: wantsOpp ? run.opportunity || run.contextOpportunity || {} : {},
     ...(wantsAppt && run.appointment ? { appointment: run.appointment } : {}),

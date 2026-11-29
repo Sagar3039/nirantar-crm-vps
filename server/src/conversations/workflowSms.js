@@ -67,7 +67,8 @@ export function createWorkflowSmsService(cx) {
         throw err instanceof SendError || err?.statusCode || err?.name === "InputError" ? stepError(err) : err;
       }
       const shownTo = sent.formattedTo.replace("whatsapp:", "");
-      const result = { id: sent.sid, to: sent.formattedTo, from: sent.formattedFrom, status: "sent", twilio_status: sent.status || null, provider: "twilio" };
+      const provider = sent.provider || "twilio";
+      const result = { id: sent.sid, to: sent.formattedTo, from: sent.formattedFrom, status: sent.queued ? "queued" : "sent", twilio_status: sent.status || null, provider };
       const label = workflow?.name ? `Automation: ${workflow.name}` : "Automation";
       await withTx(cx.pool, { type: "workflow", id: workflow?.id || null, run_id: workflow?.run_id || null, source: "workflow" }, async (db) => {
         let activityId = null;
@@ -75,12 +76,13 @@ export function createWorkflowSmsService(cx) {
           const { rows: [sub] } = await db.query("SELECT agency_id FROM sub_accounts WHERE id = $1", [accountId]);
           const row = await repo.insertActivity(db, {
             id: newId(), sub_account_id: accountId, agency_id: sub?.agency_id || null, contact_id: contact?.id || null,
-            type: isWa ? "whatsapp" : "sms", direction: "outbound", status: "sent",
+            type: isWa ? "whatsapp" : "sms", direction: "outbound", status: sent.queued ? "queued" : "sent",
             title: `${isWa ? "WhatsApp" : "SMS"} Sent to ${shownTo}`, body: String(message || ""),
             from_number: sent.formattedFrom, to_number: sent.formattedTo, provider_sid: sent.sid, sender_id: null,
             data: {
               contact_name: contact?.name || shownTo, owner_email: "", owner_name: label, sender_name: label, sender_email: "",
-              provider: "twilio", sent_via: "vps", automated: true, from_source: sent.fromSource,
+              provider, sent_via: "vps", automated: true, from_source: sent.fromSource,
+              ...(provider === "msg91" ? { dlt_template_id: sent.dlt?.template_id || null, ...(sent.queued ? { queued_until: sent.send_after } : {}) } : {}),
               ...(workflow?.id ? { automation_id: workflow.id, automation_name: workflow.name || "", automation_run_id: workflow.run_id || null } : {}),
             },
           });

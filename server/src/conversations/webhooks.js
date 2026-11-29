@@ -18,6 +18,7 @@
  * Idempotency: msg_<MessageSid> / call_<CallSid> ids, the sms_inbound_seen marker, I-Twilio-Idempotency-Token for
  * recording callbacks, and status updates that only move forward.
  */
+import { recordBulkDelivery, recordBulkReply } from "./bulkStats.js";
 import { withTx } from "../db/tx.js";
 import { parseContactInput } from "../lib/contactModel.js";
 import { newId } from "../lib/ids.js";
@@ -104,7 +105,7 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
         return xml(reply, twimlMessage(saved.replyText || null));
       } catch (err) {
         log(`[sms-inbound] could not save ${b.MessageSid} for ${cred.sub_account_id}: ${err.message}`);
-        // 500: Twilio's debugger shows the failure (there is no hourly recovery check on the VPS yet).
+        // 500: Twilio's debugger shows the failure; the hourly recovery (src/conversations/inboundHealth.js) re-fetches it.
         return xml(reply, twimlMessage(null), 500);
       }
     });
@@ -127,6 +128,7 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
           if (!patch) return act.sub_account_id;
           const { data, ...columns } = patch;
           await repo.patchActivity(db, act.sub_account_id, act.id, { columns, data });
+          await recordBulkDelivery(db, act, String(b.MessageStatus), b.ErrorCode || null);
           return act.sub_account_id;
         });
         // Twilio reported failed / undelivered: the charge of a platform-paid message goes back (idempotent).
@@ -469,7 +471,7 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
  * conversation number. One transaction; a second delivery of the same MessageSid is a no-op.
  * -> { duplicate: true } | { activityId, contactId, replyText }
  */
-export async function saveInboundSms(cx, cred, { from, to, body = "", messageSid = null, attachments = [], receivedAt = null }) {
+export async function saveInboundSms(cx, cred, { from, to, body = "", messageSid = null, attachments = [], receivedAt = null, recovered = null }) {
   const accountId = cred.sub_account_id;
   const isWhatsApp = String(from || "").startsWith("whatsapp:");
   const displayFrom = String(from || "").replace("whatsapp:", "").trim();
@@ -508,7 +510,8 @@ export async function saveInboundSms(cx, cred, { from, to, body = "", messageSid
                 updated_by = 'system', updated_by_source = 'webhook' WHERE sub_account_id = $1 AND id = $2`,
         [accountId, contact.id, JSON.stringify(next), stamp, nowIso],
       );
-      replyText = M.optConfirmationText(keyword, sub?.name || "");
+      // a recovered STOP / START is applied, but no confirmation goes out hours later (confirm: false)
+      replyText = recovered ? null : M.optConfirmationText(keyword, sub?.name || "");
       await db.query(
         "INSERT INTO messaging_opt_events (sub_account_id, contact_id, phone_digits, channel, keyword, body, message_sid) VALUES ($1, $2, $3, $4, $5, $6, $7)",
         [accountId, contact.id, M.digitsOf(displayFrom), channel, keyword, String(body).slice(0, 200), messageSid],
@@ -517,8 +520,8 @@ export async function saveInboundSms(cx, cred, { from, to, body = "", messageSid
         id: newId(), sub_account_id: accountId, agency_id: sub?.agency_id || null, contact_id: contact.id, type: "note", direction: "internal", status: "completed",
         title: keyword === "stop" ? `${label} opt-out` : `${label} opt-in`,
         body: keyword === "stop"
-          ? `${name || "The contact"} replied "${String(body).trim()}". Do Not Disturb is now on for ${label}; manual and automated ${label} messages are blocked. Confirmation sent: "${replyText}"`
-          : `${name || "The contact"} replied "${String(body).trim()}". Do Not Disturb for ${label} is now off. Confirmation sent: "${replyText}"`,
+          ? `${name || "The contact"} replied "${String(body).trim()}". Do Not Disturb is now on for ${label}; manual and automated ${label} messages are blocked.${replyText ? ` Confirmation sent: "${replyText}"` : ""}`
+          : `${name || "The contact"} replied "${String(body).trim()}". Do Not Disturb for ${label} is now off.${replyText ? ` Confirmation sent: "${replyText}"` : ""}`,
         data: { contact_name: name, owner_email: "", sender_name: "System", visibility: "internal", automated: true, dnd_event: keyword },
         created_at: nowIso,
       });
@@ -529,11 +532,14 @@ export async function saveInboundSms(cx, cred, { from, to, body = "", messageSid
       type: isWhatsApp ? "whatsapp" : "sms", direction: "inbound", status: "completed",
       title: `${isWhatsApp ? "WhatsApp" : attachments.length ? "MMS" : "SMS"} Received from ${displayFrom}`, body,
       from_number: from || null, to_number: to || null, provider_sid: messageSid,
-      data: { contact_name: name, owner_email: "", ...(attachments.length ? { attachments } : {}), ...(keyword ? { opt_keyword: keyword } : {}) },
+      data: { contact_name: name, owner_email: "", ...(attachments.length ? { attachments } : {}), ...(keyword ? { opt_keyword: keyword } : {}),
+        ...(recovered ? { recovered: true, recovered_at: recovered.at || nowIso } : {}) },
       created_at: receivedIso,
     }, { onConflict: "nothing" });
     if (!act) return { duplicate: true };
     if (messageSid) await repo.markInboundSeen(db, messageSid, accountId);
+    // bulk SMS / WhatsApp "replied" counter (STOP / START are not replies)
+    if (!keyword) await recordBulkReply(db, { accountId, contactId: contact.id, channel, now: Date.parse(receivedIso) || Date.now() });
     if (!isWhatsApp && to) {
       const value = M.conversationNumberValue({ ...(contact.extra || {}) }, { cred, number: to, source: "inbound_sms", at: receivedIso });
       if (value) await repo.setConversationNumber(db, accountId, contact.id, value);

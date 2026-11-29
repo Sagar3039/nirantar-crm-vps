@@ -4,6 +4,7 @@
  * (src/workflows/vendor/templateRender.cjs, the same one workflows use), and the merge context of one recipient
  * read from PostgreSQL (contact, assigned user / sender, sub-account).
  */
+import { loadAccountMergeData } from "../lib/mergeData.js";
 import { render } from "../workflows/engine.js";
 import { contactDoc } from "../lib/contactModel.js";
 import { loadSubAccount, resolveAssignedUser } from "../workflows/context.js";
@@ -48,8 +49,8 @@ export const TEST_CONTACT = (email) => ({ id: "", first_name: "Alex", last_name:
 
 /**
  * Merge context of one recipient: {{contact.*}}, {{user.*}} (the contact's assigned user, else `fallbackUser`),
- * {{location.*}} (the sub-account). Custom values / trigger links are not on PostgreSQL yet (they render empty, as
- * in workflow emails). `cache` = { sub, users } shared by a whole send.
+ * {{location.*}} (the sub-account), custom values / custom fields / trigger links (src/lib/mergeData.js).
+ * `cache` = { sub, users, merge } shared by a whole send.
  */
 export async function mergeContext(db, accountId, contact, { texts = [], fallbackUser = null, user = null, cache = {} } = {}) {
   if (!cache.sub) cache.sub = loadSubAccount(db, accountId).catch(() => null);
@@ -58,13 +59,15 @@ export async function mergeContext(db, accountId, contact, { texts = [], fallbac
   let u = user;
   if (!u && need.user && contact?.assigned_to) u = await resolveAssignedUser(db, contact.assigned_to, accountId, cache.users).catch(() => null);
   const sub = await cache.sub;
+  if (!cache.merge) cache.merge = new Map();
+  const acc = await loadAccountMergeData(db, accountId, texts, cache.merge).catch(() => ({ customValues: {}, customFieldKeys: null, triggerLinks: null }));
   return {
     contact: contact || {},
     user: u || fallbackUser || {},
     location: sub ? { ...sub } : { id: accountId },
-    customValues: {},
-    customFieldKeys: null,
-    triggerLinks: null,
+    customValues: acc.customValues,
+    customFieldKeys: acc.customFieldKeys,
+    triggerLinks: acc.triggerLinks,
     extra: {},
     opportunity: {},
     trigger: {},

@@ -9,6 +9,7 @@
 import { createSecretBox } from "../lib/secretBox.js";
 import { createTwilioClient } from "./twilio.js";
 import { billingHooksFor } from "../billing/hooks.js";
+import { createSmsProvider } from "../sms/index.js";
 
 export const SMS_RATE_LIMIT_PER_MINUTE = 60;
 
@@ -35,15 +36,18 @@ export function createConversationsContext({ pool, config = {} }) {
   const box = config.secretBox || createSecretBox(config.credentialsKey, { oldKeys: [config.credentialsKeyOld].filter(Boolean) });
   const publicBase = String(config.publicBaseUrl || "").replace(/\/+$/, "");
   const fetchImpl = config.twilioFetch || fetch;
+  // Usage metering + wallet / lock checks (src/billing/hooks.js); null with BILLING_METERING=off. Tests pass `billing`.
+  const billing = config.billing !== undefined ? config.billing : billingHooksFor(pool);
   return {
     pool,
     box,
+    // SMS through MSG91 / India DLT for sub-accounts that chose it (src/sms). Tests pass msg91Fetch (never MSG91 itself).
+    smsProvider: createSmsProvider({ pool, box, billing, fetchImpl: config.msg91Fetch || ((...a) => globalThis.fetch(...a)), publicApiUrl: config.publicApiUrl || process.env.PUBLIC_API_URL || "", now: config.now || (() => new Date()) }),
     publicBase,
     fileOrigins: config.fileOrigins || [],
     fetchImpl,
     rateLimit: config.rateLimiter || createRateLimiter(),
-    // Usage metering + wallet / lock checks (src/billing/hooks.js); null with BILLING_METERING=off. Tests pass `billing`.
-    billing: config.billing !== undefined ? config.billing : billingHooksFor(pool),
+    billing,
     /** Our webhook URL for `path` ("/webhooks/sms-status"), with query parameters. Null without a public base. */
     webhookUrl(path, query = null) {
       if (!publicBase) return null;

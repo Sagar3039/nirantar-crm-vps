@@ -22,6 +22,9 @@ import { twilioErrorMessage } from "./twilio.js";
 import { randomUUID } from "node:crypto";
 import { BillingError, STATUS_OF } from "../billing/core.js";
 import { smsCategory, smsUnits, twilioAccountOf } from "../billing/hooks.js";
+import { loadAccountMergeData, render } from "../lib/mergeData.js";
+import { resolveAssignedUser } from "../workflows/context.js";
+import { writeAudit } from "../admin/audit.js";
 
 /** An InputError subclass so the API's error handler answers { error: { code, message } } with this status / code. */
 export class SendError extends InputError {
@@ -48,7 +51,7 @@ export function registerWhatsAppRouter(fn) {
 /** A billing refusal (paused, restricted, wallet too low) as an API answer with the user-facing message. */
 const billingRefusal = (err) => (err instanceof BillingError ? new SendError(STATUS_OF[err.code] || 400, err.code, err.message) : err);
 
-export async function deliverSms(cx, accountId, { to, from = null, message, mediaUrls = [], fallbackFrom = false, contact = null, originKey = null }) {
+export async function deliverSms(cx, accountId, { to, from = null, message, mediaUrls = [], fallbackFrom = false, contact = null, originKey = null, skipRateLimit = false }) {
   const rawTo = String(to || "").trim();
   if (!rawTo) throw new InputError("to is required.");
   const media = (Array.isArray(mediaUrls) ? mediaUrls : []).filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10);
@@ -61,8 +64,20 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
     const viaMeta = await whatsappRouter(accountId, { to: rawTo, message: body, mediaUrls: media, contactId: contact?.id || null });
     if (viaMeta) return { ...viaMeta, formattedFrom: viaMeta.formattedFrom || null, fromSource: "whatsapp_cloud", cred: null };
   }
-  if (!cx.rateLimit.take(`sms:${accountId}`, SMS_RATE_LIMIT_PER_MINUTE)) {
+  if (!skipRateLimit && !cx.rateLimit.take(`sms:${accountId}`, SMS_RATE_LIMIT_PER_MINUTE)) {
     throw new SendError(429, "resource-exhausted", `Too many messages: at most ${SMS_RATE_LIMIT_PER_MINUTE} a minute from this sub-account. Try again in a moment.`);
+  }
+  // MSG91 (India DLT) when the sub-account chose it for SMS (src/sms): no Twilio fallback, as in Firebase.
+  if (!rawTo.startsWith("whatsapp:") && cx.smsProvider) {
+    let viaMsg91 = null;
+    try {
+      viaMsg91 = await cx.smsProvider.routeOutboundSms(accountId, { to: rawTo, body, mediaCount: media.length, contactId: contact?.id || null });
+    } catch (err) {
+      if (err instanceof BillingError) throw billingRefusal(err);
+      if (err instanceof SendError || typeof err?.code !== "string") throw err;
+      throw new SendError(STATUS_OF[err.code] || 400, err.code, err.message, err.details || null);
+    }
+    if (viaMsg91) return { ...viaMsg91, formattedFrom: null, fromSource: "msg91", cred: null };
   }
 
   const cred = await repo.getCredFor(cx.pool, cx.box, accountId);
@@ -122,6 +137,28 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
   return { sid: result.sid, status: result.status, formattedTo, formattedFrom, fromSource, isWhatsApp, cred };
 }
 
+const CHANNEL_LABEL = { sms: "SMS", mms: "MMS", whatsapp: "WhatsApp", email: "Email" };
+
+/**
+ * Merge tags of a conversation / bulk text (templateRender.renderTemplate with loadMergeContext): contact (a stub
+ * "Friend" without one), the contact's assigned user else the sender, the sub-account, custom values, custom fields,
+ * trigger links. `cache` (a Map) is shared by a bulk job.
+ */
+export async function renderMessage(cx, accountId, text, { contact = null, subAccount = null, sender = {}, cache = null } = {}) {
+  const raw = String(text ?? "");
+  if (!raw.includes("{{")) return raw;
+  const acc = await loadAccountMergeData(cx.pool, accountId, [raw], cache).catch(() => ({ customValues: {}, customFieldKeys: null, triggerLinks: null }));
+  let user = null;
+  if (contact?.assigned_to && render.mergeNeeds([raw]).user) user = await resolveAssignedUser(cx.pool, contact.assigned_to, accountId).catch(() => null);
+  return render.renderTemplate(raw, {
+    contact: contact || { first_name: "Friend", name: "Friend" },
+    user: user ? { ...user, name: user.display_name || user.full_name || user.name || "" } : { name: sender.name || "", email: sender.email || "" },
+    location: subAccount ? { ...subAccount } : { id: accountId },
+    ...acc,
+    extra: {}, opportunity: {}, trigger: {},
+  });
+}
+
 /**
  * sender: { uid, profile, token } of the person sending, already allowed to send here by the caller.
  * data: { to, from, fromChosen, message, contactId, attachments, senderName, senderPhoto, templateId, scheduledMessageId }
@@ -147,9 +184,7 @@ export async function performSmsSend(cx, accountId, sender, data = {}, { subAcco
   const senderName = data.senderName || profile.display_name || profile.name || profile.full_name || (senderEmail ? senderEmail.split("@")[0] : "Agent");
   const senderPhoto = data.senderPhoto || profile.photo_url || "";
   const raw = String(data.message || "");
-  const message = raw.includes("{{")
-    ? M.renderMergeTags(raw, { contact: contact || { first_name: "Friend", name: "Friend" }, user: { name: senderName, email: senderEmail }, location: subAccount || {} })
-    : raw;
+  const message = raw.includes("{{") ? await renderMessage(cx, accountId, raw, { contact, subAccount, sender: { name: senderName, email: senderEmail } }) : raw;
 
   const sent = await deliverSms(cx, accountId, { to: data.to, from: data.from || null, message, mediaUrls: attachments.map((a) => a.url), contact });
   const { sid, status, formattedTo, isWhatsApp } = sent;
@@ -164,7 +199,7 @@ export async function performSmsSend(cx, accountId, sender, data = {}, { subAcco
       contact_id: contact?.id || null,
       type: isWhatsApp ? "whatsapp" : "sms",
       direction: "outbound",
-      status: "sent",
+      status: sent.queued ? "queued" : "sent",
       title: `${label} Sent to ${shownTo}`,
       body: message,
       from_number: sent.formattedFrom,
@@ -175,6 +210,7 @@ export async function performSmsSend(cx, accountId, sender, data = {}, { subAcco
         contact_name: contact?.name || shownTo,
         owner_email: senderEmail, owner_name: senderName, sender_name: senderName, sender_email: senderEmail, sender_photo: senderPhoto,
         provider: sent.provider || "twilio", sent_via: "vps",
+        ...(sent.provider === "msg91" ? { dlt_template_id: sent.dlt?.template_id || null, ...(sent.queued ? { queued_until: sent.send_after } : {}) } : {}),
         ...(attachments.length ? { attachments } : {}),
         ...(data.templateId ? { template_id: String(data.templateId).slice(0, 128) } : {}),
         ...(data.scheduledMessageId ? { scheduled_message_id: String(data.scheduledMessageId) } : {}),
@@ -184,7 +220,16 @@ export async function performSmsSend(cx, accountId, sender, data = {}, { subAcco
       const value = M.conversationNumberValue(contact, { cred: sent.cred, number: sent.formattedFrom, source: "manual_sms" });
       if (value) await repo.setConversationNumber(db, accountId, contact.id, value, sender?.uid || "system");
     }
+    // Audit log "Message Sent" (functions/src/audit/events.js messageSent): person-initiated sends only.
+    if (sender?.uid) {
+      const channel = isWhatsApp ? "whatsapp" : attachments.length ? "mms" : "sms";
+      await writeAudit(db, {
+        agencyId: subAccount?.agency_id || null, subAccountId: accountId, actor: { uid: sender.uid, profile: sender.profile, token: sender.token }, action: "message.sent", module: "conversations",
+        targetType: contact ? "Contact" : "Activity", documentId: contact?.id || r.id, documentName: contact?.name || shownTo,
+        summary: `${CHANNEL_LABEL[channel]} sent to ${shownTo}`, links: { contact_id: contact?.id || null, activity_id: r.id }, metadata: { channel },
+      });
+    }
     return r;
   });
-  return { success: true, sid, status, channel: isWhatsApp ? "whatsapp" : "sms", activityId: row.id };
+  return { success: true, sid, status, channel: isWhatsApp ? "whatsapp" : "sms", activityId: row.id, ...(sent.queued ? { queued: true, send_after: sent.send_after, notice: sent.notice } : {}) };
 }
