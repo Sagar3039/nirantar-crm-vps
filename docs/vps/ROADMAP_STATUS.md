@@ -78,7 +78,10 @@ Each agent updates its own lines; branch names say where the work is until it is
   welcome e-mails via SES, imports as jobs, payment-linked grants from billing's `payment.*` / `subscription.*` outbox events,
   importer steps `sites`, `memberships`, flags `VITE_SITES_BACKEND` / `VITE_MEMBERSHIPS_BACKEND`. Documents not started.
 - [~] **9. Payments + platform billing** (branch `billing`, [BILLING.md](BILLING.md)): plans / entitlements / trial / dunning / locks / retention sweep, usage metering + wallets (whoPays), GST invoices + PDFs, notices via SES, admin endpoints (manual payments); sub-account invoices, estimates, links, products, coupons, credit notes, subscriptions, recurring, reminders, overdue events; `manual` provider + Razorpay adapter and webhook behind config (off); importer step `billing`; front-end flag `VITE_BILLING_BACKEND`. Still to do: gateway charging, SaaS mode, add-ons / pause, GSTR-1, usage call sites in conversations / email.
-- [~] **10. Tenancy, users, team, billing locks**: reads done on branch `tenancy` (below); writes not started.
+- [~] **10. Tenancy, users, team, billing locks**: reads done on branch `tenancy`; writes, audit log, bell, reporting roll-ups,
+  custom values on branch `admin` ([ADMIN.md](ADMIN.md): `801_admin.sql`, `server/src/admin/*`, callables at
+  `/v1/callables/<name>`, importer step `admin`, front end behind `VITE_TENANCY_BACKEND=postgres`). Logins are still
+  created by the person signing up through Firebase Auth (placeholder profile claimed on the first verified sign-in).
 - [~] **11. Storage / media**: export and mirror tooling on branch `migration-auth-storage` (AUTH_STORAGE.md); the 11
   objects copied to `/srv/nirantar/files/staging` (uid 1000, not web-public; `migration/importer/files-to-vps.sh`); the
   loader rewrites stored Firebase Storage URLs to `/api/v1/files/<path>`. Files route on branch `email`
@@ -122,8 +125,8 @@ To do:
   changes, invitations, new sub-accounts and billing locks made in the Firebase app reach the VPS only through a fresh
   export + reload. Until the writes below move, re-run the tenancy export/load (small: ~12 users, 10 sub-accounts,
   6 agencies) before each cutover and on a schedule from the owner's PC, or freeze team changes during the transition.
-- [ ] Front end: AuthContext / SubAccountSwitcher read `GET /v1/me` behind a flag (today they read Firestore directly).
-- [ ] Tenancy **writes** on the VPS (each a port of the Firebase callable, with audit log and the same checks):
+- [x] Front end: AuthContext / SubAccountSwitcher read `GET /v1/me` behind `VITE_TENANCY_BACKEND=postgres` (branch `admin`).
+- [x] Tenancy **writes** on the VPS (branch `admin`, ADMIN.md; gaps listed there: AccessRequest, data rights, BrandSettings, snapshots):
   - [ ] user role / status changes, approve / suspend (`auth.js` team management; Team page, My Staff)
   - [ ] per sub-account role, permissions, "disabled in this sub-account" (`subaccount_access`), "only assigned data"
   - [ ] invitations: `SubAccountInvitations` (create, revoke, accept by token, max uses, expiry) and `AccessRequest`

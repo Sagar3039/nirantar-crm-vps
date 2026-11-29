@@ -46,6 +46,7 @@ import { loadCalendars } from "./lib/calendars.mjs";
 import { loadDocs, SITE_COLLECTIONS, MEMBERSHIP_COLLECTIONS } from "./lib/sites.mjs";
 import { loadMarketing } from "./lib/marketing.mjs";
 import { loadBilling } from "./lib/billing.mjs";
+import { loadAdmin } from "./lib/admin.mjs";
 
 /**
  * Importer bookkeeping (not an app table, so not a server migration): the Firestore createTime / updateTime of each
@@ -68,7 +69,7 @@ const VERSIONS_SQL = `INSERT INTO import_doc_versions (collection, id, sub_accou
     update_time = EXCLUDED.update_time, export_name = EXCLUDED.export_name, loaded_at = now()
   WHERE (import_doc_versions.update_time, import_doc_versions.sub_account_id) IS DISTINCT FROM (EXCLUDED.update_time, EXCLUDED.sub_account_id)`;
 
-export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing", "billing", "sites", "memberships"];
+export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing", "billing", "sites", "memberships", "admin"];
 const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
 
 export function parseArgs(argv) {
@@ -412,6 +413,8 @@ export async function runLoad(opts, { log = console.log } = {}) {
         if (client) await client.query("COMMIT");
       } catch (e) { if (client) await client.query("ROLLBACK").catch(() => {}); throw e; }
     }
+    /* ---- admin: AuditLog, Notification, SubAccountInvitations, CustomValue + report roll-ups recomputed (lib/admin.mjs) ---- */
+    if (only.includes("admin")) await loadAdmin({ dir, client, readCollection, usable, report, log, onlySub, cleanValue, ctx, allowPartial, batchSize, rollups: !opts.noRollups });
 
     if (client) {
       report.outboxAfter = Number((await client.query("SELECT coalesce(max(id), 0) AS m FROM outbox")).rows[0].m);

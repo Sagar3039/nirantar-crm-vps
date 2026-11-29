@@ -935,9 +935,9 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
   /* ---- own profile ------------------------------------------------------------------------------------------- */
 
   /** firestore.rules privilegedUserFields: what nobody changes on their own profile. */
-  const PRIVILEGED = new Set(["role", "status", "agency_id", "assigned_subaccounts", "subaccount_access", "permissions", "restrict_assigned_data",
-    "email", "pending_email", "must_change_password", "invite_sent_at", "invite_delivery", "placeholder", "pending_signup", "claimed_from", "created_at", "id",
-    "phone_number", "phone", "only_assigned_data", "platform_role", "is_platform_admin", "custom_claims"]);
+  const PRIVILEGED = new Set(["role", "status", "agency_id", "assigned_subaccounts", "permissions", "subaccount_access", "email", "phone_number", "phone",
+    "phone_verified", "restrict_assigned_data", "uid", "id", "login_deletion_started_at", "login_deletion_started_by", "status_before_login_deletion",
+    "placeholder", "pending_signup", "claimed_from", "created_at", "invite_sent_at", "invite_delivery"]);
 
   /** PATCH /v1/me/profile { ...fields }: display name, photo, notifications, ui_theme, availability, signature, ... */
   async function updateOwnProfile(req, patch = {}) {

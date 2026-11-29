@@ -6,6 +6,7 @@
 import { httpsCallable } from "@/lib/callable";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { db, functions } from "@/lib/firebase";
+import { tenancyBackendIsPostgres, getSubAccountDoc, patchSubAccountSettings } from "@/lib/tenancyApi";
 
 const call = async (name, data = {}) => {
   const res = await httpsCallable(functions, name)(data);
@@ -22,12 +23,14 @@ export const getStorageUsage = (accountId) => call("getStorageUsage", { accountI
 export const recomputeContactScores = (accountId) => call("recomputeContactScores", { accountId });
 
 export async function loadSubAccount(accountId) {
+  if (tenancyBackendIsPostgres()) return getSubAccountDoc(accountId);
   const snap = await getDoc(doc(db, "SubAccount", accountId));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
 
 /** Writes fields on the SubAccount doc (firestore.rules let sub-account admins and the agency owner do this). */
 export async function saveSubAccountFields(accountId, patch) {
+  if (tenancyBackendIsPostgres()) { await patchSubAccountSettings(accountId, { ...patch, updated_at: new Date().toISOString() }); return; }
   await updateDoc(doc(db, "SubAccount", accountId), { ...patch, updated_at: new Date().toISOString() });
 }
 

@@ -58,7 +58,7 @@ async function scan(db, sql, args, onRow) {
 }
 
 /** Recomputes a sub-account's roll-ups from its records, replacing what was there. -> { contacts, activities, appointments, docs } */
-export async function rebuildRollups(pool, accountId) {
+export async function rebuildRollups(pool, accountId, { client = null } = {}) {
   const delta = new Map();
   const add = (kind, toDoc) => (r) => R.addContribution(delta, R.contribution(kind, toDoc(r)), +1);
   const counts = {};
@@ -66,7 +66,8 @@ export async function rebuildRollups(pool, accountId) {
   counts.activities = await scan(pool, "SELECT * FROM activities WHERE sub_account_id = $1 AND type = ANY($2::text[])", [accountId, R.ACTIVITY_TYPES], add("Activity", activityDoc));
   counts.appointments = await scan(pool, "SELECT * FROM appointments WHERE sub_account_id = $1", [accountId], add("Appointment", appointmentDoc));
   const docs = R.applyDelta(new Map(), delta);
-  await withTx(pool, { type: "system", name: "Report roll-ups" }, async (db) => {
+  const inTx = (fn) => (client ? (async () => { await client.query("BEGIN"); try { await fn(client); await client.query("COMMIT"); } catch (e) { await client.query("ROLLBACK").catch(() => {}); throw e; } })() : withTx(pool, { type: "system", name: "Report roll-ups" }, fn));
+  await inTx(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`rollups:${accountId}`]);
     await db.query("DELETE FROM report_rollups WHERE sub_account_id = $1", [accountId]);
     const list = [...docs.values()];

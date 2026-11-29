@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ChevronDown, ChevronUp, Building2, Check, Search, CornerUpLeft, Home, X, Plus, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
+import { tenancyBackendIsPostgres, getMe } from "@/lib/tenancyApi";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { industryOf } from "@/utils/businessTypes";
@@ -86,6 +87,12 @@ export default function SubAccountSwitcher({ collapsed }) {
     let isMounted = true;
     const fetchAccounts = async () => {
       try {
+        // Tenancy on the VPS: GET /v1/me returns the switcher list, already filtered by the access rule.
+        if (tenancyBackendIsPostgres()) {
+          const me = await getMe({ agencyId: isPlatformAdmin ? user?.activeAgencyId || null : null });
+          if (isMounted) setAccounts(Array.isArray(me.subAccounts) ? me.subAccounts : []);
+          return;
+        }
         const fetchedMap = new Map();
         if (isPlatformAdmin) {
           // Platform Admin can see all or scoped to activeAgencyId

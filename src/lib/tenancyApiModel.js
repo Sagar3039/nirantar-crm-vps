@@ -1,0 +1,40 @@
+/**
+ * Which backend serves tenancy (profiles, team, sub-account / agency / platform settings), the audit log, the bell and
+ * the reports, and the VPS route of each callable. Pure: no Firebase, no "@/" imports (Node tests load it).
+ *
+ * Feature flag (build-time, Vite env), like contacts / billing:
+ *   VITE_TENANCY_BACKEND   "firestore" (default) | "postgres"
+ *   VITE_CRM_API_URL       the VPS API
+ * Tenancy is platform-wide (one Users / SubAccount / Agency set), so the flag moves all of it at once (DESIGN.md
+ * phase 10: "one platform-wide window"). Login stays on Firebase Auth either way (DECISIONS.md #9).
+ */
+
+/** Callables the VPS answers at POST /v1/callables/<name> with the same data and result (server/src/admin/register.js). */
+export const TENANCY_CALLABLES = new Set([
+  "ensureUserProfile", "listUsers", "setUserStatus", "addTeamMember", "listSubAccountStaff", "inviteSubAccountStaff", "resendStaffInvite",
+  "updateSubAccountStaff", "assignSubAccountStaff", "removeSubAccountStaff", "assignSubAccountOwner", "createSubAccountInvite", "acceptSubAccountInvite",
+  "listSubAccountInvites", "revokeSubAccountInvite", "createSubAccount", "subAccountLifecycle", "subAccountContact", "listAgencies", "createAgency",
+  "updateAgency", "deleteAgency", "auditLogs", "reportSummary",
+]);
+/** Answered without a sign-in. */
+export const PUBLIC_CALLABLES = new Set(["getSubAccountInvite", "getPlatformStatus"]);
+
+export function tenancyOnPostgres(env = {}) {
+  return String(env.VITE_TENANCY_BACKEND || "firestore").trim().toLowerCase() === "postgres" && Boolean(env.VITE_CRM_API_URL);
+}
+
+/** -> { path, auth } for a callable that moves with the flag, or null (stays on Firebase). */
+export function tenancyCallableRoute(name, env = {}) {
+  if (!tenancyOnPostgres(env)) return null;
+  if (TENANCY_CALLABLES.has(name)) return { path: `/v1/callables/${name}`, auth: true };
+  if (PUBLIC_CALLABLES.has(name)) return { path: `/v1/callables/${name}`, auth: false };
+  return null;
+}
+
+/** How often the profile is re-read while the tab is open (instead of a Firestore listener): the 30 s of DECISIONS.md #5. */
+export const PROFILE_POLL_MS = 30000;
+
+/** Has the stored profile changed in a way the app cares about? (avoids re-rendering on every poll) */
+export function profileChanged(prev, next) {
+  return JSON.stringify(prev || null) !== JSON.stringify(next || null);
+}

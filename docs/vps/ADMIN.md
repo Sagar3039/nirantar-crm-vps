@@ -1,0 +1,99 @@
+# Admin modules on the VPS: tenancy writes, audit log, bell, reporting
+
+Code: `server/src/admin/*` (wired by `server/src/admin/register.js`), schema `server/migrations/801_admin.sql`, tests
+`server/test/admin.test.js`, importer step `admin` (`migration/importer/lib/admin.mjs`), front end behind
+`VITE_TENANCY_BACKEND=postgres` (`src/lib/tenancyApi*.js`). Login stays on Firebase Auth (DECISIONS.md #9).
+
+## Schema (801_admin.sql)
+
+| Table | Firestore | Notes |
+| --- | --- | --- |
+| `audit_entries` | AuditLog | Firebase document shape in columns (+ `event_id` of the outbox event it came from). B-tree indexes per tenant (+ module / action / actor / document) x `created_at DESC`; retention deletes `expires_at < now()` hourly in batches (AUDIT_RETENTION_DAYS, default 365 = the Firestore TTL). Not partitioned: 450k rows grow ~1k/day; partitioning pays off only at tens of millions. The older one-row-per-event `audit_log` (002) is unchanged. |
+| `audit_exports` | AuditExport | CSV in the files store `audit-exports/<scope>/<id>.csv`, 7 days, 15-minute signed link |
+| `sub_account_invitations` | SubAccountInvitations | token unique; `restrict_email`, `max_uses` (0 = unlimited), `kind` existing_login |
+| `verification_codes` | LoginCode / sa_contact tokens | sha256 hashes only; 5 wrong codes lock 15 min; send limits (30 s cooldown, 4 per 10 min) |
+| `custom_values` | CustomValue | duplicate names refused (case-insensitive) |
+| `report_rollups`, `report_rollup_meta` | ReportRollup (+ `_meta`) | day / slot / undated docs; `data` = the figures |
+| `staff_notifications` (+ `read_at`, `data`) | Notification | table of the workflows module; the bell's API is here |
+
+Placeholder profiles: `users.id` starting with `pending_` = someone invited who has not signed in yet.
+
+## Endpoints
+
+Callables (`POST /v1/callables/<name>`, same data and answer as the Firebase callable): `ensureUserProfile`,
+`listUsers`, `setUserStatus` (incl. `scoped_role`), `addTeamMember`, `listSubAccountStaff`, `inviteSubAccountStaff`,
+`resendStaffInvite`, `updateSubAccountStaff`, `assignSubAccountStaff`, `removeSubAccountStaff`, `assignSubAccountOwner`,
+`createSubAccountInvite`, `acceptSubAccountInvite`, `listSubAccountInvites`, `revokeSubAccountInvite`,
+`createSubAccount` (plan limit under a per-agency advisory lock, default pipelines, billing event),
+`subAccountLifecycle` (pause / resume / delete with 24 h undo / undo_delete: workflows to draft, `tenant_locks`
+re-derived via `billing/locks.js`, legal-hold check, other agency owners get a bell entry; the billing sweep purges),
+`subAccountContact` (options / start / verify / complete: 6-digit code to the CURRENT main e-mail via SES or phone via
+the conversations SMS service; the new main e-mail becomes owner, the old owner stays as staff), `listAgencies`,
+`createAgency`, `updateAgency` (suspension -> `billing/service.setPlatformSuspension` + locks), `deleteAgency`
+(refused with sub-accounts; subscription cancelled, open invoices voided), `auditLogs` (list / actors / subaccounts /
+export / exports / download), `reportSummary`, `customSchema` (save_value only). Public: `getSubAccountInvite`,
+`getPlatformStatus`.
+
+REST: `GET /v1/me` (now links a first verified sign-in: placeholder or owner e-mail), `PATCH /v1/me/profile` (not the
+firestore.rules privileged fields), `PATCH /v1/accounts/:a/settings` (SubAccount update rule: server-owned fields
+refused, staff only the Business Profile / pipelines / tags fields, viewers nothing, recording settings never),
+`PATCH /v1/agencies/:id/settings`, `GET|PUT /v1/platform/settings` (maintenance mode, self-registration, legal links;
+legacy keys dropped), `GET /v1/accounts/:a/dashboard`, `GET|POST /v1/accounts/:a/custom-values`,
+`PATCH|DELETE .../custom-values/:id`, `POST /v1/accounts/:a/tag-list`, `DELETE .../tag-list/:name`,
+`GET /v1/notifications`, `GET /v1/notifications/unread`, `POST /v1/notifications/read|read-all|delete`.
+
+Every write: the same checks as the Firebase callable / rule, one transaction, an audit entry (savepoint: a failed
+audit write never undoes the change), and the 30 s tenancy cache cleared in this process (other API processes within
+30 s, DECISIONS.md #5).
+
+Worker: outbox handlers `audit_entries` (contact / deal / pipeline / appointment / booking_calendar / media_file /
+invoice events -> the vendored `audit/records.js` builders, ids `ob_<event>_<n>`; "edited" entries deduped per record,
+actor and 10 minutes like Firebase) and `report_rollups` (deltaForWrite on contact / message / appointment events);
+hourly retention; stale roll-ups rebuilt every 10 minutes.
+
+Same code as Firebase (vendored unchanged into `server/src/admin/vendor`, only require paths differ; re-copy when the
+Firebase files change): `audit/{model,records,query,exports}.js` + `catalog.json`, `reporting/{math,rollup,report}.js`,
+`lib/{dealModel,accountCurrency}.js`, `agency/platform.js`.
+
+## What still needs Firebase Admin (not on the VPS)
+
+The VPS has no Firebase Admin credential (DECISIONS.md #8 / #9), so these differ from Firebase:
+
+1. **Creating logins.** Firebase `inviteSubAccountStaff` / `addTeamMember` / `provisionSubAccountOwnerInternal`
+   create an Auth user and mail a set-password link. The VPS creates a placeholder profile and mails "create your login
+   with this address"; the person signs up through Firebase Auth in the browser (Google, or a password account whose
+   e-mail is then verified) and the first verified sign-in claims the placeholder. An unverified password account never
+   claims anything.
+2. **Proving an existing login** (`existingLoginProblem`, `getUserByEmail`, `getUserByPhoneNumber`): the VPS only
+   knows profiles. Someone outside the agency is always sent a one-use invitation restricted to their address instead
+   of being added directly; an owner from another agency becomes owner on their next verified sign-in.
+3. **`listUsers.contact_verification`** (from the Auth records) is `null`.
+4. **`resendStaffInvite`** works for placeholders only; a person who already has a login uses "Forgot password"
+   (Firebase Auth's own e-mail).
+5. **Disabling / deleting logins** (account deletion, purge of an agency's users), **custom claims**, revoking tokens:
+   not done; suspending in the profile still blocks every API call (status checked per request).
+6. **Phone OTP sign-in** (`createCustomToken`, DECISIONS.md #9) and `requestPasswordReset` stay on Firebase.
+7. Firebase invite placeholders that came with the export (profiles with no Auth user behind them) are not claimable
+   on the VPS (only `pending_` ids are); re-invite those people.
+
+## Parity gaps (known)
+
+- Errors carry `code` + `message` only (no `details.reason` such as `identity_in_use`, `email-not-verified`).
+- `customSchema` save_field / save_folder / seed_defaults, AccessRequest (requestAccess / resolveAccessRequest),
+  data-rights export / workspace deletion requested from inside a sub-account (`dataRights/*`), BrandSettings,
+  snapshots, the agency audit triggers for SystemSettings / platform secrets (platform settings writes are audited
+  explicitly instead), System Emails templates (invites use a plain built-in layout), the `auth.signed_in` entry only
+  when ensureUserProfile runs.
+- Audit entries from Automation / Campaign / Form / Document / CustomField / Tag writes: those tables have no outbox
+  rows yet (custom values and tag-list changes write explicit entries).
+- Bell: no live push (the page polls); notification e-mails / push to devices stay with their modules.
+- Dashboard: `GET /v1/accounts/:a/dashboard` exists; `AccountDashboard.jsx` still reads Firestore (the widgets that
+  use contacts / deals already follow their own flags).
+- Audit CSV export is built in the request (max 100,000 rows) instead of a background trigger.
+
+## Importer and staging
+
+`load.mjs --only admin`: AuditLog -> `audit_entries` (older entries get module / actor_key / document_id the way
+`normalizeEntry` reads them; entries without `created_at` are rejected), Notification, SubAccountInvitations,
+CustomValue (when exported). Report roll-ups are recomputed from the loaded contacts / activities / appointments and
+compared with the exported ReportRollup day documents per sub-account (`report.reportsParity`).

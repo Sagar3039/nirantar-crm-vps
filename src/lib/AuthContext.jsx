@@ -3,6 +3,7 @@ import { auth, functions, db } from '@/lib/firebase';
 import { onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signInWithCustomToken } from 'firebase/auth';
 import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
 import { httpsCallable } from "@/lib/callable";
+import { tenancyBackendIsPostgres, readOwnProfile, watchOwnProfile, patchOwnProfile } from "@/lib/tenancyApi";
 import { setTenantContext } from '@/lib/tenantScope';
 import { needsPhoneVerification as needsPhoneVerificationRule } from '@/lib/phoneVerification';
 import { sendOtp as sendOtpApi, verifyOtp as verifyOtpApi, linkPhoneNumber as linkPhoneNumberApi, sendEmailCode, verifyEmailCode } from '@/lib/otpService';
@@ -53,6 +54,17 @@ function clearUserScopedStorage() {
     Object.keys(sessionStorage).filter((k) => /google|gcal|calendar/i.test(k)).forEach((k) => sessionStorage.removeItem(k));
   } catch { /* storage unavailable */ }
   try { queryClientInstance.clear(); } catch { /* no cache */ }
+}
+
+/** Users/{uid}: Firestore, or the VPS profile when tenancy moved (VITE_TENANCY_BACKEND=postgres). */
+async function readProfileDoc(uid) {
+  if (tenancyBackendIsPostgres()) return readOwnProfile();
+  const snap = await getDoc(doc(db, 'Users', uid));
+  return snap.exists() ? snap.data() || {} : null;
+}
+async function writeProfileDoc(uid, patch) {
+  if (tenancyBackendIsPostgres()) return patchOwnProfile(patch);
+  return setDoc(doc(db, 'Users', uid), patch, { merge: true });
 }
 
 const AuthContext = createContext();
@@ -262,8 +274,8 @@ export const AuthProvider = ({ children }) => {
         // Never fabricate roles/agencies in the browser: just read what the
         // server has stored (rules only allow reading our own document).
         console.warn('ensureUserProfile failed, reading profile as stored:', fnErr);
-        const snap = await getDoc(doc(db, 'Users', auth.currentUser.uid));
-        if (snap.exists()) data = snap.data();
+        const stored = await readProfileDoc(auth.currentUser.uid);
+        if (stored) data = stored;
       }
 
       if (!data) return null;
@@ -315,9 +327,8 @@ export const AuthProvider = ({ children }) => {
       // Listen for realtime permission/subaccount assignment updates (and anything ensureUserProfile repairs).
       const attachProfileListener = () => {
         try {
-          unsubsDoc = onSnapshot(doc(db, 'Users', firebaseUser.uid), (snap) => {
-            if (snap.exists()) {
-              const liveData = snap.data();
+          const onProfile = (liveData) => {
+            if (liveData) {
               const liveUser = buildUserObject(
                 firebaseUser.uid,
                 firebaseUser,
@@ -335,9 +346,11 @@ export const AuthProvider = ({ children }) => {
                 setAuthError(null);
               }
             }
-          }, (err) => {
-            console.warn('User doc realtime listener error:', err);
-          });
+          };
+          const onListenError = (err) => console.warn('User doc realtime listener error:', err);
+          unsubsDoc = tenancyBackendIsPostgres()
+            ? watchOwnProfile(onProfile, onListenError)
+            : onSnapshot(doc(db, 'Users', firebaseUser.uid), (snap) => onProfile(snap.exists() ? snap.data() : null), onListenError);
         } catch (snapErr) {
           console.warn('Could not attach user snapshot listener:', snapErr);
         }
@@ -362,9 +375,9 @@ export const AuthProvider = ({ children }) => {
 
         let data = {};
         try {
-          const snap = await getDoc(doc(db, 'Users', firebaseUser.uid));
-          if (snap.exists()) {
-            data = snap.data() || {};
+          const stored = await readProfileDoc(firebaseUser.uid);
+          if (stored) {
+            data = stored;
           }
         } catch (snapErr) {
           console.warn('Direct Firestore read error:', snapErr.message);
@@ -551,7 +564,7 @@ export const AuthProvider = ({ children }) => {
     if (resolvedName) profilePatch.display_name = resolvedName;
 
     try {
-      await setDoc(doc(db, 'Users', uid), profilePatch, { merge: true });
+      await writeProfileDoc(uid, profilePatch);
     } catch (docErr) {
       console.warn('Could not write profile patch to Firestore:', docErr.message);
     }
@@ -631,10 +644,10 @@ export const AuthProvider = ({ children }) => {
   const clearMustChangePassword = useCallback(async () => {
     if (!auth.currentUser) return;
     try {
-      await setDoc(doc(db, 'Users', auth.currentUser.uid), {
+      await writeProfileDoc(auth.currentUser.uid, {
         must_change_password: false,
         updated_at: new Date().toISOString(),
-      }, { merge: true });
+      });
       await refreshUserProfile();
     } catch (err) {
       console.warn('Could not clear must_change_password flag:', err);
