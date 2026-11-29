@@ -23,5 +23,7 @@ export function loadConfig(env = process.env) {
     streamSecret: env.STREAM_SECRET || "",
     // Optional bearer token for /metrics (Caddy also keeps /metrics off the public site).
     metricsToken: env.METRICS_TOKEN || "",
+    // Public origin + prefix of this API (inbound workflow webhook URLs), e.g. https://srv2214325.hstgr.cloud/api
+    publicApiUrl: env.PUBLIC_API_URL || "",
   };
 }

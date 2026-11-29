@@ -1,4 +1,4 @@
-import { httpsCallable } from "@/lib/callable";
+import { workflowCallable } from "@/lib/workflowsApi";
 import { functions } from "@/lib/firebase";
 
 /** Where a manual enrollment was started; shown in the workflow's Enrollment history ("Added from Contacts", ...). */
@@ -13,7 +13,7 @@ export const ENROLL_SOURCES = ["contacts", "pipeline", "import", "conversations"
  * were accepted (queued), whichever name the server uses for it.
  */
 export const enrollContactsInWorkflow = async ({ accountId, automationId, contactIds, source }) => {
-  const data = (await httpsCallable(functions, "enrollContactsInWorkflow")({
+  const data = (await workflowCallable(functions, "enrollContactsInWorkflow")({
     accountId,
     automationId,
     contactIds,

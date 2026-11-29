@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Copy, Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { httpsCallable } from "@/lib/callable";
+import { workflowCallable } from "@/lib/workflowsApi";
 import { functions } from "@/lib/firebase";
 import {
   ACTION_CATALOG, TRIGGER_CATALOG, TRIGGER_BY_TYPE, STEP_BY_TYPE, UPDATABLE_FIELDS,
@@ -304,7 +304,7 @@ function WebhookInfo({ accountId, workflowId, canSee, notLiveYet, beforeFetch, o
     (async () => {
       try {
         if (beforeFetch) await beforeFetch(); // a trigger added a moment ago must be saved before the server can see it
-        const res = await httpsCallable(functions, "getWorkflowWebhookUrl")({ accountId, automationId: workflowId });
+        const res = await workflowCallable(functions, "getWorkflowWebhookUrl")({ accountId, automationId: workflowId });
         if (!cancelled) setState({ loading: false, url: res.data?.url || "", error: res.data?.url ? "" : "No URL was returned. Try again.", local: false });
       } catch (err) {
         if (cancelled) return;
@@ -331,7 +331,7 @@ function WebhookInfo({ accountId, workflowId, canSee, notLiveYet, beforeFetch, o
     if (state.local) { onRotateLocal(); toast.success("New URL generated."); return; }
     setRotating(true);
     try {
-      const res = await httpsCallable(functions, "getWorkflowWebhookUrl")({ accountId, automationId: workflowId, rotate: true });
+      const res = await workflowCallable(functions, "getWorkflowWebhookUrl")({ accountId, automationId: workflowId, rotate: true });
       setState({ loading: false, url: res.data?.url || "", error: "", local: false });
       onRotated?.();
       toast.success("New URL generated. The old one no longer works.");

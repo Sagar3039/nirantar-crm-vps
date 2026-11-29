@@ -6,6 +6,8 @@ import pg from "pg";
 import { createWorker } from "./events/worker.js";
 import { defaultHandlers, housekeeping } from "./events/handlers.js";
 import { createJobRunner } from "./jobs/runner.js";
+import { workflowHandlers } from "./workflows/handler.js";
+import { createWorkflowScheduler } from "./workflows/scheduler.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -18,10 +20,12 @@ const connect = async () => {
   await c.connect();
   return c;
 };
-const worker = createWorker({ pool, handlers: defaultHandlers(), log: (m) => console.warn(`[worker] ${m}`) });
+const worker = createWorker({ pool, handlers: [...defaultHandlers(), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) })], log: (m) => console.warn(`[worker] ${m}`) });
 await worker.start({ connect });
 const jobs = createJobRunner({ pool, log: (m) => console.warn(`[jobs] ${m}`) });
 await jobs.start({ connect });
+const workflows = createWorkflowScheduler({ pool, log: (m) => console.warn(`[workflows] ${m}`) });
+await workflows.start({ connect });
 
 const HOUR = 60 * 60 * 1000;
 const tidy = () => housekeeping(pool).then((r) => console.log("[worker] housekeeping", r)).catch((e) => console.warn("[worker] housekeeping failed", e.message));
@@ -30,6 +34,7 @@ tidy();
 
 const shutdown = async () => {
   clearInterval(tidyTimer);
+  await workflows.stop();
   await jobs.stop();
   await worker.stop();
   await pool.end();
