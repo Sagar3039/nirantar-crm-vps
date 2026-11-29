@@ -31,6 +31,8 @@ export const CHANNEL_STYLES = Object.freeze({
   whatsapp: "WhatsApp: casual and friendly, short paragraphs, plain text (no markdown headings), emojis only if the conversation already uses them.",
   email: "Email: a complete email body with a greeting line and a short sign-off, 2 to 5 short paragraphs, plain text, no subject line (unless asked).",
   chat: "Website chat: brief and conversational, 1 to 3 sentences.",
+  facebook: "Facebook Messenger: casual and friendly, 1 to 3 short sentences, plain text, emojis only if the conversation already uses them.",
+  instagram: "Instagram direct message: casual, warm and short (1 to 2 sentences), plain text, an emoji is fine if the customer uses them.",
   note: "Internal note for the team (never sent to the customer): factual and brief, bullet points are fine.",
   general: "Match the length and format of the text you are given.",
 });
@@ -119,7 +121,9 @@ export function channelKey(v) {
   if (s === "whatsapp") return "whatsapp";
   if (s === "email") return "email";
   if (s === "note" || s === "internal comment" || s === "internal") return "note";
-  if (["live_chat", "chat", "facebook", "instagram", "messenger"].includes(s)) return "chat";
+  if (s === "facebook" || s === "messenger") return "facebook";
+  if (s === "instagram") return "instagram";
+  if (["live_chat", "chat"].includes(s)) return "chat";
   return "general";
 }
 

@@ -100,6 +100,8 @@ test("prompts: options, channels, shaping, no sampling params, cache breakpoints
   assert.equal(channelKey("WhatsApp"), "whatsapp");
   assert.equal(channelKey("Internal Comment"), "note");
   assert.equal(channelKey("live_chat"), "chat");
+  assert.equal(channelKey("Facebook"), "facebook");
+  assert.equal(channelKey("instagram"), "instagram");
   assert.deepEqual(shapeResult("suggest_replies", JSON.stringify({ suggestions: [1, 2, 3, 4].map((i) => ({ label: `L${i}`, text: `T${i}` })) })).suggestions.length, 3);
   assert.equal(shapeResult("analyze_conversation", "not json"), null);
   assert.equal(shapeResult("deal_insights", { summary: "s", risk_level: "extreme", risks: [], next_step: "x", next_steps: [] }).risk_level, "medium");
@@ -223,6 +225,13 @@ test("Firestore sub-account: the browser sends the conversation; WhatsApp style"
   const c = calls.at(-1);
   assert.match(c.body.messages[0].content[0].text, /customer="Ravi"[\s\S]*Customer via WhatsApp: Is the shop open today\?/);
   assert.match(c.body.messages[0].content.at(-1).text, /WhatsApp: casual/);
+  // Facebook / Instagram threads (Meta) get their own styles.
+  for (const [ch, re] of [["Facebook", /Facebook Messenger: casual/], ["Instagram", /Instagram direct message/]]) {
+    const x = await run({ action: "suggest_replies", contactId: "fsContact1", channel: ch, surface: "conversations", messages: [{ type: ch.toLowerCase(), direction: "inbound", text: "Price?", rawDate: "2026-11-29T09:00:00Z" }] });
+    assert.equal(x.statusCode, 200, x.body);
+    assert.match(calls.at(-1).body.messages[0].content.at(-1).text, re);
+    assert.ok(calls.at(-1).body.messages[0].content[0].text.includes(`Customer via ${ch}: Price?`));
+  }
   // No messages and no Postgres contact -> 404 before any spend.
   meterCalls.length = 0;
   assert.equal((await run({ action: "suggest_replies", contactId: "fsContact1", surface: "conversations" })).statusCode, 404);

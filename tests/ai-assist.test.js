@@ -60,6 +60,8 @@ test("status reasons, channels, labels, errors, fields", () => {
   assert.equal(channelOf("WhatsApp"), "whatsapp");
   assert.equal(channelOf("Internal Comment"), "note");
   assert.equal(channelOf("live_chat"), "chat");
+  assert.equal(channelOf("Facebook"), "facebook");
+  assert.equal(channelOf("Instagram"), "instagram");
   assert.equal(actionTitle("rewrite", { tone: "empathetic" }), "Rewrite: Empathetic");
   assert.equal(actionTitle("translate", { language: "bn" }), "Translate: Bengali");
   assert.equal(actionTitle("translate", { language: "Tamil" }), "Translate: Tamil");

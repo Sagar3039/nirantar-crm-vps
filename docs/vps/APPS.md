@@ -32,8 +32,8 @@ own visitor tokens (`vc1.<payload>.<HMAC>`, 30 days, `CHAT_TOKEN_SECRET`, else `
 re-mints one. The chat window (`public/widget/frame.js`, `chat.js`) uses them with `backend=vps` and polls
 `/messages` every 3 s instead of a Firestore listener. Phone OTP sign-in stays on Firebase (needs custom tokens).
 
-Claude is called over HTTP (`anthropicClient`: Messages API, same model / parameters / beta header as Firebase; no SDK
-dependency). Key: `ANTHROPIC_API_KEY`, else `PlatformSecret/ai.anthropic_api_key_sealed` (sealed with `CREDENTIALS_KEY`).
+Claude is called through the official SDK (`@anthropic-ai/sdk`, shared factory `server/src/ai/client.js`, also used by
+AI assist: [AI_ASSIST.md](AI_ASSIST.md)); same model / parameters / beta header as Firebase. Key: `ANTHROPIC_API_KEY`, else `PlatformSecret/ai.anthropic_api_key_sealed` (sealed with `CREDENTIALS_KEY`).
 Metering: billing `ai_agent` (authorize before the call, record after a reply, void on failure; ref `ai:<activity |
 test | wf:<run>:<node>:<n>>`); plan gate = billing `getAccess(...).modules.ai_agents`.
 

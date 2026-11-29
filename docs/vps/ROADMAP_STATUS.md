@@ -102,6 +102,11 @@ Each agent updates its own lines; branch names say where the work is until it is
   `send_document`, `send_review_request`, `ai_generate`; importer step `apps` (staging loaded + verified); flags
   `VITE_DOCUMENTS/REPUTATION/LIVECHAT/AI_BACKEND`; list reads of those pages + dashboard on the VPS (branch `meta`).
   Still to do: mailbox sending, chat message history export.
+- [~] **AI assist across the CRM** (branch `ai-assist`, [AI_ASSIST.md](AI_ASSIST.md)): rewrite tone / fix / shorten /
+  expand / translate / continue on every composer and text field, Suggest Replies / Draft Reply / Analyse in
+  conversations, AI summary (contact), AI insights (deal), daily briefing (dashboard), Ctrl+J on any text box; only
+  suggests (never sends); Opus 5.5 over the official SDK (also Conversation AI now), streaming, refusal fallbacks,
+  prompt caching, `ai_agent` metering, audit without text; flag `VITE_AI_ASSIST=on`. Needs: release + front-end flag.
 - [~] **WhatsApp Cloud API, Messenger / Instagram, Social Planner** (branch `meta`, [META.md](META.md)): vendored
   `conversations/whatsapp/*`, `meta/*`, `channels.js`, `social/*` on the document store (`961_meta.sql`), shared Meta
   webhook `/hooks/meta` (X-Hub-Signature-256 on the raw body; Page leadgen -> lead ads) + `/hooks/whatsapp`, Facebook

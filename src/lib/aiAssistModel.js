@@ -120,7 +120,8 @@ export function channelOf(channel) {
   const c = String(channel || "").toLowerCase();
   if (c === "sms" || c === "whatsapp" || c === "email" || c === "note") return c;
   if (c === "internal comment") return "note";
-  if (["live_chat", "chat", "facebook", "instagram"].includes(c)) return "chat";
+  if (c === "facebook" || c === "instagram") return c;
+  if (["live_chat", "chat"].includes(c)) return "chat";
   return c || undefined;
 }
 
