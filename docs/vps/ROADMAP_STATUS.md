@@ -228,3 +228,20 @@ Parity with Firebase (done / partial / missing):
 To do before a sub-account's workflows cut over: the front-end builder / list / history reads and writes through
 `workflowsApi.js` (only the callables are routed today), the conversations SMS service, the email decision (keys vs
 web identity), and the missing modules above for the workflows that use them.
+
+## Production readiness (branch `readiness`, DECISIONS.md #10)
+
+- [x] Security review ([SECURITY.md](SECURITY.md)): route inventory test (`server/test/routes-authz.test.js`), account
+  membership pre-check on every `/v1/accounts/:accountId` route, fastify 5.12.8 (audit clean), secrets redacted from
+  logs, per-IP limit on public routes, CSP / nosniff / no-store, frame-ancestors for the staff app.
+- [x] Load test on staging (405k contacts / 409k activities + 80k synthetic deals): [LOAD_TEST.md](LOAD_TEST.md); board
+  query rewritten (`991_board_index.sql`).
+- [x] Metering at the send sites (`server/src/billing/hooks.js`): SMS / MMS / WhatsApp (prepaid when platform-paid,
+  released on refusal, refunded on failed / undelivered), inbound texts, call minutes, recordings, dialer call gate
+  (Twilio `timeLimit`), emails (platform SES = billed unless `EMAIL_BILLING_ACCOUNT=customer`; account / security emails
+  never). Documents / reviews / chat / AI agents send through the same paths. Premium workflow actions not metered yet.
+- [x] Monitoring: health.sh queue / heartbeat checks + rate-limited SES alerts, `GET /v1/admin/status`, request ids,
+  JSON logs (API + Caddy), log rotation (Docker daemon + logrotate).
+- [x] Cutover: one runtime backend switch for every module (`backend_config`, `GET /v1/public/backend-config`,
+  `src/lib/backendEnv.js`), freeze notice + 423 on writes, `deploy/vps/cutover.sh`, export `--sub-account` /
+  `--since`, runbook [CUTOVER.md](CUTOVER.md), staging dry run for "Testing".

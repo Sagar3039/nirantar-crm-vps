@@ -51,8 +51,9 @@ sql() { "${SSH[@]}" "$HOST" "cd /opt/nirantar/deploy && sudo docker compose exec
 LOG_ID=""
 step_start() { LOG_ID=$(printf "INSERT INTO cutover_log (sub_account_id, step, info) VALUES ('%s', '%s', '{\"env\":\"%s\"}') RETURNING id;\n" "$ACC" "$1" "$ENV" | sql); T0=$(date +%s); }
 step_end() { # ok info-json
-  local s=$(( $(date +%s) - T0 ))
-  printf "UPDATE cutover_log SET finished_at = now(), ok = %s, info = info || '%s'::jsonb || jsonb_build_object('seconds', %s) WHERE id = %s;\n" "$1" "${2:-{\}}" "$s" "$LOG_ID" | sql >/dev/null
+  local s=$(( $(date +%s) - T0 )) info=${2:-}
+  [ -n "$info" ] || info='{}'
+  printf "UPDATE cutover_log SET finished_at = now(), ok = %s, info = info || '%s'::jsonb || jsonb_build_object('seconds', %s) WHERE id = %s;\n" "$1" "$info" "$s" "$LOG_ID" | sql >/dev/null
   say "$STEP_NAME done in ${s}s (ok=$1)"
 }
 run_step() { # name command...
@@ -72,11 +73,16 @@ settle() { say "waiting 70 s for API caches and open browsers to pick the change
 do_export() {
   local out="$EXPORT_BASE/cutover-$ACC-$(date -u +%Y%m%dT%H%M%S)"
   local args=(--sub-account "$ACC" --out "$out" --maxDocsPerSec "${MAX_DOCS_PER_SEC:-1500}" --parallel 4)
-  [ -n "$SINCE" ] && args+=(--since "$SINCE")
+  if [ -n "$SINCE" ]; then args+=(--since "$SINCE"); fi
   node "$ROOT/migration/firestore/export.mjs" "${args[@]}" >&2
   echo "$out"
 }
-do_load() { "$ROOT/migration/importer/to-vps.sh" "$1" --sub-account "$ACC" "${REST[@]}"; }
+# Load (+ verify inside to-vps.sh), then refresh the visibility map / statistics: after a bulk load the first counts
+# are 2-3x slower until autovacuum runs (docs/vps/LOAD_TEST.md).
+do_load() {
+  "$ROOT/migration/importer/to-vps.sh" "$1" --sub-account "$ACC" "${REST[@]+"${REST[@]}"}" || return 1
+  echo "VACUUM (ANALYZE) contacts, companies, activities, deals;" | sql
+}
 do_verify() { "$ROOT/migration/importer/to-vps.sh" --verify-only "$1" --sub-account "$ACC"; }
 
 [ "$ENV" = production ] && case "$STEP" in load|verify|dryrun) echo "to-vps.sh loads staging only; a production load is a separate owner decision (DECISIONS.md, no customer data in nirantar yet)" >&2; exit 2 ;; esac
