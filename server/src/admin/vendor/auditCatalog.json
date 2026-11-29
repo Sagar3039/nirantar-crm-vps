@@ -1,0 +1,1019 @@
+{
+  "_comment": "Audit log catalog: modules, actions (stable code -> module, label, kind) and actor types. Read by functions/src/audit/*.js (what is written) and src/lib/auditLogModel.js (filters, labels). Add an action here before writing it. kind: create | update | delete | event (picks the icon).",
+  "modules": [
+    {
+      "id": "contacts",
+      "label": "Contacts"
+    },
+    {
+      "id": "opportunities",
+      "label": "Opportunities"
+    },
+    {
+      "id": "appointments",
+      "label": "Appointments"
+    },
+    {
+      "id": "conversations",
+      "label": "Conversations"
+    },
+    {
+      "id": "workflows",
+      "label": "Workflows"
+    },
+    {
+      "id": "campaigns",
+      "label": "Campaigns"
+    },
+    {
+      "id": "social",
+      "label": "Social Planner"
+    },
+    {
+      "id": "forms",
+      "label": "Forms & Surveys"
+    },
+    {
+      "id": "payments",
+      "label": "Payments"
+    },
+    {
+      "id": "documents",
+      "label": "Documents"
+    },
+    {
+      "id": "users",
+      "label": "Users & Team"
+    },
+    {
+      "id": "settings",
+      "label": "Settings"
+    },
+    {
+      "id": "custom_fields",
+      "label": "Custom Fields"
+    },
+    {
+      "id": "custom_values",
+      "label": "Custom Values"
+    },
+    {
+      "id": "pipelines",
+      "label": "Pipelines"
+    },
+    {
+      "id": "calendars",
+      "label": "Calendars"
+    },
+    {
+      "id": "tags",
+      "label": "Tags"
+    },
+    {
+      "id": "media",
+      "label": "Media"
+    },
+    {
+      "id": "integrations",
+      "label": "Integrations"
+    },
+    {
+      "id": "billing",
+      "label": "Billing"
+    },
+    {
+      "id": "bulk_actions",
+      "label": "Bulk Actions"
+    },
+    {
+      "id": "security",
+      "label": "Sign-in & Security"
+    },
+    {
+      "id": "recordings",
+      "label": "Call Recordings"
+    },
+    {
+      "id": "snapshots",
+      "label": "Snapshots"
+    },
+    {
+      "id": "subaccounts",
+      "label": "Sub-Accounts"
+    }
+  ],
+  "actions": {
+    "contact.created": {
+      "module": "contacts",
+      "label": "Contact Created",
+      "kind": "create"
+    },
+    "contact.imported": {
+      "module": "contacts",
+      "label": "Contact Imported",
+      "kind": "create"
+    },
+    "contact.updated": {
+      "module": "contacts",
+      "label": "Contact Updated",
+      "kind": "update"
+    },
+    "contact.deleted": {
+      "module": "contacts",
+      "label": "Contact Deleted",
+      "kind": "delete"
+    },
+    "contact.tag_added": {
+      "module": "contacts",
+      "label": "Tag Added",
+      "kind": "update"
+    },
+    "contact.tag_removed": {
+      "module": "contacts",
+      "label": "Tag Removed",
+      "kind": "update"
+    },
+    "contact.dnd_changed": {
+      "module": "contacts",
+      "label": "DND Changed",
+      "kind": "update"
+    },
+    "contact.owner_changed": {
+      "module": "contacts",
+      "label": "Owner Changed",
+      "kind": "update"
+    },
+    "contact.merged": {
+      "module": "contacts",
+      "label": "Contacts Merged",
+      "kind": "update"
+    },
+    "contact.restored": {
+      "module": "contacts",
+      "label": "Contact Restored",
+      "kind": "create"
+    },
+    "contact.purged": {
+      "module": "contacts",
+      "label": "Contact Deleted Forever",
+      "kind": "delete"
+    },
+    "contact.bin_emptied": {
+      "module": "contacts",
+      "label": "Recycle Bin Emptied",
+      "kind": "delete"
+    },
+    "opportunity.created": {
+      "module": "opportunities",
+      "label": "Opportunity Created",
+      "kind": "create"
+    },
+    "opportunity.updated": {
+      "module": "opportunities",
+      "label": "Opportunity Updated",
+      "kind": "update"
+    },
+    "opportunity.stage_changed": {
+      "module": "opportunities",
+      "label": "Stage Changed",
+      "kind": "update"
+    },
+    "opportunity.status_changed": {
+      "module": "opportunities",
+      "label": "Status Changed",
+      "kind": "update"
+    },
+    "opportunity.value_changed": {
+      "module": "opportunities",
+      "label": "Value Changed",
+      "kind": "update"
+    },
+    "opportunity.owner_changed": {
+      "module": "opportunities",
+      "label": "Owner Changed",
+      "kind": "update"
+    },
+    "opportunity.deleted": {
+      "module": "opportunities",
+      "label": "Opportunity Deleted",
+      "kind": "delete"
+    },
+    "appointment.created": {
+      "module": "appointments",
+      "label": "Appointment Booked",
+      "kind": "create"
+    },
+    "appointment.updated": {
+      "module": "appointments",
+      "label": "Appointment Updated",
+      "kind": "update"
+    },
+    "appointment.rescheduled": {
+      "module": "appointments",
+      "label": "Appointment Rescheduled",
+      "kind": "update"
+    },
+    "appointment.cancelled": {
+      "module": "appointments",
+      "label": "Appointment Cancelled",
+      "kind": "update"
+    },
+    "appointment.status_changed": {
+      "module": "appointments",
+      "label": "Status Changed",
+      "kind": "update"
+    },
+    "appointment.deleted": {
+      "module": "appointments",
+      "label": "Appointment Deleted",
+      "kind": "delete"
+    },
+    "message.sent": {
+      "module": "conversations",
+      "label": "Message Sent",
+      "kind": "event"
+    },
+    "workflow.created": {
+      "module": "workflows",
+      "label": "Workflow Created",
+      "kind": "create"
+    },
+    "workflow.edited": {
+      "module": "workflows",
+      "label": "Workflow Edited",
+      "kind": "update"
+    },
+    "workflow.published": {
+      "module": "workflows",
+      "label": "Workflow Published",
+      "kind": "update"
+    },
+    "workflow.unpublished": {
+      "module": "workflows",
+      "label": "Workflow Unpublished",
+      "kind": "update"
+    },
+    "workflow.deleted": {
+      "module": "workflows",
+      "label": "Workflow Deleted",
+      "kind": "delete"
+    },
+    "workflow.contact_enrolled": {
+      "module": "workflows",
+      "label": "Contact Added to Workflow",
+      "kind": "event"
+    },
+    "workflow.contact_removed": {
+      "module": "workflows",
+      "label": "Contact Removed from Workflow",
+      "kind": "event"
+    },
+    "settings.workflow_owner": {
+      "module": "workflows",
+      "label": "Workflow Owner Changed",
+      "kind": "update"
+    },
+    "campaign.created": {
+      "module": "campaigns",
+      "label": "Campaign Created",
+      "kind": "create"
+    },
+    "campaign.updated": {
+      "module": "campaigns",
+      "label": "Campaign Updated",
+      "kind": "update"
+    },
+    "campaign.scheduled": {
+      "module": "campaigns",
+      "label": "Campaign Scheduled",
+      "kind": "update"
+    },
+    "campaign.sent": {
+      "module": "campaigns",
+      "label": "Campaign Sent",
+      "kind": "event"
+    },
+    "campaign.paused": {
+      "module": "campaigns",
+      "label": "Campaign Paused",
+      "kind": "update"
+    },
+    "campaign.deleted": {
+      "module": "campaigns",
+      "label": "Campaign Deleted",
+      "kind": "delete"
+    },
+    "social.account_connected": {
+      "module": "social",
+      "label": "Social Account Connected",
+      "kind": "create"
+    },
+    "social.account_disconnected": {
+      "module": "social",
+      "label": "Social Account Disconnected",
+      "kind": "delete"
+    },
+    "social.csv_import": {
+      "module": "social",
+      "label": "Posts Imported (CSV)",
+      "kind": "create"
+    },
+    "social.invite_created": {
+      "module": "social",
+      "label": "Connect Invite Created",
+      "kind": "create"
+    },
+    "social.invite_revoked": {
+      "module": "social",
+      "label": "Connect Invite Revoked",
+      "kind": "delete"
+    },
+    "form.created": {
+      "module": "forms",
+      "label": "Form Created",
+      "kind": "create"
+    },
+    "form.updated": {
+      "module": "forms",
+      "label": "Form Updated",
+      "kind": "update"
+    },
+    "form.published": {
+      "module": "forms",
+      "label": "Form Published",
+      "kind": "update"
+    },
+    "form.unpublished": {
+      "module": "forms",
+      "label": "Form Unpublished",
+      "kind": "update"
+    },
+    "form.deleted": {
+      "module": "forms",
+      "label": "Form Deleted",
+      "kind": "delete"
+    },
+    "invoice.created": {
+      "module": "payments",
+      "label": "Invoice Created",
+      "kind": "create"
+    },
+    "invoice.updated": {
+      "module": "payments",
+      "label": "Invoice Updated",
+      "kind": "update"
+    },
+    "invoice.sent": {
+      "module": "payments",
+      "label": "Invoice Sent",
+      "kind": "event"
+    },
+    "invoice.paid": {
+      "module": "payments",
+      "label": "Invoice Paid",
+      "kind": "event"
+    },
+    "invoice.partially_paid": {
+      "module": "payments",
+      "label": "Invoice Partially Paid",
+      "kind": "event"
+    },
+    "invoice.voided": {
+      "module": "payments",
+      "label": "Invoice Voided",
+      "kind": "update"
+    },
+    "invoice.refunded": {
+      "module": "payments",
+      "label": "Invoice Refunded",
+      "kind": "event"
+    },
+    "invoice.deleted": {
+      "module": "payments",
+      "label": "Invoice Deleted",
+      "kind": "delete"
+    },
+    "document.created": {
+      "module": "documents",
+      "label": "Document Created",
+      "kind": "create"
+    },
+    "document.updated": {
+      "module": "documents",
+      "label": "Document Updated",
+      "kind": "update"
+    },
+    "document.sent": {
+      "module": "documents",
+      "label": "Document Sent",
+      "kind": "event"
+    },
+    "document.completed": {
+      "module": "documents",
+      "label": "Document Signed",
+      "kind": "event"
+    },
+    "document.voided": {
+      "module": "documents",
+      "label": "Document Voided",
+      "kind": "update"
+    },
+    "document.deleted": {
+      "module": "documents",
+      "label": "Document Deleted",
+      "kind": "delete"
+    },
+    "team.invite": {
+      "module": "users",
+      "label": "User Invited",
+      "kind": "create"
+    },
+    "team.invite_resent": {
+      "module": "users",
+      "label": "Invite Resent",
+      "kind": "event"
+    },
+    "team.invite_revoked": {
+      "module": "users",
+      "label": "Invite Revoked",
+      "kind": "delete"
+    },
+    "team.invite_link_created": {
+      "module": "users",
+      "label": "Invite Link Created",
+      "kind": "create"
+    },
+    "team.invite_accepted": {
+      "module": "users",
+      "label": "Invite Accepted",
+      "kind": "event"
+    },
+    "team.staff_assigned": {
+      "module": "users",
+      "label": "User Added",
+      "kind": "create"
+    },
+    "team.staff_updated": {
+      "module": "users",
+      "label": "Permissions Changed",
+      "kind": "update"
+    },
+    "team.staff_removed": {
+      "module": "users",
+      "label": "User Removed",
+      "kind": "delete"
+    },
+    "team.role_changed": {
+      "module": "users",
+      "label": "Role Changed",
+      "kind": "update"
+    },
+    "team.user_updated": {
+      "module": "users",
+      "label": "User Updated",
+      "kind": "update"
+    },
+    "team.member_added": {
+      "module": "users",
+      "label": "Team Member Added",
+      "kind": "create"
+    },
+    "team.member_updated": {
+      "module": "users",
+      "label": "Team Member Updated",
+      "kind": "update"
+    },
+    "team.owner_assigned": {
+      "module": "users",
+      "label": "Owner Assigned",
+      "kind": "update"
+    },
+    "team.login_deleted": {
+      "module": "users",
+      "label": "Login Deleted",
+      "kind": "delete"
+    },
+    "settings.subaccount_updated": {
+      "module": "settings",
+      "label": "Settings Updated",
+      "kind": "update"
+    },
+    "settings.agency_updated": {
+      "module": "settings",
+      "label": "Agency Settings Updated",
+      "kind": "update"
+    },
+    "settings.scores_recomputed": {
+      "module": "settings",
+      "label": "Scores Recomputed",
+      "kind": "event"
+    },
+    "settings.sms_provider": {
+      "module": "settings",
+      "label": "SMS Provider Changed",
+      "kind": "update"
+    },
+    "platform.settings_updated": {
+      "module": "settings",
+      "label": "Platform Settings Updated",
+      "kind": "update"
+    },
+    "platform.social_app_saved": {
+      "module": "settings",
+      "label": "Social App Settings Saved",
+      "kind": "update"
+    },
+    "suggestion.status_changed": {
+      "module": "settings",
+      "label": "Suggestion Status Changed",
+      "kind": "update"
+    },
+    "suggestion.updated": {
+      "module": "settings",
+      "label": "Suggestion Updated",
+      "kind": "update"
+    },
+    "suggestion.replied": {
+      "module": "settings",
+      "label": "Suggestion Reply",
+      "kind": "update"
+    },
+    "suggestion.hidden": {
+      "module": "settings",
+      "label": "Suggestion Hidden",
+      "kind": "update"
+    },
+    "suggestion.shown": {
+      "module": "settings",
+      "label": "Suggestion Shown Again",
+      "kind": "update"
+    },
+    "suggestion.merged": {
+      "module": "settings",
+      "label": "Suggestions Merged",
+      "kind": "update"
+    },
+    "suggestion.deleted": {
+      "module": "settings",
+      "label": "Suggestion Deleted",
+      "kind": "delete"
+    },
+    "suggestion.restored": {
+      "module": "settings",
+      "label": "Suggestion Restored",
+      "kind": "update"
+    },
+    "suggestion.comment_deleted": {
+      "module": "settings",
+      "label": "Suggestion Comment Deleted",
+      "kind": "delete"
+    },
+    "suggestion.note_added": {
+      "module": "settings",
+      "label": "Suggestion Note Added",
+      "kind": "create"
+    },
+    "suggestion.note_deleted": {
+      "module": "settings",
+      "label": "Suggestion Note Deleted",
+      "kind": "delete"
+    },
+    "suggestion.exported": {
+      "module": "settings",
+      "label": "Suggestions Exported",
+      "kind": "event"
+    },
+    "support.replied": {
+      "module": "settings",
+      "label": "Support Reply",
+      "kind": "update"
+    },
+    "support.status_changed": {
+      "module": "settings",
+      "label": "Support Request Status Changed",
+      "kind": "update"
+    },
+    "support.updated": {
+      "module": "settings",
+      "label": "Support Request Updated",
+      "kind": "update"
+    },
+    "support.note_added": {
+      "module": "settings",
+      "label": "Support Note Added",
+      "kind": "create"
+    },
+    "support.note_deleted": {
+      "module": "settings",
+      "label": "Support Note Deleted",
+      "kind": "delete"
+    },
+    "support.exported": {
+      "module": "settings",
+      "label": "Support Requests Exported",
+      "kind": "event"
+    },
+    "custom_field.created": {
+      "module": "custom_fields",
+      "label": "Custom Field Created",
+      "kind": "create"
+    },
+    "custom_field.updated": {
+      "module": "custom_fields",
+      "label": "Custom Field Updated",
+      "kind": "update"
+    },
+    "custom_field.deleted": {
+      "module": "custom_fields",
+      "label": "Custom Field Deleted",
+      "kind": "delete"
+    },
+    "custom_value.created": {
+      "module": "custom_values",
+      "label": "Custom Value Created",
+      "kind": "create"
+    },
+    "custom_value.updated": {
+      "module": "custom_values",
+      "label": "Custom Value Updated",
+      "kind": "update"
+    },
+    "custom_value.deleted": {
+      "module": "custom_values",
+      "label": "Custom Value Deleted",
+      "kind": "delete"
+    },
+    "pipeline.created": {
+      "module": "pipelines",
+      "label": "Pipeline Created",
+      "kind": "create"
+    },
+    "pipeline.updated": {
+      "module": "pipelines",
+      "label": "Pipeline Updated",
+      "kind": "update"
+    },
+    "pipeline.deleted": {
+      "module": "pipelines",
+      "label": "Pipeline Deleted",
+      "kind": "delete"
+    },
+    "calendar.created": {
+      "module": "calendars",
+      "label": "Calendar Created",
+      "kind": "create"
+    },
+    "calendar.updated": {
+      "module": "calendars",
+      "label": "Calendar Updated",
+      "kind": "update"
+    },
+    "calendar.deleted": {
+      "module": "calendars",
+      "label": "Calendar Deleted",
+      "kind": "delete"
+    },
+    "tag.created": {
+      "module": "tags",
+      "label": "Tag Created",
+      "kind": "create"
+    },
+    "tag.updated": {
+      "module": "tags",
+      "label": "Tag Updated",
+      "kind": "update"
+    },
+    "tag.deleted": {
+      "module": "tags",
+      "label": "Tag Deleted",
+      "kind": "delete"
+    },
+    "media.uploaded": {
+      "module": "media",
+      "label": "File Uploaded",
+      "kind": "create"
+    },
+    "media.updated": {
+      "module": "media",
+      "label": "File Updated",
+      "kind": "update"
+    },
+    "media.deleted": {
+      "module": "media",
+      "label": "File Deleted",
+      "kind": "delete"
+    },
+    "integration.connected": {
+      "module": "integrations",
+      "label": "Integration Connected",
+      "kind": "create"
+    },
+    "integration.updated": {
+      "module": "integrations",
+      "label": "Integration Updated",
+      "kind": "update"
+    },
+    "integration.disconnected": {
+      "module": "integrations",
+      "label": "Integration Disconnected",
+      "kind": "delete"
+    },
+    "billing.account_changed": {
+      "module": "billing",
+      "label": "Subscription Changed",
+      "kind": "update"
+    },
+    "billing.adjustment": {
+      "module": "billing",
+      "label": "Wallet Adjusted",
+      "kind": "update"
+    },
+    "billing.repriced": {
+      "module": "billing",
+      "label": "Subscription Repriced",
+      "kind": "update"
+    },
+    "bulk_action.started": {
+      "module": "bulk_actions",
+      "label": "Bulk Action Started",
+      "kind": "event"
+    },
+    "bulk_action.completed": {
+      "module": "bulk_actions",
+      "label": "Bulk Action Completed",
+      "kind": "event"
+    },
+    "bulk_action.completed_with_errors": {
+      "module": "bulk_actions",
+      "label": "Bulk Action Finished With Errors",
+      "kind": "event"
+    },
+    "bulk_action.failed": {
+      "module": "bulk_actions",
+      "label": "Bulk Action Failed",
+      "kind": "event"
+    },
+    "bulk_action.cancelled": {
+      "module": "bulk_actions",
+      "label": "Bulk Action Cancelled",
+      "kind": "event"
+    },
+    "bulk_action.paused": {
+      "module": "bulk_actions",
+      "label": "Bulk Action Paused",
+      "kind": "update"
+    },
+    "bulk_action.resumed": {
+      "module": "bulk_actions",
+      "label": "Bulk Action Resumed",
+      "kind": "update"
+    },
+    "bulk_action.schedule_updated": {
+      "module": "bulk_actions",
+      "label": "Bulk Schedule Changed",
+      "kind": "update"
+    },
+    "bulk_action.run_now": {
+      "module": "bulk_actions",
+      "label": "Next Batch Sent Now",
+      "kind": "event"
+    },
+    "auth.signed_in": {
+      "module": "security",
+      "label": "Signed In",
+      "kind": "event"
+    },
+    "auth.sessions_revoked": {
+      "module": "security",
+      "label": "Signed Out Everywhere",
+      "kind": "event"
+    },
+    "api_key.created": {
+      "module": "security",
+      "label": "API Key Created",
+      "kind": "create"
+    },
+    "api_key.revoked": {
+      "module": "security",
+      "label": "API Key Revoked",
+      "kind": "update"
+    },
+    "api_key.deleted": {
+      "module": "security",
+      "label": "API Key Deleted",
+      "kind": "delete"
+    },
+    "audit_log.exported": {
+      "module": "security",
+      "label": "Audit Log Exported",
+      "kind": "event"
+    },
+    "audit_log.export_downloaded": {
+      "module": "security",
+      "label": "Audit Export Downloaded",
+      "kind": "event"
+    },
+    "subaccount.data_export_started": {
+      "module": "security",
+      "label": "Data Export Started",
+      "kind": "event"
+    },
+    "subaccount.data_export_downloaded": {
+      "module": "security",
+      "label": "Data Export Downloaded",
+      "kind": "event"
+    },
+    "subaccount.recording_played": {
+      "module": "recordings",
+      "label": "Recording Played",
+      "kind": "event"
+    },
+    "subaccount.recording_downloaded": {
+      "module": "recordings",
+      "label": "Recording Downloaded",
+      "kind": "event"
+    },
+    "subaccount.recording_deleted": {
+      "module": "recordings",
+      "label": "Recording Deleted",
+      "kind": "delete"
+    },
+    "subaccount.recording_settings_changed": {
+      "module": "recordings",
+      "label": "Recording Settings Changed",
+      "kind": "update"
+    },
+    "subaccount.recording_legal_hold_set": {
+      "module": "recordings",
+      "label": "Legal Hold Set",
+      "kind": "update"
+    },
+    "subaccount.recording_legal_hold_released": {
+      "module": "recordings",
+      "label": "Legal Hold Released",
+      "kind": "update"
+    },
+    "subaccount.recordings_retention_purged": {
+      "module": "recordings",
+      "label": "Recordings Purged",
+      "kind": "delete"
+    },
+    "subaccount.recording_started": {
+      "module": "recordings",
+      "label": "Recording Started",
+      "kind": "event"
+    },
+    "subaccount.recording_paused": {
+      "module": "recordings",
+      "label": "Recording Paused",
+      "kind": "event"
+    },
+    "subaccount.recording_resumed": {
+      "module": "recordings",
+      "label": "Recording Resumed",
+      "kind": "event"
+    },
+    "subaccount.recording_stopped": {
+      "module": "recordings",
+      "label": "Recording Stopped",
+      "kind": "event"
+    },
+    "snapshot.create": {
+      "module": "snapshots",
+      "label": "Snapshot Created",
+      "kind": "create"
+    },
+    "snapshot.deploy": {
+      "module": "snapshots",
+      "label": "Snapshot Deployed",
+      "kind": "event"
+    },
+    "snapshot.delete": {
+      "module": "snapshots",
+      "label": "Snapshot Deleted",
+      "kind": "delete"
+    },
+    "snapshot.share": {
+      "module": "snapshots",
+      "label": "Snapshot Shared",
+      "kind": "event"
+    },
+    "snapshot.share_revoke": {
+      "module": "snapshots",
+      "label": "Snapshot Share Revoked",
+      "kind": "update"
+    },
+    "snapshot.import": {
+      "module": "snapshots",
+      "label": "Snapshot Imported",
+      "kind": "create"
+    },
+    "subaccount.created": {
+      "module": "subaccounts",
+      "label": "Sub-Account Created",
+      "kind": "create"
+    },
+    "subaccount.deleted": {
+      "module": "subaccounts",
+      "label": "Sub-Account Deleted",
+      "kind": "delete"
+    },
+    "subaccount.paused": {
+      "module": "subaccounts",
+      "label": "Sub-Account Paused",
+      "kind": "update"
+    },
+    "subaccount.active": {
+      "module": "subaccounts",
+      "label": "Sub-Account Resumed",
+      "kind": "update"
+    },
+    "subaccount.deletion_requested": {
+      "module": "subaccounts",
+      "label": "Deletion Requested",
+      "kind": "delete"
+    },
+    "subaccount.deletion_undone": {
+      "module": "subaccounts",
+      "label": "Deletion Undone",
+      "kind": "update"
+    },
+    "agency.created": {
+      "module": "subaccounts",
+      "label": "Agency Created",
+      "kind": "create"
+    },
+    "agency.updated": {
+      "module": "subaccounts",
+      "label": "Agency Updated",
+      "kind": "update"
+    },
+    "agency.suspended": {
+      "module": "subaccounts",
+      "label": "Agency Suspended",
+      "kind": "update"
+    },
+    "agency.reactivated": {
+      "module": "subaccounts",
+      "label": "Agency Reactivated",
+      "kind": "update"
+    },
+    "agency.deleted": {
+      "module": "subaccounts",
+      "label": "Agency Deleted",
+      "kind": "delete"
+    },
+    "agency.deletion_requested": {
+      "module": "subaccounts",
+      "label": "Agency Deletion Requested",
+      "kind": "delete"
+    },
+    "agency.deletion_undone": {
+      "module": "subaccounts",
+      "label": "Agency Deletion Undone",
+      "kind": "update"
+    }
+  },
+  "legacyPrefixes": {
+    "team": "users",
+    "auth": "security",
+    "security": "security",
+    "api_key": "security",
+    "audit_log": "security",
+    "billing": "billing",
+    "snapshot": "snapshots",
+    "settings": "settings",
+    "platform": "settings",
+    "agency": "subaccounts",
+    "subaccount": "subaccounts",
+    "bulk_action": "bulk_actions",
+    "social": "social",
+    "suggestion": "settings",
+    "support": "settings"
+  },
+  "actorTypes": {
+    "user": "Web User",
+    "platform_admin": "Platform Admin",
+    "workflow": "Workflow",
+    "bulk_action": "Bulk Action",
+    "api_key": "API Key",
+    "public": "Public",
+    "ai_agent": "AI Agent",
+    "integration": "Integration",
+    "system": "System"
+  },
+  "sourceLabels": {
+    "web": "Web User",
+    "mobile": "Mobile User",
+    "api": "Public API",
+    "workflow": "Workflow",
+    "bulk_action": "Bulk Action",
+    "import": "Import",
+    "public": "Public",
+    "ai_agent": "AI Agent",
+    "integration": "Integration",
+    "scheduled": "Scheduled Job",
+    "webhook": "Webhook",
+    "system": "System"
+  }
+}

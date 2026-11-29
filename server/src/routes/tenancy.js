@@ -29,12 +29,14 @@ function memberIds(profile) {
 const verifiedEmail = (token) => (token?.email_verified === true && typeof token.email === "string" ? token.email.trim().toLowerCase() : null);
 const isChat = (req) => Boolean(req.token?.chat_session || String(req.uid || "").startsWith("chat_"));
 
-export function tenancyRoutes(api, { pool, HttpError }) {
+export function tenancyRoutes(api, { pool, HttpError, linkProfile = null }) {
   const platformConfig = () => tenancy.getPlatformSetting(pool, "platform_config");
 
   api.get("/me", async (req) => {
     if (isChat(req)) throw new HttpError(403, "permission-denied", "This sign-in is for website chat only.");
-    const [profile, platform] = await Promise.all([tenancy.getUserDoc(pool, req.uid), platformConfig()]);
+    let [profile, platform] = await Promise.all([tenancy.getUserDoc(pool, req.uid), platformConfig()]);
+    // First sign-in: an invite placeholder / owner e-mail is linked to this uid (verified e-mail only, src/admin/team.js).
+    if (!profile && linkProfile && (await linkProfile(req))) profile = await tenancy.getUserDoc(pool, req.uid);
     const maintenance = platform?.maintenanceMode === true;
     if (!profile || profile.status !== "active") return { profile, agencies: [], subAccounts: [], maintenance };
 

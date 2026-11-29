@@ -38,6 +38,7 @@ import { membershipsRoutes, membershipsPublicRoutes } from "./memberships/routes
 import { createFilesUrlResolver, registerFileUrlResolver } from "./lib/fileUrls.js";
 import * as filesStore from "./files/store.js";
 import { sitesConfig } from "./sites/config.js";
+import { registerAdminApi, registerAdminPublic, adminProfileLinker } from "./admin/register.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -216,6 +217,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   registerFileUrlResolver(createFilesUrlResolver(marketingCx.files, filesStore, { origin: (config.sites || sitesConfig()).origin })); // member portal file links
   marketingPublicRoutes(app, { pool, identity, guard, HttpError, cx: marketingCx });
   registerBillingPublic(app, { pool, config, HttpError }); // public pay page + Razorpay webhook (src/billing/register.js)
+  registerAdminPublic(app, { pool, config, HttpError }); // invite preview + platform status (src/admin/register.js)
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 
@@ -227,7 +229,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     });
 
     /* tenancy reads: /me, /agencies/:id, /accounts/:id (src/routes/tenancy.js) */
-    tenancyRoutes(api, { pool, HttpError });
+    tenancyRoutes(api, { pool, HttpError, linkProfile: adminProfileLinker(pool, config, identity) });
     // Workflow steps text through the conversations send path (sender rules, idempotency keys); tests pass fakes.
     workflowRoutes(api, { pool, guard, HttpError, services: config.workflowServices || workflowServices({ sms: createWorkflowSmsService(conversationsCx) }), publicApiUrl: config.publicApiUrl });
 
@@ -240,6 +242,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     registerBillingApi(api, { pool, guard, HttpError, identity, config }); // platform billing + sub-account payments
     sitesRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.dnsResolver ? { resolver: config.dnsResolver } : {}) });
     membershipsRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.membershipEmail !== undefined ? { email: config.membershipEmail } : {}) });
+    registerAdminApi(api, { pool, HttpError, identity, config }); // tenancy writes, audit log, bell, reports (src/admin)
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {

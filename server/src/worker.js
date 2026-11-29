@@ -23,6 +23,7 @@ import { startBillingWorker } from "./billing/register.js";
 import { membershipEventHandlers } from "./memberships/handlers.js";
 import { MEMBERSHIP_JOB_HANDLERS } from "./memberships/jobs.js";
 import { pruneSiteVisits } from "./sites/repo.js";
+import { adminEventHandlers, startAdminWorker } from "./admin/register.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -37,7 +38,7 @@ const connect = async () => {
 };
 // Calendars: reminders, Google / Outlook push + pull (src/calendars/index.js).
 const calendarWorker = startCalendarWorker({ pool, config: loadConfig(), log: (m) => console.warn(m) });
-const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler(), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers, ...membershipEventHandlers({ log: (m) => console.warn(`[memberships] ${m}`) })], log: (m) => console.warn(`[worker] ${m}`) });
+const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler(), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers, ...membershipEventHandlers({ log: (m) => console.warn(`[memberships] ${m}`) }), ...adminEventHandlers()], log: (m) => console.warn(`[worker] ${m}`) });
 await worker.start({ connect });
 const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS }, log: (m) => console.warn(`[jobs] ${m}`) });
 await jobs.start({ connect });
@@ -52,6 +53,7 @@ await workflows.start({ connect });
 const scheduled = createScheduledRunner({ cx: conversationsCx, log: (m) => console.warn(`[scheduled] ${m}`) });
 scheduled.start();
 const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] ${m}`) });
+const admin = startAdminWorker(pool, { log: (m) => console.warn(m) }); // audit retention, report roll-ups
 const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices
 
 const HOUR = 60 * 60 * 1000;
@@ -68,6 +70,7 @@ const shutdown = async () => {
   leadAds.stop();
   calendarWorker.stop();
   billing.stop();
+  admin.stop();
   await jobs.stop();
   await worker.stop();
   await pool.end();

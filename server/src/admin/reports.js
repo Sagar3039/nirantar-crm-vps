@@ -1,0 +1,317 @@
+/**
+ * Reporting on PostgreSQL: the Firebase roll-ups and figures from the same pure code (src/admin/vendor/report*.cjs =
+ * functions/src/reporting/{math,rollup,report}.js), with PostgreSQL loaders instead of Firestore ones.
+ *
+ *   report_rollups / report_rollup_meta   ReportRollup day / slot documents (`data` = the document's figures)
+ *   rebuildRollups(db, accountId)         recomputed from contacts (live, not in the Recycle Bin), activities of the
+ *                                         counted types and appointments, through the vendored contribution()
+ *   rollupHandler                         outbox contact.* / message.* / appointment.* -> deltaForWrite applied to the
+ *                                         affected docs (row-locked read-modify-write; skipped while a rebuild is due)
+ *   ensureRollups                         rebuild when missing / old version (in the request, like the callable)
+ *   reportSummary(req, data)              the reportSummary callable (same answer shape; access as the Firebase one)
+ *   dashboard(req, accountId)             the dashboard widgets' numbers in one call (contacts by status, new contacts
+ *                                         30 days vs the 30 before, pending tasks, messages / calls, open deals)
+ */
+import { createRequire } from "node:module";
+import { withTx } from "../db/tx.js";
+import * as tenancy from "../repo/tenancy.js";
+import { contactDoc } from "../lib/contactModel.js";
+import { dealDoc, pipelineDoc } from "../lib/dealModel.js";
+import { activityDoc } from "../conversations/model.js";
+import { appointmentDoc, calendarDoc } from "../calendars/model.js";
+import { campaignDoc } from "../email/routes.js";
+import { checkStaffBox, checkAccountAccess, isAdminOf, isPlatformAdmin, isAgencyOwner, isSuspendedInSubAccount } from "../auth/permissions.js";
+import { fail, activeCaller, requireAccountAccess, assignedOf } from "./people.js";
+
+const require = createRequire(import.meta.url);
+export const M = require("./vendor/reportMath.cjs");
+export const R = require("./vendor/reportRollup.cjs");
+export const report = require("./vendor/report.cjs");
+
+const MAX_ACCOUNTS = 300;
+const PAGE = 2000;
+const PARTIAL = "Some report data could not be loaded. Showing what is available.";
+const META_KEYS = new Set(["sub_account_id", "agency_id", "grain", "key", "updated_at"]);
+
+/** Rows -> the documents the contribution functions read (a contact in the Recycle Bin counts as gone, as on Firebase). */
+export const KINDS = {
+  contact: ["Contact", (r) => (r && !r.deleted_at ? contactDoc(r) : null)],
+  message: ["Activity", (r) => (r ? activityDoc(r) : null)],
+  activity: ["Activity", (r) => (r ? activityDoc(r) : null)],
+  appointment: ["Appointment", (r) => (r ? appointmentDoc(r) : null)],
+};
+
+const docData = (doc) => Object.fromEntries(Object.entries(doc).filter(([k]) => !META_KEYS.has(k)));
+const rowToDoc = (r) => ({ ...r.data, sub_account_id: r.sub_account_id, agency_id: r.agency_id, grain: r.grain, key: r.key });
+
+/** Reads a table page by page (keyset on id). */
+async function scan(db, sql, args, onRow) {
+  let last = "";
+  let n = 0;
+  for (;;) {
+    const { rows } = await db.query(`${sql} AND id > $${args.length + 1} ORDER BY id LIMIT ${PAGE}`, [...args, last]);
+    for (const r of rows) onRow(r);
+    n += rows.length;
+    if (rows.length < PAGE) return n;
+    last = rows[rows.length - 1].id;
+  }
+}
+
+/** Recomputes a sub-account's roll-ups from its records, replacing what was there. -> { contacts, activities, appointments, docs } */
+export async function rebuildRollups(pool, accountId) {
+  const delta = new Map();
+  const add = (kind, toDoc) => (r) => R.addContribution(delta, R.contribution(kind, toDoc(r)), +1);
+  const counts = {};
+  counts.contacts = await scan(pool, "SELECT * FROM contacts WHERE sub_account_id = $1 AND deleted_at IS NULL", [accountId], add("Contact", contactDoc));
+  counts.activities = await scan(pool, "SELECT * FROM activities WHERE sub_account_id = $1 AND type = ANY($2::text[])", [accountId, R.ACTIVITY_TYPES], add("Activity", activityDoc));
+  counts.appointments = await scan(pool, "SELECT * FROM appointments WHERE sub_account_id = $1", [accountId], add("Appointment", appointmentDoc));
+  const docs = R.applyDelta(new Map(), delta);
+  await withTx(pool, { type: "system", name: "Report roll-ups" }, async (db) => {
+    await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`rollups:${accountId}`]);
+    await db.query("DELETE FROM report_rollups WHERE sub_account_id = $1", [accountId]);
+    const list = [...docs.values()];
+    for (let i = 0; i < list.length; i += 500) {
+      const part = list.slice(i, i + 500).map((d) => ({ sub_account_id: accountId, grain: d.grain, key: d.key, agency_id: d.agency_id || null, data: docData(d) }));
+      await db.query(
+        `INSERT INTO report_rollups (sub_account_id, grain, key, agency_id, data)
+         SELECT x.sub_account_id, x.grain, x.key, x.agency_id, x.data FROM jsonb_to_recordset($1::jsonb) AS x(sub_account_id text, grain text, key text, agency_id text, data jsonb)`,
+        [JSON.stringify(part)],
+      );
+    }
+    await db.query(
+      `INSERT INTO report_rollup_meta (sub_account_id, version, state, records, built_at, updated_at) VALUES ($1, $2, 'ready', $3, now(), now())
+       ON CONFLICT (sub_account_id) DO UPDATE SET version = EXCLUDED.version, state = 'ready', records = EXCLUDED.records, built_at = now(), updated_at = now()`,
+      [accountId, R.ROLLUP_VERSION, JSON.stringify(counts)],
+    );
+  });
+  return { ...counts, docs: docs.size };
+}
+
+/** "ready" | "rebuilt" (missing or older version: rebuilt now) | "stale" (build: false). */
+export async function ensureRollups(pool, accountId, { build = true } = {}) {
+  const { rows } = await pool.query("SELECT version, state FROM report_rollup_meta WHERE sub_account_id = $1", [accountId]);
+  if (rows[0] && rows[0].version === R.ROLLUP_VERSION && rows[0].state === "ready") return "ready";
+  if (!build) return "stale";
+  await rebuildRollups(pool, accountId);
+  return "rebuilt";
+}
+
+/** Applies one write's delta (R.deltaForWrite) to the stored docs, in `db` (the outbox transaction). */
+export async function applyDelta(db, accountId, delta) {
+  if (!delta.size) return 0;
+  const meta = (await db.query("SELECT version, state FROM report_rollup_meta WHERE sub_account_id = $1", [accountId])).rows[0];
+  if (!meta || meta.version !== R.ROLLUP_VERSION || meta.state !== "ready") return 0; // the next rebuild counts it
+  await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`rollups:${accountId}`]);
+  const keys = [...delta.values()].map((d) => [d.meta.grain, d.meta.key]);
+  const { rows } = await db.query(
+    "SELECT * FROM report_rollups WHERE sub_account_id = $1 AND (grain, key) IN (SELECT * FROM unnest($2::text[], $3::text[])) FOR UPDATE",
+    [accountId, keys.map((k) => k[0]), keys.map((k) => k[1])],
+  );
+  const store = new Map();
+  for (const r of rows) store.set(R.docIdFor(accountId, r.grain, r.key), rowToDoc(r));
+  R.applyDelta(store, delta);
+  for (const id of delta.keys()) {
+    const d = store.get(id);
+    await db.query(
+      `INSERT INTO report_rollups (sub_account_id, grain, key, agency_id, data, updated_at) VALUES ($1, $2, $3, $4, $5, now())
+       ON CONFLICT (sub_account_id, grain, key) DO UPDATE SET data = EXCLUDED.data, agency_id = coalesce(report_rollups.agency_id, EXCLUDED.agency_id), updated_at = now()`,
+      [accountId, d.grain, d.key, d.agency_id || null, JSON.stringify(docData(d))],
+    );
+  }
+  return delta.size;
+}
+
+export const rollupHandler = {
+  name: "report_rollups",
+  topics: ["contact.*", "message.*", "appointment.*"],
+  async handle(ev, tx) {
+    const k = KINDS[ev.entity_type];
+    if (!k) return;
+    const [kind, toDoc] = k;
+    const delta = R.deltaForWrite(kind, toDoc(ev.before), toDoc(ev.after));
+    for (const accountId of new Set([...delta.values()].map((d) => d.meta.sub_account_id))) {
+      const mine = new Map([...delta].filter(([, d]) => d.meta.sub_account_id === accountId));
+      await applyDelta(tx, accountId, mine);
+    }
+  },
+};
+
+/** The roll-up docs a range needs (report.loadRollups on PostgreSQL). */
+export async function loadRollups(db, accountId, range) {
+  const plan = R.planRange(range);
+  const out = [];
+  if (plan.allTime) {
+    out.push(...(await db.query("SELECT * FROM report_rollups WHERE sub_account_id = $1 AND grain = 'day'", [accountId])).rows);
+  } else {
+    if (plan.days && (plan.days[1] === null || plan.days[0] <= plan.days[1])) {
+      out.push(...(await db.query("SELECT * FROM report_rollups WHERE sub_account_id = $1 AND grain = 'day' AND key >= $2 AND ($3::text IS NULL OR key <= $3)", [accountId, plan.days[0], plan.days[1]])).rows);
+    }
+    for (const [a, b] of plan.slots) out.push(...(await db.query("SELECT * FROM report_rollups WHERE sub_account_id = $1 AND grain = 'slot' AND key >= $2 AND key <= $3", [accountId, a, b])).rows);
+  }
+  return out.map(rowToDoc);
+}
+
+async function loadDeals(db, accountId, restrictedTo) {
+  const { rows } = restrictedTo
+    ? await db.query("SELECT * FROM deals WHERE sub_account_id = $1 AND (owner_id = $2 OR $2 = ANY(follower_ids))", [accountId, restrictedTo])
+    : await db.query("SELECT * FROM deals WHERE sub_account_id = $1", [accountId]);
+  return rows.map(dealDoc);
+}
+
+async function loadTransactions(db, accountId, range) {
+  const { rows } = await db.query(
+    `SELECT id, status, amount_cents, doc, created_at FROM pay_transactions WHERE sub_account_id = $1
+       AND ($2::timestamptz IS NULL OR created_at >= $2) AND ($3::timestamptz IS NULL OR created_at <= $3)`,
+    [accountId, range.from === null ? null : new Date(range.from), range.to === null ? null : new Date(range.to)],
+  );
+  return rows.map((r) => ({ ...(r.doc || {}), id: r.id, status: r.status, amount_cents: Number(r.amount_cents), created_at: new Date(r.created_at).toISOString() }));
+}
+
+/** report.loadAccount on PostgreSQL: one sub-account's inputs, a failed part never hides the others. */
+export async function loadAccount(db, accountId, { range, tz, access = {}, wantPayments = true }) {
+  const failed = [];
+  const part = (name, p, fallback) => p.catch(() => { failed.push(name); return fallback; });
+  const [rollups, deals, campaigns, pipelines, calendars, transactions] = await Promise.all([
+    part("rollups", loadRollups(db, accountId, range), []),
+    part("deals", loadDeals(db, accountId, access.restrictedTo || null), []),
+    part("campaigns", db.query("SELECT * FROM campaigns WHERE sub_account_id = $1", [accountId]).then((r) => r.rows.map(campaignDoc)), []),
+    part("pipelines", db.query("SELECT * FROM pipelines WHERE sub_account_id = $1", [accountId]).then((r) => r.rows.map(pipelineDoc)), []),
+    part("calendars", db.query("SELECT * FROM booking_calendars WHERE sub_account_id = $1", [accountId]).then((r) => r.rows.map(calendarDoc)), []),
+    access.payments && wantPayments ? part("payments", loadTransactions(db, accountId, range), null) : Promise.resolve(null),
+  ]);
+  return { sums: R.addDocs(R.emptySums(), rollups, tz), deals, campaigns, pipelines, calendars, transactions, failed };
+}
+
+function cleanRange(raw) {
+  const v = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
+  const from = v(raw?.from);
+  const to = v(raw?.to);
+  if ((from !== null && !Number.isFinite(from)) || (to !== null && !Number.isFinite(to)) || (from !== null && to !== null && from > to)) {
+    throw fail("invalid-argument", "The date range is not valid. Pick the dates again.");
+  }
+  return { from, to };
+}
+
+/** guard.canReachSubAccount. */
+function canReach(profile, sub, uid) {
+  if (!profile || profile.status !== "active" || !sub) return false;
+  if (isPlatformAdmin(profile)) return true;
+  const ag = sub.agency_id || null;
+  if (!profile.agency_id || isSuspendedInSubAccount(profile, sub.id, ag)) return false;
+  if ((sub.owner_uid && sub.owner_uid === uid) || profile.subaccount_access?.[sub.id]) return true;
+  if (!ag || ag !== profile.agency_id) return false;
+  return isAgencyOwner(profile) || assignedOf(profile).includes(sub.id);
+}
+
+export function createReports({ pool, log = () => {} }) {
+  /** reportSummary({ scope: "account" | "agency", accountId | accountIds, range, tz, perAccount }). */
+  async function reportSummary(req, data = {}) {
+    const range = cleanRange(data.range);
+    const tz = M.validTimeZone(data.tz) ? data.tz : "UTC";
+    const agency = data.scope === "agency";
+    const c = agency ? await activeCaller(pool, req) : await requireAccountAccess(pool, req, data.accountId);
+    const subs = new Map();
+    if (agency) {
+      const ids = [...new Set((Array.isArray(data.accountIds) ? data.accountIds : []).filter((x) => typeof x === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(x)))];
+      if (ids.length > MAX_ACCOUNTS) throw fail("invalid-argument", `Reports cover up to ${MAX_ACCOUNTS} sub-accounts at once. Pick one sub-account.`);
+      for (const id of ids) {
+        const s = await tenancy.getSubAccountDoc(pool, id);
+        if (!s || s.deleted_at) continue;
+        if (!canReach(c.profile, s, c.uid)) throw fail("permission-denied", "You do not have access to one of these sub-accounts.");
+        subs.set(id, s);
+      }
+    } else {
+      if (!c.subAccount) throw fail("not-found", "Sub-account not found.");
+      subs.set(c.accountId, c.subAccount);
+    }
+    const ids = [...subs.keys()];
+    const single = ids.length === 1;
+    const wantPayments = !agency || single;
+    let partial = false;
+    const parts = [];
+    for (const id of ids) {
+      const sub = subs.get(id);
+      let ok = true;
+      try {
+        const state = await ensureRollups(pool, id);
+        ok = state === "ready" || state === "rebuilt";
+      } catch (err) {
+        log(`[reporting] roll-ups of ${id} could not be built: ${err.message}`);
+        ok = false;
+      }
+      const ctx = { uid: c.uid, profile: c.profile, accountId: id, subAccount: sub };
+      const access = {
+        restrictedTo: c.profile?.restrict_assigned_data === true && !isAdminOf(c.profile, c.uid, id, sub) ? c.uid : null,
+        payments: checkStaffBox(ctx, "payments", "view_payments", "view payments").ok,
+      };
+      const p = await loadAccount(pool, id, { range, tz, access, wantPayments });
+      if (!ok) p.sums = R.emptySums();
+      if (!ok || p.failed.some((f) => f !== "deals")) partial = true;
+      parts.push({ id, sub, ...p });
+    }
+    const out = report.assembleReport({
+      sums: R.mergeSums(parts.map((p) => p.sums)), deals: parts.flatMap((p) => p.deals), campaigns: parts.flatMap((p) => p.campaigns),
+      pipelines: parts.flatMap((p) => p.pipelines), calendars: parts.flatMap((p) => p.calendars), transactions: wantPayments && single ? parts[0].transactions : null, range, tz,
+    });
+    const dealFailures = parts.filter((p) => p.failed.includes("deals")).length;
+    return {
+      ...out,
+      currency: agency ? M.sharedCurrency([...subs.values()]) : M.currencyOf(subs.get(ids[0])),
+      ...(agency ? { transactionsHint: single ? "No access to payments" : "Choose one sub-account" } : {}),
+      dealsError: !dealFailures ? "" : agency ? `Opportunities of ${dealFailures} of ${ids.length} sub-account${ids.length === 1 ? "" : "s"} could not be loaded, so the opportunity figures leave them out. Refresh to try again.` : "Opportunities could not be loaded. Refresh to try again.",
+      loadError: partial ? PARTIAL : "",
+      perAccount: agency && data.perAccount === true ? parts.map((p) => report.accountRow({ id: p.id, subAccount: p.sub, sums: p.sums, deals: p.deals, campaigns: p.campaigns, range })) : [],
+      timezone: tz,
+    };
+  }
+
+  /** GET /v1/accounts/:a/dashboard: the AccountDashboard widgets' numbers (same rules as lib/accountStats.js). */
+  async function dashboard(req, accountId, { now = Date.now() } = {}) {
+    const c = await requireAccountAccess(pool, req, accountId);
+    const r = checkAccountAccess({ uid: c.uid, profile: c.profile, accountId, subAccount: c.subAccount });
+    if (!r.ok) throw fail(r.code, r.message);
+    const DAY = 86400000;
+    const restricted = c.profile?.restrict_assigned_data === true && !isAdminOf(c.profile, c.uid, accountId, c.subAccount) ? c.uid : null;
+    const [status, created, tasks, activity, deals] = await Promise.all([
+      pool.query(`SELECT coalesce(lower(status), 'lead') AS s, count(*)::int AS n FROM contacts WHERE sub_account_id = $1 AND deleted_at IS NULL GROUP BY 1`, [accountId]),
+      pool.query(`SELECT count(*) FILTER (WHERE created_at > $2)::int AS cur, count(*) FILTER (WHERE created_at > $3 AND created_at <= $2)::int AS prev
+                    FROM contacts WHERE sub_account_id = $1 AND deleted_at IS NULL AND created_at > $3`, [accountId, new Date(now - 30 * DAY), new Date(now - 60 * DAY)]),
+      pool.query(`SELECT count(*)::int AS n FROM activities WHERE sub_account_id = $1 AND type = 'task' AND coalesce(status, data->>'status', 'pending') NOT IN ('completed', 'done')`, [accountId]),
+      pool.query(`SELECT type, direction, count(*)::int AS n FROM activities WHERE sub_account_id = $1 AND type = ANY($2::text[]) AND created_at > $3 GROUP BY 1, 2`, [accountId, R.ACTIVITY_TYPES, new Date(now - 30 * DAY)]),
+      pool.query(`SELECT status, count(*)::int AS n, coalesce(sum(value), 0)::float AS total FROM deals WHERE sub_account_id = $1 ${restricted ? "AND (owner_id = $2 OR $2 = ANY(follower_ids))" : ""} GROUP BY 1`, restricted ? [accountId, restricted] : [accountId]),
+    ]);
+    const known = ["lead", "prospect", "customer", "churned", "unqualified"];
+    const byStatus = Object.fromEntries(known.map((k) => [k, 0]));
+    let total = 0;
+    for (const x of status.rows) { total += x.n; byStatus[known.includes(x.s) ? x.s : "lead"] += x.n; }
+    const channels = {};
+    for (const x of activity.rows) {
+      const ch = (channels[x.type] ||= { inbound: 0, outbound: 0, total: 0 });
+      ch.total += x.n;
+      if (x.direction === "inbound" || x.direction === "outbound") ch[x.direction] += x.n;
+    }
+    const dealsBy = Object.fromEntries(deals.rows.map((x) => [x.status || "open", { count: x.n, value: x.total }]));
+    return {
+      contacts: { total, byStatus, new30: created.rows[0].cur, prev30: created.rows[0].prev },
+      tasks: { pending: tasks.rows[0].n },
+      activity30: channels,
+      deals: dealsBy,
+      generatedAt: new Date(now).toISOString(),
+    };
+  }
+
+  return { reportSummary, dashboard };
+}
+
+/** Worker: rebuilds the roll-ups of sub-accounts with none / an older version (a few per run). */
+export async function rebuildStaleRollups(pool, { max = 5, log = () => {} } = {}) {
+  const { rows } = await pool.query(
+    `SELECT s.id FROM sub_accounts s LEFT JOIN report_rollup_meta m ON m.sub_account_id = s.id
+      WHERE m.sub_account_id IS NULL OR m.version <> $1 OR m.state <> 'ready' ORDER BY s.id LIMIT $2`,
+    [R.ROLLUP_VERSION, max],
+  );
+  for (const r of rows) {
+    try { await rebuildRollups(pool, r.id); } catch (err) { log(`[reporting] rebuild ${r.id}: ${err.message}`); }
+  }
+  return rows.length;
+}
