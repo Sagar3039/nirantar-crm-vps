@@ -155,3 +155,11 @@ tests/e2e/.cache/
 
 # scripts/deploy.sh: per-batch logs, the lock and the last deployed commit, per project
 .deploy-logs/
+
+# Migration exports (sensitive: user data, password hashes, signer key, download tokens) - never commit
+nirantar-migration-data/
+**/nirantar-migration-data/**
+migration/**/users.json
+migration/**/hash-config.json
+migration/**/_sync/
+migration/**/objects/
