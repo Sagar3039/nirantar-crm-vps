@@ -25,7 +25,16 @@ code reading per area, `npm audit`. Firebase is not touched.
 
 ## Not covered / follow-ups
 
-- Script CSP for the app (report-only first), Subresource Integrity for third-party scripts.
+- Script CSP for the app: **report-only phase running** (branch `gaps-app`). Caddy sends the staff screens a
+  `Content-Security-Policy-Report-Only` policy (script / style / font / img / connect / frame sources for Firebase Auth,
+  Firestore / Functions while they are still used, Twilio, Razorpay, Google Maps / Drive, GTM, Facebook SDK, video
+  embeds) with `report-uri` + `Reporting-Endpoints` -> `POST /api/v1/public/csp-report` (`server/src/ops/csp.js`, per-IP
+  limit of `/v1/public`, 32 kB; legacy `application/csp-report` and Reporting API `application/reports+json`). Reports
+  are folded into `csp_reports` (994_csp_reports.sql): one row per directive + blocked origin + page path (ids folded to
+  `:id`) + script origin, with a count; query strings, URL paths of blocked resources and personal data are dropped,
+  at most 5,000 kinds. Platform admins read the top 200 at `GET /api/v1/admin/csp-reports`. To enforce: once the
+  reports are clean for a few weeks, rename the header to `Content-Security-Policy` (merging the `frame-ancestors`
+  line). Subresource Integrity for third-party scripts is still open.
 - The per-IP and per-sub-account send limits are per API process (one API container today; two during a rollout).
 - `trustProxy: true` relies on the API being reachable only through Caddy (it is: no published port).
 - Premium workflow action metering (Firebase `chargePremiumAction`) is not ported.

@@ -20,6 +20,7 @@ import { buildApp } from "../src/app.js";
 const PUBLIC = {
   "GET /healthz": "liveness, no data",
   "GET /v1/public/backend-config": "which sub-accounts run on PostgreSQL (ids only), rate limited",
+  "POST /v1/public/csp-report": "browser CSP reports: folded counts of origins / page paths only, per-IP limit, 32 kB",
   "POST /v1/callables/getSubAccountInvite": "invite preview by its random token, rate limited",
   "POST /v1/callables/getPlatformStatus": "maintenance banner / legal links only",
   "GET /v1/public/documents/:op": "document signing: per-recipient signing token",

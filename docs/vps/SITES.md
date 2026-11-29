@@ -38,8 +38,17 @@ Domains loaded from Firebase keep `verified`; they get a certificate once their 
 change at cutover).
 
 **Tracking.** Views: `POST /sitesPublic/track` (60 per minute per IP, once per page and session). Conversions: a form
-submission made on a site page (`form_submission.created` with `page.site_id / page_id`) counts once per submission
-(worker handler `site_conversion`).
+submission made on a site page (`page.site_id / page_id` + the visitor's `sessionId`) counts once per page and browser
+session, in the `/submitForm` transaction (savepoint: never fails the submission), as Firebase's submitForm does; no
+session id = no conversion (as there).
+
+**Domain re-verification** (`sweepDomains`, worker every 15 minutes, 993_site_domain_checks.sql): pending claims are
+re-checked every 15 minutes for 2 days, then every 6 hours up to 30 days, and become verified by themselves once DNS
+answers one of `SITES_DOMAIN_TARGETS`; verified domains are re-checked daily (`last_check_error` shows a moved DNS).
+A domain verified on the VPS (`vps_verified_at`) that points elsewhere on 7 daily checks in a row is unverified;
+domains that came verified from Firebase are never unverified by the sweep (their DNS still points at Firebase Hosting
+until cutover). Lookup timeouts never count as a miss. The editor (VPS flag) lists A / AAAA records to the server's
+addresses (from `GET .../site-domains/:domain` `targets`), the last check's problem and a "Check now" button.
 
 **Forms embed.** Form blocks keep using `/submitForm` and `/sitesPublic/form` (`server/src/routes/publicForms.js`);
 the form builder's writes are on the VPS too (`forms` routes).
@@ -90,10 +99,8 @@ Member: `GET /v1/portal/:a/session` (courses, modules, lessons, drip locks with 
   no one-time sign-in link inside the e-mail (the member asks the portal for one; Firebase sends it).
 - Paid offers: no staff notification / `membership_grant_error` on the PayTransaction when a paid grant fails (logged);
   the plan gate (memberships in the plan) is a hook billing has not registered yet.
-- Conversions count once per submission, not once per browser session.
-- Custom-domain verification is a manual "Verify" (no periodic re-check); the editor's DNS help text still names Firebase
-  Hosting records (front-end text to update when the first domain moves).
 - Legacy `Membership` documents and `SiteVisit` / `MemberClaim` are not loaded; site templates, the calendar block's
   calendar list and the chat widget stay on their own modules' flags.
-- Site / membership changes reach open editors only on reload (live SSE events exist for `site`, `member`,
-  `member_access` but the screens do not subscribe yet).
+- Live updates (`src/lib/liveUpdates.js`): the Sites list (site / form events) and Memberships (member /
+  member_access: totals + first page of members) reload from the SSE stream; the open site editor itself does not
+  (it would overwrite unsaved edits), and courses / offers have no outbox rows.

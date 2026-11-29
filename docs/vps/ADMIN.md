@@ -84,8 +84,14 @@ The VPS has no Firebase Admin credential (DECISIONS.md #8 / #9), so these differ
   snapshots, the agency audit triggers for SystemSettings / platform secrets (platform settings writes are audited
   explicitly instead), System Emails templates (invites use a plain built-in layout), the `auth.signed_in` entry only
   when ensureUserProfile runs.
-- Audit entries from Automation / Campaign / Form / Document / CustomField / Tag writes: those tables have no outbox
-  rows yet (custom values and tag-list changes write explicit entries).
+- Audit entries from Automation / Campaign / Form / Document / CustomField / Tag writes come from outbox rows
+  (992_audit_sources.sql: `crm_outbox_audit_row` skips writes that only touch counters / run bookkeeping, so sends and
+  runs add no events; `app_documents` rows carry the document before / after) through the vendored builders, same
+  actions and modules as Firebase. Tag-list changes from every path (Settings > Tags, a contact's new tag, tag jobs)
+  are logged by the `account_tags` trigger (the explicit entries were removed). CustomField documents name themselves
+  in `field_name`, which the Firebase builder does not read ("Untitled custom field", identical on Firebase). Custom
+  field folders are not audited (Firebase's Folder collection has no audit trigger). Custom values keep their explicit
+  entries.
 - Bell: no live push (the page polls); notification e-mails / push to devices stay with their modules.
 - Dashboard: `AccountDashboard.jsx` reads its totals (contacts, deals by status / value) from
   `GET /v1/accounts/:a/dashboard` with `VITE_TENANCY_BACKEND=postgres` and the sub-account's contacts on PostgreSQL
