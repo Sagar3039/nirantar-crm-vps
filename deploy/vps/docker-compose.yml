@@ -1,8 +1,21 @@
-# Nirantar CRM (Postgres version) -- VPS stack.
+# Nirantar CRM (Postgres version) -- production stack, compose project "nirantar".
 # Lives on the VPS at /opt/nirantar/deploy; run as root:
-#   cd /opt/nirantar/deploy && docker compose up -d
+#   cd /opt/nirantar/deploy && docker compose ps
 # Secrets are NOT in git: /etc/nirantar/*.env (root, mode 600), created by init-secrets.sh.
+# The api / worker / migrate image tag (API_TAG) is kept in /opt/nirantar/deploy/.env and set by
+# rollout.sh (started from the PC with deploy/vps/release.sh). install.sh only starts postgres + caddy.
 name: nirantar
+
+# One image (server/Dockerfile), three commands.
+x-app: &app
+  image: nirantar-api:${API_TAG:-unset}
+  restart: unless-stopped
+  init: true
+  environment:
+    TZ: Asia/Kolkata
+    NODE_ENV: production
+  networks: [backend]
+  stop_grace_period: 15s
 
 services:
   postgres:
@@ -23,7 +36,7 @@ services:
       - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
     shm_size: 1g
     # Loopback only (host psql / SSH tunnel). Docker-published ports bypass ufw,
-    # so NEVER change this to "5432:5432".
+    # so NEVER change this to "5432:5432". Containers reach it on the "backend" network.
     ports:
       - "127.0.0.1:5432:5432"
     networks: [backend]
@@ -35,22 +48,41 @@ services:
       start_period: 30s
     stop_grace_period: 60s
 
-  # Placeholder API (answers every request with a fixed body). To deploy the real
-  # API, do NOT edit this block: create docker-compose.override.yml next to this
-  # file (template: api.override.example.yml), which compose merges automatically.
-  # The API must listen on 0.0.0.0:8080. See README.md "Deploying the API".
+  # One-shot schema migrations as the OWNER role "nirantar" (DDL). Never started by `up`;
+  # rollout.sh runs `docker compose run --rm migrate` before replacing the api.
+  migrate:
+    <<: *app
+    restart: "no"
+    profiles: ["migrate"]
+    env_file: /etc/nirantar/migrate.env    # DATABASE_URL (owner role)
+    command: ["node", "src/db/migrate.js"]
+    healthcheck:
+      disable: true
+
+  # HTTP API (Fastify) as the runtime role "nirantar_api" (DML only, see postgres/roles.sh).
+  # Caddy proxies https://<site>/api/* here with the /api prefix stripped.
   api:
-    image: caddy:2
-    command: ["caddy", "respond", "--listen", ":8080", "nirantar-api placeholder\n"]
-    restart: unless-stopped
-    env_file: /etc/nirantar/api.env        # DATABASE_URL, PORT, ...
-    environment:
-      TZ: Asia/Kolkata
+    <<: *app
+    env_file: /etc/nirantar/api.env        # DATABASE_URL (runtime role), FIREBASE_PROJECT_ID, STREAM_SECRET, ...
     expose: ["8080"]
-    depends_on:
-      postgres:
-        condition: service_healthy
     networks: [backend, web]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  # Outbox worker (audit log, last activity, optional event forwarding), same runtime role.
+  worker:
+    <<: *app
+    env_file: /etc/nirantar/api.env
+    command: ["node", "src/worker.js"]
+    mem_limit: 512m
+    healthcheck:
+      disable: true
 
   caddy:
     image: caddy:2
@@ -60,13 +92,14 @@ services:
       - "443:443"
       - "443:443/udp"
     volumes:
-      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./www:/srv/www:ro
+      # Directory mounts (not single files) so an updated Caddyfile / web release is seen
+      # without recreating the container (`caddy reload`, symlink swap).
+      - ./caddy:/etc/caddy:ro
+      - /opt/nirantar/web:/srv/web:ro
       - caddy_data:/data
       - caddy_config:/config
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-srv2214325.hstgr.cloud}
-    depends_on: [api]
     networks: [web]
 
 networks:

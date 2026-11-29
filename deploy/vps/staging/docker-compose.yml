@@ -1,0 +1,59 @@
+# Nirantar CRM -- STAGING API, compose project "nirantar-staging".
+# On the VPS at /opt/nirantar/deploy/staging. Uses the production Postgres container
+# (database nirantar_staging, its own roles) and the production Caddy, through the production
+# project's networks, so the production stack must be up first.
+#   https://<site>/staging/api/*  ->  staging-api:8081 (prefix stripped)
+# Service names are prefixed "staging-" because both projects share the "web" network and a
+# second service called "api" there would get production traffic (Docker DNS round robin).
+# STAGING_API_TAG lives in /opt/nirantar/deploy/staging/.env (set by rollout.sh).
+name: nirantar-staging
+
+x-app: &app
+  image: nirantar-api:${STAGING_API_TAG:-unset}
+  restart: unless-stopped
+  init: true
+  environment:
+    TZ: Asia/Kolkata
+    NODE_ENV: production
+  networks: [backend]
+  stop_grace_period: 15s
+
+services:
+  staging-migrate:
+    <<: *app
+    restart: "no"
+    profiles: ["migrate"]
+    env_file: /etc/nirantar/staging-migrate.env   # owner role nirantar_staging
+    command: ["node", "src/db/migrate.js"]
+    healthcheck:
+      disable: true
+
+  staging-api:
+    <<: *app
+    env_file: /etc/nirantar/staging-api.env       # PORT=8081, runtime role nirantar_staging_api
+    expose: ["8081"]
+    networks: [backend, web]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  staging-worker:
+    <<: *app
+    env_file: /etc/nirantar/staging-api.env
+    command: ["node", "src/worker.js"]
+    mem_limit: 256m
+    healthcheck:
+      disable: true
+
+networks:
+  backend:
+    external: true
+    name: nirantar_backend
+  web:
+    external: true
+    name: nirantar_web

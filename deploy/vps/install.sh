@@ -1,15 +1,27 @@
 #!/usr/bin/env bash
 # (Re)install the stack from /opt/nirantar/deploy. Idempotent. Run as root.
-#   install.sh        secrets (if missing) + dirs + systemd timers + logrotate + docker compose up -d
+#   install.sh   secrets (missing ones only) + dirs + systemd timers + logrotate
+#                + postgres/caddy up + database roles/grants + caddy reload.
+# The api / worker containers (production and staging) are NOT touched here: rollout.sh owns
+# them (deploy/vps/release.sh on the PC), so pushing infra changes never restarts the API.
 set -euo pipefail
 cd /opt/nirantar/deploy
 find . -type f \( -name '*.sh' -o -name '*.yml' -o -name '*.conf' -o -name 'Caddyfile' -o -name '*.service' -o -name '*.timer' \) -exec sed -i 's/\r$//' {} +
 chown -R root:root .
-chmod 700 ./*.sh; chmod 755 postgres/initdb/*.sh
+chmod 700 ./*.sh postgres/roles.sh; chmod 755 postgres/initdb/*.sh
 
 ./init-secrets.sh >/dev/null
 install -d -m 700 /srv/nirantar /srv/nirantar/backups
 install -d /srv/nirantar/pg/data /var/lib/nirantar /var/log/nirantar
+install -d -m 755 /opt/nirantar/web /opt/nirantar/web/releases
+# Before the first web release Caddy serves the placeholder page.
+if [ ! -e /opt/nirantar/web/current ]; then
+  install -d -m 755 /opt/nirantar/web/releases/placeholder
+  cp www/index.html /opt/nirantar/web/releases/placeholder/index.html
+  cp www/index.html /opt/nirantar/web/releases/placeholder/app.html
+  ln -sfn releases/placeholder /opt/nirantar/web/current
+fi
+touch .env staging/.env; chmod 644 .env staging/.env
 
 install -m 644 systemd/nirantar-*.service systemd/nirantar-*.timer /etc/systemd/system/
 systemctl daemon-reload
@@ -26,5 +38,12 @@ cat > /etc/logrotate.d/nirantar <<'EOF'
 EOF
 
 docker compose config -q
-docker compose up -d --remove-orphans
+docker compose -f staging/docker-compose.yml config -q
+docker compose up -d --no-deps postgres caddy
+for _ in $(seq 1 60); do
+  [ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q postgres)")" = healthy ] && break
+  sleep 2
+done
+./postgres/roles.sh
+docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 docker compose ps

@@ -52,20 +52,26 @@ else
 fi
 
 # containers (running + not unhealthy)
-for s in postgres api caddy; do
-  st=$(docker compose -f "$COMPOSE_DIR/docker-compose.yml" ps --format '{{.State}} {{.Health}}' "$s" 2>/dev/null)
+for s in postgres api worker caddy staging/staging-api staging/staging-worker; do
+  f=$COMPOSE_DIR/docker-compose.yml; svc=$s; bad=CRIT
+  case "$s" in staging/*) f=$COMPOSE_DIR/staging/docker-compose.yml; svc=${s#staging/}; bad=WARN ;; esac
+  st=$(docker compose -f "$f" ps --format '{{.State}} {{.Health}}' "$svc" 2>/dev/null | head -1)
   case "$st" in
-    running*unhealthy*) res CRIT container "$s $st" ;;
+    running*unhealthy*) res $bad container "$s $st" ;;
     running*) res OK container "$s $st" ;;
-    *) res CRIT container "$s ${st:-missing}" ;;
+    *) res $bad container "$s ${st:-missing}" ;;
   esac
 done
 
 # caddy / https (via loopback, real TLS name)
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$SITE:443:127.0.0.1" "https://$SITE/healthz")
 [ "$code" = 200 ] && res OK caddy "https /healthz 200" || res CRIT caddy "https /healthz -> $code"
-code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$SITE:443:127.0.0.1" "https://$SITE/api/health")
-case "$code" in 2*|404) res OK api "/api/health $code" ;; *) res WARN api "/api/health -> $code" ;; esac
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$SITE:443:127.0.0.1" "https://$SITE/api/healthz")
+[ "$code" = 200 ] && res OK api "/api/healthz 200" || res CRIT api "/api/healthz -> $code"
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$SITE:443:127.0.0.1" "https://$SITE/staging/api/healthz")
+[ "$code" = 200 ] && res OK staging "/staging/api/healthz 200" || res WARN staging "/staging/api/healthz -> $code"
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$SITE:443:127.0.0.1" "https://$SITE/")
+[ "$code" = 200 ] && res OK web "/ 200" || res CRIT web "/ -> $code"
 
 # certificate expiry
 end=$(echo | openssl s_client -connect 127.0.0.1:443 -servername "$SITE" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)
