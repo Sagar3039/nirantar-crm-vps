@@ -178,6 +178,10 @@ test("load: every table filled, no outbox events, recycle bin, tags, tenancy", a
   assert.equal(u1.email, "owner@example.test");
   assert.equal(u1.subaccount_access.S1.role, "sub_account_admin");
   assert.deepEqual(await getLocks(db, "S2"), { users: false, all: true });
+  // Firestore updateTime kept per document for the delta pass
+  const ver = (await db.query("SELECT collection, count(*)::int n, min(update_time) t FROM import_doc_versions GROUP BY 1 ORDER BY 1")).rows;
+  assert.deepEqual(ver.map((v) => `${v.collection}:${v.n}`), ["Activity:1", "Agency:2", "Company:1", "Contact:4", "RecycleBin:2", "SubAccount:2", "SystemSettings:1", "TenantLock:1", "Users:1"]);
+  assert.equal(ver[0].t.toISOString(), T0);
   const logo = (await db.query("SELECT logo_url FROM sub_accounts WHERE id = 'S1'")).rows[0].logo_url;
   assert.equal(logo, "/api/v1/files/accounts/S1/media/root/pic%201.png");
 });

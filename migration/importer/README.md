@@ -34,7 +34,8 @@ expired Recycle Bin entries, merge markers, other sub-accounts when `--sub-accou
 
 Behaviour: upsert by id, only rows that changed are rewritten (`version` + 1), so re-running is safe and a newer
 export applies the differences; `--prune` also deletes rows of the loaded sub-accounts that are gone from the export.
-The session runs with `crm.suppress_outbox = on` (no audit / workflow / live-update events; the report shows
+The Firestore `createTime` / `updateTime` of every loaded document go into `import_doc_versions` (collection, id,
+sub-account; created by the loader, not an app table) for the delta pass before a cutover. The session runs with `crm.suppress_outbox = on` (no audit / workflow / live-update events; the report shows
 `outboxEventsWritten`). Collections the exporter has not finished are skipped (listed as `notFinished`);
 `--allow-partial` reads their checkpointed part.
 

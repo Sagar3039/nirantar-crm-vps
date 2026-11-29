@@ -31,6 +31,27 @@ import { newContext, mapContact, mapCompany, mapRecycleBin, mapActivity, cleanVa
 import { openTarget, connectChecked, upsertSql, runUpsert, migrate, pg, assertOutsideGit } from "./lib/db.mjs";
 import { upsertUserDoc, upsertAgencyDoc, upsertSubAccountDoc, setTenantLock, upsertPlatformSetting } from "../../server/src/repo/tenancy.js";
 
+/**
+ * Importer bookkeeping (not an app table, so not a server migration): the Firestore createTime / updateTime of each
+ * loaded document. The delta pass before a cutover exports documents changed after these times.
+ */
+const VERSIONS_DDL = `CREATE TABLE IF NOT EXISTS import_doc_versions (
+  collection     text NOT NULL,
+  id             text NOT NULL,
+  sub_account_id text,
+  create_time    timestamptz,
+  update_time    timestamptz,
+  export_name    text,
+  loaded_at      timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (collection, id));
+CREATE INDEX IF NOT EXISTS import_doc_versions_sub ON import_doc_versions (collection, sub_account_id, update_time DESC)`;
+const VERSIONS_SQL = `INSERT INTO import_doc_versions (collection, id, sub_account_id, create_time, update_time, export_name)
+  SELECT x.collection, x.id, x.sub_account_id, x.create_time, x.update_time, x.export_name
+    FROM jsonb_to_recordset($1::jsonb) AS x(collection text, id text, sub_account_id text, create_time timestamptz, update_time timestamptz, export_name text)
+  ON CONFLICT (collection, id) DO UPDATE SET sub_account_id = EXCLUDED.sub_account_id, create_time = EXCLUDED.create_time,
+    update_time = EXCLUDED.update_time, export_name = EXCLUDED.export_name, loaded_at = now()
+  WHERE (import_doc_versions.update_time, import_doc_versions.sub_account_id) IS DISTINCT FROM (EXCLUDED.update_time, EXCLUDED.sub_account_id)`;
+
 export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities"];
 const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
 
@@ -134,7 +155,16 @@ export async function runLoad(opts, { log = console.log } = {}) {
     await client.query("SET synchronous_commit = off");
     await client.query("SET statement_timeout = 0");
     report.outboxBefore = Number((await client.query("SELECT coalesce(max(id), 0) AS m FROM outbox")).rows[0].m);
+    await client.query(VERSIONS_DDL);
   }
+  // Firestore createTime / updateTime of every loaded document (import_doc_versions), for the delta pass before cutover
+  let versions = [];
+  const exportName = path.basename(dir);
+  const noteVersion = (collection, r, sub) => { if (client) versions.push({ collection, id: r.id, sub_account_id: sub || null, create_time: r.createTime || null, update_time: r.updateTime || null, export_name: exportName }); };
+  const flushVersions = async () => {
+    for (let i = 0; i < versions.length; i += 5000) await client.query(VERSIONS_SQL, [JSON.stringify(versions.slice(i, i + 5000))]);
+    versions = [];
+  };
 
   const tags = new TagCollector();
   const contactSubs = dry ? new Map() : null; // dry-run: id -> sub for the activity check
@@ -158,6 +188,7 @@ export async function runLoad(opts, { log = console.log } = {}) {
             const doc = cleanValue(r.data, ctx);
             st.accepted++;
             if (!client) continue;
+            noteVersion(key, r, key === "SubAccount" ? r.id : typeof r.data.sub_account_id === "string" ? r.data.sub_account_id : null);
             if (key === "Users") await upsertUserDoc(client, r.id, doc);
             else if (key === "Agency") await upsertAgencyDoc(client, r.id, doc);
             else if (key === "SubAccount") await upsertSubAccountDoc(client, r.id, doc);
@@ -165,6 +196,7 @@ export async function runLoad(opts, { log = console.log } = {}) {
             else if (key === "SystemSettings") await upsertPlatformSetting(client, r.id, doc);
             st.updated++; // tenancy rows are replaced as a whole ("upserted")
           }
+          if (client) await flushVersions();
           if (key === "TenantLock" && client) {
             // a lock lifted in Firebase must not stay on the VPS
             const del = await client.query("DELETE FROM tenant_locks WHERE NOT (id = ANY($1::text[]))", [lockIds]);
@@ -186,8 +218,8 @@ export async function runLoad(opts, { log = console.log } = {}) {
       const sql = upsertSql("companies", COMPANY_COLUMNS, { bump: true });
       let batch = [];
       const flush = async () => {
-        if (client && only.includes("companies")) { const r = await runUpsert(client, sql, batch); st.inserted += r.inserted; st.updated += r.updated; }
-        batch = [];
+        if (client && only.includes("companies")) { const r = await runUpsert(client, sql, batch); st.inserted += r.inserted; st.updated += r.updated; await flushVersions(); }
+        batch = []; versions = [];
       };
       for await (const r of readCollection(dir, "Company", { allowPartial })) {
         st.read++;
@@ -198,6 +230,7 @@ export async function runLoad(opts, { log = console.log } = {}) {
         accept(st, m, "extra");
         ctx.companies.set(m.row.id, m.row.sub_account_id);
         seen.companies?.add(m.row.id);
+        noteVersion("Company", r, m.row.sub_account_id);
         batch.push(m.row);
         if (batch.length >= batchSize) await flush();
       }
@@ -220,7 +253,7 @@ export async function runLoad(opts, { log = console.log } = {}) {
       let batch = [];
       let ids = new Set();
       const flush = async () => {
-        if (client && batch.length) { const r = await runUpsert(client, sql, batch); st.inserted += r.inserted; st.updated += r.updated; }
+        if (client && batch.length) { const r = await runUpsert(client, sql, batch); st.inserted += r.inserted; st.updated += r.updated; await flushVersions(); }
         batch = []; ids = new Set();
       };
       let lastLog = Date.now();
@@ -236,6 +269,7 @@ export async function runLoad(opts, { log = console.log } = {}) {
         tags.addContactTags(m.row.sub_account_id, m.row.tags); // Recycle Bin contacts too: a restore brings their tags back
         if (contactSubs && !(binOnly && contactSubs.has(m.row.id))) contactSubs.set(m.row.id, m.row.sub_account_id);
         seen.contacts?.add(m.row.id);
+        noteVersion(key, r, m.row.sub_account_id);
         batch.push(m.row);
         if (batch.length >= batchSize) await flush();
         if (Date.now() - lastLog > 15000) { lastLog = Date.now(); log(`  ${key}: ${st.read} read, ${st.accepted} accepted`); }
@@ -330,9 +364,10 @@ export async function runLoad(opts, { log = console.log } = {}) {
             if (ids.has(m.row.id)) { reject(st, "duplicate id in export", r.id); continue; }
             ids.add(m.row.id);
             accept(st, m, "data");
+            noteVersion("Activity", r, m.row.sub_account_id);
             rows.push(m.row);
           }
-          if (client && rows.length) { const res = await runUpsert(client, sql, rows); st.inserted += res.inserted; st.updated += res.updated; }
+          if (client && rows.length) { const res = await runUpsert(client, sql, rows); st.inserted += res.inserted; st.updated += res.updated; await flushVersions(); }
           raw = [];
         };
         let lastLog = Date.now();
