@@ -7,7 +7,6 @@
  */
 import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { doc as fsDoc, updateDoc } from "firebase/firestore";
 import { toast } from "sonner";
 import {
   ArrowLeft, Eye, Send, Loader2, MoreHorizontal, Copy, FilePlus2, Download, Trash2, Info, PanelRight, LayoutTemplate, Lock,
@@ -22,12 +21,12 @@ import { confirmAction } from "@/components/app/confirm";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { db, auth } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { canPerform, getScopedUser, isModuleEnabled } from "@/lib/permissions";
-import { DOCUMENT_KINDS, toStoredBlocks } from "../documentModel";
+import { DOCUMENT_KINDS } from "../documentModel";
 import { editorValueOf, isDraft, isSignDocument, canDeleteDocument, flattenFieldValues, toMillis, contactNameOf } from "./manageModel";
-import { useLiveRecord, useLiveTemplates, useSubAccountInfo, useContactsById, softDeleteTemplate } from "./documentsData";
+import { useLiveRecord, useLiveTemplates, useSubAccountInfo, useContactsById, softDeleteTemplate, updateDocument, updateTemplate } from "./documentsData";
 import { duplicateAction, saveAsTemplateAction, downloadAction, deleteAction } from "./documentActions";
 import { DocumentEditor } from "./external";
 import { DocStatusPill, SaveIndicator, PreviewDialog, fmtDate } from "./ui";
@@ -118,7 +117,9 @@ function DocumentEditorPage() {
     const { coll: c, id: docId } = target.current;
     setSaveState("saving");
     try {
-      await updateDoc(fsDoc(db, c, docId), plain({ name: String(v.name || "").trim() || "Untitled", kind: v.kind || "contract", blocks: toStoredBlocks(v.blocks || []), roles: v.roles || [], updated_at: now }));
+      const save = plain({ name: String(v.name || "").trim() || "Untitled", kind: v.kind || "contract", blocks: v.blocks || [], roles: v.roles || [], updated_at: now });
+      // documentsData routes the write (Firestore, or the VPS with VITE_DOCUMENTS_BACKEND=postgres).
+      await (c === "Document" ? updateDocument(docId, save, remote?.sub_account_id) : updateTemplate(docId, save, remote?.sub_account_id));
       ownStamp.current = now;
       savedSeq.current = seq;
       setSaveState(editSeq.current === seq ? "saved" : "dirty");
@@ -233,7 +234,7 @@ function DocumentEditorPage() {
           label: "Delete template", icon: Trash2, danger: true, locked: !canEdit && "Delete templates",
           onSelect: async () => {
             if (!(await confirmAction({ title: `Delete "${remote.name || "Untitled template"}"?`, description: "Documents already made from it are not affected.", confirmText: "Delete Template" }))) return;
-            try { await softDeleteTemplate(remote.id); toast.success("Template deleted"); navigate(backTo); } catch { toast.error("Could not delete the template."); }
+            try { await softDeleteTemplate(remote.id, remote.sub_account_id); toast.success("Template deleted"); navigate(backTo); } catch { toast.error("Could not delete the template."); }
           },
         },
       ]

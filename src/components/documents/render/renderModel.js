@@ -688,6 +688,8 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
  */
 export function documentsApiBase(env = viteEnv(), hostname = globalThis.location?.hostname || "") {
   if (env.VITE_DOCUMENTS_API_BASE) return String(env.VITE_DOCUMENTS_API_BASE).replace(/\/+$/, "");
+  // VITE_DOCUMENTS_BACKEND=postgres: the signing endpoint on the VPS (src/lib/appsApiModel.js documentsPublicBase).
+  if (String(env.VITE_DOCUMENTS_BACKEND || "").toLowerCase() === "postgres" && env.VITE_CRM_API_URL) return `${String(env.VITE_CRM_API_URL).replace(/\/+$/, "")}/v1/public/documents`;
   const host = String(hostname || "").toLowerCase();
   const local = LOCAL_HOSTS.has(host) || host.endsWith(".localhost");
   const emulator = local && (env.VITE_USE_FIREBASE_EMULATOR === "true" || env.VITE_USE_EMULATOR === "true");

@@ -24,7 +24,11 @@ const params = new URLSearchParams(location.search);
 const WIDGET_ID = /^[A-Za-z0-9_-]{1,128}$/.test(params.get("w") || "") ? params.get("w") : "";
 const EMU = params.get("emu") === "1";
 const PROJECT = (params.get("project") || (EMU ? "demo-nirantar" : FIREBASE_CONFIG.projectId)).replace(/[^a-z0-9-]/gi, "");
-const API = EMU ? `http://127.0.0.1:5001/${PROJECT}/us-east1/chatWidgetApi` : `https://us-east1-${PROJECT}.cloudfunctions.net/chatWidgetApi`;
+// backend=vps: the chat API on the VPS, which signs its own visitor tokens (no Firebase sign-in) and is polled for
+// new messages (docs/vps/APPS.md).
+const VPS = params.get("backend") === "vps";
+const API = VPS ? `${location.origin}/api/v1/public/chat` : EMU ? `http://127.0.0.1:5001/${PROJECT}/us-east1/chatWidgetApi` : `https://us-east1-${PROJECT}.cloudfunctions.net/chatWidgetApi`;
+const POLL_MS = 3000;
 const EMBEDDED = window.parent !== window;
 const STORE_KEY = `nchat:${WIDGET_ID}`;
 const HEARTBEAT_MS = 2 * 60 * 1000;
@@ -170,8 +174,33 @@ async function api(path, body, withAuth = false, retried = false) {
   return data || {};
 }
 
+/** VPS mode: the same small surface the chat uses from the Firebase SDK, backed by the VPS visitor token. */
+function vpsClient() {
+  const key = `${STORE_KEY}:token`;
+  let token = null;
+  try { token = localStorage.getItem(key); } catch { /* private mode */ }
+  const auth = {
+    get currentUser() {
+      if (!token) return null;
+      let uid = "";
+      try { uid = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).uid || ""; } catch { /* bad token */ }
+      return { uid, getIdToken: async () => token };
+    },
+    authStateReady: async () => {},
+  };
+  const authMod = {
+    async signInWithCustomToken(_a, t) { token = t; try { localStorage.setItem(key, t); } catch { /* private mode */ } },
+    async signOut() { token = null; try { localStorage.removeItem(key); } catch { /* private mode */ } },
+  };
+  return { auth, authMod, vps: true };
+}
+
 async function firebase() {
   if (state.fb) return state.fb;
+  if (VPS) {
+    state.fb = vpsClient();
+    return state.fb;
+  }
   if (!state.fbLoading) {
     state.fbLoading = (async () => {
       const [appMod, authMod, fsMod] = await Promise.all([
@@ -238,8 +267,37 @@ async function ensureSession(visitor) {
   post("session");
 }
 
+function subscribeVps() {
+  let after = "";
+  let stopped = false;
+  let timer = null;
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      const token = await state.fb.auth.currentUser?.getIdToken();
+      if (!token) return;
+      const res = await fetch(`${API}/messages${after ? `?after=${encodeURIComponent(after)}` : ""}`, { headers: { Authorization: `Bearer ${token}` }, credentials: "omit" });
+      if (res.status === 401 || res.status === 403) { showNotice("We lost the connection to this chat. Reload the page to reconnect.", true); return; }
+      const data = await res.json().catch(() => ({}));
+      const list = Array.isArray(data.messages) ? data.messages : [];
+      for (const m of list) {
+        state.messages.set(m.id, m);
+        if (m.created_at > after) after = m.created_at;
+      }
+      if (list.length) { renderMessages(); updateUnread(); }
+    } catch {
+      /* offline: next tick */
+    } finally {
+      if (!stopped) timer = setTimeout(tick, document.visibilityState === "visible" ? POLL_MS : POLL_MS * 5);
+    }
+  };
+  tick();
+  state.unsub = () => { stopped = true; clearTimeout(timer); };
+}
+
 function subscribe() {
   if (state.unsub) state.unsub();
+  if (VPS) return subscribeVps();
   const { db, fsMod } = state.fb;
   const q = fsMod.query(fsMod.collection(db, "ChatSession", state.saved.id, "messages"), fsMod.orderBy("created_at"), fsMod.limitToLast(100));
   state.unsub = fsMod.onSnapshot(

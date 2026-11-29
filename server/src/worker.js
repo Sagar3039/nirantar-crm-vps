@@ -24,6 +24,7 @@ import { membershipEventHandlers } from "./memberships/handlers.js";
 import { MEMBERSHIP_JOB_HANDLERS } from "./memberships/jobs.js";
 import { pruneSiteVisits } from "./sites/repo.js";
 import { adminEventHandlers, startAdminWorker } from "./admin/register.js";
+import { startAppsWorker } from "./apps/register.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -38,7 +39,8 @@ const connect = async () => {
 };
 // Calendars: reminders, Google / Outlook push + pull (src/calendars/index.js).
 const calendarWorker = startCalendarWorker({ pool, config: loadConfig(), log: (m) => console.warn(m) });
-const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler(), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers, ...membershipEventHandlers({ log: (m) => console.warn(`[memberships] ${m}`) }), ...adminEventHandlers()], log: (m) => console.warn(`[worker] ${m}`) });
+const appsWorker = startAppsWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // documents, ... (src/apps/register.js)
+const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler(), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers, ...appsWorker.handlers, ...membershipEventHandlers({ log: (m) => console.warn(`[memberships] ${m}`) }), ...adminEventHandlers()], log: (m) => console.warn(`[worker] ${m}`) });
 await worker.start({ connect });
 const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS }, log: (m) => console.warn(`[jobs] ${m}`) });
 await jobs.start({ connect });
@@ -71,6 +73,7 @@ const shutdown = async () => {
   calendarWorker.stop();
   billing.stop();
   admin.stop();
+  appsWorker.stop();
   await jobs.stop();
   await worker.stop();
   await pool.end();

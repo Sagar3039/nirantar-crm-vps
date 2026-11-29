@@ -30,9 +30,13 @@
   var FRAME_ORIGIN = src.origin;
   var emu = src.searchParams.get("emu") === "1";
   var project = (src.searchParams.get("project") || (emu ? "demo-nirantar" : "nirantarcrm")).replace(/[^a-z0-9-]/gi, "");
-  var API = emu
-    ? "http://127.0.0.1:5001/" + project + "/us-east1/chatWidgetApi"
-    : "https://us-east1-" + project + ".cloudfunctions.net/chatWidgetApi";
+  // backend=vps: the chat API on the VPS (same host as this script, /api/v1/public/chat; docs/vps/APPS.md).
+  var vps = src.searchParams.get("backend") === "vps";
+  var API = vps
+    ? FRAME_ORIGIN + "/api/v1/public/chat"
+    : emu
+      ? "http://127.0.0.1:5001/" + project + "/us-east1/chatWidgetApi"
+      : "https://us-east1-" + project + ".cloudfunctions.net/chatWidgetApi";
   var FLAG = "nchat:" + widgetId; // set when this browser has a chat going on this site (so replies show a badge)
   var FLAG_DAYS = 14;
 
@@ -134,7 +138,7 @@
     function createFrame() {
       if (frame) return;
       frame = document.createElement("iframe");
-      var q = "?w=" + encodeURIComponent(widgetId) + (emu ? "&emu=1" : "") + (src.searchParams.get("project") ? "&project=" + project : "");
+      var q = "?w=" + encodeURIComponent(widgetId) + (emu ? "&emu=1" : "") + (src.searchParams.get("project") ? "&project=" + project : "") + (vps ? "&backend=vps" : "");
       frame.src = FRAME_ORIGIN + "/widget/frame.html" + q;
       frame.title = title;
       frame.setAttribute("allow", "clipboard-write");

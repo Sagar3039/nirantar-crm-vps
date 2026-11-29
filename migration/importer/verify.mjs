@@ -22,6 +22,7 @@ import { parseArgs } from "./load.mjs";
 import { contactDoc } from "../../server/src/lib/contactModel.js";
 import { searchContacts, countContacts } from "../../server/src/repo/contacts.js";
 import { verifyMore } from "./lib/verifyMore.mjs";
+import { verifyApps } from "./lib/apps.mjs";
 
 /** Small seeded PRNG (mulberry32) so a sample can be repeated. */
 function rng(seed) {
@@ -182,6 +183,12 @@ export async function runVerify(opts, { log = console.log } = {}) {
 
     /* ---- 2b. activities, conversations, workflows, opportunities, intake (lib/verifyMore.mjs) ---- */
     if (!opts.contactsOnly) await verifyMore({ dir, client, ctx, onlySub, allowPartial, sampleSize, rand, problem, report });
+    // documents, reputation, live chat, AI agents (lib/apps.mjs)
+    if (!opts.contactsOnly) {
+      const apps = await verifyApps({ dir, ctx: { ...ctx, onlySub }, client, usable: (k) => (collectionState(dir, k).exists ? "ok" : "missing"), readCollection });
+      report.apps = apps.counts;
+      for (const d of apps.diffs) problem(`apps: ${d}`);
+    }
 
     /* ---- 3. search spot checks (the API's own queries) ---- */
     const search = { email: { tried: 0, found: 0, top20: 0 }, phone: { tried: 0, found: 0, top20: 0 }, name: { tried: 0, found: 0, top20: 0 } };
