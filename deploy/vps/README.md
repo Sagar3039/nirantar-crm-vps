@@ -293,6 +293,8 @@ object lock so a compromised VPS cannot destroy old backups.
 Test restore recorded 2026-11-29: 200,000-row contacts table (citext + trigram GIN index) +
 50,000-row notes table -> 9.9 MB dump, restored in 5 s, row counts identical, all extensions
 present. Run `restore.sh test` monthly.
+Test restore 2026-11-29 (with files): found that pg_restore's empty search_path broke the generated columns that call
+`crm_digits` / `crm_tag_key` through another helper; fixed by `server/migrations/311_restore_safe_functions.sql`.
 
 ## SES events (bounces, complaints, deliveries)
 
