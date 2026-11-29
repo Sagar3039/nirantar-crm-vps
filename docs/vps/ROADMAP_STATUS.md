@@ -35,7 +35,15 @@ Each agent updates its own lines; branch names say where the work is until it is
 - [ ] **4. Email**: AWS SES worker jobs, SNS events.
 - [~] **5. Automations / workflows**: engine, schema, API, scheduler and tests on branch `workflows` (detail below);
   front end behind `VITE_WORKFLOWS_BACKEND=postgres` (callables routed; builder / list writes still Firestore).
-- [ ] **6. Calendars / bookings**.
+- [~] **6. Calendars / bookings** (branch `calendars`, [CALENDARS.md](CALENDARS.md)): schema `401_calendars_core.sql` /
+  `402_calendars_sync.sql`, the Firebase availability engine / booking helpers / provider adapters vendored unchanged,
+  staff API (calendars, groups, schedules, preferences, appointments, blocked time, availability, staff booking),
+  public booking + signed manage links (view / reschedule / cancel), double-booking prevention (per-host advisory locks
+  + slot re-check in the transaction), reminders sweep (off until `CALENDAR_REMINDERS_ACCOUNTS` names the sub-account),
+  outbox `appointment.*` for workflow triggers and waits, `GET /v1/appointments` on the public API, Google / Outlook
+  two-way sync + Cal.com / Calendly imports behind `CALENDAR_SYNC_ENABLED` (off), importer step `calendars`, front end
+  behind `VITE_CALENDARS_BACKEND=postgres`. Still to do: ContactDetail / pipeline Appointments tab / search reads,
+  workflow "update appointment status" action, .ics attachments, people reconnect their calendars after cutover.
 - [~] **7. Marketing, social, reputation, lead ads**: lead ads ingestion done on branch `opportunities`
   (`server/src/leadAds/*`, `POST /hooks/meta/leadgen` with X-Hub-Signature-256, retry sweep in the worker every
   10 min, contact + optional deal + activity, outbox lead_ad.saved). Still to do: the lead-ads settings callable

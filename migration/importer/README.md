@@ -21,6 +21,8 @@ Needs `npm install` in `server/` once (`pg`, `embedded-postgres` are taken from 
 | `workflows` | Automation, AutomationVersion, AutomationRun | `automations` (webhook secrets -> `automation_secrets`), `automation_versions`, `automation_runs` (running / waiting only unless `--all-runs`; running loads as waiting, due now) |
 | `opportunities` | Pipeline, Deal (+ legacy Opportunity), OpportunityView | `pipelines` (one default per sub-account), `deals` (unknown status -> open, foreign company -> extra), `opportunity_views` |
 | `intake` | Form, CustomField, MetaConnection, LeadAdsForm | `forms`, `custom_field_defs`, `lead_ads_pages`, `lead_ads_forms` (`server/src/repo/intake.js`) |
+| `activities` | Activity with a `contact_id` | `contact_activities` (whole document in `data`, text copied to `body`) |
+| `calendars` | BookingCalendar, CalendarGroup, CalendarSchedule, CalendarPreferences, Appointment (blocked time is an Appointment with type `blocked`), CalendarConnections, CalendarSecrets `manage_links` | `booking_calendars`, `calendar_groups`, `calendar_schedules`, `calendar_preferences`, `appointments`, `calendar_connections` (metadata only, status `needs_reauth`: the Firebase tokens are sealed with a key the VPS does not have, people reconnect; a connection made on the VPS is never overwritten), `calendar_secrets` (manage-link key, so reminder links stay the same). `lib/calendars.mjs`; BookingSlotLock / OAuthStates are transient and skipped |
 
 Mapping rules (`lib/map.mjs`): ids stay the Firestore ids; text columns trimmed, `""` -> NULL; tags cleaned like the
 API (trimmed, single spaces, once each ignoring case); a legacy `dnd` channel map becomes `dnd` (= `all`) +

@@ -99,6 +99,7 @@ import { APPOINTMENT_SOURCE_LABELS, appointmentStart, appointmentTimeLabel, appo
 import { getContactsByIds } from "@/lib/contactsData";
 import { totalLabel } from "@/lib/accountStatsModel";
 import { useContactPicker } from "@/hooks/useContactPicker";
+import { usesPgCalendars, calList, calAdd, calUpdate, calDelete, calGetPreferences, calSetPreferences, calWatchAppointments } from "@/lib/calendarsApi";
 
 const contactHasText = (c, text) => {
   const q = text.toLowerCase();
@@ -110,7 +111,10 @@ const contactHasText = (c, text) => {
   );
 };
 
-const _getDocs = async (coll, filters) => {
+// A sub-account on PostgreSQL (VITE_CALENDARS_BACKEND, src/lib/calendarsApiModel.js) reads and writes through the VPS
+// API; the server writes the contact's "Scheduled" timeline entry itself, so the Activity write is skipped there.
+const _getDocs = async (accountId, coll, filters) => {
+  if (usesPgCalendars(accountId)) return calList(accountId, coll, filters || {});
   let q = collection(db, coll);
   if (filters) {
     for (const [k, v] of Object.entries(filters)) {
@@ -121,17 +125,20 @@ const _getDocs = async (coll, filters) => {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 };
 
-const _addDoc = async (coll, data) => {
+const _addDoc = async (accountId, coll, data) => {
+  if (usesPgCalendars(accountId)) return coll === "Activity" ? null : calAdd(accountId, coll, data);
   const ref = await addDoc(collection(db, coll), data);
   return { id: ref.id, ...data };
 };
 
-const _updateDoc = async (coll, id, data) => {
+const _updateDoc = async (accountId, coll, id, data) => {
+  if (usesPgCalendars(accountId)) return calUpdate(accountId, coll, id, data);
   await updateDoc(doc(db, coll, id), data);
   return { id, ...data };
 };
 
-const _deleteDoc = async (coll, id) => {
+const _deleteDoc = async (accountId, coll, id) => {
+  if (usesPgCalendars(accountId)) return calDelete(accountId, coll, id);
   await deleteDoc(doc(db, coll, id));
   return true;
 };
@@ -250,6 +257,12 @@ export default function AccountCalendars() {
   // Outlook change and a teammate's edit show up without reloading (the page used to read them once).
   useEffect(() => {
     if (!accountId) return undefined;
+    if (usesPgCalendars(accountId)) {
+      return calWatchAppointments(accountId, setAppointments, (err) => {
+        console.error("Appointments listener failed:", err);
+        toast.error("Failed to load appointments");
+      });
+    }
     const unsubscribe = onSnapshot(
       query(collection(db, "Appointment"), where("sub_account_id", "==", accountId)),
       (snap) => setAppointments(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
@@ -282,8 +295,10 @@ export default function AccountCalendars() {
     setLoading(true);
     try {
       const [customCalsRes, prefSnap] = await Promise.all([
-        _getDocs("BookingCalendar", { sub_account_id: accountId }).catch(() => []),
-        getDoc(doc(db, "CalendarPreferences", accountId)).catch(() => null)
+        _getDocs(accountId, "BookingCalendar", { sub_account_id: accountId }).catch(() => []),
+        usesPgCalendars(accountId)
+          ? calGetPreferences(accountId).then((p) => ({ exists: () => true, data: () => p || {} })).catch(() => null)
+          : getDoc(doc(db, "CalendarPreferences", accountId)).catch(() => null)
       ]);
       setCustomCalendars(customCalsRes || []);
       setCalPrefs(prefSnap?.exists?.() ? prefSnap.data() : {});
@@ -323,7 +338,8 @@ export default function AccountCalendars() {
     const prev = calPrefs;
     setCalPrefs({ ...calPrefs, ...patch });
     try {
-      await setDoc(doc(db, "CalendarPreferences", accountId), { ...patch, sub_account_id: accountId, updated_at: new Date().toISOString() }, { merge: true });
+      if (usesPgCalendars(accountId)) await calSetPreferences(accountId, patch);
+      else await setDoc(doc(db, "CalendarPreferences", accountId), { ...patch, sub_account_id: accountId, updated_at: new Date().toISOString() }, { merge: true });
       if (okMsg) toast.success(okMsg);
     } catch (err) {
       console.error("Failed to save calendar preferences:", err);
@@ -556,10 +572,10 @@ export default function AccountCalendars() {
         };
 
         if (isEditMode && form.id) {
-          await _updateDoc("Appointment", form.id, payload);
+          await _updateDoc(accountId, "Appointment", form.id, payload);
           toast.success("Blocked time updated");
         } else {
-          await _addDoc("Appointment", {
+          await _addDoc(accountId, "Appointment", {
             ...payload,
             created_at: new Date().toISOString()
           });
@@ -613,17 +629,17 @@ export default function AccountCalendars() {
       if (isEditMode && form.id) {
         // Moved to another time: reminders start over for the new time (movedFields).
         const before = appointments.find((a) => a.id === form.id);
-        await _updateDoc("Appointment", form.id, { ...eventPayload, ...movedFields(before, eventPayload.start_time) });
+        await _updateDoc(accountId, "Appointment", form.id, { ...eventPayload, ...movedFields(before, eventPayload.start_time) });
         toast.success("Appointment updated successfully");
       } else {
-        await _addDoc("Appointment", {
+        await _addDoc(accountId, "Appointment", {
           ...eventPayload,
           created_at: new Date().toISOString()
         });
 
         // Add corresponding activity record
         if (form.contact_id) {
-          await _addDoc("Activity", {
+          await _addDoc(accountId, "Activity", {
             type: form.type === "call" ? "call" : "meeting",
             title: `Scheduled: ${form.title.trim()}`,
             description: `${form.description || "Appointment"} on ${new Date(form.start_time).toLocaleString()}`,
@@ -651,7 +667,7 @@ export default function AccountCalendars() {
   const handleDeleteAppointment = async (id) => {
     if (!(await confirmAction({ title: "Delete this appointment?", description: "The appointment is permanently removed from the calendar.", confirmText: "Delete Appointment" }))) return;
     try {
-      await _deleteDoc("Appointment", id);
+      await _deleteDoc(accountId, "Appointment", id);
       toast.success("Appointment deleted");
       setIsDetailOpen(false);
       fetchData();
@@ -672,7 +688,7 @@ export default function AccountCalendars() {
     const patch = { ...next, ...movedFields(appt, next.start_time), updated_at: new Date().toISOString() };
     setAppointments((prev) => prev.map((a) => (a.id === apptId ? { ...a, ...patch } : a)));
     try {
-      await _updateDoc("Appointment", apptId, patch);
+      await _updateDoc(accountId, "Appointment", apptId, patch);
       toast.success(`Moved to ${new Date(next.start_time).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`);
     } catch (err) {
       console.error("Failed to move appointment:", err);
@@ -711,7 +727,7 @@ export default function AccountCalendars() {
   // Update Status
   const handleUpdateStatus = async (id, newStatus) => {
     try {
-      await _updateDoc("Appointment", id, { status: newStatus, updated_at: new Date().toISOString() });
+      await _updateDoc(accountId, "Appointment", id, { status: newStatus, updated_at: new Date().toISOString() });
       setAppointments((prev) =>
         prev.map((a) => (a.id === id ? { ...a, status: newStatus } : a))
       );

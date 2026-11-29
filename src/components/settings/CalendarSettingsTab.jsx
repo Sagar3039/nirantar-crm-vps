@@ -44,15 +44,12 @@ import {
   collection,
   query,
   where,
-  getDocs,
   getDoc,
-  doc,
-  deleteDoc,
-  addDoc,
-  setDoc,
-  updateDoc
+  doc
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+// Firestore, or the VPS API for sub-accounts on PostgreSQL (VITE_CALENDARS_BACKEND): src/lib/calendarsStore.js
+import { storeQuery, storeGet, storeSet, storeAdd, storeUpdate, storeDelete } from "@/lib/calendarsStore";
 import { listAssignees } from "@/lib/crmApi";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser } from "@/lib/permissions";
@@ -280,7 +277,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     setLoadingCalendars(true);
     try {
       const q = query(collection(db, "BookingCalendar"), where("sub_account_id", "==", accountId));
-      const snap = await getDocs(q);
+      const snap = await storeQuery(accountId, "BookingCalendar", q);
       const docs = snap.docs.map((d) => {
         const data = d.data();
         const t = String(data.calendar_type || data.type || "personal").toLowerCase();
@@ -314,7 +311,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     if (!accountId) return;
     try {
       const q = query(collection(db, "CalendarGroup"), where("sub_account_id", "==", accountId));
-      const snap = await getDocs(q);
+      const snap = await storeQuery(accountId, "CalendarGroup", q);
       setGroups(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     } catch (err) {
       console.warn("Could not load groups:", err);
@@ -325,7 +322,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
   const fetchPreferences = useCallback(async () => {
     if (!accountId) return;
     try {
-      const prefDoc = await getDoc(doc(db, "CalendarPreferences", accountId));
+      const prefDoc = await storeGet(accountId, "CalendarPreferences", accountId);
       if (prefDoc.exists()) {
         const d = prefDoc.data();
         setPreferences({
@@ -349,7 +346,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     if (!accountId) return;
     const targetStaff = selectedStaffId || "default";
     try {
-      const schedDoc = await getDoc(doc(db, "CalendarSchedule", `${accountId}_${targetStaff}`));
+      const schedDoc = await storeGet(accountId, "CalendarSchedule", `${accountId}_${targetStaff}`);
       if (!schedDoc.exists()) {
         setScheduleData(defaultSchedule(accountTimezone)); // not the previous team member's hours
         setScheduleZoneMeta({});
@@ -414,8 +411,8 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
   const handleSavePreferences = async () => {
     setSavingPrefs(true);
     try {
-      await setDoc(
-        doc(db, "CalendarPreferences", accountId),
+      await storeSet(
+        accountId, "CalendarPreferences", accountId,
         {
           ...preferences,
           sub_account_id: accountId,
@@ -445,8 +442,8 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
       ? { timezone_repair: { ...repair, acknowledged_at: now }, ...(scheduleData.timezone === repair.from ? { timezone_confirmed: true } : {}) }
       : {};
     try {
-      await setDoc(
-        doc(db, "CalendarSchedule", `${accountId}_${targetStaff}`),
+      await storeSet(
+        accountId, "CalendarSchedule", `${accountId}_${targetStaff}`,
         {
           ...scheduleData,
           ...zoneChoice,
@@ -508,7 +505,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
   const handleToggleStatus = async (cal) => {
     const newStatus = cal.status === "Active" ? "Inactive" : "Active";
     try {
-      await updateDoc(doc(db, "BookingCalendar", cal.id), {
+      await storeUpdate(accountId, "BookingCalendar", cal.id, {
         active: newStatus === "Active",
         updated_at: new Date().toISOString()
       });
@@ -528,7 +525,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     });
     if (!ok) return;
     try {
-      await deleteDoc(doc(db, "BookingCalendar", cal.id));
+      await storeDelete(accountId, "BookingCalendar", cal.id);
       toast.success("Calendar deleted");
       fetchCalendars();
     } catch (err) {
@@ -553,8 +550,8 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     });
     if (!ok) return;
     try {
-      await Promise.all(inGroup.map((c) => updateDoc(doc(db, "BookingCalendar", c.id), { group: "", updated_at: new Date().toISOString() })));
-      await deleteDoc(doc(db, "CalendarGroup", grp.id));
+      await Promise.all(inGroup.map((c) => storeUpdate(accountId, "BookingCalendar", c.id, { group: "", updated_at: new Date().toISOString() })));
+      await storeDelete(accountId, "CalendarGroup", grp.id);
       setSelectedGroupFilter("all");
       toast.success("Group deleted");
       fetchGroups();
@@ -610,7 +607,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
       const now = new Date().toISOString();
       await Promise.all(
         others.map((s) =>
-          setDoc(doc(db, "CalendarSchedule", `${accountId}_${s.id}`), { ...scheduleData, is_default: true, staff_id: s.id, sub_account_id: accountId, updated_at: now }, { merge: true })
+          storeSet(accountId, "CalendarSchedule", `${accountId}_${s.id}`, { ...scheduleData, is_default: true, staff_id: s.id, sub_account_id: accountId, updated_at: now }, { merge: true })
         )
       );
       toast.success(`Hours copied to ${others.length} team member${others.length === 1 ? "" : "s"}`);
@@ -1317,7 +1314,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
             return;
           }
           try {
-            await addDoc(collection(db, "CalendarGroup"), {
+            await storeAdd(accountId, "CalendarGroup", {
               name: groupForm.name.trim(),
               slug: groupSlug,
               description: groupForm.description.trim(),

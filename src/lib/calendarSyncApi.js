@@ -1,9 +1,11 @@
 import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
+import * as vps from "@/lib/calendarsApi";
 
 /**
  * Calendar sync client. All OAuth / API-key handling happens in Cloud
- * Functions (functions/src/calendarSync.js); the browser only receives the
+ * Functions (functions/src/calendarSync.js) - or on the VPS (server/src/calendars/sync.js) for sub-accounts on
+ * PostgreSQL (VITE_CALENDARS_BACKEND); the browser only receives the
  * Google consent URL and non-secret metadata. Tokens never reach the frontend.
  */
 export const CALENDAR_PROVIDERS = {
@@ -29,7 +31,7 @@ export const CALENDAR_PROVIDERS = {
 
 const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
 
-export const listCalendarConnections = (accountId, userId) => call("listCalendarConnections", { accountId, userId });
+export const listCalendarConnections = (accountId, userId) => (vps.usesPgCalendars(accountId) ? vps.pgListConnections(accountId, userId) : call("listCalendarConnections", { accountId, userId }));
 
 /** Navigates to Google/Microsoft consent screen in a popup window; Google/Microsoft returns via the backend. */
 export async function connectOAuthCalendar(accountId, provider, returnUrl = window.location.href.split("?")[0]) {
@@ -47,7 +49,7 @@ export async function connectOAuthCalendar(accountId, provider, returnUrl = wind
 
   let data;
   try {
-    data = await call("startCalendarOAuth", { accountId, provider, returnUrl });
+    data = vps.usesPgCalendars(accountId) ? await vps.pgStartOAuth(accountId, provider, returnUrl) : await call("startCalendarOAuth", { accountId, provider, returnUrl });
     if (!data?.url) throw new Error("Could not start the connection. Please try again.");
     if (popup && !popup.closed) {
       popup.location.href = data.url;
@@ -92,30 +94,30 @@ export async function connectOAuthCalendar(accountId, provider, returnUrl = wind
 }
 
 export const connectCalendarApiKey = (accountId, provider, apiKey) =>
-  call("connectCalendarApiKey", { accountId, provider, apiKey });
+  (vps.usesPgCalendars(accountId) ? vps.pgConnectApiKey(accountId, provider, apiKey) : call("connectCalendarApiKey", { accountId, provider, apiKey }));
 
-export const syncCalendarNow = (accountId, provider) => call("syncCalendarNow", { accountId, provider });
-export const listProviderCalendars = (accountId, provider) => call("listProviderCalendars", { accountId, provider });
+export const syncCalendarNow = (accountId, provider) => (vps.usesPgCalendars(accountId) ? vps.pgSyncNow(accountId, provider) : call("syncCalendarNow", { accountId, provider }));
+export const listProviderCalendars = (accountId, provider) => (vps.usesPgCalendars(accountId) ? vps.pgProviderCalendars(accountId, provider) : call("listProviderCalendars", { accountId, provider }));
 /** settings: { sync_mode, write_calendar_id, read_calendar_ids, all_day_blocks, push_enabled } */
-export const updateCalendarSettings = (accountId, provider, settings) => call("updateCalendarSettings", { accountId, provider, ...settings });
+export const updateCalendarSettings = (accountId, provider, settings) => (vps.usesPgCalendars(accountId) ? vps.pgUpdateConnection(accountId, provider, settings) : call("updateCalendarSettings", { accountId, provider, ...settings }));
 
 // Booking calendars (availability engine)
-export const getBookingAvailability = (accountId, calendarId, from, to) => call("getBookingAvailability", { accountId, calendarId, from, to });
-export const createBooking = (accountId, calendarId, start, contact, notes) => call("createBooking", { accountId, calendarId, start, contact, notes });
+export const getBookingAvailability = (accountId, calendarId, from, to) => (vps.usesPgCalendars(accountId) ? vps.pgBookingAvailability(accountId, calendarId, from, to) : call("getBookingAvailability", { accountId, calendarId, from, to }));
+export const createBooking = (accountId, calendarId, start, contact, notes) => (vps.usesPgCalendars(accountId) ? vps.pgCreateBooking(accountId, calendarId, start, contact, notes) : call("createBooking", { accountId, calendarId, start, contact, notes }));
 
 // Public booking endpoints (no login required for clients & leads)
 export const getPublicBookingCalendar = (accountId, slugOrId) =>
-  call("getPublicBookingCalendar", { accountId, slug: slugOrId, calendarId: slugOrId });
+  (vps.usesPgCalendars(accountId) ? vps.pubCalendar(accountId, slugOrId) : call("getPublicBookingCalendar", { accountId, slug: slugOrId, calendarId: slugOrId }));
 
 export const getPublicBookingAvailability = (accountId, slugOrId, from, to, timezone) =>
-  call("getPublicBookingAvailability", { accountId, slug: slugOrId, calendarId: slugOrId, from, to, timezone });
+  (vps.usesPgCalendars(accountId) ? vps.pubSlots(accountId, slugOrId, from, to) : call("getPublicBookingAvailability", { accountId, slug: slugOrId, calendarId: slugOrId, from, to, timezone }));
 
 export const createPublicBooking = (accountId, slugOrId, { start, contact, notes }) =>
-  call("createPublicBooking", { accountId, slug: slugOrId, calendarId: slugOrId, start, contact, notes });
+  (vps.usesPgCalendars(accountId) ? vps.pubBook(accountId, slugOrId, { start, contact, notes }) : call("createPublicBooking", { accountId, slug: slugOrId, calendarId: slugOrId, start, contact, notes }));
 
 export const SYNC_MODES = [
   { id: "two_way", label: "Two-way", hint: "Events show in colour, invitees become contacts, workflows run." },
   { id: "one_way", label: "One-way", hint: "CRM appointments go to the calendar. Calendar events show grey; no contacts or workflows." },
   { id: "disabled_triggers", label: "Two-way, no triggers", hint: "Like two-way, but synced events never start workflows." },
 ];
-export const disconnectCalendar = (accountId, provider) => call("disconnectCalendar", { accountId, provider });
+export const disconnectCalendar = (accountId, provider) => (vps.usesPgCalendars(accountId) ? vps.pgDisconnect(accountId, provider) : call("disconnectCalendar", { accountId, provider }));

@@ -241,7 +241,7 @@ describe("API keys and the public REST API", () => {
     assert.equal((await api("GET", "/v1/opportunities", readKey)).json().error.code, "insufficient_scope");
     assert.deepEqual((await api("DELETE", `/v1/opportunities/${d.id}`)).json(), { data: { id: d.id, deleted: true } });
     assert.equal((await api("GET", `/v1/opportunities/${d.id}`)).statusCode, 404);
-    assert.equal((await api("GET", "/v1/appointments")).statusCode, 501);
+    assert.deepEqual((await api("GET", "/v1/appointments")).json(), { data: [], next_cursor: null }, "served by the calendars module now");
     const pre = await app.inject({ method: "OPTIONS", url: "/v1/contacts", headers: { origin: "https://zapier.test" } });
     assert.equal(pre.headers["access-control-allow-origin"], "*");
   });

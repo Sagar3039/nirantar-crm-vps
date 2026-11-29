@@ -6,7 +6,7 @@
  *   GET, POST /v1/contacts      GET, PATCH /v1/contacts/:id
  *   GET, POST /v1/opportunities GET, PATCH, DELETE /v1/opportunities/:id
  *   GET /v1/pipelines
- *   GET /v1/appointments        501 until calendars move (phase 6)
+ *   GET /v1/appointments        ?limit&cursor&from=<ISO>&to=<ISO> (src/calendars; manage-link secrets left out)
  *
  * Lists: { data: [...], next_cursor } ordered by id (cursor = last id), limit 1..100 (default 25); one object:
  * { data }. Errors: { error: { code, message } } with the Firebase codes. Checks in the Firebase order: key ->
@@ -24,6 +24,7 @@ import { getContact, insertContact, updateContact } from "../repo/contacts.js";
 import * as deals from "../repo/deals.js";
 import { hashKey } from "./apiKeys.js";
 import { contactCopies } from "./opportunities.js";
+import { staffAppointmentDoc } from "../calendars/model.js";
 
 export const RATE_LIMIT_PER_MINUTE = 120;
 const LAST_USED_THROTTLE_S = 300;
@@ -344,7 +345,29 @@ export function publicApiRoutes(app, { pool, limit = RATE_LIMIT_PER_MINUTE }) {
     return { data: list };
   });
 
-  r("GET", "/v1/appointments", "appointments.read", async () => {
-    throw new ApiError(501, "not_available", "Appointments are not served by this server yet (calendars move later).");
+  r("GET", "/v1/appointments", "appointments.read", async (req) => {
+    const q = req.query || {};
+    const size = pageSize(q);
+    const from = q.from ? new Date(String(q.from)) : null;
+    const to = q.to ? new Date(String(q.to)) : null;
+    if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) throw new ApiError(400, "invalid_date", "from / to must be ISO 8601 dates.");
+    const values = [req.api.accountId];
+    let where = "sub_account_id = $1";
+    if (!from && !to) {
+      // No range: ordered by id (Firestore byte order), cursor = last id.
+      const c = cursorOf(q);
+      if (c) where += ` AND id COLLATE "C" > $${values.push(c)}`;
+      const { rows } = await pool.query(`SELECT * FROM appointments WHERE ${where} ORDER BY id COLLATE "C" LIMIT ${size + 1}`, values);
+      return page(rows.map(staffAppointmentDoc), size);
+    }
+    // Date range: ordered by start_time; the cursor is the start_time of the last item returned (as on Firebase).
+    const after = q.cursor ? new Date(String(q.cursor)) : null;
+    if (after && Number.isNaN(after.getTime())) throw new ApiError(400, "invalid_cursor", "cursor is not valid.");
+    const lower = after && (!from || after > from) ? after : from;
+    if (lower) where += ` AND start_time ${after && lower === after ? ">" : ">="} $${values.push(lower.toISOString())}`;
+    if (to) where += ` AND start_time <= $${values.push(to.toISOString())}`;
+    const { rows } = await pool.query(`SELECT * FROM appointments WHERE ${where} AND start_time IS NOT NULL ORDER BY start_time, id LIMIT ${size + 1}`, values);
+    const data = rows.slice(0, size).map(staffAppointmentDoc);
+    return { data, next_cursor: rows.length > size ? data[data.length - 1].start_time : null };
   });
 }

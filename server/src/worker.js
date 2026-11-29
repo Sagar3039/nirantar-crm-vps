@@ -17,6 +17,7 @@ import { createWorkflowSmsService } from "./conversations/workflowSms.js";
 import { registerWorkflowService, workflowServices } from "./workflows/services.js";
 import { formNotifyHandler } from "./events/formNotify.js";
 import { startLeadAdsSweep } from "./routes/intake.js";
+import { startCalendarWorker } from "./calendars/index.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -29,7 +30,9 @@ const connect = async () => {
   await c.connect();
   return c;
 };
-const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler({ log: (m) => console.warn(`[forms] ${m}`) }), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) })], log: (m) => console.warn(`[worker] ${m}`) });
+// Calendars: reminders, Google / Outlook push + pull (src/calendars/index.js).
+const calendarWorker = startCalendarWorker({ pool, config: loadConfig(), log: (m) => console.warn(m) });
+const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler({ log: (m) => console.warn(`[forms] ${m}`) }), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers], log: (m) => console.warn(`[worker] ${m}`) });
 await worker.start({ connect });
 const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS }, log: (m) => console.warn(`[jobs] ${m}`) });
 await jobs.start({ connect });
@@ -54,6 +57,7 @@ const shutdown = async () => {
   await workflows.stop();
   await scheduled.stop();
   leadAds.stop();
+  calendarWorker.stop();
   await jobs.stop();
   await worker.stop();
   await pool.end();

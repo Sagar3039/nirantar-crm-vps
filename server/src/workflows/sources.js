@@ -187,6 +187,12 @@ const providers = {
   },
 };
 
+/** Per-collection record loaders (calendars: "Appointment"); they answer before the generic loadRecord provider. */
+const recordLoaders = {};
+export function registerRecordLoader(collection, fn) {
+  recordLoaders[collection] = fn;
+}
+
 export function registerRecordProvider(name, fn) {
   if (!(name in providers)) throw new Error(`Unknown workflow record provider ${name}`);
   providers[name] = fn;
@@ -196,5 +202,5 @@ export const sources = {
   latestDealOf: (db, a, c) => providers.latestDealOf(db, a, c),
   nextAppointmentOf: (db, a, c) => providers.nextAppointmentOf(db, a, c),
   loadPipeline: (db, a, id) => (id ? providers.loadPipeline(db, a, String(id)) : null),
-  loadRecord: (db, a, coll, id) => (coll && id ? providers.loadRecord(db, a, coll, id) : undefined),
+  loadRecord: (db, a, coll, id) => (coll && id ? (recordLoaders[coll] ? recordLoaders[coll](db, a, String(id)) : providers.loadRecord(db, a, coll, id)) : undefined),
 };
