@@ -105,7 +105,9 @@ L.push('- Map fields keyed by data (ids, emails, dates) are collapsed to `<key>`
 if (inv.export) {
   L.push('## Export', '');
   L.push('- Tool: `node migration/firestore/export.mjs` (read-only, resumable per collection via `<name>.checkpoint.json`, ≤ 400 docs/s, retries 429/5xx with backoff).');
-  L.push(`- Location: \`${exportDir ? path.resolve(exportDir) : '(see summary)'}\` — **outside any git repo**; contains real customer data (PII). Do not commit, upload or share. \`.gitignore\` also blocks \`*.ndjson\`, checkpoints and \`nirantar-migration-data/\`.`);
+  const diffs = [...inv.collections, ...inv.subcollections].filter((c) => c.export && c.export.docs !== (c.count ?? c.groupCount));
+  L.push('- Exported vs COUNT snapshot (the app stayed live during the export, so collections kept changing): ' + (diffs.map((c) => c.name + ' ' + fmt(c.export.docs) + ' exported vs ' + fmt(c.count ?? c.groupCount) + ' counted').join('; ') || 'all equal') + '. It is a rolling copy, not a consistent snapshot; the final cutover needs a write freeze or a delta pass on `updateTime`.');
+  L.push(`- Location: \`${inv.export.dir || '(see summary)'}\` — **outside any git repo**; contains real customer data (PII). Do not commit, upload or share. \`.gitignore\` also blocks \`*.ndjson\`, checkpoints and \`nirantar-migration-data/\`.`);
   L.push('- Format: one NDJSON file per top-level collection (`<Collection>.ndjson`) and per subcollection group (`_group.<sub>.ndjson`); one line per document `{"path","id","createTime","updateTime","data"}`; timestamps → ISO strings, references → `Coll/id` paths, geopoints → `{latitude,longitude}`, bytes → base64. `summary.json` has counts/bytes/time per file; `<key>.schema.json` the full field schema.', '');
 }
 
