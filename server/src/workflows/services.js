@@ -34,6 +34,12 @@ export function registerWorkflowService(name, impl) {
   registered[name] = impl || null;
 }
 
+/**
+ * The registered implementation itself (null when none), for a person's own sends that are not workflow automation
+ * (member portal login links): the same one email service, without the AUTOMATED_SENDS switch.
+ */
+export const registeredWorkflowService = (name) => registered[name] || null;
+
 const notSetUp = (what) => ({
   idempotent: true,
   async send() {

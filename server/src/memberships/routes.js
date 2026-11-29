@@ -34,7 +34,7 @@ import { isId } from "../lib/ids.js";
 import { clientIp, hit } from "../lib/rateLimit.js";
 import * as jobs from "../repo/jobs.js";
 import { automatedSendsOff } from "../workflows/services.js";
-import { createSesEmailService } from "../workflows/ses.js";
+import { registeredWorkflowService } from "../workflows/services.js";
 import { sitesConfig } from "../sites/config.js";
 import { composeMemberEmail, memberEmailContext } from "./email.js";
 import * as R from "./repo.js";
@@ -67,7 +67,7 @@ async function sendLogin(db, { email, accountId, memberId, origin, trustedNames 
 }
 
 export function membershipsRoutes(api, { pool, guard, HttpError, config = sitesConfig(), email = undefined }) {
-  const mail = () => (email === undefined ? createSesEmailService(process.env) : email);
+  const mail = () => (email === undefined ? registeredWorkflowService("email") : email);
   const P = "/accounts/:accountId/memberships";
   const run = (fn) => async (req, reply) => {
     try { return await fn(req, reply); } catch (err) { throw toHttp(HttpError, err); }
@@ -288,7 +288,7 @@ export function membershipsRoutes(api, { pool, guard, HttpError, config = sitesC
 
 /** Public member-portal endpoints (no sign-in). Registered outside the /v1 auth scope. */
 export function membershipsPublicRoutes(app, { pool, config = sitesConfig(), email = undefined, env = process.env }) {
-  const mail = () => (email === undefined ? createSesEmailService(env) : email);
+  const mail = () => (email === undefined ? registeredWorkflowService("email") : email);
   const err = (reply, status, code, message) => reply.code(status).send({ error: { code, message } });
 
   app.get("/membersPublic/:accountId/info", async (req, reply) => {
