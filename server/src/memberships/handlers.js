@@ -12,11 +12,9 @@
  *                        payment grants the offers on that link; refunded / disputed / cancelled revokes what it paid for.
  *                        The billing module may instead call repo.handlePaymentWrite / onSubscriptionWrite in its own
  *                        transaction; both paths are idempotent.
- * Plus the site-conversion handler for form submissions made on a site page (form_submission.created with
- * page.site_id / page.page_id): one conversion per submission (Firebase: per browser session).
+ * (Site conversions are counted by submitForm itself, once per page and browser session: routes/publicForms.js.)
  */
 import { automatedSendsOff, workflowServices } from "../workflows/services.js";
-import { recordSiteEvent } from "../sites/repo.js";
 import { sitesConfig } from "../sites/config.js";
 import { composeMemberEmail, memberEmailContext } from "./email.js";
 import { handlePaymentWrite, onSubscriptionWrite } from "./repo.js";
@@ -74,16 +72,9 @@ export function membershipPaymentHandler({ log = () => {} } = {}) {
   };
 }
 
-export const siteConversionHandler = {
-  name: "site_conversion",
-  topics: ["form_submission.created"],
-  async handle(ev, tx) {
-    const p = ev.after?.page || {};
-    if (!p.site_id || !p.page_id) return;
-    await recordSiteEvent(tx, { accountId: ev.sub_account_id, siteId: p.site_id, pageId: p.page_id, sessionId: `sub_${ev.entity_id}`.slice(0, 128), event: "conversion" });
-  },
-};
+// Site conversions are counted in the submitForm transaction (routes/publicForms.js), once per page and browser session
+// like Firebase; the former outbox handler "site_conversion" (once per submission) is gone.
 
 export function membershipEventHandlers(opts = {}) {
-  return [membershipWelcomeHandler(opts), membershipPaymentHandler(opts), siteConversionHandler];
+  return [membershipWelcomeHandler(opts), membershipPaymentHandler(opts)];
 }

@@ -5,9 +5,7 @@ import { startPg } from "./helpers/pg.js";
 import { fakeIdentity, auth } from "./helpers/fixtures.js";
 import { seedTenancy } from "./helpers/tenancy.js";
 import { buildApp } from "../src/app.js";
-import { createWorker } from "../src/events/worker.js";
-import { siteConversionHandler } from "../src/memberships/handlers.js";
-import { upsertSiteDoc, upsertSitePageDoc, upsertSiteSlugDoc, upsertSiteDomainDoc, upsertUrlRedirectDoc, pruneSiteVisits } from "../src/sites/repo.js";
+import { upsertSiteDoc, upsertSitePageDoc, upsertSiteSlugDoc, upsertSiteDomainDoc, upsertUrlRedirectDoc, pruneSiteVisits, sweepDomains } from "../src/sites/repo.js";
 import { parseSiteInput } from "../src/sites/model.js";
 import { createShellLoader } from "../src/sites/shell.js";
 
@@ -132,11 +130,12 @@ describe("builder, versions, publish, public pages", () => {
     assert.equal((await t({ sessionId: "sess2" })).json().counted, true);
     assert.equal((await t({ sessionId: "sess2", pageId: "nope" })).json().counted, false);
     assert.equal((await t({ sessionId: "sess2", accountId: "S2" })).json().counted, false);
-    // a form submission made on the page counts one conversion (outbox handler)
-    await db.pool.query("INSERT INTO forms (id, sub_account_id, name, steps) VALUES ('f1', 'S1', 'Lead', '[]')");
-    await db.pool.query(`INSERT INTO form_submissions (id, sub_account_id, form_id, page) VALUES ('sub1', 'S1', 'f1', $1)`, [JSON.stringify({ site_id: funnel.id, page_id: "p1" })]);
-    const w = createWorker({ pool: db.pool, handlers: [siteConversionHandler] });
-    while ((await w.runOnce()) > 0);
+    // form submissions made on the page: one conversion per page and browser session (Firebase submitForm); a
+    // submission without a session id counts none
+    await db.pool.query("INSERT INTO forms (id, sub_account_id, name, status, steps) VALUES ('f1', 'S1', 'Lead', 'published', '[]')");
+    const submit = (sessionId, ip) => app.inject({ method: "POST", url: "/submitForm", headers: { "x-forwarded-for": ip }, payload: { accountId: "S1", formId: "f1", _t: 5000, answers: {}, page: { site_id: funnel.id, page_id: "p1" }, ...(sessionId ? { sessionId } : {}) } });
+    for (const [s, ip] of [["sessA", "10.9.0.1"], ["sessA", "10.9.0.2"], [null, "10.9.0.3"]]) assert.equal((await submit(s, ip)).statusCode, 200);
+    assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM form_submissions WHERE form_id = 'f1'")).rows[0].n, 3);
     const r = await call("GET", `/v1/accounts/S1/sites/${funnel.id}/pages`);
     const p1 = r.json().pages.find((p) => p.page_id === "p1");
     assert.equal(p1.views, 2);
@@ -181,6 +180,40 @@ describe("builder, versions, publish, public pages", () => {
 
 describe("custom domains", () => {
   let site;
+  test("re-verification sweep: pending domains go live by themselves; only VPS-verified ones are taken offline after a week of misses", async () => {
+    const add = (domain, verified, extra = "") => db.pool.query(`INSERT INTO site_domains (domain, sub_account_id, site_id, site_slug, verified${extra ? ", vps_verified_at" : ""}) VALUES ($1, 'S1', 'swSite', 'sw', $2${extra ? ", now()" : ""})`, [domain, verified]);
+    await add("pending.sweep.test", false);
+    await add("vps.sweep.test", true, "vps");
+    await add("firebase.sweep.test", true);
+    await add("flaky.sweep.test", true, "vps");
+    dns.answers["pending.sweep.test"] = ["203.0.113.5"];
+    dns.answers["vps.sweep.test"] = ["198.51.100.1"];
+    dns.answers["firebase.sweep.test"] = ["199.36.158.100"];
+    const flaky = { ...dns, async resolve4(d) { if (d === "flaky.sweep.test") { const e = new Error("t"); e.code = "ETIMEOUT"; throw e; } return dns.resolve4(d); } };
+    const only = (rows) => rows.filter((r) => r.domain.endsWith(".sweep.test"));
+    let r = await sweepDomains(db.pool, { resolver: flaky, targets: sites.domainTargets });
+    assert.ok(r.verified >= 1);
+    const state = async () => Object.fromEntries(only((await db.pool.query("SELECT domain, verified, check_failures, last_check_error FROM site_domains")).rows).map((x) => [x.domain, x]));
+    let st = await state();
+    assert.equal(st["pending.sweep.test"].verified, true);
+    assert.equal(st["vps.sweep.test"].check_failures, 1);
+    assert.match(st["vps.sweep.test"].last_check_error, /points to 198.51.100.1/);
+    assert.equal(st["flaky.sweep.test"].check_failures, 0, "a lookup timeout is not a miss");
+    // nothing is due again right away
+    assert.equal((await sweepDomains(db.pool, { resolver: flaky, targets: sites.domainTargets })).checked, 0);
+    for (let i = 0; i < 7; i++) {
+      await db.pool.query("UPDATE site_domains SET last_check_at = now() - interval '2 days' WHERE domain LIKE '%.sweep.test'");
+      await sweepDomains(db.pool, { resolver: flaky, targets: sites.domainTargets });
+    }
+    st = await state();
+    assert.equal(st["vps.sweep.test"].verified, false, "a domain verified here and moved away for a week goes offline");
+    assert.equal(st["firebase.sweep.test"].verified, true, "a Firebase-verified domain still pointing at Firebase stays verified");
+    assert.ok(st["firebase.sweep.test"].check_failures >= 7);
+    assert.equal(st["flaky.sweep.test"].verified, true);
+    assert.equal(st["pending.sweep.test"].verified, true);
+    await db.pool.query("DELETE FROM site_domains WHERE domain LIKE '%.sweep.test'");
+  });
+
   test("claim on publish, DNS verification, Caddy ask, host rendering, robots, sitemap, redirects, release", async () => {
     let r = await call("POST", "/v1/accounts/S1/sites", "subAdmin", { type: "website", name: "Dental Care", pages: [page("h1", "Home", [HERO]), page("h2", "About")], domain: { name: "www.dental.test" } });
     site = r.json().site;

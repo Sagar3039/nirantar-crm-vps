@@ -17,6 +17,7 @@ import { newId } from "../lib/ids.js";
 import * as F from "../lib/formModel.js";
 import { clientIp, hit, ipHash } from "../lib/rateLimit.js";
 import { contactName, ownCustomFieldIds, saveIntakeContact } from "../repo/intake.js";
+import { recordSiteEvent } from "../sites/repo.js";
 
 export const FORM_LIMITS = { bodyBytes: 64 * 1024, perIpPerMinute: 6, perFormPerMinute: 120 };
 
@@ -109,6 +110,19 @@ export function publicFormRoutes(app, { pool, limits = FORM_LIMITS, log = () => 
             JSON.stringify(patch.fields), patch.email || null, patch.phone || null, tags, JSON.stringify(utm), JSON.stringify(page), ipH, F.cleanStr(body.userAgent, 300) || null, notify.length ? "pending" : null],
         );
         await db.query("UPDATE forms SET submission_count = submission_count + 1, last_submission_at = now() WHERE id = $1", [formId]);
+        // A submission on a site page is that page's conversion, once per page and browser session (Firebase submitForm ->
+        // recordSiteEvent(..., body.sessionId, "conversion")); without a session id nothing is counted, as there.
+        // Never fails the submission (savepoint).
+        if (page?.site_id && page?.page_id && typeof body.sessionId === "string" && body.sessionId) {
+          await db.query("SAVEPOINT site_conversion");
+          try {
+            await recordSiteEvent(db, { accountId, siteId: page.site_id, pageId: page.page_id, sessionId: body.sessionId.slice(0, 128), event: "conversion" });
+            await db.query("RELEASE SAVEPOINT site_conversion");
+          } catch (err) {
+            await db.query("ROLLBACK TO SAVEPOINT site_conversion");
+            log(`submitForm: conversion not counted: ${err?.message}`);
+          }
+        }
         if (contact) {
           const description = labelled.map((r) => `${r.label}: ${F.formatValue(r.value)}`).join("\n").slice(0, 4000);
           await db.query(

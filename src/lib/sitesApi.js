@@ -25,6 +25,8 @@ export const publishSite = (a, id) => request("POST", `${acc(a)}/sites/${enc(id)
 export const unpublishSite = (a, id) => request("POST", `${acc(a)}/sites/${enc(id)}/unpublish`, { body: {} });
 export const sitePages = async (a, id) => (await request("GET", `${acc(a)}/sites/${enc(id)}/pages`)).pages || [];
 export const siteDomain = async (a, domain) => (await request("GET", `${acc(a)}/site-domains/${enc(domain)}`)).domain;
+/** { domain (claim or null), targets (this server's addresses for the DNS records) } */
+export const siteDomainInfo = async (a, domain) => { const r = await request("GET", `${acc(a)}/site-domains/${enc(domain)}`); return { domain: r.domain || null, targets: r.targets || [] }; };
 export const verifySiteDomain = (a, id) => request("POST", `${acc(a)}/sites/${enc(id)}/domain/verify`, { body: {} });
 export const listVersions = async (a, id) => (await request("GET", `${acc(a)}/sites/${enc(id)}/versions`)).versions || [];
 export const restoreVersion = async (a, id, v) => (await request("POST", `${acc(a)}/sites/${enc(id)}/versions/${enc(v)}/restore`, { body: {} })).site;
