@@ -3,22 +3,69 @@
 	# Optional: email you@example.com   (expiry notices)
 }
 
-{$SITE_ADDRESS} {
-	encode zstd gzip
+# Compression for text responses only. text/event-stream (SSE) is deliberately NOT listed,
+# so live-update streams are never held in a compressor buffer.
+(compress) {
+	encode zstd gzip {
+		match {
+			header Content-Type text/html*
+			header Content-Type text/css*
+			header Content-Type text/plain*
+			header Content-Type text/javascript*
+			header Content-Type text/xml*
+			header Content-Type application/javascript*
+			header Content-Type application/json*
+			header Content-Type application/manifest+json*
+			header Content-Type application/xml*
+			header Content-Type image/svg+xml*
+		}
+	}
+}
 
+# Reverse proxy to an API container. flush_interval -1 = write every chunk through at once
+# (Server-Sent Events). lb_try_duration covers the moment between two api containers during
+# a rolling release.
+(api_proxy) {
+	reverse_proxy {args[0]} {
+		flush_interval -1
+		lb_try_duration 5s
+		lb_try_interval 250ms
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+{$SITE_ADDRESS} {
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self), payment=(self \"https://js.stripe.com\" \"https://api.razorpay.com\" \"https://checkout.razorpay.com\"), usb=(), serial=(), hid=(), midi=(), display-capture=()"
+		# This host is a technical address, not the public site: keep it out of search results.
+		X-Robots-Tag "noindex, nofollow"
 		-Server
 	}
 
-	# API: path is passed through unchanged (the API sees /api/...).
-	# Use handle_path instead of handle to strip the /api prefix.
+	# /metrics stays internal (scrape it on the backend network or with docker compose exec).
+	handle /api/metrics {
+		respond 404
+	}
+	handle /staging/api/metrics {
+		respond 404
+	}
+
+	# Staging API (compose project nirantar-staging): /staging/api/healthz -> staging-api:8081/healthz
+	handle /staging/api/* {
+		uri strip_prefix /staging/api
+		import compress
+		import api_proxy staging-api:8081
+	}
+
+	# Production API. The Fastify routes have no /api prefix (/healthz, /v1/...), so it is stripped:
+	# /api/healthz -> api:8080/healthz, /api/v1/accounts/... -> api:8080/v1/accounts/...
 	handle /api/* {
-		reverse_proxy api:8080 {
-			header_up X-Real-IP {remote_host}
-		}
+		uri strip_prefix /api
+		import compress
+		import api_proxy api:8080
 	}
 
 	# Caddy-level liveness for monitors (does not touch the API).
@@ -26,10 +73,53 @@
 		respond "ok" 200
 	}
 
-	# Static site / placeholder (later: the built Vite app, with SPA fallback).
+	# The Vite app (dist/ of the release that /opt/nirantar/web/current points to).
+	# Mirrors firebase.json hosting: cleanUrls, app prefixes and extension-less paths -> /app.html,
+	# missing files with an extension -> /404.html, same cache rules.
 	handle {
-		root * /srv/www
-		try_files {path} /index.html
+		root * /srv/web/current
+		import compress
+		route {
+			@immutable path /assets/*
+			header @immutable Cache-Control "public, max-age=31536000, immutable"
+			@widget path /widget/*
+			header @widget Cache-Control "public, max-age=300"
+			@week {
+				not path /assets/* /widget/*
+				path_regexp week (^/taste/|\.(wav|mp3|svg|png|jpe?g|webp|woff2|ico|avif|gif)$)
+			}
+			header @week Cache-Control "public, max-age=604800"
+			@hour path /robots.txt /sitemap.xml /llms.txt
+			header @hour Cache-Control "public, max-age=3600"
+			# Everything else (HTML, app.html, sw.js, manifest, ...) is revalidated on every load.
+			@nocache {
+				not path /assets/* /widget/* /robots.txt /sitemap.xml /llms.txt
+				not path_regexp nc (^/taste/|\.(wav|mp3|svg|png|jpe?g|webp|woff2|ico|avif|gif)$)
+			}
+			header @nocache Cache-Control "no-cache"
+			header /manifest.webmanifest Content-Type "application/manifest+json"
+			@framed path / /pricing /integrations /faq /privacy /terms /features /compare /product/* /portal/*
+			header @framed {
+				X-Frame-Options "SAMEORIGIN"
+				Content-Security-Policy "frame-ancestors 'self'"
+			}
+
+			@app path_regexp app ^/(account|platform|sub-accounts|contacts|custom|v2|pay|sign|appointment|portal|f|book|booking|join|invite)/
+			rewrite @app /app.html
+			@found file {path} {path}.html
+			rewrite @found {file_match.relative}
+			@spa {
+				not file
+				not path_regexp spa \.[^/]*$
+			}
+			rewrite @spa /app.html
+			file_server
+		}
+	}
+
+	handle_errors 404 {
+		root * /srv/web/current
+		rewrite * /404.html
 		file_server
 	}
 
