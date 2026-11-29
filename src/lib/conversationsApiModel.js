@@ -99,7 +99,41 @@ export function callableRoute(name, payload = {}) {
         ? { method: "POST", path: `${acc(a)}/jobs/conversations-delete`, body: { conversations: payload.conversations || [] } }
         : null;
     default:
-      return null;
+      return phoneCallableRoute(name, payload);
+  }
+}
+
+/**
+ * Phone System callables (functions/src/twilioCredentials.js, twilioNumbers.js) and the VPS-only ones (number search /
+ * purchase / release, Twilio subaccount, call handling) -> server/src/phone/routes.js. null = no VPS counterpart.
+ */
+export function phoneCallableRoute(name, payload = {}) {
+  const a = payload.accountId;
+  if (!a || a === "validate" || String(a).startsWith("agency_default")) return null;
+  const p = `${acc(a)}/phone`;
+  const num = { phoneNumber: payload.phoneNumber };
+  switch (name) {
+    case "getTwilioStatus": return { method: "GET", path: `${p}/status` };
+    case "getTwilioNumbers": return { method: "GET", path: `${p}/numbers` };
+    case "assignTwilioNumber": return { method: "POST", path: `${p}/numbers/assign`, body: num };
+    case "unassignTwilioNumber": return { method: "POST", path: `${p}/numbers/unassign`, body: num };
+    case "setDefaultTwilioNumber": return { method: "POST", path: `${p}/numbers/default`, body: num };
+    case "setDefaultCountryCode": return { method: "POST", path: `${p}/country`, body: { countryCode: payload.countryCode } };
+    case "syncTwilioNumberWebhooks": return { method: "POST", path: `${p}/webhooks/repair`, body: {} };
+    case "saveTwilioCredentials": return { method: "POST", path: `${p}/credentials`, body: omit(payload, ["accountId", "accountName"]) };
+    case "deleteTwilioCredentials": return { method: "DELETE", path: `${p}/credentials` };
+    case "reprovisionTwilioVoice": return { method: "POST", path: `${p}/voice-app`, body: { regenerate_key: true } };
+    case "validateTwilioCredentials": return { method: "POST", path: `${p}/validate`, body: { account_sid: payload.account_sid, auth_token: payload.auth_token } };
+    case "searchTwilioNumbers": {
+      const q = omit(payload, ["accountId"]);
+      return { method: "GET", path: `${p}/available`, query: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, typeof v === "boolean" ? (v ? "1" : "") : String(v ?? "")]).filter(([, v]) => v !== "")) };
+    }
+    case "buyTwilioNumber": return { method: "POST", path: `${p}/numbers/buy`, body: omit(payload, ["accountId"]) };
+    case "releaseTwilioNumber": return { method: "POST", path: `${p}/numbers/release`, body: { phoneNumber: payload.phoneNumber, confirm: payload.confirm } };
+    case "createTwilioSubaccount": return { method: "POST", path: `${p}/twilio-subaccount`, body: omit(payload, ["accountId"]) };
+    case "getCallSettings": return { method: "GET", path: `${p}/call-settings` };
+    case "saveCallSettings": return { method: "PATCH", path: `${p}/call-settings`, body: omit(payload, ["accountId"]) };
+    default: return null;
   }
 }
 

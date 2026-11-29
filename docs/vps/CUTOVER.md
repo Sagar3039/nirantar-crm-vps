@@ -44,7 +44,7 @@ owner by hand; production steps need `--allow-production` and are the owner's.
 | --- | --- | --- | --- |
 | 1 | Freeze | `cutover.sh production freeze <id> --allow-production` (waits 70 s so every open browser shows the notice) | owner |
 | 2 | Cancel Firebase scheduled messages of the sub-account (otherwise both sides send them) | Firebase app, before step 1 if possible | owner |
-| 3 | Repoint Twilio numbers to the VPS (checklist below) | Twilio console | owner |
+| 3 | Repoint Twilio numbers to the VPS | `cutover.sh production repoint <id> --allow-production` (`--dry-run` first; docs/vps/PHONE_SYSTEM.md), or the checklist below by hand | owner |
 | 4 | Export (READ-ONLY) | `cutover.sh production export <id> --allow-production` (full per-sub-account export; `--since <first export start>` for a delta) | owner |
 | 5 | Load + verify | production load of that folder for the sub-account (separate owner decision: the production database holds no customer data yet; staging uses `to-vps.sh <dir> --sub-account <id>`) | owner |
 | 6 | Flip | `cutover.sh production flip <id> --allow-production` | owner |
@@ -70,8 +70,9 @@ Every step is timed in `cutover_log` (`cutover.sh <env> status <id>`).
 
 1. `cutover.sh production rollback <id> --allow-production` (removes the sub-account from `pg_accounts` and
    `frozen_accounts`; browsers reload onto Firebase within a minute).
-2. Owner points the numbers (and the TwiML App) back to the addresses `functions/src/lib/twilioWebhooks.js
-   numberWebhooks()` sets.
+2. `cutover.sh production rollback-twilio <id> --allow-production` (`--dry-run` first) points the numbers and the
+   TwiML App back to the addresses `functions/src/lib/twilioWebhooks.js numberWebhooks()` sets (only fields that are
+   ours; another system's address is left alone). By hand in the Twilio console works too.
 3. Data written on the VPS meanwhile stays in PostgreSQL; copying it back to Firestore is a deliberate owner step
    (shapes match; no reverse script is run automatically, and this project never writes Firebase).
 

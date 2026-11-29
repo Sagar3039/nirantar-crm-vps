@@ -46,6 +46,8 @@ export function createConversationsContext({ pool, config = {} }) {
     publicBase,
     fileOrigins: config.fileOrigins || [],
     fetchImpl,
+    // Phone System write gate (src/phone/provisioning.js writeBlock): config.twilioWrites (TWILIO_WRITES=on, not staging).
+    twilioWrites: config.twilioWrites === true,
     rateLimit: config.rateLimiter || createRateLimiter(),
     billing,
     /** Our webhook URL for `path` ("/webhooks/sms-status"), with query parameters. Null without a public base. */

@@ -28,7 +28,7 @@ export const usesPostgresConversations = (accountId) => conversationsBackendFor(
 export async function callConversations(name, payload = {}) {
   const route = usesPostgresConversations(payload.accountId) ? callableRoute(name, payload) : null;
   if (!route) return httpsCallable(functions, name)(payload);
-  return { data: await pgRequest(route.method, route.path, { body: route.body }) };
+  return { data: await pgRequest(route.method, route.path, { body: route.body, ...(route.query ? { query: route.query } : {}) }) };
 }
 
 /* ---- messages ------------------------------------------------------------------------------------------------- */

@@ -24,6 +24,8 @@ import { createConversationsContext } from "./conversations/context.js";
 import { conversationsRoutes } from "./conversations/routes.js";
 import { registerMessagingApi, registerMessagingPublic } from "./conversations/messagingRegister.js";
 import { webhookRoutes } from "./conversations/webhooks.js";
+import { phoneWebhookRoutes } from "./phone/voiceWebhooks.js";
+import { phoneRoutes } from "./phone/routes.js";
 import { createWorkflowSmsService } from "./conversations/workflowSms.js";
 import { workflowServices } from "./workflows/services.js";
 import { activityDoc } from "./conversations/model.js";
@@ -231,6 +233,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   /* ---- public Twilio webhooks (signature-checked, no sign-in): src/conversations/webhooks.js ------------------- */
   const conversationsCx = createConversationsContext({ pool, config });
   webhookRoutes(app, { cx: conversationsCx, identity, log: (m) => app.log.warn(m) });
+  phoneWebhookRoutes(app, { cx: conversationsCx, log: (m) => app.log.warn(m) }); // call routing: ring steps, phone menu, whisper
   const calendars = createCalendars({ pool, config, log: (m) => app.log.warn(m) });
   calendarPublicRoutes(app, { calendars }); // booking pages + /appointment/:token links (src/calendars/routes.js)
   /* ---- files, media, email (src/files, src/email): public file links, tracking, unsubscribe, SES events ---------- */
@@ -283,6 +286,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     conversationsRoutes(api, { pool, HttpError, guard, cx: conversationsCx });
     // recordings page, SMS provider, bulk SMS / WhatsApp, trigger links, text recovery, email identities
     registerMessagingApi(api, { pool, HttpError, guard, cx: conversationsCx, email: marketingCx.email, config });
+    phoneRoutes(api, { pool, HttpError, guard, cx: conversationsCx }); // Phone System: Twilio connection, numbers, call handling
     opportunityRoutes(api, { pool, guard, HttpError });
     apiKeyRoutes(api, { pool, identity, HttpError });
     calendarRoutes(api, { calendars, guard, HttpError });

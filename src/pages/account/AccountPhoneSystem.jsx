@@ -3,9 +3,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw, AlertCircle, Phone, Trash2, Star } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { httpsCallable } from "@/lib/callable";
-import { functions } from "@/lib/firebase";
-import { assignTwilioNumber, unassignTwilioNumber, setDefaultTwilioNumber, syncTwilioNumberWebhooks } from "@/lib/twilioCredentialsService";
+import { assignTwilioNumber, unassignTwilioNumber, setDefaultTwilioNumber, syncTwilioNumberWebhooks, getTwilioNumbers, usesPostgresPhone } from "@/lib/twilioCredentialsService";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, EmptyState, StatusPill } from "@/components/app/kit";
 
@@ -27,15 +25,15 @@ export default function AccountPhoneSystem() {
     setLoading(true);
     setError("");
     try {
-      const res = await httpsCallable(functions, "getTwilioNumbers")({ accountId }).then((r) => r.data);
+      const res = await getTwilioNumbers(accountId);
       const { assigned: assignedNums = [], available: availableNums = [], all: allNums = [], defaultNumber: defNum = "" } = res || {};
       setAssigned(assignedNums);
       setAvailable(availableNums);
       setAllNumbers(allNums);
       setDefaultNumber(defNum);
       setLastSync(new Date().toLocaleTimeString());
-      // Keep Twilio phone number webhooks connected to Nirantar CRM
-      syncTwilioNumberWebhooks(accountId).catch((e) => console.warn("Webhook sync note:", e));
+      // Keep Twilio phone number webhooks connected to Nirantar CRM (on the VPS the numbers call above already checks and repairs them)
+      if (!usesPostgresPhone(accountId)) syncTwilioNumberWebhooks(accountId).catch((e) => console.warn("Webhook sync note:", e));
     } catch (err) {
       setError("Failed to fetch numbers. Check if Twilio is configured.");
     } finally {
