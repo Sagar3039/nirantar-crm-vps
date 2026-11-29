@@ -19,6 +19,7 @@ import { formNotifyHandler } from "./events/formNotify.js";
 import { startLeadAdsSweep } from "./routes/intake.js";
 import { startCalendarWorker } from "./calendars/index.js";
 import { startEmailWorker } from "./email/register.js";
+import { startBillingWorker } from "./billing/register.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -48,6 +49,7 @@ await workflows.start({ connect });
 const scheduled = createScheduledRunner({ cx: conversationsCx, log: (m) => console.warn(`[scheduled] ${m}`) });
 scheduled.start();
 const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] ${m}`) });
+const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices
 
 const HOUR = 60 * 60 * 1000;
 const tidy = () => Promise.all([housekeeping(pool), conversationsHousekeeping(pool)])
@@ -62,6 +64,7 @@ const shutdown = async () => {
   await scheduled.stop();
   leadAds.stop();
   calendarWorker.stop();
+  billing.stop();
   await jobs.stop();
   await worker.stop();
   await pool.end();

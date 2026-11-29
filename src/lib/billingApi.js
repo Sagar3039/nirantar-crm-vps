@@ -7,11 +7,41 @@
  *   { scope: "agency", agencyId }      or      { scope: "subaccount", accountId }
  */
 import { httpsCallable } from "@/lib/callable";
-import { functions } from "@/lib/firebase";
+import { auth, functions } from "@/lib/firebase";
+import { apiError, apiUrl } from "@/lib/contactsApiModel";
+import { billingBackendFor, callableRoute, isUnknownPublicLink } from "@/lib/billingApiModel";
 
 const callable = (name) => httpsCallable(functions, name);
+const env = import.meta.env || {};
+
+/** The VPS route of a billing / payments callable (VITE_BILLING_BACKEND=postgres, src/lib/billingApiModel.js). */
+async function callVps(name, payload) {
+  const route = callableRoute(name);
+  const headers = { "content-type": "application/json" };
+  if (route.auth) {
+    const user = auth.currentUser;
+    if (!user) throw apiError(401, { error: { message: "You must be signed in." } });
+    headers.authorization = `Bearer ${await user.getIdToken()}`;
+  }
+  const res = await fetch(apiUrl(env.VITE_CRM_API_URL || "", route.path), { method: "POST", headers, body: JSON.stringify(payload || {}) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw apiError(res.status, data);
+  return data;
+}
 
 async function invoke(name, payload) {
+  const backend = billingBackendFor(name, payload, env);
+  if (backend !== "firestore") {
+    try {
+      return await callVps(name, payload);
+    } catch (err) {
+      if (!(backend === "postgres_then_firestore" && isUnknownPublicLink(err))) {
+        const e = new Error(err?.message || "Something went wrong. Please try again.");
+        e.code = err?.code;
+        throw e;
+      }
+    }
+  }
   try {
     const res = await callable(name)(payload);
     return res.data;

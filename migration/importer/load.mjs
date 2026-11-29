@@ -42,6 +42,7 @@ import { openTarget, connectChecked, upsertSql, runUpsert, migrate, pg, assertOu
 import { upsertUserDoc, upsertAgencyDoc, upsertSubAccountDoc, setTenantLock, upsertPlatformSetting } from "../../server/src/repo/tenancy.js";
 import { loadCalendars } from "./lib/calendars.mjs";
 import { loadMarketing } from "./lib/marketing.mjs";
+import { loadBilling } from "./lib/billing.mjs";
 
 /**
  * Importer bookkeeping (not an app table, so not a server migration): the Firestore createTime / updateTime of each
@@ -64,7 +65,7 @@ const VERSIONS_SQL = `INSERT INTO import_doc_versions (collection, id, sub_accou
     update_time = EXCLUDED.update_time, export_name = EXCLUDED.export_name, loaded_at = now()
   WHERE (import_doc_versions.update_time, import_doc_versions.sub_account_id) IS DISTINCT FROM (EXCLUDED.update_time, EXCLUDED.sub_account_id)`;
 
-export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing"];
+export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing", "billing"];
 const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
 
 export function parseArgs(argv) {
@@ -390,6 +391,9 @@ export async function runLoad(opts, { log = console.log } = {}) {
         : null;
       await loadMarketing({ dir, ctx, client, usable, readCollection, allowPartial, batchSize, newStats, reject, accept, finishStats, noteVersion, flushVersions, manifestLines, log, report });
     }
+
+    /* ---- billing and payments (lib/billing.mjs) ---- */
+    if (only.includes("billing")) await loadBilling({ dir, client, readCollection, usable, report, log, onlySub, cleanValue, ctx, allowPartial });
 
     if (client) {
       report.outboxAfter = Number((await client.query("SELECT coalesce(max(id), 0) AS m FROM outbox")).rows[0].m);

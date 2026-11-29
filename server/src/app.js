@@ -31,6 +31,7 @@ import { apiKeyRoutes } from "./routes/apiKeys.js";
 import { registerIntake, PUBLIC_CORS_PATHS } from "./routes/intake.js";
 import { createCalendars, calendarRoutes, calendarPublicRoutes } from "./calendars/index.js";
 import { createMarketingContext, marketingApiRoutes, marketingPublicRoutes, registerWorkflowEmail } from "./email/register.js";
+import { registerBillingApi, registerBillingPublic } from "./billing/register.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -207,6 +208,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   const marketingCx = createMarketingContext({ pool, config });
   if (!config.workflowServices) registerWorkflowEmail(pool, marketingCx);
   marketingPublicRoutes(app, { pool, identity, guard, HttpError, cx: marketingCx });
+  registerBillingPublic(app, { pool, config, HttpError }); // public pay page + Razorpay webhook (src/billing/register.js)
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 
@@ -228,6 +230,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     apiKeyRoutes(api, { pool, identity, HttpError });
     calendarRoutes(api, { calendars, guard, HttpError });
     marketingApiRoutes(api, { pool, guard, HttpError, cx: marketingCx });
+    registerBillingApi(api, { pool, guard, HttpError, identity, config }); // platform billing + sub-account payments
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {
