@@ -10,6 +10,7 @@ import { dealDoc, pipelineDoc } from "../lib/dealModel.js";
 import { contactDoc as rowDoc, parseContactInput } from "../lib/contactModel.js";
 import { insertContact, updateContact } from "../repo/contacts.js";
 import { insertActivity } from "../conversations/repo.js";
+import { activityDoc } from "../conversations/model.js";
 
 const require = createRequire(import.meta.url);
 const { createStore, FieldValue, Timestamp } = require("./docStore.cjs");
@@ -65,7 +66,18 @@ async function writeActivity(op, db) {
 }
 
 const VIRTUAL = {
-  Activity: { get: async (id, db) => { const { rows } = await db.query("SELECT * FROM activities WHERE id = $1", [id]); return rows[0] ? { ...(rows[0].data || {}), ...rows[0], data: undefined } : null; }, query: async () => [], write: writeActivity },
+  Activity: {
+    get: async (id, db) => { const { rows } = await db.query("SELECT * FROM activities WHERE id = $1", [id]); return rows[0] ? activityDoc(rows[0]) : null; },
+    /** sub_account_id + contact_id (a contact's history, newest 200). */
+    async query(filters, limit, db) {
+      const sub = byEq(filters, "sub_account_id");
+      const contact = byEq(filters, "contact_id");
+      if (!sub || !contact) return [];
+      const { rows } = await db.query("SELECT * FROM activities WHERE sub_account_id = $1 AND contact_id = $2 ORDER BY created_at DESC LIMIT $3", [sub, contact, Math.min(Number(limit) || 200, 200)]);
+      return rows.map(activityDoc);
+    },
+    write: writeActivity,
+  },
   SubAccount: { get: (id, db) => getSubAccountDoc(db, id), query: async () => [] },
   Users: { get: (id, db) => getUserDoc(db, id), query: async () => [] },
   User: { get: (id, db) => getUserDoc(db, id), query: async () => [] },

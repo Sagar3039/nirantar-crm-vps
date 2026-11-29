@@ -8,4 +8,5 @@ class HttpsError extends Error {
   }
 }
 const pick = (a, b) => (typeof a === "function" ? a : b);
-module.exports = { HttpsError, onCall: (a, b) => pick(a, b), onRequest: (a, b) => pick(a, b) };
+const trigger = (a, b) => pick(a, b);
+module.exports = { HttpsError, onCall: (a, b) => pick(a, b), onRequest: (a, b) => pick(a, b), onDocumentCreated: trigger, onDocumentWritten: trigger, onDocumentUpdated: trigger };

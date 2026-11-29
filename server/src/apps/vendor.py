@@ -28,6 +28,10 @@ COMMON = {
     "../automation/engine": ENGINE,
     "../lib/appUrls": f"{FB}/appUrls.cjs",
     "firebase-functions/v2/https": f"{FB}/https.cjs",
+    "firebase-functions/v2/firestore": f"{FB}/https.cjs",
+    "../mailbox": f"{FB}/mailbox.cjs",
+    "../automation/runner": f"{FB}/runner.cjs",
+    "../conversations/helpers": "liveChat/vendor/helpers.cjs",
 }
 FILES = [
     ("lib/transactionalEmail.js", f"{FB}/transactionalEmail.cjs", {}),
@@ -44,6 +48,7 @@ FILES = [
     ("conversations/helpers.js", "liveChat/vendor/helpers.cjs", {}),
     ("conversations/liveChatHelpers.js", "liveChat/vendor/liveChatHelpers.cjs", {}),
     ("conversations/liveChat.js", "liveChat/vendor/liveChat.cjs", {}),
+    ("growth/aiAgents.js", "aiAgents/vendor/aiAgents.cjs", {}),
 ]
 
 REQ = re.compile(r'require\("([^"]+)"\)')
