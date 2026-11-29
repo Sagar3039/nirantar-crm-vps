@@ -34,6 +34,9 @@ const every = (accountId, env) => ({
   reputation: appsBackendFor('reputation', accountId, env),
   livechat: appsBackendFor('livechat', accountId, env),
   ai: appsBackendFor('ai', accountId, env),
+  whatsapp: appsBackendFor('whatsapp', accountId, env),
+  meta: appsBackendFor('meta', accountId, env),
+  social: appsBackendFor('social', accountId, env),
 });
 const all = (v) => Object.fromEntries(Object.keys(every('x', {})).map((k) => [k, v]));
 
@@ -92,6 +95,8 @@ describe('backend switch', () => {
     for (const f of libs) {
       const src = fs.readFileSync(path.join(ROOT, 'src/lib', f), 'utf8');
       if (!/BackendFor\(|tokenBackend\(/.test(src)) continue;
+      // a module that derives a backend from its own copy of import.meta.env (const env = import.meta.env) bypasses the switch
+      if (/const env = import\.meta\.env/.test(src) && /BackendFor\(|CallableRoute\(|tokenBackend\(/.test(src) && !/tenancyApi\.js$/.test(file)) offenders.push(path.relative(ROOT, file));
       if (/BackendFor\([^)]*import\.meta\.env/.test(src) || /const env = import\.meta\.env/.test(src) || !/backendEnv/.test(src)) offenders.push(f);
     }
     const all = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? all(path.join(dir, d.name)) : /\.(js|jsx)$/.test(d.name) ? [path.join(dir, d.name)] : []));

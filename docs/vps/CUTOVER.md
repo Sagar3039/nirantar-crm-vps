@@ -15,9 +15,11 @@ owner by hand; production steps need `--allow-production` and are the owner's.
 - The web app (`src/lib/backendEnv.js`) reads it before the first screen (3 s timeout, then the last answer kept in the
   browser, then the build-time `VITE_PG_ACCOUNTS`), re-reads it every minute and **reloads the page** when a sub-account
   changed backend. Every module model (contacts, conversations, opportunities, workflows, calendars, marketing, sites,
-  memberships, payments, and the apps / admin modules) derives its flag from that one list
+  memberships, payments, documents, reputation, live chat, AI agents, WhatsApp Cloud, Meta channels, Social Planner)
+  derives its flag from that one list
   (`src/lib/backendFlagsModel.js`, tested in `tests/backend-flags.test.js`), so a sub-account is never half-moved.
-  The old per-module `VITE_*_BACKEND` / `VITE_*_PG_ACCOUNTS` build flags are ignored.
+  The old per-module `VITE_*_BACKEND` / `VITE_*_PG_ACCOUNTS` build flags are ignored. Platform-wide switches stay
+  separate: tenancy (`VITE_TENANCY_BACKEND`) and platform billing (`platform_billing`).
 - **Freeze** = the sub-account in `frozen_accounts`: the app covers `/account/<id>/...` with "This sub-account is
   moving to new servers" (nobody can change anything in the browser, so nothing is written to Firestore from the app),
   and the VPS API refuses every non-GET request for it with 423. Server-side Firebase writers (Twilio webhooks,
@@ -59,6 +61,9 @@ Every step is timed in `cutover_log` (`cutover.sh <env> status <id>`).
 - TwiML App (browser dialer) Voice URL: `https://srv2214325.hstgr.cloud/webhooks/voice-outbound` — only when the App is
   not shared with other sub-accounts, else a new App whose `AP...` sid is stored in the sub-account's credentials.
 - Then `UPDATE phone_number_assignments SET webhook_target = 'vps' WHERE sub_account_id = '<id>'` (informational).
+- WhatsApp Cloud / Messenger / Instagram: the shared Meta app webhook is moved once for all (`/api/hooks/meta`,
+  `/api/hooks/whatsapp`, see the meta module docs); messages of sub-accounts still on Firebase must keep reaching
+  Firebase until then, so do that move only with the owner's plan for the Meta app.
 - Numbers of other sub-accounts keep their Firebase URLs. Signature failures answer 403 and appear in Twilio's debugger.
 
 ## Rollback (any time)

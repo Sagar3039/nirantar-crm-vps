@@ -7,8 +7,10 @@ import {
   LIST_PATHS as P, listsBackendFor, aiAgentsFrom, newestItemsFrom, pendingSuggestionsFor, reviewsFrom, reviewRequestsFrom,
   reputationSettingsFrom, reviewBody, chatWidgetsFrom, chatWidgetBody, chatSessionFrom, dashboardTotalsFrom,
 } from "@/lib/appsListsModel";
+import { backendEnv } from "./backendEnv.js";
 
-const env = import.meta.env || {};
+// One backend switch for every module (src/lib/backendEnv.js).
+const env = backendEnv;
 const enc = encodeURIComponent;
 
 /** True when this page's lists come from the VPS for this sub-account. */

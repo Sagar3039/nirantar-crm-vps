@@ -17,7 +17,7 @@
 export const MODULES = [
   "CONTACTS", "CONVERSATIONS", "OPPORTUNITIES", "WORKFLOWS", "CALENDARS", "MARKETING", "SITES", "MEMBERSHIPS", "BILLING",
   // apps modules (src/lib/appsApiModel.js; their account list is VITE_APPS_PG_ACCOUNTS)
-  "DOCUMENTS", "REPUTATION", "LIVECHAT", "AI",
+  "DOCUMENTS", "REPUTATION", "LIVECHAT", "AI", "WHATSAPP", "META", "SOCIAL",
 ];
 // Not per sub-account, so not in the list: tenancy (VITE_TENANCY_BACKEND, users / roles for everyone) and platform
 // billing (VITE_BILLING_PLATFORM_BACKEND from `platformBilling`). They keep their own switches.

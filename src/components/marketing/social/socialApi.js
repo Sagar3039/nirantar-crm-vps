@@ -15,8 +15,10 @@ import { appsBackendFor, socialInviteUrl, socialListPath, SOCIAL_ENTITY_TYPES } 
 import { appsRequest } from "@/lib/appsApi";
 import { subscribeAccount } from "@/lib/contactsApi";
 import { apiError } from "@/lib/contactsApiModel";
+import { backendEnv } from "@/lib/backendEnv";
 
-const env = import.meta.env || {};
+// One backend switch for every module (src/lib/backendEnv.js).
+const env = backendEnv;
 
 export function callPlanner(op, data = {}) {
   return httpsCallable(functions, "socialPlanner")({ op, ...data }).then((r) => r.data);
