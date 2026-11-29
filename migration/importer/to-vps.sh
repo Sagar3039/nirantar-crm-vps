@@ -42,8 +42,9 @@ CREDENTIALS_KEY="$("${SSH[@]}" "$HOST" "sudo sed -n 's/^CREDENTIALS_KEY=//p' /et
 [ -n "$CREDENTIALS_KEY" ] || { echo "staging-api.env has no CREDENTIALS_KEY (run deploy/vps/init-secrets.sh on the VPS)" >&2; exit 3; }
 export CREDENTIALS_KEY
 
-# tunnel: local $LPORT -> VPS 127.0.0.1:5432 (PostgreSQL is published on the VPS loopback only)
-"${SSH[@]}" -o ExitOnForwardFailure=yes -N -L "$LPORT:127.0.0.1:5432" "$HOST" &
+# tunnel: local $LPORT -> VPS 127.0.0.1:5432 (PostgreSQL is published on the VPS loopback only); -C compresses the
+# JSON batches (about 10x less to upload; an uncompressed full load is limited by the PC upload speed)
+"${SSH[@]}" -C -o ExitOnForwardFailure=yes -N -L "$LPORT:127.0.0.1:5432" "$HOST" &
 TUNNEL=$!
 trap 'kill $TUNNEL 2>/dev/null || true; unset IMPORT_DATABASE_URL CREDENTIALS_KEY' EXIT
 for _ in $(seq 1 30); do
