@@ -60,7 +60,8 @@ function searchConds(q, p) {
  * onlyAssignedUid: "only assigned data" in force for this caller.
  */
 export function whereFor(accountId, filters = {}, p = params(), { onlyAssignedUid = null } = {}) {
-  const conds = [`c.sub_account_id = ${p.add(accountId)}`, filters.deleted ? "c.deleted_at IS NOT NULL" : "c.deleted_at IS NULL"];
+  // Duplicates removed by "Merge contacts" are not in the Recycle Bin (their history belongs to the contact kept).
+  const conds = [`c.sub_account_id = ${p.add(accountId)}`, filters.deleted ? "c.deleted_at IS NOT NULL AND c.deleted_via IS DISTINCT FROM 'merge'" : "c.deleted_at IS NULL"];
   if (filters.status) conds.push(`c.status = ${p.add(String(filters.status))}`);
   if (filters.source) conds.push(`c.source = ${p.add(String(filters.source))}`);
   const anyTags = [].concat(filters.tags || []).map(tagKey).filter(Boolean);
@@ -149,13 +150,18 @@ export async function rememberTags(db, accountId, tags) {
 
 const ADDRESS_COL = "address";
 
-export async function insertContact(db, { accountId, agencyId, actorUid, source = "web", input, id = null }) {
+export async function insertContact(db, { accountId, agencyId, actorUid, source = "web", input, id = null, createdAt = null }) {
   const { columns, address, extra, merges } = input;
   const cols = { ...columns };
   if (merges.custom_fields) cols.custom_fields = { ...(cols.custom_fields || {}), ...merges.custom_fields };
   if (merges.dnd_settings) cols.dnd_settings = { ...(cols.dnd_settings || {}), ...merges.dnd_settings };
   const names = ["id", "sub_account_id", "agency_id", "created_by", "updated_by", "updated_by_source", ADDRESS_COL, "extra"];
   const values = [id || newId(), accountId, agencyId || null, actorUid, actorUid, source, address, extra];
+  // A date carried by the record itself (an imported file's "Created" column); the server's clock otherwise.
+  if (createdAt && !Number.isNaN(Date.parse(createdAt))) {
+    names.push("created_at");
+    values.push(new Date(createdAt).toISOString());
+  }
   for (const [k, v] of Object.entries(cols)) {
     names.push(k);
     values.push(v);

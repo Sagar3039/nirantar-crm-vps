@@ -1,7 +1,11 @@
-/** Outbox worker process (a second container from the same image: `node src/worker.js`). */
+/**
+ * Worker process (a second container from the same image: `node src/worker.js`): the outbox worker (events ->
+ * handlers) and the job runner (imports, bulk actions, Recycle Bin and tag jobs, src/jobs/runner.js).
+ */
 import pg from "pg";
 import { createWorker } from "./events/worker.js";
 import { defaultHandlers, housekeeping } from "./events/handlers.js";
+import { createJobRunner } from "./jobs/runner.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -9,14 +13,15 @@ if (!url) {
   process.exit(1);
 }
 const pool = new pg.Pool({ connectionString: url, max: 5 });
+const connect = async () => {
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  return c;
+};
 const worker = createWorker({ pool, handlers: defaultHandlers(), log: (m) => console.warn(`[worker] ${m}`) });
-await worker.start({
-  connect: async () => {
-    const c = new pg.Client({ connectionString: url });
-    await c.connect();
-    return c;
-  },
-});
+await worker.start({ connect });
+const jobs = createJobRunner({ pool, log: (m) => console.warn(`[jobs] ${m}`) });
+await jobs.start({ connect });
 
 const HOUR = 60 * 60 * 1000;
 const tidy = () => housekeeping(pool).then((r) => console.log("[worker] housekeeping", r)).catch((e) => console.warn("[worker] housekeeping failed", e.message));
@@ -25,6 +30,7 @@ tidy();
 
 const shutdown = async () => {
   clearInterval(tidyTimer);
+  await jobs.stop();
   await worker.stop();
   await pool.end();
   process.exit(0);

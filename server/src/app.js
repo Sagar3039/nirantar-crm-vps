@@ -13,6 +13,11 @@ import { InputError, parseContactInput, parseCompanyInput, contactDoc, companyDo
 import { isId, newId } from "./lib/ids.js";
 import * as contacts from "./repo/contacts.js";
 import * as companies from "./repo/companies.js";
+import * as jobs from "./repo/jobs.js";
+import { mergeContacts } from "./repo/merge.js";
+import { SET_FIELDS } from "./jobs/handlers.js";
+import { cleanTags, tagKey } from "./lib/tags.js";
+import { cleanRow } from "./lib/importModel.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -23,14 +28,18 @@ export class HttpError extends Error {
 }
 
 const MAX_IDS = 10000;
+/** A bulk action may name this many contacts (select all of a large sub-account); its routes take a bigger body. */
+const MAX_JOB_IDS = 100000;
+const JOB_BODY_LIMIT = 4 * 1024 * 1024;
+const IMPORT_MODES = ["create", "create_update", "update", "create_all"];
 const TICKET_TTL_S = 60;
 
 const arr = (v) => (v === undefined ? [] : Array.isArray(v) ? v : String(v).split(",")).map((s) => String(s).trim()).filter(Boolean);
 const flag = (v) => v === "1" || v === "true" || v === true;
 
-function idList(v, what = "ids") {
+function idList(v, what = "ids", max = MAX_IDS) {
   if (!Array.isArray(v) || !v.length) throw new InputError(`${what} must be a non-empty list.`);
-  if (v.length > MAX_IDS) throw new InputError(`At most ${MAX_IDS} ${what} per request.`);
+  if (v.length > max) throw new InputError(`At most ${max.toLocaleString("en-US")} ${what} per request.`);
   const out = [...new Set(v.map(String))];
   if (!out.every(isId)) throw new InputError(`${what} contains an invalid id.`);
   return out;
@@ -389,6 +398,302 @@ export function buildApp({ pool, identity, hub, config }) {
       const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "edit" });
       const ids = idList(req.body?.contactIds, "contactIds");
       return { unlinked: await tx(ctx, (db) => companies.unlinkContacts(db, ctx.accountId, req.params.id, ids, ctx.uid)) };
+    });
+
+    /* ---- writes the Firebase version does with callables or Firestore FieldValues ------------------------------ */
+
+    /** Tags on one contact: add / remove only these (like arrayUnion / arrayRemove), so tags added elsewhere stay. */
+    api.post("/accounts/:accountId/contacts/:id/tags", async (req) => {
+      const add = cleanTags(req.body?.add);
+      const removeKeys = cleanTags(req.body?.remove).map(tagKey).filter((k) => !add.some((a) => tagKey(a) === k));
+      if (!add.length && !removeKeys.length) throw new InputError("Name at least one tag to add or remove.");
+      const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "edit" });
+      const row = await tx(ctx, async (db) => {
+        const cur = await contacts.getContact(db, ctx.accountId, req.params.id);
+        if (!cur || (ctx.onlyAssignedUid && cur.assigned_to !== ctx.onlyAssignedUid)) throw new HttpError(404, "not-found", "Contact not found.");
+        const { rows } = await db.query(
+          `UPDATE contacts c SET tags = ARRAY(SELECT t FROM unnest(c.tags) WITH ORDINALITY AS u(t, n) WHERE NOT (crm_tag_key(t) = ANY ($3::text[])) ORDER BY n)
+                  || ARRAY(SELECT t FROM unnest($4::text[]) AS t WHERE NOT (crm_tag_key(t) = ANY (c.tag_keys))),
+                  updated_at = now(), version = version + 1, updated_by = $5, updated_by_source = 'web'
+            WHERE c.sub_account_id = $1 AND c.id = $2 RETURNING *`,
+          [ctx.accountId, cur.id, removeKeys, add, ctx.uid],
+        );
+        if (add.length) await contacts.rememberTags(db, ctx.accountId, add);
+        return rows[0];
+      });
+      return { contact: contactDoc(row) };
+    });
+
+    api.post("/accounts/:accountId/contacts/merge", async (req) => {
+      const b = req.body || {};
+      const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "edit" });
+      // Merging removes the duplicates: the delete permission too.
+      const del = authorize(ctx, { module: "contacts", action: "delete" });
+      if (!del.ok) throw new HttpError(del.status, del.code, del.message);
+      if (!isId(b.primaryId)) throw new InputError("primaryId is required.");
+      const dupIds = idList(b.duplicateIds, "duplicateIds");
+      const fieldChoices = b.fieldChoices && typeof b.fieldChoices === "object" && !Array.isArray(b.fieldChoices) ? b.fieldChoices : {};
+      return tx({ ...ctx, actor: { ...ctx.actor, source: "merge" } }, (db) => mergeContacts(db, {
+        accountId: ctx.accountId, primaryId: b.primaryId, duplicateIds: dupIds, fieldChoices, actorUid: ctx.uid, onlyAssignedUid: ctx.onlyAssignedUid,
+      }));
+    });
+
+    /** Notes: edit / delete (create is POST .../notes above). Only notes, never other activity. */
+    const noteGuard = async (req, action) => {
+      const ctx = await guard(req, req.params.accountId, { module: "contacts", action });
+      if (!isId(req.params.noteId)) throw new InputError("noteId is invalid.");
+      return ctx;
+    };
+    api.patch("/accounts/:accountId/contacts/:id/notes/:noteId", async (req) => {
+      const body = typeof req.body?.body === "string" ? req.body.body.trim() : "";
+      if (!body || body.length > 20000) throw new InputError("A note needs text (at most 20,000 characters).");
+      const ctx = await noteGuard(req, "edit");
+      const only = ctx.onlyAssignedUid;
+      const row = await tx(ctx, async (db) => {
+        const { rows } = await db.query(
+          `UPDATE contact_activities a SET body = $4, data = a.data || jsonb_build_object('edited_at', now(), 'edited_by', $5::text)
+            FROM contacts c
+            WHERE a.sub_account_id = $1 AND a.contact_id = $2 AND a.id = $3 AND a.type = 'note'
+              AND c.id = a.contact_id AND c.deleted_at IS NULL${only ? " AND c.assigned_to = $6" : ""}
+            RETURNING a.*`,
+          [ctx.accountId, req.params.id, req.params.noteId, body, ctx.uid, ...(only ? [only] : [])],
+        );
+        return rows[0];
+      });
+      if (!row) throw new HttpError(404, "not-found", "Note not found.");
+      return { activity: { ...row.data, id: row.id, contact_id: row.contact_id, type: row.type, body: row.body, created_date: row.created_at.toISOString() } };
+    });
+    api.delete("/accounts/:accountId/contacts/:id/notes/:noteId", async (req) => {
+      const ctx = await noteGuard(req, "edit");
+      const only = ctx.onlyAssignedUid;
+      const n = await tx(ctx, async (db) => (await db.query(
+        `DELETE FROM contact_activities a USING contacts c
+          WHERE a.sub_account_id = $1 AND a.contact_id = $2 AND a.id = $3 AND a.type = 'note' AND c.id = a.contact_id${only ? " AND c.assigned_to = $4" : ""}`,
+        [ctx.accountId, req.params.id, req.params.noteId, ...(only ? [only] : [])],
+      )).rowCount);
+      if (!n) throw new HttpError(404, "not-found", "Note not found.");
+      return { deleted: true };
+    });
+
+    /* ---- server jobs (src/jobs): bulk actions, Recycle Bin jobs, tag jobs, imports ------------------------------- */
+
+    const creator = (ctx) => ({ uid: ctx.uid, name: String(ctx.actor.name || "Team member").slice(0, 120), email: String(ctx.token?.email || "").slice(0, 200) });
+    const jobTx = (ctx, fn) => tx({ ...ctx, actor: { ...ctx.actor, source: "bulk" } }, fn);
+    const plural = (n, one, many) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+    /** A schedule from the bulk dialogs: "now", or "scheduled" with start_at. Drip mode is not available here yet. */
+    const runAfterOf = (schedule) => {
+      if (!schedule || schedule.mode === "now") return null;
+      if (schedule.mode === "scheduled" && !Number.isNaN(Date.parse(schedule.start_at))) return new Date(schedule.start_at).toISOString();
+      throw new InputError("Sending in batches (drip) is not available for this sub-account yet. Run it now or at one time.");
+    };
+    const selectionItems = (ctx, b) => {
+      if (b.ids) return { ids: idList(b.ids, "ids", MAX_JOB_IDS) };
+      const { sql, p } = contacts.whereFor(ctx.accountId, bodyFilters(b.filters), undefined, { onlyAssignedUid: ctx.onlyAssignedUid });
+      return { sql: `SELECT c.id FROM contacts c WHERE ${sql}`, values: p.values };
+    };
+    const created = (reply, job) => reply.code(201).send({ actionId: job.id, total: job.total, title: job.title, status: job.status, job: jobs.jobDoc(job) });
+
+    /** Contacts > bulk actions (bulkJobs "start"): op delete | add_tags | remove_tags | set_field, ids or filters. */
+    api.post("/accounts/:accountId/jobs/contacts", { bodyLimit: JOB_BODY_LIMIT }, async (req, reply) => {
+      const b = req.body || {};
+      const OPS = { delete: ["contacts_delete", "delete"], add_tags: ["contacts_add_tags", "edit"], remove_tags: ["contacts_remove_tags", "edit"], set_field: ["contacts_update_field", "edit"] };
+      const def = OPS[b.op];
+      if (!def) throw new InputError(`op must be one of: ${Object.keys(OPS).join(", ")}.`);
+      if (!b.ids && !b.filters) throw new InputError("Give ids or filters.");
+      const ctx = await guard(req, req.params.accountId, { module: "contacts", action: def[1], boxes: [["contacts", "bulk_actions", "run bulk actions"]] });
+      const runAfter = runAfterOf(b.schedule);
+      let params = {};
+      let title;
+      const count = Array.isArray(b.ids) ? new Set(b.ids).size : null;
+      const who = count === null ? "contacts" : plural(count, "contact", "contacts");
+      if (b.op === "delete") title = `Delete ${who}`;
+      else if (b.op === "add_tags" || b.op === "remove_tags") {
+        const tags = cleanTags(b.params?.tags);
+        if (!tags.length) throw new InputError("Pick at least one tag.");
+        if (tags.length > 50) throw new InputError("At most 50 tags at a time.");
+        params = { tags };
+        title = `${b.op === "add_tags" ? "Add" : "Remove"} tags: ${tags.join(", ").slice(0, 120)} (${who})`;
+      } else {
+        const f = SET_FIELDS[b.params?.field];
+        if (!f) throw new InputError(`field must be one of: ${Object.keys(SET_FIELDS).join(", ")}.`);
+        const value = f.normalize(b.params.value);
+        const valueLabel = b.params.value_label ? String(b.params.value_label).slice(0, 120) : null;
+        params = { field: b.params.field, value, ...(valueLabel ? { value_label: valueLabel } : {}) };
+        title = `${f.title(value, params)} (${who})`;
+      }
+      if (ctx.onlyAssignedUid) params.only_assigned_uid = ctx.onlyAssignedUid;
+      params.op = b.op;
+      if (b.origin) params.origin = String(b.origin).slice(0, 40);
+      const job = await jobTx(ctx, async (db) => {
+        const j = await jobs.createJob(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, type: def[0], title, params, createdBy: creator(ctx), items: selectionItems(ctx, b), runAfter });
+        return runAfter && j.status === "queued" ? (await db.query("UPDATE jobs SET status = 'scheduled' WHERE id = $1 RETURNING *", [j.id])).rows[0] : j;
+      });
+      return created(reply, job);
+    });
+
+    /** Recycle Bin jobs (bulkJobs "recycle_bin_job"): restore | purge (ids) | restore_bulk_action (bulkActionId) | empty. */
+    api.post("/accounts/:accountId/jobs/recycle-bin", { bodyLimit: JOB_BODY_LIMIT }, async (req, reply) => {
+      const b = req.body || {};
+      const purge = b.op === "purge" || b.op === "empty";
+      if (!["restore", "purge", "restore_bulk_action", "empty"].includes(b.op)) throw new InputError("op must be restore, purge, restore_bulk_action or empty.");
+      const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "delete", admin: purge });
+      let items;
+      if (b.op === "restore" || b.op === "purge") items = { ids: idList(b.ids, "ids", MAX_JOB_IDS) };
+      else if (b.op === "restore_bulk_action") {
+        if (!isId(b.bulkActionId)) throw new InputError("bulkActionId is required.");
+        items = { sql: "SELECT c.id FROM contacts c WHERE c.sub_account_id = $1 AND c.deleted_at IS NOT NULL AND c.delete_action_id = $2", values: [ctx.accountId, b.bulkActionId] };
+      } else items = { sql: "SELECT c.id FROM contacts c WHERE c.sub_account_id = $1 AND c.deleted_at IS NOT NULL AND c.deleted_via IS DISTINCT FROM 'merge'", values: [ctx.accountId] };
+      const type = b.op === "empty" ? "contacts_bin_empty" : purge ? "contacts_purge" : "contacts_restore";
+      const title = b.op === "empty" ? "Empty Recycle Bin" : b.op === "restore_bulk_action" ? "Restore a bulk delete" : `${purge ? "Delete forever" : "Restore"} ${plural(items.ids.length, "contact", "contacts")}`;
+      const job = await jobTx(ctx, (db) => jobs.createJob(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, type, title, params: { op: b.op, ...(b.bulkActionId ? { bulk_action_id: b.bulkActionId } : {}) }, createdBy: creator(ctx), items }));
+      return created(reply, job);
+    });
+
+    /** Settings > Tags (bulkJobs "tag_job"): rename one tag on every contact, or take tags off every contact. */
+    api.post("/accounts/:accountId/jobs/tags", async (req, reply) => {
+      const b = req.body || {};
+      const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "edit" });
+      let keys;
+      let params;
+      let title;
+      if (b.op === "rename") {
+        const [from] = cleanTags([b.tag]);
+        const [to] = cleanTags([b.to]);
+        if (!from || !to) throw new InputError("Name the tag and its new name.");
+        if (from === to) throw new InputError("The new name is the same as the old one.");
+        keys = [tagKey(from)];
+        params = { op: "rename", tag: from, to };
+        title = `Rename tag "${from}" to "${to}"`;
+      } else if (b.op === "delete") {
+        const tags = cleanTags(b.tags);
+        if (!tags.length) throw new InputError("Pick at least one tag.");
+        keys = tags.map(tagKey);
+        params = { op: "delete", tags };
+        title = `Remove tag${tags.length === 1 ? "" : "s"} ${tags.join(", ").slice(0, 120)}`;
+      } else throw new InputError('op must be "rename" or "delete".');
+      const items = { sql: "SELECT c.id FROM contacts c WHERE c.sub_account_id = $1 AND c.deleted_at IS NULL AND c.tag_keys && $2::text[]", values: [ctx.accountId, keys] };
+      const job = await jobTx(ctx, async (db) => {
+        const j = await jobs.createJob(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, type: b.op === "rename" ? "tags_rename" : "tags_delete", title, params, createdBy: creator(ctx), items });
+        // No contact has it: the tag list still changes, and there is no job to follow.
+        if (j.total === 0) {
+          if (b.op === "rename") {
+            await db.query("DELETE FROM account_tags WHERE sub_account_id = $1 AND tag_key = $2", [ctx.accountId, keys[0]]);
+            await contacts.rememberTags(db, ctx.accountId, [params.to]);
+          } else await db.query("DELETE FROM account_tags WHERE sub_account_id = $1 AND tag_key = ANY ($2::text[])", [ctx.accountId, keys]);
+        }
+        return j;
+      });
+      return reply.code(201).send({ actionId: job.total ? job.id : null, total: job.total, title: job.title, status: job.status, job: jobs.jobDoc(job) });
+    });
+
+    /**
+     * File imports (bulkJobs import_start / company_import_start): kind "contacts" | "companies". The job waits in
+     * "preparing" for its rows (POST .../rows, parts of 1,000) and starts on POST .../commit.
+     */
+    api.post("/accounts/:accountId/jobs/imports", async (req, reply) => {
+      const b = req.body || {};
+      const p = b.params || {};
+      const fileName = String(b.fileName || "import.csv").slice(0, 200);
+      let type;
+      let params;
+      let need;
+      if (b.kind === "contacts") {
+        const mode = IMPORT_MODES.includes(p.mode) ? p.mode : "create";
+        need = { module: "contacts", action: "create", extra: ["import", ...(mode === "create_update" || mode === "update" ? ["edit"] : [])] };
+        type = "contacts_import";
+        params = {
+          op: "import", mode, tags: cleanTags(p.tags).slice(0, 20), smart_list: String(p.smart_list || "").trim().slice(0, 120) || null,
+          workflow_id: p.workflow_id ? String(p.workflow_id).slice(0, 128) : null, allow_duplicates: p.allow_duplicates === true,
+          objects: (Array.isArray(p.objects) ? p.objects : ["contacts"]).map(String).slice(0, 5), file_name: fileName,
+        };
+      } else if (b.kind === "companies") {
+        const strategy = ["skip", "update", "create_all"].includes(p.duplicate_strategy) ? p.duplicate_strategy : "skip";
+        need = { module: "contacts", action: "create", extra: strategy === "update" ? ["edit"] : [] };
+        type = "companies_import";
+        params = { op: "company_import", duplicate_strategy: strategy, file_name: fileName };
+      } else throw new InputError('kind must be "contacts" or "companies".');
+      const ctx = await guard(req, req.params.accountId, need);
+      const invalid = (Array.isArray(b.invalid) ? b.invalid : []).slice(0, 100);
+      const invalidCount = Math.max(Number(b.invalidCount) || 0, invalid.length);
+      const skipped = Math.max(0, Number(b.decided?.skipped) || 0);
+      const extraStats = b.kind === "contacts" ? { created: 0, updated: 0, duplicates: 0, no_match: 0, warnings: 0 } : { created: 0, updated: 0, duplicates: skipped };
+      const job = await jobTx(ctx, (db) => jobs.createJob(db, {
+        accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, type, title: `${b.kind === "contacts" ? "Import contacts" : "Import companies"}: ${fileName}`,
+        params, createdBy: creator(ctx), fileName, items: null, totalExtra: invalidCount + skipped,
+        stats: { processed: invalidCount + skipped, failed: invalidCount, skipped, ...extraStats },
+        errors: invalid.map((e) => ({ ...e, outcome: "failed" })), errorCount: invalidCount,
+      }));
+      return created(reply, job);
+    });
+
+    const jobCtx = async (req, need = VIEW) => {
+      const ctx = await guard(req, req.params.accountId, need);
+      if (!isId(req.params.jobId)) throw new HttpError(404, "not-found", "Bulk action not found.");
+      return ctx;
+    };
+
+    api.post("/accounts/:accountId/jobs/:jobId/rows", { bodyLimit: JOB_BODY_LIMIT }, async (req) => {
+      const ctx = await jobCtx(req);
+      return jobTx(ctx, async (db) => {
+        const job = await jobs.getJob(db, ctx.accountId, req.params.jobId, { forUpdate: true });
+        if (!job || job.created_by_uid !== ctx.uid) throw new HttpError(404, "not-found", "Import not found.");
+        let rows = req.body?.rows;
+        if (Array.isArray(rows)) {
+          rows = rows.map((r) => {
+            if (job.type === "contacts_import") return cleanRow(r, ctx.accountId);
+            if (!r || typeof r !== "object" || Array.isArray(r)) return null;
+            const { id: _id, sub_account_id: _s, agency_id: _a, ...rest } = r;
+            return rest;
+          });
+          if (rows.some((r) => r === null)) throw new InputError("Every row must be an object.");
+          if (job.type === "contacts_import") rows.forEach((r) => { delete r.sub_account_id; });
+        }
+        return { added: await jobs.addRows(db, job, req.body?.part, rows) };
+      });
+    });
+
+    api.post("/accounts/:accountId/jobs/:jobId/commit", async (req) => {
+      const ctx = await jobCtx(req);
+      const job = await jobTx(ctx, async (db) => {
+        const j = await jobs.getJob(db, ctx.accountId, req.params.jobId, { forUpdate: true });
+        if (!j || j.created_by_uid !== ctx.uid) throw new HttpError(404, "not-found", "Import not found.");
+        return jobs.commitImport(db, j, req.body?.parts);
+      });
+      return { actionId: job.id, total: job.total, status: job.status };
+    });
+
+    api.post("/accounts/:accountId/jobs/:jobId/cancel", async (req) => {
+      const ctx = await jobCtx(req);
+      const job = await jobTx(ctx, async (db) => {
+        const j = await jobs.getJob(db, ctx.accountId, req.params.jobId, { forUpdate: true });
+        if (!j) throw new HttpError(404, "not-found", "Bulk action not found.");
+        if (j.created_by_uid !== ctx.uid && !isAdminOf(ctx.profile, ctx.uid, ctx.accountId, ctx.subAccount)) throw new HttpError(403, "permission-denied", "Only the person who started it or a sub-account admin can cancel it.");
+        return jobs.cancelJob(db, j);
+      });
+      return { ok: true, status: job.status, job: jobs.jobDoc(job) };
+    });
+
+    api.get("/accounts/:accountId/jobs", async (req) => {
+      const ctx = await guard(req, req.params.accountId, VIEW);
+      const q = req.query || {};
+      const rows = await jobs.listJobs(pool, ctx.accountId, { limit: q.limit, running: flag(q.running), createdBy: flag(q.mine) ? ctx.uid : null });
+      return { jobs: rows.map(jobs.jobDoc) };
+    });
+
+    api.get("/accounts/:accountId/jobs/:jobId", async (req) => {
+      const ctx = await jobCtx(req);
+      const job = await jobs.getJob(pool, ctx.accountId, req.params.jobId);
+      if (!job) throw new HttpError(404, "not-found", "Bulk action not found.");
+      return { job: jobs.jobDoc(job) };
+    });
+
+    /** A job by id alone (the tray follows ids): its sub-account is looked up, then access is checked on it. */
+    api.get("/jobs/:jobId", async (req) => {
+      if (!isId(req.params.jobId)) throw new HttpError(404, "not-found", "Bulk action not found.");
+      const accountId = await jobs.findJobAccount(pool, req.params.jobId);
+      if (!accountId) throw new HttpError(404, "not-found", "Bulk action not found.");
+      const ctx = await guard(req, accountId, VIEW);
+      return { job: jobs.jobDoc(await jobs.getJob(pool, ctx.accountId, req.params.jobId)) };
     });
 
     /* live updates */
