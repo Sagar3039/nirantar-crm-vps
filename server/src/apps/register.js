@@ -1,10 +1,11 @@
 /**
- * Wiring of the apps modules (docs/vps/APPS.md: documents & contracts, reputation, ...) into the API and the worker.
+ * Wiring of the apps modules (docs/vps/APPS.md: documents & contracts, reputation, live chat, ...) into the API and the worker.
  * src/app.js and src/worker.js only call these (registration lines).
  */
 import { appStore } from "./store.js";
 import { documentsRoutes, documentsPublicRoutes, documentPaymentHandler, startDocumentsWorker, registerDocumentsWorkflow, loadDocumentRecord } from "../documents/index.js";
 import { registerRecordLoader } from "../workflows/sources.js";
+import { liveChatRoutes, liveChatPublicRoutes } from "../liveChat/index.js";
 import { reputationRoutes, reputationPublicRoutes, registerReputationWorkflow, loadReviewRecord } from "../reputation/index.js";
 
 /** Public routes (no sign-in). Also sets up the apps document store and the workflow steps of this process. */
@@ -13,12 +14,14 @@ export function registerAppsPublic(app, { pool, config = {} }) {
   registerAppsWorkflow(pool, config);
   documentsPublicRoutes(app, { pool, config });
   reputationPublicRoutes(app, { pool, config });
+  liveChatPublicRoutes(app, { pool, config });
 }
 
 /** Authenticated routes (inside /v1). */
 export function registerAppsApi(api, { pool, guard, HttpError, config = {} }) {
   documentsRoutes(api, { pool, guard, HttpError, config });
   reputationRoutes(api, { pool, guard, HttpError, config });
+  liveChatRoutes(api, { pool, guard, HttpError, config });
 }
 
 /** Workflow steps + record loaders (the API's test runs and the worker's scheduler both use them). */

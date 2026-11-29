@@ -26,6 +26,8 @@ COMMON = {
     "../lib/templateRender": TEMPLATE,
     "firebase-functions/logger": f"{FB}/logger.cjs",
     "../automation/engine": ENGINE,
+    "../lib/appUrls": f"{FB}/appUrls.cjs",
+    "firebase-functions/v2/https": f"{FB}/https.cjs",
 }
 FILES = [
     ("lib/transactionalEmail.js", f"{FB}/transactionalEmail.cjs", {}),
@@ -39,6 +41,9 @@ FILES = [
     ("documents/sweep.js", "documents/vendor/sweep.cjs", {}),
     ("documents/public.js", "documents/vendor/public.cjs", {}),
     ("documents/paymentSync.js", "documents/vendor/paymentSync.cjs", {}),
+    ("conversations/helpers.js", "liveChat/vendor/helpers.cjs", {}),
+    ("conversations/liveChatHelpers.js", "liveChat/vendor/liveChatHelpers.cjs", {}),
+    ("conversations/liveChat.js", "liveChat/vendor/liveChat.cjs", {}),
 ]
 
 REQ = re.compile(r'require\("([^"]+)"\)')

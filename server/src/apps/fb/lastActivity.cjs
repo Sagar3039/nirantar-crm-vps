@@ -28,10 +28,16 @@ async function touchLastActivity(db, { contactId, subAccountId = null, type, at 
   return rowCount ? "updated" : "unchanged";
 }
 
-/** The patch form (live chat): last_activity fields of a contact document write. */
-function lastActivityPatch(type, at = Date.now()) {
-  const iso = new Date(effectiveTime(at)).toISOString();
-  return { last_activity_at: iso, last_activity_type: type };
+const LAST_ACTIVITY_TYPES = ["chat_inbound", "chat_outbound", "document", "payment", "sms_inbound", "sms_outbound", "email_inbound", "email_outbound", "call", "note", "task", "form", "appointment", "deal", "review"];
+const toMs = (v) => { const t = typeof v === "number" ? v : Date.parse(v || ""); return Number.isFinite(t) ? t : null; };
+
+/** lastActivityPatch(existing, at, type): { last_activity_at, last_activity_type } when it moves forward, else {}. */
+function lastActivityPatch(existing, at, type) {
+  const t = toMs(at);
+  if (t === null || !type) return {};
+  const cur = toMs(existing?.last_activity_at);
+  if (cur !== null && cur >= t) return {};
+  return { last_activity_at: new Date(t).toISOString(), last_activity_type: type };
 }
 
-module.exports = { PAYMENT_EVENT_TYPES, DOCUMENT_EVENT_TYPES, FUTURE_SKEW_MS, effectiveTime, touchLastActivity, lastActivityPatch };
+module.exports = { LAST_ACTIVITY_TYPES, toMs, PAYMENT_EVENT_TYPES, DOCUMENT_EVENT_TYPES, FUTURE_SKEW_MS, effectiveTime, touchLastActivity, lastActivityPatch };

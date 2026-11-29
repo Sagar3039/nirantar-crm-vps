@@ -270,6 +270,13 @@ function createStore(pool, { collections = {}, virtual = {}, actor = { type: "sy
   // One write op against a client: { type: set | create | update | delete, ref, data, merge }
   async function applyOp(client, op) {
     const now = nowIso();
+    const vr = resolve(op.ref.parent.path);
+    if (vr.virtual) {
+      // Typed VPS tables (Contact, Activity): the caller's adapter writes them through their own module.
+      if (!vr.virtual.write) throw new StoreError("permission-denied", `${vr.key} is read-only here (written through its own VPS module).`);
+      const data = op.type === "delete" ? null : plain(op.data, now);
+      return vr.virtual.write({ type: op.type, id: op.ref.id, data, merge: Boolean(op.merge), now }, client);
+    }
     if (op.type === "delete") return deleteRow(client, op.ref);
     const row = await readRow(client, op.ref, { lock: true });
     const cur = row ? row.doc : null;
