@@ -689,7 +689,7 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
          ON CONFLICT (sub_account_id, tag_key) DO UPDATE SET color = coalesce($4, account_tags.color) RETURNING name, color, (xmax = 0) AS created`,
         [accountId, tagKey(name), name, color],
       );
-      await writeAudit(db, { agencyId: c.subAccount?.agency_id, subAccountId: accountId, actor: c, action: rows[0].created ? "tag.created" : "tag.updated", module: "tags", targetType: "Tag", documentId: tagKey(name), documentName: rows[0].name, summary: `${rows[0].created ? "Created" : "Updated"} tag ${rows[0].name}` });
+      // The audit entry comes from the account_tags outbox row (992_audit_sources.sql), like every other tag-list change.
       return { tag: { name: rows[0].name, color: rows[0].color } };
     });
   }
@@ -699,7 +699,6 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
     if (!isAdminOf(c.profile, c.uid, accountId, c.subAccount) && (c.profile?.subaccount_access?.[accountId]?.role || c.profile?.role) === "viewer") throw fail("permission-denied", "Viewers have read-only access.");
     return tx(c, async (db) => {
       const r = await db.query("DELETE FROM account_tags WHERE sub_account_id = $1 AND tag_key = $2 RETURNING name", [accountId, tagKey(name)]);
-      if (r.rowCount) await writeAudit(db, { agencyId: c.subAccount?.agency_id, subAccountId: accountId, actor: c, action: "tag.deleted", module: "tags", targetType: "Tag", documentId: tagKey(name), documentName: r.rows[0].name, summary: `Removed tag ${r.rows[0].name} from the tag list` });
       return { ok: true, removed: r.rowCount };
     });
   }

@@ -7,7 +7,8 @@
  *   writeAudit(db, entry, opts)      one explicit entry (tenancy writes, exports, ...); never throws
  *   entriesForEvent(ev, actor)       outbox event -> Firebase-style entries (audit/records.js COLLECTIONS)
  *   auditEntriesHandler              outbox handler "audit_entries": contact / deal / pipeline / appointment /
- *                                    booking_calendar / media_file / invoice events -> audit_entries
+ *                                    booking_calendar / media_file / invoice / automation / campaign / form /
+ *                                    document / custom_field / tag events -> audit_entries
  *   listEntries / listActors         the auditLogs callable's list / actors (newest first, keyset cursor)
  *   pruneExpired(pool)               retention: entries whose expires_at passed (worker, hourly, in batches)
  */
@@ -172,6 +173,23 @@ const generic = (row) => {
   return { ...(doc && typeof doc === "object" ? doc : {}), ...(data && typeof data === "object" ? data : {}), ...(extra && typeof extra === "object" ? extra : {}), ...rest };
 };
 
+const without = (d, keys) => {
+  if (!d) return null;
+  for (const k of keys) delete d[k];
+  return d;
+};
+/** Columns the engine / the dispatcher keep (counters, run bookkeeping): never "a change" of the record. */
+const AUTOMATION_COLUMNS = ["enrolled_total", "enrolled_active", "run_count", "completed_count", "failed_count", "stopped_count", "goal_count",
+  "last_run_at", "last_run_status", "published_at", "trigger_types", "created_by", "version"];
+const CAMPAIGN_COLUMNS = ["total_recipients", "sent_count", "failed_count", "skipped_count", "delivered_count", "open_count", "click_count", "bounce_count",
+  "hard_bounce_count", "spam_count", "unsubscribe_count", "sending_started_at", "audience_at", "last_dispatched_at", "last_error", "sender"];
+/** custom_field_defs row -> the CustomField document (data holds it; columns name / object_type / field_type over it). */
+function customFieldDoc(r) {
+  if (!r) return null;
+  const d = r.data && typeof r.data === "object" ? r.data : {};
+  return { ...d, id: r.id, sub_account_id: r.sub_account_id, field_name: d.field_name ?? r.name ?? null, object_type: d.object_type ?? r.object_type ?? null, field_type: d.field_type ?? r.field_type ?? null };
+}
+
 /** entity_type -> [Firestore collection the records builders know, row -> document]. */
 export const EVENT_SOURCES = {
   contact: ["Contact", contactDoc],
@@ -181,6 +199,13 @@ export const EVENT_SOURCES = {
   booking_calendar: ["BookingCalendar", calendarDoc],
   media_file: ["MediaFile", generic],
   invoice: ["PayInvoice", (r) => (r ? { ...generic(r), account_id: r.sub_account_id || r.account_id } : null)],
+  // 992_audit_sources.sql
+  automation: ["Automation", (r) => without(generic(r), AUTOMATION_COLUMNS)],
+  campaign: ["Campaign", (r) => without(generic(r), CAMPAIGN_COLUMNS)],
+  form: ["Form", (r) => without(generic(r), ["submission_count", "last_submission_at"])],
+  document: ["Document", (r) => (r ? { ...r } : null)],
+  custom_field: ["CustomField", customFieldDoc],
+  tag: ["Tag", (r) => (r ? { id: r.tag_key, sub_account_id: r.sub_account_id, name: r.name, color: r.color } : null)],
 };
 
 const safeId = (s) => String(s).replace(/[/\s]+/g, "_").slice(0, 300);
@@ -230,7 +255,8 @@ const PROFILE_SQL = "SELECT id, email::text AS email, role, display_name, full_n
 
 export const auditEntriesHandler = {
   name: "audit_entries",
-  topics: ["contact.*", "deal.created", "deal.updated", "deal.deleted", "pipeline.*", "appointment.*", "booking_calendar.*", "media_file.*", "invoice.*"],
+  topics: ["contact.*", "deal.created", "deal.updated", "deal.deleted", "pipeline.*", "appointment.*", "booking_calendar.*", "media_file.*", "invoice.*",
+    "automation.*", "campaign.*", "form.*", "document.*", "custom_field.*", "tag.*"],
   async handle(ev, tx) {
     if (!EVENT_SOURCES[ev.entity_type]) return;
     const a = ev.actor || {};

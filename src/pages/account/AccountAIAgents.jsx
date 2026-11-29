@@ -19,6 +19,7 @@ import { confirmAction } from "@/components/app/confirm";
 import AgentEditorDialog from "@/components/marketing/ai/AgentEditorDialog";
 import AiSuggestionCard from "@/components/marketing/ai/AiSuggestionCard";
 import { listsOnVps, loadAiAgents, loadAiSuggestions, loadAiUsage } from "@/lib/appsLists";
+import { useLiveReload } from "@/lib/liveUpdates";
 import AiAssistSettingsCard from "@/components/ai/AiAssistSettingsCard";
 import { aiAssistFlag } from "@/components/ai/useAiAssist";
 
@@ -193,6 +194,9 @@ export default function AccountAIAgents() {
     setSuggestions(s.sort((x, y) => String(y.created_at || "").localeCompare(String(x.created_at || ""))));
     setUsage(u.sort((x, y) => String(y.created_at || "").localeCompare(String(x.created_at || ""))));
   }, [accountId]);
+
+  // VPS: agents, suggestions and usage follow the live-update stream (a Firestore page reloads by hand).
+  useLiveReload(accountId, "ai", reload, { enabled: listsOnVps("ai", accountId) });
 
   useEffect(() => {
     reload();

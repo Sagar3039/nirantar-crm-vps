@@ -52,6 +52,7 @@ export const newestItemsFrom = (res) => arr(res?.items).sort(newestFirst("create
 export const pendingSuggestionsFor = (res, contactId) =>
   arr(res?.items).filter((s) => s.contact_id === contactId && (s.status || "pending") === "pending").sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
 /** How often the thread re-reads its drafts on the VPS (Firestore pushes them live). */
+/** @deprecated the drafts follow the live-update stream now (src/lib/liveUpdates.js); kept for older callers. */
 export const SUGGESTION_POLL_MS = 10000;
 
 /* ---- reputation --------------------------------------------------------------------------------------------- */

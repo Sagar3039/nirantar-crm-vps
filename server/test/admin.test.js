@@ -314,6 +314,43 @@ describe("audit log", () => {
     assert.equal(exp.json.export.status, "failed", "no files store in this test: the export says so");
   });
 
+  test("workflows, campaigns, forms, documents, custom fields and tags are audited like Firebase (992_audit_sources.sql)", async () => {
+    const { withTx } = await import("../src/db/tx.js");
+    const me = { type: "user", id: "subAdmin", name: "Sub Admin", source: "web" };
+    await drain();
+    await withTx(db.pool, me, async (q) => {
+      await q.query("INSERT INTO automations (id, sub_account_id, name, status, doc) VALUES ('wfA', 'S1', 'Welcome', 'draft', '{\"steps\":[]}')");
+      await q.query("INSERT INTO campaigns (id, sub_account_id, name, status, subject) VALUES ('cmA', 'S1', 'Diwali', 'draft', 'Hi')");
+      await q.query("INSERT INTO forms (id, sub_account_id, name, status) VALUES ('fmA', 'S1', 'Contact us', 'draft')");
+      await q.query("INSERT INTO custom_field_defs (id, sub_account_id, object_type, name, field_type, data) VALUES ('cfA', 'S1', 'Contact', 'Budget', 'number', '{\"field_name\":\"Budget\"}')");
+      await q.query("INSERT INTO app_documents (id, sub_account_id, doc) VALUES ('dcA', 'S1', '{\"title\":\"NDA\",\"status\":\"draft\",\"sub_account_id\":\"S1\"}')");
+    });
+    await withTx(db.pool, me, async (q) => {
+      await q.query("UPDATE automations SET status = 'active', doc = doc || '{\"status\":\"active\"}' WHERE id = 'wfA'");
+      await q.query("UPDATE campaigns SET status = 'scheduled', scheduled_at = now() + interval '1 day' WHERE id = 'cmA'");
+      await q.query("UPDATE forms SET status = 'published' WHERE id = 'fmA'");
+      await q.query("UPDATE app_documents SET doc = doc || '{\"status\":\"sent\"}' WHERE id = 'dcA'");
+      await q.query("DELETE FROM custom_field_defs WHERE id = 'cfA'");
+    });
+    // Bookkeeping only (counters a run / a send keeps): no outbox row at all.
+    const before = (await db.pool.query("SELECT max(id)::int AS m FROM outbox")).rows[0].m;
+    await db.pool.query("UPDATE automations SET run_count = run_count + 1, enrolled_total = enrolled_total + 1, last_run_at = now() WHERE id = 'wfA'");
+    await db.pool.query("UPDATE campaigns SET sent_count = sent_count + 5, open_count = 2 WHERE id = 'cmA'");
+    await db.pool.query("UPDATE forms SET submission_count = submission_count + 1, last_submission_at = now() WHERE id = 'fmA'");
+    assert.equal((await db.pool.query("SELECT max(id)::int AS m FROM outbox")).rows[0].m, before);
+    assert.equal((await api("POST", "/v1/accounts/S1/tag-list", as("subAdmin"), { name: "Hot Lead", color: "#ff0000" })).status, 200);
+    assert.equal((await api("DELETE", "/v1/accounts/S1/tag-list/Hot%20Lead", as("subAdmin"))).status, 200);
+    await drain();
+    const { rows } = await db.pool.query("SELECT action, module, target_type, document_id, document_name, actor_key FROM audit_entries WHERE document_id IN ('wfA', 'cmA', 'fmA', 'cfA', 'dcA') OR target_type = 'Tag' ORDER BY created_at, action");
+    const got = rows.map((r) => `${r.module}:${r.action}:${r.document_name}`);
+    for (const want of ["workflows:workflow.created:Welcome", "workflows:workflow.published:Welcome", "campaigns:campaign.created:Diwali", "campaigns:campaign.scheduled:Diwali",
+      "forms:form.created:Contact us", "forms:form.published:Contact us",       "documents:document.created:NDA", "documents:document.sent:NDA", "tags:tag.created:Hot Lead", "tags:tag.deleted:Hot Lead"]) assert.ok(got.includes(want), `${want} missing in ${got.join(" | ")}`);
+    // CustomField documents name themselves in field_name, which the vendored builder does not read (same on Firebase).
+    assert.deepEqual(rows.filter((r) => r.document_id === "cfA").map((r) => `${r.module}:${r.action}`), ["custom_fields:custom_field.created", "custom_fields:custom_field.deleted"]);
+    assert.equal(rows.filter((r) => r.action === "tag.created" && r.document_name === "Hot Lead").length, 1, "one entry per tag-list write (no explicit duplicate)");
+    assert.ok(rows.filter((r) => ["wfA", "cmA", "fmA", "cfA", "dcA"].includes(r.document_id)).every((r) => r.actor_key === "user:subAdmin"), JSON.stringify(rows));
+  });
+
   test("retention removes entries past expires_at", async () => {
     await writeAudit(db.pool, { agencyId: "A1", action: "agency.updated", summary: "old" }, { id: "old_one", now: Date.now() - 400 * 86400000 });
     assert.ok((await pruneExpired(db.pool)) >= 1);

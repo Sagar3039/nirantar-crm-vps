@@ -3,7 +3,7 @@ import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import AiSuggestionCard from "@/components/marketing/ai/AiSuggestionCard";
 import { listsOnVps, loadPendingSuggestions } from "@/lib/appsLists";
-import { SUGGESTION_POLL_MS } from "@/lib/appsListsModel";
+import { watchLive } from "@/lib/liveUpdates";
 
 /**
  * Pending Conversation AI drafts for one contact (AISuggestion docs written by functions/src/growth/aiAgents.js),
@@ -17,12 +17,12 @@ export default function AiSuggestions({ accountId, contactId }) {
     setItems([]);
     if (!accountId || !contactId) return undefined;
     if (listsOnVps("ai", accountId)) {
-      // VPS: no Firestore listener; re-read the pending drafts every few seconds.
+      // VPS: no Firestore listener; the live-update stream says when a suggestion changed, then the drafts are re-read.
       let alive = true;
       const tick = () => loadPendingSuggestions(accountId, contactId).then((rows) => alive && setItems(rows)).catch(() => alive && setItems([]));
       tick();
-      const t = setInterval(tick, SUGGESTION_POLL_MS);
-      return () => { alive = false; clearInterval(t); };
+      const off = watchLive(accountId, "ai", tick, { match: (ev) => ev.type === "resync" || ev.entity_type === "ai_suggestion" });
+      return () => { alive = false; off(); };
     }
     const q = query(
       collection(db, "AISuggestion"),
