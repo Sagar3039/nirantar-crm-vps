@@ -32,12 +32,14 @@ export async function claimOffset(db, apptId, offset, skipped = [], now = Date.n
 
 /** One sweep. -> { checked, sent, skipped } */
 export async function runReminderSweep(cc, { now = Date.now() } = {}) {
+  const only = cc.config.remindersAccounts === "*" ? null : [...cc.config.remindersAccounts];
+  if (only && !only.length) return { checked: 0, sent: 0, skipped: 0 };
   const { rows } = await cc.pool.query(
     `SELECT * FROM appointments
       WHERE booking_calendar_id IS NOT NULL AND status IN ('scheduled', 'confirmed', 'rescheduled')
-        AND start_time >= $1 AND start_time <= $2
+        AND start_time >= $1 AND start_time <= $2 AND ($3::text[] IS NULL OR sub_account_id = ANY($3::text[]))
       ORDER BY start_time LIMIT 5000`,
-    [new Date(now).toISOString(), new Date(now + HORIZON_MS).toISOString()],
+    [new Date(now).toISOString(), new Date(now + HORIZON_MS).toISOString(), only],
   );
   const calendars = new Map();
   const stats = { checked: 0, sent: 0, skipped: 0 };

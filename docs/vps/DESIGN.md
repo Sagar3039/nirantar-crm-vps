@@ -154,6 +154,11 @@ with API keys (`/v1/contacts`, `/v1/opportunities`, `/v1/pipelines`; `src/routes
 through `repo/contacts.js` (outbox contact.*), deals through `repo/deals.js` (outbox deal.*); submissions emit
 form_submission.created, saved leads lead_ad.saved. Rate limits are fixed one-minute windows in `rate_limits`.
 
+**Calendars** (`migrations/401_calendars_core.sql`, `402_calendars_sync.sql`, `src/calendars/*`, details in
+[CALENDARS.md](CALENDARS.md)): booking calendars, groups, schedules, preferences, appointments and blocked time under
+`/v1/accounts/:a/...` (module `calendars`), public booking pages and manage links under `/v1/public/...`, reminders and
+Google / Outlook sync in the worker (both off until switched on), `appointment.*` outbox events for the workflow engine.
+
 Not yet (later rounds): smart-list conditions and the other `contactsQuery` actions (duplicates, facets, CSV export),
 custom field definitions.
 

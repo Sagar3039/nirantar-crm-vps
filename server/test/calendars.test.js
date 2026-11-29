@@ -390,6 +390,16 @@ describe("staff appointments, blocked time, reminders, public API", () => {
     assert.ok(purged, "a delete is an outbox event (workflow waits on it wake up)");
   });
 
+  test("API across a DST switch: a New York member's hours on a calendar in IST (2027-03-14 spring forward)", async () => {
+    const c = await calendar({ name: "NY", slug: "ny-desk", availability_source: "members", custom_schedule: null, max_days_ahead: 400, members: [{ uid: "calStaff3" }], timezone: "Asia/Kolkata" });
+    await ok("PUT", "/v1/accounts/S1/calendar-schedules/calStaff3", { timezone: "GMT-05:00 America/New_York (EST)", weekly_hours: { Mon: { enabled: true, slots: [{ start: "09:00 AM", end: "10:00 AM" }] } } }, "agencyOwner");
+    const at = async (d) => (await ok("POST", `/v1/accounts/S1/calendars/${c.id}/availability`, { from: d, to: d }, "staff")).slots.map((s) => s.start);
+    assert.deepEqual(await at("2027-03-08"), ["2027-03-08T14:00:00.000Z", "2027-03-08T14:30:00.000Z"], "EST");
+    assert.deepEqual(await at("2027-03-15"), ["2027-03-15T13:00:00.000Z", "2027-03-15T13:30:00.000Z"], "EDT");
+    // the IST calendar day of 2027-03-16 (UTC+5:30) holds no New York Monday hours
+    assert.deepEqual(await at("2027-03-16"), []);
+  });
+
   test("reminders: the closest due offset once, older ones skipped, no double sends; off for other accounts", async () => {
     const day = weekday(13, 3);
     const s = (await pub("GET", `/v1/public/booking/S1/consult/slots?from=${day}&to=${day}`)).json().slots;
