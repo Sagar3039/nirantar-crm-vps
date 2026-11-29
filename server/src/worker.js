@@ -6,6 +6,7 @@ import pg from "pg";
 import { createWorker } from "./events/worker.js";
 import { defaultHandlers, housekeeping } from "./events/handlers.js";
 import { createJobRunner } from "./jobs/runner.js";
+import { startLeadAdsSweep } from "./routes/intake.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -22,6 +23,7 @@ const worker = createWorker({ pool, handlers: defaultHandlers(), log: (m) => con
 await worker.start({ connect });
 const jobs = createJobRunner({ pool, log: (m) => console.warn(`[jobs] ${m}`) });
 await jobs.start({ connect });
+const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] ${m}`) });
 
 const HOUR = 60 * 60 * 1000;
 const tidy = () => housekeeping(pool).then((r) => console.log("[worker] housekeeping", r)).catch((e) => console.warn("[worker] housekeeping failed", e.message));
@@ -30,6 +32,7 @@ tidy();
 
 const shutdown = async () => {
   clearInterval(tidyTimer);
+  leadAds.stop();
   await jobs.stop();
   await worker.stop();
   await pool.end();

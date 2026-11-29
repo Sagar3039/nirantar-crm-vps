@@ -19,6 +19,9 @@ import { mergeContacts } from "./repo/merge.js";
 import { SET_FIELDS } from "./jobs/handlers.js";
 import { cleanTags, tagKey } from "./lib/tags.js";
 import { cleanRow } from "./lib/importModel.js";
+import { opportunityRoutes } from "./routes/opportunities.js";
+import { apiKeyRoutes } from "./routes/apiKeys.js";
+import { registerIntake, PUBLIC_CORS_PATHS } from "./routes/intake.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -90,7 +93,7 @@ export function readTicket(secret, ticket, now = Date.now()) {
   }
 }
 
-export function buildApp({ pool, identity, hub, config }) {
+export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   const app = Fastify({ logger: config.logger ?? { level: config.logLevel || "info", redact: ["req.headers.authorization"] }, bodyLimit: 2 * 1024 * 1024, trustProxy: true });
   const origins = new Set(config.corsOrigins || []);
 
@@ -101,6 +104,11 @@ export function buildApp({ pool, identity, hub, config }) {
       reply.header("access-control-allow-origin", origin);
       reply.header("vary", "Origin");
       reply.header("access-control-allow-headers", "authorization, content-type, if-match, last-event-id");
+      reply.header("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
+      reply.header("access-control-max-age", "600");
+    } else if (PUBLIC_CORS_PATHS.test(req.url)) {
+      reply.header("access-control-allow-origin", "*");
+      reply.header("access-control-allow-headers", "authorization, content-type, x-sub-account-id");
       reply.header("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
       reply.header("access-control-max-age", "600");
     }
@@ -188,6 +196,8 @@ export function buildApp({ pool, identity, hub, config }) {
 
     /* tenancy reads: /me, /agencies/:id, /accounts/:id (src/routes/tenancy.js) */
     tenancyRoutes(api, { pool, HttpError });
+    opportunityRoutes(api, { pool, guard, HttpError });
+    apiKeyRoutes(api, { pool, identity, HttpError });
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {
@@ -735,6 +745,8 @@ export function buildApp({ pool, identity, hub, config }) {
       res.on("error", close);
     });
   }, { prefix: "/v1" });
+
+  registerIntake(app, { pool, config, leadAdsGraph });
 
   return app;
 }

@@ -7,6 +7,7 @@
  * already kept in the write transaction, see repo/contacts.js rememberTags).
  */
 import { createHmac } from "node:crypto";
+import { opportunityEventHandlers } from "./opportunityHandlers.js";
 
 const ACTIONS = { created: "create", updated: "update", deleted: "delete", restored: "restore", purged: "purge" };
 
@@ -57,7 +58,7 @@ export function forwardHandler({ url, secret, topics = ["contact.*", "company.*"
 }
 
 export function defaultHandlers(env = process.env) {
-  const list = [auditHandler, lastActivityHandler];
+  const list = [auditHandler, lastActivityHandler, ...opportunityEventHandlers];
   if (env.FORWARD_EVENTS_URL && env.FORWARD_EVENTS_SECRET) list.push(forwardHandler({ url: env.FORWARD_EVENTS_URL, secret: env.FORWARD_EVENTS_SECRET }));
   return list;
 }
