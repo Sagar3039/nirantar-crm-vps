@@ -8,6 +8,8 @@
  *   recyclebin  RecycleBin (Contact_<id>, not expired)                  -> contacts with deleted_at (Recycle Bin)
  *   tags        SubAccount.tags_meta / tags, Tag, tags on contacts     -> account_tags
  *   activities  Activity with a contact_id                             -> contact_activities
+ *   calendars   BookingCalendar, CalendarGroup, CalendarSchedule, CalendarPreferences, Appointment (blocked time too),
+ *               CalendarConnections (metadata, no tokens), CalendarSecrets  -> calendar tables (lib/calendars.mjs)
  *
  * Idempotent: every row is upserted by its Firestore id and only rewritten when something changed, so a re-run with
  * the same export changes nothing and a re-run with a newer export applies the differences. The session runs with
@@ -30,6 +32,7 @@ import { readCollection, collectionState } from "./lib/ndjson.mjs";
 import { newContext, mapContact, mapCompany, mapRecycleBin, mapActivity, cleanValue, TagCollector, CONTACT_COLUMNS, COMPANY_COLUMNS, ACTIVITY_COLUMNS, TAG_COLUMNS } from "./lib/map.mjs";
 import { openTarget, connectChecked, upsertSql, runUpsert, migrate, pg, assertOutsideGit } from "./lib/db.mjs";
 import { upsertUserDoc, upsertAgencyDoc, upsertSubAccountDoc, setTenantLock, upsertPlatformSetting } from "../../server/src/repo/tenancy.js";
+import { loadCalendars } from "./lib/calendars.mjs";
 
 /**
  * Importer bookkeeping (not an app table, so not a server migration): the Firestore createTime / updateTime of each
@@ -52,7 +55,7 @@ const VERSIONS_SQL = `INSERT INTO import_doc_versions (collection, id, sub_accou
     update_time = EXCLUDED.update_time, export_name = EXCLUDED.export_name, loaded_at = now()
   WHERE (import_doc_versions.update_time, import_doc_versions.sub_account_id) IS DISTINCT FROM (EXCLUDED.update_time, EXCLUDED.sub_account_id)`;
 
-export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities"];
+export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "calendars"];
 const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
 
 export function parseArgs(argv) {
@@ -383,6 +386,21 @@ export async function runLoad(opts, { log = console.log } = {}) {
         finishStats(st);
         log(`Activity: read ${st.read}, accepted ${st.accepted}, inserted ${st.inserted}, updated ${st.updated}, rejected ${sum(st.rejected)}, skipped ${sum(st.skipped)}`);
       }
+    }
+
+    /* ---- calendars (lib/calendars.mjs) ---- */
+    const calendarTablesMissing = client && only.includes("calendars") && (await client.query("SELECT to_regclass('appointments') IS NULL AS missing")).rows[0].missing;
+    if (calendarTablesMissing) {
+      // asked for by name -> stop; part of a default run -> reported (the server migrations 401/402 are not applied yet)
+      if (opts.only && opts.only !== true) throw new Error("The calendar tables are missing (run the server migrations first, or --migrate).");
+      report.calendarsNote = "calendar tables missing (server migrations 401/402 not applied): calendars not loaded";
+      log(report.calendarsNote);
+    } else if (only.includes("calendars")) {
+      await loadCalendars({
+        client, ctx, report, log, batchSize, usable, newStats, reject, accept, bump, finishStats, noteVersion, flushVersions,
+        readCollection: (key) => readCollection(dir, key, { allowPartial }),
+      });
+      if (client) await client.query("ANALYZE appointments; ANALYZE booking_calendars");
     }
 
     if (client) {

@@ -17,6 +17,7 @@ Needs `npm install` in `server/` once (`pg`, `embedded-postgres` are taken from 
 | `recyclebin` | RecycleBin `Contact_<id>` (not expired, not merge markers) | `contacts` with `deleted_at / deleted_by / deleted_via / delete_action_id`; a contact that is live in the export stays live |
 | `tags` | SubAccount `tags_meta[]` (name, colour), SubAccount `tags[]`, Tag, tags on contacts | `account_tags` (key computed by `crm_tag_key`, first spelling of the best source) |
 | `activities` | Activity with a `contact_id` | `contact_activities` (whole document in `data`, text copied to `body`) |
+| `calendars` | BookingCalendar, CalendarGroup, CalendarSchedule, CalendarPreferences, Appointment (blocked time is an Appointment with type `blocked`), CalendarConnections, CalendarSecrets `manage_links` | `booking_calendars`, `calendar_groups`, `calendar_schedules`, `calendar_preferences`, `appointments`, `calendar_connections` (metadata only, status `needs_reauth`: the Firebase tokens are sealed with a key the VPS does not have, people reconnect; a connection made on the VPS is never overwritten), `calendar_secrets` (manage-link key, so reminder links stay the same). `lib/calendars.mjs`; BookingSlotLock / OAuthStates are transient and skipped |
 
 Mapping rules (`lib/map.mjs`): ids stay the Firestore ids; text columns trimmed, `""` -> NULL; tags cleaned like the
 API (trimmed, single spaces, once each ignoring case); a legacy `dnd` channel map becomes `dnd` (= `all`) +
