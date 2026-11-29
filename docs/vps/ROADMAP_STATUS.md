@@ -10,7 +10,9 @@ Each agent updates its own lines; branch names say where the work is until it is
   (branch `vps-infra`, then `vps-deploy`). Off-site backups on hold (DECISIONS.md #2). Staging DB `nirantar_staging` (#6).
 - [~] **1. CRM core**: contacts and companies API, cursor pagination, trigram search, bulk tags, recycle bin, SSE live
   updates, outbox worker (audit, last activity) on `main`; front-end adapter behind `VITE_CONTACTS_BACKEND=postgres`.
-  Still to do: writes from the browser (branch `writes`), the Firestore -> Postgres loader (branch `importer`), CSV imports
+  Firestore -> Postgres loader + verifier `migration/importer/` (branch `importer`): tenancy, companies, contacts, Recycle
+  Bin, tags, contact activities; idempotent, no outbox events, Storage links rewritten; staging loaded for all
+  sub-accounts (production `nirantar` not loaded). Still to do: writes from the browser (branch `writes`), CSV imports
   and bulk jobs as worker jobs, smart lists, duplicates / merge, export, custom field definitions; per sub-account
   cutover (Testing first, FranNest last; DECISIONS.md #4).
 - [ ] **2. Opportunities**: Pipeline, Deal / Opportunity, OpportunityView; "only assigned data" filter in SQL (DECISIONS.md #1).
@@ -22,8 +24,10 @@ Each agent updates its own lines; branch names say where the work is until it is
 - [ ] **8. Sites, forms, memberships, documents**.
 - [ ] **9. Payments** (Razorpay; Stripe legacy read-only).
 - [~] **10. Tenancy, users, team, billing locks**: reads done on branch `tenancy` (below); writes not started.
-- [~] **11. Storage / media**: export and mirror tooling on branch `migration-auth-storage` (AUTH_STORAGE.md); serving
-  from `/srv/nirantar/files` with signed URLs not built yet (DECISIONS.md #7).
+- [~] **11. Storage / media**: export and mirror tooling on branch `migration-auth-storage` (AUTH_STORAGE.md); the 11
+  objects copied to `/srv/nirantar/files/staging` (uid 1000, not web-public; `migration/importer/files-to-vps.sh`); the
+  loader rewrites stored Firebase Storage URLs to `/api/v1/files/<path>`. The files route itself (signed URLs) is not
+  built yet (DECISIONS.md #7).
 - [ ] **12. Scheduled jobs** (22 `onSchedule`): worker cron with an advisory-lock leader.
 - [ ] **13. Hosting**: Caddy serves the Vite build at `/`, API at `/api/*` on `srv2214325.hstgr.cloud` (DECISIONS.md #3).
 - [~] **14. Identity**: Phase A (Firebase ID tokens verified with Google public keys only) done on branch `tenancy`;
@@ -49,8 +53,9 @@ Done (branch `tenancy`):
 
 To do:
 
-- [ ] **Loader**: the `importer` branch calls the `upsert*` functions above for `Users`, `Agency`, `SubAccount`,
-  `TenantLock`, `SystemSettings` from the NDJSON export (suppress nothing: these tables have no outbox triggers).
+- [x] **Loader**: `migration/importer/load.mjs` (branch `importer`) calls the `upsert*` functions above for `Users`,
+  `Agency`, `SubAccount`, `TenantLock`, `SystemSettings` from the NDJSON export, in one transaction; locks no longer in
+  the export are removed. Re-run `migration/importer/to-vps.sh <export> --only tenancy` after a fresh export.
 - [ ] **Keeping Postgres in step while Firebase still owns tenancy writes**: the API must not read Firestore, so role
   changes, invitations, new sub-accounts and billing locks made in the Firebase app reach the VPS only through a fresh
   export + reload. Until the writes below move, re-run the tenancy export/load (small: ~12 users, 10 sub-accounts,

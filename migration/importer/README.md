@@ -1,0 +1,67 @@
+# Firestore export -> PostgreSQL importer
+
+Loads the read-only NDJSON export made by `migration/firestore/export.mjs` into the VPS schema
+(`server/migrations/*.sql`) and checks the result. The export is real customer data: it stays outside git
+(`C:\nirantar-migration-data\...`); reports (counts, reasons, field names, document ids of rejects) are written next to
+it in `C:\nirantar-migration-data\importer-reports\`, never into the repo. The scripts print counts only.
+
+Needs `npm install` in `server/` once (`pg`, `embedded-postgres` are taken from `server/node_modules`).
+
+## What loads where
+
+| Step | Firestore | PostgreSQL |
+| --- | --- | --- |
+| `tenancy` | Users, Agency, SubAccount, TenantLock, SystemSettings | `users` + `user_subaccount_access`, `agencies`, `sub_accounts`, `tenant_locks` (locks no longer in the export are removed), `platform_settings` via `server/src/repo/tenancy.js` |
+| `companies` | Company | `companies` (`business_email` / `business_phone` / `company` fill empty columns and stay in `extra`) |
+| `contacts` | Contact | `contacts`: columns as in `server/src/lib/contactModel.js`; address fields -> `address`; every other field -> `extra` |
+| `recyclebin` | RecycleBin `Contact_<id>` (not expired, not merge markers) | `contacts` with `deleted_at / deleted_by / deleted_via / delete_action_id`; a contact that is live in the export stays live |
+| `tags` | SubAccount `tags_meta[]` (name, colour), SubAccount `tags[]`, Tag, tags on contacts | `account_tags` (key computed by `crm_tag_key`, first spelling of the best source) |
+| `activities` | Activity with a `contact_id` | `contact_activities` (whole document in `data`, text copied to `body`) |
+
+Mapping rules (`lib/map.mjs`): ids stay the Firestore ids; text columns trimmed, `""` -> NULL; tags cleaned like the
+API (trimmed, single spaces, once each ignoring case); a legacy `dnd` channel map becomes `dnd` (= `all`) +
+`dnd_settings`; `company_id` only when the company exists in the same sub-account (otherwise kept in `extra`);
+`agency_id` copied from the sub-account when the document has none; invalid timestamps fall back to the document's
+create / update time (counted as a warning); NUL characters are removed. Firebase Storage URLs in any string (token
+URLs, `storage.googleapis.com`, `gs://`) become `/api/v1/files/<object path>` (`--files-base` to change), the stable
+files route of DECISIONS.md #7 / AUTH_STORAGE.md section 4; `--storage-manifest <_sync/manifest.jsonl>` counts links
+whose file no longer exists.
+
+Rejected (counted per reason, sample ids in the report): document without `sub_account_id`, sub-account not in the
+SubAccount export (deleted sub-accounts; `--keep-orphans` loads them anyway), malformed path / id, activity whose
+contact is not loaded or belongs to another sub-account. Skipped (not an error): activities without a contact,
+expired Recycle Bin entries, merge markers, other sub-accounts when `--sub-account` is set.
+
+Behaviour: upsert by id, only rows that changed are rewritten (`version` + 1), so re-running is safe and a newer
+export applies the differences; `--prune` also deletes rows of the loaded sub-accounts that are gone from the export.
+The session runs with `crm.suppress_outbox = on` (no audit / workflow / live-update events; the report shows
+`outboxEventsWritten`). Collections the exporter has not finished are skipped (listed as `notFinished`);
+`--allow-partial` reads their checkpointed part.
+
+## Commands
+
+```
+# dry run: counts, rejects, warnings, unknown fields; no database
+node migration/importer/load.mjs --export C:/nirantar-migration-data/firestore/<stamp> --dry-run
+
+# local copy in an embedded PostgreSQL kept outside git (port 54329, database nirantar_local)
+node migration/importer/load.mjs --export <dir> --local-pg C:/nirantar-migration-data/pg-local --migrate
+node migration/importer/verify.mjs --export <dir> --local-pg C:/nirantar-migration-data/pg-local
+
+# VPS staging (nirantar_staging only; SSH tunnel; owner-role URL read from the VPS, never printed)
+migration/importer/to-vps.sh <dir> --only tenancy,companies,contacts,recyclebin,tags
+migration/importer/to-vps.sh --verify-only <dir>
+migration/importer/files-to-vps.sh            # Storage mirror -> /srv/nirantar/files/staging (uid 1000, 750/640)
+```
+
+Options: `--sub-account <id>`, `--only <steps>`, `--batch 1000`, `--activity-types note,task`, `--report <file>`,
+`--expect-db <name>` (stop unless connected to it); the production database `nirantar` is refused unless
+`--allow-production` is given (owner decision, not yet).
+
+`verify.mjs`: per sub-account counts export vs PostgreSQL (contacts live and in the Recycle Bin, per status, per tag,
+companies, tags, activities), tenancy counts, contact tags missing from the tag list, a seeded random sample
+(`--sample 200 --seed 1`) compared column by column and as the API document vs the Firestore document, and search
+spot checks with the API's own queries (email, phone, name: found by the filter, and in the top 20). Exit code 1 on
+any difference.
+
+Tests (synthetic fixtures, real PostgreSQL): `node --test --test-concurrency=1 migration/importer/test/`.

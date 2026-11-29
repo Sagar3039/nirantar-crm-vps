@@ -1,0 +1,390 @@
+#!/usr/bin/env node
+/**
+ * Loads the read-only Firestore export (migration/firestore/export.mjs, NDJSON) into PostgreSQL.
+ *
+ *   tenancy     Users, Agency, SubAccount, TenantLock, SystemSettings   (server/src/repo/tenancy.js upserts)
+ *   companies   Company                                                -> companies
+ *   contacts    Contact                                                -> contacts
+ *   recyclebin  RecycleBin (Contact_<id>, not expired)                  -> contacts with deleted_at (Recycle Bin)
+ *   tags        SubAccount.tags_meta / tags, Tag, tags on contacts     -> account_tags
+ *   activities  Activity with a contact_id                             -> contact_activities
+ *
+ * Idempotent: every row is upserted by its Firestore id and only rewritten when something changed, so a re-run with
+ * the same export changes nothing and a re-run with a newer export applies the differences. The session runs with
+ * `crm.suppress_outbox = on`, so no outbox events (audit, workflows, live updates) fire. Unknown fields stay in the
+ * rows' jsonb (`extra` / `data`), rejected documents are counted with their reason, Firebase Storage links are
+ * rewritten to the VPS files route (docs/vps/AUTH_STORAGE.md section 4).
+ *
+ * Usage (see migration/importer/README.md):
+ *   node migration/importer/load.mjs --export <dir> --dry-run
+ *   node migration/importer/load.mjs --export <dir> --local-pg C:\nirantar-migration-data\pg-local --migrate
+ *   IMPORT_DATABASE_URL=... node migration/importer/load.mjs --export <dir> --expect-db nirantar_staging
+ * Options: --sub-account <id>  --only tenancy,companies,contacts,recyclebin,tags,activities  --batch 1000
+ *   --allow-partial  --keep-orphans  --activity-types note,task  --files-base /api/v1/files/  --storage-manifest <file>
+ *   --prune (delete rows of the loaded sub-accounts that are no longer in the export)  --report <file>  --via host:port
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { readCollection, collectionState } from "./lib/ndjson.mjs";
+import { newContext, mapContact, mapCompany, mapRecycleBin, mapActivity, cleanValue, TagCollector, CONTACT_COLUMNS, COMPANY_COLUMNS, ACTIVITY_COLUMNS, TAG_COLUMNS } from "./lib/map.mjs";
+import { openTarget, connectChecked, upsertSql, runUpsert, migrate, pg, assertOutsideGit } from "./lib/db.mjs";
+import { upsertUserDoc, upsertAgencyDoc, upsertSubAccountDoc, setTenantLock, upsertPlatformSetting } from "../../server/src/repo/tenancy.js";
+
+export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities"];
+const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
+
+export function parseArgs(argv) {
+  const o = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!a.startsWith("--")) continue;
+    const k = a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+    const next = argv[i + 1];
+    if (next === undefined || next.startsWith("--")) o[k] = true;
+    else { o[k] = next; i++; }
+  }
+  return o;
+}
+
+/** Reads the storage mirror manifest (object names only) so links to files that no longer exist can be counted. */
+function knownObjects(file) {
+  if (!file) return null;
+  const set = new Set();
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    try { const r = JSON.parse(line); if (r.name) set.add(r.name); } catch { /* skip */ }
+  }
+  return set;
+}
+
+function newStats() {
+  return { read: 0, accepted: 0, inserted: 0, updated: 0, unchanged: 0, rejected: {}, skipped: {}, warnings: {}, extraFields: {}, rejectSamples: {} };
+}
+const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
+function reject(st, reason, id) {
+  bump(st.rejected, reason);
+  const s = (st.rejectSamples[reason] ||= []);
+  if (s.length < 20 && id) s.push(id);
+}
+function accept(st, m, extraKey) {
+  st.accepted++;
+  for (const w of m.warnings || []) bump(st.warnings, w);
+  const extra = m.row[extraKey];
+  if (extra) for (const k of Object.keys(extra)) bump(st.extraFields, k);
+}
+function finishStats(st) {
+  st.unchanged = st.accepted - st.inserted - st.updated;
+  const top = Object.entries(st.extraFields).sort((a, b) => b[1] - a[1]);
+  st.extraFieldNames = top.length;
+  st.extraFields = Object.fromEntries(top.slice(0, 60));
+  return st;
+}
+
+/**
+ * Runs the load. `opts` as parsed from the command line; `log` gets progress lines (counts only, never values).
+ * Returns the report object.
+ */
+export async function runLoad(opts, { log = console.log } = {}) {
+  const dir = path.resolve(String(opts.export || ""));
+  if (!opts.export || !fs.existsSync(dir)) throw new Error("--export <dir> (a Firestore export folder) is required.");
+  const dry = !!opts.dryRun;
+  const batchSize = Math.max(1, Number(opts.batch || 1000));
+  const allowPartial = !!opts.allowPartial;
+  const only = opts.only && opts.only !== true ? String(opts.only).split(",").map((s) => s.trim()) : STEPS;
+  for (const s of only) if (!STEPS.includes(s)) throw new Error(`Unknown step ${s}; steps: ${STEPS.join(", ")}`);
+  const onlySub = opts.subAccount && opts.subAccount !== true ? String(opts.subAccount) : null;
+  const activityTypes = opts.activityTypes && opts.activityTypes !== true ? new Set(String(opts.activityTypes).split(",").map((s) => s.trim())) : null;
+  if (opts.prune && (allowPartial || dry)) throw new Error("--prune needs finished collections and a real load (not --allow-partial / --dry-run).");
+
+  const ctx = newContext({ onlySub, keepOrphans: !!opts.keepOrphans, files: { base: opts.filesBase && opts.filesBase !== true ? opts.filesBase : "/api/v1/files/", known: knownObjects(opts.storageManifest) } });
+  const report = { startedAt: new Date().toISOString(), export: dir, mode: dry ? "dry-run" : "load", subAccount: onlySub, steps: only, collections: {}, notFinished: [] };
+
+  // what is finished in the export
+  const usable = (key) => {
+    const st = collectionState(dir, key);
+    if (!st.exists) return "missing";
+    if (!st.done && !allowPartial) { if (!report.notFinished.includes(key)) report.notFinished.push(key); return "unfinished"; }
+    return "ok";
+  };
+
+  // sub-accounts first: scope checks need them whatever the steps
+  if (usable("SubAccount") !== "ok") throw new Error("SubAccount is missing or unfinished in the export.");
+  const subDocs = [];
+  for await (const r of readCollection(dir, "SubAccount", { allowPartial })) {
+    if (r._bad || !r.id || !r.data) continue;
+    subDocs.push(r);
+    ctx.subAccounts.set(r.id, { agency_id: typeof r.data.agency_id === "string" ? r.data.agency_id : null });
+  }
+  if (onlySub && !ctx.subAccounts.has(onlySub)) throw new Error(`Sub-account ${onlySub} is not in the SubAccount export.`);
+
+  let client = null;
+  let stop = async () => {};
+  if (!dry) {
+    const t = await openTarget(opts);
+    stop = t.stop;
+    if (opts.migrate) {
+      const pool = new pg.Pool({ connectionString: t.url, max: 1 });
+      try { const applied = await migrate(pool); log(`migrations applied: ${applied.length}`); } finally { await pool.end(); }
+    }
+    const c = await connectChecked(t.url, { expectDb: opts.expectDb && opts.expectDb !== true ? opts.expectDb : null, allowProduction: !!opts.allowProduction, needTables: ["contacts", "companies", "account_tags", "contact_activities", "users", "sub_accounts", "outbox"] });
+    client = c.client;
+    report.database = c.database;
+    await client.query("SET crm.suppress_outbox = on");
+    await client.query("SET synchronous_commit = off");
+    await client.query("SET statement_timeout = 0");
+    report.outboxBefore = Number((await client.query("SELECT coalesce(max(id), 0) AS m FROM outbox")).rows[0].m);
+  }
+
+  const tags = new TagCollector();
+  const contactSubs = dry ? new Map() : null; // dry-run: id -> sub for the activity check
+  const seen = { contacts: opts.prune ? new Set() : null, companies: opts.prune ? new Set() : null };
+
+  try {
+    /* ---- tenancy ---- */
+    if (only.includes("tenancy")) {
+      const missing = TENANCY.filter((k) => usable(k) !== "ok");
+      if (missing.length) throw new Error(`Tenancy collections not usable: ${missing.join(", ")}`);
+      if (client) await client.query("BEGIN");
+      try {
+        for (const key of TENANCY) {
+          const st = (report.collections[key] = newStats());
+          const lockIds = [];
+          const docs = key === "SubAccount" ? subDocs : readCollection(dir, key, { allowPartial });
+          for await (const r of docs) {
+            st.read++;
+            if (r._bad) { reject(st, r._bad); continue; }
+            if (!r.id || !r.data || r.path !== `${key}/${r.id}`) { reject(st, `path is not ${key}/{id}`, r.id); continue; }
+            const doc = cleanValue(r.data, ctx);
+            st.accepted++;
+            if (!client) continue;
+            if (key === "Users") await upsertUserDoc(client, r.id, doc);
+            else if (key === "Agency") await upsertAgencyDoc(client, r.id, doc);
+            else if (key === "SubAccount") await upsertSubAccountDoc(client, r.id, doc);
+            else if (key === "TenantLock") { await setTenantLock(client, r.id, true, typeof doc.reason === "string" ? doc.reason : null); lockIds.push(r.id); }
+            else if (key === "SystemSettings") await upsertPlatformSetting(client, r.id, doc);
+            st.updated++; // tenancy rows are replaced as a whole ("upserted")
+          }
+          if (key === "TenantLock" && client) {
+            // a lock lifted in Firebase must not stay on the VPS
+            const del = await client.query("DELETE FROM tenant_locks WHERE NOT (id = ANY($1::text[]))", [lockIds]);
+            st.removedStale = del.rowCount;
+          }
+          st.upserted = st.updated; st.updated = 0;
+          finishStats(st); st.unchanged = 0;
+          log(`${key}: ${st.accepted} ${dry ? "valid" : "upserted"}${Object.keys(st.rejected).length ? `, rejected ${JSON.stringify(st.rejected)}` : ""}`);
+        }
+        if (client) await client.query("COMMIT");
+      } catch (e) { if (client) await client.query("ROLLBACK").catch(() => {}); throw e; }
+    }
+    for (const r of subDocs) if (!onlySub || r.id === onlySub) tags.addSubAccount(r.id, r.data);
+
+    /* ---- companies (also needed for contacts' company_id) ---- */
+    const needCompanies = only.includes("companies") || only.includes("contacts") || only.includes("recyclebin");
+    if (needCompanies && usable("Company") === "ok") {
+      const st = (report.collections.Company = newStats());
+      const sql = upsertSql("companies", COMPANY_COLUMNS, { bump: true });
+      let batch = [];
+      const flush = async () => {
+        if (client && only.includes("companies")) { const r = await runUpsert(client, sql, batch); st.inserted += r.inserted; st.updated += r.updated; }
+        batch = [];
+      };
+      for await (const r of readCollection(dir, "Company", { allowPartial })) {
+        st.read++;
+        if (r._bad) { reject(st, r._bad); continue; }
+        const m = mapCompany(r, ctx);
+        if (m.skip) { bump(st.skipped, m.skip); continue; }
+        if (m.reject) { reject(st, m.reject, r.id); continue; }
+        accept(st, m, "extra");
+        ctx.companies.set(m.row.id, m.row.sub_account_id);
+        seen.companies?.add(m.row.id);
+        batch.push(m.row);
+        if (batch.length >= batchSize) await flush();
+      }
+      await flush();
+      if (client && !only.includes("companies")) {
+        // companies not loaded in this run: the ones already in the database count for company_id
+        for (const x of (await client.query("SELECT id, sub_account_id FROM companies")).rows) ctx.companies.set(x.id, x.sub_account_id);
+      }
+      finishStats(st);
+      if (!only.includes("companies")) report.collections.Company.note = "mapped only (step not selected)";
+      log(`Company: read ${st.read}, accepted ${st.accepted}, inserted ${st.inserted}, updated ${st.updated}, rejected ${sum(st.rejected)}`);
+    }
+
+    /* ---- contacts and the Recycle Bin ---- */
+    const contactPass = async (key, mapper, { binOnly }) => {
+      const st = (report.collections[key] = newStats());
+      const sql = binOnly
+        ? upsertSql("contacts", CONTACT_COLUMNS, { bump: true, onlyWhere: "contacts.deleted_at IS NOT NULL" })
+        : upsertSql("contacts", CONTACT_COLUMNS, { bump: true });
+      let batch = [];
+      let ids = new Set();
+      const flush = async () => {
+        if (client && batch.length) { const r = await runUpsert(client, sql, batch); st.inserted += r.inserted; st.updated += r.updated; }
+        batch = []; ids = new Set();
+      };
+      let lastLog = Date.now();
+      for await (const r of readCollection(dir, key, { allowPartial })) {
+        st.read++;
+        if (r._bad) { reject(st, r._bad); continue; }
+        const m = mapper(r, ctx);
+        if (m.skip) { bump(st.skipped, m.skip); continue; }
+        if (m.reject) { reject(st, m.reject, r.id); continue; }
+        if (ids.has(m.row.id)) await flush();
+        accept(st, m, "extra");
+        ids.add(m.row.id);
+        tags.addContactTags(m.row.sub_account_id, m.row.tags); // Recycle Bin contacts too: a restore brings their tags back
+        if (contactSubs && !(binOnly && contactSubs.has(m.row.id))) contactSubs.set(m.row.id, m.row.sub_account_id);
+        seen.contacts?.add(m.row.id);
+        batch.push(m.row);
+        if (batch.length >= batchSize) await flush();
+        if (Date.now() - lastLog > 15000) { lastLog = Date.now(); log(`  ${key}: ${st.read} read, ${st.accepted} accepted`); }
+      }
+      await flush();
+      finishStats(st);
+      log(`${key}: read ${st.read}, accepted ${st.accepted}, inserted ${st.inserted}, updated ${st.updated}, unchanged ${dry ? "-" : st.unchanged}, rejected ${sum(st.rejected)}, skipped ${sum(st.skipped)}`);
+    };
+    if (only.includes("contacts")) {
+      if (usable("Contact") === "ok") await contactPass("Contact", (r) => mapContact(r, ctx), { binOnly: false });
+      else log(`Contact: not loaded (${usable("Contact")})`);
+    }
+    if (only.includes("recyclebin")) {
+      const u = usable("RecycleBin");
+      if (u === "ok") await contactPass("RecycleBin", (r) => mapRecycleBin(r, ctx), { binOnly: true });
+      else { report.collections.RecycleBin = { note: u === "missing" ? "not in the export (no deleted contacts kept)" : "export not finished" }; log(`RecycleBin: ${report.collections.RecycleBin.note}`); }
+    }
+
+    /* ---- prune: rows of the loaded sub-accounts that are gone from the export ---- */
+    if (opts.prune && client) {
+      const subs = onlySub ? [onlySub] : [...ctx.subAccounts.keys()];
+      report.pruned = {};
+      for (const [table, set, step] of [["contacts", seen.contacts, "contacts"], ["companies", seen.companies, "companies"]]) {
+        if (!only.includes(step)) continue;
+        await client.query(`CREATE TEMP TABLE IF NOT EXISTS import_seen (id text PRIMARY KEY)`);
+        await client.query("TRUNCATE import_seen");
+        const all = [...set];
+        for (let i = 0; i < all.length; i += 10000) await client.query("INSERT INTO import_seen SELECT unnest($1::text[]) ON CONFLICT DO NOTHING", [all.slice(i, i + 10000)]);
+        const del = await client.query(`DELETE FROM ${table} t WHERE t.sub_account_id = ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM import_seen s WHERE s.id = t.id)`, [subs]);
+        report.pruned[table] = del.rowCount;
+      }
+      log(`pruned: ${JSON.stringify(report.pruned)}`);
+    }
+
+    /* ---- tags ---- */
+    if (only.includes("tags")) {
+      if (usable("Tag") === "ok") {
+        for await (const r of readCollection(dir, "Tag", { allowPartial })) {
+          if (r._bad || !r.data) continue;
+          const sub = r.data.sub_account_id;
+          if (!ctx.subAccounts.has(sub) || (onlySub && sub !== onlySub)) continue;
+          tags.addTagDoc(r.data);
+        }
+      }
+      if (!only.includes("contacts")) report.tagsNote = "tags on contacts were not read (contacts step not selected)";
+      const rows = tags.rows();
+      const st = (report.collections.account_tags = newStats());
+      st.read = rows.length; st.accepted = rows.length; st.sources = tags.counts;
+      if (client) {
+        // the key is computed by PostgreSQL (crm_tag_key), exactly as the API does; one row per key
+        const sql = `INSERT INTO account_tags (sub_account_id, tag_key, name, color, created_at)
+          SELECT DISTINCT ON (x.sub_account_id, crm_tag_key(x.name)) x.sub_account_id, crm_tag_key(x.name), x.name, x.color, x.created_at
+            FROM jsonb_to_recordset($1::jsonb) AS x(sub_account_id text, tag_key text, name text, color text, created_at timestamptz)
+           WHERE crm_tag_key(x.name) <> ''
+           ORDER BY x.sub_account_id, crm_tag_key(x.name)
+          ON CONFLICT (sub_account_id, tag_key) DO UPDATE SET name = EXCLUDED.name, color = EXCLUDED.color
+           WHERE (account_tags.name, account_tags.color) IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.color)
+          RETURNING (xmax = 0) AS inserted`;
+        for (let i = 0; i < rows.length; i += 5000) { const r = await runUpsert(client, sql, rows.slice(i, i + 5000)); st.inserted += r.inserted; st.updated += r.updated; }
+      }
+      finishStats(st);
+      log(`account_tags: ${rows.length} tags (sources ${JSON.stringify(tags.counts)}), inserted ${st.inserted}, updated ${st.updated}`);
+    }
+
+    /* ---- activities ---- */
+    if (only.includes("activities")) {
+      const u = usable("Activity");
+      if (u !== "ok") { report.collections.Activity = { note: u === "missing" ? "not in the export" : "export not finished (not loaded)" }; log(`Activity: ${report.collections.Activity.note}`); }
+      else {
+        const st = (report.collections.Activity = newStats());
+        const sql = upsertSql("contact_activities", ACTIVITY_COLUMNS);
+        let dryContacts = contactSubs;
+        if (dry && !only.includes("contacts")) {
+          dryContacts = new Map();
+          for await (const r of readCollection(dir, "Contact", { allowPartial: true })) if (r.data?.sub_account_id) dryContacts.set(r.id, r.data.sub_account_id);
+        }
+        let raw = [];
+        const flush = async () => {
+          let lookup;
+          if (client) {
+            const cids = [...new Set(raw.map((r) => r.data?.contact_id).filter((x) => typeof x === "string" && x))];
+            const res = cids.length ? await client.query("SELECT id, sub_account_id FROM contacts WHERE id = ANY($1::text[])", [cids]) : { rows: [] };
+            const m = new Map(res.rows.map((x) => [x.id, x.sub_account_id]));
+            lookup = (id) => m.get(id);
+          } else lookup = (id) => dryContacts.get(id);
+          const rows = [];
+          const ids = new Set();
+          for (const r of raw) {
+            const m = mapActivity(r, ctx, lookup, { types: activityTypes });
+            if (m.skip) { bump(st.skipped, m.skip); continue; }
+            if (m.reject) { reject(st, m.reject, r.id); continue; }
+            if (ids.has(m.row.id)) { reject(st, "duplicate id in export", r.id); continue; }
+            ids.add(m.row.id);
+            accept(st, m, "data");
+            rows.push(m.row);
+          }
+          if (client && rows.length) { const res = await runUpsert(client, sql, rows); st.inserted += res.inserted; st.updated += res.updated; }
+          raw = [];
+        };
+        let lastLog = Date.now();
+        for await (const r of readCollection(dir, "Activity", { allowPartial })) {
+          st.read++;
+          if (r._bad) { reject(st, r._bad); continue; }
+          raw.push(r);
+          if (raw.length >= batchSize) await flush();
+          if (Date.now() - lastLog > 15000) { lastLog = Date.now(); log(`  Activity: ${st.read} read, ${st.accepted} accepted`); }
+        }
+        await flush();
+        st.extraFieldNames = Object.keys(st.extraFields).length;
+        finishStats(st);
+        log(`Activity: read ${st.read}, accepted ${st.accepted}, inserted ${st.inserted}, updated ${st.updated}, rejected ${sum(st.rejected)}, skipped ${sum(st.skipped)}`);
+      }
+    }
+
+    if (client) {
+      report.outboxAfter = Number((await client.query("SELECT coalesce(max(id), 0) AS m FROM outbox")).rows[0].m);
+      report.outboxEventsWritten = report.outboxAfter - report.outboxBefore;
+      await client.query("ANALYZE contacts; ANALYZE companies; ANALYZE account_tags; ANALYZE contact_activities");
+    }
+  } finally {
+    if (client) await client.end().catch(() => {});
+    await stop();
+  }
+  const u = ctx.urls.stats;
+  report.storageLinks = { stringsRewritten: u.strings, links: u.links, missingFiles: u.missing };
+  report.finishedAt = new Date().toISOString();
+  return report;
+}
+
+const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+
+export function writeReport(report, file, dir) {
+  const out = file && file !== true ? path.resolve(file) : path.join(path.resolve(dir, "..", "..", "importer-reports"), `load-${report.startedAt.replace(/[:.]/g, "-").slice(0, 19)}${report.mode === "dry-run" ? "-dry" : ""}.json`);
+  assertOutsideGit(path.dirname(out));
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, JSON.stringify(report, null, 1));
+  return out;
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isMain) {
+  const opts = parseArgs(process.argv.slice(2));
+  const t0 = Date.now();
+  runLoad(opts)
+    .then((report) => {
+      const file = writeReport(report, opts.report, opts.export);
+      console.log(`\n${report.mode} finished in ${Math.round((Date.now() - t0) / 1000)} s; outbox events written: ${report.outboxEventsWritten ?? "-"}; storage links rewritten: ${report.storageLinks.links} (missing files ${report.storageLinks.missingFiles})`);
+      if (report.notFinished.length) console.log(`not finished in the export (skipped): ${report.notFinished.join(", ")}`);
+      console.log(`report: ${file}`);
+    })
+    .catch((e) => { console.error(`load failed: ${e.message}`); process.exitCode = 1; });
+}
