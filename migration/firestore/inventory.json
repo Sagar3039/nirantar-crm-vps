@@ -176,7 +176,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -218,7 +219,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 909,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Activity",
@@ -233,531 +241,924 @@
     "user_id": 0.2
    },
    "schema": {
-    "docsScanned": 500,
+    "docsScanned": 408967,
     "overflow": false,
     "dynamicKeyMaps": [],
     "fields": [
      {
       "path": "action",
-      "presentPct": 1,
+      "presentPct": 0,
       "types": {
-       "string": 5
+       "string": 28
       }
      },
      {
       "path": "agency_id",
-      "presentPct": 0.4,
+      "presentPct": 0,
+      "types": {
+       "string": 23
+      }
+     },
+     {
+      "path": "appointment_id",
+      "presentPct": 0,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "assignee_id",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "assignee_name",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "associated_objects",
+      "presentPct": 0,
+      "types": {
+       "array": 1
+      }
+     },
+     {
+      "path": "associated_objects[]",
+      "presentPct": 0,
+      "types": {
+       "map": 1
+      }
+     },
+     {
+      "path": "associated_objects[].id",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "associated_objects[].name",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "associated_objects[].subtitle",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "associated_objects[].type",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "automated",
+      "presentPct": 0.6,
+      "types": {
+       "boolean": 2452
+      }
+     },
+     {
+      "path": "automation_id",
+      "presentPct": 0,
+      "types": {
+       "string": 112
+      }
+     },
+     {
+      "path": "automation_name",
+      "presentPct": 0,
+      "types": {
+       "string": 112
+      }
+     },
+     {
+      "path": "automation_run_id",
+      "presentPct": 0,
+      "types": {
+       "string": 112
+      }
+     },
+     {
+      "path": "bulk_action_id",
+      "presentPct": 0.6,
+      "types": {
+       "string": 2259
+      }
+     },
+     {
+      "path": "bulk_recipient_id",
+      "presentPct": 0.6,
+      "types": {
+       "string": 2257
+      }
+     },
+     {
+      "path": "campaign_id",
+      "presentPct": 0,
+      "types": {
+       "string": 8
+      }
+     },
+     {
+      "path": "campaign_recipient_id",
+      "presentPct": 0,
       "types": {
        "string": 2
       }
      },
      {
-      "path": "automated",
-      "presentPct": 93.6,
+      "path": "channel_thread_id",
+      "presentPct": 0,
       "types": {
-       "boolean": 468
+       "string": 3
       }
      },
      {
-      "path": "automation_id",
-      "presentPct": 4.6,
+      "path": "company_id",
+      "presentPct": 0,
       "types": {
-       "string": 23
+       "null": 1
       }
      },
      {
-      "path": "automation_name",
-      "presentPct": 4.6,
+      "path": "completed",
+      "presentPct": 0,
       "types": {
-       "string": 23
+       "boolean": 2
       }
      },
      {
-      "path": "automation_run_id",
-      "presentPct": 4.6,
+      "path": "completed_at",
+      "presentPct": 0,
       "types": {
-       "string": 23
-      }
-     },
-     {
-      "path": "bulk_action_id",
-      "presentPct": 86,
-      "types": {
-       "string": 430
-      }
-     },
-     {
-      "path": "bulk_recipient_id",
-      "presentPct": 86,
-      "types": {
-       "string": 430
+       "null": 1
       }
      },
      {
       "path": "completedAt",
-      "presentPct": 0.8,
+      "presentPct": 0,
       "types": {
-       "string": 4
+       "string": 23
       }
      },
      {
       "path": "contact_email",
-      "presentPct": 0.2,
+      "presentPct": 0,
       "types": {
-       "string": 1
+       "string": 2
       }
      },
      {
       "path": "contact_id",
-      "presentPct": 99,
+      "presentPct": 100,
       "types": {
-       "string": 493,
-       "null": 2
+       "string": 408903,
+       "null": 36
       }
      },
      {
       "path": "contact_name",
-      "presentPct": 98.4,
+      "presentPct": 100,
       "types": {
-       "string": 492
+       "string": 408925
       }
      },
      {
       "path": "created_at",
-      "presentPct": 0.2,
+      "presentPct": 99.2,
       "types": {
-       "string": 1
+       "string": 405855
+      }
+     },
+     {
+      "path": "created_by",
+      "presentPct": 0,
+      "types": {
+       "string": 5
       }
      },
      {
       "path": "created_date",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 408967
       }
      },
      {
       "path": "deal_id",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
-       "string": 2
+       "string": 17
       }
      },
      {
       "path": "delivered_at",
-      "presentPct": 43.8,
+      "presentPct": 0.3,
       "types": {
-       "string": 219
+       "string": 1123
       }
      },
      {
       "path": "description",
-      "presentPct": 99,
+      "presentPct": 100,
       "types": {
-       "string": 495
+       "string": 408939
       }
      },
      {
       "path": "direction",
-      "presentPct": 97.2,
+      "presentPct": 0.7,
       "types": {
-       "string": 486
+       "string": 3017
+      }
+     },
+     {
+      "path": "disposition",
+      "presentPct": 0,
+      "types": {
+       "string": 10
       }
      },
      {
       "path": "dnd_event",
-      "presentPct": 4.6,
+      "presentPct": 0,
       "types": {
-       "string": 23
+       "string": 132
       }
      },
      {
-      "path": "email",
-      "presentPct": 0.2,
-      "types": {
-       "string": 1
-      }
-     },
-     {
-      "path": "email_provider",
-      "presentPct": 0.2,
-      "types": {
-       "string": 1
-      }
-     },
-     {
-      "path": "error_code",
-      "presentPct": 6,
-      "types": {
-       "string": 30
-      }
-     },
-     {
-      "path": "errors",
-      "presentPct": 0.8,
-      "types": {
-       "integer": 4
-      }
-     },
-     {
-      "path": "failed_at",
-      "presentPct": 6,
-      "types": {
-       "string": 30
-      }
-     },
-     {
-      "path": "fileName",
-      "presentPct": 0.8,
-      "types": {
-       "string": 4
-      }
-     },
-     {
-      "path": "form_id",
-      "presentPct": 0.2,
-      "types": {
-       "string": 1
-      }
-     },
-     {
-      "path": "from_email",
-      "presentPct": 0.2,
-      "types": {
-       "string": 1
-      }
-     },
-     {
-      "path": "from_number",
-      "presentPct": 50.6,
-      "types": {
-       "string": 253
-      }
-     },
-     {
-      "path": "importedBy",
-      "presentPct": 0.8,
-      "types": {
-       "string": 4
-      }
-     },
-     {
-      "path": "importedByEmail",
-      "presentPct": 0.8,
-      "types": {
-       "string": 4
-      }
-     },
-     {
-      "path": "is_pinned",
-      "presentPct": 0.6,
-      "types": {
-       "boolean": 3
-      }
-     },
-     {
-      "path": "manual_unread_at",
-      "presentPct": 0.8,
-      "types": {
-       "null": 2,
-       "integer": 2
-      }
-     },
-     {
-      "path": "objects",
-      "presentPct": 0.8,
-      "types": {
-       "string": 4
-      }
-     },
-     {
-      "path": "owner_email",
-      "presentPct": 98.6,
-      "types": {
-       "string": 493
-      }
-     },
-     {
-      "path": "owner_name",
-      "presentPct": 92.2,
-      "types": {
-       "string": 461
-      }
-     },
-     {
-      "path": "owner_uid",
-      "presentPct": 0.4,
+      "path": "due_date",
+      "presentPct": 0,
       "types": {
        "string": 2
       }
      },
      {
-      "path": "provider_message_id",
-      "presentPct": 0.2,
+      "path": "due_datetime",
+      "presentPct": 0,
       "types": {
        "string": 1
       }
      },
      {
-      "path": "provider_sid",
-      "presentPct": 92.2,
-      "types": {
-       "string": 461
-      }
-     },
-     {
-      "path": "records",
-      "presentPct": 0.8,
-      "types": {
-       "integer": 4
-      }
-     },
-     {
-      "path": "role",
-      "presentPct": 0.2,
+      "path": "due_time",
+      "presentPct": 0,
       "types": {
        "string": 1
       }
      },
      {
-      "path": "sender_email",
-      "presentPct": 91.8,
+      "path": "duration_seconds",
+      "presentPct": 0,
       "types": {
-       "string": 459
+       "integer": 21
       }
      },
      {
-      "path": "sender_id",
-      "presentPct": 91.8,
+      "path": "email",
+      "presentPct": 0,
       "types": {
-       "string": 459
+       "string": 5
       }
      },
      {
-      "path": "sender_name",
-      "presentPct": 96.4,
+      "path": "email_account",
+      "presentPct": 0,
       "types": {
-       "string": 482
+       "string": 2
       }
      },
      {
-      "path": "sender_photo",
-      "presentPct": 1.2,
+      "path": "email_provider",
+      "presentPct": 0,
       "types": {
        "string": 6
       }
      },
      {
-      "path": "sent_at",
-      "presentPct": 22.4,
+      "path": "error_code",
+      "presentPct": 0,
       "types": {
-       "string": 112
+       "string": 154
       }
      },
      {
-      "path": "shared_with",
-      "presentPct": 0.2,
+      "path": "errors",
+      "presentPct": 0,
       "types": {
-       "array": 1
+       "integer": 23
       }
      },
      {
-      "path": "skipped",
-      "presentPct": 0.8,
-      "types": {
-       "integer": 4
-      }
-     },
-     {
-      "path": "smartListCreated",
-      "presentPct": 0.6,
-      "types": {
-       "boolean": 3
-      }
-     },
-     {
-      "path": "smartListName",
-      "presentPct": 0.6,
+      "path": "event",
+      "presentPct": 0,
       "types": {
        "string": 3
       }
      },
      {
-      "path": "source",
+      "path": "failed_at",
+      "presentPct": 0,
+      "types": {
+       "string": 154
+      }
+     },
+     {
+      "path": "fileName",
+      "presentPct": 0,
+      "types": {
+       "string": 23
+      }
+     },
+     {
+      "path": "form_id",
+      "presentPct": 0,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "from_email",
+      "presentPct": 0,
+      "types": {
+       "string": 6
+      }
+     },
+     {
+      "path": "from_number",
+      "presentPct": 0.4,
+      "types": {
+       "string": 1749
+      }
+     },
+     {
+      "path": "from_stage_id",
+      "presentPct": 0,
+      "types": {
+       "string": 7
+      }
+     },
+     {
+      "path": "has_description",
+      "presentPct": 0,
+      "types": {
+       "boolean": 1
+      }
+     },
+     {
+      "path": "has_recording",
+      "presentPct": 0,
+      "types": {
+       "boolean": 3
+      }
+     },
+     {
+      "path": "importedBy",
+      "presentPct": 0,
+      "types": {
+       "string": 23
+      }
+     },
+     {
+      "path": "importedByEmail",
+      "presentPct": 0,
+      "types": {
+       "string": 23
+      }
+     },
+     {
+      "path": "is_on_hold",
+      "presentPct": 0,
+      "types": {
+       "boolean": 1
+      }
+     },
+     {
+      "path": "is_pinned",
+      "presentPct": 0,
+      "types": {
+       "boolean": 8
+      }
+     },
+     {
+      "path": "is_recurring",
+      "presentPct": 0,
+      "types": {
+       "boolean": 1
+      }
+     },
+     {
+      "path": "last_opened_at",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "manual_unread_at",
+      "presentPct": 0,
+      "types": {
+       "null": 17,
+       "integer": 8
+      }
+     },
+     {
+      "path": "notes",
+      "presentPct": 0,
+      "types": {
+       "string": 10
+      }
+     },
+     {
+      "path": "objects",
+      "presentPct": 0,
+      "types": {
+       "string": 23
+      }
+     },
+     {
+      "path": "open_count",
+      "presentPct": 0,
+      "types": {
+       "integer": 1
+      }
+     },
+     {
+      "path": "opened_at",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "opportunity_id",
+      "presentPct": 0,
+      "types": {
+       "null": 1
+      }
+     },
+     {
+      "path": "opt_keyword",
+      "presentPct": 0,
+      "types": {
+       "string": 132
+      }
+     },
+     {
+      "path": "owner_email",
       "presentPct": 0.8,
       "types": {
-       "string": 4
+       "string": 3073
+      }
+     },
+     {
+      "path": "owner_name",
+      "presentPct": 0.6,
+      "types": {
+       "string": 2417
+      }
+     },
+     {
+      "path": "owner_uid",
+      "presentPct": 0,
+      "types": {
+       "string": 7
+      }
+     },
+     {
+      "path": "page_url",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "pipeline_id",
+      "presentPct": 0,
+      "types": {
+       "string": 14
+      }
+     },
+     {
+      "path": "provider_message_id",
+      "presentPct": 0,
+      "types": {
+       "string": 7
+      }
+     },
+     {
+      "path": "provider_sid",
+      "presentPct": 0.7,
+      "types": {
+       "string": 2870
+      }
+     },
+     {
+      "path": "read",
+      "presentPct": 0.1,
+      "types": {
+       "boolean": 343
+      }
+     },
+     {
+      "path": "read_at",
+      "presentPct": 0.1,
+      "types": {
+       "string": 343
+      }
+     },
+     {
+      "path": "recipient_id",
+      "presentPct": 0,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "recording_duration_seconds",
+      "presentPct": 0,
+      "types": {
+       "integer": 3
+      }
+     },
+     {
+      "path": "recording_notice",
+      "presentPct": 0,
+      "types": {
+       "boolean": 1
+      }
+     },
+     {
+      "path": "recording_sid",
+      "presentPct": 0,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "recording_url",
+      "presentPct": 0,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "records",
+      "presentPct": 0,
+      "types": {
+       "integer": 23
+      }
+     },
+     {
+      "path": "recovered",
+      "presentPct": 0.1,
+      "types": {
+       "boolean": 324
+      }
+     },
+     {
+      "path": "recovered_at",
+      "presentPct": 0.1,
+      "types": {
+       "string": 324
+      }
+     },
+     {
+      "path": "recurring_config",
+      "presentPct": 0,
+      "types": {
+       "map": 1
+      }
+     },
+     {
+      "path": "recurring_config.ends",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "recurring_config.ends_count",
+      "presentPct": 0,
+      "types": {
+       "integer": 1
+      }
+     },
+     {
+      "path": "recurring_config.ends_date",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "recurring_config.repeat_days",
+      "presentPct": 0,
+      "types": {
+       "array": 1
+      }
+     },
+     {
+      "path": "recurring_config.repeat_days[]",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "recurring_config.repeat_interval",
+      "presentPct": 0,
+      "types": {
+       "integer": 1
+      }
+     },
+     {
+      "path": "recurring_config.repeat_unit",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "role",
+      "presentPct": 0,
+      "types": {
+       "string": 5
+      }
+     },
+     {
+      "path": "sender_email",
+      "presentPct": 0.6,
+      "types": {
+       "string": 2408
+      }
+     },
+     {
+      "path": "sender_id",
+      "presentPct": 0.6,
+      "types": {
+       "string": 2408
+      }
+     },
+     {
+      "path": "sender_name",
+      "presentPct": 0.6,
+      "types": {
+       "string": 2541
+      }
+     },
+     {
+      "path": "sender_photo",
+      "presentPct": 0,
+      "types": {
+       "string": 35
+      }
+     },
+     {
+      "path": "sent_at",
+      "presentPct": 0.1,
+      "types": {
+       "string": 546
+      }
+     },
+     {
+      "path": "sent_by_uid",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "shared_with",
+      "presentPct": 0,
+      "types": {
+       "array": 4
+      }
+     },
+     {
+      "path": "shared_with[]",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "skipped",
+      "presentPct": 0,
+      "types": {
+       "integer": 23
+      }
+     },
+     {
+      "path": "smartListCreated",
+      "presentPct": 0,
+      "types": {
+       "boolean": 22
+      }
+     },
+     {
+      "path": "smartListName",
+      "presentPct": 0,
+      "types": {
+       "string": 13,
+       "null": 9
+      }
+     },
+     {
+      "path": "source",
+      "presentPct": 0,
+      "types": {
+       "string": 24
       }
      },
      {
       "path": "startedAt",
-      "presentPct": 0.8,
+      "presentPct": 0,
       "types": {
-       "string": 4
+       "string": 23
       }
      },
      {
       "path": "status",
-      "presentPct": 99,
+      "presentPct": 0.8,
       "types": {
-       "string": 495
+       "string": 3096
       }
      },
      {
       "path": "sub_account_id",
       "presentPct": 100,
       "types": {
-       "string": 499,
-       "null": 1
+       "string": 408955,
+       "null": 12
       }
      },
      {
       "path": "submission_id",
-      "presentPct": 0.2,
-      "types": {
-       "string": 1
-      }
-     },
-     {
-      "path": "tagsAdded",
-      "presentPct": 0.6,
-      "types": {
-       "array": 3
-      }
-     },
-     {
-      "path": "tagsAdded[]",
-      "presentPct": 0.6,
+      "presentPct": 0,
       "types": {
        "string": 3
       }
      },
      {
-      "path": "template_id",
-      "presentPct": 4.6,
+      "path": "system",
+      "presentPct": 99.2,
       "types": {
-       "string": 23
+       "boolean": 405848
+      }
+     },
+     {
+      "path": "tagsAdded",
+      "presentPct": 0,
+      "types": {
+       "array": 22
+      }
+     },
+     {
+      "path": "tagsAdded[]",
+      "presentPct": 0,
+      "types": {
+       "string": 11
+      }
+     },
+     {
+      "path": "template_id",
+      "presentPct": 0,
+      "types": {
+       "string": 109,
+       "null": 2
       }
      },
      {
       "path": "title",
-      "presentPct": 99,
+      "presentPct": 100,
       "types": {
-       "string": 495
+       "string": 408939
       }
      },
      {
       "path": "to_number",
-      "presentPct": 0.8,
+      "presentPct": 0.1,
       "types": {
-       "string": 4
+       "string": 485
+      }
+     },
+     {
+      "path": "to_stage_id",
+      "presentPct": 0,
+      "types": {
+       "string": 7
       }
      },
      {
       "path": "type",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 408967
       }
      },
      {
       "path": "updated",
-      "presentPct": 0.2,
+      "presentPct": 0,
       "types": {
-       "integer": 1
+       "integer": 14
+      }
+     },
+     {
+      "path": "updated_at",
+      "presentPct": 0,
+      "types": {
+       "string": 2
       }
      },
      {
       "path": "updated_date",
-      "presentPct": 51.8,
+      "presentPct": 0.4,
       "types": {
-       "string": 259
+       "string": 1766
       }
      },
      {
       "path": "user_id",
-      "presentPct": 0.2,
+      "presentPct": 0,
       "types": {
-       "string": 1
+       "string": 5
       }
      },
      {
       "path": "visibility",
-      "presentPct": 5,
+      "presentPct": 0,
       "types": {
-       "string": 25
+       "string": 141
       }
      },
      {
       "path": "voicemail_duration_seconds",
-      "presentPct": 0.2,
+      "presentPct": 0,
       "types": {
-       "integer": 1
+       "integer": 12
+      }
+     },
+     {
+      "path": "widget_id",
+      "presentPct": 0,
+      "types": {
+       "string": 2
       }
      },
      {
       "path": "workflowEnrolled",
-      "presentPct": 0.6,
+      "presentPct": 0,
       "types": {
-       "boolean": 3
+       "boolean": 22
       }
      },
      {
       "path": "workflowEnrolledCount",
-      "presentPct": 0.6,
+      "presentPct": 0,
       "types": {
-       "integer": 3
+       "integer": 22
       }
      },
      {
       "path": "workflowEnrollError",
-      "presentPct": 0.2,
+      "presentPct": 0,
       "types": {
-       "null": 1
+       "null": 12
       }
      },
      {
       "path": "workflowId",
-      "presentPct": 0.6,
+      "presentPct": 0,
       "types": {
-       "null": 3
+       "null": 22
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
-    "action": "<string>",
-    "automated": "<boolean>",
-    "automation_id": "<string>",
-    "automation_name": "<string>",
-    "automation_run_id": "<string>",
-    "bulk_action_id": "<string>",
-    "bulk_recipient_id": "<string>",
     "contact_id": "<string>",
     "contact_name": "<string>",
+    "created_at": "<string>",
     "created_date": "<string>",
-    "delivered_at": "<string>",
     "description": "<string>",
-    "direction": "<string>",
-    "dnd_event": "<string>",
-    "error_code": "<string>",
-    "failed_at": "<string>",
-    "from_number": "<string>",
-    "owner_email": "<string>",
-    "owner_name": "<string>",
-    "provider_sid": "<string>",
-    "sender_email": "<string>",
-    "sender_id": "<string>",
-    "sender_name": "<string>",
-    "sender_photo": "<string>",
-    "sent_at": "<string>",
-    "status": "<string>",
     "sub_account_id": "<string>",
-    "template_id": "<string>",
+    "system": "<boolean>",
     "title": "<string>",
-    "type": "<string>",
-    "updated_date": "<string>",
-    "visibility": "<string>"
+    "type": "<string>"
    },
    "code": {
     "owner": "functions/automation",
@@ -776,7 +1177,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 408967,
+    "bytes": 206020105,
+    "seconds": 1322,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Agency",
@@ -1150,7 +1558,8 @@
        "string": 6
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "announcements": [
@@ -1228,7 +1637,14 @@
     "totalDirect": 36,
     "totalLiteral": 77
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 6,
+    "bytes": 4442,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "ApiKey",
@@ -1308,7 +1724,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -1335,7 +1752,14 @@
    },
    "lifecycle": [
     "AGENCY_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 428,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Appointment",
@@ -1867,7 +2291,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -1968,7 +2393,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 34,
+    "bytes": 40975,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "AuditLog",
@@ -1982,297 +2414,1063 @@
     "agency_id": 100
    },
    "schema": {
-    "docsScanned": 500,
+    "docsScanned": 448166,
     "overflow": false,
-    "dynamicKeyMaps": [],
+    "dynamicKeyMaps": [
+     "metadata",
+     "changes[].after"
+    ],
     "fields": [
      {
       "path": "action",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448166
       }
      },
      {
       "path": "action_label",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448088
       }
      },
      {
       "path": "actor",
       "presentPct": 100,
       "types": {
-       "map": 500
+       "map": 448088
       }
      },
      {
       "path": "actor_email",
       "presentPct": 100,
       "types": {
-       "string": 499,
-       "null": 1
+       "string": 446835,
+       "null": 1331
       }
      },
      {
       "path": "actor_key",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448088
       }
      },
      {
       "path": "actor_type",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448088
       }
      },
      {
       "path": "actor_uid",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448143,
+       "null": 23
       }
      },
      {
       "path": "actor.email",
       "presentPct": 100,
       "types": {
-       "string": 499,
-       "null": 1
+       "string": 446780,
+       "null": 1308
       }
      },
      {
       "path": "actor.id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448088
       }
      },
      {
       "path": "actor.impersonated",
       "presentPct": 100,
       "types": {
-       "boolean": 500
+       "boolean": 448088
       }
      },
      {
       "path": "actor.label",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448088
       }
      },
      {
       "path": "actor.name",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448088
+      }
+     },
+     {
+      "path": "actor.ref",
+      "presentPct": 0,
+      "types": {
+       "string": 65
       }
      },
      {
       "path": "actor.role",
       "presentPct": 100,
       "types": {
-       "string": 499,
-       "null": 1
+       "string": 446684,
+       "null": 1404
       }
      },
      {
       "path": "actor.source",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448088
       }
      },
      {
       "path": "actor.type",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448088
       }
      },
      {
       "path": "agency_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448166
       }
      },
      {
       "path": "category",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448166
       }
      },
      {
       "path": "changes",
       "presentPct": 100,
       "types": {
-       "array": 500
+       "array": 448088
       }
      },
      {
       "path": "changes[]",
-      "presentPct": 100,
+      "presentPct": 99.9,
       "types": {
-       "map": 10153
+       "map": 8986205
       }
      },
      {
       "path": "changes[].after",
-      "presentPct": 100,
+      "presentPct": 99.9,
       "types": {
-       "string": 9322,
-       "array": 831
+       "string": 8236086,
+       "array": 749911,
+       "boolean": 171,
+       "integer": 26,
+       "map": 11
+      }
+     },
+     {
+      "path": "changes[].after.<key>",
+      "presentPct": 0,
+      "types": {
+       "boolean": 21,
+       "array": 3,
+       "string": 26,
+       "map": 2
+      }
+     },
+     {
+      "path": "changes[].after.<key>.at",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>.email",
+      "presentPct": 0,
+      "types": {
+       "boolean": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>.Fri",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>.guests",
+      "presentPct": 0,
+      "types": {
+       "integer": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>.host",
+      "presentPct": 0,
+      "types": {
+       "boolean": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>.Mon",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>.Sat",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>.sms",
+      "presentPct": 0,
+      "types": {
+       "boolean": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>.Sun",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>.Thu",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>.Tue",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>.Wed",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].after.<key>[]",
+      "presentPct": 0,
+      "types": {
+       "integer": 7
       }
      },
      {
       "path": "changes[].after[]",
-      "presentPct": 98.8,
+      "presentPct": 98.6,
       "types": {
-       "string": 1484
+       "string": 1326801,
+       "map": 17
+      }
+     },
+     {
+      "path": "changes[].after[].active",
+      "presentPct": 0,
+      "types": {
+       "boolean": 2
+      }
+     },
+     {
+      "path": "changes[].after[].audience",
+      "presentPct": 0,
+      "types": {
+       "string": 1,
+       "array": 1
+      }
+     },
+     {
+      "path": "changes[].after[].audience[]",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].after[].body",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "changes[].after[].category_id",
+      "presentPct": 0,
+      "types": {
+       "null": 14
+      }
+     },
+     {
+      "path": "changes[].after[].category_name",
+      "presentPct": 0,
+      "types": {
+       "string": 14
+      }
+     },
+     {
+      "path": "changes[].after[].color",
+      "presentPct": 0,
+      "types": {
+       "string": 14
+      }
+     },
+     {
+      "path": "changes[].after[].contact_count",
+      "presentPct": 0,
+      "types": {
+       "integer": 14
+      }
+     },
+     {
+      "path": "changes[].after[].created_at",
+      "presentPct": 0,
+      "types": {
+       "string": 16
+      }
+     },
+     {
+      "path": "changes[].after[].created_by",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "changes[].after[].description",
+      "presentPct": 0,
+      "types": {
+       "string": 14
+      }
+     },
+     {
+      "path": "changes[].after[].email",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].after[].id",
+      "presentPct": 0,
+      "types": {
+       "string": 16
+      }
+     },
+     {
+      "path": "changes[].after[].name",
+      "presentPct": 0,
+      "types": {
+       "string": 15
+      }
+     },
+     {
+      "path": "changes[].after[].parent_id",
+      "presentPct": 0,
+      "types": {
+       "null": 14
+      }
+     },
+     {
+      "path": "changes[].after[].parent_name",
+      "presentPct": 0,
+      "types": {
+       "string": 14
+      }
+     },
+     {
+      "path": "changes[].after[].priority",
+      "presentPct": 0,
+      "types": {
+       "integer": 1
+      }
+     },
+     {
+      "path": "changes[].after[].title",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "changes[].after[].tone",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "changes[].after[].uid",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].after[].updated_at",
+      "presentPct": 0,
+      "types": {
+       "string": 16
       }
      },
      {
       "path": "changes[].before",
-      "presentPct": 100,
+      "presentPct": 99.9,
       "types": {
-       "null": 10136,
-       "array": 17
+       "null": 8968720,
+       "array": 17332,
+       "string": 142,
+       "boolean": 5,
+       "integer": 6
       }
      },
      {
       "path": "changes[].before[]",
-      "presentPct": 3.4,
+      "presentPct": 3.9,
       "types": {
-       "string": 26
+       "string": 26174,
+       "map": 15
+      }
+     },
+     {
+      "path": "changes[].before[].active",
+      "presentPct": 0,
+      "types": {
+       "boolean": 2
+      }
+     },
+     {
+      "path": "changes[].before[].audience",
+      "presentPct": 0,
+      "types": {
+       "string": 1,
+       "array": 1
+      }
+     },
+     {
+      "path": "changes[].before[].audience[]",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "changes[].before[].body",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "changes[].before[].category_id",
+      "presentPct": 0,
+      "types": {
+       "null": 13
+      }
+     },
+     {
+      "path": "changes[].before[].category_name",
+      "presentPct": 0,
+      "types": {
+       "string": 9
+      }
+     },
+     {
+      "path": "changes[].before[].color",
+      "presentPct": 0,
+      "types": {
+       "string": 9
+      }
+     },
+     {
+      "path": "changes[].before[].contact_count",
+      "presentPct": 0,
+      "types": {
+       "integer": 9
+      }
+     },
+     {
+      "path": "changes[].before[].created_at",
+      "presentPct": 0,
+      "types": {
+       "string": 15
+      }
+     },
+     {
+      "path": "changes[].before[].created_by",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "changes[].before[].description",
+      "presentPct": 0,
+      "types": {
+       "string": 9
+      }
+     },
+     {
+      "path": "changes[].before[].id",
+      "presentPct": 0,
+      "types": {
+       "string": 15
+      }
+     },
+     {
+      "path": "changes[].before[].name",
+      "presentPct": 0,
+      "types": {
+       "string": 13
+      }
+     },
+     {
+      "path": "changes[].before[].parent_id",
+      "presentPct": 0,
+      "types": {
+       "null": 9
+      }
+     },
+     {
+      "path": "changes[].before[].parent_name",
+      "presentPct": 0,
+      "types": {
+       "string": 9
+      }
+     },
+     {
+      "path": "changes[].before[].title",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "changes[].before[].tone",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "changes[].before[].updated_at",
+      "presentPct": 0,
+      "types": {
+       "string": 11
       }
      },
      {
       "path": "changes[].field",
-      "presentPct": 100,
+      "presentPct": 99.9,
       "types": {
-       "string": 10153
+       "string": 8986205
       }
      },
      {
       "path": "changes[].label",
-      "presentPct": 100,
+      "presentPct": 99.9,
       "types": {
-       "string": 10153
+       "string": 8986205
       }
      },
      {
       "path": "created_at",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448166
       }
      },
      {
       "path": "document_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448087,
+       "null": 1
       }
      },
      {
       "path": "document_name",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448068,
+       "null": 20
       }
      },
      {
       "path": "expires_at",
       "presentPct": 100,
       "types": {
-       "timestamp": 500
+       "timestamp": 448088
       }
      },
      {
       "path": "links",
       "presentPct": 100,
       "types": {
-       "null": 500
+       "null": 447881,
+       "map": 207
+      }
+     },
+     {
+      "path": "links.activity_id",
+      "presentPct": 0,
+      "types": {
+       "string": 29
+      }
+     },
+     {
+      "path": "links.bulk_action_id",
+      "presentPct": 0,
+      "types": {
+       "string": 153
+      }
+     },
+     {
+      "path": "links.contact_id",
+      "presentPct": 0,
+      "types": {
+       "string": 47
+      }
+     },
+     {
+      "path": "links.workflow_id",
+      "presentPct": 0,
+      "types": {
+       "string": 7
       }
      },
      {
       "path": "metadata",
       "presentPct": 100,
       "types": {
-       "map": 479,
+       "map": 423328,
+       "null": 24838
+      }
+     },
+     {
+      "path": "metadata.<key>",
+      "presentPct": 90.5,
+      "types": {
+       "string": 406361,
+       "null": 11,
+       "array": 17417,
+       "integer": 238,
+       "map": 113,
+       "boolean": 9
+      }
+     },
+     {
+      "path": "metadata.<key>.allow_duplicates",
+      "presentPct": 0,
+      "types": {
+       "boolean": 5
+      }
+     },
+     {
+      "path": "metadata.<key>.changed",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "metadata.<key>.channel",
+      "presentPct": 0,
+      "types": {
+       "string": 16
+      }
+     },
+     {
+      "path": "metadata.<key>.clicked",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
+      }
+     },
+     {
+      "path": "metadata.<key>.confirmed_at",
+      "presentPct": 0,
+      "types": {
+       "string": 15
+      }
+     },
+     {
+      "path": "metadata.<key>.confirmed_by",
+      "presentPct": 0,
+      "types": {
+       "string": 15
+      }
+     },
+     {
+      "path": "metadata.<key>.confirmed_by_uid",
+      "presentPct": 0,
+      "types": {
+       "string": 15
+      }
+     },
+     {
+      "path": "metadata.<key>.conversations",
+      "presentPct": 0,
+      "types": {
+       "integer": 1
+      }
+     },
+     {
+      "path": "metadata.<key>.created",
+      "presentPct": 0,
+      "types": {
+       "integer": 23
+      }
+     },
+     {
+      "path": "metadata.<key>.currency",
+      "presentPct": 0,
+      "types": {
+       "string": 4
+      }
+     },
+     {
+      "path": "metadata.<key>.deleted",
+      "presentPct": 0,
+      "types": {
+       "integer": 8
+      }
+     },
+     {
+      "path": "metadata.<key>.delivered",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
+      }
+     },
+     {
+      "path": "metadata.<key>.dial_codes",
+      "presentPct": 0,
+      "types": {
+       "array": 5
+      }
+     },
+     {
+      "path": "metadata.<key>.dial_codes[]",
+      "presentPct": 0,
+      "types": {
+       "string": 10
+      }
+     },
+     {
+      "path": "metadata.<key>.duplicates",
+      "presentPct": 0,
+      "types": {
+       "integer": 21
+      }
+     },
+     {
+      "path": "metadata.<key>.eligible",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
+      }
+     },
+     {
+      "path": "metadata.<key>.failed",
+      "presentPct": 0,
+      "types": {
+       "integer": 49
+      }
+     },
+     {
+      "path": "metadata.<key>.file_name",
+      "presentPct": 0,
+      "types": {
+       "string": 21
+      }
+     },
+     {
+      "path": "metadata.<key>.mode",
+      "presentPct": 0,
+      "types": {
+       "string": 37
+      }
+     },
+     {
+      "path": "metadata.<key>.no_match",
+      "presentPct": 0,
+      "types": {
+       "integer": 21
+      }
+     },
+     {
+      "path": "metadata.<key>.objects",
+      "presentPct": 0,
+      "types": {
+       "array": 5
+      }
+     },
+     {
+      "path": "metadata.<key>.objects[]",
+      "presentPct": 0,
+      "types": {
+       "string": 5
+      }
+     },
+     {
+      "path": "metadata.<key>.op",
+      "presentPct": 0,
+      "types": {
+       "string": 17
+      }
+     },
+     {
+      "path": "metadata.<key>.opened",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
+      }
+     },
+     {
+      "path": "metadata.<key>.operation",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "metadata.<key>.pipeline_id",
+      "presentPct": 0,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "metadata.<key>.pipeline_name",
+      "presentPct": 0,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "metadata.<key>.processed",
+      "presentPct": 0,
+      "types": {
+       "integer": 49
+      }
+     },
+     {
+      "path": "metadata.<key>.replied",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
+      }
+     },
+     {
+      "path": "metadata.<key>.restricted_uid",
+      "presentPct": 0,
+      "types": {
+       "null": 4
+      }
+     },
+     {
+      "path": "metadata.<key>.schedule",
+      "presentPct": 0,
+      "types": {
+       "string": 15
+      }
+     },
+     {
+      "path": "metadata.<key>.sent",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
+      }
+     },
+     {
+      "path": "metadata.<key>.skipped",
+      "presentPct": 0,
+      "types": {
+       "integer": 49
+      }
+     },
+     {
+      "path": "metadata.<key>.smart_list",
+      "presentPct": 0,
+      "types": {
+       "string": 16,
+       "null": 5
+      }
+     },
+     {
+      "path": "metadata.<key>.stage",
+      "presentPct": 0,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "metadata.<key>.stage_id",
+      "presentPct": 0,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "metadata.<key>.succeeded",
+      "presentPct": 0,
+      "types": {
+       "integer": 49
+      }
+     },
+     {
+      "path": "metadata.<key>.tags",
+      "presentPct": 0,
+      "types": {
+       "array": 22
+      }
+     },
+     {
+      "path": "metadata.<key>.tags[]",
+      "presentPct": 0,
+      "types": {
+       "string": 12
+      }
+     },
+     {
+      "path": "metadata.<key>.total",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
+      }
+     },
+     {
+      "path": "metadata.<key>.unchanged",
+      "presentPct": 0,
+      "types": {
+       "integer": 1
+      }
+     },
+     {
+      "path": "metadata.<key>.undelivered",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
+      }
+     },
+     {
+      "path": "metadata.<key>.unsubscribed",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
+      }
+     },
+     {
+      "path": "metadata.<key>.updated",
+      "presentPct": 0,
+      "types": {
+       "integer": 21
+      }
+     },
+     {
+      "path": "metadata.<key>.value",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "metadata.<key>.workflow_id",
+      "presentPct": 0,
+      "types": {
        "null": 21
       }
      },
      {
-      "path": "metadata.source",
-      "presentPct": 92.4,
+      "path": "metadata.<key>[]",
+      "presentPct": 3.9,
       "types": {
-       "string": 462
-      }
-     },
-     {
-      "path": "metadata.tags",
-      "presentPct": 3.4,
-      "types": {
-       "array": 17
-      }
-     },
-     {
-      "path": "metadata.tags[]",
-      "presentPct": 3.4,
-      "types": {
-       "string": 17
+       "string": 17433
       }
      },
      {
       "path": "module",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448088
       }
      },
      {
       "path": "request",
       "presentPct": 100,
       "types": {
-       "null": 500
+       "null": 448067,
+       "map": 21
+      }
+     },
+     {
+      "path": "request.ip",
+      "presentPct": 0,
+      "types": {
+       "string": 21
+      }
+     },
+     {
+      "path": "request.user_agent",
+      "presentPct": 0,
+      "types": {
+       "string": 21
       }
      },
      {
       "path": "sub_account_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448077,
+       "null": 89
       }
      },
      {
       "path": "summary",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448166
       }
      },
      {
       "path": "target_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448165,
+       "null": 1
       }
      },
      {
       "path": "target_type",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 448165,
+       "null": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "action": "<string>",
@@ -2311,8 +3509,7 @@
     "expires_at": "<timestamp>",
     "links": "<null>",
     "metadata": {
-     "source": "<string>",
-     "tags": [
+     "<key>": [
       "<string>"
      ]
     },
@@ -2338,7 +3535,14 @@
     "totalDirect": 8,
     "totalLiteral": 10
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 448166,
+    "bytes": 1357981870,
+    "seconds": 1471,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Automation",
@@ -3133,7 +4337,8 @@
        "string": 4
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "actions": [],
@@ -3288,7 +4493,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 14,
+    "bytes": 16091,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "AutomationRun",
@@ -3663,7 +4875,8 @@
        "array": 128
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "automation_id": "<string>",
@@ -3736,7 +4949,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 132,
+    "bytes": 177666,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "AutomationVersion",
@@ -4089,7 +5309,8 @@
        "string": 4
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "automation_id": "<string>",
@@ -4167,7 +5388,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 4,
+    "bytes": 3727,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BillingAccount",
@@ -4708,7 +5936,8 @@
        "boolean": 12
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "addons": {},
@@ -4808,7 +6037,14 @@
     "totalDirect": 6,
     "totalLiteral": 47
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 12,
+    "bytes": 16209,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BillingAdjustment",
@@ -4923,7 +6159,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_key": "<string>",
@@ -4951,7 +6188,14 @@
     "totalDirect": 0,
     "totalLiteral": 3
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 2,
+    "bytes": 1274,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BillingConfig",
@@ -5071,7 +6315,8 @@
        "boolean": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "complete": "<boolean>",
@@ -5104,7 +6349,14 @@
     "totalDirect": 2,
     "totalLiteral": 20
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 2,
+    "bytes": 656,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BillingEvent",
@@ -5347,7 +6599,8 @@
        "string": 88
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_key": "<string>",
@@ -5395,7 +6648,14 @@
     "totalDirect": 0,
     "totalLiteral": 4
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 88,
+    "bytes": 33565,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BillingInvoice",
@@ -6005,7 +7265,8 @@
        "null": 6
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_key": "<string>",
@@ -6111,7 +7372,14 @@
     "totalDirect": 0,
     "totalLiteral": 31
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 24,
+    "bytes": 25224,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BillingLock",
@@ -6154,7 +7422,8 @@
        "integer": 5
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "id": "<null>",
@@ -6172,7 +7441,14 @@
     "totalDirect": 0,
     "totalLiteral": 3
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 5,
+    "bytes": 1260,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BillingNotice",
@@ -6308,7 +7584,8 @@
        "string": 13
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_key": "<string>",
@@ -6340,7 +7617,14 @@
     "totalDirect": 0,
     "totalLiteral": 2
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 13,
+    "bytes": 8134,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BillingPaymentMethod",
@@ -6432,7 +7716,8 @@
        "string": 6
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_key": "<string>",
@@ -6457,7 +7742,14 @@
     "totalDirect": 0,
     "totalLiteral": 13
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 6,
+    "bytes": 2550,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BillingUsage",
@@ -6852,7 +8144,8 @@
        "string": 25
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -6938,7 +8231,14 @@
     "totalDirect": 0,
     "totalLiteral": 3
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 26,
+    "bytes": 18333,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BookingCalendar",
@@ -7530,7 +8830,8 @@
        "string": 6
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "active": "<boolean>",
@@ -7653,7 +8954,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 6,
+    "bytes": 6182,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BookingSlotLock",
@@ -7705,7 +9013,8 @@
        "string": 3
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "holders": [
@@ -7726,7 +9035,14 @@
     "totalDirect": 1,
     "totalLiteral": 1
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 3,
+    "bytes": 1134,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BrandSettings",
@@ -7820,7 +9136,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "bodyFont": "<string>",
@@ -7852,7 +9169,14 @@
     "TENANT_COLLECTIONS",
     "AGENCY_COLLECTIONS",
     "DOC_PER_SUB_ACCOUNT"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 853,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BulkAction",
@@ -9114,7 +10438,8 @@
        "string": 26
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "action_name": "<string>",
@@ -9339,7 +10664,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 67,
+    "bytes": 113735,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BulkActionBatch",
@@ -9352,7 +10684,7 @@
     "sub_account_id": 100
    },
    "schema": {
-    "docsScanned": 500,
+    "docsScanned": 921,
     "overflow": false,
     "dynamicKeyMaps": [],
     "fields": [
@@ -9360,115 +10692,116 @@
       "path": "bulk_action_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 921
       }
      },
      {
       "path": "clicked",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 921
       }
      },
      {
       "path": "delivered",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 921
       }
      },
      {
       "path": "failed",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 921
       }
      },
      {
       "path": "finished_at",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 921
       }
      },
      {
       "path": "n",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 921
       }
      },
      {
       "path": "opened",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 921
       }
      },
      {
       "path": "replied",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 921
       }
      },
      {
       "path": "sent",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 921
       }
      },
      {
       "path": "size",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 921
       }
      },
      {
       "path": "skipped",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 921
       }
      },
      {
       "path": "slot_at",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 921
       }
      },
      {
       "path": "started_at",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 921
       }
      },
      {
       "path": "sub_account_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 921
       }
      },
      {
       "path": "undelivered",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 921
       }
      },
      {
       "path": "unsubscribed",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 921
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "bulk_action_id": "<string>",
@@ -9505,7 +10838,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 921,
+    "bytes": 467184,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "BulkActionChunk",
@@ -9518,7 +10858,7 @@
     "sub_account_id": 100
    },
    "schema": {
-    "docsScanned": 500,
+    "docsScanned": 1217,
     "overflow": false,
     "dynamicKeyMaps": [],
     "fields": [
@@ -9526,68 +10866,96 @@
       "path": "attempts",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 1217
       }
      },
      {
       "path": "bulk_action_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 1217
       }
      },
      {
       "path": "counts",
-      "presentPct": 0.8,
+      "presentPct": 2.1,
       "types": {
-       "map": 4
+       "map": 25
       }
      },
      {
       "path": "counts.changed",
-      "presentPct": 0.2,
+      "presentPct": 0.1,
       "types": {
        "integer": 1
       }
      },
      {
       "path": "counts.created",
-      "presentPct": 0.2,
+      "presentPct": 0.5,
       "types": {
-       "integer": 1
+       "integer": 6
       }
      },
      {
       "path": "counts.deleted",
-      "presentPct": 0.4,
+      "presentPct": 1.2,
       "types": {
-       "integer": 2
+       "integer": 15
+      }
+     },
+     {
+      "path": "counts.duplicates",
+      "presentPct": 0.3,
+      "types": {
+       "integer": 4
       }
      },
      {
       "path": "counts.failed",
-      "presentPct": 0.8,
+      "presentPct": 2.1,
+      "types": {
+       "integer": 25
+      }
+     },
+     {
+      "path": "counts.no_match",
+      "presentPct": 0.3,
       "types": {
        "integer": 4
       }
      },
      {
       "path": "counts.processed",
-      "presentPct": 0.8,
+      "presentPct": 2.1,
       "types": {
-       "integer": 4
+       "integer": 25
       }
      },
      {
       "path": "counts.skipped",
-      "presentPct": 0.8,
+      "presentPct": 2.1,
+      "types": {
+       "integer": 25
+      }
+     },
+     {
+      "path": "counts.succeeded",
+      "presentPct": 2.1,
+      "types": {
+       "integer": 25
+      }
+     },
+     {
+      "path": "counts.updated",
+      "presentPct": 0.3,
       "types": {
        "integer": 4
       }
      },
      {
-      "path": "counts.succeeded",
-      "presentPct": 0.8,
+      "path": "counts.warnings",
+      "presentPct": 0.3,
       "types": {
        "integer": 4
       }
@@ -9596,71 +10964,160 @@
       "path": "created_at",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 1217
       }
      },
      {
       "path": "done_at",
-      "presentPct": 0.8,
+      "presentPct": 2.1,
       "types": {
-       "string": 4
+       "string": 25
       }
      },
      {
       "path": "ids",
-      "presentPct": 0.8,
+      "presentPct": 1.7,
+      "types": {
+       "array": 21
+      }
+     },
+     {
+      "path": "ids[]",
+      "presentPct": 1.5,
+      "types": {
+       "string": 1709
+      }
+     },
+     {
+      "path": "made",
+      "presentPct": 0.3,
       "types": {
        "array": 4
       }
      },
      {
-      "path": "ids[]",
-      "presentPct": 0.8,
+      "path": "made[]",
+      "presentPct": 0.3,
       "types": {
-       "string": 100
+       "array": 603
       }
      },
      {
       "path": "part",
-      "presentPct": 99.2,
+      "presentPct": 98.3,
       "types": {
-       "integer": 496
+       "integer": 1196
       }
      },
      {
       "path": "rows_count",
-      "presentPct": 99.2,
+      "presentPct": 98.3,
       "types": {
-       "integer": 496
+       "integer": 1196
       }
      },
      {
       "path": "seq",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 1217
       }
      },
      {
       "path": "status",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 1217
       }
      },
      {
       "path": "sub_account_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 1217
+      }
+     },
+     {
+      "path": "sweep",
+      "presentPct": 0.2,
+      "types": {
+       "map": 3
+      }
+     },
+     {
+      "path": "sweep.after",
+      "presentPct": 0.2,
+      "types": {
+       "null": 3
+      }
+     },
+     {
+      "path": "sweep.conv",
+      "presentPct": 0.2,
+      "types": {
+       "integer": 3
+      }
+     },
+     {
+      "path": "sweep.q",
+      "presentPct": 0.2,
+      "types": {
+       "integer": 3
+      }
+     },
+     {
+      "path": "sweep.target",
+      "presentPct": 0.2,
+      "types": {
+       "map": 3
+      }
+     },
+     {
+      "path": "sweep.target.contactIds",
+      "presentPct": 0.2,
+      "types": {
+       "array": 3
+      }
+     },
+     {
+      "path": "sweep.target.contactIds[]",
+      "presentPct": 0.2,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "sweep.target.numbers",
+      "presentPct": 0.2,
+      "types": {
+       "array": 3
+      }
+     },
+     {
+      "path": "sweep.target.numbers[]",
+      "presentPct": 0.2,
+      "types": {
+       "string": 15
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "attempts": "<integer>",
     "bulk_action_id": "<string>",
+    "counts": {
+     "deleted": "<integer>",
+     "failed": "<integer>",
+     "processed": "<integer>",
+     "skipped": "<integer>",
+     "succeeded": "<integer>"
+    },
     "created_at": "<string>",
+    "done_at": "<string>",
+    "ids": [
+     "<string>"
+    ],
     "part": "<integer>",
     "rows_count": "<integer>",
     "seq": "<integer>",
@@ -9684,7 +11141,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1217,
+    "bytes": 540470,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "CalendarConnections",
@@ -9906,7 +11370,8 @@
        "null": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "access_token_enc": "<string>",
@@ -9956,7 +11421,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 2583,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "CalendarSchedule",
@@ -10288,7 +11760,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "active_calendars_count": "<integer>",
@@ -10372,7 +11845,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 940,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "CalendarSecrets",
@@ -10401,7 +11881,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "created_at": "<string>",
@@ -10419,7 +11900,14 @@
     "totalDirect": 1,
     "totalLiteral": 2
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 1,
+    "bytes": 268,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "CallRecording",
@@ -10578,7 +12066,8 @@
        "string": 6
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "call_sid": "<string>",
@@ -10618,7 +12107,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 6,
+    "bytes": 4623,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "CallRecordingMarker",
@@ -10654,7 +12150,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "next_account_id": "<null>",
@@ -10670,7 +12167,14 @@
     "totalDirect": 0,
     "totalLiteral": 2
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 1,
+    "bytes": 243,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Campaign",
@@ -10968,7 +12472,8 @@
        "string": 3
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "ab_test": {
@@ -11033,7 +12538,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 6,
+    "bytes": 4705,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "CampaignRecipient",
@@ -11046,106 +12558,120 @@
     "sub_account_id": 100
    },
    "schema": {
-    "docsScanned": 500,
+    "docsScanned": 2307,
     "overflow": false,
     "dynamicKeyMaps": [],
     "fields": [
      {
       "path": "batch",
-      "presentPct": 96,
+      "presentPct": 96.1,
       "types": {
-       "integer": 480
+       "integer": 2216
       }
      },
      {
       "path": "bounced",
       "presentPct": 100,
       "types": {
-       "boolean": 500
+       "boolean": 2307
       }
      },
      {
       "path": "bulk",
-      "presentPct": 99.8,
+      "presentPct": 99.9,
       "types": {
-       "boolean": 499
+       "boolean": 2305
       }
      },
      {
       "path": "campaign_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2307
       }
      },
      {
       "path": "channel",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2307
       }
      },
      {
       "path": "click_count",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2307
       }
      },
      {
       "path": "clicked",
       "presentPct": 100,
       "types": {
-       "boolean": 500
+       "boolean": 2307
       }
      },
      {
       "path": "contact_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2307
       }
      },
      {
       "path": "contact_name",
-      "presentPct": 99.8,
+      "presentPct": 99.9,
       "types": {
-       "string": 499
+       "string": 2305
       }
      },
      {
       "path": "created_at",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2307
       }
      },
      {
       "path": "delivered",
       "presentPct": 100,
       "types": {
-       "boolean": 500
+       "boolean": 2307
+      }
+     },
+     {
+      "path": "delivered_at",
+      "presentPct": 0.1,
+      "types": {
+       "string": 3
       }
      },
      {
       "path": "delivery_error_code",
-      "presentPct": 8,
+      "presentPct": 6.7,
       "types": {
-       "string": 40
+       "string": 154
       }
      },
      {
       "path": "delivery_status",
-      "presentPct": 57.2,
+      "presentPct": 55.8,
       "types": {
-       "string": 286
+       "string": 1287
       }
      },
      {
       "path": "email",
       "presentPct": 100,
       "types": {
-       "null": 498,
+       "null": 2298,
+       "string": 9
+      }
+     },
+     {
+      "path": "email_account",
+      "presentPct": 0.1,
+      "types": {
        "string": 2
       }
      },
@@ -11153,146 +12679,147 @@
       "path": "error",
       "presentPct": 100,
       "types": {
-       "null": 490,
-       "string": 10
+       "null": 2273,
+       "string": 33
       }
      },
      {
       "path": "interrupted",
-      "presentPct": 1.2,
+      "presentPct": 1,
       "types": {
-       "boolean": 6
+       "boolean": 24
       }
      },
      {
       "path": "last_opened_at",
       "presentPct": 0.2,
       "types": {
-       "string": 1
+       "string": 5
       }
      },
      {
       "path": "links",
-      "presentPct": 3.4,
+      "presentPct": 3.8,
       "types": {
-       "array": 17
+       "array": 87
       }
      },
      {
       "path": "open_count",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2307
       }
      },
      {
       "path": "opened",
       "presentPct": 100,
       "types": {
-       "boolean": 500
+       "boolean": 2307
       }
      },
      {
       "path": "opened_at",
       "presentPct": 0.2,
       "types": {
-       "string": 1
+       "string": 5
       }
      },
      {
       "path": "parent_collection",
-      "presentPct": 99.8,
+      "presentPct": 99.9,
       "types": {
-       "string": 499
+       "string": 2305
       }
      },
      {
       "path": "phone",
-      "presentPct": 99.8,
+      "presentPct": 99.9,
       "types": {
-       "string": 497,
-       "null": 2
+       "string": 2295,
+       "null": 10
       }
      },
      {
       "path": "provider",
       "presentPct": 0.2,
       "types": {
-       "string": 1
+       "string": 4
       }
      },
      {
       "path": "provider_message_id",
-      "presentPct": 98,
+      "presentPct": 98.5,
       "types": {
-       "string": 490
+       "string": 2273
       }
      },
      {
       "path": "sent_at",
-      "presentPct": 99.8,
+      "presentPct": 99.9,
       "types": {
-       "string": 499
+       "string": 2304
       }
      },
      {
       "path": "spam_reported",
-      "presentPct": 0.2,
+      "presentPct": 0.1,
       "types": {
-       "boolean": 1
+       "boolean": 2
       }
      },
      {
       "path": "status",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2307
       }
      },
      {
       "path": "sub_account_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2307
       }
      },
      {
       "path": "subject",
-      "presentPct": 1.4,
+      "presentPct": 1.1,
       "types": {
-       "null": 6,
-       "string": 1
+       "null": 21,
+       "string": 4
       }
      },
      {
       "path": "unsub_token",
-      "presentPct": 99.8,
+      "presentPct": 99.9,
       "types": {
-       "string": 499
+       "string": 2305
       }
      },
      {
       "path": "unsubscribed",
       "presentPct": 100,
       "types": {
-       "boolean": 500
+       "boolean": 2307
       }
      },
      {
       "path": "updated_at",
-      "presentPct": 99.6,
+      "presentPct": 99.8,
       "types": {
-       "string": 498
+       "string": 2302
       }
      },
      {
       "path": "variant",
-      "presentPct": 0.2,
+      "presentPct": 0.1,
       "types": {
-       "null": 1
+       "null": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "batch": "<integer>",
@@ -11342,7 +12869,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2307,
+    "bytes": 1900848,
+    "seconds": 7,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "ChatSession",
@@ -11579,7 +13113,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -11630,7 +13165,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 2584,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "ChatWidget",
@@ -12019,7 +13561,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -12102,7 +13645,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 2437,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Company",
@@ -12224,7 +13774,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "address": "<string>",
@@ -12260,7 +13811,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 1103,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Contact",
@@ -12273,305 +13831,633 @@
     "sub_account_id": 100
    },
    "schema": {
-    "docsScanned": 500,
+    "docsScanned": 405809,
     "overflow": false,
     "dynamicKeyMaps": [],
     "fields": [
      {
-      "path": "address",
-      "presentPct": 3,
+      "path": "additional_emails",
+      "presentPct": 0,
       "types": {
-       "string": 15
+       "array": 5
       }
      },
      {
-      "path": "city",
-      "presentPct": 95.8,
-      "types": {
-       "string": 479
-      }
-     },
-     {
-      "path": "company",
-      "presentPct": 76.8,
-      "types": {
-       "string": 384
-      }
-     },
-     {
-      "path": "country",
-      "presentPct": 11.4,
-      "types": {
-       "string": 57
-      }
-     },
-     {
-      "path": "created_bulk_action_id",
-      "presentPct": 0.4,
+      "path": "additional_emails[]",
+      "presentPct": 0,
       "types": {
        "string": 2
       }
      },
      {
-      "path": "created_by_id",
-      "presentPct": 100,
+      "path": "additional_phones",
+      "presentPct": 0,
       "types": {
-       "null": 500
+       "array": 4
+      }
+     },
+     {
+      "path": "additional_phones[]",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "address",
+      "presentPct": 3.9,
+      "types": {
+       "string": 15866
+      }
+     },
+     {
+      "path": "agency_id",
+      "presentPct": 0,
+      "types": {
+       "string": 7
+      }
+     },
+     {
+      "path": "assigned_to",
+      "presentPct": 0,
+      "types": {
+       "string": 6
+      }
+     },
+     {
+      "path": "business_description",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "business_email",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "business_name",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "business_phone",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "city",
+      "presentPct": 95.3,
+      "types": {
+       "string": 386935
+      }
+     },
+     {
+      "path": "company",
+      "presentPct": 73.8,
+      "types": {
+       "string": 299294
+      }
+     },
+     {
+      "path": "contact_type",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "conversation_number",
+      "presentPct": 0,
+      "types": {
+       "map": 4
+      }
+     },
+     {
+      "path": "conversation_number.at",
+      "presentPct": 0,
+      "types": {
+       "string": 4
+      }
+     },
+     {
+      "path": "conversation_number.number",
+      "presentPct": 0,
+      "types": {
+       "string": 4
+      }
+     },
+     {
+      "path": "conversation_number.source",
+      "presentPct": 0,
+      "types": {
+       "string": 4
+      }
+     },
+     {
+      "path": "country",
+      "presentPct": 8.2,
+      "types": {
+       "string": 33122
+      }
+     },
+     {
+      "path": "created_bulk_action_id",
+      "presentPct": 0.1,
+      "types": {
+       "string": 603
+      }
+     },
+     {
+      "path": "created_by_id",
+      "presentPct": 99.9,
+      "types": {
+       "null": 405456,
+       "string": 5
       }
      },
      {
       "path": "created_by_name",
-      "presentPct": 100,
+      "presentPct": 99.9,
       "types": {
-       "string": 500
+       "string": 405461
       }
      },
      {
       "path": "created_date",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 405802
       }
      },
      {
       "path": "created_source",
-      "presentPct": 100,
+      "presentPct": 99.9,
       "types": {
-       "string": 500
+       "string": 405464
       }
      },
      {
       "path": "custom_fields",
-      "presentPct": 99.4,
+      "presentPct": 99.8,
       "types": {
-       "map": 497
+       "map": 404809
       }
      },
      {
       "path": "custom_fields.<id>",
-      "presentPct": 99.4,
+      "presentPct": 99.8,
       "types": {
-       "string": 2289
+       "string": 1841192
+      }
+     },
+     {
+      "path": "custom_fields.<label>",
+      "presentPct": 0,
+      "types": {
+       "string": 1
+      }
+     },
+     {
+      "path": "custom_fields.kdxhViRBbnNVzngTPBvM",
+      "presentPct": 0,
+      "types": {
+       "string": 150
       }
      },
      {
       "path": "date_of_birth",
-      "presentPct": 1,
+      "presentPct": 1.1,
       "types": {
-       "string": 5
+       "string": 4452
+      }
+     },
+     {
+      "path": "dnd",
+      "presentPct": 0,
+      "types": {
+       "map": 3
+      }
+     },
+     {
+      "path": "dnd_settings",
+      "presentPct": 0,
+      "types": {
+       "map": 135
+      }
+     },
+     {
+      "path": "dnd_settings.all",
+      "presentPct": 0,
+      "types": {
+       "boolean": 3
+      }
+     },
+     {
+      "path": "dnd_settings.calls",
+      "presentPct": 0,
+      "types": {
+       "boolean": 3
+      }
+     },
+     {
+      "path": "dnd_settings.email",
+      "presentPct": 0,
+      "types": {
+       "boolean": 3
+      }
+     },
+     {
+      "path": "dnd_settings.facebook",
+      "presentPct": 0,
+      "types": {
+       "boolean": 2
+      }
+     },
+     {
+      "path": "dnd_settings.inbound",
+      "presentPct": 0,
+      "types": {
+       "boolean": 1
+      }
+     },
+     {
+      "path": "dnd_settings.instagram",
+      "presentPct": 0,
+      "types": {
+       "boolean": 2
+      }
+     },
+     {
+      "path": "dnd_settings.live_chat",
+      "presentPct": 0,
+      "types": {
+       "boolean": 2
+      }
+     },
+     {
+      "path": "dnd_settings.sms",
+      "presentPct": 0,
+      "types": {
+       "boolean": 135
+      }
+     },
+     {
+      "path": "dnd_settings.whatsapp",
+      "presentPct": 0,
+      "types": {
+       "boolean": 3
+      }
+     },
+     {
+      "path": "dnd.all",
+      "presentPct": 0,
+      "types": {
+       "boolean": 3
+      }
+     },
+     {
+      "path": "dnd.calls",
+      "presentPct": 0,
+      "types": {
+       "boolean": 3
+      }
+     },
+     {
+      "path": "dnd.email",
+      "presentPct": 0,
+      "types": {
+       "boolean": 3
+      }
+     },
+     {
+      "path": "dnd.facebook",
+      "presentPct": 0,
+      "types": {
+       "boolean": 2
+      }
+     },
+     {
+      "path": "dnd.instagram",
+      "presentPct": 0,
+      "types": {
+       "boolean": 2
+      }
+     },
+     {
+      "path": "dnd.live_chat",
+      "presentPct": 0,
+      "types": {
+       "boolean": 2
+      }
+     },
+     {
+      "path": "dnd.sms",
+      "presentPct": 0,
+      "types": {
+       "boolean": 3
+      }
+     },
+     {
+      "path": "dnd.whatsapp",
+      "presentPct": 0,
+      "types": {
+       "boolean": 3
       }
      },
      {
       "path": "email",
       "presentPct": 94,
       "types": {
-       "string": 470
+       "string": 381484
       }
      },
      {
       "path": "first_name",
-      "presentPct": 99.8,
+      "presentPct": 100,
       "types": {
-       "string": 499
+       "string": 405655
+      }
+     },
+     {
+      "path": "followers",
+      "presentPct": 0,
+      "types": {
+       "array": 2
       }
      },
      {
       "path": "import_file",
-      "presentPct": 100,
+      "presentPct": 99.9,
       "types": {
-       "string": 500
+       "string": 405456
       }
      },
      {
       "path": "import_lists",
-      "presentPct": 76.4,
+      "presentPct": 80.6,
       "types": {
-       "array": 382
+       "array": 327055
       }
      },
      {
       "path": "import_lists[]",
-      "presentPct": 76.4,
+      "presentPct": 80.6,
       "types": {
-       "string": 382
+       "string": 327055
+      }
+     },
+     {
+      "path": "industry",
+      "presentPct": 0,
+      "types": {
+       "string": 2
       }
      },
      {
       "path": "job_title",
-      "presentPct": 1,
+      "presentPct": 0.9,
       "types": {
-       "string": 5
+       "string": 3680
+      }
+     },
+     {
+      "path": "last_activity",
+      "presentPct": 0,
+      "types": {
+       "string": 3
       }
      },
      {
       "path": "last_activity_at",
       "presentPct": 0.6,
       "types": {
-       "string": 3
+       "string": 2527
       }
      },
      {
       "path": "last_activity_type",
       "presentPct": 0.6,
       "types": {
+       "string": 2527
+      }
+     },
+     {
+      "path": "last_contacted",
+      "presentPct": 0,
+      "types": {
        "string": 3
       }
      },
      {
       "path": "last_import_file",
-      "presentPct": 4.8,
+      "presentPct": 6,
       "types": {
-       "string": 24
+       "string": 24213
       }
      },
      {
       "path": "last_name",
-      "presentPct": 99.6,
+      "presentPct": 100,
       "types": {
-       "string": 498
+       "string": 405616
       }
      },
      {
       "path": "linkedin",
-      "presentPct": 94.8,
+      "presentPct": 95,
       "types": {
-       "string": 474
+       "string": 385620
       }
      },
      {
       "path": "opportunity_stage",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
-       "null": 2
+       "null": 2,
+       "string": 2
       }
      },
      {
       "path": "opportunity_value",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
-       "integer": 2
+       "integer": 5
       }
      },
      {
       "path": "phone",
-      "presentPct": 98.8,
+      "presentPct": 98.6,
       "types": {
-       "string": 494
+       "string": 400204
       }
      },
      {
       "path": "pipeline",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
-       "null": 2
+       "null": 2,
+       "string": 2
       }
      },
      {
       "path": "postal_code",
-      "presentPct": 2,
+      "presentPct": 2.2,
       "types": {
-       "string": 10
+       "string": 8825
+      }
+     },
+     {
+      "path": "restored_at",
+      "presentPct": 0,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "restored_by",
+      "presentPct": 0,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "secondary_email",
+      "presentPct": 0,
+      "types": {
+       "string": 5
+      }
+     },
+     {
+      "path": "secondary_phone",
+      "presentPct": 0,
+      "types": {
+       "string": 4
+      }
+     },
+     {
+      "path": "sms_opted_out_at",
+      "presentPct": 0,
+      "types": {
+       "string": 132
       }
      },
      {
       "path": "source",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 405809
       }
      },
      {
       "path": "state",
-      "presentPct": 95.4,
+      "presentPct": 94.1,
       "types": {
-       "string": 477
+       "string": 381679
       }
      },
      {
       "path": "status",
-      "presentPct": 100,
+      "presentPct": 99.9,
       "types": {
-       "string": 500
+       "string": 405484
       }
      },
      {
       "path": "sub_account_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 405809
       }
      },
      {
       "path": "tags",
-      "presentPct": 100,
+      "presentPct": 99.9,
       "types": {
-       "array": 500
+       "array": 405483
       }
      },
      {
       "path": "tags[]",
-      "presentPct": 99.6,
+      "presentPct": 99.8,
       "types": {
-       "string": 1202
+       "string": 973488
       }
      },
      {
       "path": "timezone",
-      "presentPct": 99,
+      "presentPct": 99.2,
       "types": {
-       "string": 495
+       "string": 402496
       }
      },
      {
       "path": "updated_at",
-      "presentPct": 100,
+      "presentPct": 99.9,
       "types": {
-       "string": 500
+       "string": 405470
       }
      },
      {
       "path": "updated_by",
-      "presentPct": 0.4,
+      "presentPct": 0.2,
       "types": {
-       "string": 2
+       "string": 609
       }
      },
      {
       "path": "updated_by_at",
-      "presentPct": 0.4,
+      "presentPct": 0.2,
       "types": {
-       "string": 2
+       "string": 609
       }
      },
      {
       "path": "updated_by_name",
-      "presentPct": 0.4,
+      "presentPct": 0.2,
       "types": {
-       "string": 2
+       "string": 604,
+       "null": 5
       }
      },
      {
       "path": "updated_by_ref",
-      "presentPct": 0.4,
+      "presentPct": 0.2,
       "types": {
-       "string": 2
+       "string": 601,
+       "null": 8
       }
      },
      {
       "path": "updated_by_source",
-      "presentPct": 0.4,
+      "presentPct": 0.2,
       "types": {
-       "string": 2
+       "string": 609
+      }
+     },
+     {
+      "path": "updated_date",
+      "presentPct": 0.1,
+      "types": {
+       "string": 331
       }
      },
      {
       "path": "website",
-      "presentPct": 3,
+      "presentPct": 3.5,
       "types": {
-       "string": 15
+       "string": 14285
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "address": "<string>",
@@ -12592,7 +14478,6 @@
     "import_lists": [
      "<string>"
     ],
-    "job_title": "<string>",
     "last_import_file": "<string>",
     "last_name": "<string>",
     "linkedin": "<string>",
@@ -12626,7 +14511,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 405809,
+    "bytes": 437691019,
+    "seconds": 2045,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "ConversationState",
@@ -12692,7 +14584,8 @@
        "string": 267
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "contact_id": "<string>",
@@ -12717,7 +14610,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 267,
+    "bytes": 123444,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Course",
@@ -12791,7 +14691,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -12816,7 +14717,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 898,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "CourseModule",
@@ -12876,7 +14784,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -12901,7 +14810,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 690,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "CustomField",
@@ -13009,7 +14925,8 @@
        "string": 105
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "created_date": "<string>",
@@ -13043,7 +14960,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 329,
+    "bytes": 138967,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "CustomSchemaLock",
@@ -13081,7 +15005,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "seq": "<integer>",
@@ -13100,7 +15025,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 260,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Deal",
@@ -13404,7 +15336,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -13465,7 +15398,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 5,
+    "bytes": 5058,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Document",
@@ -14221,7 +16161,8 @@
        "null": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -14365,7 +16306,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 6109,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "DocumentEvent",
@@ -14466,7 +16414,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "actor_uid": "<string>",
@@ -14499,7 +16448,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 5,
+    "bytes": 2337,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "DocumentTemplate",
@@ -14860,7 +16816,8 @@
        "string": 9
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -14941,7 +16898,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 9,
+    "bytes": 34320,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "EmailDailyStats",
@@ -14993,7 +16957,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "day": "<string>",
@@ -15014,7 +16979,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 341,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "EmailSettings",
@@ -15193,7 +17165,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account": {
@@ -15237,7 +17210,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 1564,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "EmailTemplate",
@@ -15325,7 +17305,8 @@
        "string": 4
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -15355,7 +17336,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 4,
+    "bytes": 2347,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Folder",
@@ -15393,7 +17381,8 @@
        "string": 30
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "name": "<string>",
@@ -15415,7 +17404,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 35,
+    "bytes": 8543,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Form",
@@ -15698,7 +17694,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "created_at": "<string>",
@@ -15764,7 +17761,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 2865,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "FormSubmission",
@@ -16034,7 +18038,8 @@
        "map": 3
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -16095,7 +18100,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 3,
+    "bytes": 4128,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Lesson",
@@ -16205,7 +18217,8 @@
        "string": 3
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -16238,7 +18251,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 3,
+    "bytes": 1557,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "LessonProgress",
@@ -16298,7 +18318,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -16323,7 +18344,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 434,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "MediaConnection",
@@ -16433,7 +18461,8 @@
        "string": 3
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "access_token_enc": "<string>",
@@ -16463,7 +18492,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 3,
+    "bytes": 7593,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "MediaFile",
@@ -16607,7 +18643,8 @@
        "integer": 6
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -16646,7 +18683,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 6,
+    "bytes": 5122,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Member",
@@ -16728,7 +18772,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -16758,7 +18803,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 446,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "MemberAccess",
@@ -16888,7 +18940,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -16926,7 +18979,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 699,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Notification",
@@ -17061,7 +19121,8 @@
        "string": 478
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -17097,7 +19158,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 478,
+    "bytes": 336660,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "NotificationEmail",
@@ -17236,7 +19304,8 @@
        "string": 3
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -17270,7 +19339,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 4,
+    "bytes": 2003,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "OAuthConnections",
@@ -17378,7 +19454,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "access_token_enc": "<string>",
@@ -17408,7 +19485,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 4729,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "OAuthStates",
@@ -17497,7 +19581,8 @@
        "string": 16
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -17522,7 +19607,14 @@
     "totalDirect": 0,
     "totalLiteral": 4
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 16,
+    "bytes": 10276,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Offer",
@@ -17610,7 +19702,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -17640,7 +19733,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 421,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "PayInvoice",
@@ -17986,7 +20086,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_id": "<string>",
@@ -18059,7 +20160,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 1283,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "PayLink",
@@ -18237,7 +20345,8 @@
        "integer": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_id": "<string>",
@@ -18279,7 +20388,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 1297,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "PaySettings",
@@ -18450,7 +20566,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_id": "<string>",
@@ -18498,7 +20615,14 @@
    "lifecycle": [
     "TENANT_COLLECTIONS",
     "DOC_PER_SUB_ACCOUNT"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 640,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "PayTransaction",
@@ -18635,7 +20759,8 @@
        "string": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_id": "<string>",
@@ -18673,7 +20798,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 1113,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Payment",
@@ -18753,7 +20885,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "amount": "<integer>",
@@ -18781,7 +20914,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 405,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Pipeline",
@@ -18947,7 +21087,8 @@
        "string": 21
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -18991,7 +21132,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 28,
+    "bytes": 26635,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "PlatformSecret",
@@ -19069,7 +21217,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "canva": {
@@ -19095,7 +21244,14 @@
     "totalDirect": 0,
     "totalLiteral": 7
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 1,
+    "bytes": 557,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "QuickNote",
@@ -19138,7 +21294,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "created_date": "<string>",
@@ -19159,7 +21316,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 323,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "RateLimits",
@@ -19173,50 +21337,113 @@
     "user_id": 0.2
    },
    "schema": {
-    "docsScanned": 500,
+    "docsScanned": 1433,
     "overflow": false,
     "dynamicKeyMaps": [],
     "fields": [
      {
       "path": "bucket",
-      "presentPct": 100,
+      "presentPct": 97.2,
       "types": {
-       "string": 500
+       "string": 1393
       }
      },
      {
       "path": "count",
-      "presentPct": 100,
+      "presentPct": 97.2,
       "types": {
-       "integer": 500
+       "integer": 1393
+      }
+     },
+     {
+      "path": "created_at",
+      "presentPct": 2.2,
+      "types": {
+       "string": 32
+      }
+     },
+     {
+      "path": "day",
+      "presentPct": 0.2,
+      "types": {
+       "string": 3
+      }
+     },
+     {
+      "path": "expires_at",
+      "presentPct": 3.3,
+      "types": {
+       "string": 48
+      }
+     },
+     {
+      "path": "history",
+      "presentPct": 2.8,
+      "types": {
+       "array": 40
+      }
+     },
+     {
+      "path": "history[]",
+      "presentPct": 2.8,
+      "types": {
+       "integer": 55
+      }
+     },
+     {
+      "path": "ip",
+      "presentPct": 1.6,
+      "types": {
+       "string": 23
+      }
+     },
+     {
+      "path": "last_sent",
+      "presentPct": 0.8,
+      "types": {
+       "integer": 12
+      }
+     },
+     {
+      "path": "phone",
+      "presentPct": 0.6,
+      "types": {
+       "string": 9
       }
      },
      {
       "path": "sub_account_id",
-      "presentPct": 99.8,
+      "presentPct": 93.6,
       "types": {
-       "string": 499
+       "string": 1341
       }
      },
      {
       "path": "updated_at",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 1433
       }
      },
      {
       "path": "user_id",
-      "presentPct": 0.2,
+      "presentPct": 0.1,
       "types": {
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "bucket": "<string>",
     "count": "<integer>",
+    "created_at": "<string>",
+    "expires_at": "<string>",
+    "history": [
+     "<integer>"
+    ],
+    "ip": "<string>",
     "sub_account_id": "<string>",
     "updated_at": "<string>"
    },
@@ -19235,7 +21462,14 @@
     "totalDirect": 9,
     "totalLiteral": 11
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 1433,
+    "bytes": 452521,
+    "seconds": 3,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "ReportRollup",
@@ -19248,278 +21482,561 @@
     "sub_account_id": 100
    },
    "schema": {
-    "docsScanned": 500,
+    "docsScanned": 299671,
     "overflow": false,
     "dynamicKeyMaps": [
      "contacts.q"
     ],
     "fields": [
      {
-      "path": "contacts",
-      "presentPct": 100,
+      "path": "agency_id",
+      "presentPct": 0,
       "types": {
-       "map": 500
+       "string": 17
+      }
+     },
+     {
+      "path": "appointments",
+      "presentPct": 0,
+      "types": {
+       "map": 54
+      }
+     },
+     {
+      "path": "appointments.k_%5B%<id>%22%2C%22%22%5D",
+      "presentPct": 0,
+      "types": {
+       "map": 5
+      }
+     },
+     {
+      "path": "appointments.k_%5B%<id>%22%2C%22%22%5D.cancelled",
+      "presentPct": 0,
+      "types": {
+       "integer": 4
+      }
+     },
+     {
+      "path": "appointments.k_%5B%<id>%22%2C%22%22%5D.n",
+      "presentPct": 0,
+      "types": {
+       "integer": 5
+      }
+     },
+     {
+      "path": "appointments.k_%5B%<id>%22%2C%22%22%5D.showed",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "appointments.k_%5B%<id>%22%2C%22%22%5D.upcoming",
+      "presentPct": 0,
+      "types": {
+       "integer": 4
+      }
+     },
+     {
+      "path": "appointments.k_%5B%22%22%2C%22%22%5D",
+      "presentPct": 0,
+      "types": {
+       "map": 49
+      }
+     },
+     {
+      "path": "appointments.k_%5B%22%22%2C%22%22%5D.cancelled",
+      "presentPct": 0,
+      "types": {
+       "integer": 11
+      }
+     },
+     {
+      "path": "appointments.k_%5B%22%22%2C%22%22%5D.n",
+      "presentPct": 0,
+      "types": {
+       "integer": 49
+      }
+     },
+     {
+      "path": "appointments.k_%5B%22%22%2C%22%22%5D.upcoming",
+      "presentPct": 0,
+      "types": {
+       "integer": 41
+      }
+     },
+     {
+      "path": "building_until",
+      "presentPct": 0,
+      "types": {
+       "null": 2
+      }
+     },
+     {
+      "path": "built_at",
+      "presentPct": 0,
+      "types": {
+       "string": 2
+      }
+     },
+     {
+      "path": "calls",
+      "presentPct": 0,
+      "types": {
+       "map": 2
+      }
+     },
+     {
+      "path": "calls.inbound",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "calls.missed",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "calls.n",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "contacts",
+      "presentPct": 0.4,
+      "types": {
+       "map": 1338
       }
      },
      {
       "path": "contacts.first",
-      "presentPct": 100,
+      "presentPct": 0.4,
       "types": {
-       "map": 500
+       "map": 1338
       }
      },
      {
       "path": "contacts.first.<label>",
-      "presentPct": 7.2,
+      "presentPct": 0,
       "types": {
-       "integer": 166
+       "integer": 449
       }
      },
      {
       "path": "contacts.first.k_bizbuysell",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
        "integer": 2
       }
      },
      {
       "path": "contacts.first.k_consultant",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
        "integer": 2
       }
      },
      {
       "path": "contacts.first.k_delete",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
        "integer": 2
       }
      },
      {
       "path": "contacts.first.k_franchisegator",
-      "presentPct": 0.6,
+      "presentPct": 0,
       "types": {
-       "integer": 3
+       "integer": 5
       }
      },
      {
       "path": "contacts.first.k_https%3A%2F%2Fshare%2Ehsforms%2Ecom%2F1-csPHpXCQwq-Ulx7LPBFowd2sl4",
-      "presentPct": 0.6,
+      "presentPct": 0,
       "types": {
        "integer": 3
       }
      },
      {
       "path": "contacts.first.k_import",
-      "presentPct": 99,
+      "presentPct": 0.4,
       "types": {
-       "integer": 495
+       "integer": 1252
+      }
+     },
+     {
+      "path": "contacts.first.k_referral",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "contacts.first.k_SMS",
+      "presentPct": 0,
+      "types": {
+       "integer": 57
+      }
+     },
+     {
+      "path": "contacts.first.k_website",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
       }
      },
      {
       "path": "contacts.last",
-      "presentPct": 100,
+      "presentPct": 0.4,
       "types": {
-       "map": 500
+       "map": 1338
       }
      },
      {
       "path": "contacts.last.<label>",
-      "presentPct": 7.2,
+      "presentPct": 0,
       "types": {
-       "integer": 166
+       "integer": 449
       }
      },
      {
       "path": "contacts.last.k_bizbuysell",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
        "integer": 2
       }
      },
      {
       "path": "contacts.last.k_consultant",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
        "integer": 2
       }
      },
      {
       "path": "contacts.last.k_delete",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
        "integer": 2
       }
      },
      {
       "path": "contacts.last.k_franchisegator",
-      "presentPct": 0.6,
+      "presentPct": 0,
       "types": {
-       "integer": 3
+       "integer": 5
       }
      },
      {
       "path": "contacts.last.k_https%3A%2F%2Fshare%2Ehsforms%2Ecom%2F1-csPHpXCQwq-Ulx7LPBFowd2sl4",
-      "presentPct": 0.6,
+      "presentPct": 0,
       "types": {
        "integer": 3
       }
      },
      {
       "path": "contacts.last.k_import",
-      "presentPct": 99,
+      "presentPct": 0.4,
       "types": {
-       "integer": 495
+       "integer": 1252
+      }
+     },
+     {
+      "path": "contacts.last.k_referral",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "contacts.last.k_SMS",
+      "presentPct": 0,
+      "types": {
+       "integer": 57
+      }
+     },
+     {
+      "path": "contacts.last.k_website",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
       }
      },
      {
       "path": "contacts.n",
-      "presentPct": 100,
+      "presentPct": 0.4,
       "types": {
-       "integer": 500
+       "integer": 1338
       }
      },
      {
       "path": "contacts.q",
-      "presentPct": 33.8,
+      "presentPct": 0.2,
       "types": {
-       "map": 169
+       "map": 463
       }
      },
      {
       "path": "contacts.q.<key>",
-      "presentPct": 9.8,
+      "presentPct": 0,
       "types": {
-       "integer": 332
+       "integer": 875
       }
      },
      {
       "path": "contacts.source",
-      "presentPct": 100,
+      "presentPct": 0.4,
       "types": {
-       "map": 500
+       "map": 1338
       }
      },
      {
       "path": "contacts.source.<label>",
-      "presentPct": 7.2,
+      "presentPct": 0,
       "types": {
-       "integer": 166
+       "integer": 447
       }
      },
      {
       "path": "contacts.source.k_bizbuysell",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
        "integer": 2
       }
      },
      {
       "path": "contacts.source.k_consultant",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
        "integer": 2
       }
      },
      {
       "path": "contacts.source.k_delete",
-      "presentPct": 0.4,
+      "presentPct": 0,
       "types": {
        "integer": 2
       }
      },
      {
       "path": "contacts.source.k_franchisegator",
-      "presentPct": 0.6,
+      "presentPct": 0,
       "types": {
-       "integer": 3
+       "integer": 5
       }
      },
      {
       "path": "contacts.source.k_https%3A%2F%2Fshare%2Ehsforms%2Ecom%2F1-csPHpXCQwq-Ulx7LPBFowd2sl4",
-      "presentPct": 0.6,
+      "presentPct": 0,
       "types": {
        "integer": 3
       }
      },
      {
       "path": "contacts.source.k_import",
-      "presentPct": 99,
+      "presentPct": 0.4,
       "types": {
-       "integer": 495
+       "integer": 1252
+      }
+     },
+     {
+      "path": "contacts.source.k_referral",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "contacts.source.k_SMS",
+      "presentPct": 0,
+      "types": {
+       "integer": 57
+      }
+     },
+     {
+      "path": "contacts.source.k_Unknown",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "contacts.source.k_website",
+      "presentPct": 0,
+      "types": {
+       "integer": 16
       }
      },
      {
       "path": "contacts.status",
-      "presentPct": 100,
+      "presentPct": 0.4,
       "types": {
-       "map": 500
+       "map": 1284
       }
      },
      {
       "path": "contacts.status.lead",
-      "presentPct": 100,
+      "presentPct": 0.4,
       "types": {
-       "integer": 500
+       "integer": 1284
+      }
+     },
+     {
+      "path": "created_at",
+      "presentPct": 99.5,
+      "types": {
+       "string": 298057
+      }
+     },
+     {
+      "path": "docs",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "expires_at",
+      "presentPct": 99.5,
+      "types": {
+       "timestamp": 298057
       }
      },
      {
       "path": "grain",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 299671
       }
      },
      {
       "path": "key",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 299671
+      }
+     },
+     {
+      "path": "kind",
+      "presentPct": 99.5,
+      "types": {
+       "string": 298057
+      }
+     },
+     {
+      "path": "messages",
+      "presentPct": 0.1,
+      "types": {
+       "map": 311
+      }
+     },
+     {
+      "path": "messages.email",
+      "presentPct": 0,
+      "types": {
+       "map": 9
+      }
+     },
+     {
+      "path": "messages.email.outbound",
+      "presentPct": 0,
+      "types": {
+       "integer": 9
+      }
+     },
+     {
+      "path": "messages.sms",
+      "presentPct": 0.1,
+      "types": {
+       "map": 306
+      }
+     },
+     {
+      "path": "messages.sms.failed",
+      "presentPct": 0,
+      "types": {
+       "integer": 13
+      }
+     },
+     {
+      "path": "messages.sms.inbound",
+      "presentPct": 0.1,
+      "types": {
+       "integer": 295
+      }
+     },
+     {
+      "path": "messages.sms.outbound",
+      "presentPct": 0,
+      "types": {
+       "integer": 58
+      }
+     },
+     {
+      "path": "records",
+      "presentPct": 0,
+      "types": {
+       "map": 2
+      }
+     },
+     {
+      "path": "records.activities",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "records.appointments",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
+      }
+     },
+     {
+      "path": "records.contacts",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
       }
      },
      {
       "path": "sub_account_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 299671
       }
      },
      {
       "path": "updated_at",
-      "presentPct": 100,
+      "presentPct": 0.5,
       "types": {
-       "string": 500
+       "string": 1612
+      }
+     },
+     {
+      "path": "version",
+      "presentPct": 0,
+      "types": {
+       "integer": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
-    "contacts": {
-     "first": {
-      "<label>": "<integer>",
-      "k_import": "<integer>"
-     },
-     "last": {
-      "<label>": "<integer>",
-      "k_import": "<integer>"
-     },
-     "n": "<integer>",
-     "q": {
-      "<key>": "<integer>"
-     },
-     "source": {
-      "<label>": "<integer>",
-      "k_import": "<integer>"
-     },
-     "status": {
-      "lead": "<integer>"
-     }
-    },
+    "created_at": "<string>",
+    "expires_at": "<timestamp>",
     "grain": "<string>",
     "key": "<string>",
-    "sub_account_id": "<string>",
-    "updated_at": "<string>"
+    "kind": "<string>",
+    "sub_account_id": "<string>"
    },
    "code": {
     "owner": "functions/reporting",
@@ -19533,7 +22050,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 299671,
+    "bytes": 134249379,
+    "seconds": 1472,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SaasPlan",
@@ -19753,7 +22277,8 @@
        "integer": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -19802,7 +22327,14 @@
    },
    "lifecycle": [
     "AGENCY_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 719,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SendgridEvent",
@@ -19862,7 +22394,8 @@
        "string": 3
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "campaign_id": "<string>",
@@ -19886,7 +22419,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 3,
+    "bytes": 1343,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SmartList",
@@ -19973,7 +22513,8 @@
        "string": 8
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "contact_ids": [
@@ -20004,7 +22545,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 8,
+    "bytes": 63903,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SmsInboundHealth",
@@ -20089,7 +22637,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "checked_at": "<string>",
@@ -20118,7 +22667,14 @@
     "totalDirect": 1,
     "totalLiteral": 2
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 2,
+    "bytes": 2289,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SmsInboundSeen",
@@ -20156,7 +22712,8 @@
        "string": 422
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "at": "<string>",
@@ -20172,7 +22729,14 @@
     "totalDirect": 0,
     "totalLiteral": 1
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 422,
+    "bytes": 130820,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SmsTemplate",
@@ -20260,7 +22824,8 @@
        "string": 7
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -20289,7 +22854,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 7,
+    "bytes": 3907,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Snippet",
@@ -20376,7 +22948,8 @@
        "string": 43
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "attachments": [],
@@ -20407,7 +22980,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 43,
+    "bytes": 26024,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SocialAccount",
@@ -20558,7 +23138,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -20595,7 +23176,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 1023,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SocialCredential",
@@ -20739,7 +23327,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "access_token_enc": "<string>",
@@ -20774,7 +23363,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 1921,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SocialInvite",
@@ -20883,7 +23479,8 @@
        "integer": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -20912,7 +23509,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 571,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SocialPost",
@@ -21350,7 +23954,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_ids": [
@@ -21433,7 +24038,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 2146,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SubAccount",
@@ -21856,7 +24468,8 @@
        "string": 8
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "address": "<string>",
@@ -21939,7 +24552,14 @@
     "totalDirect": 104,
     "totalLiteral": 229
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 10,
+    "bytes": 12674,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SubAccountCreateLock",
@@ -21970,7 +24590,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -21987,7 +24608,14 @@
     "totalDirect": 0,
     "totalLiteral": 3
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 1,
+    "bytes": 251,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SubAccountInvitations",
@@ -23098,7 +25726,8 @@
        "integer": 8
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -23289,7 +25918,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 8,
+    "bytes": 18010,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SupportMessage",
@@ -23434,7 +26070,8 @@
        "string": 6
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "body": "<string>",
@@ -23470,7 +26107,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 6,
+    "bytes": 2818,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SupportRequest",
@@ -23695,7 +26339,8 @@
        "boolean": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -23742,7 +26387,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 2816,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "SystemSettings",
@@ -23813,7 +26465,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "allowSelfRegistration": "<boolean>",
@@ -23838,7 +26491,14 @@
     "totalDirect": 1,
     "totalLiteral": 6
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 2,
+    "bytes": 550,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Tag",
@@ -23898,7 +26558,8 @@
        "string": 12
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -23925,7 +26586,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 12,
+    "bytes": 4185,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "TenantLock",
@@ -23954,7 +26622,8 @@
        "string": 4
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "reason": "<string>",
@@ -23975,7 +26644,14 @@
     "totalDirect": 5,
     "totalLiteral": 6
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 4,
+    "bytes": 934,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "TriggerLink",
@@ -24048,7 +26724,8 @@
        "integer": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "click_count": "<integer>",
@@ -24077,7 +26754,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 1,
+    "bytes": 411,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "TriggerLinkClick",
@@ -24151,7 +26835,8 @@
        "boolean": 2
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "clicked_at": "<string>",
@@ -24178,7 +26863,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 2,
+    "bytes": 799,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "TwilioCredentials",
@@ -24350,7 +27042,8 @@
        "string": 1
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_sid": "<string>",
@@ -24394,7 +27087,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 7,
+    "bytes": 12360,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "UsageEvent",
@@ -24408,7 +27108,7 @@
     "agency_id": 100
    },
    "schema": {
-    "docsScanned": 500,
+    "docsScanned": 2795,
     "overflow": false,
     "dynamicKeyMaps": [],
     "fields": [
@@ -24416,343 +27116,344 @@
       "path": "agency_debit_micros",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "agency_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "agency_key",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "attempt",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "authorized_at",
-      "presentPct": 0.6,
+      "presentPct": 0.8,
       "types": {
-       "string": 3
+       "string": 22
       }
      },
      {
       "path": "billed",
       "presentPct": 100,
       "types": {
-       "boolean": 500
+       "boolean": 2795
       }
      },
      {
       "path": "captured_at",
-      "presentPct": 0.4,
+      "presentPct": 0.3,
       "types": {
-       "string": 2
+       "string": 7
       }
      },
      {
       "path": "category",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "charged_micros",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "client_charge_micros",
       "presentPct": 100,
       "types": {
-       "null": 500
+       "null": 2795
       }
      },
      {
       "path": "created_at",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "currency",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "direction",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "earnings_micros",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "input",
       "presentPct": 100,
       "types": {
-       "map": 500
+       "map": 2795
       }
      },
      {
       "path": "input.account",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "input.accountId",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "input.category",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "input.direction",
       "presentPct": 100,
       "types": {
-       "null": 419,
-       "string": 81
+       "null": 2345,
+       "string": 450
       }
      },
      {
       "path": "input.meta",
       "presentPct": 100,
       "types": {
-       "map": 500
+       "map": 2795
       }
      },
      {
       "path": "input.providerRef",
       "presentPct": 100,
       "types": {
-       "string": 497,
-       "null": 3
+       "string": 2773,
+       "null": 22
       }
      },
      {
       "path": "input.ref",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "input.units",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "markup_percent",
       "presentPct": 100,
       "types": {
-       "null": 500
+       "null": 2795
       }
      },
      {
       "path": "meta",
       "presentPct": 100,
       "types": {
-       "map": 500
+       "map": 2795
       }
      },
      {
       "path": "mode",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "payer",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "period",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "posted_at",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "price_to_agency_micros",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "provider_account",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "provider_ref",
       "presentPct": 100,
       "types": {
-       "string": 499,
-       "null": 1
+       "string": 2780,
+       "null": 15
       }
      },
      {
       "path": "reason",
       "presentPct": 100,
       "types": {
-       "string": 497,
-       "null": 3
+       "string": 2773,
+       "null": 22
       }
      },
      {
       "path": "ref",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "rolled",
       "presentPct": 100,
       "types": {
-       "map": 500
+       "map": 2795
       }
      },
      {
       "path": "rolled.base",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "rolled.cost",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "rolled.units",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "rollup_pending",
       "presentPct": 100,
       "types": {
-       "boolean": 500
+       "boolean": 2795
       }
      },
      {
       "path": "status",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "sub_account_id",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "sub_debit_micros",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "sub_key",
       "presentPct": 100,
       "types": {
-       "null": 500
+       "null": 2795
       }
      },
      {
       "path": "uncollected_micros",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "unit",
       "presentPct": 100,
       "types": {
-       "string": 500
+       "string": 2795
       }
      },
      {
       "path": "units",
       "presentPct": 100,
       "types": {
-       "integer": 500
+       "integer": 2795
       }
      },
      {
       "path": "void_reason",
-      "presentPct": 4.4,
+      "presentPct": 6,
       "types": {
-       "string": 22
+       "string": 169
       }
      },
      {
       "path": "voided_at",
-      "presentPct": 4.4,
+      "presentPct": 6,
       "types": {
-       "string": 22
+       "string": 169
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_debit_micros": "<integer>",
@@ -24814,7 +27515,14 @@
     "totalDirect": 0,
     "totalLiteral": 11
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 2795,
+    "bytes": 3485250,
+    "seconds": 7,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "Users",
@@ -27173,7 +29881,8 @@
        "string": 12
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agency_id": "<string>",
@@ -27567,7 +30276,14 @@
     "totalDirect": 112,
     "totalLiteral": 163
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 12,
+    "bytes": 30133,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "VersionSnapshot",
@@ -27904,7 +30620,8 @@
        "string": 43
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "bulk_action_id": "<string>",
@@ -27963,7 +30680,14 @@
    },
    "lifecycle": [
     "TENANT_COLLECTIONS"
-   ]
+   ],
+   "export": {
+    "docs": 43,
+    "bytes": 2083336,
+    "seconds": 2,
+    "done": true
+   },
+   "schemaSource": "full-export"
   },
   {
    "name": "WalletTransaction",
@@ -28102,7 +30826,8 @@
        "integer": 123
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "account_key": "<string>",
@@ -28133,7 +30858,14 @@
     "totalDirect": 0,
     "totalLiteral": 13
    },
-   "lifecycle": []
+   "lifecycle": [],
+   "export": {
+    "docs": 135,
+    "bytes": 79166,
+    "seconds": 0,
+    "done": true
+   },
+   "schemaSource": "full-export"
   }
  ],
  "subcollections": [
@@ -28211,7 +30943,8 @@
        "string": 3
       }
      }
-    ]
+    ],
+    "partial": false
    },
    "shape": {
     "agent_avatar_url": "<string>",
@@ -28231,7 +30964,29 @@
     "literalRefs": [],
     "totalDirect": 2,
     "totalLiteral": 0
-   }
+   },
+   "export": {
+    "docs": 3,
+    "bytes": 1138,
+    "seconds": 1,
+    "done": true
+   },
+   "schemaSource": "full-export"
   }
- ]
+ ],
+ "export": {
+  "finishedAt": "2026-11-29T04:09:12.221Z",
+  "totals": {
+   "units": 98,
+   "done": 98,
+   "docs": 1573715,
+   "bytes": 2146499790,
+   "exportSeconds": 6404
+  },
+  "runSeconds": 4317,
+  "requests": 5342,
+  "retries": 6,
+  "errors": 0,
+  "location": "outside git (see docs/vps/INVENTORY.md)"
+ }
 }

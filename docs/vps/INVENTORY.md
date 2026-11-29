@@ -10,141 +10,148 @@ Scope column: `sub-account` = a sub-account id field (`sub_account_id` / `accoun
 
 - Top-level collections: **97**, documents: **1,574,745**
 - Subcollection groups found: **1** (`ChatSession/{id}/messages` 3) — probed with listCollectionIds on the first 25 docs of every collection, plus code search
-- Schema source:  first 500 documents by id per collection
+- Schema source: full export (every document) where available, else first 500 documents by id per collection
+- Export: **1,573,715 documents**, **2146.5 MB** NDJSON, 98/98 collections complete, 1.2 h wall time, 5,342 requests, 6 retries, 0 errors (finished 2026-11-29 04:09 UTC)
 
 ## Biggest collections
 
 | Collection | Docs | Export MB |
 |---|---:|---:|
-| AuditLog | 448,163 | — |
-| Activity | 408,967 | — |
-| Contact | 405,809 | — |
-| ReportRollup | 300,707 | — |
-| UsageEvent | 2,795 | — |
-| CampaignRecipient | 2,307 | — |
-| RateLimits | 1,433 | — |
-| BulkActionChunk | 1,217 | — |
-| BulkActionBatch | 921 | — |
-| Notification | 478 | — |
+| AuditLog | 448,163 | 1358.0 |
+| Activity | 408,967 | 206.0 |
+| Contact | 405,809 | 437.7 |
+| ReportRollup | 300,707 | 134.2 |
+| UsageEvent | 2,795 | 3.5 |
+| CampaignRecipient | 2,307 | 1.9 |
+| RateLimits | 1,433 | 0.5 |
+| BulkActionChunk | 1,217 | 0.5 |
+| BulkActionBatch | 921 | 0.5 |
+| Notification | 478 | 0.3 |
 
 ## Collections
 
 | Collection | Docs | Scope | Scope fields (% of docs) | Owner module | Top code refs | Subcollections | Lifecycle list | Fields | Export MB | Export time |
 |---|---:|---|---|---|---|---|---|---:|---:|---:|
-| AccessRequest | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/access` | functions/access (2); src/components/access (1) | — | TENANT_COLLECTIONS | 20 | — | — |
-| Activity | 408,967 | sub-account | sub_account_id 100%, agency_id 0.4%, user_id 0.2% | `functions/automation` | functions/automation (11); functions/conversations (10); functions/growth (7) | — | TENANT_COLLECTIONS | 68 | — | — |
-| Agency | 6 | global | — | `functions/auth` | functions/auth (9); functions/agencies (5); functions/agency (5) | — | — | 18 | — | — |
-| ApiKey | 1 | agency | agency_id 100% | `functions/billing` | — | — | AGENCY_COLLECTIONS | 8 | — | — |
-| Appointment | 34 | sub-account | sub_account_id 100%, agency_id 8.8% | `functions/calendarBooking` | functions/calendarBooking (12); functions/calendarSync (10); functions/automation (3) | — | TENANT_COLLECTIONS | 56 | — | — |
-| AuditLog | 448,163 | sub-account | sub_account_id 100%, agency_id 100% | `functions/agency` | functions/lib (4); functions/agency (2); functions/audit (2) | — | — | 22 | — | — |
-| Automation | 14 | sub-account | sub_account_id 100%, agency_id 21.4% | `functions/automation` | functions/automation (12); src/pages/account (3); functions/bulkJobs (2) | — | TENANT_COLLECTIONS | 33 | — | — |
-| AutomationRun | 132 | sub-account | sub_account_id 100% | `functions/automation` | functions/automation (13); src/components/automation (4) | — | TENANT_COLLECTIONS | 37 | — | — |
-| AutomationVersion | 4 | sub-account | sub_account_id 100% | `src/components/automation` | src/components/automation (2) | — | TENANT_COLLECTIONS | 11 | — | — |
-| BillingAccount | 12 | agency | agency_id 100% | `functions/auth` | functions/migrations (3); functions/auth (2); functions/access (1) | — | — | 43 | — | — |
-| BillingAdjustment | 2 | agency | agency_id 100% | `functions/billing` | — | — | — | 14 | — | — |
-| BillingConfig | 2 | global | — | `functions/billing` | functions/billing (2) | — | — | 9 | — | — |
-| BillingEvent | 88 | agency | agency_id 100% | `functions/billing` | — | — | — | 5 | — | — |
-| BillingInvoice | 24 | agency | agency_id 100% | `functions/billing` | — | — | — | 41 | — | — |
-| BillingLock | 5 | global | — | `functions/billing` | — | — | — | 4 | — | — |
-| BillingNotice | 13 | agency | agency_id 100% | `functions/billing` | — | — | — | 12 | — | — |
-| BillingPaymentMethod | 6 | global | — | `functions/billing` | — | — | — | 11 | — | — |
-| BillingUsage | 26 | agency | agency_id 100% | `functions/billing` | — | — | — | 8 | — | — |
-| BookingCalendar | 6 | sub-account | sub_account_id 100%, agency_id 50% | `functions/calendarBooking` | functions/calendarBooking (4); src/components/settings (3); functions/calendar (1) | — | TENANT_COLLECTIONS | 40 | — | — |
-| BookingSlotLock | 3 | sub-account | sub_account_id 100% | `functions/calendarBooking` | functions/calendarBooking (1) | — | — | 4 | — | — |
-| BrandSettings | 1 | sub-account | sub_account_id 100% | `src/components/marketing` | — | — | TENANT_COLLECTIONS, AGENCY_COLLECTIONS, DOC_PER_SUB_ACCOUNT | 6 | — | — |
-| BulkAction | 67 | sub-account | sub_account_id 100%, agency_id 49.3% | `functions/bulkJobs` | functions/bulkJobs (13); functions/bulkMessaging (10); functions/contacts (7) | — | TENANT_COLLECTIONS | 54 | — | — |
-| BulkActionBatch | 921 | sub-account | sub_account_id 100% | `functions/bulkMessaging` | functions/bulkMessaging (1); functions/smsWebhooks (1); functions/tracking (1) | — | TENANT_COLLECTIONS | 16 | — | — |
-| BulkActionChunk | 1,217 | sub-account | sub_account_id 100% | `functions/contacts` | functions/contacts (5); functions/bulkJobs (2); functions/lib (2) | — | TENANT_COLLECTIONS | 11 | — | — |
-| CalendarConnections | 2 | sub-account | sub_account_id 100%, uid 100% | `functions/calendarBooking` | functions/calendarBooking (1) | — | TENANT_COLLECTIONS | 24 | — | — |
-| CalendarSchedule | 1 | sub-account | sub_account_id 100% | `functions/auth` | functions/auth (2); functions/calendarBooking (2); functions/calendar (1) | — | TENANT_COLLECTIONS | 9 | — | — |
-| CalendarSecrets | 1 | global | — | `functions/calendarBooking` | functions/calendarBooking (1) | — | — | 2 | — | — |
-| CallRecording | 6 | sub-account | sub_account_id 100% | `src/components/conversations` | src/components/conversations (1) | — | TENANT_COLLECTIONS | 19 | — | — |
-| CallRecordingMarker | 1 | global | — | `functions/lib` | — | — | — | 3 | — | — |
-| Campaign | 6 | sub-account | sub_account_id 100% | `functions/marketing` | functions/marketing (11); src/components/marketing (4); functions/automation (2) | — | TENANT_COLLECTIONS | 34 | — | — |
-| CampaignRecipient | 2,307 | sub-account | sub_account_id 100% | `functions/bulkMessaging` | functions/bulkMessaging (5); functions/automation (4); functions/growth (3) | — | TENANT_COLLECTIONS | 34 | — | — |
-| ChatSession | 2 | sub-account | sub_account_id 100%, agency_id 100% | `functions/conversations` | functions/conversations (5) | messages | TENANT_COLLECTIONS | 28 | — | — |
-| ChatWidget | 2 | sub-account | sub_account_id 100%, agency_id 100% | `functions/conversations` | functions/conversations (2); src/components/settings (2) | — | TENANT_COLLECTIONS | 19 | — | — |
-| Company | 2 | sub-account | sub_account_id 100% | `functions/contacts` | functions/contacts (4); src/components/contacts (2); src/components/conversations (2) | — | TENANT_COLLECTIONS | 15 | — | — |
-| Contact | 405,809 | sub-account | sub_account_id 100% | `functions/automation` | functions/automation (28); functions/conversations (23); functions/contacts (12) | — | TENANT_COLLECTIONS | 39 | — | — |
-| ConversationState | 267 | sub-account | sub_account_id 100% | `src/lib` | — | — | TENANT_COLLECTIONS | 6 | — | — |
-| Course | 2 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | — | — | TENANT_COLLECTIONS | 8 | — | — |
-| CourseModule | 2 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | functions/growth (1) | — | TENANT_COLLECTIONS | 6 | — | — |
-| CustomField | 329 | sub-account | sub_account_id 86.9% | `functions/automation` | functions/automation (2); functions/leadAds (2); src/components/pipeline (2) | — | TENANT_COLLECTIONS | 13 | — | — |
-| CustomSchemaLock | 1 | sub-account | sub_account_id 100% | `functions/customSchema` | — | — | TENANT_COLLECTIONS | 3 | — | — |
-| Deal | 5 | sub-account | sub_account_id 100%, agency_id 80% | `functions/automation` | functions/automation (9); functions/opportunities (9); src/lib (8) | — | TENANT_COLLECTIONS | 40 | — | — |
-| Document | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/documents` | functions/documents (7); src/components/documents (2) | — | TENANT_COLLECTIONS | 38 | — | — |
-| DocumentEvent | 5 | sub-account | sub_account_id 100% | `functions/documents` | functions/documents (3); src/components/documents (2) | — | TENANT_COLLECTIONS | 10 | — | — |
-| DocumentTemplate | 9 | sub-account | sub_account_id 100%, agency_id 100% | `functions/documents` | src/components/documents (2); src/components/automation (1) | — | TENANT_COLLECTIONS | 10 | — | — |
-| EmailDailyStats | 1 | sub-account | sub_account_id 100% | `functions/growth` | — | — | TENANT_COLLECTIONS | 5 | — | — |
-| EmailSettings | 2 | sub-account | sub_account_id 100%, agency_id 50% | `functions/conversations` | functions/conversations (1) | — | TENANT_COLLECTIONS | 11 | — | — |
-| EmailTemplate | 4 | sub-account | sub_account_id 100%, agency_id 75% | `functions/marketing` | src/components/marketing (4); functions/marketing (1) | — | TENANT_COLLECTIONS | 10 | — | — |
-| Folder | 35 | sub-account | sub_account_id 85.7% | `functions/media` | src/pages/account (2) | — | TENANT_COLLECTIONS | 3 | — | — |
-| Form | 2 | sub-account | sub_account_id 100% | `functions/sites` | functions/sites (3); src/pages/account (3); src/components/sites (1) | — | TENANT_COLLECTIONS | 10 | — | — |
-| FormSubmission | 3 | sub-account | sub_account_id 100%, agency_id 100% | `functions/sites` | functions/sites (2); src/components/sites (1) | — | TENANT_COLLECTIONS | 18 | — | — |
-| Lesson | 3 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | functions/growth (1); src/components/marketing (1) | — | TENANT_COLLECTIONS | 13 | — | — |
-| LessonProgress | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | functions/growth (5) | — | TENANT_COLLECTIONS | 6 | — | — |
-| MediaConnection | 3 | sub-account | sub_account_id 100%, agency_id 100%, uid 100% | `functions/media` | — | — | TENANT_COLLECTIONS | 13 | — | — |
-| MediaFile | 6 | sub-account | sub_account_id 100%, agency_id 100% | `functions/bulkMessaging` | src/components/marketing (3); functions/bulkMessaging (2); functions/agency (1) | — | TENANT_COLLECTIONS | 18 | — | — |
-| Member | 1 | sub-account | sub_account_id 100%, agency_id 100%, uid 100% | `functions/growth` | functions/growth (11); src/components/marketing (2); functions/auth (1) | — | TENANT_COLLECTIONS | 9 | — | — |
-| MemberAccess | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | functions/growth (9); src/components/marketing (1) | — | TENANT_COLLECTIONS | 12 | — | — |
-| Notification | 478 | sub-account | sub_account_id 100%, agency_id 100%, user_id 100% | `functions/access` | functions/access (1); functions/automation (1); functions/lib (1) | — | TENANT_COLLECTIONS | 16 | — | — |
-| NotificationEmail | 4 | sub-account | sub_account_id 50%, agency_id 50%, user_id 75% | `functions/billing:lifecycle` | — | — | TENANT_COLLECTIONS | 17 | — | — |
-| OAuthConnections | 2 | partial | uid 100% | `functions/mailbox` | — | — | TENANT_COLLECTIONS | 13 | — | — |
-| OAuthStates | 16 | sub-account | sub_account_id 81.3%, agency_id 25%, uid 100% | `functions/calendarSync` | — | — | — | 10 | — | — |
-| Offer | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | functions/growth (7) | — | TENANT_COLLECTIONS | 9 | — | — |
-| PayInvoice | 1 | sub-account | account_id 100% | `functions/automation` | functions/automation (3); functions/billing (1); functions/documents (1) | — | TENANT_COLLECTIONS | 35 | — | — |
-| PayLink | 2 | sub-account | account_id 100% | `functions/growth` | — | — | TENANT_COLLECTIONS | 18 | — | — |
-| Payment | 1 | sub-account | sub_account_id 100% | `functions/billing` | src/pages/account (1) | — | TENANT_COLLECTIONS | 9 | — | — |
-| PaySettings | 1 | sub-account | account_id 100% | `functions/billing` | functions/billing (3) | — | TENANT_COLLECTIONS, DOC_PER_SUB_ACCOUNT | 8 | — | — |
-| PayTransaction | 2 | sub-account | account_id 100% | `functions/billing` | functions/billing (1); functions/growth (1); functions/reporting (1) | — | TENANT_COLLECTIONS | 17 | — | — |
-| Pipeline | 28 | sub-account | sub_account_id 100%, agency_id 85.7% | `functions/opportunities` | functions/opportunities (6); src/components/pipeline (6); src/components/settings (3) | — | TENANT_COLLECTIONS | 12 | — | — |
-| PlatformSecret | 1 | global | — | `functions/agency` | — | — | — | 4 | — | — |
-| QuickNote | 1 | global | — | `src/components/QuickNotesWidget` | — | — | TENANT_COLLECTIONS | 4 | — | — |
-| RateLimits | 1,433 | sub-account | sub_account_id 99.8%, user_id 0.2% | `functions/otp` | functions/lib (4); functions/otp (2); functions/access (1) | — | — | 5 | — | — |
-| ReportRollup | 300,707 | sub-account | sub_account_id 100% | `functions/reporting` | — | — | TENANT_COLLECTIONS | 5 | — | — |
-| SaasPlan | 1 | agency | agency_id 100% | `functions/billing` | — | — | AGENCY_COLLECTIONS | 12 | — | — |
-| SendgridEvent | 3 | sub-account | sub_account_id 100% | `functions/growth` | functions/growth (1) | — | TENANT_COLLECTIONS | 6 | — | — |
-| SmartList | 8 | sub-account | sub_account_id 100% | `functions/contacts` | functions/contacts (2); src/pages/account (1) | — | TENANT_COLLECTIONS | 9 | — | — |
-| SmsInboundHealth | 2 | global | — | `functions/agency` | functions/agency (1) | — | — | 3 | — | — |
-| SmsInboundSeen | 422 | sub-account | sub_account_id 100% | `functions/smsWebhooks` | — | — | — | 3 | — | — |
-| SmsTemplate | 7 | sub-account | sub_account_id 100%, agency_id 85.7% | `functions/automation` | src/components/conversations (1) | — | TENANT_COLLECTIONS | 10 | — | — |
-| Snippet | 43 | sub-account | sub_account_id 100% | `functions/media` | src/components/conversations (6); src/pages/account (2); functions/migrations (1) | — | TENANT_COLLECTIONS | 10 | — | — |
-| SocialAccount | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/social` | — | — | TENANT_COLLECTIONS | 18 | — | — |
-| SocialCredential | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/social` | — | — | TENANT_COLLECTIONS | 14 | — | — |
-| SocialInvite | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/social` | — | — | TENANT_COLLECTIONS | 13 | — | — |
-| SocialPost | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/social` | — | — | TENANT_COLLECTIONS | 31 | — | — |
-| SubAccount | 10 | agency | agency_id 100% | `functions/auth` | functions/lib (11); functions/auth (10); functions/billing (9) | — | — | 38 | — | — |
-| SubAccountCreateLock | 1 | agency | agency_id 100% | `functions/billing` | — | — | — | 2 | — | — |
-| SubAccountInvitations | 8 | sub-account | sub_account_id 100%, agency_id 100% | `functions/auth` | functions/auth (7) | — | TENANT_COLLECTIONS | 18 | — | — |
-| SupportMessage | 6 | sub-account | sub_account_id 100% | `functions/support` | — | — | TENANT_COLLECTIONS | 11 | — | — |
-| SupportRequest | 2 | sub-account | sub_account_id 100%, agency_id 100% | `functions/support` | — | — | TENANT_COLLECTIONS | 25 | — | — |
-| SystemSettings | 2 | global | — | `functions/agency` | functions/agency (1) | — | — | 8 | — | — |
-| Tag | 12 | sub-account | sub_account_id 100%, agency_id 100% | `functions/wave` | src/components/contacts (1); src/components/pipeline (1); src/hooks (1) | — | TENANT_COLLECTIONS | 6 | — | — |
-| TenantLock | 4 | global | — | `functions/customSchema` | functions/customSchema (2); functions/recordings (2); functions/billing (1) | — | — | 2 | — | — |
-| TriggerLink | 1 | sub-account | sub_account_id 100% | `functions/tracking` | functions/tracking (1); src/components/conversations (1); src/components/marketing (1) | — | TENANT_COLLECTIONS | 8 | — | — |
-| TriggerLinkClick | 2 | sub-account | sub_account_id 100% | `functions/tracking` | functions/tracking (2) | — | TENANT_COLLECTIONS | 8 | — | — |
-| TwilioCredentials | 7 | sub-account | sub_account_id 100%, agency_id 100% | `functions/sms` | functions/sms (1) | — | TENANT_COLLECTIONS | 17 | — | — |
-| UsageEvent | 2,795 | sub-account | sub_account_id 100%, agency_id 100% | `functions/billing` | — | — | — | 37 | — | — |
-| Users | 12 | agency | agency_id 100% | `functions/auth` | functions/auth (46); functions/lib (12); functions/otp (11) | — | — | 30 | — | — |
-| VersionSnapshot | 43 | sub-account | sub_account_id 100% | `functions/bulkJobs` | functions/bulkJobs (1) | — | TENANT_COLLECTIONS | 7 | — | — |
-| WalletTransaction | 135 | sub-account | sub_account_id 91.1%, agency_id 100% | `functions/billing` | — | — | — | 17 | — | — |
+| AccessRequest | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/access` | functions/access (2); src/components/access (1) | — | TENANT_COLLECTIONS | 20 | 0.001 | 0 s |
+| Activity | 408,967 | sub-account | sub_account_id 100%, agency_id 0.4%, user_id 0.2% | `functions/automation` | functions/automation (11); functions/conversations (10); functions/growth (7) | — | TENANT_COLLECTIONS | 114 | 206.0 | 22.0 min |
+| Agency | 6 | global | — | `functions/auth` | functions/auth (9); functions/agencies (5); functions/agency (5) | — | — | 18 | 0.004 | 0 s |
+| ApiKey | 1 | agency | agency_id 100% | `functions/billing` | — | — | AGENCY_COLLECTIONS | 8 | 0.000 | 2 s |
+| Appointment | 34 | sub-account | sub_account_id 100%, agency_id 8.8% | `functions/calendarBooking` | functions/calendarBooking (12); functions/calendarSync (10); functions/automation (3) | — | TENANT_COLLECTIONS | 56 | 0.041 | 0 s |
+| AuditLog | 448,163 | sub-account | sub_account_id 100%, agency_id 100% | `functions/agency` | functions/lib (4); functions/agency (2); functions/audit (2) | — | — | 22 | 1358.0 | 24.5 min |
+| Automation | 14 | sub-account | sub_account_id 100%, agency_id 21.4% | `functions/automation` | functions/automation (12); src/pages/account (3); functions/bulkJobs (2) | — | TENANT_COLLECTIONS | 33 | 0.016 | 0 s |
+| AutomationRun | 132 | sub-account | sub_account_id 100% | `functions/automation` | functions/automation (13); src/components/automation (4) | — | TENANT_COLLECTIONS | 37 | 0.2 | 1 s |
+| AutomationVersion | 4 | sub-account | sub_account_id 100% | `src/components/automation` | src/components/automation (2) | — | TENANT_COLLECTIONS | 11 | 0.004 | 0 s |
+| BillingAccount | 12 | agency | agency_id 100% | `functions/auth` | functions/migrations (3); functions/auth (2); functions/access (1) | — | — | 43 | 0.016 | 0 s |
+| BillingAdjustment | 2 | agency | agency_id 100% | `functions/billing` | — | — | — | 14 | 0.001 | 2 s |
+| BillingConfig | 2 | global | — | `functions/billing` | functions/billing (2) | — | — | 9 | 0.001 | 1 s |
+| BillingEvent | 88 | agency | agency_id 100% | `functions/billing` | — | — | — | 5 | 0.034 | 0 s |
+| BillingInvoice | 24 | agency | agency_id 100% | `functions/billing` | — | — | — | 41 | 0.025 | 0 s |
+| BillingLock | 5 | global | — | `functions/billing` | — | — | — | 4 | 0.001 | 0 s |
+| BillingNotice | 13 | agency | agency_id 100% | `functions/billing` | — | — | — | 12 | 0.008 | 0 s |
+| BillingPaymentMethod | 6 | global | — | `functions/billing` | — | — | — | 11 | 0.003 | 0 s |
+| BillingUsage | 26 | agency | agency_id 100% | `functions/billing` | — | — | — | 8 | 0.018 | 0 s |
+| BookingCalendar | 6 | sub-account | sub_account_id 100%, agency_id 50% | `functions/calendarBooking` | functions/calendarBooking (4); src/components/settings (3); functions/calendar (1) | — | TENANT_COLLECTIONS | 40 | 0.006 | 0 s |
+| BookingSlotLock | 3 | sub-account | sub_account_id 100% | `functions/calendarBooking` | functions/calendarBooking (1) | — | — | 4 | 0.001 | 1 s |
+| BrandSettings | 1 | sub-account | sub_account_id 100% | `src/components/marketing` | — | — | TENANT_COLLECTIONS, AGENCY_COLLECTIONS, DOC_PER_SUB_ACCOUNT | 6 | 0.001 | 1 s |
+| BulkAction | 67 | sub-account | sub_account_id 100%, agency_id 49.3% | `functions/bulkJobs` | functions/bulkJobs (13); functions/bulkMessaging (10); functions/contacts (7) | — | TENANT_COLLECTIONS | 54 | 0.1 | 0 s |
+| BulkActionBatch | 921 | sub-account | sub_account_id 100% | `functions/bulkMessaging` | functions/bulkMessaging (1); functions/smsWebhooks (1); functions/tracking (1) | — | TENANT_COLLECTIONS | 16 | 0.5 | 2 s |
+| BulkActionChunk | 1,217 | sub-account | sub_account_id 100% | `functions/contacts` | functions/contacts (5); functions/bulkJobs (2); functions/lib (2) | — | TENANT_COLLECTIONS | 13 | 0.5 | 2 s |
+| CalendarConnections | 2 | sub-account | sub_account_id 100%, uid 100% | `functions/calendarBooking` | functions/calendarBooking (1) | — | TENANT_COLLECTIONS | 24 | 0.003 | 1 s |
+| CalendarSchedule | 1 | sub-account | sub_account_id 100% | `functions/auth` | functions/auth (2); functions/calendarBooking (2); functions/calendar (1) | — | TENANT_COLLECTIONS | 9 | 0.001 | 0 s |
+| CalendarSecrets | 1 | global | — | `functions/calendarBooking` | functions/calendarBooking (1) | — | — | 2 | 0.000 | 2 s |
+| CallRecording | 6 | sub-account | sub_account_id 100% | `src/components/conversations` | src/components/conversations (1) | — | TENANT_COLLECTIONS | 19 | 0.005 | 0 s |
+| CallRecordingMarker | 1 | global | — | `functions/lib` | — | — | — | 3 | 0.000 | 1 s |
+| Campaign | 6 | sub-account | sub_account_id 100% | `functions/marketing` | functions/marketing (11); src/components/marketing (4); functions/automation (2) | — | TENANT_COLLECTIONS | 34 | 0.005 | 0 s |
+| CampaignRecipient | 2,307 | sub-account | sub_account_id 100% | `functions/bulkMessaging` | functions/bulkMessaging (5); functions/automation (4); functions/growth (3) | — | TENANT_COLLECTIONS | 36 | 1.9 | 7 s |
+| ChatSession | 2 | sub-account | sub_account_id 100%, agency_id 100% | `functions/conversations` | functions/conversations (5) | messages | TENANT_COLLECTIONS | 28 | 0.003 | 2 s |
+| ChatWidget | 2 | sub-account | sub_account_id 100%, agency_id 100% | `functions/conversations` | functions/conversations (2); src/components/settings (2) | — | TENANT_COLLECTIONS | 19 | 0.002 | 1 s |
+| Company | 2 | sub-account | sub_account_id 100% | `functions/contacts` | functions/contacts (4); src/components/contacts (2); src/components/conversations (2) | — | TENANT_COLLECTIONS | 15 | 0.001 | 1 s |
+| Contact | 405,809 | sub-account | sub_account_id 100% | `functions/automation` | functions/automation (28); functions/conversations (23); functions/contacts (12) | — | TENANT_COLLECTIONS | 61 | 437.7 | 34.1 min |
+| ConversationState | 267 | sub-account | sub_account_id 100% | `src/lib` | — | — | TENANT_COLLECTIONS | 6 | 0.1 | 0 s |
+| Course | 2 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | — | — | TENANT_COLLECTIONS | 8 | 0.001 | 2 s |
+| CourseModule | 2 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | functions/growth (1) | — | TENANT_COLLECTIONS | 6 | 0.001 | 1 s |
+| CustomField | 329 | sub-account | sub_account_id 86.9% | `functions/automation` | functions/automation (2); functions/leadAds (2); src/components/pipeline (2) | — | TENANT_COLLECTIONS | 13 | 0.1 | 1 s |
+| CustomSchemaLock | 1 | sub-account | sub_account_id 100% | `functions/customSchema` | — | — | TENANT_COLLECTIONS | 3 | 0.000 | 0 s |
+| Deal | 5 | sub-account | sub_account_id 100%, agency_id 80% | `functions/automation` | functions/automation (9); functions/opportunities (9); src/lib (8) | — | TENANT_COLLECTIONS | 40 | 0.005 | 0 s |
+| Document | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/documents` | functions/documents (7); src/components/documents (2) | — | TENANT_COLLECTIONS | 38 | 0.006 | 2 s |
+| DocumentEvent | 5 | sub-account | sub_account_id 100% | `functions/documents` | functions/documents (3); src/components/documents (2) | — | TENANT_COLLECTIONS | 10 | 0.002 | 0 s |
+| DocumentTemplate | 9 | sub-account | sub_account_id 100%, agency_id 100% | `functions/documents` | src/components/documents (2); src/components/automation (1) | — | TENANT_COLLECTIONS | 10 | 0.034 | 0 s |
+| EmailDailyStats | 1 | sub-account | sub_account_id 100% | `functions/growth` | — | — | TENANT_COLLECTIONS | 5 | 0.000 | 1 s |
+| EmailSettings | 2 | sub-account | sub_account_id 100%, agency_id 50% | `functions/conversations` | functions/conversations (1) | — | TENANT_COLLECTIONS | 11 | 0.002 | 1 s |
+| EmailTemplate | 4 | sub-account | sub_account_id 100%, agency_id 75% | `functions/marketing` | src/components/marketing (4); functions/marketing (1) | — | TENANT_COLLECTIONS | 10 | 0.002 | 0 s |
+| Folder | 35 | sub-account | sub_account_id 85.7% | `functions/media` | src/pages/account (2) | — | TENANT_COLLECTIONS | 3 | 0.009 | 0 s |
+| Form | 2 | sub-account | sub_account_id 100% | `functions/sites` | functions/sites (3); src/pages/account (3); src/components/sites (1) | — | TENANT_COLLECTIONS | 10 | 0.003 | 2 s |
+| FormSubmission | 3 | sub-account | sub_account_id 100%, agency_id 100% | `functions/sites` | functions/sites (2); src/components/sites (1) | — | TENANT_COLLECTIONS | 18 | 0.004 | 2 s |
+| Lesson | 3 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | functions/growth (1); src/components/marketing (1) | — | TENANT_COLLECTIONS | 13 | 0.002 | 1 s |
+| LessonProgress | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | functions/growth (5) | — | TENANT_COLLECTIONS | 6 | 0.000 | 1 s |
+| MediaConnection | 3 | sub-account | sub_account_id 100%, agency_id 100%, uid 100% | `functions/media` | — | — | TENANT_COLLECTIONS | 13 | 0.008 | 1 s |
+| MediaFile | 6 | sub-account | sub_account_id 100%, agency_id 100% | `functions/bulkMessaging` | src/components/marketing (3); functions/bulkMessaging (2); functions/agency (1) | — | TENANT_COLLECTIONS | 18 | 0.005 | 0 s |
+| Member | 1 | sub-account | sub_account_id 100%, agency_id 100%, uid 100% | `functions/growth` | functions/growth (11); src/components/marketing (2); functions/auth (1) | — | TENANT_COLLECTIONS | 9 | 0.000 | 2 s |
+| MemberAccess | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | functions/growth (9); src/components/marketing (1) | — | TENANT_COLLECTIONS | 12 | 0.001 | 1 s |
+| Notification | 478 | sub-account | sub_account_id 100%, agency_id 100%, user_id 100% | `functions/access` | functions/access (1); functions/automation (1); functions/lib (1) | — | TENANT_COLLECTIONS | 16 | 0.3 | 1 s |
+| NotificationEmail | 4 | sub-account | sub_account_id 50%, agency_id 50%, user_id 75% | `functions/billing:lifecycle` | — | — | TENANT_COLLECTIONS | 17 | 0.002 | 0 s |
+| OAuthConnections | 2 | partial | uid 100% | `functions/mailbox` | — | — | TENANT_COLLECTIONS | 13 | 0.005 | 1 s |
+| OAuthStates | 16 | sub-account | sub_account_id 81.3%, agency_id 25%, uid 100% | `functions/calendarSync` | — | — | — | 10 | 0.010 | 0 s |
+| Offer | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/growth` | functions/growth (7) | — | TENANT_COLLECTIONS | 9 | 0.000 | 1 s |
+| PayInvoice | 1 | sub-account | account_id 100% | `functions/automation` | functions/automation (3); functions/billing (1); functions/documents (1) | — | TENANT_COLLECTIONS | 35 | 0.001 | 2 s |
+| PayLink | 2 | sub-account | account_id 100% | `functions/growth` | — | — | TENANT_COLLECTIONS | 18 | 0.001 | 1 s |
+| Payment | 1 | sub-account | sub_account_id 100% | `functions/billing` | src/pages/account (1) | — | TENANT_COLLECTIONS | 9 | 0.000 | 1 s |
+| PaySettings | 1 | sub-account | account_id 100% | `functions/billing` | functions/billing (3) | — | TENANT_COLLECTIONS, DOC_PER_SUB_ACCOUNT | 8 | 0.001 | 1 s |
+| PayTransaction | 2 | sub-account | account_id 100% | `functions/billing` | functions/billing (1); functions/growth (1); functions/reporting (1) | — | TENANT_COLLECTIONS | 17 | 0.001 | 2 s |
+| Pipeline | 28 | sub-account | sub_account_id 100%, agency_id 85.7% | `functions/opportunities` | functions/opportunities (6); src/components/pipeline (6); src/components/settings (3) | — | TENANT_COLLECTIONS | 12 | 0.027 | 0 s |
+| PlatformSecret | 1 | global | — | `functions/agency` | — | — | — | 4 | 0.001 | 2 s |
+| QuickNote | 1 | global | — | `src/components/QuickNotesWidget` | — | — | TENANT_COLLECTIONS | 4 | 0.000 | 1 s |
+| RateLimits | 1,433 | sub-account | sub_account_id 99.8%, user_id 0.2% | `functions/otp` | functions/lib (4); functions/otp (2); functions/access (1) | — | — | 12 | 0.5 | 3 s |
+| ReportRollup | 300,707 | sub-account | sub_account_id 100% | `functions/reporting` | — | — | TENANT_COLLECTIONS | 17 | 134.2 | 24.5 min |
+| SaasPlan | 1 | agency | agency_id 100% | `functions/billing` | — | — | AGENCY_COLLECTIONS | 12 | 0.001 | 1 s |
+| SendgridEvent | 3 | sub-account | sub_account_id 100% | `functions/growth` | functions/growth (1) | — | TENANT_COLLECTIONS | 6 | 0.001 | 2 s |
+| SmartList | 8 | sub-account | sub_account_id 100% | `functions/contacts` | functions/contacts (2); src/pages/account (1) | — | TENANT_COLLECTIONS | 9 | 0.064 | 1 s |
+| SmsInboundHealth | 2 | global | — | `functions/agency` | functions/agency (1) | — | — | 3 | 0.002 | 1 s |
+| SmsInboundSeen | 422 | sub-account | sub_account_id 100% | `functions/smsWebhooks` | — | — | — | 3 | 0.1 | 1 s |
+| SmsTemplate | 7 | sub-account | sub_account_id 100%, agency_id 85.7% | `functions/automation` | src/components/conversations (1) | — | TENANT_COLLECTIONS | 10 | 0.004 | 0 s |
+| Snippet | 43 | sub-account | sub_account_id 100% | `functions/media` | src/components/conversations (6); src/pages/account (2); functions/migrations (1) | — | TENANT_COLLECTIONS | 10 | 0.026 | 0 s |
+| SocialAccount | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/social` | — | — | TENANT_COLLECTIONS | 18 | 0.001 | 2 s |
+| SocialCredential | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/social` | — | — | TENANT_COLLECTIONS | 14 | 0.002 | 1 s |
+| SocialInvite | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/social` | — | — | TENANT_COLLECTIONS | 13 | 0.001 | 1 s |
+| SocialPost | 1 | sub-account | sub_account_id 100%, agency_id 100% | `functions/social` | — | — | TENANT_COLLECTIONS | 31 | 0.002 | 2 s |
+| SubAccount | 10 | agency | agency_id 100% | `functions/auth` | functions/lib (11); functions/auth (10); functions/billing (9) | — | — | 38 | 0.013 | 0 s |
+| SubAccountCreateLock | 1 | agency | agency_id 100% | `functions/billing` | — | — | — | 2 | 0.000 | 1 s |
+| SubAccountInvitations | 8 | sub-account | sub_account_id 100%, agency_id 100% | `functions/auth` | functions/auth (7) | — | TENANT_COLLECTIONS | 18 | 0.018 | 0 s |
+| SupportMessage | 6 | sub-account | sub_account_id 100% | `functions/support` | — | — | TENANT_COLLECTIONS | 11 | 0.003 | 0 s |
+| SupportRequest | 2 | sub-account | sub_account_id 100%, agency_id 100% | `functions/support` | — | — | TENANT_COLLECTIONS | 25 | 0.003 | 1 s |
+| SystemSettings | 2 | global | — | `functions/agency` | functions/agency (1) | — | — | 8 | 0.001 | 2 s |
+| Tag | 12 | sub-account | sub_account_id 100%, agency_id 100% | `functions/wave` | src/components/contacts (1); src/components/pipeline (1); src/hooks (1) | — | TENANT_COLLECTIONS | 6 | 0.004 | 0 s |
+| TenantLock | 4 | global | — | `functions/customSchema` | functions/customSchema (2); functions/recordings (2); functions/billing (1) | — | — | 2 | 0.001 | 0 s |
+| TriggerLink | 1 | sub-account | sub_account_id 100% | `functions/tracking` | functions/tracking (1); src/components/conversations (1); src/components/marketing (1) | — | TENANT_COLLECTIONS | 8 | 0.000 | 1 s |
+| TriggerLinkClick | 2 | sub-account | sub_account_id 100% | `functions/tracking` | functions/tracking (2) | — | TENANT_COLLECTIONS | 8 | 0.001 | 1 s |
+| TwilioCredentials | 7 | sub-account | sub_account_id 100%, agency_id 100% | `functions/sms` | functions/sms (1) | — | TENANT_COLLECTIONS | 17 | 0.012 | 0 s |
+| UsageEvent | 2,795 | sub-account | sub_account_id 100%, agency_id 100% | `functions/billing` | — | — | — | 37 | 3.5 | 7 s |
+| Users | 12 | agency | agency_id 100% | `functions/auth` | functions/auth (46); functions/lib (12); functions/otp (11) | — | — | 30 | 0.030 | 0 s |
+| VersionSnapshot | 43 | sub-account | sub_account_id 100% | `functions/bulkJobs` | functions/bulkJobs (1) | — | TENANT_COLLECTIONS | 7 | 2.1 | 2 s |
+| WalletTransaction | 135 | sub-account | sub_account_id 91.1%, agency_id 100% | `functions/billing` | — | — | — | 17 | 0.079 | 0 s |
 
 ## Subcollections
 
 | Subcollection | Parent path(s) | Docs (collection group) | Scope | Owner module | Export MB |
 |---|---|---:|---|---|---:|
-| messages | `ChatSession/{id}` | 3 | sub-account (sub_account_id 100%) | `functions/conversations` | — |
+| messages | `ChatSession/{id}` | 3 | sub-account (sub_account_id 100%) | `functions/conversations` | 0.001 |
 
 ## Notes
 
 - Dates: most app timestamps are stored as ISO **strings** (`created_at`, `updated_at`), not Firestore timestamps; the type column shows which. Plan Postgres columns accordingly (`timestamptz` with a parse step).
 - Map fields keyed by data (ids, emails, dates) are collapsed to `<key>`/`<id>`/`<email>` in the schema so no values leak.
 
+## Export
+
+- Tool: `node migration/firestore/export.mjs` (read-only, resumable per collection via `<name>.checkpoint.json`, ≤ 400 docs/s, retries 429/5xx with backoff).
+- Location: `(see summary)` — **outside any git repo**; contains real customer data (PII). Do not commit, upload or share. `.gitignore` also blocks `*.ndjson`, checkpoints and `nirantar-migration-data/`.
+- Format: one NDJSON file per top-level collection (`<Collection>.ndjson`) and per subcollection group (`_group.<sub>.ndjson`); one line per document `{"path","id","createTime","updateTime","data"}`; timestamps → ISO strings, references → `Coll/id` paths, geopoints → `{latitude,longitude}`, bytes → base64. `summary.json` has counts/bytes/time per file; `<key>.schema.json` the full field schema.
+
 ## Field schema per collection
 
 Top-level fields and one nested level (full nested paths in `inventory.json`). `%` = share of documents that have the field.
 
-<details><summary><b>AccessRequest</b> — 1 docs, 21 field paths (sample of 1)</summary>
+<details><summary><b>AccessRequest</b> — 1 docs, 21 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -172,83 +179,135 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Activity</b> — 408,967 docs, 69 field paths (sample of 500)</summary>
+<details><summary><b>Activity</b> — 408,967 docs, 128 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
-| `action` | string | 1 |
-| `agency_id` | string | 0.4 |
-| `automated` | boolean | 93.6 |
-| `automation_id` | string | 4.6 |
-| `automation_name` | string | 4.6 |
-| `automation_run_id` | string | 4.6 |
-| `bulk_action_id` | string | 86 |
-| `bulk_recipient_id` | string | 86 |
-| `completedAt` | string | 0.8 |
-| `contact_email` | string | 0.2 |
-| `contact_id` | string, null | 99 |
-| `contact_name` | string | 98.4 |
-| `created_at` | string | 0.2 |
+| `action` | string | 0 |
+| `agency_id` | string | 0 |
+| `appointment_id` | string | 0 |
+| `assignee_id` | string | 0 |
+| `assignee_name` | string | 0 |
+| `associated_objects` | array | 0 |
+| `associated_objects[]` | map | 0 |
+| `associated_objects[].id` | string | 0 |
+| `associated_objects[].name` | string | 0 |
+| `associated_objects[].subtitle` | string | 0 |
+| `associated_objects[].type` | string | 0 |
+| `automated` | boolean | 0.6 |
+| `automation_id` | string | 0 |
+| `automation_name` | string | 0 |
+| `automation_run_id` | string | 0 |
+| `bulk_action_id` | string | 0.6 |
+| `bulk_recipient_id` | string | 0.6 |
+| `campaign_id` | string | 0 |
+| `campaign_recipient_id` | string | 0 |
+| `channel_thread_id` | string | 0 |
+| `company_id` | null | 0 |
+| `completed` | boolean | 0 |
+| `completed_at` | null | 0 |
+| `completedAt` | string | 0 |
+| `contact_email` | string | 0 |
+| `contact_id` | string, null | 100 |
+| `contact_name` | string | 100 |
+| `created_at` | string | 99.2 |
+| `created_by` | string | 0 |
 | `created_date` | string | 100 |
-| `deal_id` | string | 0.4 |
-| `delivered_at` | string | 43.8 |
-| `description` | string | 99 |
-| `direction` | string | 97.2 |
-| `dnd_event` | string | 4.6 |
-| `email` | string | 0.2 |
-| `email_provider` | string | 0.2 |
-| `error_code` | string | 6 |
-| `errors` | integer | 0.8 |
-| `failed_at` | string | 6 |
-| `fileName` | string | 0.8 |
-| `form_id` | string | 0.2 |
-| `from_email` | string | 0.2 |
-| `from_number` | string | 50.6 |
-| `importedBy` | string | 0.8 |
-| `importedByEmail` | string | 0.8 |
-| `is_pinned` | boolean | 0.6 |
-| `manual_unread_at` | null, integer | 0.8 |
-| `objects` | string | 0.8 |
-| `owner_email` | string | 98.6 |
-| `owner_name` | string | 92.2 |
-| `owner_uid` | string | 0.4 |
-| `provider_message_id` | string | 0.2 |
-| `provider_sid` | string | 92.2 |
-| `records` | integer | 0.8 |
-| `role` | string | 0.2 |
-| `sender_email` | string | 91.8 |
-| `sender_id` | string | 91.8 |
-| `sender_name` | string | 96.4 |
-| `sender_photo` | string | 1.2 |
-| `sent_at` | string | 22.4 |
-| `shared_with` | array | 0.2 |
-| `skipped` | integer | 0.8 |
-| `smartListCreated` | boolean | 0.6 |
-| `smartListName` | string | 0.6 |
-| `source` | string | 0.8 |
-| `startedAt` | string | 0.8 |
-| `status` | string | 99 |
+| `deal_id` | string | 0 |
+| `delivered_at` | string | 0.3 |
+| `description` | string | 100 |
+| `direction` | string | 0.7 |
+| `disposition` | string | 0 |
+| `dnd_event` | string | 0 |
+| `due_date` | string | 0 |
+| `due_datetime` | string | 0 |
+| `due_time` | string | 0 |
+| `duration_seconds` | integer | 0 |
+| `email` | string | 0 |
+| `email_account` | string | 0 |
+| `email_provider` | string | 0 |
+| `error_code` | string | 0 |
+| `errors` | integer | 0 |
+| `event` | string | 0 |
+| `failed_at` | string | 0 |
+| `fileName` | string | 0 |
+| `form_id` | string | 0 |
+| `from_email` | string | 0 |
+| `from_number` | string | 0.4 |
+| `from_stage_id` | string | 0 |
+| `has_description` | boolean | 0 |
+| `has_recording` | boolean | 0 |
+| `importedBy` | string | 0 |
+| `importedByEmail` | string | 0 |
+| `is_on_hold` | boolean | 0 |
+| `is_pinned` | boolean | 0 |
+| `is_recurring` | boolean | 0 |
+| `last_opened_at` | string | 0 |
+| `manual_unread_at` | null, integer | 0 |
+| `notes` | string | 0 |
+| `objects` | string | 0 |
+| `open_count` | integer | 0 |
+| `opened_at` | string | 0 |
+| `opportunity_id` | null | 0 |
+| `opt_keyword` | string | 0 |
+| `owner_email` | string | 0.8 |
+| `owner_name` | string | 0.6 |
+| `owner_uid` | string | 0 |
+| `page_url` | string | 0 |
+| `pipeline_id` | string | 0 |
+| `provider_message_id` | string | 0 |
+| `provider_sid` | string | 0.7 |
+| `read` | boolean | 0.1 |
+| `read_at` | string | 0.1 |
+| `recipient_id` | string | 0 |
+| `recording_duration_seconds` | integer | 0 |
+| `recording_notice` | boolean | 0 |
+| `recording_sid` | string | 0 |
+| `recording_url` | string | 0 |
+| `records` | integer | 0 |
+| `recovered` | boolean | 0.1 |
+| `recovered_at` | string | 0.1 |
+| `recurring_config` | map | 0 |
+| `recurring_config.ends` | string | 0 |
+| `recurring_config.ends_count` | integer | 0 |
+| `recurring_config.ends_date` | string | 0 |
+| `recurring_config.repeat_days` | array | 0 |
+| `recurring_config.repeat_days[]` | string | 0 |
+| `recurring_config.repeat_interval` | integer | 0 |
+| `recurring_config.repeat_unit` | string | 0 |
+| `role` | string | 0 |
+| `sender_email` | string | 0.6 |
+| `sender_id` | string | 0.6 |
+| `sender_name` | string | 0.6 |
+| `sender_photo` | string | 0 |
+| `sent_at` | string | 0.1 |
+| `sent_by_uid` | string | 0 |
+| `shared_with` | array | 0 |
+| `shared_with[]` | string | 0 |
+| `skipped` | integer | 0 |
+| `smartListCreated` | boolean | 0 |
+| `smartListName` | string, null | 0 |
+| `source` | string | 0 |
+| `startedAt` | string | 0 |
+| `status` | string | 0.8 |
 | `sub_account_id` | string, null | 100 |
-| `submission_id` | string | 0.2 |
-| `tagsAdded` | array | 0.6 |
-| `tagsAdded[]` | string | 0.6 |
-| `template_id` | string | 4.6 |
-| `title` | string | 99 |
-| `to_number` | string | 0.8 |
+| `submission_id` | string | 0 |
+| `system` | boolean | 99.2 |
+| `tagsAdded` | array | 0 |
+| `tagsAdded[]` | string | 0 |
+| `template_id` | string, null | 0 |
+| `title` | string | 100 |
+| `to_number` | string | 0.1 |
+| `to_stage_id` | string | 0 |
 | `type` | string | 100 |
-| `updated` | integer | 0.2 |
-| `updated_date` | string | 51.8 |
-| `user_id` | string | 0.2 |
-| `visibility` | string | 5 |
-| `voicemail_duration_seconds` | integer | 0.2 |
-| `workflowEnrolled` | boolean | 0.6 |
-| `workflowEnrolledCount` | integer | 0.6 |
-| `workflowEnrollError` | null | 0.2 |
-| `workflowId` | null | 0.6 |
+| `updated` | integer | 0 |
+| `updated_at` | string | 0 |
+| `updated_date` | string | 0.4 |
+| … 8 more | | |
 
 </details>
 
-<details><summary><b>Agency</b> — 6 docs, 51 field paths (sample of 6)</summary>
+<details><summary><b>Agency</b> — 6 docs, 51 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -289,7 +348,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>ApiKey</b> — 1 docs, 9 field paths (sample of 1)</summary>
+<details><summary><b>ApiKey</b> — 1 docs, 9 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -305,7 +364,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Appointment</b> — 34 docs, 73 field paths (sample of 34)</summary>
+<details><summary><b>Appointment</b> — 34 docs, 73 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -374,7 +433,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>AuditLog</b> — 448,163 docs, 40 field paths (sample of 500)</summary>
+<details><summary><b>AuditLog</b> — 448,163 docs, 145 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -384,44 +443,50 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 | `actor_email` | string, null | 100 |
 | `actor_key` | string | 100 |
 | `actor_type` | string | 100 |
-| `actor_uid` | string | 100 |
+| `actor_uid` | string, null | 100 |
 | `actor.email` | string, null | 100 |
 | `actor.id` | string | 100 |
 | `actor.impersonated` | boolean | 100 |
 | `actor.label` | string | 100 |
 | `actor.name` | string | 100 |
+| `actor.ref` | string | 0 |
 | `actor.role` | string, null | 100 |
 | `actor.source` | string | 100 |
 | `actor.type` | string | 100 |
 | `agency_id` | string | 100 |
 | `category` | string | 100 |
 | `changes` | array | 100 |
-| `changes[]` | map | 100 |
-| `changes[].after` | string, array | 100 |
-| `changes[].after[]` | string | 98.8 |
-| `changes[].before` | null, array | 100 |
-| `changes[].before[]` | string | 3.4 |
-| `changes[].field` | string | 100 |
-| `changes[].label` | string | 100 |
+| `changes[]` | map | 99.9 |
+| `changes[].after` | string, array, boolean, integer, map | 99.9 |
+| `changes[].after[]` | string, map | 98.6 |
+| `changes[].before` | null, array, string, integer, boolean | 99.9 |
+| `changes[].before[]` | string, map | 3.9 |
+| `changes[].field` | string | 99.9 |
+| `changes[].label` | string | 99.9 |
 | `created_at` | string | 100 |
-| `document_id` | string | 100 |
-| `document_name` | string | 100 |
+| `document_id` | string, null | 100 |
+| `document_name` | string, null | 100 |
 | `expires_at` | timestamp | 100 |
-| `links` | null | 100 |
+| `links` | null, map | 100 |
+| `links.activity_id` | string | 0 |
+| `links.bulk_action_id` | string | 0 |
+| `links.contact_id` | string | 0 |
+| `links.workflow_id` | string | 0 |
 | `metadata` | map, null | 100 |
-| `metadata.source` | string | 92.4 |
-| `metadata.tags` | array | 3.4 |
-| `metadata.tags[]` | string | 3.4 |
+| `metadata.<key>` | string, array, integer, map, null, boolean | 90.5 |
+| `metadata.<key>[]` | string | 3.9 |
 | `module` | string | 100 |
-| `request` | null | 100 |
-| `sub_account_id` | string | 100 |
+| `request` | null, map | 100 |
+| `request.ip` | string | 0 |
+| `request.user_agent` | string | 0 |
+| `sub_account_id` | string, null | 100 |
 | `summary` | string | 100 |
-| `target_id` | string | 100 |
-| `target_type` | string | 100 |
+| `target_id` | string, null | 100 |
+| `target_type` | string, null | 100 |
 
 </details>
 
-<details><summary><b>Automation</b> — 14 docs, 111 field paths (sample of 14)</summary>
+<details><summary><b>Automation</b> — 14 docs, 111 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -486,7 +551,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>AutomationRun</b> — 132 docs, 51 field paths (sample of 132)</summary>
+<details><summary><b>AutomationRun</b> — 132 docs, 51 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -544,7 +609,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>AutomationVersion</b> — 4 docs, 48 field paths (sample of 4)</summary>
+<details><summary><b>AutomationVersion</b> — 4 docs, 48 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -577,7 +642,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BillingAccount</b> — 12 docs, 74 field paths (sample of 12)</summary>
+<details><summary><b>BillingAccount</b> — 12 docs, 74 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -650,7 +715,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BillingAdjustment</b> — 2 docs, 14 field paths (sample of 2)</summary>
+<details><summary><b>BillingAdjustment</b> — 2 docs, 14 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -671,7 +736,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BillingConfig</b> — 2 docs, 15 field paths (sample of 2)</summary>
+<details><summary><b>BillingConfig</b> — 2 docs, 15 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -693,7 +758,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BillingEvent</b> — 88 docs, 32 field paths (sample of 88)</summary>
+<details><summary><b>BillingEvent</b> — 88 docs, 32 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -732,7 +797,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BillingInvoice</b> — 24 docs, 84 field paths (sample of 24)</summary>
+<details><summary><b>BillingInvoice</b> — 24 docs, 84 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -801,7 +866,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BillingLock</b> — 5 docs, 4 field paths (sample of 5)</summary>
+<details><summary><b>BillingLock</b> — 5 docs, 4 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -812,7 +877,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BillingNotice</b> — 13 docs, 17 field paths (sample of 13)</summary>
+<details><summary><b>BillingNotice</b> — 13 docs, 17 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -836,7 +901,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BillingPaymentMethod</b> — 6 docs, 11 field paths (sample of 6)</summary>
+<details><summary><b>BillingPaymentMethod</b> — 6 docs, 11 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -854,7 +919,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BillingUsage</b> — 26 docs, 54 field paths (sample of 26)</summary>
+<details><summary><b>BillingUsage</b> — 26 docs, 54 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -877,7 +942,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BookingCalendar</b> — 6 docs, 82 field paths (sample of 6)</summary>
+<details><summary><b>BookingCalendar</b> — 6 docs, 82 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -940,7 +1005,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BookingSlotLock</b> — 3 docs, 5 field paths (sample of 3)</summary>
+<details><summary><b>BookingSlotLock</b> — 3 docs, 5 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -952,7 +1017,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BrandSettings</b> — 1 docs, 11 field paths (sample of 1)</summary>
+<details><summary><b>BrandSettings</b> — 1 docs, 11 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -970,7 +1035,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BulkAction</b> — 67 docs, 176 field paths (sample of 67)</summary>
+<details><summary><b>BulkAction</b> — 67 docs, 176 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1098,7 +1163,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BulkActionBatch</b> — 921 docs, 16 field paths (sample of 500)</summary>
+<details><summary><b>BulkActionBatch</b> — 921 docs, 16 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1121,33 +1186,44 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>BulkActionChunk</b> — 1,217 docs, 19 field paths (sample of 500)</summary>
+<details><summary><b>BulkActionChunk</b> — 1,217 docs, 34 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
 | `attempts` | integer | 100 |
 | `bulk_action_id` | string | 100 |
-| `counts` | map | 0.8 |
-| `counts.changed` | integer | 0.2 |
-| `counts.created` | integer | 0.2 |
-| `counts.deleted` | integer | 0.4 |
-| `counts.failed` | integer | 0.8 |
-| `counts.processed` | integer | 0.8 |
-| `counts.skipped` | integer | 0.8 |
-| `counts.succeeded` | integer | 0.8 |
+| `counts` | map | 2.1 |
+| `counts.changed` | integer | 0.1 |
+| `counts.created` | integer | 0.5 |
+| `counts.deleted` | integer | 1.2 |
+| `counts.duplicates` | integer | 0.3 |
+| `counts.failed` | integer | 2.1 |
+| `counts.no_match` | integer | 0.3 |
+| `counts.processed` | integer | 2.1 |
+| `counts.skipped` | integer | 2.1 |
+| `counts.succeeded` | integer | 2.1 |
+| `counts.updated` | integer | 0.3 |
+| `counts.warnings` | integer | 0.3 |
 | `created_at` | string | 100 |
-| `done_at` | string | 0.8 |
-| `ids` | array | 0.8 |
-| `ids[]` | string | 0.8 |
-| `part` | integer | 99.2 |
-| `rows_count` | integer | 99.2 |
+| `done_at` | string | 2.1 |
+| `ids` | array | 1.7 |
+| `ids[]` | string | 1.5 |
+| `made` | array | 0.3 |
+| `made[]` | array | 0.3 |
+| `part` | integer | 98.3 |
+| `rows_count` | integer | 98.3 |
 | `seq` | integer | 100 |
 | `status` | string | 100 |
 | `sub_account_id` | string | 100 |
+| `sweep` | map | 0.2 |
+| `sweep.after` | null | 0.2 |
+| `sweep.conv` | integer | 0.2 |
+| `sweep.q` | integer | 0.2 |
+| `sweep.target` | map | 0.2 |
 
 </details>
 
-<details><summary><b>CalendarConnections</b> — 2 docs, 29 field paths (sample of 2)</summary>
+<details><summary><b>CalendarConnections</b> — 2 docs, 29 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1183,7 +1259,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>CalendarSchedule</b> — 1 docs, 45 field paths (sample of 1)</summary>
+<details><summary><b>CalendarSchedule</b> — 1 docs, 45 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1206,7 +1282,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>CalendarSecrets</b> — 1 docs, 2 field paths (sample of 1)</summary>
+<details><summary><b>CalendarSecrets</b> — 1 docs, 2 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1215,7 +1291,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>CallRecording</b> — 6 docs, 20 field paths (sample of 6)</summary>
+<details><summary><b>CallRecording</b> — 6 docs, 20 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1242,7 +1318,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>CallRecordingMarker</b> — 1 docs, 3 field paths (sample of 1)</summary>
+<details><summary><b>CallRecordingMarker</b> — 1 docs, 3 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1252,7 +1328,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Campaign</b> — 6 docs, 40 field paths (sample of 6)</summary>
+<details><summary><b>Campaign</b> — 6 docs, 40 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1299,48 +1375,50 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>CampaignRecipient</b> — 2,307 docs, 34 field paths (sample of 500)</summary>
+<details><summary><b>CampaignRecipient</b> — 2,307 docs, 36 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
-| `batch` | integer | 96 |
+| `batch` | integer | 96.1 |
 | `bounced` | boolean | 100 |
-| `bulk` | boolean | 99.8 |
+| `bulk` | boolean | 99.9 |
 | `campaign_id` | string | 100 |
 | `channel` | string | 100 |
 | `click_count` | integer | 100 |
 | `clicked` | boolean | 100 |
 | `contact_id` | string | 100 |
-| `contact_name` | string | 99.8 |
+| `contact_name` | string | 99.9 |
 | `created_at` | string | 100 |
 | `delivered` | boolean | 100 |
-| `delivery_error_code` | string | 8 |
-| `delivery_status` | string | 57.2 |
+| `delivered_at` | string | 0.1 |
+| `delivery_error_code` | string | 6.7 |
+| `delivery_status` | string | 55.8 |
 | `email` | null, string | 100 |
+| `email_account` | string | 0.1 |
 | `error` | null, string | 100 |
-| `interrupted` | boolean | 1.2 |
+| `interrupted` | boolean | 1 |
 | `last_opened_at` | string | 0.2 |
-| `links` | array | 3.4 |
+| `links` | array | 3.8 |
 | `open_count` | integer | 100 |
 | `opened` | boolean | 100 |
 | `opened_at` | string | 0.2 |
-| `parent_collection` | string | 99.8 |
-| `phone` | string, null | 99.8 |
+| `parent_collection` | string | 99.9 |
+| `phone` | string, null | 99.9 |
 | `provider` | string | 0.2 |
-| `provider_message_id` | string | 98 |
-| `sent_at` | string | 99.8 |
-| `spam_reported` | boolean | 0.2 |
+| `provider_message_id` | string | 98.5 |
+| `sent_at` | string | 99.9 |
+| `spam_reported` | boolean | 0.1 |
 | `status` | string | 100 |
 | `sub_account_id` | string | 100 |
-| `subject` | null, string | 1.4 |
-| `unsub_token` | string | 99.8 |
+| `subject` | null, string | 1.1 |
+| `unsub_token` | string | 99.9 |
 | `unsubscribed` | boolean | 100 |
-| `updated_at` | string | 99.6 |
-| `variant` | null | 0.2 |
+| `updated_at` | string | 99.8 |
+| `variant` | null | 0.1 |
 
 </details>
 
-<details><summary><b>ChatSession</b> — 2 docs, 31 field paths (sample of 2)</summary>
+<details><summary><b>ChatSession</b> — 2 docs, 31 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1378,7 +1456,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>ChatSession/{id}/messages</b> — 3 docs, 8 field paths (sample of 3)</summary>
+<details><summary><b>ChatSession/{id}/messages</b> — 3 docs, 8 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1393,7 +1471,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>ChatWidget</b> — 2 docs, 53 field paths (sample of 2)</summary>
+<details><summary><b>ChatWidget</b> — 2 docs, 53 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1425,7 +1503,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Company</b> — 2 docs, 15 field paths (sample of 2)</summary>
+<details><summary><b>Company</b> — 2 docs, 15 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1447,56 +1525,102 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Contact</b> — 405,809 docs, 42 field paths (sample of 500)</summary>
+<details><summary><b>Contact</b> — 405,809 docs, 88 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
-| `address` | string | 3 |
-| `city` | string | 95.8 |
-| `company` | string | 76.8 |
-| `country` | string | 11.4 |
-| `created_bulk_action_id` | string | 0.4 |
-| `created_by_id` | null | 100 |
-| `created_by_name` | string | 100 |
+| `additional_emails` | array | 0 |
+| `additional_emails[]` | string | 0 |
+| `additional_phones` | array | 0 |
+| `additional_phones[]` | string | 0 |
+| `address` | string | 3.9 |
+| `agency_id` | string | 0 |
+| `assigned_to` | string | 0 |
+| `business_description` | string | 0 |
+| `business_email` | string | 0 |
+| `business_name` | string | 0 |
+| `business_phone` | string | 0 |
+| `city` | string | 95.3 |
+| `company` | string | 73.8 |
+| `contact_type` | string | 0 |
+| `conversation_number` | map | 0 |
+| `conversation_number.at` | string | 0 |
+| `conversation_number.number` | string | 0 |
+| `conversation_number.source` | string | 0 |
+| `country` | string | 8.2 |
+| `created_bulk_action_id` | string | 0.1 |
+| `created_by_id` | null, string | 99.9 |
+| `created_by_name` | string | 99.9 |
 | `created_date` | string | 100 |
-| `created_source` | string | 100 |
-| `custom_fields` | map | 99.4 |
-| `custom_fields.<id>` | string | 99.4 |
-| `date_of_birth` | string | 1 |
+| `created_source` | string | 99.9 |
+| `custom_fields` | map | 99.8 |
+| `custom_fields.<id>` | string | 99.8 |
+| `custom_fields.<label>` | string | 0 |
+| `custom_fields.kdxhViRBbnNVzngTPBvM` | string | 0 |
+| `date_of_birth` | string | 1.1 |
+| `dnd` | map | 0 |
+| `dnd_settings` | map | 0 |
+| `dnd_settings.all` | boolean | 0 |
+| `dnd_settings.calls` | boolean | 0 |
+| `dnd_settings.email` | boolean | 0 |
+| `dnd_settings.facebook` | boolean | 0 |
+| `dnd_settings.inbound` | boolean | 0 |
+| `dnd_settings.instagram` | boolean | 0 |
+| `dnd_settings.live_chat` | boolean | 0 |
+| `dnd_settings.sms` | boolean | 0 |
+| `dnd_settings.whatsapp` | boolean | 0 |
+| `dnd.all` | boolean | 0 |
+| `dnd.calls` | boolean | 0 |
+| `dnd.email` | boolean | 0 |
+| `dnd.facebook` | boolean | 0 |
+| `dnd.instagram` | boolean | 0 |
+| `dnd.live_chat` | boolean | 0 |
+| `dnd.sms` | boolean | 0 |
+| `dnd.whatsapp` | boolean | 0 |
 | `email` | string | 94 |
-| `first_name` | string | 99.8 |
-| `import_file` | string | 100 |
-| `import_lists` | array | 76.4 |
-| `import_lists[]` | string | 76.4 |
-| `job_title` | string | 1 |
+| `first_name` | string | 100 |
+| `followers` | array | 0 |
+| `import_file` | string | 99.9 |
+| `import_lists` | array | 80.6 |
+| `import_lists[]` | string | 80.6 |
+| `industry` | string | 0 |
+| `job_title` | string | 0.9 |
+| `last_activity` | string | 0 |
 | `last_activity_at` | string | 0.6 |
 | `last_activity_type` | string | 0.6 |
-| `last_import_file` | string | 4.8 |
-| `last_name` | string | 99.6 |
-| `linkedin` | string | 94.8 |
-| `opportunity_stage` | null | 0.4 |
-| `opportunity_value` | integer | 0.4 |
-| `phone` | string | 98.8 |
-| `pipeline` | null | 0.4 |
-| `postal_code` | string | 2 |
+| `last_contacted` | string | 0 |
+| `last_import_file` | string | 6 |
+| `last_name` | string | 100 |
+| `linkedin` | string | 95 |
+| `opportunity_stage` | null, string | 0 |
+| `opportunity_value` | integer | 0 |
+| `phone` | string | 98.6 |
+| `pipeline` | null, string | 0 |
+| `postal_code` | string | 2.2 |
+| `restored_at` | string | 0 |
+| `restored_by` | string | 0 |
+| `secondary_email` | string | 0 |
+| `secondary_phone` | string | 0 |
+| `sms_opted_out_at` | string | 0 |
 | `source` | string | 100 |
-| `state` | string | 95.4 |
-| `status` | string | 100 |
+| `state` | string | 94.1 |
+| `status` | string | 99.9 |
 | `sub_account_id` | string | 100 |
-| `tags` | array | 100 |
-| `tags[]` | string | 99.6 |
-| `timezone` | string | 99 |
-| `updated_at` | string | 100 |
-| `updated_by` | string | 0.4 |
-| `updated_by_at` | string | 0.4 |
-| `updated_by_name` | string | 0.4 |
-| `updated_by_ref` | string | 0.4 |
-| `updated_by_source` | string | 0.4 |
-| `website` | string | 3 |
+| `tags` | array | 99.9 |
+| `tags[]` | string | 99.8 |
+| `timezone` | string | 99.2 |
+| `updated_at` | string | 99.9 |
+| `updated_by` | string | 0.2 |
+| `updated_by_at` | string | 0.2 |
+| `updated_by_name` | string, null | 0.2 |
+| `updated_by_ref` | string, null | 0.2 |
+| `updated_by_source` | string | 0.2 |
+| `updated_date` | string | 0.1 |
+| `website` | string | 3.5 |
 
 </details>
 
-<details><summary><b>ConversationState</b> — 267 docs, 7 field paths (sample of 267)</summary>
+<details><summary><b>ConversationState</b> — 267 docs, 7 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1510,7 +1634,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Course</b> — 2 docs, 8 field paths (sample of 2)</summary>
+<details><summary><b>Course</b> — 2 docs, 8 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1525,7 +1649,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>CourseModule</b> — 2 docs, 6 field paths (sample of 2)</summary>
+<details><summary><b>CourseModule</b> — 2 docs, 6 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1538,7 +1662,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>CustomField</b> — 329 docs, 13 field paths (sample of 329)</summary>
+<details><summary><b>CustomField</b> — 329 docs, 13 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1558,7 +1682,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>CustomSchemaLock</b> — 1 docs, 3 field paths (sample of 1)</summary>
+<details><summary><b>CustomSchemaLock</b> — 1 docs, 3 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1568,7 +1692,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Deal</b> — 5 docs, 40 field paths (sample of 5)</summary>
+<details><summary><b>Deal</b> — 5 docs, 40 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1615,7 +1739,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Document</b> — 1 docs, 105 field paths (sample of 1)</summary>
+<details><summary><b>Document</b> — 1 docs, 105 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1707,7 +1831,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>DocumentEvent</b> — 5 docs, 12 field paths (sample of 5)</summary>
+<details><summary><b>DocumentEvent</b> — 5 docs, 12 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1726,7 +1850,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>DocumentTemplate</b> — 9 docs, 49 field paths (sample of 9)</summary>
+<details><summary><b>DocumentTemplate</b> — 9 docs, 49 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1765,7 +1889,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>EmailDailyStats</b> — 1 docs, 5 field paths (sample of 1)</summary>
+<details><summary><b>EmailDailyStats</b> — 1 docs, 5 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1777,7 +1901,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>EmailSettings</b> — 2 docs, 23 field paths (sample of 2)</summary>
+<details><summary><b>EmailSettings</b> — 2 docs, 23 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1807,7 +1931,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>EmailTemplate</b> — 4 docs, 10 field paths (sample of 4)</summary>
+<details><summary><b>EmailTemplate</b> — 4 docs, 10 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1824,7 +1948,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Folder</b> — 35 docs, 3 field paths (sample of 35)</summary>
+<details><summary><b>Folder</b> — 35 docs, 3 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1834,7 +1958,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Form</b> — 2 docs, 38 field paths (sample of 2)</summary>
+<details><summary><b>Form</b> — 2 docs, 38 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1864,7 +1988,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>FormSubmission</b> — 3 docs, 36 field paths (sample of 3)</summary>
+<details><summary><b>FormSubmission</b> — 3 docs, 36 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1907,7 +2031,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Lesson</b> — 3 docs, 13 field paths (sample of 3)</summary>
+<details><summary><b>Lesson</b> — 3 docs, 13 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1927,7 +2051,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>LessonProgress</b> — 1 docs, 6 field paths (sample of 1)</summary>
+<details><summary><b>LessonProgress</b> — 1 docs, 6 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1940,7 +2064,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>MediaConnection</b> — 3 docs, 13 field paths (sample of 3)</summary>
+<details><summary><b>MediaConnection</b> — 3 docs, 13 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1960,7 +2084,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>MediaFile</b> — 6 docs, 18 field paths (sample of 6)</summary>
+<details><summary><b>MediaFile</b> — 6 docs, 18 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -1985,7 +2109,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Member</b> — 1 docs, 9 field paths (sample of 1)</summary>
+<details><summary><b>Member</b> — 1 docs, 9 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2001,7 +2125,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>MemberAccess</b> — 1 docs, 16 field paths (sample of 1)</summary>
+<details><summary><b>MemberAccess</b> — 1 docs, 16 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2024,7 +2148,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Notification</b> — 478 docs, 16 field paths (sample of 478)</summary>
+<details><summary><b>Notification</b> — 478 docs, 16 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2047,7 +2171,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>NotificationEmail</b> — 4 docs, 17 field paths (sample of 4)</summary>
+<details><summary><b>NotificationEmail</b> — 4 docs, 17 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2071,7 +2195,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>OAuthConnections</b> — 2 docs, 13 field paths (sample of 2)</summary>
+<details><summary><b>OAuthConnections</b> — 2 docs, 13 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2091,7 +2215,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>OAuthStates</b> — 16 docs, 10 field paths (sample of 16)</summary>
+<details><summary><b>OAuthStates</b> — 16 docs, 10 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2108,7 +2232,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Offer</b> — 1 docs, 10 field paths (sample of 1)</summary>
+<details><summary><b>Offer</b> — 1 docs, 10 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2125,7 +2249,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>PayInvoice</b> — 1 docs, 47 field paths (sample of 1)</summary>
+<details><summary><b>PayInvoice</b> — 1 docs, 47 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2175,7 +2299,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>PayLink</b> — 2 docs, 23 field paths (sample of 2)</summary>
+<details><summary><b>PayLink</b> — 2 docs, 23 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2205,7 +2329,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Payment</b> — 1 docs, 9 field paths (sample of 1)</summary>
+<details><summary><b>Payment</b> — 1 docs, 9 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2221,7 +2345,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>PaySettings</b> — 1 docs, 22 field paths (sample of 1)</summary>
+<details><summary><b>PaySettings</b> — 1 docs, 22 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2248,7 +2372,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>PayTransaction</b> — 2 docs, 17 field paths (sample of 2)</summary>
+<details><summary><b>PayTransaction</b> — 2 docs, 17 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2272,7 +2396,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Pipeline</b> — 28 docs, 21 field paths (sample of 28)</summary>
+<details><summary><b>Pipeline</b> — 28 docs, 21 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2300,7 +2424,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>PlatformSecret</b> — 1 docs, 9 field paths (sample of 1)</summary>
+<details><summary><b>PlatformSecret</b> — 1 docs, 9 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2316,7 +2440,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>QuickNote</b> — 1 docs, 4 field paths (sample of 1)</summary>
+<details><summary><b>QuickNote</b> — 1 docs, 4 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2327,37 +2451,67 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>RateLimits</b> — 1,433 docs, 5 field paths (sample of 500)</summary>
+<details><summary><b>RateLimits</b> — 1,433 docs, 13 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
-| `bucket` | string | 100 |
-| `count` | integer | 100 |
-| `sub_account_id` | string | 99.8 |
+| `bucket` | string | 97.2 |
+| `count` | integer | 97.2 |
+| `created_at` | string | 2.2 |
+| `day` | string | 0.2 |
+| `expires_at` | string | 3.3 |
+| `history` | array | 2.8 |
+| `history[]` | integer | 2.8 |
+| `ip` | string | 1.6 |
+| `last_sent` | integer | 0.8 |
+| `phone` | string | 0.6 |
+| `sub_account_id` | string | 93.6 |
 | `updated_at` | string | 100 |
-| `user_id` | string | 0.2 |
+| `user_id` | string | 0.1 |
 
 </details>
 
-<details><summary><b>ReportRollup</b> — 300,707 docs, 34 field paths (sample of 500)</summary>
+<details><summary><b>ReportRollup</b> — 300,707 docs, 77 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
-| `contacts` | map | 100 |
-| `contacts.first` | map | 100 |
-| `contacts.last` | map | 100 |
-| `contacts.n` | integer | 100 |
-| `contacts.q` | map | 33.8 |
-| `contacts.source` | map | 100 |
-| `contacts.status` | map | 100 |
+| `agency_id` | string | 0 |
+| `appointments` | map | 0 |
+| `appointments.k_%5B%<id>%22%2C%22%22%5D` | map | 0 |
+| `appointments.k_%5B%22%22%2C%22%22%5D` | map | 0 |
+| `building_until` | null | 0 |
+| `built_at` | string | 0 |
+| `calls` | map | 0 |
+| `calls.inbound` | integer | 0 |
+| `calls.missed` | integer | 0 |
+| `calls.n` | integer | 0 |
+| `contacts` | map | 0.4 |
+| `contacts.first` | map | 0.4 |
+| `contacts.last` | map | 0.4 |
+| `contacts.n` | integer | 0.4 |
+| `contacts.q` | map | 0.2 |
+| `contacts.source` | map | 0.4 |
+| `contacts.status` | map | 0.4 |
+| `created_at` | string | 99.5 |
+| `docs` | integer | 0 |
+| `expires_at` | timestamp | 99.5 |
 | `grain` | string | 100 |
 | `key` | string | 100 |
+| `kind` | string | 99.5 |
+| `messages` | map | 0.1 |
+| `messages.email` | map | 0 |
+| `messages.sms` | map | 0.1 |
+| `records` | map | 0 |
+| `records.activities` | integer | 0 |
+| `records.appointments` | integer | 0 |
+| `records.contacts` | integer | 0 |
 | `sub_account_id` | string | 100 |
-| `updated_at` | string | 100 |
+| `updated_at` | string | 0.5 |
+| `version` | integer | 0 |
 
 </details>
 
-<details><summary><b>SaasPlan</b> — 1 docs, 29 field paths (sample of 1)</summary>
+<details><summary><b>SaasPlan</b> — 1 docs, 29 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2393,7 +2547,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SendgridEvent</b> — 3 docs, 6 field paths (sample of 3)</summary>
+<details><summary><b>SendgridEvent</b> — 3 docs, 6 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2406,7 +2560,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SmartList</b> — 8 docs, 10 field paths (sample of 8)</summary>
+<details><summary><b>SmartList</b> — 8 docs, 10 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2423,7 +2577,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SmsInboundHealth</b> — 2 docs, 10 field paths (sample of 2)</summary>
+<details><summary><b>SmsInboundHealth</b> — 2 docs, 10 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2435,7 +2589,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SmsInboundSeen</b> — 422 docs, 3 field paths (sample of 422)</summary>
+<details><summary><b>SmsInboundSeen</b> — 422 docs, 3 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2445,7 +2599,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SmsTemplate</b> — 7 docs, 10 field paths (sample of 7)</summary>
+<details><summary><b>SmsTemplate</b> — 7 docs, 10 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2462,7 +2616,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Snippet</b> — 43 docs, 10 field paths (sample of 43)</summary>
+<details><summary><b>Snippet</b> — 43 docs, 10 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2479,7 +2633,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SocialAccount</b> — 1 docs, 19 field paths (sample of 1)</summary>
+<details><summary><b>SocialAccount</b> — 1 docs, 19 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2505,7 +2659,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SocialCredential</b> — 1 docs, 18 field paths (sample of 1)</summary>
+<details><summary><b>SocialCredential</b> — 1 docs, 18 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2530,7 +2684,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SocialInvite</b> — 1 docs, 13 field paths (sample of 1)</summary>
+<details><summary><b>SocialInvite</b> — 1 docs, 13 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2550,7 +2704,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SocialPost</b> — 1 docs, 60 field paths (sample of 1)</summary>
+<details><summary><b>SocialPost</b> — 1 docs, 60 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2602,7 +2756,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SubAccount</b> — 10 docs, 58 field paths (sample of 10)</summary>
+<details><summary><b>SubAccount</b> — 10 docs, 58 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2667,7 +2821,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SubAccountCreateLock</b> — 1 docs, 2 field paths (sample of 1)</summary>
+<details><summary><b>SubAccountCreateLock</b> — 1 docs, 2 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2676,7 +2830,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SubAccountInvitations</b> — 8 docs, 156 field paths (sample of 8)</summary>
+<details><summary><b>SubAccountInvitations</b> — 8 docs, 156 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2719,7 +2873,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SupportMessage</b> — 6 docs, 18 field paths (sample of 6)</summary>
+<details><summary><b>SupportMessage</b> — 6 docs, 18 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2744,7 +2898,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SupportRequest</b> — 2 docs, 29 field paths (sample of 2)</summary>
+<details><summary><b>SupportRequest</b> — 2 docs, 29 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2780,7 +2934,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>SystemSettings</b> — 2 docs, 8 field paths (sample of 2)</summary>
+<details><summary><b>SystemSettings</b> — 2 docs, 8 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2795,7 +2949,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>Tag</b> — 12 docs, 6 field paths (sample of 12)</summary>
+<details><summary><b>Tag</b> — 12 docs, 6 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2808,7 +2962,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>TenantLock</b> — 4 docs, 2 field paths (sample of 4)</summary>
+<details><summary><b>TenantLock</b> — 4 docs, 2 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2817,7 +2971,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>TriggerLink</b> — 1 docs, 8 field paths (sample of 1)</summary>
+<details><summary><b>TriggerLink</b> — 1 docs, 8 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2832,7 +2986,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>TriggerLinkClick</b> — 2 docs, 8 field paths (sample of 2)</summary>
+<details><summary><b>TriggerLinkClick</b> — 2 docs, 8 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2847,7 +3001,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>TwilioCredentials</b> — 7 docs, 22 field paths (sample of 7)</summary>
+<details><summary><b>TwilioCredentials</b> — 7 docs, 22 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2876,7 +3030,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>UsageEvent</b> — 2,795 docs, 48 field paths (sample of 500)</summary>
+<details><summary><b>UsageEvent</b> — 2,795 docs, 48 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -2884,9 +3038,9 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 | `agency_id` | string | 100 |
 | `agency_key` | string | 100 |
 | `attempt` | integer | 100 |
-| `authorized_at` | string | 0.6 |
+| `authorized_at` | string | 0.8 |
 | `billed` | boolean | 100 |
-| `captured_at` | string | 0.4 |
+| `captured_at` | string | 0.3 |
 | `category` | string | 100 |
 | `charged_micros` | integer | 100 |
 | `client_charge_micros` | null | 100 |
@@ -2926,12 +3080,12 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 | `uncollected_micros` | integer | 100 |
 | `unit` | string | 100 |
 | `units` | integer | 100 |
-| `void_reason` | string | 4.4 |
-| `voided_at` | string | 4.4 |
+| `void_reason` | string | 6 |
+| `voided_at` | string | 6 |
 
 </details>
 
-<details><summary><b>Users</b> — 12 docs, 334 field paths (sample of 12)</summary>
+<details><summary><b>Users</b> — 12 docs, 334 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -3004,7 +3158,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>VersionSnapshot</b> — 43 docs, 45 field paths (sample of 43)</summary>
+<details><summary><b>VersionSnapshot</b> — 43 docs, 45 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
@@ -3042,7 +3196,7 @@ Top-level fields and one nested level (full nested paths in `inventory.json`). `
 
 </details>
 
-<details><summary><b>WalletTransaction</b> — 135 docs, 17 field paths (sample of 135)</summary>
+<details><summary><b>WalletTransaction</b> — 135 docs, 17 field paths (all docs)</summary>
 
 | Field | Types | % |
 |---|---|---:|
