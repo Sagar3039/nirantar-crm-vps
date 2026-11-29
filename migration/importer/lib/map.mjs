@@ -312,46 +312,7 @@ export function mapCompany(rec, ctx) {
 
 /* ---- activities (contact timeline) ------------------------------------------------------------------------------ */
 
-export const ACTIVITY_COLUMNS = {
-  id: "text", sub_account_id: "text", contact_id: "text", type: "text", body: "text", data: "jsonb",
-  created_at: "timestamptz", created_by: "text",
-};
-
-/**
- * Activity/{id} with a contact_id -> contact_activities row (DESIGN.md section 2: the activity the contact page
- * needs; the rest of Activity moves with the conversations module). The whole document stays in `data` (the API
- * returns `{ ...data, id, type, body, created_date }`), `body` is a copy of the text. `contactSub(id)` tells the
- * contact's sub-account (undefined = not loaded); `types` (Set or null) limits the activity types.
- */
-export function mapActivity(rec, ctx, contactSub, { types = null } = {}) {
-  const bad = checkPath(rec, "Activity");
-  if (bad) return { reject: bad };
-  const doc = cleanValue(rec.data, ctx);
-  const contactId = asText(doc.contact_id);
-  if (!contactId) return { skip: "no contact_id (not a contact activity)" };
-  const s = scope(doc, ctx);
-  if (s.reject || s.skip) return s;
-  const type = asText(doc.type) || "activity";
-  if (types && !types.has(type)) return { skip: `type ${type} not selected` };
-  const owner = contactSub(contactId);
-  if (owner === undefined) return { reject: "contact not loaded (deleted or missing)" };
-  if (owner !== s.sub) return { reject: "contact belongs to another sub-account" };
-  const warnings = [];
-  if (!asText(doc.type)) warnings.push("type missing (\"activity\" used)");
-  const created = timeOf(doc.created_date, doc.created_at);
-  if (!created) warnings.push("created_date missing or invalid (document create time used)");
-  const data = { ...doc };
-  for (const k of ["type", "contact_id", "sub_account_id", "created_date"]) delete data[k];
-  const body = [doc.description, doc.body, doc.text, doc.note].map(asText).find((x) => x) ?? null;
-  return {
-    row: {
-      id: rec.id, sub_account_id: s.sub, contact_id: contactId, type, body, data,
-      created_at: created || timeOf(rec.createTime) || new Date(ctx.now).toISOString(),
-      created_by: [doc.created_by, doc.sender_id, doc.owner_uid, doc.user_id].map(asText).find((x) => x) ?? null,
-    },
-    warnings,
-  };
-}
+// Activity documents: lib/steps.mjs mapActivityRow (into activities, migration 102).
 
 /* ---- tags ------------------------------------------------------------------------------------------------------- */
 

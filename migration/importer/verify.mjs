@@ -2,6 +2,7 @@
 /**
  * Checks a load against the Firestore export (DESIGN.md section 7 step 2):
  *   1. counts per sub-account: contacts (live and Recycle Bin), per status, per tag; companies; tags; activities;
+ *      conversations, workflows, opportunities, intake (lib/verifyMore.mjs, plus a sample of activities);
  *      tenancy tables;
  *   2. a random sample of contacts compared field by field: the mapped export row vs the PostgreSQL row, and the
  *      original Firestore document vs the document the API returns (contactDoc);
@@ -20,6 +21,7 @@ import { openTarget, connectChecked, assertOutsideGit } from "./lib/db.mjs";
 import { parseArgs } from "./load.mjs";
 import { contactDoc } from "../../server/src/lib/contactModel.js";
 import { searchContacts, countContacts } from "../../server/src/repo/contacts.js";
+import { verifyMore } from "./lib/verifyMore.mjs";
 
 /** Small seeded PRNG (mulberry32) so a sample can be repeated. */
 function rng(seed) {
@@ -111,7 +113,7 @@ export async function runVerify(opts, { log = console.log } = {}) {
     const dbBin = Object.fromEntries((await q(`SELECT sub_account_id s, count(*)::int n FROM contacts ${subFilter ? subFilter + " AND" : "WHERE"} deleted_at IS NOT NULL GROUP BY 1`)).map((x) => [x.s, x.n]));
     const dbCompanies = Object.fromEntries((await q(`SELECT sub_account_id s, count(*)::int n FROM companies ${subFilter ? subFilter + " AND" : "WHERE"} deleted_at IS NULL GROUP BY 1`)).map((x) => [x.s, x.n]));
     const dbTags = Object.fromEntries((await q(`SELECT sub_account_id s, count(*)::int n FROM account_tags ${subFilter} GROUP BY 1`)).map((x) => [x.s, x.n]));
-    const dbActs = Object.fromEntries((await q(`SELECT sub_account_id s, count(*)::int n FROM contact_activities ${subFilter} GROUP BY 1`)).map((x) => [x.s, x.n]));
+    const dbActs = Object.fromEntries((await q(`SELECT sub_account_id s, count(*)::int n FROM activities ${subFilter} GROUP BY 1`)).map((x) => [x.s, x.n]));
     const dbStatus = new Map();
     for (const x of await q(`SELECT sub_account_id s, coalesce(status, '(none)') st, count(*)::int n FROM contacts ${subFilter ? subFilter + " AND" : "WHERE"} deleted_at IS NULL GROUP BY 1, 2`)) nested(dbStatus, x.s)[x.st] = x.n;
     const dbTag = new Map();
@@ -178,6 +180,9 @@ export async function runVerify(opts, { log = console.log } = {}) {
     if (Object.keys(colMismatch).length) problem(`sample: columns differ: ${Object.keys(colMismatch).join(", ")}`);
     if (Object.keys(docMismatch).length) problem(`sample: API document fields differ from Firestore: ${Object.keys(docMismatch).join(", ")}`);
 
+    /* ---- 2b. activities, conversations, workflows, opportunities, intake (lib/verifyMore.mjs) ---- */
+    if (!opts.contactsOnly) await verifyMore({ dir, client, ctx, onlySub, allowPartial, sampleSize, rand, problem, report });
+
     /* ---- 3. search spot checks (the API's own queries) ---- */
     const search = { email: { tried: 0, found: 0, top20: 0 }, phone: { tried: 0, found: 0, top20: 0 }, name: { tried: 0, found: 0, top20: 0 } };
     const tStart = Date.now();
@@ -219,6 +224,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       if (r.counts.tenancy) console.log(`tenancy: ${Object.entries(r.counts.tenancy).map(([k, v]) => `${k} ${v.export ?? "-"}/${v.db}`).join(", ")}`);
       console.log(`sample ${r.sample.size}: identical ${r.sample.identical}, missing ${r.sample.missingInDb}, column mismatches ${JSON.stringify(r.sample.columnMismatches)}, document field mismatches ${JSON.stringify(r.sample.documentFieldMismatches)}`);
       console.log(`search: ${JSON.stringify(r.search)}`);
+      for (const [k, v] of Object.entries(r.more || {})) console.log(`${k}: ${v.note || `export ${v.export ?? "-"} / db ${v.db}${v.differing ? `, ${v.differing} sub-account(s) differ` : ""}`}`);
+      if (r.activitySample) console.log(`activity sample ${r.activitySample.size}: identical ${r.activitySample.identical}, missing ${r.activitySample.missingInDb}, column mismatches ${JSON.stringify(r.activitySample.columnMismatches)}, document field mismatches ${JSON.stringify(r.activitySample.documentFieldMismatches)}`);
       console.log(r.ok ? "VERIFY OK" : `VERIFY: ${r.problems.length} problem(s):\n  ${r.problems.join("\n  ")}`);
       const out = opts.report && opts.report !== true ? path.resolve(opts.report) : path.join(path.resolve(opts.export, "..", "..", "importer-reports"), `verify-${r.startedAt.replace(/[:.]/g, "-").slice(0, 19)}.json`);
       assertOutsideGit(path.dirname(out));
