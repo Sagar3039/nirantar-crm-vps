@@ -18,6 +18,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
 import { _deleteDoc } from "@/lib/firestoreCrud";
+import { createContact, updateContact, writesToPostgres } from "@/lib/contactsWrite";
+import { pgGetContact } from "@/lib/contactsApi";
 import { SMALL_ACCOUNT_MAX, countContacts, loadAccountContacts } from "@/lib/contactsData";
 import { confirmAction } from "@/components/app/confirm";
 import { useAuth } from "@/lib/AuthContext";
@@ -83,7 +85,13 @@ export default function VersionHistory() {
         else toast.error("This snapshot has no settings that can be restored");
       } else {
         const total = snap?.payload?.contacts?.length || 0;
-        const n = await restoreContactsSnapshot(snap);
+        // A sub-account on PostgreSQL restores through the VPS API (src/lib/contactsWrite.js).
+        const pgWriter = writesToPostgres(accountId) ? {
+          get: (id) => pgGetContact(accountId, id),
+          update: (id, data) => updateContact(accountId, id, data),
+          create: (data) => createContact(accountId, data),
+        } : null;
+        const n = await restoreContactsSnapshot(snap, pgWriter);
         if (n === total) toast.success(`Restored ${n} contact${n !== 1 ? "s" : ""} from snapshot`);
         else if (n > 0) toast.warning(`Restored ${n} of ${total} contacts. The rest couldn't be saved.`);
         else toast.error("No contacts could be restored");

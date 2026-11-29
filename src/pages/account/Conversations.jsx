@@ -53,6 +53,7 @@ import { useConversationStates, useConversationPrefs, saveConversationPrefs, wri
 import { effectiveReceipt, starredIds } from "@/lib/conversationStateModel";
 import { renderTemplate } from "@/lib/templateRender";
 import { dialCodes } from "@/lib/contactsData";
+import { updateContact } from "@/lib/contactsWrite";
 import { messagesFrom, threadTarget } from "@/lib/inboxWindow";
 import { phoneLookupVariants } from "@/components/pipeline/modal/opportunityForm";
 import useInboxMessages, { useThreadMessages } from "@/components/conversations/useInboxMessages";
@@ -1319,7 +1320,7 @@ export default function Conversations() {
 
       await Promise.all(
         allTargetDocIds.map((cid) =>
-          _updateDoc("Contact", cid, {
+          updateContact(accountId, cid, {
             assigned_to: selectedStaffId,
             updated_at: new Date().toISOString()
           })

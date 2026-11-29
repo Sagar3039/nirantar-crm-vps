@@ -3,7 +3,8 @@ import { X, ChevronDown, ChevronRight, Check, Tag, Plus, Trash2, Star } from "lu
 import { validateContactForm, addTagsCaseInsensitive, withPendingTag } from "@/utils/validation";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, arrayUnion, arrayRemove } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
+import { changeContactTags, updateContact } from "@/lib/contactsWrite";
 import { db } from "@/lib/firebase";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
@@ -317,10 +318,9 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
         }
       }
 
-      const ref = doc(db, "Contact", contact.id);
-      if (Object.keys(payload).length > 0) await updateDoc(ref, payload);
-      if (removed.length) await updateDoc(ref, { tags: arrayRemove(...removed) });
-      if (added.length) await updateDoc(ref, { tags: arrayUnion(...added) });
+      const account = accountId || contact.sub_account_id;
+      if (Object.keys(payload).length > 0) await updateContact(account, contact.id, payload);
+      if (removed.length || added.length) await changeContactTags(account, contact.id, { add: added, remove: removed });
       setTags(finalTags);
       setTagInput("");
       const updated = { ...contact, ...form, custom_fields: { ...initialCustom, ...customValues }, tags: finalTags, dnd_settings: { ...initialDnd, ...dnd } };

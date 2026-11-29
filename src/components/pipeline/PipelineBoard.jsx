@@ -67,7 +67,8 @@ import {
   slugForFile
 } from "./board/boardModel";
 import { updatableFields, writeErrorMessage } from "./board/bulkOps";
-import { startContactsJob, startDealsJob, followBulkAction } from "@/lib/bulkActions";
+import { startDealsJob, followBulkAction } from "@/lib/bulkActions";
+import { startContactsJob } from "@/lib/contactsWrite";
 
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, PageTabs, Segmented, Section, Toolbar, EmptyState, SearchInput } from "@/components/app/kit";

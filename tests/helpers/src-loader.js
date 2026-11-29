@@ -18,7 +18,7 @@ const FIREBASE_MOCK = pathToFileURL(path.join(ROOT, 'tests', 'integration', 'fir
 const SONNER_MOCK = pathToFileURL(path.join(ROOT, 'tests', 'integration', 'sonner-mock.js')).href;
 
 const STUBS = {
-  '@/lib/firebase': 'export const db = {}; export const auth = { currentUser: null }; export const functions = {}; export const storage = {}; export default {};',
+  '@/lib/firebase': 'export const db = {}; export const auth = { currentUser: null }; export const functions = {}; export const functionsInRegion = () => ({}); export const storage = {}; export default {};',
   '@/lib/AuthContext': 'export const useAuth = () => ({ user: globalThis.__testUser || null }); export const AuthProvider = ({ children }) => children;',
 };
 

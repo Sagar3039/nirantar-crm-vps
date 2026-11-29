@@ -60,6 +60,7 @@ export function filtersFromQuery(q = {}) {
     hasPhone: flag(q.has_phone),
     createdAfter: q.created_after || null,
     createdBefore: q.created_before || null,
+    deleteActionId: q.bulk_action_id || null,
   };
 }
 

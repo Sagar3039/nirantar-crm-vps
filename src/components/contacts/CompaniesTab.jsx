@@ -11,7 +11,8 @@ import {
   exportCompaniesToCsv,
   downloadCsvFile
 } from "@/utils/csvHelper";
-import { _listDocs, _addDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { _listDocs } from "@/lib/firestoreCrud";
+import { createCompany, deleteCompany } from "@/lib/contactsWrite";
 import { listScoped } from "@/lib/tenantScope";
 import { confirmAction } from "@/components/app/confirm";
 import { importCompaniesOnServer } from "@/lib/companyImport";
@@ -58,7 +59,7 @@ export default function CompaniesTab() {
     const targetSub = subAccounts.find((s) => s.id === sub_account_id);
     const agency_id = targetSub?.agency_id || user?.agency_id || null;
     try {
-      await _addDoc("Company", {
+      await createCompany(sub_account_id, {
         name,
         website,
         industry,
@@ -77,7 +78,7 @@ export default function CompaniesTab() {
   const handleDelete = async (id) => {
     if (!(await confirmAction({ title: "Delete this company?", description: "The company is permanently deleted.", confirmText: "Delete Company" }))) return;
     try {
-      await _deleteDoc("Company", id);
+      await deleteCompany(companies.find((c) => c.id === id)?.sub_account_id, id);
       toast.success("Company deleted");
       load();
     } catch (err) {

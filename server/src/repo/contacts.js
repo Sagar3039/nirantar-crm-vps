@@ -76,6 +76,7 @@ export function whereFor(accountId, filters = {}, p = params(), { onlyAssignedUi
   if (filters.hasPhone) conds.push("c.phone IS NOT NULL");
   if (filters.createdAfter) conds.push(`c.created_at >= ${p.add(filters.createdAfter)}::timestamptz`);
   if (filters.createdBefore) conds.push(`c.created_at < ${p.add(filters.createdBefore)}::timestamptz`);
+  if (filters.deleteActionId) conds.push(`c.delete_action_id = ${p.add(String(filters.deleteActionId))}`);
   if (Array.isArray(filters.ids)) conds.push(`c.id = ANY (${p.add(filters.ids.map(String))}::text[])`);
   if (onlyAssignedUid) conds.push(`c.assigned_to = ${p.add(onlyAssignedUid)}`);
   conds.push(...searchConds(filters.q, p));

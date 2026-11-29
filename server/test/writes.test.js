@@ -149,6 +149,9 @@ describe("bulk jobs", () => {
     assert.equal(row.delete_action_id, started.actionId);
     assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM job_items WHERE job_id = $1", [started.actionId])).rows[0].n, 0, "items dropped when done");
 
+    const inBin = await ok("GET", `/v1/accounts/S1/recycle-bin/contacts?bulk_action_id=${started.actionId}&limit=200`);
+    assert.equal(inBin.contacts.length, 7, "the Recycle Bin can show one bulk delete");
+    assert.ok(inBin.contacts.every((c) => c.delete_action_id === started.actionId && c.deleted_via === "bulk"));
     const back = await ok("POST", "/v1/accounts/S1/jobs/recycle-bin", { op: "restore_bulk_action", bulkActionId: started.actionId }, "agencyOwner", 201);
     assert.equal(back.total, 7);
     await drain();

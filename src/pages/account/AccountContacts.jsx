@@ -41,7 +41,8 @@ import {
 import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates, withPendingTag } from "@/utils/validation";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
-import { startContactsJob, startDealsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
+import { startDealsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
+import { createContact, startContactsJob } from "@/lib/contactsWrite";
 import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
@@ -1064,7 +1065,7 @@ export default function AccountContacts() {
         created_by_name: currentUser?.displayName || currentUser?.email || "CRM UI"
       });
 
-      const created = await _addDoc("Contact", payload);
+      const created = await createContact(accountId, payload);
       setContacts(prev => [created, ...prev]);
       forgetContactCount(accountId);
       setAccountTotal(t => t + 1);

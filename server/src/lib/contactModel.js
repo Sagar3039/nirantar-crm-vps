@@ -153,6 +153,7 @@ export function contactDoc(row) {
     doc.deleted_at = iso(row.deleted_at);
     doc.deleted_by = row.deleted_by;
     doc.deleted_via = row.deleted_via;
+    doc.delete_action_id = row.delete_action_id || null;
   }
   return doc;
 }

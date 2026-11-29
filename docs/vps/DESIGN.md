@@ -116,8 +116,24 @@ codes the app already shows (`permission-denied`, `not-found`, `invalid-argument
 | `POST /stream-tickets` `{ accountId }`, `GET /accounts/:a/stream?ticket=` | live updates (section 4) | read |
 | `GET /healthz`, `GET /metrics` | health, Prometheus text | none / internal |
 
+| `POST /accounts/:a/contacts/:id/tags` | `{ add, remove }` on one contact (arrayUnion / arrayRemove) | contacts edit |
+| `POST /accounts/:a/contacts/merge` | `{ primaryId, duplicateIds, fieldChoices }` (mergeContacts callable) | edit + delete |
+| `PATCH, DELETE /accounts/:a/contacts/:id/notes/:noteId` | edit / delete a note | contacts edit |
+| `POST /accounts/:a/jobs/contacts` | bulk `delete / add_tags / remove_tags / set_field` over `ids` or `filters` (+ `schedule` "scheduled") | edit or delete + bulk actions |
+| `POST /accounts/:a/jobs/recycle-bin` | `restore / purge` (ids), `restore_bulk_action`, `empty` | delete; purge / empty = admin |
+| `POST /accounts/:a/jobs/tags` | Settings > Tags `rename` / `delete` on every contact | contacts edit |
+| `POST /accounts/:a/jobs/imports`, `POST .../jobs/:id/rows`, `.../commit` | CSV import (`kind` contacts / companies): rows in parts of 1,000, live on commit | create + import (+ edit for update modes) |
+| `POST /accounts/:a/jobs/:id/cancel`, `GET /accounts/:a/jobs`, `GET .../jobs/:id`, `GET /jobs/:id` | jobs (BulkAction-shaped records) | read; cancel = starter or admin |
+
+Server jobs (`migrations/004_jobs.sql`, `src/jobs/runner.js`, `src/jobs/handlers.js`): a `jobs` row is the BulkAction
+record, `job_items` what it works through. The worker claims one job with a lease (FOR UPDATE SKIP LOCKED) and runs
+chunks; each chunk's writes, cursor and counters commit together, so a crash resumes exactly where it stopped. Failed
+chunks retry with backoff, then the job fails. Job changes are outbox events (`entity_type: job`) so the tray updates
+live. Not on PostgreSQL yet: drip schedules, "add to workflow" (the workflow engine is on Firebase), the import's
+workflow enrolment and Activity entry (the browser writes the import's SmartList).
+
 Not yet (later rounds): smart-list conditions and the other `contactsQuery` actions (duplicates, facets, CSV export),
-merge, CSV import as a server job, custom field definitions.
+custom field definitions.
 
 ---
 
@@ -222,7 +238,12 @@ Per sub-account, strangler style; Firestore stays the source of truth for a sub-
 5. **Rollback**: flip the flag back. Writes made on PostgreSQL meanwhile are exported back only if the owner wants
    (a reverse export script is possible because the shapes match; it would be a deliberate, owner-run step).
 
-**Writes during the transition**: this round's front-end adapter switches the READ paths (list, search, detail with
+**Writes (done)**: every contact / company write of the front end goes through `src/lib/contactsWrite.js`
+(router + PostgreSQL side in `contactsWriteModel.js`, tested in `tests/contacts-write.test.js`, which also fails when a
+page writes Contact / Company itself). Server-side Firebase writers (workflows, inbound SMS matching, forms, public
+API, opportunity imports) still write Firestore and must move before a sub-account is cut over.
+
+**Writes during the transition (previous round)**: this round's front-end adapter switches the READ paths (list, search, detail with
 live updates, companies list). The pages' writes (`updateDoc("Contact", ...)` in ContactDetail, AccountContacts,
 imports, bulk jobs, workflows, the public API, inbound SMS matching) still go to Firestore. So a sub-account may only be
 switched after its write paths are switched too (next round: route `_addDoc / _updateDoc / _deleteDoc` for Contact and

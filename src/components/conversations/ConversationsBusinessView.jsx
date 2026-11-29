@@ -11,8 +11,7 @@ import {
   Link2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { collection, addDoc, updateDoc, doc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { createCompany, updateContact } from "@/lib/contactsWrite";
 import { requestDialer } from "@/lib/dialerStore";
 import PhoneInput from "@/components/ui/phone-input";
 import { Button } from "@/components/ui/button";
@@ -255,7 +254,7 @@ export default function ConversationsBusinessView({
 
       // Also create or update in Company collection
       try {
-        await addDoc(collection(db, "Company"), {
+        await createCompany(accountId, {
           name: bName,
           sub_account_id: accountId,
           ...updates,
@@ -270,7 +269,7 @@ export default function ConversationsBusinessView({
       if (targetContactIds.length > 0) {
         await Promise.all(
           targetContactIds.map(async (cid) => {
-            await updateDoc(doc(db, "Contact", cid), updates);
+            await updateContact(accountId, cid, updates);
             const found = contacts.find((c) => c.id === cid);
             if (found) onContactUpdated?.({ ...found, ...updates });
           })
@@ -282,7 +281,7 @@ export default function ConversationsBusinessView({
         const oldContacts = editingBusiness.contacts.filter((c) => !targetContactIds.includes(c.id));
         await Promise.all(
           oldContacts.map(async (c) => {
-            await updateDoc(doc(db, "Contact", c.id), updates);
+            await updateContact(accountId, c.id, updates);
             onContactUpdated?.({ ...c, ...updates });
           })
         );
@@ -313,7 +312,7 @@ export default function ConversationsBusinessView({
         state: bObj?.state || "",
         updated_at: new Date().toISOString(),
       };
-      await updateDoc(doc(db, "Contact", contactId), updates);
+      await updateContact(accountId, contactId, updates);
       const c = contacts.find((item) => item.id === contactId);
       if (c) onContactUpdated?.({ ...c, ...updates });
       toast.success(`Linked ${c?.first_name || "Contact"} to ${businessName}`);

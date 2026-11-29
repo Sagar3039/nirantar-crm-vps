@@ -23,6 +23,7 @@ import {
   ERROR_SAMPLE_MAX, PROBLEM_OUTCOMES, RUNNING_STATUSES, TYPES, normalizeAction, problemRank, shouldWriteProgress,
 } from "@/lib/bulkActionModel";
 import { resolveTimeZone } from "@/lib/localeDefaults";
+import { followPgJob, isPgJobId, usePgJobs, watchPgJob } from "@/lib/pgJobs";
 
 const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
 
@@ -62,6 +63,8 @@ export const startPipelineJob = ({ accountId, ...job }) => call("bulkJobs", { ac
  */
 export function watchBulkAction(actionId, onChange) {
   if (!actionId) return () => {};
+  // A job of a sub-account on PostgreSQL (src/lib/pgJobs.js): same record shape, read from the VPS API.
+  if (isPgJobId(actionId)) return watchPgJob(actionId, (a) => onChange(normalizeAction(a)));
   return onSnapshot(doc(db, "BulkAction", actionId), (snap) => {
     const a = typeof snap.data === "function" ? snap.data() : null;
     if (a) onChange(normalizeAction({ id: snap.id || actionId, ...a }));
@@ -81,6 +84,7 @@ export const startDealsJob = ({ accountId, op, ids, params = null }) =>
  * (or null when it can't be read); `stop()` on the returned promise ends the watch early (the job carries on).
  */
 export function followBulkAction(actionId, onUpdate = null) {
+  if (isPgJobId(actionId)) return followPgJob(actionId, onUpdate);
   let stop = () => {};
   const done = new Promise((resolve) => {
     let finished = false;
@@ -347,8 +351,10 @@ export function useBulkActions(accountId, { max = 200 } = {}) {
     [accountId, max],
     { fallback: () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), fsLimit(max)) : null) },
   );
-  const items = useMemo(() => live.items.map(normalizeAction).sort(byNewest), [live.items]);
-  return { items, loading: live.loading, error: live.error, maybeMore: live.items.length >= max };
+  // Sub-accounts on PostgreSQL: their server jobs come from the VPS API (the same record shape).
+  const pg = usePgJobs(accountId, { limit: Math.min(max, 200) });
+  const items = useMemo(() => [...live.items, ...pg.items].map(normalizeAction).sort(byNewest), [live.items, pg.items]);
+  return { items, loading: live.loading || pg.loading, error: live.error, maybeMore: live.items.length >= max };
 }
 
 /**
@@ -365,12 +371,13 @@ export function useBulkActionTray(accountId) {
     () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), orderBy("created_at", "desc"), fsLimit(15)) : null),
     [accountId],
   );
+  const pg = usePgJobs(accountId, { limit: 30 });
   const items = useMemo(() => {
     const map = new Map();
-    for (const r of [...running.items, ...recent.items]) map.set(r.id, r);
+    for (const r of [...running.items, ...recent.items, ...pg.items]) map.set(r.id, r);
     return [...map.values()].map(normalizeAction).sort(byNewest);
-  }, [running.items, recent.items]);
-  return { items, loading: running.loading || recent.loading };
+  }, [running.items, recent.items, pg.items]);
+  return { items, loading: running.loading || recent.loading || pg.loading };
 }
 
 /**

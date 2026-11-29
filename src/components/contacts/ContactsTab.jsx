@@ -42,7 +42,7 @@ import { formatDateTimeInZone, resolveTimeZone, timeZoneAbbr } from "@/lib/local
 import useAgencyBranding from "@/components/settings/agency/useAgencyBranding";
 import { NativeSelect } from "@/components/app/kit";
 import { confirmAction, promptText } from "@/components/app/confirm";
-import { startContactsJob } from "@/lib/bulkActions";
+import { createContact, deleteContact, startContactsJob, updateContact } from "@/lib/contactsWrite";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 /** Every contact in reach is listed up to SMALL_ACCOUNT_MAX of them; above that the newest LIST_MAX (filters and search ask Firestore). */
@@ -427,7 +427,7 @@ export default function ContactsTab() {
         company: (form.company || "").trim()
       });
       if (editing) {
-        await _updateDoc("Contact", editing, payload);
+        await updateContact(form.sub_account_id || contacts.find((c) => c.id === editing)?.sub_account_id, editing, payload);
         toast.success("Contact updated successfully");
       } else {
         if (!targetAccountId) {
@@ -436,7 +436,7 @@ export default function ContactsTab() {
           return;
         }
         const currentUser = auth.currentUser;
-        await _addDoc("Contact", {
+        await createContact(targetAccountId, {
           ...payload,
           sub_account_id: targetAccountId,
           agency_id: targetSubAccount?.agency_id || null,
@@ -460,7 +460,7 @@ export default function ContactsTab() {
 
   const handleDelete = async (id) => {
     if (await confirmAction({ title: "Delete this contact?", description: "The contact moves to the Recycle Bin, where it can be restored for 30 days.", confirmText: "Delete Contact" })) {
-      await _deleteDoc("Contact", id);
+      await deleteContact(contacts.find((c) => c.id === id)?.sub_account_id, id);
       toast.success("Contact deleted");
       load();
     }

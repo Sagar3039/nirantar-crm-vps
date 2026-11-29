@@ -12,7 +12,8 @@ import { db } from "@/lib/firebase";
 import { loadAccountContacts } from "@/lib/contactsData";
 import { countTags } from "@/lib/accountStats";
 import { tagsOfContacts } from "@/lib/accountStatsModel";
-import { startTagJob, watchBulkAction } from "@/lib/bulkActions";
+import { watchBulkAction } from "@/lib/bulkActions";
+import { startTagJob } from "@/lib/contactsWrite";
 import { runningProgressLine } from "@/lib/bulkActionModel";
 import { captureSnapshot, isPermissionDenied } from "@/utils/versionHistory";
 import {

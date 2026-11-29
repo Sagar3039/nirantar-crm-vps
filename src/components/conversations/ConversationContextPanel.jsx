@@ -9,8 +9,9 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
-  collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc, limit, orderBy
+  collection, query, where, getDocs, addDoc, deleteDoc, doc, limit, orderBy
 } from "firebase/firestore";
+import { createCompany, updateContact } from "@/lib/contactsWrite";
 import { db, auth } from "@/lib/firebase";
 import { requestDialer } from "@/lib/dialerStore";
 import PhoneInput from "@/components/ui/phone-input";
@@ -462,7 +463,7 @@ export default function ConversationContextPanel({
       if (key === "additional_emails" && Array.isArray(value)) updates.secondary_email = value[0] || "";
       if (key === "additional_phones" && Array.isArray(value)) updates.secondary_phone = value[0] || "";
 
-      await updateDoc(doc(db, "Contact", contact.id), updates);
+      await updateContact(accountId, contact.id, updates);
       onContactUpdated?.({ ...contact, ...updates });
     } catch (err) {
       console.error("Failed to update field:", err);
@@ -534,7 +535,7 @@ export default function ConversationContextPanel({
       };
 
       setForm(prev => ({ ...prev, ...updates }));
-      await updateDoc(doc(db, "Contact", contact.id), updates);
+      await updateContact(accountId, contact.id, updates);
       onContactUpdated?.({ ...contact, ...updates });
       setShowBusinessDialog(false);
       setBusinessSearchQuery("");
@@ -573,11 +574,11 @@ export default function ConversationContextPanel({
       };
 
       setForm(prev => ({ ...prev, ...updates }));
-      await updateDoc(doc(db, "Contact", contact.id), updates);
+      await updateContact(accountId, contact.id, updates);
 
       // Also persist to Company collection
       try {
-        await addDoc(collection(db, "Company"), {
+        await createCompany(accountId, {
           name: bName,
           sub_account_id: accountId,
           ...updates,
@@ -619,7 +620,7 @@ export default function ConversationContextPanel({
         updated_at: new Date().toISOString(),
       };
       setForm(prev => ({ ...prev, company: "", business_name: "" }));
-      await updateDoc(doc(db, "Contact", contact.id), updates);
+      await updateContact(accountId, contact.id, updates);
       onContactUpdated?.({ ...contact, ...updates });
       toast.success("Business unlinked from contact");
     } catch (err) {
@@ -637,7 +638,7 @@ export default function ConversationContextPanel({
     if (nextTags.length === tags.length) return;
     setTags(nextTags);
     try {
-      await updateDoc(doc(db, "Contact", contact.id), { tags: nextTags, updated_at: new Date().toISOString() });
+      await updateContact(accountId, contact.id, { tags: nextTags, updated_at: new Date().toISOString() });
       onContactUpdated?.({ ...contact, tags: nextTags });
     } catch (err) {
       toast.error("Failed to add tag");
@@ -648,7 +649,7 @@ export default function ConversationContextPanel({
     const nextTags = tags.filter(t => t !== tag);
     setTags(nextTags);
     try {
-      await updateDoc(doc(db, "Contact", contact.id), { tags: nextTags, updated_at: new Date().toISOString() });
+      await updateContact(accountId, contact.id, { tags: nextTags, updated_at: new Date().toISOString() });
       onContactUpdated?.({ ...contact, tags: nextTags });
     } catch (err) {
       toast.error("Failed to remove tag");
@@ -663,7 +664,7 @@ export default function ConversationContextPanel({
       : { ...dnd, [channel]: checked, ...(checked ? {} : { all: false }) };
     setDnd(next);
     try {
-      await updateDoc(doc(db, "Contact", contact.id), { dnd_settings: next, dnd: next, updated_at: new Date().toISOString() });
+      await updateContact(accountId, contact.id, { dnd_settings: next, dnd: next, updated_at: new Date().toISOString() });
       onContactUpdated?.({ ...contact, dnd_settings: next, dnd: next });
     } catch (err) {
       toast.error("Failed to update DND settings");
@@ -728,7 +729,7 @@ export default function ConversationContextPanel({
         dnd_settings: dnd,
         updated_at: new Date().toISOString(),
       };
-      await updateDoc(doc(db, "Contact", contact.id), cleaned);
+      await updateContact(accountId, contact.id, cleaned);
       onContactUpdated?.({ ...contact, ...cleaned });
       toast.success("Contact and Business details updated");
     } catch (err) {

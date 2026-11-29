@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Check } from "lucide-react";
 import { FormDialog, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
-import { mergeContacts } from "@/lib/crmApi";
+import { mergeContacts } from "@/lib/contactsWrite";
 import { MERGE_FIELD_LABELS, defaultFieldChoices } from "@/lib/crmModel";
 
 const nameOf = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || c.phone || "Unnamed contact";
