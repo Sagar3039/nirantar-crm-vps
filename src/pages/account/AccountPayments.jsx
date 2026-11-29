@@ -1,3 +1,4 @@
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { collection, getDocs, query, where } from "firebase/firestore";
@@ -323,7 +324,12 @@ function DocDialog({ kind, accountId, edit, setEdit, products, settings, onSaved
             )}
           </div>
         )}
-        <Field label="Notes"><Textarea rows={2} value={edit.notes || ""} onChange={(e) => set({ notes: e.target.value })} /></Field>
+        <Field label="Notes">
+          <div className="space-y-1">
+            <div className="flex justify-end"><AiAssistMenu value={edit.notes || ""} onChange={(v) => set({ notes: v })} surface="payments" channel="general" label="AI" /></div>
+            <Textarea rows={2} value={edit.notes || ""} onChange={(e) => set({ notes: e.target.value })} />
+          </div>
+        </Field>
         <TotalsBox t={t} couponNote={Boolean(edit.coupon_code)} cur={cur} />
       </div>
     </FormDialog>

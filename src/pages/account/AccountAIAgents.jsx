@@ -19,6 +19,8 @@ import { confirmAction } from "@/components/app/confirm";
 import AgentEditorDialog from "@/components/marketing/ai/AgentEditorDialog";
 import AiSuggestionCard from "@/components/marketing/ai/AiSuggestionCard";
 import { listsOnVps, loadAiAgents, loadAiSuggestions, loadAiUsage } from "@/lib/appsLists";
+import AiAssistSettingsCard from "@/components/ai/AiAssistSettingsCard";
+import { aiAssistFlag } from "@/components/ai/useAiAssist";
 
 const call = (name, data) => httpsCallable(functions, name)(data).then((r) => r.data);
 
@@ -292,12 +294,15 @@ export default function AccountAIAgents() {
             { key: "agents", label: "Agents", count: list.length },
             { key: "suggestions", label: "Suggestions", count: pending.length },
             { key: "usage", label: "Usage" },
+            ...(aiAssistFlag() ? [{ key: "assistant", label: "AI Assistant" }] : []),
           ]}
         />
       </PageHeader>
 
       {planLocked ? <PlanLocked accountId={accountId} planName={ent.saasPlanName || ent.planName} /> : null}
       {!planLocked && status && !status.configured ? <KeyMissing status={status} /> : null}
+
+      {tab === "assistant" ? <AiAssistSettingsCard accountId={accountId} /> : null}
 
       {tab === "agents" ? (
         <Section flush title="All Agents" description={`${list.length} agent${list.length === 1 ? "" : "s"} · ${list.filter((a) => a.status === "active").length} active`}>

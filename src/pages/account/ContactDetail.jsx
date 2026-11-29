@@ -1,4 +1,6 @@
 import { db, auth, getStorageInstance, functions } from "@/lib/firebase";
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
+import AiInsightCard from "@/components/ai/AiInsightCard";
 import { workflowCallable } from "@/lib/workflowsApi";
 import { addAppointment, appointmentsOnVps, contactAppointments, deleteAppointment, updateAppointment } from "@/lib/appointmentsStore";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
@@ -1896,6 +1898,15 @@ export default function ContactDetail() {
 
           <div className="space-y-3">
 
+            {rightPanel === "Activity" && (
+              <AiInsightCard
+                kind="contact_summary"
+                accountId={accountId}
+                contactId={contactId}
+                records={aiContactRecords(mergedContact, activities, appointments)}
+              />
+            )}
+
             {/* 1. ACTIVITY TIMELINE */}
             {rightPanel === "Activity" && activities.length >= CONTACT_ACTIVITY_MAX && (
               <p className="text-[12.5px] text-ink-3">This contact has a very long history: the newest {CONTACT_ACTIVITY_MAX.toLocaleString()} entries and all tasks and notes are shown.</p>
@@ -2068,7 +2079,10 @@ export default function ContactDetail() {
               <div className="space-y-3.5">
                 {/* Add Note Box */}
                 <div className="panel p-4 space-y-3">
-                  <p className="text-[13px] font-semibold text-ink">Add Note</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[13px] font-semibold text-ink">Add Note</p>
+                    <AiAssistMenu accountId={accountId} value={noteContent} onChange={setNoteContent} surface="notes" channel="note" label="AI" />
+                  </div>
                   <textarea
                     aria-label="Note"
                     placeholder="Write note content…"
@@ -2147,6 +2161,7 @@ export default function ContactDetail() {
 
                         {editingNoteId === n.id ? (
                           <div className="space-y-1.5 pt-1">
+                            <div className="flex justify-end"><AiAssistMenu accountId={accountId} value={editingNoteText} onChange={setEditingNoteText} surface="notes" channel="note" label="AI" /></div>
                             <textarea
                               value={editingNoteText}
                               onChange={e => setEditingNoteText(e.target.value)}
@@ -2992,4 +3007,14 @@ export default function ContactDetail() {
 
     </div>
   );
+}
+
+/** Facts of this contact for the AI summary when the sub-account is still on Firestore (Postgres loads its own). */
+function aiContactRecords(contact, activities = [], appointments = []) {
+  const c = contact || {};
+  return {
+    contact: { name: [c.first_name, c.last_name].filter(Boolean).join(" ") || c.full_name || c.name || "", company: c.company || c.company_name, job_title: c.job_title, status: c.status, source: c.source, tags: c.tags, created_at: c.created_date || c.created_at, last_activity_at: c.last_activity_at },
+    recent_activity: (activities || []).slice(0, 40).map((a) => ({ type: a.type, direction: a.direction, title: a.title, text: String(a.description || a.body || "").slice(0, 600), at: a.created_date || a.created_at })),
+    appointments: (appointments || []).slice(0, 10).map((a) => ({ title: a.title, status: a.status, start_time: a.start_time || a.start })),
+  };
 }

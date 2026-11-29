@@ -1,3 +1,4 @@
+import AiInsightCard from "@/components/ai/AiInsightCard";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { X, Settings as SettingsIcon, Loader2, Trash2, AlertTriangle, SlidersHorizontal } from "lucide-react";
@@ -572,6 +573,15 @@ export default function OpportunityModal({
           <div className="min-h-[280px] flex-1 overflow-y-auto px-6 py-5">
             {/* DETAILS */}
             <div role="tabpanel" id={panelId(idBase, "details")} aria-labelledby={tabId(idBase, "details")} hidden={tab !== "details"}>
+              {isEditing && current?.id ? (
+                <AiInsightCard
+                  kind="deal_insights"
+                  accountId={accountId}
+                  dealId={current.id}
+                  className="mb-5"
+                  records={{ deal: { title: current.title, value: current.value, currency, status: current.status, stage: current.stage, probability: current.probability, close_date: current.close_date, source: current.source, owner: current.owner_name, created_at: current.created_date || current.created_at, updated_at: current.updated_date || current.updated_at, last_stage_change: current.last_stage_change, lost_reason: current.lost_reason }, contact: { name: contactDisplayName(contact) || current.contact_name }, today: new Date().toISOString().slice(0, 10) }}
+                />
+              ) : null}
               {duplicate && !isEditing && !dupAllowed && (
                 <div role="alert" className="mb-5 flex gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
                   <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />

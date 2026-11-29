@@ -62,6 +62,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useNoIndex } from "@/hooks/usePageHead";
+import AiAssistProvider from "@/components/ai/AiAssistProvider";
 
 
 const _getDocs = async (coll, filters) => {
@@ -868,9 +869,11 @@ export default function SubAccountLayout() {
           <VerifyContactBanner />
           <main className="flex-1 overflow-y-auto bg-canvas">
             <PageErrorBoundary resetKey={location.pathname}>
-              <Suspense fallback={<PageLoader />}>
-                <GatedSubOutlet roleLockFor={roleLockFor} outletContext={outletContext} />
-              </Suspense>
+              <AiAssistProvider accountId={accountId}>
+                <Suspense fallback={<PageLoader />}>
+                  <GatedSubOutlet roleLockFor={roleLockFor} outletContext={outletContext} />
+                </Suspense>
+              </AiAssistProvider>
             </PageErrorBoundary>
           </main>
           {/* Full-page overlays (e.g. the contact import wizard) render here: they cover the page, never the sidebar */}

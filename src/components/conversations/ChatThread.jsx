@@ -35,6 +35,8 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
+import AiConversationTools from "@/components/ai/AiConversationTools";
 import { toast } from "sonner";
 import { useConnectedMailboxes } from "@/hooks/useConnectedMailboxes";
 import { useWorkspaceEmail } from "@/hooks/useWorkspaceEmail";
@@ -903,6 +905,7 @@ export default function ChatThread({
 
         {/* Composer */}
         <div className="flex-shrink-0 border-t border-line bg-canvas px-4 pb-3 pt-3">
+          {!isMinimized && <AiConversationTools accountId={accountId} contact={contact} messages={messages} channel={channel} message={message} setMessage={setMessage} />}
           {error && (
             <div role="alert" className="mb-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
               {error}
@@ -1104,6 +1107,7 @@ export default function ChatThread({
                     placeholder="Subject"
                     className="w-full bg-transparent text-[13px] font-medium text-ink placeholder:text-ink-4 focus-visible:outline-none"
                   />
+                  <AiAssistMenu accountId={accountId} value={emailSubject || ""} onChange={(v) => setEmailSubject?.(v)} surface="conversations" channel="email" field="subject" subjectSource={message} />
                   <button
                     type="button"
                     onClick={() => setShowCcBcc((p) => !p)}
@@ -1217,6 +1221,14 @@ export default function ChatThread({
                   <MediaPicker open={mediaPickerOpen} onOpenChange={setMediaPickerOpen} accountId={accountId} accept="any" multiple onSelect={attachFromMedia} />
                 ) : null}
 
+                <AiAssistMenu
+                  accountId={accountId}
+                  value={message}
+                  onChange={setMessage}
+                  surface="conversations"
+                  channel={channel}
+                  align="start"
+                />
                 <button aria-label="Insert snippet" type="button" onClick={handleOpenSnippetModal} className={composerIcon} title="Insert snippet">
                   <FileText aria-hidden="true" className="h-4 w-4" />
                 </button>

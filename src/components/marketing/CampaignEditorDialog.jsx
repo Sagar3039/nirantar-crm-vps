@@ -5,6 +5,7 @@
  * Email content is either the block builder (content_blocks + design, generated HTML in `content`) or
  * raw HTML / plain text. Email campaigns can run an A/B subject test (ab_test, see functions/src/growth/abTest.js).
  */
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useEffect, useMemo, useState } from "react";
 import { addDoc, collection, doc, updateDoc } from "firebase/firestore";
 import { toast } from "sonner";
@@ -222,7 +223,10 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
         {f.type === "email" ? (
           <>
             <Field label="Subject line">
-              <input type="text" className={inputCls} value={f.subject} onChange={(e) => set({ subject: e.target.value })} placeholder="e.g. {{first_name}}, your update is inside" />
+              <div className="flex items-center gap-1.5">
+                <input type="text" className={inputCls} value={f.subject} onChange={(e) => set({ subject: e.target.value })} placeholder="e.g. {{first_name}}, your update is inside" />
+                {!readOnly && <AiAssistMenu accountId={accountId} value={f.subject || ""} onChange={(v) => set({ subject: v })} surface="campaigns" channel="email" field="subject" subjectSource={f.html || f.content || ""} />}
+              </div>
             </Field>
             <Field label="Preview text" hint="The short line inboxes show after the subject.">
               <input type="text" className={inputCls} value={f.preview_text} onChange={(e) => set({ preview_text: e.target.value })} maxLength={150} />
@@ -246,7 +250,10 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
               {f.ab.enabled ? (
                 <>
                   <Field label="Subject B" error={errors.subject_b}>
-                    <input type="text" className={inputCls} value={f.ab.subject_b} onChange={(e) => setAb({ subject_b: e.target.value })} />
+                    <div className="flex items-center gap-1.5">
+                      <input type="text" className={inputCls} value={f.ab.subject_b} onChange={(e) => setAb({ subject_b: e.target.value })} />
+                      {!readOnly && <AiAssistMenu accountId={accountId} value={f.ab.subject_b || ""} onChange={(v) => setAb({ subject_b: v })} surface="campaigns" channel="email" field="subject" subjectSource={f.html || f.content || ""} />}
+                    </div>
                   </Field>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field label="Test group per subject" hint={`${f.ab.split_percent}% get A, ${f.ab.split_percent}% get B, ${Math.max(0, 100 - 2 * f.ab.split_percent)}% get the winner.`}>
@@ -282,13 +289,19 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
               </div>
             ) : (
               <Field label="Message" error={errors.content} hint="HTML or plain text. Merge tags such as {{first_name}} and {{unsubscribe_link}} work.">
-                <textarea rows={8} className={cn(fieldClass, "py-2 font-mono text-[12.5px]")} value={f.content} onChange={(e) => set({ content: e.target.value })} />
+                <div>
+                  {!readOnly && <div className="mb-1 flex justify-end"><AiAssistMenu accountId={accountId} value={f.content || ""} onChange={(v) => set({ content: v })} surface="campaigns" channel="email" label="AI" /></div>}
+                  <textarea rows={8} className={cn(fieldClass, "py-2 font-mono text-[12.5px]")} value={f.content} onChange={(e) => set({ content: e.target.value })} />
+                </div>
               </Field>
             )}
           </>
         ) : (
           <Field label="Message" error={errors.content} hint={`${f.content.length}/1600 characters. Merge tags such as {{first_name}} work.`}>
-            <textarea rows={5} maxLength={1600} className={cn(fieldClass, "py-2")} value={f.content} onChange={(e) => set({ content: e.target.value })} />
+            <div>
+              {!readOnly && <div className="mb-1 flex justify-end"><AiAssistMenu accountId={accountId} value={f.content || ""} onChange={(v) => set({ content: v.slice(0, 1600) })} surface="campaigns" channel="sms" label="AI" /></div>}
+              <textarea rows={5} maxLength={1600} className={cn(fieldClass, "py-2")} value={f.content} onChange={(e) => set({ content: e.target.value })} />
+            </div>
           </Field>
         )}
 

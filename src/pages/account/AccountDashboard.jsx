@@ -1,3 +1,4 @@
+import AiInsightCard from "@/components/ai/AiInsightCard";
 import { useParams, useNavigate } from "react-router-dom";
 import { useEffect, useState, useMemo } from "react";
 import {
@@ -492,6 +493,8 @@ export default function AccountDashboard() {
         }
       />
 
+      <AiInsightCard kind="daily_briefing" accountId={accountId} records={aiBriefingRecords({ deals, activities, pendingTasks, contactNumbers })} />
+
       <StatGrid className="xl:grid-cols-5">
         <StatCard
           label="Pipeline Value"
@@ -745,4 +748,22 @@ export default function AccountDashboard() {
       </div>
     </Page>
   );
+}
+
+/** Today's facts for the AI briefing when the sub-account is still on Firestore (Postgres loads its own). */
+function aiBriefingRecords({ deals = [], activities = [], pendingTasks = 0, contactNumbers = {} }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const week = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+  return {
+    now: new Date().toISOString().slice(0, 16),
+    counts: { open_deals: deals.filter((d) => (d.status || "open") === "open").length, pending_tasks: pendingTasks, contacts: contactNumbers?.total ?? null },
+    deals_closing_within_7_days_or_overdue: deals
+      .filter((d) => (d.status || "open") === "open" && d.close_date && String(d.close_date).slice(0, 10) <= week)
+      .slice(0, 10)
+      .map((d) => ({ title: d.title, value: d.value, stage: d.stage, close_date: d.close_date, overdue: String(d.close_date).slice(0, 10) < today, contact: d.contact_name })),
+    recent_customer_messages: activities
+      .filter((a) => a.direction === "inbound")
+      .slice(0, 15)
+      .map((a) => ({ channel: a.type, contact: a.contact_name || a.title, text: String(a.description || "").slice(0, 300), at: a.created_date })),
+  };
 }

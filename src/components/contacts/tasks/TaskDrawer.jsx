@@ -1,3 +1,4 @@
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import React, { useState, useEffect, useRef } from "react";
 import {
   X, Plus, MinusCircle, PlusCircle,
@@ -474,6 +475,7 @@ export default function TaskDrawer({
                     <button type="button" aria-label="Redo" title="Redo" onClick={handleRedo} disabled={historyIndex >= descHistory.length - 1} className={toolBtn}>
                       <Redo2 aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
+                    <AiAssistMenu value={description} onChange={handleDescChange} surface="tasks" channel="note" />
                   </div>
 
                   <textarea

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { Eye, EyeOff, FolderOpen, Loader2, Paperclip, Send, ShieldCheck, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { collection, query, where, getDocs } from "firebase/firestore";
@@ -245,7 +246,10 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
           </Field>
 
           <Field label="Subject" required>
-            <Input value={subject} maxLength={300} autoComplete="off" onChange={(e) => setSubject(e.target.value)} placeholder="Hello {{first_name}}" />
+            <div className="flex items-center gap-1.5">
+              <Input value={subject} maxLength={300} autoComplete="off" onChange={(e) => setSubject(e.target.value)} placeholder="Hello {{first_name}}" />
+              <AiAssistMenu accountId={accountId} value={subject} onChange={setSubject} surface="bulk_email" channel="email" field="subject" subjectSource={body} />
+            </div>
           </Field>
           <Field label="Preview text" hint="Optional. The grey line after the subject in the inbox.">
             <Input value={previewLine} maxLength={200} autoComplete="off" onChange={(e) => setPreviewLine(e.target.value)} />
@@ -254,10 +258,13 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-3">
               <label htmlFor="bulk-email-body" className={LABEL}>Email<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
+              <div className="flex items-center gap-1.5">
+              <AiAssistMenu accountId={accountId} value={body} onChange={setBody} surface="bulk_email" channel="email" label="AI" />
               <div role="radiogroup" aria-label="Editor" className="flex rounded-md border border-line p-0.5 text-[12px]">
                 {[["html", "HTML editor"], ["plain", "Plain text"]].map(([v, l]) => (
                   <button key={v} type="button" role="radio" aria-checked={format === v} onClick={() => setFormat(v)} className={cn("rounded px-2 py-0.5", format === v ? "bg-surface-4 text-ink" : "text-ink-3 hover:text-ink")}>{l}</button>
                 ))}
+              </div>
               </div>
             </div>
             <div className="overflow-hidden rounded-lg border border-line-2 bg-surface-1 focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">

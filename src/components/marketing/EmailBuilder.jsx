@@ -6,6 +6,7 @@
  * The parent stores `content_blocks` + `design` and the generated `html` (see emailBlocks.renderBlocksToHtml).
  * Images come from Media Storage through the MediaPicker, or a pasted https:// URL.
  */
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Copy, Image as ImageIcon, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -71,6 +72,7 @@ function BlockEditor({ block, update, onPickImage }) {
     case "text":
       return (
         <div className="space-y-3">
+          <div className="flex justify-end"><AiAssistMenu value={block.text || ""} onChange={(v) => update({ text: v })} surface="campaigns" channel="email" label="AI" /></div>
           <Field label="Text" hint="Merge tags such as {{first_name}} work here."><textarea className={areaCls} value={block.text} onChange={(e) => update({ text: e.target.value })} /></Field>
           <AlignSelect value={block.align} onChange={(align) => update({ align })} />
         </div>

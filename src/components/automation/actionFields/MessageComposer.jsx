@@ -3,6 +3,7 @@
  * counter, Media Storage attachments, sender number) or "Use a template". Steps saved before the composer only have
  * template_id and open in template mode (workflowModel.isInlineMessage - the same rule as the backend).
  */
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useMemo, useRef, useState } from "react";
 import { Paperclip, X } from "lucide-react";
 import { Segmented } from "@/components/app/kit";
@@ -114,7 +115,8 @@ export function TextMessageFields({ config, setConfig, lookups, channel = "sms" 
       <Segmented aria-label="Message source" items={MODE_ITEMS} value={inline ? "inline" : "template"} onChange={setMode} />
       {inline ? (
         <Group label="Message">
-          <div className="mb-1.5 flex justify-end">
+          <div className="mb-1.5 flex items-center justify-end gap-1.5">
+            <AiAssistMenu value={body} onChange={(v) => setConfig({ body: v.slice(0, 1600) })} surface="workflows" channel={whatsapp ? "whatsapp" : "sms"} label="AI" />
             <MergeTagPicker targetRef={ref} value={body} onChange={(v) => setConfig({ body: v })} customFields={lookups.customFields} />
           </div>
           <textarea
@@ -191,6 +193,7 @@ export function EmailFields({ config, setConfig, lookups }) {
                 onChange={(e) => setConfig({ subject: e.target.value })}
                 className="h-9 w-full min-w-0 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
               />
+              <AiAssistMenu value={config.subject || ""} onChange={(v) => setConfig({ subject: v })} surface="workflows" channel="email" field="subject" subjectSource={body} />
               <MergeTagPicker targetRef={subjectRef} value={config.subject} onChange={(v) => setConfig({ subject: v })} customFields={lookups.customFields} label="Tag" />
             </div>
           </Group>
@@ -199,6 +202,7 @@ export function EmailFields({ config, setConfig, lookups }) {
               <Segmented aria-label="Email format" items={[{ key: "text", label: "Text" }, { key: "html", label: "HTML" }]} value={html ? "html" : "text"} onChange={(k) => setConfig({ body_format: k })} />
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setPreview((p) => !p)} className="text-xs font-medium text-blue-400 hover:text-blue-300">{preview ? "Edit" : "Preview"}</button>
+                <AiAssistMenu value={body} onChange={(v) => setConfig({ body: v })} surface="workflows" channel="email" label="AI" />
                 <MergeTagPicker targetRef={bodyRef} value={body} onChange={(v) => setConfig({ body: v })} customFields={lookups.customFields} label="Tag" />
               </div>
             </div>

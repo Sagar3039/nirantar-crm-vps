@@ -1,3 +1,4 @@
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useCallback, useEffect, useState } from "react";
 import { Edit3, Pin, StickyNote, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -114,6 +115,7 @@ export default function NotesTab({ idBase, accountId, agencyId, contact, deal, u
         className="space-y-2"
         onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); addNote(); }}
       >
+        <div className="flex justify-end"><AiAssistMenu value={draft} onChange={setDraft} surface="opportunities" channel="note" label="AI" /></div>
         <Field label="New note" hint={`Saved on ${contactDisplayName(contact)} and shown on their contact page too.`}>
           <textarea
             id={`${idBase}-note-new`}

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useParams } from "react-router-dom";
 import { Eye, EyeOff, Info, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -199,7 +200,10 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="bulk-sms-message" className={LABEL}>SMS Message<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="bulk-sms-message" className={LABEL}>SMS Message<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
+              <AiAssistMenu accountId={accountId} value={message} onChange={setMessage} surface="bulk_sms" channel="sms" label="AI" />
+            </div>
             <div className="overflow-hidden rounded-lg border border-line-2 bg-surface-1 focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
               <textarea
                 id="bulk-sms-message" ref={textareaRef} rows={7} aria-describedby="bulk-sms-count" aria-invalid={message.length > MAX_SMS_LENGTH || undefined}

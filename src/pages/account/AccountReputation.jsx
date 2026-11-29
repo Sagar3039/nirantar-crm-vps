@@ -1,3 +1,4 @@
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Star, Send, Plus, Trash2, Edit2, MessageSquare, Reply, Copy, RefreshCw, Inbox, Percent } from "lucide-react";
@@ -440,7 +441,10 @@ export default function AccountReputation() {
           <Textarea value={form.review_text} onChange={(e) => setForm({ ...form, review_text: e.target.value })} className="min-h-[100px]" placeholder="Paste the review text…" />
         </Field>
         <Field label="Your Reply" className="mt-3" hint="Optional. Shown under the review on your widget.">
-          <Textarea value={form.reply} onChange={(e) => setForm({ ...form, reply: e.target.value })} className="min-h-[72px]" />
+          <div className="space-y-1">
+            <div className="flex justify-end"><AiAssistMenu value={form.reply || ""} onChange={(v) => setForm((f) => ({ ...f, reply: v }))} surface="reputation" channel="general" label="AI" draftAction={reviewDraft(form)} /></div>
+            <Textarea value={form.reply} onChange={(e) => setForm({ ...form, reply: e.target.value })} className="min-h-[72px]" />
+          </div>
         </Field>
       </FormDialog>
 
@@ -450,7 +454,10 @@ export default function AccountReputation() {
         onSubmit={saveReply} submitText="Save Reply" submitting={savingReply}
       >
         <Field label="Reply">
-          <Textarea value={replyText} onChange={(e) => setReplyText(e.target.value)} className="min-h-[120px]" />
+          <div className="space-y-1">
+            <div className="flex justify-end"><AiAssistMenu value={replyText} onChange={setReplyText} surface="reputation" channel="general" label="AI" draftAction={reviewDraft(replyFor)} /></div>
+            <Textarea value={replyText} onChange={(e) => setReplyText(e.target.value)} className="min-h-[120px]" />
+          </div>
         </Field>
       </FormDialog>
 
@@ -583,4 +590,11 @@ function SettingsPanel({ accountId, settings, onSaved }) {
       </div>
     </>
   );
+}
+
+/** "Write a Reply" for AI assist: the review itself is the context (docs/vps/AI_ASSIST.md, action review_reply). */
+function reviewDraft(review) {
+  const text = String(review?.review_text || review?.text || "").trim();
+  if (!review || (!text && !review.rating)) return null;
+  return { action: "review_reply", label: "Write a Reply", records: { review: { reviewer: review.reviewer_name || "", rating: review.rating ?? null, platform: review.platform || review.source || "", text: text.slice(0, 4000) } } };
 }

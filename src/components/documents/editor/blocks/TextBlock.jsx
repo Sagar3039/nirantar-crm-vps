@@ -6,6 +6,7 @@
  * Stored html is plain Quill 1 html: <p>, <strong>, <em>, <u>, <a href>, <ol>/<ul><li>, and alignment as an inline
  * style (style="text-align: center"), so the renderer, PDF export and emails need no Quill CSS.
  */
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useEffect, useId, useMemo, useRef } from "react";
 import ReactQuill from "react-quill";
 import "react-quill/dist/quill.snow.css";
@@ -120,6 +121,9 @@ export default function TextBlock({ block, selected, readOnly, onChange }) {
           </span>
           <span className="ql-formats">
             <MergeTagPicker onPick={insertTag} />
+          </span>
+          <span className="ql-formats">
+            <AiAssistMenu value={html || ""} onChange={(v) => onChange({ html: sanitizeHtml(v) })} surface="documents" channel="general" />
           </span>
         </div>
       )}

@@ -3,6 +3,7 @@
  * inspector for content + style, desktop/mobile canvas, page SEO, site settings + custom domain, publish.
  * Edits the `Site` doc; publishing calls the publishSite callable which writes the public SitePage snapshots.
  */
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { bookingCalendars } from "@/lib/appointmentsStore";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { collection, doc, getDoc, getDocs, query, updateDoc, where } from "firebase/firestore";
@@ -326,7 +327,12 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
 
   const renderField = (f, value, onChange) => {
     switch (f.kind) {
-      case "textarea": return <TextArea value={value} onChange={onChange} rows={f.rows || 3} />;
+      case "textarea": return (
+        <div className="space-y-1">
+          <div className="flex justify-end"><AiAssistMenu accountId={accountId} value={value || ""} onChange={onChange} surface="sites" channel="general" label="AI" /></div>
+          <TextArea value={value} onChange={onChange} rows={f.rows || 3} />
+        </div>
+      );
       case "link": return <LinkInput value={value} onChange={onChange} pages={pagesForLinks} />;
       case "image": return <ImageInput value={value} onChange={onChange} accountId={accountId} folder={siteId} />;
       case "video": return (
@@ -351,7 +357,12 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
         </NativeSelect>
       );
       case "items": return <ItemsInput items={value || []} onChange={onChange} itemFields={f.itemFields} itemLabel={f.itemLabel} newItem={f.newItem} renderField={renderField} />;
-      default: return <TextInput value={value} onChange={onChange} />;
+      default: return (
+        <div className="flex items-center gap-1">
+          <TextInput value={value} onChange={onChange} />
+          <AiAssistMenu accountId={accountId} value={value || ""} onChange={onChange} surface="sites" channel="general" />
+        </div>
+      );
     }
   };
 

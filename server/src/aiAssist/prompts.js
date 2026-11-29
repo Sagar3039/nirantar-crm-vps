@@ -52,6 +52,7 @@ export const ACTIONS = Object.freeze({
   translate: { kind: "text", effort: LOW, maxTokens: 2000, units: 1, needsText: true, label: "Translate" },
   continue: { kind: "text", effort: LOW, maxTokens: 2000, units: 1, needsText: true, label: "Continue writing" },
   draft_reply: { kind: "text", effort: LOW, maxTokens: 2000, units: 1, needsConversation: true, label: "Draft reply" },
+  review_reply: { kind: "text", effort: LOW, maxTokens: 2000, units: 1, needsRecords: true, label: "Reply to review" },
   suggest_replies: { kind: "json", effort: LOW, maxTokens: 2000, units: 1, needsConversation: true, label: "Suggest replies" },
   subject_lines: { kind: "json", effort: LOW, maxTokens: 2000, units: 1, label: "Suggest subject lines" },
   analyze_conversation: { kind: "json", effort: MEDIUM, maxTokens: 8000, units: 3, needsConversation: true, label: "Analyse conversation" },
@@ -76,6 +77,7 @@ export const PERSONA = [
   "- Respect the channel: SMS is short, WhatsApp is casual, email is complete with a greeting and sign-off, internal notes are factual.",
   "- Keep the language of the text you are given (English, Hindi, Bengali, Hinglish or any other) unless you are asked to translate. When translating, translate meaning, keep the tone, and keep names, merge tags and numbers unchanged.",
   "- For text output, reply with only the requested text: no preamble such as \"Here is\", no explanations, no quotation marks around it, no markdown headings.",
+  "- If the text you are given is HTML, keep its tags, attributes, links and structure exactly; change only the visible words.",
   "",
   "How you analyse:",
   "- Base every statement on the records you are given. If something is unknown, say it is unknown instead of guessing.",
@@ -248,6 +250,8 @@ function instructionFor(action, o) {
     case "translate": return `Translate the draft below into ${o.language}. Keep the tone, line breaks, names, numbers, links and merge tags unchanged. Use natural, everyday ${o.language} as a person from the business would write it, not a literal word-for-word translation.${hint}${draft}`;
     case "continue": return `Continue writing the draft below from where it stops, in the same voice, language and format. Reply with only the new text that should come after the draft (do not repeat the draft). Write at most a few sentences. Channel: ${style}${hint}${draft}`;
     case "draft_reply": return `Write the next reply from the business to the customer in the conversation above. Answer what the customer asked or said last; if you need a fact you do not have, use a bracketed placeholder. Channel: ${style}${draft ? " Use the team member's draft below as the starting point and keep what they wrote." : ""}${hint}${draft}`;
+    case "review_reply": return `Write the business's public reply to the customer review in the records above. Thank the reviewer by first name if known, refer to what they actually said, keep it under about 80 words, warm and professional. For a negative or mixed review: apologise without arguing, do not admit legal fault, do not offer refunds or discounts unless the draft says so, and invite them to contact the business directly. Write in the language of the review. Never invent details.${hint}${draft ? `
+Use the team member's draft below as the starting point:${draft}` : ""}`;
     case "suggest_replies": return `Suggest ${o.count} different replies the business could send next to the customer in the conversation above. Make them genuinely different (for example: a direct answer, a question to clarify, a reply that moves toward a booking or sale). Each reply fits the channel: ${style} Give each a 2 to 4 word label.${hint}${draft ? `\nThe team member has started this draft; the suggestions may build on it:${draft}` : ""}`;
     case "subject_lines": return `Suggest ${o.count} email subject lines for the email below. Each under about 60 characters, specific to the content, no clickbait, no ALL CAPS, at most one emoji in total across all of them. Also give a preview line (the inbox snippet, under 90 characters) for each.${hint}${draft || "\n(no email body yet: base them on the business and any hint)"}`;
     case "analyze_conversation": return "Analyse the conversation above. summary: 2 to 4 sentences of what happened so far. customer_intent: what the customer wants, in one sentence. sentiment and sentiment_reason: how the customer feels now and why (one sentence). urgency: how soon the business should reply. open_questions: questions the customer asked that the business has not answered yet (empty list if none). next_steps: 1 to 4 concrete actions for the team, most important first.";

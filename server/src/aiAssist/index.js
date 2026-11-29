@@ -230,6 +230,11 @@ async function prepare(pool, guard, req, body, config, env) {
     const data = body.records ? browserRecords(body.records) : await dealRecords(pool, ctx, dealId);
     if (!data) throw new AssistError(404, "not-found", "Opportunity not found. Reload the page and try again.");
     context.records = { kind: "deal", data };
+  } else if (action === "review_reply") {
+    const data = browserRecords(body.records);
+    if (!data) throw new AssistError(400, "invalid-argument", "Open a review first.");
+    target = { type: "review", id: isId(String(body.reviewId || "")) ? String(body.reviewId) : null };
+    context.records = { kind: "review", data };
   } else if (action === "daily_briefing") {
     target = { type: "sub_account", id: ctx.accountId };
     context.records = { kind: "day", data: body.records ? browserRecords(body.records) : await briefingRecords(pool, ctx) };
@@ -242,7 +247,7 @@ async function prepare(pool, guard, req, body, config, env) {
   const apiKey = await aiApiKey(pool, config);
   if (!apiKey) throw new AssistError(503, "ai-not-configured", "AI is not set up on this server yet. Ask the platform admin to add the Anthropic API key.");
   const settings = await loadSettings(pool, ctx.accountId);
-  if (settings.enabled === false) throw new AssistError(403, "ai-disabled", "The AI assistant is switched off for this sub-account. An admin can switch it on in Settings → AI Assistant.");
+  if (settings.enabled === false) throw new AssistError(403, "ai-disabled", "The AI assistant is switched off for this sub-account. An admin can switch it on in AI Agents → AI Assistant.");
   try {
     await checkAiPlan(ctx.accountId);
   } catch (err) {

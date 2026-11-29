@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import {
   Mail, Plus, Search, Edit2, Copy, Trash2, Eye,
   Sparkles, Loader2, Calendar, AlertCircle, X, Folder, Send, Link2
@@ -567,7 +568,10 @@ export default function EmailTemplatesView({ accountId }) {
               </div>
 
               <div>
-                <Label className="text-xs font-semibold block mb-1">Email Subject *</Label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold block">Email Subject *</Label>
+                  <AiAssistMenu accountId={accountId} value={formData.subject || ""} onChange={(v) => setFormData((prev) => ({ ...prev, subject: v }))} surface="email_templates" channel="email" field="subject" subjectSource={formData.body || ""} />
+                </div>
                 <Input
                   ref={subjectRef}
                   value={formData.subject}
@@ -606,7 +610,7 @@ export default function EmailTemplatesView({ accountId }) {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-semibold">Email Body *</Label>
-                  <span className="text-[11px] text-ink-3">Supports merge tags</span>
+                  <span className="flex items-center gap-1.5 text-[11px] text-ink-3">Supports merge tags<AiAssistMenu accountId={accountId} value={formData.body || ""} onChange={(v) => setFormData((prev) => ({ ...prev, body: v }))} surface="email_templates" channel="email" label="AI" /></span>
                 </div>
                 <Textarea
                   ref={bodyRef}
