@@ -26,6 +26,7 @@ import { webhookRoutes } from "./conversations/webhooks.js";
 import { opportunityRoutes } from "./routes/opportunities.js";
 import { apiKeyRoutes } from "./routes/apiKeys.js";
 import { registerIntake, PUBLIC_CORS_PATHS } from "./routes/intake.js";
+import { createCalendars, calendarRoutes, calendarPublicRoutes } from "./calendars/index.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -193,6 +194,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   /* ---- public Twilio webhooks (signature-checked, no sign-in): src/conversations/webhooks.js ------------------- */
   const conversationsCx = createConversationsContext({ pool, config });
   webhookRoutes(app, { cx: conversationsCx, identity, log: (m) => app.log.warn(m) });
+  const calendars = createCalendars({ pool, config, log: (m) => app.log.warn(m) });
+  calendarPublicRoutes(app, { calendars }); // booking pages + /appointment/:token links (src/calendars/routes.js)
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 
@@ -211,6 +214,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     conversationsRoutes(api, { pool, HttpError, guard, cx: conversationsCx });
     opportunityRoutes(api, { pool, guard, HttpError });
     apiKeyRoutes(api, { pool, identity, HttpError });
+    calendarRoutes(api, { calendars, guard, HttpError });
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {

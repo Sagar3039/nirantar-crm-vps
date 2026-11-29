@@ -29,11 +29,13 @@ const ADMIN_ROLE_NAMES = [ROLES.SUB_ACCOUNT_ADMIN, ROLES.SUB_ACCOUNT_OWNER, "sub
 const ACTION_ALIASES = {
   contacts: { view: ["view_contacts"], create: ["edit_contacts"], edit: ["edit_contacts"], delete: ["delete_contacts"], import: ["import_contacts"] },
   opportunities: { view: ["view_deals"], create: ["create_deals", "edit"], edit: ["edit_deals"], delete: ["delete_deals"] },
+  calendars: { view: ["view_appointments"], create: ["book_appointments", "book"], edit: ["book_appointments", "book"], delete: ["cancel_appointments"] },
 };
 /** guard.SUB_ALIASES for the contacts checkboxes. */
 const SUB_ALIASES = {
   contacts: { view_contacts: ["view"], edit_contacts: ["edit"], delete_contacts: ["delete"], export_contacts: ["export_import", "export"], import_contacts: ["import"], bulk_actions: ["export_import", "bulk"] },
   opportunities: { view_deals: ["view"], create_deals: ["create", "edit"], edit_deals: ["edit"], delete_deals: ["delete"] },
+  calendars: { view_appointments: ["view"], book_appointments: ["book", "create"], cancel_appointments: ["delete"], edit_availability: ["edit"] },
 };
 const EXPLICIT_GRANT_SUBS = new Set(["delete_contacts", "delete_deals", "delete_workflows", "delete_messages", "cancel_appointments"]);
 
