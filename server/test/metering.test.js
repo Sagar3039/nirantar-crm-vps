@@ -133,6 +133,23 @@ describe("SMS", () => {
   });
 });
 
+describe("apps modules send through the metered paths", () => {
+  test("documents, reputation, live chat and AI agents use conversations deliverSms / the email service (no own send path)", async () => {
+    const fs = await import("node:fs");
+    for (const f of ["documents/index.js", "reputation/index.js", "liveChat/index.js", "aiAgents/index.js"]) {
+      const src = fs.readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+      assert.doesNotMatch(src, /\/Messages\.json|SendEmail|sesv2|createSesTransport/, `${f} sends on its own`);
+    }
+    const { deliverSms } = await import("../src/conversations/send.js");
+    const { createConversationsContext } = await import("../src/conversations/context.js");
+    const cx = createConversationsContext({ pool: db.pool, config: { credentialsKey: KEY, publicBaseUrl: BASE, twilioFetch: fakeFetch, billing } });
+    await wallet(1_000_000);
+    const sent = await deliverSms(cx, "S1", { to: "+15551112299", message: "Please sign" });
+    const { rows } = await db.pool.query("SELECT category FROM usage_events WHERE provider_ref = $1", [sent.sid]);
+    assert.equal(rows[0]?.category, "sms_outbound");
+  });
+});
+
 describe("calls", () => {
   test("outbound call status: minutes rounded up, billed once; dialer gets Twilio timeLimit from the wallet", async () => {
     const callSid = `CA${hex(500)}`;
@@ -189,8 +206,9 @@ describe("email", () => {
     await wallet(1000);
     await assert.rejects(make(true).send(mail), /MessageRejected/);
     assert.equal(await balance(), 1000, "refused email released");
-    await make().send({ ...mail, category: "notification" });
-    assert.equal(await balance(), 1000, "staff notifications are not metered");
+    await wallet(0);
+    for (const category of ["notification", "security_code", "security_notice", "team_invite"]) await make().send({ ...mail, category });
+    assert.equal(await balance(), 0, "the platform's own account emails are not metered or blocked");
   });
 
   test("EMAIL_BILLING_ACCOUNT=customer: metered with charge 0", async () => {

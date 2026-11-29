@@ -20,6 +20,14 @@ import { buildApp } from "../src/app.js";
 const PUBLIC = {
   "GET /healthz": "liveness, no data",
   "GET /v1/public/backend-config": "which sub-accounts run on PostgreSQL (ids only), rate limited",
+  "POST /v1/callables/getSubAccountInvite": "invite preview by its random token, rate limited",
+  "POST /v1/callables/getPlatformStatus": "maintenance banner / legal links only",
+  "GET /v1/public/documents/:op": "document signing: per-recipient signing token",
+  "POST /v1/public/documents/:op": "document signing: per-recipient signing token",
+  "GET /v1/public/reviews/:accountId/:file": "review widget: widget token",
+  "GET /v1/public/chat/:op": "website chat: visitor session token",
+  "POST /v1/public/chat/:op": "website chat: visitor session token",
+  "GET /v1/public/chat/messages": "website chat: visitor session token",
   "GET /metrics": "METRICS_TOKEN bearer; Caddy keeps it off the public site",
   "POST /v1/hooks/workflows/:automationId/:secret": "per-workflow secret in the URL (timing-safe), rate limited",
   "GET /v1/public/booking/:accountId/:slug": "public booking page (published calendars only)",
@@ -95,6 +103,15 @@ const SELF = {
   "GET /v1/jobs/:jobId": "guard() on the job's sub-account",
   "POST /v1/callables/paymentsHub": "guard() on data.accountId",
   "POST /v1/callables/createPaymentLinkForContact": "guard() on data.accountId",
+  "POST /v1/callables/ensureUserProfile": "creates / reads the caller's own profile",
+  "POST /v1/callables/listAgencies": "agencies the caller may see (own agency; all for platform admins)",
+  "POST /v1/callables/acceptSubAccountInvite": "the caller accepts an invite by its token",
+  "PATCH /v1/me/profile": "own profile (non-privileged fields)",
+  "GET /v1/notifications": "own bell",
+  "GET /v1/notifications/unread": "own bell",
+  "POST /v1/notifications/read": "own bell",
+  "POST /v1/notifications/read-all": "own bell",
+  "POST /v1/notifications/delete": "own bell",
 };
 
 const PARAMS = { accountId: "S1", agencyId: "A1", key: "A1", id: "x1", "*": "accounts/S1/private/x.txt" };
@@ -114,7 +131,15 @@ after(async () => {
   await db?.stop();
 });
 
-const hit = (method, url, headers = {}) => app.inject({ method, url, headers: { ...headers, ...(["POST", "PATCH", "PUT"].includes(method) ? { "content-type": "application/json" } : {}) }, ...(["POST", "PATCH", "PUT"].includes(method) ? { payload: "{}" } : {}) });
+// Callables take the sub-account / agency in the body (the Firebase callable data): name this agency's.
+// Action dispatchers check the action name first (not a permission question): give each a real one.
+const ACTION = { subAccountContact: "options", customSchema: "save_value" };
+const bodyFor = (url) => {
+  if (!url.startsWith("/v1/callables/")) return "{}";
+  const name = url.slice("/v1/callables/".length);
+  return JSON.stringify({ accountId: "S1", agencyId: "A1", subAccountId: "S1", token: "x1", uid: "x1", inviteId: "x1", action: ACTION[name] || "get" });
+};
+const hit = (method, url, headers = {}) => app.inject({ method, url, headers: { ...headers, ...(["POST", "PATCH", "PUT"].includes(method) ? { "content-type": "application/json" } : {}) }, ...(["POST", "PATCH", "PUT"].includes(method) ? { payload: bodyFor(url) } : {}) });
 const key = (r) => `${r.method} ${r.url}`;
 
 test("the route list is complete and the allowlists are not stale", () => {

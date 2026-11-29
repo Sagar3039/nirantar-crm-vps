@@ -76,8 +76,12 @@ export function absolutizeFileLinks(html, files) {
   });
 }
 
-/** Staff notification copies (the bell) are the platform's own messages: never metered or wallet-checked. */
-const UNMETERED = new Set(["notification"]);
+/**
+ * The platform's own account messages are never metered or wallet-checked (an empty wallet must not stop a sign-in
+ * code or a security notice): staff notification copies (the bell), one-time codes, security notices, team invites.
+ */
+export const UNMETERED_EMAIL = new Set(["notification", "security_code", "security_notice", "team_invite"]);
+const UNMETERED = UNMETERED_EMAIL;
 
 /**
  * billing: src/billing/hooks.js (default from billingHooksFor; null with BILLING_METERING=off). VPS email goes out on the

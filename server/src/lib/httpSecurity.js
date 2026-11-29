@@ -18,7 +18,7 @@ export function genReqId(req) {
 }
 
 /** Anonymous public routes limited per IP (path prefixes, after Caddy strips /api). */
-export const PUBLIC_LIMITED = /^\/(v1\/public\/|v1\/hooks\/workflows\/|v1\/calendar-oauth\/|v1\/portal\/|t\/|unsubscribe\/|submitForm|sitesPublic\/|membersPublic\/|s\/|sites-host\/|hooks\/mailbox\/)/;
+export const PUBLIC_LIMITED = /^\/(v1\/public\/|v1\/callables\/(?:getSubAccountInvite|getPlatformStatus)(?:\?|$)|v1\/hooks\/workflows\/|v1\/calendar-oauth\/|v1\/portal\/|t\/|unsubscribe\/|submitForm|sitesPublic\/|membersPublic\/|s\/|sites-host\/|hooks\/mailbox\/)/;
 
 export function createIpLimiter({ limit = 300, windowMs = 60000, now = () => Date.now() } = {}) {
   let windowStart = 0;
