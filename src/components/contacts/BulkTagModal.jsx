@@ -11,7 +11,8 @@ import TagBadge from "@/components/common/TagBadge";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
 import { canonicalTagText, mergeTags, tagKey } from "@/lib/tagNames";
-import { startContactsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
+import { useSubAccountTimeZone } from "@/lib/bulkActions";
+import { startContactsJob } from "@/lib/contactsWrite";
 import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
 

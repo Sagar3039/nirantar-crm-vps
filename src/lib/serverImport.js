@@ -11,6 +11,7 @@
 import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { runPool, withRetry } from "@/lib/importRun";
+import { importTransport } from "@/lib/contactsWrite";
 
 const PART_ROWS = 1000;
 const PART_BYTES = 900 * 1000;
@@ -64,25 +65,32 @@ function holdTab() {
 export async function sendImportToServer({ accountId, kind, start, rows, onSent = null, shouldStop = null }) {
   const release = holdTab();
   let actionId = null;
+  // Company imports of a sub-account on PostgreSQL go to the VPS API (contactsWrite.js); the others to bulkJobs.
+  const t = kind === "company_import" ? importTransport(accountId, "companies") : {
+    start: (data) => call({ action: `${kind}_start`, accountId, ...data }),
+    rows: (id, part, rows) => call({ action: `${kind}_rows`, accountId, actionId: id, part, rows }),
+    commit: (id, parts) => call({ action: `${kind}_commit`, accountId, actionId: id, parts }),
+    cancel: (id) => httpsCallable(functions, "controlBulkAction")({ accountId, actionId: id, op: "cancel" }),
+  };
   try {
-    const started = await call({ action: `${kind}_start`, accountId, ...start });
+    const started = await t.start(start);
     actionId = started.actionId;
     const parts = partsOf(rows);
     let sent = 0;
     onSent?.(0, rows.length, actionId);
     await runPool(parts.map((p, i) => [p, i]), UPLOADS_IN_FLIGHT, async ([part, i]) => {
-      await withRetry(() => call({ action: `${kind}_rows`, accountId, actionId, part: i, rows: part }), { shouldStop });
+      await withRetry(() => t.rows(actionId, i, part), { shouldStop });
       sent += part.length;
       onSent?.(sent, rows.length, actionId);
     }, { shouldStop });
     if (shouldStop?.()) {
-      await httpsCallable(functions, "controlBulkAction")({ accountId, actionId, op: "cancel" }).catch(() => null);
+      await t.cancel(actionId).catch(() => null);
       return { actionId, total: started.total, cancelled: true };
     }
-    const done = await call({ action: `${kind}_commit`, accountId, actionId, parts: parts.length });
+    const done = await t.commit(actionId, parts.length);
     return { actionId, total: done.total, cancelled: false };
   } catch (err) {
-    if (actionId) httpsCallable(functions, "controlBulkAction")({ accountId, actionId, op: "cancel" }).catch(() => null);
+    if (actionId) t.cancel(actionId).catch(() => null);
     throw err;
   } finally {
     release();

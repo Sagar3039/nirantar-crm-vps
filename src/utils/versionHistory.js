@@ -204,9 +204,16 @@ export async function restoreSettingsSnapshot(accountId, snapshot) {
  * recreates (with a new id) if it was deleted. A refusal for one contact doesn't stop the others (the Contact rule can
  * allow one write and refuse the next, e.g. an update but not a re-create), so every contact is tried. Only when EVERY
  * contact was refused is the permission error thrown: then the user may not write contacts here at all.
+ * `writer` ({ get(id), update(id, data), create(data) }) replaces the Firestore writes: a sub-account on PostgreSQL
+ * passes src/lib/contactsWrite.js's (VersionHistory.jsx).
  * @returns {Promise<{ restored: number, refused: number, failed: number, total: number }>}
  */
-export async function restoreContactsSnapshotResult(snapshot) {
+export async function restoreContactsSnapshotResult(snapshot, writer = null) {
+  const w = writer || {
+    get: (id) => _getDoc("Contact", id),
+    update: (id, data) => _updateDoc("Contact", id, data),
+    create: (data) => _addDoc("Contact", data),
+  };
   const contacts = snapshot?.payload?.contacts || [];
   const subAccountId = snapshot?.sub_account_id;
   let restored = 0;
@@ -220,13 +227,13 @@ export async function restoreContactsSnapshotResult(snapshot) {
       let existing = null;
       if (id) {
         try {
-          existing = await _getDoc("Contact", id);
+          existing = await w.get(id);
         } catch { existing = null; } // a deleted contact can't be read either
       }
       if (existing) {
-        await _updateDoc("Contact", id, data);
+        await w.update(id, data);
       } else {
-        await _addDoc("Contact", {
+        await w.create({
           ...data,
           sub_account_id: subAccountId || data.sub_account_id
         });
@@ -252,8 +259,8 @@ export async function restoreContactsSnapshotResult(snapshot) {
  * Restores contacts from a snapshot (see restoreContactsSnapshotResult). Returns the count restored; compare it with
  * the snapshot's contact count for "Restored n of m". Throws the permission error only when every contact was refused.
  */
-export async function restoreContactsSnapshot(snapshot) {
-  return (await restoreContactsSnapshotResult(snapshot)).restored;
+export async function restoreContactsSnapshot(snapshot, writer = null) {
+  return (await restoreContactsSnapshotResult(snapshot, writer)).restored;
 }
 
 /**

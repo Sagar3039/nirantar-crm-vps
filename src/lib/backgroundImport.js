@@ -1,7 +1,4 @@
 import { useState, useEffect } from "react";
-import { doc, onSnapshot } from "firebase/firestore";
-import { db, functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
 import { toast } from "sonner";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeUid } from "@/lib/assignees";
@@ -10,6 +7,9 @@ import { mergeTags } from "@/lib/tagNames";
 import { dialCodes, forgetContactCount } from "@/lib/contactsData";
 import { stampImportIds } from "@/lib/importDuplicates";
 import { eachInSlices, runPool, withRetry, isTransientError } from "@/lib/importRun";
+import { importTransport, writesToPostgres } from "@/lib/contactsWrite";
+import { followBulkAction } from "@/lib/bulkActions";
+import { _addDoc } from "@/lib/firestoreCrud";
 
 /**
  * Contact imports run on the server (functions/src/contacts/importJob.js): closing this tab, going offline, switching
@@ -28,7 +28,8 @@ const NOTIFY_MS = 200;
 /** The most problem rows (empty, bad email / phone) the start call lists; the count is always sent. */
 const INVALID_SAMPLE = 100;
 
-const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
+/** The import's server calls: Firebase bulkJobs, or the VPS API for a sub-account on PostgreSQL (contactsWrite.js). */
+const transportFor = (accountId) => importTransport(accountId, "contacts");
 
 let currentImportJob = null;
 let currentRun = null; // { cancelRequested, accountId, actionId }
@@ -64,7 +65,7 @@ export function cancelActiveImport() {
   if (!run) return;
   run.cancelRequested = true;
   if (run.actionId && run.accountId) {
-    call("controlBulkAction", { accountId: run.accountId, actionId: run.actionId, op: "cancel" }).catch((err) => {
+    transportFor(run.accountId).cancel(run.actionId).catch((err) => {
       console.warn("Import not cancelled:", err?.message || err);
       toast.error(`The import could not be cancelled: ${err?.message || "try again from Bulk Actions"}`);
     });
@@ -254,8 +255,9 @@ export async function runBackgroundImport({
     if (accountId && !everyRowNew) stampImportIds(rows, rows.map((r) => r._row), { accountId, fileName: displayName });
 
     // 5. The job on the server, then the rows.
-    const started = await call("bulkJobs", {
-      action: "import_start", accountId, fileName: displayName, rows: rows.length,
+    const transport = transportFor(accountId);
+    const started = await transport.start({
+      fileName: displayName, rows: rows.length,
       invalid: rejected.slice(0, INVALID_SAMPLE).map((r) => ({ row: r.row, label: r.label, reason: r.reason })), invalidCount: rejected.length,
       params: {
         mode: everyRowNew ? "create_all" : importMode || "create",
@@ -275,7 +277,7 @@ export async function runBackgroundImport({
     let sent = 0;
     try {
       await runPool(parts.map((p, i) => [p, i]), UPLOADS_IN_FLIGHT, async ([part, i]) => {
-        await withRetry(() => call("bulkJobs", { action: "import_rows", accountId, actionId, part: i, rows: part }), { shouldStop: () => run.cancelRequested });
+        await withRetry(() => transport.rows(actionId, i, part), { shouldStop: () => run.cancelRequested });
         sent += part.length;
         updateJob({ sent, progress: Math.round((sent / Math.max(rows.length, 1)) * 5) });
       }, { shouldStop: () => run.cancelRequested });
@@ -284,7 +286,7 @@ export async function runBackgroundImport({
     }
     if (run.cancelRequested) {
       // Cancelled while the rows were being sent: nothing was imported (the server only starts once all arrived).
-      call("controlBulkAction", { accountId, actionId, op: "cancel" }).catch(() => null);
+      transport.cancel(actionId).catch(() => null);
       releaseTab();
       const result = { ...resultOf(null, { actionId, total: rows.length + rejected.length, fileName: displayName, invalid: rejected.length, smartListName: listName || null }), cancelled: true, bulkStatus: "cancelled" };
       updateJob({ status: "completed", phase: null, result }, { now: true });
@@ -292,33 +294,21 @@ export async function runBackgroundImport({
       return result;
     }
     // Every row invalid (no parts): the job only records them.
-    await call("bulkJobs", { action: "import_commit", accountId, actionId, parts: parts.length, rows: rows.length });
+    await transport.commit(actionId, parts.length, { rows: rows.length });
     releaseTab();
     updateJob({ phase: "queued", onServer: true }, { now: true });
     toast.success("Import is running on the server. You can close this tab, switch tabs or sub-accounts: it carries on, and you get a notification when it is done.", { duration: 7000 });
 
     // 6. Progress from the job's record, until it is final (only while this tab stays open).
     const meta = { actionId, total: rows.length + rejected.length, fileName: displayName, invalid: rejected.length, smartListName: listName || null };
-    const final = await new Promise((resolve) => {
-      const stop = onSnapshot(doc(db, "BulkAction", actionId), (snap) => {
-        const a = typeof snap.data === "function" ? snap.data() : null;
-        if (!a) return;
-        const processed = Math.max(0, (Number(a.stats?.processed) || 0) - rejected.length);
-        const total = Math.max(rows.length, 1);
-        const running = RUNNING_STATUSES.includes(a.status);
-        updateJob({
-          done: Math.min(processed, rows.length), total: rows.length,
-          progress: Math.min(100, 5 + Math.round((processed / total) * 95)),
-          phase: a.status === "queued" || a.status === "preparing" ? "queued" : processed >= rows.length && running ? "finishing" : "saving",
-        });
-        if (!running) {
-          stop();
-          resolve(a);
-        }
-      }, (err) => {
-        console.warn("Import progress not readable:", err?.code || err);
-        stop?.();
-        resolve(null);
+    const final = await followBulkAction(actionId, (a) => {
+      const processed = Math.max(0, (Number(a.stats?.processed) || 0) - rejected.length);
+      const total = Math.max(rows.length, 1);
+      const running = RUNNING_STATUSES.includes(a.status);
+      updateJob({
+        done: Math.min(processed, rows.length), total: rows.length,
+        progress: Math.min(100, 5 + Math.round((processed / total) * 95)),
+        phase: a.status === "queued" || a.status === "preparing" ? "queued" : processed >= rows.length && running ? "finishing" : "saving",
       });
     });
     forgetContactCount(accountId);
@@ -327,6 +317,14 @@ export async function runBackgroundImport({
       return { bulkActionId: actionId };
     }
     const result = resultOf(final, meta);
+    // The Firebase job makes the import's smart list itself; the VPS API cannot write Firestore, so this tab does.
+    if (listName && writesToPostgres(accountId) && (result.imported || result.updated)) {
+      const at = new Date().toISOString();
+      await _addDoc("SmartList", {
+        name: listName, sub_account_id: accountId, status: "all", import_list: importListKey, import_file: displayName,
+        created_at: at, updated_at: at, bulk_action_id: actionId,
+      }).catch((e) => console.warn("Import smart list not saved:", e?.code || e));
+    }
     updateJob({ done: rows.length, progress: 100, status: final.status === "failed" ? "error" : "completed", phase: null, result, error: final.status === "failed" ? final.last_error || "The import failed" : null }, { now: true });
     window.dispatchEvent(new CustomEvent("crm-contacts-updated", { detail: result }));
     try {
@@ -352,7 +350,7 @@ export async function runBackgroundImport({
       ? `${isTransientError(err) ? "The connection was lost" : why} while sending the rows. Nothing was imported. Try again.`
       : why;
     if (run.actionId && !currentImportJob?.onServer) {
-      call("controlBulkAction", { accountId, actionId: run.actionId, op: "cancel" }).catch(() => null);
+      transportFor(accountId).cancel(run.actionId).catch(() => null);
     }
     return fail(message);
   } finally {

@@ -146,3 +146,43 @@ export function watchContact(accountId, id, onData, onError = () => {}) {
   });
   return () => { live = false; off(); };
 }
+
+/* ---- writes (contactsWrite.js decides when these are used) ------------------------------------------------------ */
+
+const enc = encodeURIComponent;
+export const pgRequest = request;
+
+export const pgCreateContact = async (accountId, body) => (await request("POST", `${acc(accountId)}/contacts`, { body })).contact;
+export const pgUpdateContact = async (accountId, id, body) => (await request("PATCH", `${acc(accountId)}/contacts/${enc(id)}`, { body })).contact;
+export const pgDeleteContact = (accountId, id) => request("DELETE", `${acc(accountId)}/contacts/${enc(id)}`);
+export const pgChangeContactTags = async (accountId, id, { add = [], remove = [] }) => (await request("POST", `${acc(accountId)}/contacts/${enc(id)}/tags`, { body: { add, remove } })).contact;
+export const pgMergeContacts = (accountId, { primaryId, duplicateIds, fieldChoices }) => request("POST", `${acc(accountId)}/contacts/merge`, { body: { primaryId, duplicateIds, fieldChoices } });
+export const pgAddNote = async (accountId, contactId, body) => (await request("POST", `${acc(accountId)}/contacts/${enc(contactId)}/notes`, { body: { body } })).activity;
+export const pgUpdateNote = async (accountId, contactId, noteId, body) => (await request("PATCH", `${acc(accountId)}/contacts/${enc(contactId)}/notes/${enc(noteId)}`, { body: { body } })).activity;
+export const pgDeleteNote = (accountId, contactId, noteId) => request("DELETE", `${acc(accountId)}/contacts/${enc(contactId)}/notes/${enc(noteId)}`);
+
+export const pgCreateCompany = async (accountId, body) => (await request("POST", `${acc(accountId)}/companies`, { body })).company;
+export const pgUpdateCompany = async (accountId, id, body) => (await request("PATCH", `${acc(accountId)}/companies/${enc(id)}`, { body })).company;
+export const pgDeleteCompany = (accountId, id) => request("DELETE", `${acc(accountId)}/companies/${enc(id)}`);
+export const pgLinkContacts = (accountId, companyId, contactIds) => request("POST", `${acc(accountId)}/companies/${enc(companyId)}/contacts`, { body: { contactIds } });
+export const pgUnlinkContacts = (accountId, companyId, contactIds) => request("POST", `${acc(accountId)}/companies/${enc(companyId)}/contacts/unlink`, { body: { contactIds } });
+
+/** Recycle Bin page of the API, in the shape recycleBinApi.listRecycleBin answers. */
+export async function pgListRecycleBin(accountId, { q = "", cursor = "", limit = 50, bulkActionId = "" } = {}) {
+  const r = await request("GET", `${acc(accountId)}/recycle-bin/contacts`, { query: { q, cursor, limit, bulk_action_id: bulkActionId, total: cursor ? "" : "1" } });
+  return { items: r.contacts || [], more: Boolean(r.nextCursor), cursor: r.nextCursor || "", total: r.total, retention_days: 30 };
+}
+export const pgRestoreContacts = (accountId, ids) => request("POST", `${acc(accountId)}/recycle-bin/contacts/restore`, { body: { ids } });
+export const pgPurgeContacts = (accountId, ids) => request("POST", `${acc(accountId)}/recycle-bin/contacts/purge`, { body: { ids } });
+
+/* jobs (server/src/jobs): bulk actions, Recycle Bin and tag jobs, imports. Records are BulkAction-shaped. */
+export const pgStartContactsJob = (accountId, body) => request("POST", `${acc(accountId)}/jobs/contacts`, { body });
+export const pgStartRecycleBinJob = (accountId, body) => request("POST", `${acc(accountId)}/jobs/recycle-bin`, { body });
+export const pgStartTagJob = (accountId, body) => request("POST", `${acc(accountId)}/jobs/tags`, { body });
+export const pgStartImport = (accountId, body) => request("POST", `${acc(accountId)}/jobs/imports`, { body });
+export const pgImportRows = (accountId, jobId, part, rows) => request("POST", `${acc(accountId)}/jobs/${enc(jobId)}/rows`, { body: { part, rows } });
+export const pgCommitImport = (accountId, jobId, parts) => request("POST", `${acc(accountId)}/jobs/${enc(jobId)}/commit`, { body: { parts } });
+export const pgCancelJob = (accountId, jobId) => request("POST", `${acc(accountId)}/jobs/${enc(jobId)}/cancel`, { body: {} });
+export const pgGetJob = async (jobId) => (await request("GET", `/v1/jobs/${enc(jobId)}`)).job;
+export const pgListJobs = async (accountId, { limit = 50, running = false, mine = false } = {}) =>
+  (await request("GET", `${acc(accountId)}/jobs`, { query: { limit, running: running ? "1" : "", mine: mine ? "1" : "" } })).jobs || [];

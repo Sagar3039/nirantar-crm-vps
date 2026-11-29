@@ -20,7 +20,7 @@ import {
   Eye,
   Download, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { collection, addDoc, updateDoc, doc, getDoc, getDocs, query, where, deleteDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import PhoneInput from "@/components/ui/phone-input";
 import { requestDialer } from "@/lib/dialerStore";
@@ -29,7 +29,8 @@ import { Button } from "@/components/ui/button";
 import { Section, EmptyState, Toolbar, Segmented, StatCard, StatGrid, Pagination } from "@/components/app/kit";
 import ImportCompaniesModal from "@/components/contacts/ImportCompaniesModal";
 import { fetchCompactContacts } from "@/lib/contactsServer";
-import { usesPostgres, pgListCompanies } from "@/lib/contactsApi";
+import { usesPostgres, pgListCompanies, pgGetContact } from "@/lib/contactsApi";
+import { createCompany, deleteCompany, updateCompany, updateContact, writesToPostgres } from "@/lib/contactsWrite";
 import ImportCompanyConfirmModal from "@/components/contacts/ImportCompanyConfirmModal";
 import {
   parseCompaniesCsv,
@@ -258,9 +259,10 @@ export default function CompaniesView({
    * is never overwritten by the company's.
    */
   const linkContactToCompany = async (contactId, companyName, details = {}, companyId = null) => {
-    const ref = doc(db, "Contact", contactId);
-    const snap = await getDoc(ref).catch(() => null);
-    const current = snap?.exists() ? snap.data() : (contacts.find((c) => c.id === contactId) || {});
+    const onPg = writesToPostgres(accountId);
+    const snap = onPg ? null : await getDoc(doc(db, "Contact", contactId)).catch(() => null);
+    const fromApi = onPg ? await pgGetContact(accountId, contactId).catch(() => null) : null;
+    const current = fromApi || (snap?.exists() ? snap.data() : (contacts.find((c) => c.id === contactId) || {}));
     const isEmpty = (v) => !String(v ?? "").trim();
     const patch = { company: companyName, business_name: companyName, updated_at: new Date().toISOString() };
     if (companyId) patch.company_id = companyId;
@@ -270,7 +272,7 @@ export default function CompaniesView({
       const own = field === "address" ? current.address || current.street_address : current[field];
       if (isEmpty(own)) patch[field] = value;
     }
-    await updateDoc(ref, patch);
+    await updateContact(accountId, contactId, patch);
   };
 
   // Open modal for creating new business
@@ -342,19 +344,19 @@ export default function CompaniesView({
       let companyId = editingBusiness?.id || null;
       try {
         if (editingBusiness?.id) {
-          await updateDoc(doc(db, "Company", editingBusiness.id), {
+          await updateCompany(accountId, editingBusiness.id, {
             name: bName,
             sub_account_id: accountId,
             ...updates,
           });
         } else {
-          const ref = await addDoc(collection(db, "Company"), {
+          const created = await createCompany(accountId, {
             name: bName,
             sub_account_id: accountId,
             ...updates,
             created_at: now,
           });
-          companyId = ref.id;
+          companyId = created.id;
         }
       } catch (companyErr) {
         console.warn("Company collection write:", companyErr);
@@ -404,13 +406,13 @@ export default function CompaniesView({
     toast.loading(`Deleting "${business.name}"...`, { id: "del-company" });
     try {
       if (business.id) {
-        await deleteDoc(doc(db, "Company", business.id));
+        await deleteCompany(accountId, business.id);
       }
       // Also delete any other records in dbCompanies with matching name
       const matching = dbCompanies.filter(
-        (c) => (c.name || c.company || "").toLowerCase().trim() === business.name.toLowerCase().trim()
+        (c) => c.id && c.id !== business.id && (c.name || c.company || "").toLowerCase().trim() === business.name.toLowerCase().trim()
       );
-      await Promise.all(matching.map((c) => deleteDoc(doc(db, "Company", c.id))));
+      await Promise.all(matching.map((c) => deleteCompany(accountId, c.id)));
 
       await fetchDbCompanies();
       if (selectedCompanyDrawer?.name?.toLowerCase() === business.name.toLowerCase()) {
@@ -520,7 +522,7 @@ export default function CompaniesView({
         if (!createdIds || createdIds.length === 0) return;
         toast.loading("Reverting imported companies…", { id: "undo-import" });
         try {
-          await Promise.all(createdIds.map((id) => deleteDoc(doc(db, "Company", id))));
+          await Promise.all(createdIds.map((id) => deleteCompany(accountId, id)));
           await fetchDbCompanies();
           onRefresh?.();
           toast.success(`Import undone — removed ${createdIds.length} companies`, { id: "undo-import" });
@@ -588,10 +590,12 @@ export default function CompaniesView({
 
   const handleUnlinkContact = async (contactId, businessName) => {
     try {
-      await updateDoc(doc(db, "Contact", contactId), {
+      await updateContact(accountId, contactId, {
         company: "",
         business_name: "",
         updated_at: new Date().toISOString(),
+        // PostgreSQL keeps the link itself (company_id): it goes too.
+        ...(writesToPostgres(accountId) ? { company_id: null } : {}),
       });
       toast.success("Contact unlinked from company");
       onRefresh?.();

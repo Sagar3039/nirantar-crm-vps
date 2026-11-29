@@ -16,15 +16,13 @@ import {
   where,
   limit,
   getDocs,
-  addDoc,
-  deleteDoc,
-  doc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
 import { toast } from "sonner";
 import { forgetContactCount, searchContacts } from "@/lib/contactsData";
+import { createContact, deleteContact } from "@/lib/contactsWrite";
 import { countContactsWhere } from "@/lib/accountStats";
 
 const PROSPECT_SOURCE = "Marketing Prospecting";
@@ -123,7 +121,7 @@ export default function MarketingProspectingView({ accountId }) {
         created_date: new Date().toISOString(),
       };
 
-      const docRef = await addDoc(collection(db, "Contact"), newContact);
+      const docRef = await createContact(accountId, newContact);
       forgetContactCount(accountId);
       setProspects((prev) => [{ id: docRef.id, ...newContact }, ...prev]);
       toast.success("Prospect added directly to Contacts");
@@ -143,7 +141,7 @@ export default function MarketingProspectingView({ accountId }) {
 
   const handleDeleteProspect = async (id) => {
     try {
-      await deleteDoc(doc(db, "Contact", id));
+      await deleteContact(accountId, id);
       setProspects((prev) => prev.filter((p) => p.id !== id));
       toast.success("Prospect removed from CRM");
     } catch (err) {

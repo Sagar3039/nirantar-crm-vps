@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Section, EmptyState, StatusPill, Pagination } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { findDuplicateGroups, defaultFieldChoices } from "@/lib/crmModel";
-import { mergeContacts } from "@/lib/crmApi";
+import { mergeContacts } from "@/lib/contactsWrite";
 import { queryDuplicates } from "@/lib/contactsServer";
 
 const nameOf = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || "Unnamed contact";

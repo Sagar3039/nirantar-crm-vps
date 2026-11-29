@@ -32,7 +32,8 @@ import { getScopedUser } from "@/lib/permissions";
 import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
 import { pickMessageMeta } from "@/lib/messageInfoModel";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot, arrayUnion, arrayRemove } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
+import { changeContactTags, deleteContact, updateContact } from "@/lib/contactsWrite";
 import { listScoped } from "@/lib/tenantScope";
 import { confirmAction, promptText } from "@/components/app/confirm";
 import { listAssignees, listContactPayments } from "@/lib/crmApi";
@@ -676,9 +677,7 @@ export default function ContactDetail() {
     const added = updated.filter(t => !previous.includes(t));
     const removed = previous.filter(t => !updated.includes(t));
     try {
-      const ref = doc(db, "Contact", contact.id);
-      if (removed.length) await updateDoc(ref, { tags: arrayRemove(...removed) });
-      if (added.length) await updateDoc(ref, { tags: arrayUnion(...added) });
+      await changeContactTags(accountId, contact.id, { add: added, remove: removed });
       setContact(prev => {
         const cur = Array.isArray(prev?.tags) ? prev.tags : [];
         return { ...prev, tags: [...cur.filter(t => !removed.includes(t)), ...added.filter(t => !cur.includes(t))] };
@@ -716,7 +715,7 @@ export default function ContactDetail() {
     }
     if (Object.keys(patch).length === 0) return;
     try {
-      await _updateDoc("Contact", contact.id, patch);
+      await updateContact(accountId, contact.id, patch);
       setContact(prev => applyPartial(prev, patch));
     } catch (err) {
       setDnd(previous);
@@ -769,7 +768,7 @@ export default function ContactDetail() {
       if (key === "additional_phones" && Array.isArray(value)) {
         updatePayload.secondary_phone = value[0] || "";
       }
-      await _updateDoc("Contact", contact.id, updatePayload);
+      await updateContact(accountId, contact.id, updatePayload);
       setContact(prev => ({ ...prev, ...updatePayload }));
       baselineRef.current = { ...baselineRef.current, ...updatePayload };
       if (key === "assigned_to") setForm(p => ({ ...p, assigned_to: value }));
@@ -805,7 +804,7 @@ export default function ContactDetail() {
     const { patch, changed } = customFieldsPatch(values);
     if (changed.length === 0) return;
     try {
-      await _updateDoc("Contact", contact.id, patch);
+      await updateContact(accountId, contact.id, patch);
       setContact(prev => applyPartial(prev, patch));
       markCustomSaved(values, changed);
     } catch (err) {
@@ -877,7 +876,7 @@ export default function ContactDetail() {
         toast.success("Contact is up to date");
         return;
       }
-      await _updateDoc("Contact", contact.id, payload);
+      await updateContact(accountId, contact.id, payload);
       // Merge what was written into state (never replace it with the write payload).
       const updated = applyPartial(contact, payload);
       setContact(prev => applyPartial(prev, payload));
@@ -912,7 +911,7 @@ export default function ContactDetail() {
 
   const handleQuickUpdateField = async (field, value) => {
     try {
-      await _updateDoc("Contact", contact.id, { [field]: value });
+      await updateContact(accountId, contact.id, { [field]: value });
       setContact(prev => ({ ...prev, [field]: value }));
       setForm(p => ({ ...p, [field]: value }));
       toast.success(`Updated ${field.replace("_", " ")}`);
@@ -924,7 +923,7 @@ export default function ContactDetail() {
   const handleDeleteContact = async () => {
     if (!(await confirmAction({ title: "Delete this contact?", description: "The contact moves to the Recycle Bin (Contacts > Recycle Bin). For 30 days it can be restored with its conversations, notes, tasks and opportunities.", confirmText: "Delete Contact" }))) return;
     try {
-      await _deleteDoc("Contact", contact.id);
+      await deleteContact(accountId, contact.id);
       forgetContactCount(accountId);
       toast.success("Contact deleted");
       navigate(`/account/${accountId}/contacts`);
@@ -1474,7 +1473,7 @@ export default function ContactDetail() {
     const targetComp = subAccountCompanies.find((c) => c.id === selectedCompanyId);
     if (!targetComp) return;
     try {
-      await _updateDoc("Contact", contactId, {
+      await updateContact(accountId, contactId, {
         company_id: targetComp.id,
         company: targetComp.name,
         website: targetComp.website || form.website || "",
@@ -1497,7 +1496,7 @@ export default function ContactDetail() {
   const handleUnlinkCompany = async () => {
     if (!(await confirmAction({ title: "Unlink business?", description: "This removes the association with this company.", confirmText: "Unlink" }))) return;
     try {
-      await _updateDoc("Contact", contactId, {
+      await updateContact(accountId, contactId, {
         company_id: null,
         company: "",
         updated_date: new Date().toISOString()

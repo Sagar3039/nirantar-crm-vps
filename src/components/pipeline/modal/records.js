@@ -7,6 +7,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
 import { _addDoc, cleanData } from "@/lib/firestoreCrud";
+import { createContact } from "@/lib/contactsWrite";
 import { combineDeals } from "@/lib/crmModel";
 import { guessCountryCode, phoneExampleE164 } from "@/lib/localeDefaults";
 import { searchContacts } from "@/lib/contactsData";
@@ -106,7 +107,7 @@ export async function findExistingContact(accountId, { email, phone } = {}) {
 export async function createQuickContact({ accountId, agencyId = null, fields = {}, createdBy = null }) {
   const names = fields.name !== undefined ? splitName(fields.name) : { first_name: fields.first_name || "", last_name: fields.last_name || "" };
   const now = new Date().toISOString();
-  const created = await _addDoc("Contact", {
+  const created = await createContact(accountId, {
     first_name: String(names.first_name || "").trim(),
     last_name: String(names.last_name || "").trim(),
     email: String(fields.email || "").trim() || undefined,
