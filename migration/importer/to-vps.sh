@@ -53,9 +53,13 @@ for _ in $(seq 1 30); do
 done
 
 COMMON=(--export "$EXPORT" --via "127.0.0.1:$LPORT" --expect-db "$EXPECT_DB")
+# a per-sub-account load is verified for that sub-account only (verify.mjs --sub-account), not against the whole DB
+SUBV=()
+prev=""
+for a in "$@"; do [ "$prev" = "--sub-account" ] && SUBV=(--sub-account "$a"); prev=$a; done
 if [ "$VERIFY_ONLY" = 0 ]; then
   node --max-old-space-size=2048 "$HERE/load.mjs" "${COMMON[@]}" "$@"
-  node --max-old-space-size=2048 "$HERE/verify.mjs" "${COMMON[@]}"
+  node --max-old-space-size=2048 "$HERE/verify.mjs" "${COMMON[@]}" "${SUBV[@]+"${SUBV[@]}"}"
 else
   node --max-old-space-size=2048 "$HERE/verify.mjs" "${COMMON[@]}" "$@"
 fi

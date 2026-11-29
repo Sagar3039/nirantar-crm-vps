@@ -141,7 +141,7 @@ for (const conc of CONC) {
     results.push(await run("pipeline board", conc, () => `/v1/accounts/${a}/pipelines/${encodeURIComponent(pick(pipelines))}/board`));
   }
 }
-if (ACC.workflow) results.push(await workflowThroughput(ACC.workflow));
+if (ACC.workflow) results.push(await workflowThroughput(ACC.workflow).catch((e) => ({ scenario: "workflow", error: e.message })));
 
 console.log(JSON.stringify(results, null, 1));
 console.table(results.map((r) => ({ scenario: r.scenario, conc: r.concurrency ?? "", rps: r.rps ?? r.runsPerSecond ?? "", p50: r.p50 ?? "", p95: r.p95 ?? "", p99: r.p99 ?? "", errors: r.errors ?? "" })));
