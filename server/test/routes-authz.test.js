@@ -119,6 +119,9 @@ const SELF = {
   "POST /v1/notifications/read": "own bell",
   "POST /v1/notifications/read-all": "own bell",
   "POST /v1/notifications/delete": "own bell",
+  "POST /v1/callables/requestAccess": "the caller asks for themselves (sub-account membership checked when one is named)",
+  "POST /v1/callables/resolveAccessRequest": "only requests sent to the caller (recipients), re-checked against the sub-account",
+  "GET /v1/access-requests": "pending requests sent to the caller",
 };
 
 const PARAMS = { accountId: "S1", agencyId: "A1", key: "A1", id: "x1", "*": "accounts/S1/private/x.txt" };
@@ -140,7 +143,7 @@ after(async () => {
 
 // Callables take the sub-account / agency in the body (the Firebase callable data): name this agency's.
 // Action dispatchers check the action name first (not a permission question): give each a real one.
-const ACTION = { subAccountContact: "options", customSchema: "save_value" };
+const ACTION = { subAccountContact: "options", customSchema: "save_value", accountDeletion: "workspace_status", exportAccountData: "status", snapshots: "list" };
 const OP = { socialPlanner: "status" };
 const bodyFor = (url) => {
   if (!url.startsWith("/v1/callables/")) return "{}";

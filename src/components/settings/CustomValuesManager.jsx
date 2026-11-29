@@ -9,8 +9,7 @@ import { cn } from "@/lib/utils";
 import { PageHeader, PageTabs } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { _listDocs, _deleteDoc } from "@/lib/firestoreCrud";
-import { saveCustomValue, isDuplicateError, isGoneError } from "@/lib/customSchema";
+import { saveCustomValue, isDuplicateError, isGoneError, listValueRecords, deleteValueRecord } from "@/lib/customSchema";
 import { cleanName, customValueKey, findFolderNameDuplicate,findValueDuplicate, sameName, valueKeyOf } from "@/lib/customFieldNames";
 import { userErrorMessage } from "@/lib/errorMessage";
 import UniqueNameField from "@/components/settings/UniqueNameField";
@@ -66,7 +65,7 @@ export default function CustomValuesManager() {
   const [copied, setCopied] = useState(null);
 
   const loadValues = useCallback(
-    async () => ((await _listDocs("CustomValue")) || []).filter(v => !v.sub_account_id || v.sub_account_id === accountId),
+    async () => ((await listValueRecords(accountId)) || []).filter(v => !v.sub_account_id || v.sub_account_id === accountId),
     [accountId]
   );
 
@@ -210,7 +209,7 @@ export default function CustomValuesManager() {
   const deleteValue = async (v) => {
     if (!(await confirmAction({ title: `Delete "${v.name}"?`, description: "The custom value is deleted. Anything that uses it will show it blank.", confirmText: "Delete Value" }))) return;
     try {
-      await _deleteDoc("CustomValue", v.id);
+      await deleteValueRecord(accountId, v.id);
       setValues(p => p.filter(x => x.id !== v.id));
       toast.success("Custom value deleted");
     } catch (err) {

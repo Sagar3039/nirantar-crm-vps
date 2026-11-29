@@ -56,7 +56,7 @@ await workflows.start({ connect });
 const scheduled = createScheduledRunner({ cx: conversationsCx, log: (m) => console.warn(`[scheduled] ${m}`) });
 scheduled.start();
 const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] ${m}`) });
-const admin = startAdminWorker(pool, { log: (m) => console.warn(m) }); // audit retention, report roll-ups
+const admin = startAdminWorker(pool, { log: (m) => console.warn(m), config: loadConfig() }); // audit retention, report roll-ups, export cleanup
 const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices
 
 // Heartbeat (worker_heartbeats): deploy/vps/health.sh alerts when it is older than 2 minutes; GET /v1/admin/status shows it.
