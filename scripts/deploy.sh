@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+
+# VPS repo (nirantar-crm-vps): this copy must never deploy to the live Firebase project.
+# The Firebase version lives in Sagar3039/nirantar-crm-full-project and is deployed from there only.
+echo "Refusing: this is the VPS repo (nirantar-crm-vps). Deploy the Firebase version from nirantar-crm-full-project." >&2
+exit 1
+
 #
 # Deploy this app to a Firebase project. Works in Git Bash on Windows and on Linux.
 #
