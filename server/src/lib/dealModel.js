@@ -190,6 +190,25 @@ const SERVER_TIMES = new Set(["last_stage_change", "last_status_change", "won_at
  * and merges holds dotted "custom_fields.<id>" changes. Unknown plain keys go to patch.extra.
  * allowTimes: the import / loader may carry the dates; the browser may not.
  */
+/**
+ * The board's Undo puts a deal back exactly as it was: `restore_times` { last_stage_change, last_status_change, won_at,
+ * lost_at } (ISO or null; not in the future) replace the times the write would stamp. Firebase let the browser write
+ * them directly (PipelineBoard EXACT_ON_UNDO). -> the fields, or null when none were given.
+ */
+export function restoreTimesOf(raw, now = Date.now()) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new InputError("restore_times must be an object.");
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!SERVER_TIMES.has(k)) throw new InputError(`${k} cannot be restored.`);
+    if (v === null || v === "") { out[k] = null; continue; }
+    const t = Date.parse(String(v));
+    if (!Number.isFinite(t) || t > now + 60000) throw new InputError(`${k} must be a past date.`);
+    out[k] = new Date(t).toISOString();
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 export function parseDealInput(body, { allowTimes = false } = {}) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new InputError("The opportunity must be an object.");
   const patch = {};

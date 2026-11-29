@@ -13,6 +13,7 @@ import { appointmentStart, taskIsDone, toDateInput } from "../modal/opportunityF
 import { conversationReadState } from "../../../lib/conversationReadModel.js";
 
 export const SIGNAL_CHUNK = 30; // Firestore `in` queries take at most 30 values
+export const PG_SIGNAL_CHUNK = 300; // POST /v1/accounts/:a/deals/card-signals takes at most 300 contact ids
 
 const MESSAGE_TYPES = new Set(["sms", "whatsapp", "email", "call", "note"]);
 const DAY = 24 * 60 * 60 * 1000;

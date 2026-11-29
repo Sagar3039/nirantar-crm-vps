@@ -3,6 +3,7 @@ import { ArrowRightLeft, CircleDot, History, Plus, Trophy, XCircle, PencilLine }
 import { EmptyState } from "@/components/app/kit";
 import { sortNewestFirst } from "./opportunityForm";
 import { listWhere } from "./records";
+import { usesPgOpportunities, pgDealActivity } from "@/lib/opportunitiesApi";
 import { TabLoading, TabError, formatWhen, errorText } from "./shared";
 
 const iconFor = (a) => {
@@ -29,7 +30,7 @@ export default function ActivityTab({ accountId, deal }) {
     setError("");
     setItems(null);
     try {
-      setItems(await listWhere("Activity", { deal_id: dealId, sub_account_id: accountId }));
+      setItems(usesPgOpportunities(accountId) ? await pgDealActivity(accountId, dealId) : await listWhere("Activity", { deal_id: dealId, sub_account_id: accountId }));
     } catch (err) {
       setItems([]);
       setError(errorText(err, "Activity could not be loaded."));

@@ -27,10 +27,14 @@ Each agent updates its own lines; branch names say where the work is until it is
   per column, list, CRUD, move, links, saved views), jobs (bulk update / delete / create from contacts, stage delete +
   rename, move / delete pipeline, CSV import), worker handlers (audit, contact -> deal copies, deal -> contact roll-up),
   "only assigned data" in SQL (owner or follower). Front end behind `VITE_OPPORTUNITIES_BACKEND=postgres`
-  (`src/lib/opportunitiesApi*.js`; board reads, deal create / edit / delete, pipeline CRUD). Still to do: pipeline
-  manager stage moves through PATCH `moves` (the browser still starts the Firebase stage job), bulk / import dialogs on
-  the PG job routes, opportunity Activity entries, the Firestore -> Postgres loader for Pipeline / Deal / Opportunity /
-  OpportunityView, workflow consumption of deal.* (branch `workflows`), stale-deal sweep.
+  (`src/lib/opportunitiesApi*.js`; board reads, deal create / edit / delete, pipeline CRUD). Branch `gaps-app-pipeline`:
+  pipeline manager stage moves / renames saved through PATCH `moves` (server job in the same transaction), bulk
+  actions / create-from-contacts / move-pipeline / CSV import on the PG job routes (report from the job's failed rows),
+  board Undo restores last_stage_change / last_status_change / won_at / lost_at (`restore_times`), opportunity Activity
+  entries written by the worker from a person's deal changes (`deal_activity` handler, Firebase titles; Activity tab
+  reads `GET .../deals/:id/activity`, migration 997), board card signals from `POST .../deals/card-signals`, contact
+  page opportunities on the API, dashboard numbers / pipelines / campaigns / activity stream from the VPS. Still to
+  do: the Firestore -> Postgres loader for Pipeline / Deal / Opportunity / OpportunityView, stale-deal sweep.
 - [ ] **3. Conversations, SMS, voice**: webhooks dual-run per number, `messages` partitioned by month.
 - [~] **4. Email** (branch `email`): `server/migrations/502_email.sql` (email_templates, campaigns, campaign_recipients
   = CampaignRecipient for campaigns / bulk / workflow rows, email_messages send log, email_suppressions, email_events
@@ -59,7 +63,7 @@ Each agent updates its own lines; branch names say where the work is until it is
   two-way sync + Cal.com / Calendly imports behind `CALENDAR_SYNC_ENABLED` (off), importer step `calendars`, front end
   behind `VITE_CALENDARS_BACKEND=postgres`; workflow "update appointment status" action; contact page, pipeline
   modal Appointments tab, search, workflow lookups, site editor through the flag (`src/lib/appointmentsStore.js`).
-  Still to do: pipeline board card signals, .ics attachments, people reconnect their calendars after cutover.
+  Still to do: .ics attachments, people reconnect their calendars after cutover (board card signals: branch `gaps-app-pipeline`).
 - [~] **7. Marketing, social, reputation, lead ads**: lead ads ingestion done on branch `opportunities`
   (`server/src/leadAds/*`, `POST /hooks/meta/leadgen` with X-Hub-Signature-256, retry sweep in the worker every
   10 min, contact + optional deal + activity, outbox lead_ad.saved). Still to do: the lead-ads settings callable

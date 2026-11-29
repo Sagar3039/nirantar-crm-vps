@@ -4,6 +4,7 @@
  *
  * One batched loader for every visible card, never one query per card: the visible deals' contact ids are read in
  * chunks of 30 with `in` queries (Activity, Task, Appointment, ConversationState: four queries per 30 contacts).
+ * On PostgreSQL the same signals come from one API call per 300 contacts (opportunitiesApi.pgCardSignals).
  * Results are cached per sub-account for a few minutes, so scrolling, filtering or re-sorting the board does not read
  * again. They are refreshed when the window gets focus again (at most once a minute) and, for one contact, when the
  * opportunity window that was open for them closes (notes / tasks / appointments may have been added there).
@@ -12,7 +13,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
-import { buildContactSignals, chunk, contactIdsOf } from "../card/cardSignalsModel";
+import { usesPgOpportunities, pgCardSignals } from "@/lib/opportunitiesApi";
+import { buildContactSignals, chunk, contactIdsOf, PG_SIGNAL_CHUNK } from "../card/cardSignalsModel";
 
 const TTL = 5 * 60 * 1000;
 const FOCUS_GAP = 60 * 1000;
@@ -49,6 +51,17 @@ async function loadSignals(accountId, ids, uid) {
     manualUnread: readLocalMap(`nirantar_manual_unread_${accountId}`),
     manualSeen: readLocalMap(`nirantar_manual_seen_${accountId}`),
   };
+  // PostgreSQL (the whole sub-account moves together: contacts, conversations, calendars, opportunities): one call
+  // per PG_SIGNAL_CHUNK contacts (POST .../deals/card-signals); a source the person may not read comes back null.
+  if (usesPgOpportunities(accountId)) {
+    const pgParts = await Promise.all(chunk(ids, PG_SIGNAL_CHUNK).map(async (part) => {
+      const r = await pgCardSignals(accountId, part);
+      return buildContactSignals(part, { activities: r.activities ?? null, tasks: r.tasks || [], appointments: r.appointments ?? null, states: r.states || [], uid, local });
+    }));
+    const pgOut = new Map();
+    for (const m of pgParts) for (const [id, s] of m) pgOut.set(id, s);
+    return pgOut;
+  }
   const parts = await Promise.all(
     chunk(ids).map(async (part) => {
       const [acts, tasks, appts, states] = await Promise.allSettled([

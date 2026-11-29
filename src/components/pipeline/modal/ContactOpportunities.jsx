@@ -15,6 +15,7 @@ import { dealStageName } from "../pipelineConstants";
 import OpportunityModal from "../OpportunityModal";
 import { DEAL_STATUS_LABEL, DEAL_STATUS_TONE, dealStatusOf, sortNewestFirst, stageMoveText } from "./opportunityForm";
 import { fetchContactDeals, listWhere, logDealActivity, useDealAccess } from "./records";
+import { usesPgOpportunities, pgCreateDeal, pgUpdateDeal, pgListPipelines } from "@/lib/opportunitiesApi";
 import { TabLoading, TabError, errorText } from "./shared";
 
 const stagesOf = (pipeline) => (Array.isArray(pipeline?.stages) ? pipeline.stages : []);
@@ -45,7 +46,7 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
     if (!accountId || !contactId || !access.ready) return;
     setError("");
     try {
-      const pipes = await listWhere("Pipeline", { sub_account_id: accountId }).catch(() => []);
+      const pipes = await (usesPgOpportunities(accountId) ? pgListPipelines(accountId) : listWhere("Pipeline", { sub_account_id: accountId })).catch(() => []);
       setPipelines(pipes);
       const list = await fetchContactDeals({ accountId, contactId, uid: access.uid, restricted: access.restricted, includeLegacy: true, pipelines: pipes });
       setDeals(sortNewestFirst(list));
@@ -77,7 +78,10 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
         const prev = (deals || []).find((d) => d.id === id) || { id };
         const patch = dealWriteFields(prev, fields, pipeline, { currency: accountCurrency });
         let saved;
-        if (prev._legacy) {
+        if (usesPgOpportunities(accountId)) {
+          // PostgreSQL: the API applies the same deal rules (stage id + name, dates) and writes the timeline entries.
+          saved = await pgUpdateDeal(accountId, id, fields);
+        } else if (prev._legacy) {
           // Older Opportunity doc: written to Deal under the same id, then the old doc is removed.
           const data = cleanData({ ...dealFromLegacy(prev, patch), sub_account_id: accountId, agency_id: prev.agency_id || agencyId });
           await setDoc(doc(db, "Deal", id), data);
@@ -130,8 +134,13 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
           pipeline,
           { currency: accountCurrency }
         ));
-        const ref = await addDoc(collection(db, "Deal"), data);
-        const created = { id: ref.id, ...data };
+        let created;
+        if (usesPgOpportunities(accountId)) {
+          created = await pgCreateDeal(accountId, data); // owner / creator / restriction checks on the server too
+        } else {
+          const ref = await addDoc(collection(db, "Deal"), data);
+          created = { id: ref.id, ...data };
+        }
         setDeals((list) => [created, ...(list || [])]);
         logDealActivity({
           deal: created,

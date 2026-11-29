@@ -57,8 +57,8 @@ export async function newContactTotals(countWhere, { days = 30, now = new Date()
 
 /* ---- activities -------------------------------------------------------------------------------------------------- */
 
-const MESSAGE_TYPES = [...CONVERSATION_ACTIVITY_TYPES, "message"];
-const OTHER_TYPES = [
+export const MESSAGE_TYPES = [...CONVERSATION_ACTIVITY_TYPES, "message"];
+export const OTHER_TYPES = [
   "task", "note", "meeting", "appointment", "contact", "email_event", "lead_ad", "payment", "invoice", "form", "survey",
   "import", "opportunity", "review", "document", "stage_change", "deal", "system", "workflow",
 ];
