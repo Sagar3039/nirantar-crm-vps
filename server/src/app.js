@@ -38,6 +38,7 @@ import { membershipsRoutes, membershipsPublicRoutes } from "./memberships/routes
 import { createFilesUrlResolver, registerFileUrlResolver } from "./lib/fileUrls.js";
 import * as filesStore from "./files/store.js";
 import { sitesConfig } from "./sites/config.js";
+import { registerAppsApi, registerAppsPublic } from "./apps/register.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -216,6 +217,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   registerFileUrlResolver(createFilesUrlResolver(marketingCx.files, filesStore, { origin: (config.sites || sitesConfig()).origin })); // member portal file links
   marketingPublicRoutes(app, { pool, identity, guard, HttpError, cx: marketingCx });
   registerBillingPublic(app, { pool, config, HttpError }); // public pay page + Razorpay webhook (src/billing/register.js)
+  registerAppsPublic(app, { pool, config }); // documents signing page, ... (src/apps/register.js, docs/vps/APPS.md)
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 
@@ -240,6 +242,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     registerBillingApi(api, { pool, guard, HttpError, identity, config }); // platform billing + sub-account payments
     sitesRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.dnsResolver ? { resolver: config.dnsResolver } : {}) });
     membershipsRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.membershipEmail !== undefined ? { email: config.membershipEmail } : {}) });
+    registerAppsApi(api, { pool, guard, HttpError, config }); // documents & contracts, ... (src/apps/register.js)
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {

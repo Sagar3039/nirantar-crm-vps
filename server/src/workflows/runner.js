@@ -624,6 +624,7 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
   }
 
   function serviceOf(actionType) {
+    if (actionFor(actionType)?.idempotent === true) return { idempotent: true }; // registered module actions (src/apps)
     if (actionType === "send_email") return services.email;
     if (actionType === "send_sms" || actionType === "send_whatsapp" || actionType === "internal_notification") return services.sms;
     return null;

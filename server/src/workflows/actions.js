@@ -689,7 +689,18 @@ export const NOT_ON_VPS = Object.freeze({
   [X.SEND_DOCUMENT]: "documents", [X.CREATE_CONTACT]: "create contact", [X.FIND_CONTACT]: "find contact", [X.DELETE_CONTACT]: "delete contact",
 });
 
+/**
+ * Actions other modules add (documents, reputation, AI, WhatsApp templates: src/apps/*), registered at start-up:
+ * registerWorkflowAction(type, def) with def like ACTIONS ({ external, prepare / send / record } or { run }), plus
+ * optional preview(x) -> { outcome, detail } for dry runs and idempotent: true when a repeated send is harmless.
+ */
+const REGISTERED = new Map();
+export function registerWorkflowAction(type, def) {
+  REGISTERED.set(type, def);
+}
+
 export function actionFor(type) {
+  if (REGISTERED.has(type)) return REGISTERED.get(type);
   if (Object.prototype.hasOwnProperty.call(ACTIONS, type)) return ACTIONS[type];
   return {
     external: false,
@@ -705,6 +716,7 @@ export async function previewAction(node, run, ctx, services, pool) {
   const def = actionFor(node.type);
   const x = { cfg: node.config || {}, run, ctx, node, services, key: "preview", db: pool, isTest: true };
   try {
+    if (REGISTERED.has(node.type) && def.preview) return await def.preview(x);
     if (def.external) {
       const plan = await def.prepare(x);
       if (node.type === A.SEND_SMS || node.type === X.SEND_WHATSAPP) return { outcome: "would_run", detail: `Would send ${node.type === A.SEND_SMS ? "an SMS" : "a WhatsApp message"} to ${plan.phone}: "${plan.message.length > 160 ? `${plan.message.slice(0, 157)}...` : plan.message}"`, preview: { to: plan.phone, message: plan.message } };
@@ -738,6 +750,7 @@ export async function previewAction(node, run, ctx, services, pool) {
       if (appt.status === status) return { outcome: "no_change", detail: `The appointment is already "${status}".` };
       return { outcome: "would_run", detail: `Would set the appointment "${appt.title || appt.id}" to "${status}".` };
     }
+    if (REGISTERED.has(node.type)) return { outcome: "would_run", detail: `Would run "${node.name || node.type}".` };
     if (NOT_ON_VPS[node.type]) return { outcome: "would_fail", detail: `This step (${node.type}) isn't available on the VPS yet (${NOT_ON_VPS[node.type]} module).` };
     if (!ACTIONS[node.type]) return { outcome: "would_fail", detail: `Unsupported action "${node.type}".` };
     return { outcome: "would_run", detail: `Would run "${node.name || node.type}".` };
