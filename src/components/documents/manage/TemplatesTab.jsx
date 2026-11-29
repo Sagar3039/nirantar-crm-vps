@@ -49,7 +49,7 @@ export default function TemplatesTab({
     });
     if (!ok) return;
     try {
-      await softDeleteTemplate(t.id);
+      await softDeleteTemplate(t.id, t.sub_account_id);
       toast.success("Template deleted");
     } catch (err) {
       toast.error(errorMessage(err, "Could not delete the template."));

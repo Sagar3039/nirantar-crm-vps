@@ -116,7 +116,7 @@ export async function deleteAction({ doc }) {
   });
   if (!ok) return false;
   try {
-    await deleteDocumentRecord(doc.id);
+    await deleteDocumentRecord(doc.id, doc.sub_account_id);
     toast.success("Document deleted");
     return true;
   } catch (err) {

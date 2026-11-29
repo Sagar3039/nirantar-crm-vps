@@ -14,6 +14,33 @@ import { isSignDocument, flattenFieldValues, sortEvents } from "./manageModel";
 import { starterTemplateDocs } from "./starterTemplates";
 import { loadPdfExporter } from "./external";
 import { decodeRecord, toStoredBlocks } from "../documentModel";
+import { appsBackendFor, DOCUMENT_ENTITY_TYPES, documentPatch } from "@/lib/appsApiModel";
+import { appsRequest } from "@/lib/appsApi";
+import { subscribeAccount } from "@/lib/contactsApi";
+
+/* ---- VITE_DOCUMENTS_BACKEND=postgres: the same hooks over the VPS API, refreshed by the live-update stream ---- */
+const onPg = (accountId) => appsBackendFor("documents", accountId, import.meta.env || {}) === "postgres";
+
+/** GET `path` -> pick(data); re-read whenever a documents record of the sub-account changes. -> { value, loading, error, retry } */
+function usePgRead(accountId, path, pick, enabled) {
+  const [state, setState] = useState({ value: null, loading: true, error: null });
+  const [nonce, setNonce] = useState(0);
+  const pickRef = useRef(pick);
+  pickRef.current = pick;
+  useEffect(() => {
+    if (!enabled || !accountId || !path) return undefined;
+    let live = true;
+    const load = () => appsRequest("GET", path)
+      .then((d) => { if (live) setState({ value: pickRef.current(d), loading: false, error: null }); })
+      .catch((err) => { if (live) setState({ value: null, loading: false, error: err?.code === "permission-denied" ? "denied" : err?.code === "not-found" ? "missing" : "error" }); });
+    setState((st) => ({ ...st, loading: true, error: null }));
+    load();
+    const off = subscribeAccount(accountId, (ev) => { if (ev?.type === "resync" || DOCUMENT_ENTITY_TYPES.has(ev?.entity_type)) load(); });
+    return () => { live = false; off(); };
+  }, [accountId, path, enabled, nonce]);
+  const retry = useCallback(() => setNonce((n) => n + 1), []);
+  return { ...state, retry };
+}
 
 const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
@@ -24,6 +51,14 @@ const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
  * collection and are left out. -> { docs, loading, error }
  */
 export function useLiveDocuments(accountId, { contactId = null, enabled = true } = {}) {
+  const pg = onPg(accountId);
+  const pgState = usePgRead(accountId, `/v1/accounts/${accountId}/documents${contactId ? `?contact_id=${encodeURIComponent(contactId)}` : ""}`, (d) => (d.documents || []).map(decodeRecord), pg && enabled);
+  const fs = useLiveDocumentsFirestore(accountId, { contactId, enabled: enabled && !pg });
+  if (!pg) return fs;
+  return { docs: pgState.value || [], loading: enabled ? pgState.loading : false, error: pgState.error, retry: pgState.retry };
+}
+
+function useLiveDocumentsFirestore(accountId, { contactId = null, enabled = true } = {}) {
   const [state, setState] = useState({ docs: [], loading: true, error: null });
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
@@ -46,6 +81,14 @@ export function useLiveDocuments(accountId, { contactId = null, enabled = true }
 
 /** Live templates (soft-deleted ones included, so callers can tell "never had any" from "deleted them all"). */
 export function useLiveTemplates(accountId, { enabled = true } = {}) {
+  const pg = onPg(accountId);
+  const pgState = usePgRead(accountId, `/v1/accounts/${accountId}/document-templates`, (d) => (d.templates || []).map(decodeRecord), pg && enabled);
+  const fs = useLiveTemplatesFirestore(accountId, { enabled: enabled && !pg });
+  if (!pg) return fs;
+  return { templates: pgState.value || [], loading: enabled ? pgState.loading : false, error: pgState.error, retry: pgState.retry };
+}
+
+function useLiveTemplatesFirestore(accountId, { enabled = true } = {}) {
   const [state, setState] = useState({ templates: [], loading: true, error: null });
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
@@ -66,6 +109,14 @@ export function useLiveTemplates(accountId, { enabled = true } = {}) {
 
 /** Live audit trail of one document, newest first. -> { events, loading, error } */
 export function useDocumentEvents(accountId, documentId) {
+  const pg = onPg(accountId);
+  const pgState = usePgRead(accountId, documentId ? `/v1/accounts/${accountId}/documents/${documentId}/events` : null, (d) => sortEvents(d.events || []), pg);
+  const fs = useDocumentEventsFirestore(pg ? null : accountId, documentId);
+  if (!pg) return fs;
+  return { events: pgState.value || [], loading: pgState.loading, error: pgState.error ? "error" : null };
+}
+
+function useDocumentEventsFirestore(accountId, documentId) {
   const [state, setState] = useState({ events: [], loading: true, error: null });
   useEffect(() => {
     if (!accountId || !documentId) { setState({ events: [], loading: false, error: null }); return undefined; }
@@ -84,6 +135,17 @@ export function useDocumentEvents(accountId, documentId) {
 
 /** Live single Document / DocumentTemplate. -> { data, state: "loading" | "ready" | "missing" | "denied" | "error" } */
 export function useLiveRecord(coll, id, accountId) {
+  const pg = onPg(accountId);
+  const path = !pg || !id ? null : coll === "Document" ? `/v1/accounts/${accountId}/documents/${id}` : `/v1/accounts/${accountId}/document-templates`;
+  const pgState = usePgRead(accountId, path, (d) => (coll === "Document" ? decodeRecord(d.document) : (() => { const t = (d.templates || []).find((x) => x.id === id); return t ? decodeRecord(t) : null; })()), pg && Boolean(id));
+  const fs = useLiveRecordFirestore(pg ? null : coll, id, accountId);
+  if (!pg) return fs;
+  if (pgState.loading) return { data: null, state: "loading" };
+  if (pgState.error) return { data: null, state: pgState.error === "denied" ? "denied" : pgState.error === "missing" ? "missing" : "error" };
+  return pgState.value ? { data: pgState.value, state: "ready" } : { data: null, state: "missing" };
+}
+
+function useLiveRecordFirestore(coll, id, accountId) {
   const [st, setSt] = useState({ data: null, state: "loading" });
   useEffect(() => {
     if (!coll || !id || !accountId) { setSt({ data: null, state: "missing" }); return undefined; }
@@ -173,23 +235,39 @@ export function rememberContactName(accountId, contact) {
 /** Blocks are stored with table rows as { cells } (Firestore rejects nested arrays). */
 const stored = (data) => (data && Array.isArray(data.blocks) ? { ...data, blocks: toStoredBlocks(data.blocks) } : data);
 
+// On the VPS the sub-account comes from the record (data.sub_account_id) or the caller (accountId argument).
+const accOf = (data, accountId) => accountId || data?.sub_account_id || null;
+
 export async function createDocument(data) {
+  const acc = accOf(data);
+  if (onPg(acc)) return (await appsRequest("POST", `/v1/accounts/${acc}/documents`, documentPatch(stored(data)))).id;
   const ref = await addDoc(collection(db, "Document"), stored(data));
   return ref.id;
 }
 
-export const updateDocument = (id, patch) => updateDoc(doc(db, "Document", id), stored(patch));
-export const deleteDocumentRecord = (id) => deleteDoc(doc(db, "Document", id));
+export const updateDocument = (id, patch, accountId = null) => (onPg(accOf(patch, accountId))
+  ? appsRequest("PATCH", `/v1/accounts/${accOf(patch, accountId)}/documents/${id}`, documentPatch(stored(patch)))
+  : updateDoc(doc(db, "Document", id), stored(patch)));
+export const deleteDocumentRecord = (id, accountId = null) => (onPg(accountId)
+  ? appsRequest("DELETE", `/v1/accounts/${accountId}/documents/${id}`)
+  : deleteDoc(doc(db, "Document", id)));
 
 export async function createTemplate(data) {
+  const acc = accOf(data);
+  if (onPg(acc)) return (await appsRequest("POST", `/v1/accounts/${acc}/document-templates`, documentPatch(stored(data)))).id;
   const ref = await addDoc(collection(db, "DocumentTemplate"), stored(data));
   return ref.id;
 }
 
-export const updateTemplate = (id, patch) => updateDoc(doc(db, "DocumentTemplate", id), stored(patch));
+export const updateTemplate = (id, patch, accountId = null) => (onPg(accOf(patch, accountId))
+  ? appsRequest("PATCH", `/v1/accounts/${accOf(patch, accountId)}/document-templates/${id}`, documentPatch(stored(patch)))
+  : updateDoc(doc(db, "DocumentTemplate", id), stored(patch)));
 
 /** Templates are soft-deleted (deleted_at), so the starter templates are not seeded again afterwards. */
-export const softDeleteTemplate = (id) => updateDoc(doc(db, "DocumentTemplate", id), { deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+export const softDeleteTemplate = (id, accountId = null) => {
+  const patch = { deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+  return onPg(accountId) ? appsRequest("PATCH", `/v1/accounts/${accountId}/document-templates/${id}`, patch) : updateDoc(doc(db, "DocumentTemplate", id), patch);
+};
 
 const seeding = new Set();
 
@@ -199,7 +277,8 @@ export async function seedStarterTemplates({ accountId, agencyId, uid, currency 
   seeding.add(accountId);
   try {
     const docs = starterTemplateDocs({ accountId, agencyId, uid, currency });
-    await Promise.all(docs.map(({ id, data }) => setDoc(doc(db, "DocumentTemplate", id), stored(data))));
+    if (onPg(accountId)) await Promise.all(docs.map(({ id, data }) => appsRequest("POST", `/v1/accounts/${accountId}/document-templates`, { ...documentPatch(stored(data)), id })));
+    else await Promise.all(docs.map(({ id, data }) => setDoc(doc(db, "DocumentTemplate", id), stored(data))));
     return docs.length;
   } finally {
     seeding.delete(accountId);
@@ -262,6 +341,7 @@ export async function copySigningLink({ accountId, documentId, recipientId }) {
 
 /** One-time read of a document's events (for the PDF's audit page). */
 export async function fetchDocumentEvents(accountId, documentId) {
+  if (onPg(accountId)) return appsRequest("GET", `/v1/accounts/${accountId}/documents/${documentId}/events`).then((d) => sortEvents(d.events || []).reverse()).catch(() => []);
   try {
     const snap = await getDocs(query(collection(db, "DocumentEvent"), where("sub_account_id", "==", accountId), where("document_id", "==", documentId)));
     return sortEvents(docsOf(snap)).reverse();

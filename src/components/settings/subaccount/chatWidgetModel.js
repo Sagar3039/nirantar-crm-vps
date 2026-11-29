@@ -260,18 +260,21 @@ const viteEnv = () => (typeof import.meta !== "undefined" && import.meta.env) ||
 /** { emulator, projectId } from the Vite env (emulator runs use the demo project). */
 export function chatEnv(env = viteEnv()) {
   const emulator = env.VITE_USE_FIREBASE_EMULATOR === "true";
-  return { emulator, projectId: (emulator && env.VITE_FIREBASE_PROJECT_ID) || DEFAULT_PROJECT };
+  const vps = String(env.VITE_LIVECHAT_BACKEND || "").toLowerCase() === "postgres" && Boolean(env.VITE_CRM_API_URL);
+  return { emulator, projectId: (emulator && env.VITE_FIREBASE_PROJECT_ID) || DEFAULT_PROJECT, ...(vps ? { vps, apiUrl: env.VITE_CRM_API_URL } : {}) };
 }
 
 /** The chatWidgetApi function (us-east1). */
-export function chatApiBase({ emulator = false, projectId = DEFAULT_PROJECT } = {}) {
+export function chatApiBase({ emulator = false, projectId = DEFAULT_PROJECT, vps = false, apiUrl = "" } = {}) {
+  if (vps && apiUrl) return `${String(apiUrl).replace(/\/+$/, "")}/v1/public/chat`;
   return emulator
     ? `http://127.0.0.1:5001/${projectId}/us-east1/chatWidgetApi`
     : `https://us-east1-${projectId}.cloudfunctions.net/chatWidgetApi`;
 }
 
-function extraQuery({ emulator = false, projectId = DEFAULT_PROJECT } = {}) {
-  return `${emulator ? "&emu=1" : ""}${projectId !== DEFAULT_PROJECT || emulator ? `&project=${encodeURIComponent(projectId)}` : ""}`;
+// vps: the chat runs on the VPS API (VITE_LIVECHAT_BACKEND=postgres, src/lib/appsApiModel.js; the loader adds backend=vps).
+function extraQuery({ emulator = false, projectId = DEFAULT_PROJECT, vps = false } = {}) {
+  return `${emulator ? "&emu=1" : ""}${projectId !== DEFAULT_PROJECT || emulator ? `&project=${encodeURIComponent(projectId)}` : ""}${vps ? "&backend=vps" : ""}`;
 }
 
 /** https://<app>/widget/chat.js?w=<id> (+ emulator / project flags when they differ from production). */

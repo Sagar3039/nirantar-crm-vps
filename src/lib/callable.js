@@ -11,6 +11,8 @@ import { httpsCallable as sdkHttpsCallable } from "firebase/functions";
 import { functionsInRegion } from "@/lib/firebase";
 import { tidyCallableError } from "@/lib/errorMessage";
 import regions from "../../functions/src/functionRegions.json";
+import { appsCallableRoute } from "@/lib/appsApiModel";
+import { callVpsCallable } from "@/lib/appsApi";
 
 const REGION_OF = new Map();
 for (const [region, names] of Object.entries(regions)) {
@@ -28,7 +30,12 @@ export function functionsFor(name) {
 
 export function httpsCallable(_functions, name, options) {
   const fn = sdkHttpsCallable(functionsFor(name), name, options);
-  const call = (data) => fn(data).catch((err) => { throw tidyCallableError(err); });
+  // Apps modules moved to the VPS (documents, reputation, AI agents: src/lib/appsApiModel.js flags) answer there.
+  const call = (data) => {
+    const vps = appsCallableRoute(name, data, import.meta.env || {});
+    if (vps) return callVpsCallable(vps, data);
+    return fn(data).catch((err) => { throw tidyCallableError(err); });
+  };
   if (typeof fn.stream === "function") call.stream = (...args) => fn.stream(...args);
   return call;
 }

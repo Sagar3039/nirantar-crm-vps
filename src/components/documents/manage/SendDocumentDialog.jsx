@@ -90,7 +90,7 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
 
   const persist = async () => {
     const patch = sendPatch(doc, form, { currency });
-    await updateDocument(doc.id, patch);
+    await updateDocument(doc.id, patch, doc.sub_account_id);
     return patch;
   };
 
