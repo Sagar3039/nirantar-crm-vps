@@ -131,8 +131,8 @@ meanwhile stay in PostgreSQL; exporting them back is a deliberate owner step.
 - Merge tags: contact / user / location basics only (no custom values, custom fields, trigger links).
 - Email (send, inbound, scheduled email: refused on the VPS), live chat, Facebook, Instagram (phases 4 and 7).
 - Recordings page: list, delete, legal hold, retention sweep, stuck-recording reconcile, recording settings save.
-- Number management callables (buy / assign numbers, save credentials, webhook repair) stay on Firebase; a change
-  there needs a re-import of `TwilioCredentials` (or the admin `PATCH /phone-system`).
+- Number management (credentials, assign, buy, release, webhook setup + hourly repair, call handling) is on the VPS
+  since branch `phone-system`: docs/vps/PHONE_SYSTEM.md. Agency default credentials are still edited on Firebase.
 - Workflow SMS / WhatsApp on the VPS go through this module (`src/conversations/workflowSms.js`, registered with
   `registerWorkflowService("sms")`): same sender rules, the message in `activities` (automated), idempotent per step key
   (`message_send_keys`). Inbound texts and calls reach the engine as outbox `message.*` rows (Customer replied, Call

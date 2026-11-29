@@ -24,14 +24,14 @@ import { newId } from "../lib/ids.js";
 import { insertContact, updateContact } from "../repo/contacts.js";
 import * as tenancy from "../repo/tenancy.js";
 import { checkActiveUser, checkAccountAccess, isSuspendedInSubAccount } from "../auth/permissions.js";
-import { staffCan } from "./access.js";
 import * as repo from "./repo.js";
 import * as M from "./model.js";
 import { el, response, twimlMessage, validTwilioSignature } from "./twilio.js";
 import { twilioAccountOf } from "../billing/hooks.js";
+import { callTakers, inboundTwiml, missedCallTextBack, voicemailTwiml } from "../phone/callRouting.js";
+import { callSettings } from "../phone/routingModel.js";
 
 const SYSTEM = { type: "system", id: "twilio", name: "Twilio", source: "webhook" };
-const AGENCY_OWNER_ROLES = ["agency_owner", "agency_admin", "admin", "owner"];
 const contactName = (c, fallback) => (c ? `${c.first_name || ""} ${c.last_name || ""}`.trim() || fallback : fallback);
 
 /** application/x-www-form-urlencoded -> { key: value } (a repeated key -> [values], as Twilio signs them). */
@@ -259,22 +259,6 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
 
     /* ---- calls to a number ---------------------------------------------------------------------------------------- */
 
-    /** Who may take calls in this sub-account (assigned, or the agency owner), not viewers / disabled / no "Make calls". */
-    async function callTakers(accountId, sub) {
-      const { rows } = await cx.pool.query(
-        `SELECT id FROM users WHERE status = 'active' AND ($1 = ANY (assigned_subaccounts) OR (role = ANY ($2::text[]) AND agency_id IS NOT NULL AND agency_id = $3))
-          ORDER BY id LIMIT 500`,
-        [accountId, AGENCY_OWNER_ROLES, sub?.agency_id || null],
-      );
-      const out = [];
-      for (const r of rows) {
-        const user = await tenancy.getUserDoc(cx.pool, r.id);
-        if (!user || user.subaccount_access?.[accountId]?.status === "suspended") continue;
-        if (staffCan(user, r.id, accountId, "conversations", "make_calls", sub)) out.push({ uid: r.id, data: user });
-      }
-      return out;
-    }
-
     hooks.post("/webhooks/voice-inbound", async (req, reply) => {
       const v = await verify(req);
       if (!v) return forbidden(reply);
@@ -288,8 +272,9 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
       const rec = M.recordingSettings(sub?.settings);
       const autoRecord = M.shouldAutoRecord(rec, "inbound");
       const mainNumber = cred.default_number || cred.assigned_numbers?.[0] || null;
-      const { clients, numbers } = M.ringTargets(await callTakers(accountId, sub), b.To, mainNumber);
-      const willRing = clients.length > 0 || numbers.length > 0;
+      const { clients, numbers } = M.ringTargets(await callTakers(cx, accountId, sub), b.To, mainNumber);
+      const routing = callSettings(sub?.settings).routing;
+      const willRing = clients.length > 0 || numbers.length > 0 || routing.forward_numbers.length > 0;
       const announce = Boolean(M.shouldAnnounce(rec) && willRing);
       let contact = null;
       if (callSid) {
@@ -317,26 +302,12 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
           log(`[voice-inbound] call activity not saved for ${callSid}: ${err.message}`);
         }
       }
-      const voicemailUrl = cx.webhookUrl("/webhooks/voicemail-greeting", { accountId, from, callSid });
-      if (!willRing) return xml(reply, response([el("Redirect", {}, voicemailUrl)]));
-      const dialAttrs = {
-        timeout: 20, action: voicemailUrl,
-        ...(autoRecord ? {
-          record: "record-from-answer-dual", recordingStatusCallback: cx.webhookUrl("/webhooks/recording-status", { accountId, trigger: "auto" }),
-          recordingStatusCallbackEvent: "in-progress completed absent", recordingStatusCallbackMethod: "POST",
-        } : {}),
-      };
-      const targets = [
-        ...numbers.map((n) => el("Number", {}, n)),
-        ...clients.map((uid) => el("Client", {}, [
-          el("Identity", {}, uid),
-          el("Parameter", { name: "accountId", value: accountId }),
-          ...(contact?.id ? [el("Parameter", { name: "contactId", value: contact.id })] : []),
-          ...(contact ? [el("Parameter", { name: "contactName", value: contactName(contact, from).slice(0, 80) })] : []),
-          ...(callSid ? [el("Parameter", { name: "parentCallSid", value: callSid })] : []),
-        ])),
-      ];
-      return xml(reply, response([...(announce ? [el("Say", {}, rec.noticeText)] : []), el("Dial", dialAttrs, targets)]));
+      // Ring mode, business hours, phone menu, forwarding numbers and whisper: src/phone/callRouting.js.
+      const twiml = await inboundTwiml(cx, {
+        accountId, sub, cred, callSid, from, to: b.To || "", contactId: contact?.id || null, contactName: contact ? contactName(contact, from) : null,
+        rec, announce, autoRecord,
+      });
+      return xml(reply, twiml);
     });
 
     hooks.post("/webhooks/voicemail-greeting", async (req, reply) => {
@@ -362,11 +333,13 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
         }
       }
       if (dialStatus && !["no-answer", "busy", "failed", "canceled"].includes(dialStatus)) return xml(reply, response([]));
-      return xml(reply, response([
-        el("Say", {}, "Sorry we missed you. Please leave a message after the tone."),
-        el("Record", { action: cx.webhookUrl("/webhooks/voicemail-recorded", { accountId, callSid }), maxLength: 120, playBeep: true }),
-        el("Say", {}, "We didn't receive a recording. Goodbye."),
-      ]));
+      // Missed: the text-back (when switched on; once per call), then the sub-account's voicemail greeting.
+      if (callSid && accountId) {
+        const r = await missedCallTextBack(cx, { accountId, callSid, from: b.From || req.query?.from || "", to: b.To || "" });
+        if (r.reason === "error") log(`[voicemail-greeting] missed-call text not sent for ${callSid}: ${r.error}`);
+      }
+      const sub = accountId ? await tenancy.getSubAccountDoc(cx.pool, accountId) : null;
+      return xml(reply, voicemailTwiml(cx, { accountId, callSid }, callSettings(sub?.settings)));
     });
 
     hooks.post("/webhooks/voicemail-recorded", async (req, reply) => {

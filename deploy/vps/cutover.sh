@@ -15,7 +15,11 @@
 #     load <export-dir> [importer options]    migration/importer/to-vps.sh <dir> --sub-account <id> (loads, then verifies)
 #     verify <export-dir>          migration/importer/verify.mjs for the sub-account (exit 1 on a difference)
 #     flip | unflip                add / remove the sub-account in pg_accounts (all modules at once)
-#     rollback                     unflip + unfreeze (numbers: docs/vps/CUTOVER.md "Rollback", owner in Twilio)
+#     rollback                     unflip + unfreeze (then rollback-twilio for the numbers)
+#     repoint [--dry-run]          (production) point the sub-account's OWN Twilio numbers + its TwiML App at the VPS
+#                                  (server/src/phone/repoint.js inside the api container; numbers another sub-account
+#                                  also owns, other systems' URLs and shared Messaging Services are left alone)
+#     rollback-twilio [--dry-run]  (production) the same numbers / App back to the Firebase addresses (numberWebhooks())
 #     dryrun [--skip-export <dir>] freeze -> export -> load+verify -> flip -> unfreeze -> (staging) unflip, timed
 # Env: KEY (ssh key), HOST (deploy@189.72.185.30), EXPORT_BASE (C:/nirantar-migration-data/firestore).
 set -euo pipefail
@@ -29,12 +33,13 @@ export LPORT="${LPORT:-15461}"
 
 ENV="${1:?usage: cutover.sh <staging|production> <step> <sub-account> [options]}"; STEP="${2:?step}"; ACC="${3:?sub-account id}"; shift 3
 [[ "$ACC" =~ ^[A-Za-z0-9_-]{1,128}$ ]] || { echo "invalid sub-account id" >&2; exit 2; }
-ALLOW_PROD=0; SINCE=""; SKIP_EXPORT=""; REST=()
+ALLOW_PROD=0; SINCE=""; SKIP_EXPORT=""; DRY=0; REST=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --allow-production) ALLOW_PROD=1 ;;
     --since) SINCE=$2; shift ;;
     --skip-export) SKIP_EXPORT=$2; shift ;;
+    --dry-run) DRY=1 ;;
     *) REST+=("$1") ;;
   esac
   shift
@@ -86,6 +91,12 @@ do_load() {
   echo "VACUUM (ANALYZE) contacts, companies, activities, deals;" | sql
 }
 do_verify() { "$ROOT/migration/importer/to-vps.sh" --verify-only "$1" --sub-account "$ACC"; }
+# Twilio numbers of THIS sub-account -> VPS (or back): run by the API code itself, with its sealed credentials.
+do_twilio() { # [--rollback]
+  local flags="$*"
+  [ $DRY = 1 ] && flags="$flags --dry-run"
+  "${SSH[@]}" "$HOST" "cd /opt/nirantar/deploy && sudo docker compose exec -T api node src/phone/repoint.js $ACC $flags"
+}
 
 [ "$ENV" = production ] && case "$STEP" in load|verify|dryrun) echo "to-vps.sh loads staging only; a production load is a separate owner decision (DECISIONS.md, no customer data in nirantar yet)" >&2; exit 2 ;; esac
 
@@ -98,7 +109,12 @@ SELECT step || '  ' || to_char(started_at, 'YYYY-MM-DD HH24:MI:SS') || '  ' || c
   unfreeze) run_step unfreeze list_op frozen_accounts remove ;;
   flip) run_step flip list_op pg_accounts add ;;
   unflip) run_step unflip list_op pg_accounts remove ;;
-  rollback) run_step rollback-unflip list_op pg_accounts remove; run_step rollback-unfreeze list_op frozen_accounts remove ;;
+  rollback) run_step rollback-unflip list_op pg_accounts remove; run_step rollback-unfreeze list_op frozen_accounts remove
+    say "numbers: run  cutover.sh $ENV rollback-twilio $ACC --allow-production [--dry-run]  to point them back at Firebase" ;;
+  repoint|rollback-twilio)
+    [ "$ENV" = production ] || { echo "$STEP changes live Twilio numbers: production only (staging never points numbers at itself)" >&2; exit 2; }
+    name=$STEP; [ $DRY = 1 ] && name="$STEP-dry-run"
+    if [ "$STEP" = repoint ]; then run_step "$name" do_twilio; else run_step "$name" do_twilio --rollback; fi ;;
   export) STEP_NAME=export; step_start export; out=$(do_export); step_end true "{\"dir\":\"$(basename "$out")\",\"since\":\"$SINCE\"}"; echo "$out" ;;
   load) run_step load do_load "${REST[0]:?export dir}" ;;
   verify) run_step verify do_verify "${REST[0]:?export dir}" ;;

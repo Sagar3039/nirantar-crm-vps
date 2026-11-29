@@ -31,6 +31,9 @@ export function loadConfig(env = process.env) {
     credentialsKeyOld: env.CREDENTIALS_KEY_OLD || "",
     publicBaseUrl: env.PUBLIC_BASE_URL || "",
     fileOrigins: list(env.FILE_ORIGINS),
+    // Phone System: may the API change Twilio (point numbers / TwiML apps at PUBLIC_BASE_URL, buy / release numbers,
+    // create API keys and subaccounts)? Off unless TWILIO_WRITES=on, and never in staging (it holds real credentials).
+    twilioWrites: bool(env.TWILIO_WRITES, false) && String(env.NODE_ENV || "").toLowerCase() !== "staging",
     // Per-IP limit (per API process) on the anonymous public routes (src/lib/httpSecurity.js).
     publicIpLimitPerMinute: num(env.PUBLIC_IP_LIMIT_PER_MINUTE, 300),
   };

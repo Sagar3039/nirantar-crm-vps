@@ -41,6 +41,8 @@ export function createConversationsContext({ pool, config = {} }) {
     publicBase,
     fileOrigins: config.fileOrigins || [],
     fetchImpl,
+    // Phone System write gate (src/phone/provisioning.js writeBlock): config.twilioWrites (TWILIO_WRITES=on, not staging).
+    twilioWrites: config.twilioWrites === true,
     rateLimit: config.rateLimiter || createRateLimiter(),
     // Usage metering + wallet / lock checks (src/billing/hooks.js); null with BILLING_METERING=off. Tests pass `billing`.
     billing: config.billing !== undefined ? config.billing : billingHooksFor(pool),

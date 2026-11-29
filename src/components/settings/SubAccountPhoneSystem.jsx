@@ -14,9 +14,14 @@ import {
   unassignTwilioNumber,
   setDefaultTwilioNumber,
   setDefaultCountryCode,
+  getTwilioNumbers,
+  syncTwilioNumberWebhooks,
+  usesPostgresPhone,
 } from "@/lib/twilioCredentialsService";
 import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
+import { receivingBadge } from "@/lib/phoneSystemModel";
+import { BuyNumberDialog, CallHandlingSection, ConnectTwilioSection, ReleaseNumberDialog, TwilioChangesNote } from "@/components/settings/PhoneSystemVps";
 
 const COUNTRY_OPTIONS = [
   { code: "91", label: "🇮🇳 India (+91)" },
@@ -39,12 +44,13 @@ const dayEdge = (day, end) => {
 };
 const RECOVER_MAX_DAYS = 400; // Twilio keeps its message log for about 400 days
 
-/** Whether a number's incoming texts reach the CRM (getTwilioNumbers `receiving`). */
+/** Whether a number's incoming texts reach the CRM (getTwilioNumbers `receiving`; the VPS adds more states). */
 const RECEIVING = {
   ok: { tone: "green", label: "Receiving texts", hint: "Replies to this number show in Conversations." },
   repaired: { tone: "green", label: "Receiving texts", hint: "This number's reply address was wrong and has just been fixed." },
   elsewhere: { tone: "amber", label: "Texts go elsewhere", hint: "Twilio sends this number's texts to another system, so replies don't show here. Disconnect and add it again to point it at the CRM." },
 };
+const badgeFor = (state, vps) => (vps ? receivingBadge(state) : RECEIVING[state] || null);
 
 function Capability({ ok, title, okText, missingText }) {
   return (
@@ -92,6 +98,11 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
   const [fetching, setFetching] = useState(false);
   const [working, setWorking] = useState(null);
   const [receiving, setReceiving] = useState({});
+  const [warnings, setWarnings] = useState({});
+  const [buyOpen, setBuyOpen] = useState(false);
+  const [releasing, setReleasing] = useState(null);
+  // Sub-accounts served by the VPS: buy / release numbers, call handling, connect Twilio here (server/src/phone).
+  const vps = usesPostgresPhone(accountId);
   const [recovering, setRecovering] = useState(false);
   const [recoverOpen, setRecoverOpen] = useState(false);
   const [recoverFrom, setRecoverFrom] = useState(() => dayString(new Date(Date.now() - 30 * 86400000)));
@@ -109,8 +120,8 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
 
   useEffect(() => {
     setLoading(true);
-    loadStatus().finally(() => setLoading(false));
-    if (accountId) {
+    loadStatus().catch(() => setStatus(null)).finally(() => setLoading(false));
+    if (accountId && !vps) {
       _getDoc("SubAccount", accountId).then((sub) => {
         if (sub?.settings) {
           setVoiceSettings({
@@ -146,9 +157,10 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
   const fetchLiveNumbers = async () => {
     setFetching(true);
     try {
-      const res = await httpsCallable(functions, "getTwilioNumbers")({ accountId }).then((r) => r.data);
+      const res = await getTwilioNumbers(accountId);
       setAllNumbers(res.all || []);
       setReceiving(res.receiving || {});
+      setWarnings(res.warnings || {});
       await loadStatus();
     } catch (e) {
       // stays with whatever cached numbers loadStatus already provided
@@ -227,6 +239,22 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
     }
   };
 
+  // VPS: point the sub-account's own numbers at the CRM again (only its own; other systems' addresses need a decision).
+  const fixWebhooks = async () => {
+    if (!canEdit) return;
+    setWorking("webhooks");
+    try {
+      const r = await syncTwilioNumberWebhooks(accountId);
+      setReceiving((prev) => ({ ...prev, ...(r.receiving || {}) }));
+      setWarnings((prev) => ({ ...prev, ...(r.warnings || {}) }));
+      toast.success("Webhooks checked");
+    } catch (e) {
+      toast.error(e.message || "Could not fix the webhooks");
+    } finally {
+      setWorking(null);
+    }
+  };
+
   const changeCountryCode = async (code) => {
     if (!canEdit) return;
     setWorking("country");
@@ -244,6 +272,13 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
     <div className="flex items-center justify-center py-20">
       <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-ink-4" />
       <span className="sr-only">Loading…</span>
+    </div>
+  );
+
+  if (!status?.connected && vps) return (
+    <div className="flex flex-col gap-6">
+      {!canEdit && <AdminOnlyNote accountId={accountId} />}
+      <ConnectTwilioSection accountId={accountId} status={status} canEdit={canEdit} canConnectTwilio={canConnectTwilio} onChanged={loadStatus} />
     </div>
   );
 
@@ -273,6 +308,10 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
   return (
     <div className="flex flex-col gap-6">
       {!canEdit && <AdminOnlyNote accountId={accountId} />}
+      {vps && <TwilioChangesNote status={status} />}
+      {vps && status.account_error === "keys_refused" && (
+        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-[12.5px] text-ink-2">Twilio refused this account's keys at the last check: texts and calls may have stopped. Connect Twilio again with the current Auth Token.</div>
+      )}
       <Section
         title="Twilio Account"
         description={<span className="font-mono">{status.account_sid_masked}</span>}
@@ -315,11 +354,29 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
         </div>
       </Section>
 
+      {vps && status.shared_from && canEdit && (
+        <ConnectTwilioSection accountId={accountId} status={status} canEdit={canEdit} canConnectTwilio={canConnectTwilio} onChanged={loadStatus} />
+      )}
+
       <Section
         flush
         title="Assigned Numbers"
         description={`${assignedNumbers.length} ${assignedNumbers.length === 1 ? "number" : "numbers"} this sub-account calls and texts from.`}
-        actions={assignedNumbers.length > 0 && canEdit ? (
+        actions={vps ? (canEdit ? (
+          <>
+            {assignedNumbers.length > 0 && (
+              <Button variant="outline" size="sm" onClick={fixWebhooks} disabled={!!working} title="Points this sub-account's own numbers at the CRM again">
+                {working === "webhooks" ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />}
+                Fix webhooks
+              </Button>
+            )}
+            {status.own_credentials && (
+              <Button size="sm" onClick={() => setBuyOpen(true)} disabled={!!working}>
+                <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Buy number
+              </Button>
+            )}
+          </>
+        ) : null) : assignedNumbers.length > 0 && canEdit ? (
           <Button
             variant="outline"
             size="sm"
@@ -355,9 +412,9 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
                       return f && f !== num ? <span className="text-[12px] text-ink-3 truncate">{f}</span> : null;
                     })()}
                     {isDefault && <StatusPill tone="blue" dot={false}>Default</StatusPill>}
-                    {RECEIVING[receiving[num]] && (
-                      <span title={RECEIVING[receiving[num]].hint}>
-                        <StatusPill tone={RECEIVING[receiving[num]].tone}>{RECEIVING[receiving[num]].label}</StatusPill>
+                    {badgeFor(receiving[num], vps) && (
+                      <span title={warnings[num] || badgeFor(receiving[num], vps).hint}>
+                        <StatusPill tone={badgeFor(receiving[num], vps).tone}>{badgeFor(receiving[num], vps).label}</StatusPill>
                       </span>
                     )}
                   </div>
@@ -377,12 +434,24 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
                     {working === num ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />}
                     Disconnect
                   </Button>
+                  {vps && status.own_credentials && canEdit && (
+                    <Button variant="ghost" size="sm" onClick={() => setReleasing(num)} disabled={!!working} className="text-red-300 hover:text-red-200 hover:bg-red-500/10" title="Give the number back to Twilio">
+                      Release
+                    </Button>
+                  )}
                 </li>
               );
             })}
           </ul>
         )}
       </Section>
+
+      {vps && (
+        <>
+          <BuyNumberDialog accountId={accountId} open={buyOpen} onClose={() => setBuyOpen(false)} onBought={() => loadStatus().then(fetchLiveNumbers)} />
+          <ReleaseNumberDialog accountId={accountId} number={releasing} onClose={() => setReleasing(null)} onReleased={() => loadStatus().then(fetchLiveNumbers)} />
+        </>
+      )}
 
       <Dialog open={recoverOpen} onOpenChange={(open) => { if (!recovering) setRecoverOpen(open); }}>
         <DialogContent className="sm:max-w-[480px]">
@@ -476,6 +545,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
         </Section>
       )}
 
+      {vps ? <CallHandlingSection accountId={accountId} canEdit={canEdit} /> : (
       <Section title="Voice, Voicemail & Missed Call Text-Back" description="Configure call timeout duration, voicemail message, and automated text-back when an incoming call is missed.">
         <div className="space-y-4 pt-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -555,6 +625,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
           )}
         </div>
       </Section>
+      )}
     </div>
   );
 }

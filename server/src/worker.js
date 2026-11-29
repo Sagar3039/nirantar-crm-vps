@@ -26,6 +26,7 @@ import { pruneSiteVisits } from "./sites/repo.js";
 import { adminEventHandlers, startAdminWorker } from "./admin/register.js";
 import { startAppsWorker } from "./apps/register.js";
 import { startHeartbeat } from "./ops/status.js";
+import { startPhoneHealth } from "./phone/health.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -54,6 +55,8 @@ const workflows = createWorkflowScheduler({ pool, services: workflowServices(), 
 await workflows.start({ connect });
 // Conversations: "Schedule send" messages (src/conversations/scheduler.js).
 const scheduled = createScheduledRunner({ cx: conversationsCx, log: (m) => console.warn(`[scheduled] ${m}`) });
+// Phone System: hourly webhook check + repair of the numbers of sub-accounts on PostgreSQL (src/phone/health.js).
+const phoneHealth = startPhoneHealth(conversationsCx, { log: (m) => console.warn(m) });
 scheduled.start();
 const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] ${m}`) });
 const admin = startAdminWorker(pool, { log: (m) => console.warn(m) }); // audit retention, report roll-ups
@@ -75,6 +78,7 @@ const shutdown = async () => {
   await email.stop();
   await scheduled.stop();
   leadAds.stop();
+  phoneHealth.stop();
   calendarWorker.stop();
   billing.stop();
   admin.stop();
