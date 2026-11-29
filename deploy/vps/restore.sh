@@ -46,7 +46,7 @@ files_test() { # set
   files_list "$FILES_DIR" > /tmp/restore-files-live.txt
   files_list "$scratch/$(basename "$FILES_DIR")" > /tmp/restore-files-copy.txt
   if diff -q /tmp/restore-files-live.txt /tmp/restore-files-copy.txt >/dev/null; then
-    FRESULT="PASS ($(wc -l < /tmp/restore-files-copy.txt) files, paths / sizes / owners / modes / sha256 identical)"
+    FRESULT="PASS ($(grep -c "$(printf '	')" /tmp/restore-files-copy.txt) files, paths / sizes / owners / modes / sha256 identical)"
   else
     FRESULT="DIFF (files changed since backup, or restore incomplete):"; diff /tmp/restore-files-live.txt /tmp/restore-files-copy.txt | head -20 || true
   fi
