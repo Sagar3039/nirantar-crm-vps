@@ -33,7 +33,7 @@ for v in APP_PW API_PW STG_OWNER_PW STG_API_PW; do
 done
 
 # SQL goes in on stdin (never on a command line, so passwords do not show in `ps`).
-PSQL() { docker compose exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U postgres "$@"; }
+PSQL() { docker compose exec -T -e PGOPTIONS='-c client_min_messages=warning' postgres psql -X -q -v ON_ERROR_STOP=1 -U postgres "$@"; }
 
 # Cluster level: roles + staging database + who may connect where.
 PSQL -d postgres <<EOSQL
