@@ -26,6 +26,7 @@ import { pruneSiteVisits } from "./sites/repo.js";
 import { adminEventHandlers, startAdminWorker } from "./admin/register.js";
 import { startAppsWorker } from "./apps/register.js";
 import { startHeartbeat } from "./ops/status.js";
+import { messagingJobHandlers, startMessagingWorker } from "./conversations/messagingRegister.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -43,10 +44,10 @@ const calendarWorker = startCalendarWorker({ pool, config: loadConfig(), log: (m
 const appsWorker = startAppsWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // documents, ... (src/apps/register.js)
 const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler(), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers, ...appsWorker.handlers, ...membershipEventHandlers({ log: (m) => console.warn(`[memberships] ${m}`) }), ...adminEventHandlers()], log: (m) => console.warn(`[worker] ${m}`) });
 await worker.start({ connect });
-const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS }, log: (m) => console.warn(`[jobs] ${m}`) });
-await jobs.start({ connect });
-// Conversations context shared by the scheduled sender and the workflow SMS / WhatsApp steps (same sender rules).
+// Conversations context shared by the scheduled sender, bulk SMS / WhatsApp and the workflow SMS / WhatsApp steps (same sender rules).
 const conversationsCx = createConversationsContext({ pool, config: loadConfig() });
+const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS, ...messagingJobHandlers(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }) }, log: (m) => console.warn(`[jobs] ${m}`) });
+await jobs.start({ connect });
 registerWorkflowService("sms", createWorkflowSmsService(conversationsCx));
 // Email (campaigns, bulk email, staff notification emails); registers the workflow "email" / "templates" services first.
 const email = await startEmailWorker({ pool, connect, log: (m) => console.warn(`[email] ${m}`) });
@@ -56,6 +57,7 @@ await workflows.start({ connect });
 const scheduled = createScheduledRunner({ cx: conversationsCx, log: (m) => console.warn(`[scheduled] ${m}`) });
 scheduled.start();
 const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] ${m}`) });
+const messaging = startMessagingWorker(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }); // MSG91 queue, recordings sweep, text recovery, domain checks
 const admin = startAdminWorker(pool, { log: (m) => console.warn(m) }); // audit retention, report roll-ups
 const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices
 
@@ -77,6 +79,7 @@ const shutdown = async () => {
   leadAds.stop();
   calendarWorker.stop();
   billing.stop();
+  messaging.stop();
   admin.stop();
   appsWorker.stop();
   await jobs.stop();

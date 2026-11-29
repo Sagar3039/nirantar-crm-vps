@@ -30,6 +30,7 @@ import * as repo from "./repo.js";
 import * as M from "./model.js";
 import { performSmsSend, SendError } from "./send.js";
 import { callControl, voiceToken } from "./voice.js";
+import { auditPlayback } from "../recordings/index.js";
 
 const VIEW = { module: "conversations", action: "view" };
 const WRITE = { module: "conversations", action: "edit" };
@@ -419,6 +420,8 @@ export function conversationsRoutes(api, { pool, HttpError, guard, cx }) {
     if (upstream.status === 404) throw new HttpError(404, "not-found", "This recording is no longer available from Twilio.");
     if (!upstream.ok) throw new HttpError(502, "unavailable", "Could not fetch the recording from Twilio.");
     const buf = Buffer.from(await upstream.arrayBuffer());
+    // recordingAudio's audit: one entry per person, recording, UTC day and play / download
+    await auditPlayback(pool, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, uid: ctx.uid, actor: { uid: ctx.uid, profile: ctx.profile, token: ctx.token }, rec, dl: flag(req.query?.dl) });
     reply.header("content-type", upstream.headers.get("content-type") || "audio/mpeg").header("cache-control", "private, no-store").header("x-content-type-options", "nosniff");
     if (flag(req.query?.dl)) reply.header("content-disposition", `attachment; filename="${rec.kind === "voicemail" ? "voicemail" : "call"}-${sid}.mp3"`);
     return reply.send(buf);

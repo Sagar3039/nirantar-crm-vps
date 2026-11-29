@@ -4,7 +4,10 @@ import {
   getAggregateFromServer, count, sum, average,
 } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
-import { callConversations } from "@/lib/conversationsApi";
+import { callConversations, usesPostgresConversations } from "@/lib/conversationsApi";
+import { pgRequest } from "@/lib/contactsApi";
+import { recordingsQuery } from "@/lib/messagingApiModel";
+import { backendEnv } from "@/lib/backendEnv";
 import { isAgencyOwnerHere } from "@/lib/permissions";
 import {
   DEFAULT_PAGE_SIZE, EXPORT_MAX_ROWS, planRecordingQuery, degradePlan, whereClausesFor, matchesClientFilters,
@@ -100,6 +103,22 @@ export async function fetchRecordingBlob(recordingSid, options) {
     blobCache.set(recordingSid, cached);
     return cached;
   }
+  const pgAccount = pgOwner.get(recordingSid);
+  if (pgAccount) {
+    // VPS: a short-lived signed link (GET /v1/accounts/:a/recordings/:sid/link), then the audio itself without a token
+    const link = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(pgAccount)}/recordings/${encodeURIComponent(recordingSid)}/link`, { query: download ? { dl: "1" } : {} });
+    const base = String(backendEnvUrl()).replace(/\/+$/, "");
+    const res = await fetch(`${base}${link.url}`, { signal });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body?.error?.message || `Could not load the recording (${res.status}).`);
+    }
+    const blob = new Blob([await res.arrayBuffer()], { type: res.headers.get("content-type") || "audio/mpeg" });
+    blobCache.delete(recordingSid);
+    blobCache.set(recordingSid, blob);
+    while (blobCache.size > BLOB_CACHE_MAX) blobCache.delete(blobCache.keys().next().value);
+    return blob;
+  }
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error("Please sign in again to play recordings.");
 
@@ -127,10 +146,27 @@ export function forgetRecordingBlobs(recordingSids) {
 }
 
 const activityCache = new Map(); // callSid -> { disposition, notes } | null
+// Recordings of sub-accounts whose conversations are on the VPS: sid / call sid -> sub-account (audio, call details).
+const pgOwner = new Map();
+const backendEnvUrl = () => backendEnv.VITE_CRM_API_URL || "";
+const rememberPg = (accountId, items) => {
+  for (const r of items) {
+    pgOwner.set(r.recording_sid || r.id, accountId);
+    if (r.call_sid) pgOwner.set(`call:${r.call_sid}`, accountId);
+  }
+  return items;
+};
+const pgRecording = (r) => sanitizeRecording({ id: r.recording_sid, ...r });
+async function pgPage(filters, cursor, pageSize) {
+  const r = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(filters.accountId)}/recordings`, { query: recordingsQuery(filters, { cursor, limit: pageSize }) });
+  const items = rememberPg(filters.accountId, (r.recordings || []).map(pgRecording));
+  return { items, cursor: r.nextCursor || null, hasMore: Boolean(r.nextCursor), degraded: false };
+}
 const contextCache = new Map(); // accountId -> { settings, timeZone, name }
 
 /** Drops cached audio and call details (call on sign-out so the next person can't replay them). */
 export function clearRecordingCache() {
+  pgOwner.clear();
   blobCache.clear();
   activityCache.clear();
   contextCache.clear();
@@ -185,6 +221,7 @@ async function pageWithPlan(accountId, plan, cursor, pageSize) {
 export async function fetchRecordingsPage(filters = {}) {
   const { accountId, cursor = null, pageSize = DEFAULT_PAGE_SIZE } = filters;
   if (!accountId) throw new Error("accountId is required");
+  if (usesPostgresConversations(accountId)) return pgPage(filters, cursor, pageSize);
   const plan = planFor(filters);
   try {
     return { ...(await pageWithPlan(accountId, plan, cursor, pageSize)), degraded: Boolean(filters.degraded) };
@@ -202,6 +239,14 @@ export async function fetchRecordingsPage(filters = {}) {
 export function subscribeFirstPage(filters, onNext, onError) {
   const { accountId, pageSize = DEFAULT_PAGE_SIZE } = filters || {};
   if (!accountId) return () => {};
+  if (usesPostgresConversations(accountId)) {
+    // the VPS list is read again every 20 s while the page is open (no live listener)
+    let stopped = false;
+    const load = () => pgPage(filters, null, pageSize).then((r) => { if (!stopped) onNext(r); }).catch((err) => { if (!stopped) onError?.(err); });
+    load();
+    const timer = setInterval(load, 20000);
+    return () => { stopped = true; clearInterval(timer); };
+  }
   let unsubscribe = () => {};
   let stopped = false;
   const listen = (plan, degraded) => {
@@ -262,6 +307,9 @@ export async function fetchAllRecordings(filters, { max = EXPORT_MAX_ROWS, onPro
 export async function fetchRecordingStats(filters = {}) {
   const { accountId } = filters;
   if (!accountId) return null;
+  if (usesPostgresConversations(accountId)) {
+    return pgRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/recordings/stats`, { query: recordingsQuery(filters) });
+  }
   const plan = planFor(filters);
   if (plan.hasClientFilters) return null;
   const agg = (server, spec) => getAggregateFromServer(buildQuery(accountId, server), spec).then((s) => s.data());
@@ -287,6 +335,16 @@ export async function fetchRecordingStats(filters = {}) {
 /** One recording by id (for deep links). Null when it doesn't exist or belongs to another sub-account. */
 export async function getRecording(accountId, recordingId) {
   if (!accountId || !recordingId) return null;
+  if (usesPostgresConversations(accountId)) {
+    try {
+      const r = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/recordings/${encodeURIComponent(recordingId)}`);
+      if (r.call && r.recording?.call_sid) activityCache.set(r.recording.call_sid, r.call);
+      return rememberPg(accountId, [pgRecording(r.recording)])[0];
+    } catch (err) {
+      if (err?.status === 404) return null;
+      throw err;
+    }
+  }
   const snap = await getDoc(doc(db, COLLECTION, recordingId));
   if (!snap.exists()) return null;
   const rec = toRecording(snap);
@@ -297,6 +355,18 @@ export async function getRecording(accountId, recordingId) {
 export async function fetchCallActivity(callSid) {
   if (!callSid) return null;
   if (activityCache.has(callSid)) return activityCache.get(callSid);
+  const pgAccount = pgOwner.get(`call:${callSid}`);
+  if (pgAccount) {
+    try {
+      const r = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(pgAccount)}/messages/${encodeURIComponent(`call_${callSid}`)}`);
+      const a = r.message || {};
+      const result = { disposition: typeof a.disposition === "string" ? a.disposition : "", notes: typeof a.notes === "string" ? a.notes : "" };
+      activityCache.set(callSid, result);
+      return result;
+    } catch {
+      return null;
+    }
+  }
   let result = null;
   try {
     const snap = await getDoc(doc(db, "Activity", `call_${callSid}`));

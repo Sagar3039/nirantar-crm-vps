@@ -20,6 +20,7 @@ import { engine, contactRules, taskRules, webhookRules, types, render, netGuard 
 import { automationDoc, contactName, failStep, memberName, displayName } from "./model.js";
 import { accountTimeZone, activeTeamMember, assigneeAliases, mergeContextFor, renderFor, resolveOwnerChoice, userCanAccessSubAccount, loadUser } from "./context.js";
 import { enroll, stopRun } from "./enroll.js";
+import { billingHooksFor } from "../billing/hooks.js";
 
 const A = engine.ACTION_TYPES;
 const X = types.EXTRA_ACTION_TYPES;
@@ -474,6 +475,16 @@ const webhookAction = {
     }
   },
   async send(x, spec) {
+    // Premium workflow action (webhooks.js chargePremiumAction): metered before the request; the step key makes a
+    // retried step free. Test runs are not charged. A billing refusal fails the step.
+    const hooks = x.isTest ? null : x.services.billing !== undefined ? x.services.billing : billingHooksFor(x.db);
+    if (hooks?.chargePremiumAction) {
+      try {
+        await hooks.chargePremiumAction(x.run.automation.sub_account_id, `wf:${x.key}`);
+      } catch (err) {
+        failStep(err.message);
+      }
+    }
     const res = await x.services.http.request({ url: spec.url.toString(), method: spec.method, headers: spec.headers, body: spec.body });
     checkStatus(res, "Webhook");
     return { status: res.status, data: parseJson(res), host: spec.url.host, method: spec.method };

@@ -15,6 +15,7 @@
  *      address the sender asked for becomes the Reply-To and the email comes from EMAIL_FROM
  * Errors: .retryable (throttling, quota, 5xx), .isStepFailure (the workflow step fails with the message), .suppressed.
  */
+import { createSenderResolver } from "./identities.js";
 import { newId } from "../lib/ids.js";
 import * as F from "../files/store.js";
 
@@ -88,7 +89,7 @@ const UNMETERED = UNMETERED_EMAIL;
  * platform's SES account, so it is billed like Firebase's platform-key emails (whoPays "platform_email_key"), unless
  * EMAIL_BILLING_ACCOUNT=customer (metered at 0 for reporting only).
  */
-export function createEmailService({ pool, transport, files = null, env = process.env, now = () => Date.now(), billing = undefined } = {}) {
+export function createEmailService({ pool, transport, files = null, env = process.env, now = () => Date.now(), billing = undefined, senders = undefined } = {}) {
   if (!transport) return null;
   const meter = billing !== undefined ? billing : billingHooksFor(pool, { BILLING_METERING: process.env.BILLING_METERING, ...env });
   const billingAccount = String(env.EMAIL_BILLING_ACCOUNT || "platform").toLowerCase() === "customer" ? "customer" : "platform";
@@ -124,12 +125,24 @@ export function createEmailService({ pool, transport, files = null, env = proces
     return rows[0]?.reason || null;
   }
 
-  /** The From we may use, and the Reply-To that carries an address we may not send from. */
-  function senderFor(from, replyTo) {
-    const want = emailKey(from);
-    if (!want || !isValidEmail(want)) return { from: defaultFrom, replyTo };
-    if (fromDomains.has(want.split("@")[1])) return { from: want, replyTo };
-    return { from: defaultFrom, replyTo: replyTo || want };
+  // Per-sub-account sender identities (src/email/identities.js): the workspace's From on a domain it verified.
+  const senderInfo = senders !== undefined ? senders : createSenderResolver(pool);
+
+  /**
+   * The From we may use, and the Reply-To that carries an address we may not send from (emailSender.resolveSender,
+   * platform carrier): the asked-for From, else the workspace's saved From; used as is on a platform domain
+   * (EMAIL_FROM_DOMAINS) or a domain this workspace (or its agency) verified, else the platform sender with the wanted
+   * address as Reply-To. The workspace's saved sender name / Reply-To fill in what the message leaves empty.
+   */
+  async function senderFor(accountId, from, replyTo) {
+    const info = accountId && senderInfo ? await senderInfo.load(accountId).catch(() => null) : null;
+    const want = emailKey(from) || info?.fromEmail || "";
+    const rt = replyTo || info?.replyTo || null;
+    const name = info?.ownName || undefined;
+    if (!want || !isValidEmail(want)) return { from: defaultFrom, replyTo: rt, name };
+    const domain = want.split("@")[1];
+    if (fromDomains.has(domain) || info?.verified?.has(domain)) return { from: want, replyTo: rt, name };
+    return { from: defaultFrom, replyTo: rt || want, name };
   }
 
   async function claim(row, key) {
@@ -168,7 +181,7 @@ export function createEmailService({ pool, transport, files = null, env = proces
     if (max24h && (await sentLast24h()) >= max24h) {
       throw Object.assign(new Error(`Email not sent: the ${max24h.toLocaleString("en-US")} emails per 24 hours allowed by Amazon SES are used up. It is sent later.`), { retryable: true, quota: true });
     }
-    const sender = senderFor(msg.from, msg.replyTo && isValidEmail(msg.replyTo) ? msg.replyTo : null);
+    const sender = await senderFor(accountId, msg.from, msg.replyTo && isValidEmail(msg.replyTo) ? msg.replyTo : null);
     const id = `em_${newId()}`;
     const tags = { ...(msg.tags || {}), category, ...(accountId ? { sub_account_id: accountId } : {}), ...(msg.recipientId ? { recipient_id: msg.recipientId } : {}), message_ref: id };
     const c = await claim({ id, accountId, category, recipientId: msg.recipientId || null, to, from: sender.from, subject, tags }, msg.idempotencyKey ? String(msg.idempotencyKey).slice(0, 300) : null);
@@ -195,7 +208,7 @@ export function createEmailService({ pool, transport, files = null, env = proces
     let result;
     try {
       result = await transport.send({
-        from: sender.from, fromName: msg.fromName, to, replyTo: sender.replyTo, subject, html, text: msg.text || null,
+        from: sender.from, fromName: msg.fromName || sender.name || msg.fromName, to, replyTo: sender.replyTo, subject, html, text: msg.text || null,
         headers: cleanMailHeaders(msg.headers), tags, attachments: Array.isArray(msg.attachments) ? msg.attachments : [],
       });
     } catch (err) {
@@ -211,6 +224,7 @@ export function createEmailService({ pool, transport, files = null, env = proces
 
   return {
     idempotent: true,
+    senders: senderInfo,
     provider: transport.provider || "ses",
     defaultFrom,
     send,

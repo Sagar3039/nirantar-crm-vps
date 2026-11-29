@@ -18,7 +18,7 @@
  *  - record* never throw: metering must never break a send that already happened.
  */
 import { core, BillingError, whoPaysRules } from "./core.js";
-import { assertCanSend, authorizeUsage, recordUsage, refundFailedMessage as refundFailed, usagePolicy, voidUsage } from "./metering.js";
+import { assertCanSend, authorizeUsage, meterPremiumAction, recordUsage, refundFailedMessage as refundFailed, usagePolicy, voidUsage } from "./metering.js";
 
 const MAX_CALL_SECONDS = 4 * 3600;
 const OK_TTL_MS = 30 * 1000;
@@ -130,8 +130,20 @@ export function createBillingHooks(pool, { log = (m) => console.warn(m), now = (
     }
   }
 
+  /** hooks.chargePremiumAction: a billing refusal fails the step; any other error only logs (the action still runs). */
+  async function chargePremiumAction(accountId, ref) {
+    try {
+      return await meterPremiumAction(pool, accountId, ref, { now: now() });
+    } catch (err) {
+      if (err instanceof BillingError) throw err;
+      log(`[billing] premium action not metered (${accountId}, ${ref}): ${err?.message}`);
+      return null;
+    }
+  }
+
   return {
     checkCanSend,
+    chargePremiumAction,
     checkNotLocked: (accountId) => checkCanSend(accountId, { wallet: false }),
     releaseUsage,
     callGate,

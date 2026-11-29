@@ -75,7 +75,7 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
     } catch (err) {
       if (err instanceof BillingError) throw billingRefusal(err);
       if (err instanceof SendError || typeof err?.code !== "string") throw err;
-      throw new SendError(STATUS_OF[err.code] || 400, err.code, err.message, err.details || null);
+      throw new SendError(PROVIDER_STATUS[err.code] || 400, err.code, err.message, err.details || null);
     }
     if (viaMsg91) return { ...viaMsg91, formattedFrom: null, fromSource: "msg91", cred: null };
   }
@@ -137,6 +137,7 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
   return { sid: result.sid, status: result.status, formattedTo, formattedFrom, fromSource, isWhatsApp, cred };
 }
 
+const PROVIDER_STATUS = { "invalid-argument": 400, "failed-precondition": 412, "permission-denied": 403, "not-found": 404, unavailable: 503, "resource-exhausted": 429 };
 const CHANNEL_LABEL = { sms: "SMS", mms: "MMS", whatsapp: "WhatsApp", email: "Email" };
 
 /**

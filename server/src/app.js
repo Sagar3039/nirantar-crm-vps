@@ -22,6 +22,7 @@ import { cleanTags, tagKey } from "./lib/tags.js";
 import { cleanRow } from "./lib/importModel.js";
 import { createConversationsContext } from "./conversations/context.js";
 import { conversationsRoutes } from "./conversations/routes.js";
+import { registerMessagingApi, registerMessagingPublic } from "./conversations/messagingRegister.js";
 import { webhookRoutes } from "./conversations/webhooks.js";
 import { createWorkflowSmsService } from "./conversations/workflowSms.js";
 import { workflowServices } from "./workflows/services.js";
@@ -238,6 +239,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   registerBillingPublic(app, { pool, config, HttpError }); // public pay page + Razorpay webhook (src/billing/register.js)
   registerAdminPublic(app, { pool, config, HttpError }); // invite preview + platform status (src/admin/register.js)
   registerAppsPublic(app, { pool, config }); // documents signing page, ... (src/apps/register.js, docs/vps/APPS.md)
+  registerMessagingPublic(app, { pool, cx: conversationsCx, config }); // recording audio links, MSG91 reports, trigger links
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 
@@ -276,6 +278,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
 
     /* conversations, SMS, voice (src/conversations/routes.js) */
     conversationsRoutes(api, { pool, HttpError, guard, cx: conversationsCx });
+    // recordings page, SMS provider, bulk SMS / WhatsApp, trigger links, text recovery, email identities
+    registerMessagingApi(api, { pool, HttpError, guard, cx: conversationsCx, email: marketingCx.email, config });
     opportunityRoutes(api, { pool, guard, HttpError });
     apiKeyRoutes(api, { pool, identity, HttpError });
     calendarRoutes(api, { calendars, guard, HttpError });

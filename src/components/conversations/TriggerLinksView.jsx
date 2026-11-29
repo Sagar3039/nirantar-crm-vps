@@ -12,9 +12,18 @@ import {
 } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { localDayKey } from "@/lib/localeDefaults";
+import { usesPostgresConversations } from "@/lib/conversationsApi";
+import { pgRequest } from "@/lib/contactsApi";
+import { backendEnv } from "@/lib/backendEnv";
 
 const PAGE_SIZE = 20;
 const scoped = (coll, accountId, ...extra) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })));
+
+// Sub-accounts whose conversations are on the VPS keep their links there (server/src/conversations/triggerLinks.js).
+const pgPath = (accountId, rest = "") => `/v1/accounts/${encodeURIComponent(accountId)}/trigger-links${rest}`;
+const linkUrlFor = (accountId, key) => (usesPostgresConversations(accountId)
+  ? `${String(backendEnv.VITE_CRM_API_URL || "").replace(/\/+$/, "")}/v1/hooks/links/${encodeURIComponent(key)}`
+  : triggerLinkUrl(key));
 
 const copy = async (text, label) => {
   try { await navigator.clipboard.writeText(text); toast.success(`${label} copied`); } catch { toast.error("Could not copy - select it and copy manually."); }
@@ -38,7 +47,10 @@ export default function TriggerLinksView({ accountId }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [l, c] = await Promise.all([scoped("TriggerLink", accountId), scoped("TriggerLinkClick", accountId, limit(1000))]);
+      const pg = usesPostgresConversations(accountId);
+      const [l, c] = pg
+        ? await Promise.all([pgRequest("GET", pgPath(accountId)).then((r) => r.links || []), pgRequest("GET", pgPath(accountId, "/clicks")).then((r) => r.clicks || [])])
+        : await Promise.all([scoped("TriggerLink", accountId), scoped("TriggerLinkClick", accountId, limit(1000))]);
       setLinks(l.sort((a, b) => String(b.created_date).localeCompare(String(a.created_date))));
       setClicks(c.sort((a, b) => String(b.clicked_at).localeCompare(String(a.clicked_at))));
       setLoadError(false);
@@ -69,7 +81,11 @@ export default function TriggerLinksView({ accountId }) {
     if (error) return toast.error(error);
     setSaving(true);
     try {
-      if (modal.mode === "edit") {
+      if (usesPostgresConversations(accountId)) {
+        if (modal.mode === "edit") await pgRequest("PATCH", pgPath(accountId, `/${encodeURIComponent(modal.link.id)}`), { body: { name, target_url: url } });
+        else await pgRequest("POST", pgPath(accountId), { body: { name, target_url: url } });
+        toast.success(modal.mode === "edit" ? "Link updated - messages already sent keep working and now go to the new address." : "Link created");
+      } else if (modal.mode === "edit") {
         await updateDoc(doc(db, "TriggerLink", modal.link.id), { name, target_url: url });
         toast.success("Link updated - messages already sent keep working and now go to the new address.");
       } else {
@@ -98,7 +114,8 @@ export default function TriggerLinksView({ accountId }) {
     });
     if (!ok) return;
     try {
-      await deleteDoc(doc(db, "TriggerLink", link.id));
+      if (usesPostgresConversations(accountId)) await pgRequest("DELETE", pgPath(accountId, `/${encodeURIComponent(link.id)}`));
+      else await deleteDoc(doc(db, "TriggerLink", link.id));
       setLinks((p) => p.filter((l) => l.id !== link.id));
       toast.success("Link deleted");
     } catch (err) {
@@ -200,7 +217,7 @@ export default function TriggerLinksView({ accountId }) {
                       <td className={cn(td, "whitespace-nowrap text-[12.5px] text-ink-3 tabular-nums")}>{l.created_date ? new Date(l.created_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—"}</td>
                       <td className={cn(td, "text-right whitespace-nowrap")}>
                         <div className="flex items-center justify-end gap-1">
-                          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-ink" aria-label="Copy tracked URL (clicks are counted but not tied to a contact)" title="Copy tracked URL (clicks are counted but not tied to a contact)" onClick={() => copy(triggerLinkUrl(l.key), "Tracked URL")}>
+                          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-ink" aria-label="Copy tracked URL (clicks are counted but not tied to a contact)" title="Copy tracked URL (clicks are counted but not tied to a contact)" onClick={() => copy(linkUrlFor(accountId, l.key), "Tracked URL")}>
                             <Link2 aria-hidden="true" className="!size-3.5" />
                           </Button>
                           <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-ink" aria-label={`Edit ${l.name}`} title="Edit" onClick={() => openModal("edit", l)}>

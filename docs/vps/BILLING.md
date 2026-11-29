@@ -88,5 +88,6 @@ Outbox suppressed (no workflows), idempotent, `--sub-account` aware. Stripe-mana
   (`set_addon`), plan-change preview with proration quote UI, sandbox / time travel, GSTR-1 export, platform credit notes.
 - Payment-link checkout (links are shown; paying online needs Razorpay), Stripe legacy data is read-only.
 - Usage call sites: conversations / email / workflows do not call `recordUsage` / `assertCanSend` yet (hooks ready).
+- Premium workflow actions (custom webhook step) are metered as `workflow_premium` (MESSAGING_GAPS.md section 7).
 - Purge does not delete Firebase Auth logins (no Admin credentials) and is off by default.
 - Sub-account create / pause / delete (lifecycle callable) stays on Firebase with the tenancy writes.

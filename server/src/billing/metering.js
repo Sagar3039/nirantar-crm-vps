@@ -315,6 +315,22 @@ export async function assertCanSend(pool, accountId, { wallet = true, service = 
   return { billed, wallet_checked: true, available_micros: ag.available, unit_micros: units > 0 ? Math.round(need / units) : need };
 }
 
+/**
+ * service.meterPremiumAction: one premium workflow action (custom webhook) of a sub-account. Needs the agency's
+ * "Workflow Premium Actions" add-on (feature workflow_premium); prepaid (authorize) at the rate card's 0.01 USD per
+ * execution, always a platform fee (whoPays PLATFORM_SERVICES). `ref` makes a retried step free.
+ */
+export async function meterPremiumAction(pool, accountId, ref, { now = Date.now() } = {}) {
+  const payer = await payerFor(pool, accountId, now);
+  if (!payer) return { skipped: "no_agency" };
+  const { rows } = await pool.query("SELECT status FROM agencies WHERE id = $1", [payer.agencyId]);
+  const access = core.accessFor(payer.agency, now, { platformSuspended: rows[0]?.status === "suspended" });
+  if (access.state === "restricted" || access.state === "setup_required") throw new BillingError("failed-precondition", "Your agency subscription is inactive.");
+  if (!access.features?.workflow_premium) throw new BillingError("permission-denied", "Premium workflow actions need the Workflow Premium Actions add-on (Agency → Add-Ons).");
+  await assertCanSend(pool, accountId, { service: "workflow_premium", account: "platform", units: 1, now });
+  return authorizeUsage(pool, { accountId, category: "workflow_premium", units: 1, originKey: ref, account: "platform", direction: "outbound" }, { now });
+}
+
 /** Monthly usage, newest first (Firebase getUsage shape). A sub-account sees what it was charged, never the base cost. */
 export async function getUsage(db, agencyId, { periods = 6, accountId = null, now = Date.now() } = {}) {
   const keys = [];

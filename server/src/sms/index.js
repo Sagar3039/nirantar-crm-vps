@@ -584,3 +584,23 @@ export function smsPublicRoutes(app, { cx, log = () => {} }) {
     s.get("/v1/hooks/msg91", handler);
   });
 }
+
+const SMS_STATUS = { "invalid-argument": 400, "failed-precondition": 412, "permission-denied": 403, "not-found": 404, unavailable: 503, "resource-exhausted": 429 };
+
+/** POST /v1/callables/smsSettings (the Firebase payload { accountId, action, ... }). Status for anyone with access. */
+export function smsSettingsRoutes(api, { guard, HttpError, cx }) {
+  api.post("/callables/smsSettings", async (req) => {
+    const d = req.body || {};
+    if (String(d.accountId || "").startsWith("agency_default")) throw new HttpError(400, "invalid-argument", "SMS provider settings belong to a sub-account. Open the sub-account's settings.");
+    const action = String(d.action || "status");
+    const ctx = await guard(req, d.accountId, { module: "conversations", action: action === "status" || action === "list_templates" ? "view" : "edit" });
+    const { isAdminOf } = await import("../auth/permissions.js");
+    const isAdmin = isAdminOf(ctx.profile, ctx.uid, ctx.accountId, ctx.subAccount);
+    try {
+      return await cx.smsProvider.settings(ctx, d, { isAdmin });
+    } catch (err) {
+      if (err instanceof SmsError) throw new HttpError(SMS_STATUS[err.code] || 400, err.code, err.message);
+      throw err;
+    }
+  });
+}

@@ -645,6 +645,13 @@ export async function upsertCallRecordingDoc(db, sid, d) {
     fromNumber: d.from_number, toNumber: d.to_number, agentUid: d.agent_uid, agentEmail: d.agent_email, recordingNotice: d.recording_notice,
     channels: d.channels, durationSeconds: d.duration_seconds, twilioAccountSid: d.twilio_account_sid, startedAt: d.created_date,
   });
+  // the legal hold and who started / paused / stopped it: a held recording must stay held (the retention sweep skips it)
+  const keep = {};
+  for (const k of ["legal_hold_reason", "legal_hold_set_at", "legal_hold_set_by", "legal_hold_set_by_email", "legal_hold_released_at", "legal_hold_released_by",
+    "legal_hold_released_by_email", "started_by_uid", "started_by_email", "paused_by_uid", "paused_at", "resumed_by_uid", "resumed_at", "stopped_by_uid", "stopped_at", "stuck_resolved_at"]) {
+    if (d[k] !== undefined && d[k] !== null) keep[k] = d[k];
+  }
+  await db.query("UPDATE call_recordings SET legal_hold = $2, data = data || $3::jsonb WHERE recording_sid = $1", [sid, d.legal_hold === true, JSON.stringify(keep)]);
 }
 
 export function recordingDoc(r) {

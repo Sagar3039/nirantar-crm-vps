@@ -122,15 +122,11 @@ meanwhile stay in PostgreSQL; exporting them back is a deliberate owner step.
 
 - Billing hooks: wallet prepay / usage records / refunds of failed messages, call `timeLimit` (whoPays). Platform-paid
   Twilio sub-accounts must wait for phase 9; customer-paid ones lose only the usage totals.
-- SMS provider routing: MSG91 / India DLT templates and the promotional queue; WhatsApp on the Meta Cloud API
-  (Twilio WhatsApp works).
-- Hourly inbound recovery (`sms/inboundHealth.js`: compares Twilio's log with what was saved). A save failure answers
-  500 so it shows in Twilio's debugger, but is not re-fetched.
-- Bulk SMS reply / delivery counts (`CampaignRecipient`, `BulkAction.stats`); bulk messaging itself is on Firebase.
-- Audit log entry "Message sent" (the outbox has `message.created`; no audit handler for messages yet).
-- Merge tags: contact / user / location basics only (no custom values, custom fields, trigger links).
+- Closed in branch `gaps-messaging` (docs/vps/MESSAGING_GAPS.md): MSG91 / India DLT + promotional queue, hourly inbound
+  recovery (no webhook repair), bulk SMS / WhatsApp with delivery / reply counters, "Message Sent" audit entries, merge
+  tags with custom values / custom fields / trigger links, the recordings page (list, signed audio, delete, legal hold,
+  retention sweep, stuck reconcile, settings).
 - Email (send, inbound, scheduled email: refused on the VPS), live chat, Facebook, Instagram (phases 4 and 7).
-- Recordings page: list, delete, legal hold, retention sweep, stuck-recording reconcile, recording settings save.
 - Number management callables (buy / assign numbers, save credentials, webhook repair) stay on Firebase; a change
   there needs a re-import of `TwilioCredentials` (or the admin `PATCH /phone-system`).
 - Workflow SMS / WhatsApp on the VPS go through this module (`src/conversations/workflowSms.js`, registered with

@@ -15,6 +15,7 @@ import { tenancyCallable } from "@/lib/tenancyApi";
 import { appsCallableRoute } from "@/lib/appsApiModel";
 import { callVpsCallable } from "@/lib/appsApi";
 import { backendEnv } from "@/lib/backendEnv";
+import { messagingCallableRoute } from "@/lib/messagingApiModel";
 
 const REGION_OF = new Map();
 for (const [region, names] of Object.entries(regions)) {
@@ -37,7 +38,7 @@ export function httpsCallable(_functions, name, options) {
   const fn = sdkHttpsCallable(functionsFor(name), name, options);
   // Apps modules moved to the VPS (documents, reputation, AI agents: src/lib/appsApiModel.js flags) answer there.
   const call = (data) => {
-    const vps = appsCallableRoute(name, data, backendEnv);
+    const vps = appsCallableRoute(name, data, backendEnv) || messagingCallableRoute(name, data, backendEnv);
     if (vps) return callVpsCallable(vps, data);
     return fn(data).catch((err) => { throw tidyCallableError(err); });
   };

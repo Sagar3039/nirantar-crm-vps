@@ -70,7 +70,13 @@ function fixtures() {
     ConversationState: [rec("ConversationState", "S1_k1", { sub_account_id: "S1", contact_id: "k1", read_by: { u1: 1700000000000 }, last_read_at: 1700000000000, last_read_by: "u1", updated_at: T0 })],
     SmsInboundSeen: [rec("SmsInboundSeen", "SMseen1", { sub_account_id: "S1", at: T0, expires_at: FUTURE }), rec("SmsInboundSeen", "SMold", { sub_account_id: "S1", at: T0, expires_at: PAST })],
     ScheduledMessage: [rec("ScheduledMessage", "sm1", { sub_account_id: "S1", contact_id: "k1", channel: "sms", to: "+919876543210", body: "later", send_at: FUTURE, status: "scheduled", created_by: "u1", created_at: T0 })],
-    CallRecording: [rec("CallRecording", "RE1", { sub_account_id: "S1", call_sid: "CA1", kind: "call", trigger: "auto", status: "completed", direction: "outbound", from_number: "+15550001111", to_number: "+919876543210", duration_seconds: 12, channels: 2, created_date: T0 })],
+    CallRecording: [rec("CallRecording", "RE1", { sub_account_id: "S1", call_sid: "CA1", kind: "call", trigger: "auto", status: "completed", direction: "outbound", from_number: "+15550001111", to_number: "+919876543210", duration_seconds: 12, channels: 2, created_date: T0, legal_hold: true, legal_hold_reason: "Dispute" })],
+    TriggerLink: [rec("TriggerLink", "tl1", { sub_account_id: "S1", key: "ABCDEF123456", name: "Offer", target_url: "https://example.test/offer", click_count: 3, unique_click_count: 2, created_date: T0 })],
+    SmsProviderConfig: [rec("SmsProviderConfig", "S1", { sub_account_id: "S1", provider: "msg91", msg91_auth_key: "fixturemsg91key", webhook_token: "fixture-webhook-token", default_country_code: "91" })],
+    DltRegistry: [rec("DltRegistry", "S1", { sub_account_id: "S1", entity_id: "1201160000000000001", headers: ["ACMEIN"] })],
+    DltTemplate: [rec("DltTemplate", "S1_1207160000000000001", { sub_account_id: "S1", template_id: "1207160000000000001", name: "OTP", content: "Code {#var#}", category: "transactional", headers: ["ACMEIN"], msg91_template_id: "msgtpl00001", msg91_vars: ["otp"], active: true })],
+    EmailSettings: [rec("EmailSettings", "es1", { sub_account_id: "S1", mode: "platform", provider: "ses", from_email: "hi@acme.example", sender_name: "Acme", api_key: "fixture-sendgrid-key" })],
+    EmailDomain: [rec("EmailDomain", "acme.example", { domain: "acme.example", owner_key: "S1", sub_account_id: "S1", token: "tok123", verified: true, dkim_status: "SUCCESS" })],
     Automation: [
       rec("Automation", "wf1", { sub_account_id: "S1", name: "Welcome", status: "active", owner_uid: "u1", created_at: T0, updated_at: T0, enrolled_total: 3,
         triggers: [{ id: "t1", type: "inbound_webhook", config: { webhook_secret: "fixture-hook-secret" } }, { id: "t2", type: "tag_added", config: { tag: "new" } }], steps: [{ id: "s1", kind: "action", type: "add_tag", config: { tag: "x" } }], settings: {} }),
@@ -230,7 +236,7 @@ test("load: every table filled, no outbox events, recycle bin, tags, tenancy", a
   assert.deepEqual(await getLocks(db, "S2"), { users: false, all: true });
   // Firestore updateTime kept per document for the delta pass
   const ver = (await db.query("SELECT collection, count(*)::int n, min(update_time) t FROM import_doc_versions GROUP BY 1 ORDER BY 1")).rows;
-  assert.deepEqual(ver.map((v) => `${v.collection}:${v.n}`), ["Activity:4", "Agency:2", "Automation:1", "AutomationRun:1", "AutomationVersion:1", "CallRecording:1", "Company:1", "Contact:4", "ConversationState:1", "Course:1", "CustomField:2", "Deal:2", "Form:1", "Lesson:1", "LessonProgress:1", "Member:1", "MemberAccess:1", "MetaConnection:1", "Offer:1", "Pipeline:2", "RecycleBin:2", "ScheduledMessage:1", "Site:1", "SiteDomain:1", "SitePage:1", "SiteSlug:1", "SmsInboundSeen:1", "SubAccount:2", "SystemSettings:1", "TenantLock:1", "TwilioCredentials:2", "Users:1"]);
+  assert.deepEqual(ver.map((v) => `${v.collection}:${v.n}`), ["Activity:4", "Agency:2", "Automation:1", "AutomationRun:1", "AutomationVersion:1", "CallRecording:1", "Company:1", "Contact:4", "ConversationState:1", "Course:1", "CustomField:2", "Deal:2", "DltRegistry:1", "DltTemplate:1", "EmailDomain:1", "EmailSettings:1", "Form:1", "Lesson:1", "LessonProgress:1", "Member:1", "MemberAccess:1", "MetaConnection:1", "Offer:1", "Pipeline:2", "RecycleBin:2", "ScheduledMessage:1", "Site:1", "SiteDomain:1", "SitePage:1", "SiteSlug:1", "SmsInboundSeen:1", "SmsProviderConfig:1", "SubAccount:2", "SystemSettings:1", "TenantLock:1", "TriggerLink:1", "TwilioCredentials:2", "Users:1"]);
   assert.equal(ver[0].t.toISOString(), T0);
   const logo = (await db.query("SELECT logo_url FROM sub_accounts WHERE id = 'S1'")).rows[0].logo_url;
   assert.equal(logo, "/api/v1/files/accounts/S1/media/root/pic%201.png");
@@ -331,7 +337,21 @@ test("conversations, workflows, opportunities and intake: secrets sealed, pendin
   assert.equal((await db.query("SELECT last_read_by FROM conversation_states WHERE id = 'S1_k1'")).rows[0].last_read_by, "u1");
   assert.deepEqual((await db.query("SELECT message_sid FROM sms_inbound_seen")).rows.map((x) => x.message_sid), ["SMseen1"], "expired markers are not loaded");
   assert.equal((await db.query("SELECT status FROM scheduled_messages WHERE id = 'sm1'")).rows[0].status, "canceled", "Firebase still sends it");
-  assert.equal((await db.query("SELECT status FROM call_recordings WHERE recording_sid = 'RE1'")).rows[0].status, "completed");
+  const recRow = (await db.query("SELECT status, legal_hold, data FROM call_recordings WHERE recording_sid = 'RE1'")).rows[0];
+  assert.equal(recRow.status, "completed");
+  assert.equal(recRow.legal_hold, true, "a held recording stays held (the retention sweep skips it)");
+  assert.equal(recRow.data.legal_hold_reason, "Dispute");
+  assert.deepEqual((await db.query("SELECT lower(key) AS key, click_count FROM trigger_links WHERE id = 'tl1'")).rows[0], { key: "abcdef123456", click_count: 3 });
+  const smsCfg = (await db.query("SELECT * FROM sms_provider_configs WHERE sub_account_id = 'S1'")).rows[0];
+  assert.equal(smsCfg.provider, "msg91");
+  assert.ok(!JSON.stringify(smsCfg).includes("fixturemsg91key") && !JSON.stringify(smsCfg).includes("fixture-webhook-token"), "MSG91 key and token sealed");
+  assert.equal(createSecretBox(process.env.CREDENTIALS_KEY).open(smsCfg.msg91_auth_key_enc), "fixturemsg91key");
+  assert.equal((await db.query("SELECT msg91_template_id FROM dlt_templates WHERE id = 'S1_1207160000000000001'")).rows[0].msg91_template_id, "msgtpl00001");
+  assert.equal((await db.query("SELECT entity_id FROM dlt_registry WHERE sub_account_id = 'S1'")).rows[0].entity_id, "1201160000000000001");
+  const es = (await db.query("SELECT * FROM email_sender_settings WHERE sub_account_id = 'S1'")).rows[0];
+  assert.equal(es.from_email, "hi@acme.example");
+  assert.ok(!JSON.stringify(es).includes("fixture-sendgrid-key"));
+  assert.equal((await db.query("SELECT verified FROM email_domains WHERE domain = 'acme.example'")).rows[0].verified, false, "re-verified on the VPS before use");
   const wf = (await db.query("SELECT * FROM automations WHERE id = 'wf1'")).rows[0];
   assert.equal(wf.status, "active");
   assert.deepEqual(wf.trigger_types.sort(), ["inbound_webhook", "tag_added"]);

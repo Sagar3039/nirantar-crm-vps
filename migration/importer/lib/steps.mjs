@@ -11,7 +11,10 @@
  *                  SmsInboundSeen          -> sms_inbound_seen (repo.markInboundSeen + the export's times; expired skipped)
  *                  ScheduledMessage        -> scheduled_messages (repo.upsertScheduledMessageDoc). Pending ones are loaded
  *                                             as "canceled" unless --keep-scheduled (cutover only): Firebase still sends them.
- *                  CallRecording           -> call_recordings (repo.upsertCallRecordingDoc)
+ *                  CallRecording           -> call_recordings (repo.upsertCallRecordingDoc, legal holds kept)
+ *                  TriggerLink             -> trigger_links (counters; clicks are not copied)
+ *                  SmsProviderConfig / DltRegistry / DltTemplate -> sms_provider_configs (key + token sealed) / dlt_registry / dlt_templates
+ *                  EmailSettings (from / name / reply-to only, no keys) / EmailDomain (re-verified on the VPS) -> email_sender_settings / email_domains
  *   workflows      Automation              -> automations (+ automation_secrets for inbound-webhook secrets, never in doc)
  *                  AutomationVersion       -> automation_versions
  *                  AutomationRun           -> automation_runs: active runs (running / waiting) only, unless --all-runs
@@ -26,6 +29,9 @@ import { upsertSql, runUpsert } from "./db.mjs";
 import * as convRepo from "../../../server/src/conversations/repo.js";
 import { activityRowFromDoc } from "../../../server/src/conversations/model.js";
 import { createSecretBox } from "../../../server/src/lib/secretBox.js";
+import { upsertSmsProviderDoc, upsertDltRegistryDoc, upsertDltTemplateDoc } from "../../../server/src/sms/index.js";
+import { upsertTriggerLinkDoc } from "../../../server/src/conversations/triggerLinks.js";
+import { upsertEmailSettingsDoc, upsertEmailDomainDoc } from "../../../server/src/email/identities.js";
 import { engine } from "../../../server/src/workflows/engine.js";
 import { upsertFormDoc, upsertCustomFieldDoc, upsertLeadAdsPageDoc, upsertLeadAdsFormDoc } from "../../../server/src/repo/intake.js";
 
@@ -201,6 +207,58 @@ export async function loadConversations({ dir, client, ctx, report, usable, allo
       catch (e) { await client.query("ROLLBACK TO SAVEPOINT rec"); return { reject: `recording not stored (${String(e.message).slice(0, 80)})` }; }
     }
     return { sub: s.sub };
+  });
+  await each("TriggerLink", async (r, doc) => {
+    const s = scopeOf(doc, ctx);
+    if (s.reject || s.skip) return s;
+    if (!text(doc.key) || !text(doc.target_url)) return { reject: "missing key / target_url" };
+    if (client) await upsertTriggerLinkDoc(client, r.id, { ...doc, sub_account_id: s.sub, created_date: toIso(doc.created_date), last_clicked_at: toIso(doc.last_clicked_at) });
+    return { sub: s.sub };
+  });
+
+  const smsBox = client && usable("SmsProviderConfig") === "ok" && credentialsKey ? createSecretBox(credentialsKey) : null;
+  await each("SmsProviderConfig", async (r, doc) => {
+    const s = scopeOf({ ...doc, sub_account_id: doc.sub_account_id || r.id }, ctx);
+    if (s.reject || s.skip) return s;
+    if (client && !smsBox) throw new Error("CREDENTIALS_KEY is not set: the MSG91 key cannot be stored.");
+    if (client) await upsertSmsProviderDoc(client, smsBox, s.sub, { ...doc, sub_account_id: s.sub, updated_at: toIso(doc.updated_at) });
+    return { sub: s.sub };
+  });
+  await each("DltRegistry", async (r, doc) => {
+    const s = scopeOf({ ...doc, sub_account_id: doc.sub_account_id || r.id }, ctx);
+    if (s.reject || s.skip) return s;
+    if (client) await upsertDltRegistryDoc(client, s.sub, { ...doc, sub_account_id: s.sub, updated_at: toIso(doc.updated_at) });
+    return { sub: s.sub };
+  });
+  await each("DltTemplate", async (r, doc) => {
+    const s = scopeOf(doc, ctx);
+    if (s.reject || s.skip) return s;
+    if (!text(doc.template_id)) return { reject: "missing template_id" };
+    if (client) await upsertDltTemplateDoc(client, r.id, { ...doc, sub_account_id: s.sub, created_at: toIso(doc.created_at), updated_at: toIso(doc.updated_at) });
+    return { sub: s.sub };
+  });
+  await each("EmailSettings", async (r, doc) => {
+    const k = text(doc.sub_account_id);
+    if (!k) return { reject: "missing sub_account_id" };
+    if (isDefaultKey(k)) {
+      if (k === "agency_default") return { skip: "platform sender (set in the VPS environment)" };
+      if (ctx.onlySub && !agenciesOf.has(k.slice("agency_default:".length))) return { skip: "other agency" };
+    } else {
+      const s = scopeOf(doc, ctx);
+      if (s.reject || s.skip) return s;
+    }
+    if (client) await upsertEmailSettingsDoc(client, { ...doc, sub_account_id: k, updated_at: toIso(doc.updated_at) });
+    return { sub: isDefaultKey(k) ? null : k };
+  });
+  await each("EmailDomain", async (r, doc) => {
+    const owner = text(doc.owner_key) || text(doc.sub_account_id);
+    if (!owner || !text(doc.token)) return { reject: "missing owner_key / token" };
+    if (!isDefaultKey(owner)) {
+      const s = scopeOf({ ...doc, sub_account_id: owner }, ctx);
+      if (s.reject || s.skip) return s;
+    } else if (ctx.onlySub && !agenciesOf.has(owner.slice("agency_default:".length))) return { skip: "other agency" };
+    if (client) await upsertEmailDomainDoc(client, r.id, { ...doc, owner_key: owner, claimed_at: toIso(doc.claimed_at), checked_at: toIso(doc.checked_at) });
+    return { sub: isDefaultKey(owner) ? null : owner };
   });
   Object.assign(report.collections, out);
 }
