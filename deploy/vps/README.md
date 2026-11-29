@@ -13,7 +13,10 @@ it is copied to `/opt/nirantar/deploy` on the VPS.
 | Docker Engine + Compose v2 plugin | preinstalled | log rotation 10 MB x 3 in `/etc/docker/daemon.json` |
 | PostgreSQL 17 (`postgres:17`) | container `nirantar-postgres-1`, data `/srv/nirantar/pg/data` | config `postgres/postgresql.conf`; published on **127.0.0.1:5432 only** |
 | Caddy 2 (`caddy:2`) | container `nirantar-caddy-1`, ports 80, 443/tcp, 443/udp (HTTP/3) | automatic Let's Encrypt cert; config `caddy/Caddyfile` |
-| API | container `nirantar-api-1` | placeholder until the real API is deployed (see below) |
+| API (`nirantar-api:<tag>`, Node 22, Fastify) | containers `nirantar-api-N` + `nirantar-worker-1` | built on the VPS from `server/`; runtime role `nirantar_api` (DML only); see "Releases" |
+| Migrations | one-shot `docker compose run --rm migrate` | owner role `nirantar` (DDL); run by every release before the api is replaced |
+| Web app (Vite `dist/`) | `/opt/nirantar/web/releases/<tag>`, live = symlink `/opt/nirantar/web/current` | served by Caddy at `/` |
+| Staging | compose project `nirantar-staging` (`/opt/nirantar/deploy/staging`), DB `nirantar_staging` | `https://<site>/staging/api/*`; same Postgres and Caddy |
 | ufw | host | allow 22/tcp, 80/tcp, 443/tcp, 443/udp; deny everything else |
 | fail2ban | host | sshd jail, 5 failures / 10 min -> 1 h ban (via ufw) |
 | unattended-upgrades | host | security updates daily, **no automatic reboot** |
@@ -26,7 +29,26 @@ it is copied to `/opt/nirantar/deploy` on the VPS.
 Timezone: host `Asia/Kolkata`. Postgres session `timezone = 'UTC'` (store `timestamptz`,
 convert in the app), log timestamps in IST.
 
-Databases: `nirantar` (owner role `nirantar`, the app role) and `postgres` (superuser `postgres`).
+Databases and roles (`postgres/roles.sh`, idempotent, re-run by install.sh and every release):
+
+| Database | Owner role (DDL, migrations) | Runtime role (api + worker) |
+|---|---|---|
+| `nirantar` | `nirantar` | `nirantar_api`: CONNECT + SELECT/INSERT/UPDATE/DELETE, sequences, EXECUTE; no CREATE in `public`; connection limit 60 |
+| `nirantar_staging` | `nirantar_staging` | `nirantar_staging_api` (same grants; limit 20) |
+| `postgres` | superuser `postgres` (backups, admin) | |
+
+CONNECT is revoked from PUBLIC, so a role only reaches its own database (staging roles cannot open
+`nirantar`, and the reverse). Default privileges give the runtime role DML on every table a later
+migration creates.
+
+**Temporary `api_shim` schema** (until the API can skip its own `migrate()` on start): `server/src/index.js`
+runs `CREATE TABLE IF NOT EXISTS schema_migrations` at startup, which PostgreSQL refuses for a role
+without CREATE on the schema, even when the table exists. The runtime roles therefore get
+`search_path = api_shim, public`, where `api_shim.schema_migrations` is a read-only view of
+`public.schema_migrations`: the statement becomes a no-op and the API sees every migration as applied.
+The runtime role can create objects only in that otherwise empty schema. Remove it once the server has a
+switch (e.g. `MIGRATE_ON_START=false`):
+`DROP SCHEMA api_shim CASCADE; ALTER ROLE nirantar_api IN DATABASE nirantar RESET search_path;` (and the staging pair).
 Extensions in `nirantar` and `template1`: pg_trgm, citext, unaccent, pgcrypto, pg_stat_statements.
 
 ### SSH access
@@ -58,12 +80,15 @@ public ports. Postgres is published as `127.0.0.1:5432:5432` -- never change tha
 ## Secrets (paths only -- never in git)
 
 All root-owned, mode 600, directory `/etc/nirantar` mode 700. Created by `init-secrets.sh`
-(only if missing; it never overwrites or prints them).
+(only missing files / keys are added; it never overwrites or prints them).
 
 | File | Contents |
 |---|---|
-| `/etc/nirantar/postgres.env` | `POSTGRES_PASSWORD` (superuser), `APP_DB_PASSWORD` (role `nirantar`) |
-| `/etc/nirantar/api.env` | env for the API container: `DATABASE_URL`, `PORT`, `CORS_ORIGINS`, ... |
+| `/etc/nirantar/postgres.env` | `POSTGRES_PASSWORD` (superuser), `APP_DB_PASSWORD` (owner role `nirantar`) |
+| `/etc/nirantar/db-roles.env` | `API_DB_PASSWORD`, `STAGING_OWNER_DB_PASSWORD`, `STAGING_API_DB_PASSWORD` |
+| `/etc/nirantar/api.env` | production api + worker: `DATABASE_URL` (runtime role), `FIREBASE_PROJECT_ID=nirantarcrm`, `STREAM_SECRET`, `METRICS_TOKEN`, `CORS_ORIGINS`, ... (server/.env.example) |
+| `/etc/nirantar/migrate.env` | `DATABASE_URL` with the owner role (migrations only) |
+| `/etc/nirantar/staging-api.env`, `staging-migrate.env` | the same for staging (`PORT=8081`, its own `STREAM_SECRET`) |
 | `/etc/nirantar/backup.env` | `RCLONE_REMOTE`, `KEEP_DAILY`, `KEEP_WEEKLY`, `REMOTE_KEEP_DAYS` |
 | `/etc/nirantar/health.env` (optional) | `PUSH_URL` for an external push monitor |
 | `/root/.config/rclone/rclone.conf` (when configured) | off-server storage credentials |
@@ -77,49 +102,121 @@ re-run it with `docker compose exec postgres bash /docker-entrypoint-initdb.d/10
 | File | Purpose |
 |---|---|
 | `harden.sh` | idempotent host hardening: `user`, `system`, `sshd` steps |
-| `docker-compose.yml` | postgres + api (placeholder) + caddy |
-| `api.override.example.yml` | template for `docker-compose.override.yml` to deploy the real API |
+| `docker-compose.yml` | production: postgres, api, worker, migrate (one-shot), caddy |
+| `staging/docker-compose.yml` | staging project `nirantar-staging`: staging-api, staging-worker, staging-migrate |
 | `postgres/postgresql.conf`, `postgres/initdb/10-nirantar.sh` | DB tuning; role/db/extensions on first start |
-| `caddy/Caddyfile`, `www/index.html` | HTTPS site, `/api/*` -> `api:8080`, `/healthz`, placeholder page |
-| `init-secrets.sh` | generate `/etc/nirantar/*.env` if missing |
-| `install.sh` | (on VPS) secrets, dirs, systemd units, logrotate, `docker compose up -d` |
+| `postgres/roles.sh` | roles, staging DB, grants, `api_shim` (idempotent) |
+| `caddy/Caddyfile` | HTTPS site: `/api/*`, `/staging/api/*`, `/healthz`, the web app |
+| `www/index.html` | placeholder page (before the first web release) |
+| `init-secrets.sh` | generate missing `/etc/nirantar/*.env` files / keys |
+| `install.sh` | (on VPS) secrets, dirs, systemd units, logrotate, postgres + caddy up, roles, caddy reload |
+| `rollout.sh` | (on VPS) build image / web, migrate, rolling api restart with rollback, prune, status |
 | `push.sh` | (on PC) copy this folder to the VPS and run `install.sh` |
+| `release.sh` | (on PC) one-command release: push + build + migrate + rollout (+ web) |
 | `backup.sh`, `restore.sh` | backups and restores |
 | `health.sh`, `systemd/*` | health check and timers |
 
 ## Updating the box
 
-From the repo on your PC (Git Bash): `deploy/vps/push.sh` (or `deploy/vps/push.sh deploy@189.72.185.30`).
-It is safe to re-run; secrets and the VPS's own `docker-compose.override.yml` are kept.
+From the repo on your PC (Git Bash): `deploy/vps/push.sh` (default `deploy@189.72.185.30`).
+It is safe to re-run; secrets and the VPS's `.env` files (image tags) are kept, and the api/worker
+containers are not restarted (releases do that).
 Re-apply host hardening: `sudo /opt/nirantar/deploy/harden.sh system` (and `sshd`).
 
-## Deploying the API
+## Releases (API, worker, web app)
 
-The API (`server/` in this repo, Node >= 22, Fastify) must listen on `0.0.0.0:8080` and read
-its settings from env (`/etc/nirantar/api.env` is injected). Caddy forwards `/api/*`
-**unchanged** (the API sees `/api/...`); switch `handle` to `handle_path` in the Caddyfile to
-strip the prefix. `health.sh` probes `/api/health` (404 is tolerated until it exists).
+From the repo on the PC (Git Bash); only committed code is shipped (`git archive HEAD`):
 
-1. Get the code on the VPS, e.g. a read-only GitHub deploy key for `nirantar-crm-vps`:
-   `sudo git clone git@github.com:Sagar3039/nirantar-crm-vps.git /opt/nirantar/src`
-   (or build an image in CI and push to GHCR, then use option B in the example file).
-2. Add `server/Dockerfile` (e.g. `node:22-slim`, `npm ci --omit=dev`, `CMD ["node","src/index.js"]`).
-3. `sudo cp /opt/nirantar/deploy/api.override.example.yml /opt/nirantar/deploy/docker-compose.override.yml`
-4. Migrations: `cd /opt/nirantar/deploy && sudo docker compose run --rm api node src/db/migrate.js`
-5. `sudo docker compose up -d --build api` and check `curl https://srv2214325.hstgr.cloud/api/health`.
+```
+deploy/vps/release.sh                 # production: infra push + API image + web build + migrate + rollout
+deploy/vps/release.sh --staging       # staging API only
+deploy/vps/release.sh --tag <tag>     # promote an image / web build already on the VPS (e.g. what staging runs)
+deploy/vps/release.sh --no-web | --no-api | --no-push
+deploy/vps/release.sh --rollback [--staging]
+deploy/vps/release.sh --status
+```
+
+What happens (`rollout.sh` on the VPS, as root):
+
+1. Tag `YYYYMMDD-HHMM-<sha8>` (UTC). `server/` is streamed over SSH into `docker build` on the VPS
+   (`nirantar-api:<tag>`; no registry, no GitHub key on the box). The web app source (repo minus
+   server/, tests/, docs/, deploy/, migration/) is built on the VPS in a throwaway `node:22` container
+   with `VITE_APP_HOSTS=<site>` (so the app treats this host as its own, not as a customer's custom
+   domain) and `VITE_BUILD_ID=<tag>`; `VITE_CONTACTS_BACKEND` stays at its default (Firestore).
+2. `docker compose run --rm migrate` as the owner role, then `postgres/roles.sh` (grants for new tables).
+   A failed migration stops the release before anything else changes.
+3. A new api container is started next to the running one (`--scale api=2 --no-recreate`); both
+   answer `api:8080` while the new one warms up. When it is `healthy` the old one gets SIGTERM (15 s
+   grace) and is removed. Caddy retries a failed dial for up to 5 s (`lb_try_duration`), so a release
+   drops no plain requests (measured: 319/319 OK during a rollout); open SSE streams reconnect.
+4. `https://<site>/api/healthz` is checked through Caddy, then the worker is recreated and must stay up.
+5. Any failure in 3-4: the new container is removed or the previous tag is rolled out again
+   (automatic). The history is in `/var/lib/nirantar/releases.log`.
+6. Web: `/opt/nirantar/web/current` is switched atomically to the new build, then `/`, `/app.html`,
+   `/contacts`, `/login` must answer 200, otherwise the symlink goes back.
+7. Prune: the 3 newest api images and web builds are kept (plus whatever prod / staging run).
+
+Migrations must be backward compatible with the previous API version (a rollback does not undo them).
+`docker compose` commands for api/worker read the tag from `/opt/nirantar/deploy/.env` (`API_TAG`)
+and `/opt/nirantar/deploy/staging/.env` (`STAGING_API_TAG`). `push.sh` never copies `.env` files.
+
+### Routing (Caddyfile)
+
+| Path | Goes to |
+|---|---|
+| `/api/*` | `api:8080` with `/api` stripped (`/api/healthz` -> `/healthz`, `/api/v1/...` -> `/v1/...`), `flush_interval -1` |
+| `/staging/api/*` | `staging-api:8081`, prefix stripped, same options |
+| `/api/metrics`, `/staging/api/metrics` | 404 (internal only: backend network / `docker compose exec`) |
+| `/healthz` | Caddy itself |
+| everything else | the web app: existing file or cleanUrls (`/pricing` -> `pricing.html`), app prefixes and extension-less paths -> `/app.html`, missing files with an extension -> `/404.html` |
+
+Responses are compressed only for text / JSON / JS / CSS / SVG content types, never
+`text/event-stream`, so SSE is not buffered (verified: events sent 1 s apart arrive 1 s apart through
+Caddy). Cache headers follow firebase.json: `/assets/*` 1 year immutable, media 7 days, `/widget/*`
+5 min, robots/sitemap 1 h, everything else (HTML, `app.html`, `sw.js`, manifest) `no-cache`. The whole
+host sends `X-Robots-Tag: noindex` (it is a technical address, not the public site).
+
+### Staging
+
+- Compose project `nirantar-staging`, files in `/opt/nirantar/deploy/staging`, services `staging-api`
+  (port 8081 on the `web` network), `staging-worker`, `staging-migrate` (named so they never share the
+  `api` DNS name with production on the shared network).
+- Database `nirantar_staging` on the production Postgres container, roles `nirantar_staging` (owner) /
+  `nirantar_staging_api` (runtime), its own `STREAM_SECRET`; `CORS_ORIGINS` also allows
+  `http://localhost:5173` so a local `npm run dev` can use `VITE_CRM_API_URL=https://<site>/staging/api`.
+- URL: `https://srv2214325.hstgr.cloud/staging/api/healthz`. No staging web app (the front end has no
+  base-path support); test the API from a local dev build.
+- Included in the nightly backup (every non-template database is dumped).
 
 ### Rolling back
 
-- **API**: tag every image (`nirantar-api:<git-sha>` or GHCR tag). To roll back, set the previous
-  tag in `docker-compose.override.yml` and `sudo docker compose up -d api`. For a build-on-VPS
-  setup: `git -C /opt/nirantar/src checkout <previous-sha>` then `docker compose up -d --build api`.
-  Removing `docker-compose.override.yml` brings back the placeholder.
+- **API**: `deploy/vps/release.sh --rollback` (or `--staging --rollback`) redeploys the tag that was live
+  before; `release.sh --tag <older-tag> --no-web` for any image still on the box (`--status` lists them).
+- **Web**: `release.sh --tag <older-tag> --no-api` (if that build is still kept), or on the VPS
+  `sudo ln -sfn releases/<tag> /opt/nirantar/web/current`.
 - **Infra config** (compose, Caddyfile, postgresql.conf): `git revert`/checkout the previous
   commit locally, then `deploy/vps/push.sh`. Postgres config changes need
   `sudo docker compose restart postgres` (a few seconds of downtime).
 - **Schema / data**: migrations should be forward-only and backward compatible with the
   previous API version. If a migration damaged data, restore (below).
 - Before risky changes take an on-demand backup: `sudo systemctl start nirantar-backup`.
+
+### Known limits right now
+
+- Authenticated API calls that need the caller's profile (everything under `/v1/accounts/...`) answer
+  500 ("Could not load the default credentials"): `server/src/auth/firebase.js` still reads Users /
+  SubAccount / TenantLock from Firestore with application-default credentials, and DECISIONS.md #8 rules
+  out a service account. The tenancy tables must move into Postgres (server work) before the API can
+  serve the app. ID-token verification itself needs only `FIREBASE_PROJECT_ID`.
+- Google sign-in (popup / redirect) on `srv2214325.hstgr.cloud` fails until the owner adds that domain
+  in Firebase console > Authentication > Settings > Authorized domains (deliberately not done from here).
+  Email/password sign-in and phone OTP go to Firebase Auth / callable Functions directly and do not
+  depend on that list.
+- Gmail / Outlook mailbox and calendar OAuth connect flows return only to origins the Cloud Functions
+  allow (`APP_ALLOWED_ORIGINS`), so they do not work from this host yet.
+- Firebase-Hosting-only paths (`/webhooks/*`, `/auth/otp/*`, `/oauth/*`, `/api/sitesPublic`,
+  `/api/submitForm`, server-rendered `/s/*`) are Cloud Functions rewrites on the Firebase domain; here
+  `/api/*` is the VPS API and the others fall through to the app.
 
 ## Backups
 
@@ -167,13 +264,13 @@ object lock so a compromised VPS cannot destroy old backups.
   ```
   cd /opt/nirantar/deploy
   sudo systemctl start nirantar-backup                         # safety copy of the current state
-  sudo docker compose stop api
+  sudo docker compose stop api worker
   sudo ./restore.sh into /srv/nirantar/backups/daily/<set> nirantar nirantar_new
   sudo docker compose exec postgres psql -U postgres -c "ALTER DATABASE nirantar RENAME TO nirantar_old"
   sudo docker compose exec postgres psql -U postgres -c "ALTER DATABASE nirantar_new RENAME TO nirantar"
   sudo docker compose exec postgres psql -U postgres -d nirantar -c "REASSIGN OWNED BY postgres TO nirantar"
   sudo docker compose exec postgres psql -U postgres -c "ALTER DATABASE nirantar OWNER TO nirantar"
-  sudo docker compose start api
+  sudo docker compose start api worker
   # when happy: DROP DATABASE nirantar_old
   ```
   (`REASSIGN OWNED BY postgres` in that DB moves the restored objects to the app role;
@@ -189,7 +286,7 @@ present. Run `restore.sh test` monthly.
 
 `health.sh` every 5 min (`nirantar-health.timer`): disk (WARN 80 %, CRIT 90 %), RAM available,
 load, Postgres up + connection count, container state/health, HTTPS `/healthz` via Caddy,
-`/api/health`, certificate days left, last backup age, ufw/fail2ban/ssh. One line per run in
+`/api/healthz` (CRIT unless 200), `/staging/api/healthz` (WARN), `/` (web), api / worker / staging containers, certificate days left, last backup age, ufw/fail2ban/ssh. One line per run in
 `/var/log/nirantar/health.log` (weekly logrotate); full output in `journalctl -u nirantar-health`;
 CRIT makes the unit fail (`systemctl --failed`). Run by hand: `sudo /opt/nirantar/deploy/health.sh`.
 
@@ -208,6 +305,9 @@ Optional alerting (nothing configured yet):
 cd /opt/nirantar/deploy
 sudo docker compose ps
 sudo docker compose logs -f --tail=100 caddy
+sudo docker compose logs -f --tail=100 api worker
+sudo /opt/nirantar/deploy/rollout.sh status
+(cd staging && sudo docker compose ps)
 sudo docker compose exec postgres psql -U postgres -d nirantar
 sudo systemctl list-timers 'nirantar-*'
 sudo fail2ban-client status sshd
