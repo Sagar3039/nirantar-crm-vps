@@ -15,7 +15,9 @@ for (const key of ["databaseUrl", "firebaseProjectId", "streamSecret"]) {
 }
 
 const pool = new pg.Pool({ connectionString: config.databaseUrl, max: config.pgPoolMax, statement_timeout: 30000, idle_in_transaction_session_timeout: 60000 });
-await migrate(pool, { log: (m) => console.log(m) });
+// Production runs migrations as a separate one-shot step with the owner role (deploy/vps/rollout.sh); the runtime role
+// has no DDL rights, so it starts with MIGRATE_ON_START=false. Tests and local dev keep the default (true).
+if (process.env.MIGRATE_ON_START !== "false") await migrate(pool, { log: (m) => console.log(m) });
 
 const hub = createHub({
   pool,
