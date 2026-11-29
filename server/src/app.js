@@ -20,6 +20,9 @@ import { mergeContacts } from "./repo/merge.js";
 import { SET_FIELDS } from "./jobs/handlers.js";
 import { cleanTags, tagKey } from "./lib/tags.js";
 import { cleanRow } from "./lib/importModel.js";
+import { createConversationsContext } from "./conversations/context.js";
+import { conversationsRoutes } from "./conversations/routes.js";
+import { webhookRoutes } from "./conversations/webhooks.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -179,6 +182,9 @@ export function buildApp({ pool, identity, hub, config }) {
   });
 
   workflowHookRoutes(app, { pool }); // public inbound workflow webhooks (secret in the URL)
+  /* ---- public Twilio webhooks (signature-checked, no sign-in): src/conversations/webhooks.js ------------------- */
+  const conversationsCx = createConversationsContext({ pool, config });
+  webhookRoutes(app, { cx: conversationsCx, identity, log: (m) => app.log.warn(m) });
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 
@@ -192,6 +198,9 @@ export function buildApp({ pool, identity, hub, config }) {
     /* tenancy reads: /me, /agencies/:id, /accounts/:id (src/routes/tenancy.js) */
     tenancyRoutes(api, { pool, HttpError });
     workflowRoutes(api, { pool, guard, HttpError, services: config.workflowServices, publicApiUrl: config.publicApiUrl });
+
+    /* conversations, SMS, voice (src/conversations/routes.js) */
+    conversationsRoutes(api, { pool, HttpError, guard, cx: conversationsCx });
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {

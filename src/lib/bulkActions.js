@@ -18,6 +18,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { addDoc, collection, doc, getDoc, updateDoc, onSnapshot, query, where, orderBy, limit as fsLimit } from "firebase/firestore";
 import { db, auth, functions } from "@/lib/firebase";
+import { callConversations } from "@/lib/conversationsApi";
 import { httpsCallable } from "@/lib/callable";
 import {
   ERROR_SAMPLE_MAX, PROBLEM_OUTCOMES, RUNNING_STATUSES, TYPES, normalizeAction, problemRank, shouldWriteProgress,
@@ -46,8 +47,8 @@ export const startTagJob = ({ accountId, op, tag = null, to = null, tags = null 
  * Conversations > Delete (one or many) as a server job (functions/src/conversations/deleteJob.js).
  * conversations: [{ contactIds, numbers }] (src/lib/inboxWindow.js threadTarget). -> { actionId, total, title }.
  */
-export const startConversationDeleteJob = ({ accountId, conversations }) =>
-  call("bulkJobs", { action: "conversation_delete_job", accountId, conversations });
+export const startConversationDeleteJob = async ({ accountId, conversations }) =>
+  (await callConversations("bulkJobs", { action: "conversation_delete_job", accountId, conversations })).data;
 
 /**
  * Pipeline edits that rewrite opportunities, as a server job (functions/src/opportunities/stageJob.js):

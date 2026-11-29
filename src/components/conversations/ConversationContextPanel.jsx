@@ -13,6 +13,7 @@ import {
 } from "firebase/firestore";
 import { createCompany, updateContact } from "@/lib/contactsWrite";
 import { db, auth } from "@/lib/firebase";
+import { addNote as pgAddNote, deleteNote as pgDeleteNote, listNotes as pgListNotes, usesPostgresConversations } from "@/lib/conversationsApi";
 import { requestDialer } from "@/lib/dialerStore";
 import PhoneInput from "@/components/ui/phone-input";
 import { listAssignees } from "@/lib/crmApi";
@@ -336,6 +337,10 @@ export default function ConversationContextPanel({
     // Load internal notes
     const loadNotes = async () => {
       try {
+        if (usesPostgresConversations(accountId)) {
+          setNotes(await pgListNotes(accountId, contact.id));
+          return;
+        }
         const notesOf = (...rest) => getDocs(query(
           collection(db, "Activity"),
           where("contact_id", "==", contact.id),
@@ -691,8 +696,13 @@ export default function ConversationContextPanel({
         status: "completed",
         created_date: new Date().toISOString(),
       };
-      const ref = await addDoc(collection(db, "Activity"), noteDoc);
-      setNotes(prev => [{ id: ref.id, ...noteDoc }, ...prev]);
+      if (usesPostgresConversations(accountId)) {
+        const saved = await pgAddNote(accountId, contact.id, noteDoc.description);
+        setNotes(prev => [saved, ...prev]);
+      } else {
+        const ref = await addDoc(collection(db, "Activity"), noteDoc);
+        setNotes(prev => [{ id: ref.id, ...noteDoc }, ...prev]);
+      }
       setNewNote("");
       toast.success("Note added");
     } catch (err) {
@@ -704,7 +714,8 @@ export default function ConversationContextPanel({
 
   const deleteNote = async (noteId) => {
     try {
-      await deleteDoc(doc(db, "Activity", noteId));
+      if (usesPostgresConversations(accountId)) await pgDeleteNote(accountId, noteId);
+      else await deleteDoc(doc(db, "Activity", noteId));
       setNotes(prev => prev.filter(n => n.id !== noteId));
       toast.success("Note deleted");
     } catch (err) {

@@ -25,5 +25,11 @@ export function loadConfig(env = process.env) {
     metricsToken: env.METRICS_TOKEN || "",
     // Public origin + prefix of this API (inbound workflow webhook URLs), e.g. https://srv2214325.hstgr.cloud/api
     publicApiUrl: env.PUBLIC_API_URL || "",
+    // Conversations / Twilio: AES-256-GCM key for stored Twilio secrets (32 bytes, hex or base64), the previous key
+    // during a rotation, and the public base URL Twilio calls (webhook signatures are checked against it).
+    credentialsKey: env.CREDENTIALS_KEY || "",
+    credentialsKeyOld: env.CREDENTIALS_KEY_OLD || "",
+    publicBaseUrl: env.PUBLIC_BASE_URL || "",
+    fileOrigins: list(env.FILE_ORIGINS),
   };
 }

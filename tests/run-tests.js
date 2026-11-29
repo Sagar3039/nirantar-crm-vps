@@ -35,6 +35,7 @@ const waveFiles = [
   'contact-list-parity.test.js',
   'contacts-backend.test.js',
   'workflows-backend.test.js',
+  'conversations-backend.test.js',
   'opportunity-import.test.js',
   'document-editor.test.js',
   'documents-manage.test.js',

@@ -71,6 +71,7 @@ import {
   onSnapshot
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
+import { addNote as pgAddNote, patchMessages as pgPatchMessages, usesPostgresConversations } from "@/lib/conversationsApi";
 import { confirmAction } from "@/components/app/confirm";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeLabel, isAssignedTo } from "@/lib/assignees";
@@ -328,7 +329,8 @@ function saveManualSeen(accountId, map) {
 }
 
 /** Writes Activity patches ({ id, patch }[]); resolves to the writes that FAILED (permission / offline). */
-async function writeActivityPatches(writes) {
+async function writeActivityPatches(accountId, writes) {
+  if (usesPostgresConversations(accountId)) return pgPatchMessages(accountId, writes); // VPS API (same contract)
   const results = await Promise.allSettled(writes.map((w) => _updateDoc("Activity", w.id, w.patch)));
   return writes.filter((_, i) => results[i].status === "rejected");
 }
@@ -907,6 +909,12 @@ export default function Conversations() {
     // INTERNAL COMMENT (team-only note, never sent to the customer)
     if (channel === "Note") {
       try {
+        if (usesPostgresConversations(accountId)) {
+          await pgAddNote(accountId, targetContact.id, text);
+          setMessage("");
+          toast.success("Internal note added");
+          return;
+        }
         await _addDoc("Activity", {
           type: "note",
           title: "Internal Note",
@@ -1185,7 +1193,7 @@ export default function Conversations() {
     jobs.forEach((j) => { if (j.seenUpTo > 0) writeConversationRead(accountId, j.canonId, convStates[j.canonId], j.seenUpTo); });
     const nowIso = new Date().toISOString();
     const writes = jobs.flatMap((j) => buildMarkReadWrites(j.thread, nowIso));
-    const failed = await writeActivityPatches(writes);
+    const failed = await writeActivityPatches(accountId, writes);
     if (failed.length) console.warn("Some read updates could not be saved for the team:", failed.length);
     if (failed.length < writes.length) inbox.patch(writes.filter((x) => !failed.includes(x)));
     return failed.length;
@@ -1203,7 +1211,7 @@ export default function Conversations() {
     // 2. the team's shared read receipt is cleared too (ConversationState)
     plan.done.forEach((cid) => writeConversationUnread(accountId, cid, convStates[cid]));
     // 3. the shared flag, so teammates and other devices see it
-    const failed = await writeActivityPatches(plan.writes);
+    const failed = await writeActivityPatches(accountId, plan.writes);
     if (failed.length < plan.writes.length) inbox.patch(plan.writes.filter((x) => !failed.includes(x)));
     // 4. anyone who could not save it (read-only access, offline) still gets "unread" on this device
     const failedIds = failed.map((w) => w.conversationId);

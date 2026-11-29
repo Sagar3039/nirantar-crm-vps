@@ -57,6 +57,10 @@ ensure "$DIR/api.env" FIREBASE_PROJECT_ID nirantarcrm
 ensure "$DIR/api.env" STREAM_SECRET "$(gen)"
 ensure "$DIR/api.env" METRICS_TOKEN "$(gen)"
 ensure "$DIR/api.env" RESTRICT_ASSIGNED_CONTACTS false
+# Conversations: AES-256-GCM key for the Twilio secrets stored in PostgreSQL (never rotate by overwriting: see
+# server/src/lib/secretBox.js), and the public URL Twilio calls (webhook signatures are checked against it).
+ensure "$DIR/api.env" CREDENTIALS_KEY "$(gen)"
+ensure "$DIR/api.env" PUBLIC_BASE_URL "https://$SITE"
 
 [ -f "$DIR/migrate.env" ] || printf '# Production migrations (owner role)\n' > "$DIR/migrate.env"
 ensure "$DIR/migrate.env" DATABASE_URL "postgres://nirantar:$APP_PW@postgres:5432/nirantar"
@@ -73,6 +77,8 @@ ensure "$DIR/staging-api.env" FIREBASE_PROJECT_ID nirantarcrm
 ensure "$DIR/staging-api.env" STREAM_SECRET "$(gen)"
 ensure "$DIR/staging-api.env" METRICS_TOKEN "$(gen)"
 ensure "$DIR/staging-api.env" RESTRICT_ASSIGNED_CONTACTS false
+ensure "$DIR/staging-api.env" CREDENTIALS_KEY "$(gen)"
+ensure "$DIR/staging-api.env" PUBLIC_BASE_URL "https://$SITE/staging"
 
 [ -f "$DIR/staging-migrate.env" ] || printf '# Staging migrations (owner role)\n' > "$DIR/staging-migrate.env"
 ensure "$DIR/staging-migrate.env" DATABASE_URL "postgres://nirantar_staging:$STG_OWNER_PW@postgres:5432/nirantar_staging"

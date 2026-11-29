@@ -4,6 +4,7 @@ import {
   getAggregateFromServer, count, sum, average,
 } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
+import { callConversations } from "@/lib/conversationsApi";
 import { isAgencyOwnerHere } from "@/lib/permissions";
 import {
   DEFAULT_PAGE_SIZE, EXPORT_MAX_ROWS, planRecordingQuery, degradePlan, whereClausesFor, matchesClientFilters,
@@ -61,7 +62,7 @@ export function canControlRecording(user) {
 
 /** action: startRecording | pauseRecording | resumeRecording | stopRecording | getRecordingState */
 export async function controlRecording(action, accountId, callSid) {
-  const res = await httpsCallable(functions, "invoke")({ action, accountId, callSid });
+  const res = await callConversations("invoke", { action, accountId, callSid });
   const payload = res.data?.data || {};
   if (payload.success === false) throw new Error(payload.error || "Recording action failed");
   return payload; // { state: "idle" | "recording" | "paused", recordingSid, ... }

@@ -9,11 +9,13 @@
  *
  * Writes use setDoc(merge) so a missing doc is created on first use. They never throw: a failed write (offline,
  * no permission) is logged and reported as `false`.
+ * A sub-account on PostgreSQL (conversationsApiModel flag) reads and writes the same documents through the VPS API.
  */
 import { useEffect, useRef, useState } from "react";
 import { collection, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, setDoc, updateDoc, where } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { conversationStateId, conversationPrefsFrom, readPatch, unreadPatch, starPatch } from "@/lib/conversationStateModel";
+import * as pg from "@/lib/conversationsApi";
 
 const COLL = "ConversationState";
 
@@ -31,14 +33,17 @@ async function writePatch(accountId, contactId, patch) {
 }
 
 export function writeConversationRead(accountId, contactId, state, seenUpTo) {
+  if (pg.usesPostgresConversations(accountId)) return readPatch(state, { accountId, contactId, uid: currentUid(), seenUpTo }) ? pg.markRead(accountId, contactId, seenUpTo) : Promise.resolve(true);
   return writePatch(accountId, contactId, readPatch(state, { accountId, contactId, uid: currentUid(), seenUpTo }));
 }
 
 export function writeConversationUnread(accountId, contactId, state) {
+  if (pg.usesPostgresConversations(accountId)) return pg.markUnread(accountId, contactId);
   return writePatch(accountId, contactId, unreadPatch(state, { accountId, contactId }));
 }
 
 export function writeConversationStar(accountId, contactId, state, starred) {
+  if (pg.usesPostgresConversations(accountId)) return starPatch(state, { accountId, contactId, uid: currentUid(), starred }) ? pg.setStar(accountId, contactId, starred) : Promise.resolve(true);
   return writePatch(accountId, contactId, starPatch(state, { accountId, contactId, uid: currentUid(), starred }));
 }
 
@@ -66,6 +71,13 @@ export function useConversationStates(accountId, contactIds = []) {
     setPartial(false);
     asked.current = new Set();
     if (!accountId) return undefined;
+    // PostgreSQL: the newest states and this person's starred ones in one read, again on every state change.
+    if (pg.usesPostgresConversations(accountId)) {
+      return pg.watchStates(accountId, (docs) => {
+        keep(docs.map((d) => ({ id: d.id, data: () => d })));
+        if (docs.length >= LIVE_STATES) setPartial(true); // older ones are looked up by id below
+      });
+    }
     let stop = () => {};
     const start = (ordered) => {
       const q = query(collection(db, COLL), where("sub_account_id", "==", accountId), ...(ordered ? [orderBy("updated_at", "desc")] : []), limit(LIVE_STATES));
@@ -82,7 +94,7 @@ export function useConversationStates(accountId, contactIds = []) {
   }, [accountId, keep]);
 
   useEffect(() => {
-    if (!accountId || !partial || !uid) return undefined;
+    if (!accountId || !partial || !uid || pg.usesPostgresConversations(accountId)) return undefined;
     const q = query(collection(db, COLL), where("sub_account_id", "==", accountId), where("starred_by", "array-contains", uid), limit(500));
     return onSnapshot(q, (snap) => keep(snap.docs), (err) => console.warn("Starred conversations:", err?.message || err));
   }, [accountId, partial, uid, keep]);
@@ -92,6 +104,15 @@ export function useConversationStates(accountId, contactIds = []) {
     const mine = asked.current; // replaced when the sub-account changes
     const todo = contactIds.filter((id) => id && !id.includes("/") && !states[id] && !mine.has(id));
     todo.forEach((id) => mine.add(id));
+    if (pg.usesPostgresConversations(accountId)) {
+      (async () => {
+        for (let i = 0; i < todo.length && asked.current === mine; i += 200) {
+          const docs = await pg.fetchStates(accountId, todo.slice(i, i + 200)).catch(() => []);
+          if (asked.current === mine) keep(docs.map((d) => ({ id: d.id, data: () => d })));
+        }
+      })();
+      return;
+    }
     const chunks = [];
     for (let i = 0; i < todo.length; i += ID_CHUNK) chunks.push(todo.slice(i, i + ID_CHUNK).map((id) => conversationStateId(accountId, id)));
     (async () => {
@@ -113,6 +134,7 @@ export function useConversationStateDoc(accountId, contactId) {
   useEffect(() => {
     setState(null);
     if (!accountId || !contactId) return undefined;
+    if (pg.usesPostgresConversations(accountId)) return pg.watchStates(accountId, (docs) => setState(docs.find((d) => d.contact_id === contactId) || null), [contactId]);
     const unsub = onSnapshot(
       doc(db, COLL, conversationStateId(accountId, contactId)),
       (snap) => setState(snap.exists() ? { id: snap.id, ...snap.data() } : null),

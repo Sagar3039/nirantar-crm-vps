@@ -86,7 +86,7 @@ All root-owned, mode 600, directory `/etc/nirantar` mode 700. Created by `init-s
 |---|---|
 | `/etc/nirantar/postgres.env` | `POSTGRES_PASSWORD` (superuser), `APP_DB_PASSWORD` (owner role `nirantar`) |
 | `/etc/nirantar/db-roles.env` | `API_DB_PASSWORD`, `STAGING_OWNER_DB_PASSWORD`, `STAGING_API_DB_PASSWORD` |
-| `/etc/nirantar/api.env` | production api + worker: `DATABASE_URL` (runtime role), `FIREBASE_PROJECT_ID=nirantarcrm`, `STREAM_SECRET`, `METRICS_TOKEN`, `CORS_ORIGINS`, ... (server/.env.example) |
+| `/etc/nirantar/api.env` | production api + worker: `DATABASE_URL` (runtime role), `FIREBASE_PROJECT_ID=nirantarcrm`, `STREAM_SECRET`, `METRICS_TOKEN`, `CORS_ORIGINS`, `CREDENTIALS_KEY` (encrypts the Twilio secrets in PostgreSQL; losing it means re-loading them), `PUBLIC_BASE_URL`, ... (server/.env.example) |
 | `/etc/nirantar/migrate.env` | `DATABASE_URL` with the owner role (migrations only) |
 | `/etc/nirantar/staging-api.env`, `staging-migrate.env` | the same for staging (`PORT=8081`, its own `STREAM_SECRET`) |
 | `/etc/nirantar/backup.env` | `RCLONE_REMOTE`, `KEEP_DAILY`, `KEEP_WEEKLY`, `REMOTE_KEEP_DAYS` |
@@ -166,6 +166,8 @@ and `/opt/nirantar/deploy/staging/.env` (`STAGING_API_TAG`). `push.sh` never cop
 |---|---|
 | `/api/*` | `api:8080` with `/api` stripped (`/api/healthz` -> `/healthz`, `/api/v1/...` -> `/v1/...`), `flush_interval -1` |
 | `/staging/api/*` | `staging-api:8081`, prefix stripped, same options |
+| `/webhooks/*` | `api:8080` **unchanged** (Twilio webhooks, `server/src/conversations/webhooks.js`). Not stripped: Twilio signs the exact public URL and the API checks `X-Twilio-Signature` against `PUBLIC_BASE_URL` + the path. Idle until a sub-account's numbers are repointed ([docs/vps/CONVERSATIONS.md](../../docs/vps/CONVERSATIONS.md)) |
+| `/staging/webhooks/*` | `staging-api:8081` with `/staging` stripped (staging `PUBLIC_BASE_URL=https://<site>/staging`) |
 | `/api/metrics`, `/staging/api/metrics` | 404 (internal only: backend network / `docker compose exec`) |
 | `/healthz` | Caddy itself |
 | everything else | the web app: existing file or cleanUrls (`/pricing` -> `pricing.html`), app prefixes and extension-less paths -> `/app.html`, missing files with an extension -> `/404.html` |

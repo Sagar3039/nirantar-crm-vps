@@ -12,12 +12,15 @@
  */
 import { httpsCallable } from "@/lib/callable";
 import { functions, getStorageInstance } from "@/lib/firebase";
+import { callConversations } from "@/lib/conversationsApi";
 
 const call = async (name, payload) => (await httpsCallable(functions, name)(payload)).data;
+/** SMS and scheduled messages of a sub-account on PostgreSQL go to the VPS API (conversationsApi.callConversations). */
+const routed = async (name, payload) => (await callConversations(name, payload)).data;
 
-export const sendConversationSms = (payload) => call("sendSms", payload);
+export const sendConversationSms = (payload) => routed("sendSms", payload);
 export const sendConversationEmail = (payload) => call("sendEmail", payload);
-export const scheduleConversationMessage = (payload) => call("scheduleMessage", payload);
+export const scheduleConversationMessage = (payload) => routed("scheduleMessage", payload);
 export const sendChannelMessage = (payload) => call("sendChannelMessage", payload);
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;

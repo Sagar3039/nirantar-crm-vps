@@ -16,7 +16,10 @@ Each agent updates its own lines; branch names say where the work is until it is
   and bulk jobs as worker jobs, smart lists, duplicates / merge, export, custom field definitions; per sub-account
   cutover (Testing first, FranNest last; DECISIONS.md #4).
 - [ ] **2. Opportunities**: Pipeline, Deal / Opportunity, OpportunityView; "only assigned data" filter in SQL (DECISIONS.md #1).
-- [ ] **3. Conversations, SMS, voice**: webhooks dual-run per number, `messages` partitioned by month.
+- [~] **3. Conversations, SMS, voice**: schema, API, signed Twilio webhooks, voice token / call control, scheduled
+  sender, delete job and the front-end flag (`VITE_CONVERSATIONS_BACKEND`) on branch `conversations`
+  ([CONVERSATIONS.md](CONVERSATIONS.md)). Not partitioned (deterministic ids are the dedupe). Still to do: importer
+  wiring, billing hooks, MSG91 / Meta WhatsApp, inbound recovery, recordings page; then per-sub-account number cutover.
 - [ ] **4. Email**: AWS SES worker jobs, SNS events.
 - [~] **5. Automations / workflows**: engine, schema, API, scheduler and tests on branch `workflows` (detail below);
   front end behind `VITE_WORKFLOWS_BACKEND=postgres` (callables routed; builder / list writes still Firestore).

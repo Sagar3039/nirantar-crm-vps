@@ -68,6 +68,17 @@
 		import api_proxy api:8080
 	}
 
+	# Twilio webhooks (conversations, SMS, voice: server/src/conversations/webhooks.js). NOT stripped: the API's
+	# routes are /webhooks/..., and Twilio signs the exact public URL, which the API rebuilds as PUBLIC_BASE_URL + path.
+	# Nothing reaches these routes until a sub-account's numbers are repointed here (docs/vps/CONVERSATIONS.md).
+	handle /webhooks/* {
+		import api_proxy api:8080
+	}
+	handle /staging/webhooks/* {
+		uri strip_prefix /staging
+		import api_proxy staging-api:8081
+	}
+
 	# Caddy-level liveness for monitors (does not touch the API).
 	handle /healthz {
 		respond "ok" 200
