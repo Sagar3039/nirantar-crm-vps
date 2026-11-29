@@ -1,0 +1,40 @@
+{
+	# Automatic HTTPS (Let's Encrypt / ZeroSSL) for the site address below.
+	# Optional: email you@example.com   (expiry notices)
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# API: path is passed through unchanged (the API sees /api/...).
+	# Use handle_path instead of handle to strip the /api prefix.
+	handle /api/* {
+		reverse_proxy api:8080 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# Caddy-level liveness for monitors (does not touch the API).
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# Static site / placeholder (later: the built Vite app, with SPA fallback).
+	handle {
+		root * /srv/www
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -1,0 +1,78 @@
+# Nirantar CRM (Postgres version) -- VPS stack.
+# Lives on the VPS at /opt/nirantar/deploy; run as root:
+#   cd /opt/nirantar/deploy && docker compose up -d
+# Secrets are NOT in git: /etc/nirantar/*.env (root, mode 600), created by init-secrets.sh.
+name: nirantar
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    env_file: /etc/nirantar/postgres.env   # POSTGRES_PASSWORD, APP_DB_PASSWORD
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      APP_DB_NAME: nirantar
+      APP_DB_USER: nirantar
+      TZ: Asia/Kolkata
+      PGDATA: /var/lib/postgresql/data
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    volumes:
+      - /srv/nirantar/pg/data:/var/lib/postgresql/data
+      - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
+    shm_size: 1g
+    # Loopback only (host psql / SSH tunnel). Docker-published ports bypass ufw,
+    # so NEVER change this to "5432:5432".
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d nirantar"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    stop_grace_period: 60s
+
+  # Placeholder API (answers every request with a fixed body). To deploy the real
+  # API, do NOT edit this block: create docker-compose.override.yml next to this
+  # file (template: api.override.example.yml), which compose merges automatically.
+  # The API must listen on 0.0.0.0:8080. See README.md "Deploying the API".
+  api:
+    image: caddy:2
+    command: ["caddy", "respond", "--listen", ":8080", "nirantar-api placeholder\n"]
+    restart: unless-stopped
+    env_file: /etc/nirantar/api.env        # DATABASE_URL, PORT, ...
+    environment:
+      TZ: Asia/Kolkata
+    expose: ["8080"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend, web]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./www:/srv/www:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-srv2214325.hstgr.cloud}
+    depends_on: [api]
+    networks: [web]
+
+networks:
+  backend:
+  web:
+
+volumes:
+  caddy_data:
+  caddy_config:

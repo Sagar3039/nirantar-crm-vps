@@ -1,0 +1,8 @@
+[Unit]
+Description=Nirantar CRM health check
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/nirantar/deploy/health.sh
+SyslogIdentifier=nirantar-health
