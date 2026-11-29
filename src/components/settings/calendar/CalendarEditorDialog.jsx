@@ -8,7 +8,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Trash2, ArrowUp, ArrowDown, X } from "lucide-react";
-import { collection, query, where, getDocs, doc, addDoc, updateDoc } from "firebase/firestore";
+import { collection, query, where, getDocs } from "firebase/firestore";
+// BookingCalendar reads / writes: Firestore, or the VPS API for sub-accounts on PostgreSQL (src/lib/calendarsStore.js)
+import { storeQuery, storeAdd, storeUpdate } from "@/lib/calendarsStore";
 import { db } from "@/lib/firebase";
 import { FormDialog, Field, NativeSelect, Segmented, StatusPill } from "@/components/app/kit";
 import { Input } from "@/components/ui/input";
@@ -196,7 +198,7 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
     if (form.form_fields.some((f) => !String(f.label || "").trim())) e.form = "Every question needs a label.";
     if (form.form_fields.some((f) => f.type === "select" && !String(f.options || "").trim())) e.form = "Dropdown questions need options.";
     if (slug && !e.slug) {
-      const snap = await getDocs(query(collection(db, "BookingCalendar"), where("sub_account_id", "==", accountId), where("slug", "==", slug)));
+      const snap = await storeQuery(accountId, "BookingCalendar", query(collection(db, "BookingCalendar"), where("sub_account_id", "==", accountId), where("slug", "==", slug)), { slug });
       if (snap.docs.some((d) => d.id !== calendar?.id)) e.slug = "Another calendar already uses this URL.";
       else if (groups.some((g) => g.slug === slug)) e.slug = "A calendar group already uses this URL.";
     }
@@ -270,10 +272,10 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
         updated_at: now,
       };
       if (calendar?.id) {
-        await updateDoc(doc(db, "BookingCalendar", calendar.id), payload);
+        await storeUpdate(accountId, "BookingCalendar", calendar.id, payload);
         toast.success("Calendar updated");
       } else {
-        await addDoc(collection(db, "BookingCalendar"), { ...payload, active: true, owner_uid: currentUid || null, created_at: now });
+        await storeAdd(accountId, "BookingCalendar", { ...payload, active: true, owner_uid: currentUid || null, created_at: now });
         toast.success("Calendar created");
       }
       onOpenChange(false);
