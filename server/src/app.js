@@ -14,6 +14,7 @@ import { isId, newId } from "./lib/ids.js";
 import * as contacts from "./repo/contacts.js";
 import * as companies from "./repo/companies.js";
 import { tenancyRoutes } from "./routes/tenancy.js";
+import { workflowRoutes, workflowHookRoutes } from "./workflows/routes.js";
 import * as jobs from "./repo/jobs.js";
 import { mergeContacts } from "./repo/merge.js";
 import { SET_FIELDS } from "./jobs/handlers.js";
@@ -177,6 +178,8 @@ export function buildApp({ pool, identity, hub, config }) {
     ].join("\n");
   });
 
+  workflowHookRoutes(app, { pool }); // public inbound workflow webhooks (secret in the URL)
+
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 
   app.register(async (api) => {
@@ -188,6 +191,7 @@ export function buildApp({ pool, identity, hub, config }) {
 
     /* tenancy reads: /me, /agencies/:id, /accounts/:id (src/routes/tenancy.js) */
     tenancyRoutes(api, { pool, HttpError });
+    workflowRoutes(api, { pool, guard, HttpError, services: config.workflowServices, publicApiUrl: config.publicApiUrl });
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {

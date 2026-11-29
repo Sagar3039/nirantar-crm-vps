@@ -41,12 +41,13 @@ async function startServer() {
   return { adminUrl: `postgres://postgres:postgres@127.0.0.1:${port}/postgres`, stop: () => server.stop() };
 }
 
-export async function startPg() {
+/** opts.utf8: create the database as UTF8 with the C locale (the embedded cluster on Windows defaults to WIN1252). */
+export async function startPg({ utf8 = false } = {}) {
   const { adminUrl, stop: stopServer } = await startServer();
   const name = `crm_test_${randomBytes(4).toString("hex")}`;
   const admin = new pg.Client({ connectionString: adminUrl });
   await admin.connect();
-  await admin.query(`CREATE DATABASE ${name}`);
+  await admin.query(utf8 ? `CREATE DATABASE ${name} ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0` : `CREATE DATABASE ${name}`);
   await admin.end();
   const u = new URL(adminUrl);
   u.pathname = `/${name}`;

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { collection, getCountFromServer, getDocs, limit, orderBy, query, startAfter, where } from "firebase/firestore";
 import { ExternalLink, Loader2, RefreshCw, RotateCcw, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
-import { httpsCallable } from "@/lib/callable";
+import { workflowCallable } from "@/lib/workflowsApi";
 import { db, functions } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
@@ -260,7 +260,7 @@ function useRunActions(accountId, reload) {
     }))) return;
     setBusy(run.id);
     try {
-      await httpsCallable(functions, "retryWorkflowRun")({ accountId, runId: run.id });
+      await workflowCallable(functions, "retryWorkflowRun")({ accountId, runId: run.id });
       toast.success("Retrying. The contact continues from the failed step within a minute.");
       reload();
     } catch (err) {
@@ -273,7 +273,7 @@ function useRunActions(accountId, reload) {
     if (!(await confirmAction({ title: `Remove ${run.contact_name || "this contact"} from the workflow?`, description: "They are stopped where they are and will not receive the remaining steps.", confirmText: "Remove Contact" }))) return;
     setBusy(run.id);
     try {
-      await httpsCallable(functions, "stopWorkflowEnrollment")({ accountId, runId: run.id });
+      await workflowCallable(functions, "stopWorkflowEnrollment")({ accountId, runId: run.id });
       toast.success("Contact removed from the workflow");
       reload();
     } catch (err) {

@@ -1,0 +1,61 @@
+/**
+ * What workflow steps call outside PostgreSQL, behind small interfaces so other modules plug in their own and tests
+ * use fakes:
+ *
+ *   sms    { idempotent?, send({ accountId, contactId, to, from, message, mediaUrls, channel: "sms" | "whatsapp",
+ *            idempotencyKey }) -> { id, to, from, status: "sent" | "queued", provider, notice? } }
+ *          The conversations module (Twilio / MSG91 / WhatsApp, its own message log) registers it:
+ *            registerWorkflowService("sms", conversations.smsService)
+ *          `idempotent: true` = the same idempotencyKey never sends twice (then a step interrupted mid-send is
+ *          simply sent again after a crash; otherwise it is failed for a manual Retry, like Firebase).
+ *   email  { idempotent?, send({ accountId, to, from, fromName, subject, text, html, headers, tags, idempotencyKey }) -> { id, from, provider } }
+ *          Default: Amazon SES (./ses.js) when WORKFLOW_EMAIL_FROM and AWS credentials are set.
+ *   http   { request({ url, method, headers, body }) -> { status, headers, text, truncated } }
+ *          Default: public http(s) only, pinned address, no redirects, 10 s, 256 kB (vendored netGuard / webhooks).
+ *   templates (optional) { get(kind: "email" | "sms", id, accountId) -> { id, sub_account_id, subject, body, body_format, name } | null }
+ *          Email / SMS templates are not on PostgreSQL yet; steps written in the step itself work without it.
+ *
+ * Errors: throw with `.retryable = true` for "try later" (429, 5xx, timeouts): the runner retries after 1 min, 5 min,
+ * 15 min, 1 h (Firebase RETRY_BACKOFF_MS). Anything else fails the step.
+ */
+import { createRequire } from "node:module";
+import { createSesEmailService } from "./ses.js";
+
+const require = createRequire(import.meta.url);
+const netGuard = require("./vendor/netGuard.cjs");
+const webhooks = require("./vendor/webhooks.cjs");
+
+const registered = {};
+
+/** Modules register their implementation at start-up (worker.js / index.js registration lines). */
+export function registerWorkflowService(name, impl) {
+  registered[name] = impl || null;
+}
+
+const notSetUp = (what) => ({
+  idempotent: true,
+  async send() {
+    const err = new Error(`${what} is not set up on the VPS yet.`);
+    err.isStepFailure = true;
+    throw err;
+  },
+});
+
+/** The default public-internet HTTP client of webhook steps. */
+export const guardedHttp = {
+  async request({ url, method = "POST", headers = {}, body }) {
+    const checked = await netGuard.assertPublicUrl(String(url));
+    return webhooks.pinnedRequest({ url: checked.url, address: checked.address, family: checked.family, method, headers, body });
+  },
+};
+
+/** Services for a runner: explicit ones (tests) over registered ones over the defaults. */
+export function workflowServices(overrides = {}, env = process.env) {
+  return {
+    sms: overrides.sms || registered.sms || notSetUp("SMS / WhatsApp sending"),
+    email: overrides.email || registered.email || createSesEmailService(env) || notSetUp("Email sending (set WORKFLOW_EMAIL_FROM and the AWS credentials)"),
+    http: overrides.http || registered.http || guardedHttp,
+    templates: overrides.templates || registered.templates || null,
+    now: overrides.now || (() => Date.now()),
+  };
+}

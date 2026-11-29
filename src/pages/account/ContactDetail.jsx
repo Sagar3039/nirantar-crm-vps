@@ -1,5 +1,5 @@
 import { db, auth, getStorageInstance, functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
+import { workflowCallable } from "@/lib/workflowsApi";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
 import { withActorStamp } from "@/lib/auditStamp";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
@@ -1457,7 +1457,7 @@ export default function ContactDetail() {
   const handleRetryWorkflowRun = async (runId) => {
     setWorkflowBusyId(runId);
     try {
-      await httpsCallable(functions, "retryWorkflowRun")({ accountId, runId });
+      await workflowCallable(functions, "retryWorkflowRun")({ accountId, runId });
       toast.success("Workflow step retried");
       loadAll();
     } catch (e) {

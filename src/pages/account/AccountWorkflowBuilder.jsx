@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { deleteField, doc, getDoc, runTransaction } from "firebase/firestore";
-import { httpsCallable } from "@/lib/callable";
+import { workflowCallable } from "@/lib/workflowsApi";
 import {
   AlertTriangle, ArrowLeft, Check, Cloud, CloudOff, Eye, FlaskConical, Info, Loader2, Minus, Pencil, Redo2, Undo2,
 } from "lucide-react";
@@ -1015,7 +1015,7 @@ function SettingsTab({ workflow, commit, issues, readOnly, lookups, isAdmin, acc
     }))) return;
     setTransferring(true);
     try {
-      await httpsCallable(functions, "transferWorkflowOwner")({ accountId, automationId: workflow.id, newOwnerUid: member.id });
+      await workflowCallable(functions, "transferWorkflowOwner")({ accountId, automationId: workflow.id, newOwnerUid: member.id });
       onOwnerChanged(member.id);
       setNewOwner("");
       toast.success(`${member.label || member.name} now owns this workflow.`);
@@ -1153,7 +1153,7 @@ function TestDialog({ accountId, workflow, testsLive, onClose, onDone }) {
     }))) return;
     setRunning(true);
     try {
-      const res = await httpsCallable(functions, "testWorkflow")({ accountId, automationId: workflow.id, contactId: contact.id, dry_run: dryRun });
+      const res = await workflowCallable(functions, "testWorkflow")({ accountId, automationId: workflow.id, contactId: contact.id, dry_run: dryRun });
       setResult({ dryRun, ...(res.data || {}) });
     } catch (err) {
       toast.error(callableErrorMessage(err, "The test could not run."));

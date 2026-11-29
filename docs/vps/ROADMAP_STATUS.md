@@ -16,7 +16,8 @@ Each agent updates its own lines; branch names say where the work is until it is
 - [ ] **2. Opportunities**: Pipeline, Deal / Opportunity, OpportunityView; "only assigned data" filter in SQL (DECISIONS.md #1).
 - [ ] **3. Conversations, SMS, voice**: webhooks dual-run per number, `messages` partitioned by month.
 - [ ] **4. Email**: AWS SES worker jobs, SNS events.
-- [ ] **5. Automations / workflows**: engine on the outbox + `run_at` job table.
+- [~] **5. Automations / workflows**: engine, schema, API, scheduler and tests on branch `workflows` (detail below);
+  front end behind `VITE_WORKFLOWS_BACKEND=postgres` (callables routed; builder / list writes still Firestore).
 - [ ] **6. Calendars / bookings**.
 - [ ] **7. Marketing, social, reputation, lead ads**.
 - [ ] **8. Sites, forms, memberships, documents**.
@@ -72,3 +73,69 @@ To do:
 - [ ] Drop the unused `firebase-admin` dependency from `server/package.json` (left in to avoid lockfile conflicts
   with parallel branches).
 - [ ] Invalidate the 30 s cache on tenancy writes once they run on the VPS (today a change applies within 30 s).
+
+## Phase 5 detail: workflows (branch `workflows`)
+
+Code: `server/migrations/201_workflows.sql`, `server/src/workflows/`, tests `server/test/workflows.test.js` (real
+PostgreSQL), front end `src/lib/workflowsApiModel.js` / `workflowsApi.js` (`tests/workflows-backend.test.js`).
+
+- **Same decisions as Firebase**: the pure engine (`functions/src/automation/engine.js`, `actions/flow.js`, `types.js`,
+  `netGuard.js`, the pure part of `lib/templateRender.js`, helpers of `actions/contact.js`, `tasks.js`, `webhooks.js`)
+  is vendored unchanged into `server/src/workflows/vendor/*.cjs` (only require paths differ). Trigger matching,
+  conditions, the step program, waits, time windows, goals, formatter and webhook mapping are therefore identical.
+  Re-copy those files when the Firebase engine changes.
+- **Schema**: `automations` (the Automation document in `doc` + columns for status, owner, trigger_types, counters),
+  `automation_versions`, `automation_secrets`, `automation_runs` (AutomationRun fields; the partial unique index
+  `automation_runs_lock` is the AutomationLock), `automation_step_sends` (idempotency of external sends),
+  `automation_state` (drip / round robin), `staff_notifications` (the bell), `crm_workflow_event()` for module events.
+- **Flow**: outbox row -> handler `workflows` (in the outbox worker transaction: engine.detect*Events, wake-ups,
+  matching, enrolment as a QUEUED run, NOTIFY `crm_workflows`) -> scheduler in the worker claims due runs
+  (FOR UPDATE SKIP LOCKED + lease) and runs steps. A database step commits its CRM write and the next position in one
+  transaction; an external step marks "sending", calls the provider with key `<run>:<node>:<seq>`, then commits.
+  Lease lost -> recovered: continues when nothing was in flight; an in-flight send is repeated only through an
+  idempotent service, otherwise the run fails with the Firebase "interrupted, use Retry" message.
+- **Workflow writes** carry the outbox actor `{ type: "workflow", id, run_id, hops }`, read back as
+  `automation_meta`: a workflow never re-triggers itself, chains stop at 5 hops, test runs trigger nothing.
+- **Services** (`server/src/workflows/services.js`): `sms` (the conversations module registers it with
+  `registerWorkflowService("sms", ...)`; until then SMS / WhatsApp steps fail "not set up"), `email` (Amazon SES v2,
+  signed with node:crypto, credentials from the environment; Firebase signs in with the keyless Google-identity role,
+  which does not exist on the VPS: the owner must choose keys or a web-identity token file), `http` (public addresses
+  only), `templates` (optional). Other modules plug in record providers / mappers (`registerSource`,
+  `registerRecordProvider`) for deals, appointments, pipelines.
+
+Parity with Firebase (done / partial / missing):
+
+| Trigger | Status | Note |
+| --- | --- | --- |
+| contact created / updated / field changed / status changed / tag added / removed / DND / assigned | done | contacts outbox |
+| note added, task added | done | contact_activities outbox (INSERT) |
+| note changed, task completed | partial | needs UPDATE rows from contact_activities (its outbox trigger is INSERT only) |
+| inbound message (reply, stop on response, wait for reply), call missed / completed | partial | engine ready (`message` / `activity` rows); conversations module must write them |
+| opportunity created / stage / status / changed / assigned / deleted | partial | engine ready (`deal` rows); opportunities module; `opportunity_stale` sweep missing |
+| appointment created / status changed, waits relative to an appointment | partial | engine + retarget ready; calendars module + record provider |
+| form / survey submitted, payment received / refunded, order, invoice sent / paid, subscription, membership, documents, lead ads | partial | `form_submission` / `payment` / `invoice` / `subscription` rows or `crm_workflow_event()`; emitting modules not on the VPS yet |
+| email opened / clicked / bounced | partial | `campaign_recipient` rows; workflow emails do not create tracked recipient rows yet |
+| trigger link clicked | partial | `link_click` rows / `crm_workflow_event()`; the trackLink endpoint is not on the VPS |
+| inbound webhook | done | `POST /v1/hooks/workflows/:id/:secret`, field mapping, external id, rate limit per process |
+| birthday / custom date reminder | done | hourly sweep in the worker, deterministic ids |
+| manual / bulk enroll, added from workflow | done | |
+| scheduler, task due reminder, invoice overdue, review received | missing | `sweeps.js` not ported |
+
+| Action / step | Status | Note |
+| --- | --- | --- |
+| add / remove tag, update field, assign (one / round robin), remove assignee, DND, note, task, formatter, goal, end workflow, drip | done | |
+| add to / remove from workflow | done | hop guard |
+| wait: duration, until, reply, link click, until event, time of day, contact date | done | appointment anchor needs the calendars provider |
+| if / else, A/B split, go to, time window, stop on response, re-entry | done | |
+| send SMS, send WhatsApp (free form) | done | through the `sms` service interface |
+| send email | partial | SES, inline or `templates` service; no owner mailbox (Gmail / Outlook), no open / click tracking or unsubscribe link, no attachments, HTML templates rendered without the block builder |
+| webhook (+ response mapping), Slack, Google Sheets | done | premium-action metering not ported; custom values not on the VPS |
+| internal notification | done | in-app + email + SMS through the services |
+| WhatsApp template, opportunity steps, appointment status, review request, add to campaign, chat message, copy contact, custom value, AI, OTP, membership, invoice, document, create / find / delete contact | missing | the step fails with "isn't available on the VPS yet (<module>)" |
+| test run, dry run | done / partial | dry-run previews are shorter than Firebase's |
+| retry run, stop enrollment, owner transfer, webhook URL + rotate, versions | done | |
+| staff notifications (bell) | done | email copies marked `pending` for the email module; SMS to the assignee on a reply missing |
+
+To do before a sub-account's workflows cut over: the front-end builder / list / history reads and writes through
+`workflowsApi.js` (only the callables are routed today), the conversations SMS service, the email decision (keys vs
+web identity), and the missing modules above for the workflows that use them.
