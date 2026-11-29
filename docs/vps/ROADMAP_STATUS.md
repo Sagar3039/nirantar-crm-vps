@@ -90,6 +90,14 @@ Each agent updates its own lines; branch names say where the work is until it is
   signed download); `/srv/nirantar/files/<production|staging>` mounted at `/srv/files` in api + worker. Importer loads
   MediaFile / MediaFolder and `stored_files` from the storage manifest. Not on the VPS yet: stock images, AI images,
   Google Drive / Canva imports, zips, "used in", the plan's storage limit.
+- [~] **Apps: documents & contracts, reputation, live chat, AI agents** (branch `apps`, [APPS.md](APPS.md)):
+  Firestore-compatible document store over PostgreSQL (`server/src/apps/`) running the vendored Firebase logic;
+  documents (send / sign / void / remind / sweep / pay after signing, public signing page), reputation (review
+  requests, settings, reviews, widget), website chat (VPS-signed visitor tokens, inbox entries, agent replies),
+  Conversation AI (inbound queue, auto replies / suggestions, Claude over HTTP, `ai_agent` metering); workflow steps
+  `send_document`, `send_review_request`, `ai_generate`; importer step `apps` (staging loaded + verified); flags
+  `VITE_DOCUMENTS/REPUTATION/LIVECHAT/AI_BACKEND`. Still to do: WhatsApp Cloud API + templates step, Facebook /
+  Instagram messages, social planner, `send_channel_message`, mailbox sending, chat message history export.
 - [ ] **12. Scheduled jobs** (22 `onSchedule`): worker cron with an advisory-lock leader.
 - [ ] **13. Hosting**: Caddy serves the Vite build at `/`, API at `/api/*` on `srv2214325.hstgr.cloud` (DECISIONS.md #3).
 - [~] **14. Identity**: Phase A (Firebase ID tokens verified with Google public keys only) done on branch `tenancy`;
