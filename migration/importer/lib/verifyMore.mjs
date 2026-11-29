@@ -79,8 +79,15 @@ export async function verifyMore({ dir, client, ctx, onlySub, allowPartial, samp
     if (!st.exists) { perCollection[key] = { note: "not in the export" }; continue; }
     if (onlySub) continue;
     const n = (await client.query(sql)).rows[0].n;
-    perCollection[key] = { table, export: st.docs, db: n };
-    if (st.docs !== n) problem(`${key}: export ${st.docs} vs ${table} ${n}`);
+    // what the loader accepts: shared definitions (no sub-account) and those of sub-accounts in the export
+    let want = 0;
+    for await (const r of readCollection(dir, key, { allowPartial })) {
+      if (r._bad || !r.data) continue;
+      const sub = typeof r.data.sub_account_id === "string" ? r.data.sub_account_id.trim() : "";
+      if (key === "CustomField" ? !sub || ctx.subAccounts.has(sub) || ctx.keepOrphans : ctx.subAccounts.has(sub) || ctx.keepOrphans) want++;
+    }
+    perCollection[key] = { table, export: want, db: n };
+    if (want !== n) problem(`${key}: export ${want} vs ${table} ${n}`);
   }
   perCollection.phone_number_assignments = { db: (await client.query(`SELECT count(*)::int n FROM phone_number_assignments ${subFilter}`, args)).rows[0].n };
   perCollection.conversations = { db: (await client.query(`SELECT count(*)::int n FROM conversations ${subFilter}`, args)).rows[0].n };
