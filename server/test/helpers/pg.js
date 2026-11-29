@@ -12,6 +12,10 @@ import net from "node:net";
 import pg from "pg";
 import { migrate } from "../../src/db/migrate.js";
 
+// Usage metering (src/billing/hooks.js) is off for the suites that do not test it: their agencies have empty wallets.
+// test/metering.test.js turns it on explicitly (billing: createBillingHooks(pool)).
+process.env.BILLING_METERING ??= "off";
+
 const DATA_DIR = fileURLToPath(new URL("../../.pgtest/data", import.meta.url));
 
 const freePort = () => new Promise((resolve, reject) => {

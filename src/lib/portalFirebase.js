@@ -13,6 +13,7 @@ import { regionFor } from "@/lib/callable";
 import { portalErrorFrom, errorCode, shouldRefreshToken, isTransientError } from "@/pages/portal/portalModel";
 import { membershipsBackendFor, portalCallRequest } from "@/lib/sitesApiModel";
 import { apiError, apiUrl } from "@/lib/contactsApiModel";
+import { backendEnv } from "./backendEnv.js";
 
 const APP_NAME = "member-portal";
 const useEmulator = import.meta.env?.VITE_USE_FIREBASE_EMULATOR === "true";
@@ -75,7 +76,7 @@ async function vpsCall(name, data) {
 }
 
 export async function portalCall(name, data, { retryTransient = false } = {}) {
-  const run = async () => (membershipsBackendFor(data?.accountId, import.meta.env || {}) === "postgres" ? vpsCall(name, data) : (await httpsCallable(functionsFor(name), name)(data)).data);
+  const run = async () => (membershipsBackendFor(data?.accountId, backendEnv) === "postgres" ? vpsCall(name, data) : (await httpsCallable(functionsFor(name), name)(data)).data);
   try {
     return await run();
   } catch (err) {

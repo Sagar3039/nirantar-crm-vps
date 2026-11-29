@@ -11,8 +11,10 @@ import { auth } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { apiError, apiUrl } from "@/lib/contactsApiModel";
 import { callableRequest, runsQuery, toApiPatch, workflowsBackendFor } from "@/lib/workflowsApiModel";
+import { backendEnv } from "./backendEnv.js";
 
-const env = import.meta.env || {};
+// One backend switch for every module (src/lib/backendEnv.js): the runtime list served by the API.
+const env = backendEnv;
 const BASE = env.VITE_CRM_API_URL || "";
 
 export const workflowsOnPostgres = (accountId) => workflowsBackendFor(accountId, env) === "postgres";

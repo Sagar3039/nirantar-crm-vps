@@ -312,7 +312,7 @@ export async function assertCanSend(pool, accountId, { wallet = true, service = 
     const st = await walletState(pool, subKey(accountId), core.withMarkup(need, payer.markupPercent));
     if (st.blocked) throw new BillingError("resource-exhausted", CLIENT_LOW);
   }
-  return { billed, wallet_checked: true, available_micros: ag.available };
+  return { billed, wallet_checked: true, available_micros: ag.available, unit_micros: units > 0 ? Math.round(need / units) : need };
 }
 
 /** Monthly usage, newest first (Firebase getUsage shape). A sub-account sees what it was charged, never the base cost. */

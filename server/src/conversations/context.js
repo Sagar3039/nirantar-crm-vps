@@ -8,6 +8,7 @@
  */
 import { createSecretBox } from "../lib/secretBox.js";
 import { createTwilioClient } from "./twilio.js";
+import { billingHooksFor } from "../billing/hooks.js";
 
 export const SMS_RATE_LIMIT_PER_MINUTE = 60;
 
@@ -41,6 +42,8 @@ export function createConversationsContext({ pool, config = {} }) {
     fileOrigins: config.fileOrigins || [],
     fetchImpl,
     rateLimit: config.rateLimiter || createRateLimiter(),
+    // Usage metering + wallet / lock checks (src/billing/hooks.js); null with BILLING_METERING=off. Tests pass `billing`.
+    billing: config.billing !== undefined ? config.billing : billingHooksFor(pool),
     /** Our webhook URL for `path` ("/webhooks/sms-status"), with query parameters. Null without a public base. */
     webhookUrl(path, query = null) {
       if (!publicBase) return null;

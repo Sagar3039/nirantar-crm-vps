@@ -61,7 +61,7 @@ export function createWorkflowSmsService(cx) {
       const target = isWa && !rawTo.startsWith("whatsapp:") ? `whatsapp:${rawTo}` : rawTo;
       let sent;
       try {
-        sent = await deliverSms(cx, accountId, { to: target, from: isWa ? null : from || null, message, mediaUrls, fallbackFrom: true, contact });
+        sent = await deliverSms(cx, accountId, { to: target, from: isWa ? null : from || null, message, mediaUrls, fallbackFrom: true, contact, originKey: key });
       } catch (err) {
         await free();
         throw err instanceof SendError || err?.statusCode || err?.name === "InputError" ? stepError(err) : err;

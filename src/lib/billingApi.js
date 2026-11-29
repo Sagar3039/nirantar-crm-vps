@@ -10,9 +10,11 @@ import { httpsCallable } from "@/lib/callable";
 import { auth, functions } from "@/lib/firebase";
 import { apiError, apiUrl } from "@/lib/contactsApiModel";
 import { billingBackendFor, callableRoute, isUnknownPublicLink } from "@/lib/billingApiModel";
+import { backendEnv } from "./backendEnv.js";
 
 const callable = (name) => httpsCallable(functions, name);
-const env = import.meta.env || {};
+// One backend switch for every module (src/lib/backendEnv.js): the runtime list served by the API.
+const env = backendEnv;
 
 /** The VPS route of a billing / payments callable (VITE_BILLING_BACKEND=postgres, src/lib/billingApiModel.js). */
 async function callVps(name, payload) {

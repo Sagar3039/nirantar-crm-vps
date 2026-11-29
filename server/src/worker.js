@@ -25,6 +25,7 @@ import { MEMBERSHIP_JOB_HANDLERS } from "./memberships/jobs.js";
 import { pruneSiteVisits } from "./sites/repo.js";
 import { adminEventHandlers, startAdminWorker } from "./admin/register.js";
 import { startAppsWorker } from "./apps/register.js";
+import { startHeartbeat } from "./ops/status.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -58,6 +59,9 @@ const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] $
 const admin = startAdminWorker(pool, { log: (m) => console.warn(m) }); // audit retention, report roll-ups
 const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices
 
+// Heartbeat (worker_heartbeats): deploy/vps/health.sh alerts when it is older than 2 minutes; GET /v1/admin/status shows it.
+const stopHeartbeat = startHeartbeat(pool, process.env.WORKER_NAME || "worker", { log: (m) => console.warn(`[worker] ${m}`) });
+
 const HOUR = 60 * 60 * 1000;
 const tidy = () => Promise.all([housekeeping(pool), conversationsHousekeeping(pool), pruneSiteVisits(pool).then((n) => ({ siteVisitsPruned: n }))])
   .then((r) => console.log("[worker] housekeeping", Object.assign({}, ...r))).catch((e) => console.warn("[worker] housekeeping failed", e.message));
@@ -66,6 +70,7 @@ tidy();
 
 const shutdown = async () => {
   clearInterval(tidyTimer);
+  stopHeartbeat();
   await workflows.stop();
   await email.stop();
   await scheduled.stop();

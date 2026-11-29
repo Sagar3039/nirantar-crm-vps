@@ -22,6 +22,11 @@ const flagOn = (env) => String(env.VITE_BILLING_BACKEND || "firestore").trim().t
 
 /** "postgres" | "firestore" | "postgres_then_firestore" for one call. */
 export function billingBackendFor(name, data = {}, env = {}) {
+  // Platform billing is platform-wide, not per sub-account: with the one backend list (src/lib/backendFlagsModel.js)
+  // it has its own switch, VITE_BILLING_PLATFORM_BACKEND (runtime `platformBilling`). Without it: the old rule.
+  if (PLATFORM.has(name) && env.VITE_BILLING_PLATFORM_BACKEND !== undefined) {
+    return String(env.VITE_BILLING_PLATFORM_BACKEND).trim().toLowerCase() === "postgres" && env.VITE_CRM_API_URL ? "postgres" : "firestore";
+  }
   if (!flagOn(env)) return "firestore";
   if (PLATFORM.has(name)) return "postgres";
   if (PUBLIC.has(name)) return "postgres_then_firestore";

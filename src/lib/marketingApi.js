@@ -7,8 +7,10 @@ import { auth } from "@/lib/firebase";
 import { apiError, apiUrl } from "@/lib/contactsApiModel";
 import { pgRequest as request, subscribeAccount } from "@/lib/contactsApi";
 import { MEDIA_ENTITY_TYPES, bulkEmailBody, campaignWriteBody, dispatchResult, marketingBackendFor, uploadQuery } from "@/lib/marketingApiModel";
+import { backendEnv } from "./backendEnv.js";
 
-const env = import.meta.env || {};
+// One backend switch for every module (src/lib/backendEnv.js): the runtime list served by the API.
+const env = backendEnv;
 const BASE = env.VITE_CRM_API_URL || "";
 export const usesPgMarketing = (accountId) => marketingBackendFor(accountId, env) === "postgres";
 

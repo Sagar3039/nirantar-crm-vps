@@ -6,8 +6,10 @@
  */
 import { pgRequest as request, subscribeAccount } from "@/lib/contactsApi";
 import { condsToQuery, dealWriteBody, opportunitiesBackendFor } from "@/lib/opportunitiesApiModel";
+import { backendEnv } from "./backendEnv.js";
 
-const env = import.meta.env || {};
+// One backend switch for every module (src/lib/backendEnv.js): the runtime list served by the API.
+const env = backendEnv;
 export const usesPgOpportunities = (accountId) => opportunitiesBackendFor(accountId, env) === "postgres";
 
 const enc = encodeURIComponent;

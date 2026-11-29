@@ -7,8 +7,10 @@
 import { auth } from "@/lib/firebase";
 import { apiError, apiUrl, contactsBackendFor, specToQuery } from "@/lib/contactsApiModel";
 import { importListKey } from "@/lib/smartListFilter";
+import { backendEnv } from "./backendEnv.js";
 
-const env = import.meta.env || {};
+// One backend switch for every module (src/lib/backendEnv.js): the runtime list served by the API.
+const env = backendEnv;
 const BASE = env.VITE_CRM_API_URL || "";
 
 export const usesPostgres = (accountId) => contactsBackendFor(accountId, env) === "postgres";

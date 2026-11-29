@@ -28,6 +28,7 @@ import { staffCan } from "./access.js";
 import * as repo from "./repo.js";
 import * as M from "./model.js";
 import { el, response, twimlMessage, validTwilioSignature } from "./twilio.js";
+import { twilioAccountOf } from "../billing/hooks.js";
 
 const SYSTEM = { type: "system", id: "twilio", name: "Twilio", source: "webhook" };
 const AGENCY_OWNER_ROLES = ["agency_owner", "agency_admin", "admin", "owner"];
@@ -93,10 +94,13 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
         return xml(reply, twimlMessage(null));
       }
       try {
-        const saved = await saveInboundSms(cx, cred, {
-          from: b.From, to: b.To, body: typeof b.Body === "string" ? b.Body : "", messageSid: b.MessageSid || b.SmsSid || null,
-          attachments: M.twilioMediaAttachments(b),
-        });
+        const attachments = M.twilioMediaAttachments(b);
+        const messageSid = b.MessageSid || b.SmsSid || null;
+        const text = typeof b.Body === "string" ? b.Body : "";
+        const saved = await saveInboundSms(cx, cred, { from: b.From, to: b.To, body: text, messageSid, attachments });
+        if (!saved.duplicate && messageSid && cx.billing) {
+          await cx.billing.recordInboundSms(cred.sub_account_id, { sid: messageSid, body: text, isWhatsApp: String(b.From || "").startsWith("whatsapp:"), mediaCount: attachments.length, account: twilioAccountOf(cred) });
+        }
         return xml(reply, twimlMessage(saved.replyText || null));
       } catch (err) {
         log(`[sms-inbound] could not save ${b.MessageSid} for ${cred.sub_account_id}: ${err.message}`);
@@ -112,18 +116,21 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
       if (!v) return forbidden(reply);
       const b = v.body;
       if (b.MessageSid && b.MessageStatus) {
-        await withTx(cx.pool, SYSTEM, async (db) => {
+        const owner = await withTx(cx.pool, SYSTEM, async (db) => {
           const act = await repo.activityByProviderSid(db, String(b.MessageSid), { forUpdate: true });
-          if (!act) return;
+          if (!act) return null;
           // The message names its sub-account; accepted only when that sub-account uses the Twilio account that
           // reported (several sub-accounts may share one Twilio account; `To` is the customer's number here).
           const cred = await repo.getCredFor(db, cx.box, act.sub_account_id);
-          if (cred?.account_sid !== v.accountSid) return;
+          if (cred?.account_sid !== v.accountSid) return null;
           const patch = M.twilioStatusPatch({ status: act.status, from_number: act.from_number, ...act.data }, { status: b.MessageStatus, errorCode: b.ErrorCode || null, from: b.From || null });
-          if (!patch) return;
+          if (!patch) return act.sub_account_id;
           const { data, ...columns } = patch;
           await repo.patchActivity(db, act.sub_account_id, act.id, { columns, data });
+          return act.sub_account_id;
         });
+        // Twilio reported failed / undelivered: the charge of a platform-paid message goes back (idempotent).
+        if (owner && cx.billing && ["failed", "undelivered"].includes(String(b.MessageStatus))) await cx.billing.refundFailedMessage(owner, String(b.MessageSid), String(b.MessageStatus));
       }
       return reply.code(200).type("text/plain").send("OK");
     };
@@ -180,6 +187,13 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
           : "No phone number is assigned to this account yet."), el("Hangup"));
         return xml(reply, response(parts));
       }
+      // Locked / paused accounts and wallets that cannot pay a platform-paid minute are refused; a platform-paid call
+      // is cut off when the balance runs out (timeLimit). Customer-paid calls only wait on the locks.
+      const gate = cx.billing ? await cx.billing.callGate(accountId, { account: twilioAccountOf(own) }) : { allowed: true, time_limit_s: null };
+      if (!gate.allowed) {
+        log(`[voice-outbound] call refused for ${accountId}: ${gate.message}`);
+        return xml(reply, response([el("Say", {}, gate.message || "Calling is paused for this account."), el("Hangup")]));
+      }
       const sub = await tenancy.getSubAccountDoc(cx.pool, accountId);
       const rec = M.recordingSettings(sub?.settings);
       const autoRecord = M.shouldAutoRecord(rec, "outbound");
@@ -205,6 +219,7 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
       const cleanTo = to.startsWith("+") ? `+${to.replace(/\D/g, "")}` : to.replace(/\D/g, "");
       const dial = {
         callerId, answerOnBridge: true, action: cx.webhookUrl("/webhooks/outbound-call-status", { accountId }),
+        ...(gate.time_limit_s ? { timeLimit: gate.time_limit_s } : {}),
         ...(autoRecord ? {
           record: "record-from-answer-dual", recordingStatusCallback: cx.webhookUrl("/webhooks/recording-status", { accountId, trigger: "auto" }),
           recordingStatusCallbackEvent: "in-progress completed absent", recordingStatusCallbackMethod: "POST",
@@ -225,13 +240,19 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
       if (b.CallSid) {
         const sec = Number(b.DialCallDuration) || 0;
         const status = b.DialCallStatus || "completed";
-        await withTx(cx.pool, SYSTEM, async (db) => {
+        const owner = await withTx(cx.pool, SYSTEM, async (db) => {
           const act = await db.query("SELECT sub_account_id FROM activities WHERE id = $1", [`call_${b.CallSid}`]);
-          if (!act.rows[0]) return;
+          if (!act.rows[0]) return null;
           await repo.patchActivity(db, act.rows[0].sub_account_id, `call_${b.CallSid}`, {
             columns: { status, body: `Duration: ${M.formatCallDuration(sec)}. Status: ${status}.` }, data: { duration_seconds: sec },
           });
+          return act.rows[0].sub_account_id;
         });
+        // Call minutes (charge 0 on the customer's own Twilio). Ref = CallSid: a repeated callback is not billed twice.
+        if (owner && sec > 0 && cx.billing) {
+          const cred = await repo.getCredFor(cx.pool, cx.box, owner);
+          await cx.billing.recordCall(owner, { callSid: b.CallSid, seconds: sec, direction: "outbound", account: twilioAccountOf(cred) });
+        }
       }
       return xml(reply, response([]));
     });
@@ -335,6 +356,10 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
           columns: { status: answered ? "completed" : "missed", body: answered ? `Duration: ${M.formatCallDuration(sec)}. Status: completed.` : "Status: missed call." },
           data: { duration_seconds: sec },
         }));
+        if (answered && sec > 0 && cx.billing) {
+          const cred = await repo.getCredFor(cx.pool, cx.box, accountId);
+          await cx.billing.recordCall(accountId, { callSid, seconds: sec, direction: "inbound", account: twilioAccountOf(cred) });
+        }
       }
       if (dialStatus && !["no-answer", "busy", "failed", "canceled"].includes(dialStatus)) return xml(reply, response([]));
       return xml(reply, response([
@@ -375,6 +400,10 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
           }, { onConflict: "nothing" });
         }
       });
+      if (callSid && secs > 0 && cx.billing) {
+        const cred = await repo.getCredFor(cx.pool, cx.box, accountId);
+        await cx.billing.recordCall(accountId, { callSid: `vm_${callSid}`, seconds: secs, direction: "inbound", account: twilioAccountOf(cred) });
+      }
       return xml(reply, response([]));
     });
 
@@ -404,9 +433,16 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
             durationSeconds: b.RecordingDuration !== undefined ? Number(b.RecordingDuration) : undefined,
             startedAt: b.RecordingStartTime, fromNumber: b.From, toNumber: b.To, twilioAccountSid: v.accountSid,
           });
-          return "ok";
+          return status === "completed" ? "completed" : "ok";
         });
         if (out === "scope") return forbidden(reply, "Invalid account scope");
+        if (out === "completed") {
+          if (cx.billing && Number(b.RecordingDuration) > 0) {
+            const cred = await repo.getCredFor(cx.pool, cx.box, accountId);
+            await cx.billing.recordCallRecording(accountId, { recordingSid: sid, seconds: Number(b.RecordingDuration), account: twilioAccountOf(cred) });
+          }
+          return reply.code(200).type("text/plain").send("ok");
+        }
         return reply.code(200).type("text/plain").send(out);
       } catch (err) {
         if (err?.code === "permission-denied") return forbidden(reply, "Invalid account scope");

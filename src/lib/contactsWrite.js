@@ -25,8 +25,10 @@ import { createContactsWriter, pgWriter } from "@/lib/contactsWriteModel";
 import { mergeContacts as fsMergeContacts } from "@/lib/crmApi";
 import { startContactsJob as fsStartContactsJob, startTagJob as fsStartTagJob } from "@/lib/bulkActions";
 import * as fsBin from "@/lib/recycleBinApi";
+import { backendEnv } from "./backendEnv.js";
 
-const env = import.meta.env || {};
+// One backend switch for every module (src/lib/backendEnv.js): the runtime list served by the API.
+const env = backendEnv;
 const bulkJobs = async (data) => (await httpsCallable(functions, "bulkJobs")(data)).data;
 const IMPORT_PREFIX = { contacts: "import", companies: "company_import" };
 

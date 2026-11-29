@@ -19,6 +19,9 @@ import * as repo from "./repo.js";
 import * as M from "./model.js";
 import { SMS_RATE_LIMIT_PER_MINUTE } from "./context.js";
 import { twilioErrorMessage } from "./twilio.js";
+import { randomUUID } from "node:crypto";
+import { BillingError, STATUS_OF } from "../billing/core.js";
+import { smsCategory, smsUnits, twilioAccountOf } from "../billing/hooks.js";
 
 /** An InputError subclass so the API's error handler answers { error: { code, message } } with this status / code. */
 export class SendError extends InputError {
@@ -42,7 +45,10 @@ export function registerWhatsAppRouter(fn) {
   whatsappRouter = fn;
 }
 
-export async function deliverSms(cx, accountId, { to, from = null, message, mediaUrls = [], fallbackFrom = false, contact = null }) {
+/** A billing refusal (paused, restricted, wallet too low) as an API answer with the user-facing message. */
+const billingRefusal = (err) => (err instanceof BillingError ? new SendError(STATUS_OF[err.code] || 400, err.code, err.message) : err);
+
+export async function deliverSms(cx, accountId, { to, from = null, message, mediaUrls = [], fallbackFrom = false, contact = null, originKey = null }) {
   const rawTo = String(to || "").trim();
   if (!rawTo) throw new InputError("to is required.");
   const media = (Array.isArray(mediaUrls) ? mediaUrls : []).filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10);
@@ -51,8 +57,15 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
   if (!M.isLikelyPhone(rawTo)) throw new InputError(`"${rawTo}" doesn't look like a valid phone number.`);
   if (body.length > 1600) throw new InputError("Message is too long (max 1600 characters).");
   if (rawTo.startsWith("whatsapp:") && whatsappRouter) {
+    // The sub-account's own Meta WhatsApp account (whoPays: customer): locks only, metered with charge 0.
+    if (cx.billing) {
+      try { await cx.billing.checkNotLocked(accountId); } catch (err) { throw billingRefusal(err); }
+    }
     const viaMeta = await whatsappRouter(accountId, { to: rawTo, message: body, mediaUrls: media, contactId: contact?.id || null });
-    if (viaMeta) return { ...viaMeta, formattedFrom: viaMeta.formattedFrom || null, fromSource: "whatsapp_cloud", cred: null };
+    if (viaMeta) {
+      if (cx.billing && viaMeta.sid) await cx.billing.recordSms(accountId, { sid: viaMeta.sid, body, isWhatsApp: true, account: "customer" });
+      return { ...viaMeta, formattedFrom: viaMeta.formattedFrom || null, fromSource: "whatsapp_cloud", cred: null };
+    }
   }
   if (!cx.rateLimit.take(`sms:${accountId}`, SMS_RATE_LIMIT_PER_MINUTE)) {
     throw new SendError(429, "resource-exhausted", `Too many messages: at most ${SMS_RATE_LIMIT_PER_MINUTE} a minute from this sub-account. Try again in a moment.`);
@@ -86,14 +99,32 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
     formattedFrom = M.formatE164(chosen, cc);
   }
 
+  // Blocks when the agency is restricted or the sub-account paused; the wallet is involved only when the platform pays
+  // Twilio for this message (whoPays): then it is prepaid here and given back if Twilio refuses it.
+  const account = twilioAccountOf(cred);
+  const usage = { isWhatsApp, mediaCount: media.length, body };
+  let ticket = null;
+  if (cx.billing) {
+    try {
+      ticket = await cx.billing.checkCanSend(accountId, {
+        service: smsCategory(usage), account, units: smsUnits(usage), originKey: `sms:${originKey ? String(originKey).slice(0, 200) : randomUUID()}`,
+      });
+    } catch (err) {
+      throw billingRefusal(err);
+    }
+  }
+
   let result;
   try {
     result = await cx.twilioFor(cred).sendMessage({
       to: formattedTo, from: formattedFrom, body: body || undefined, mediaUrl: media, statusCallback: cx.webhookUrl("/webhooks/sms-status") || undefined,
     });
   } catch (err) {
+    if (ticket) await cx.billing.releaseUsage(ticket, "provider_rejected");
     throw new SendError(400, "invalid-argument", twilioErrorMessage(err, formattedTo), { status: err?.status ?? null, code: err?.code ?? null });
   }
+  // Usage record (charge 0 on the customer's own Twilio; captures the prepaid charge otherwise). Never throws.
+  if (cx.billing) await cx.billing.recordSms(accountId, { sid: result.sid, ...usage, account, ticket });
   return { sid: result.sid, status: result.status, formattedTo, formattedFrom, fromSource, isWhatsApp, cred };
 }
 

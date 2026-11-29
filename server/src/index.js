@@ -5,6 +5,7 @@ import { migrate } from "./db/migrate.js";
 import { createHub } from "./events/hub.js";
 import { createFirebaseIdentity } from "./auth/firebase.js";
 import { buildApp } from "./app.js";
+import { withStagingTestAuth } from "./auth/stagingTestAuth.js";
 
 const config = loadConfig();
 for (const key of ["databaseUrl", "firebaseProjectId", "streamSecret"]) {
@@ -30,7 +31,10 @@ const hub = createHub({
 });
 await hub.start();
 
-const app = buildApp({ pool, identity: createFirebaseIdentity(config, { pool }), hub, config });
+// Staging-only test sign-in (load tests): refused on NODE_ENV=production and on the production database.
+const dbName = (await pool.query("SELECT current_database() AS db")).rows[0].db;
+const identity = withStagingTestAuth(createFirebaseIdentity(config, { pool }), { dbName, log: (m) => console.warn(m) });
+const app = buildApp({ pool, identity, hub, config });
 await app.listen({ port: config.port, host: config.host });
 
 const shutdown = async () => {

@@ -15,8 +15,10 @@ import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
 import { pgRequest, subscribeAccount } from "@/lib/contactsApi";
 import { callableRoute, callLogBody, conversationKeyFor, conversationsBackendFor, messageQuery, refreshesOn, toSnapshot } from "@/lib/conversationsApiModel";
+import { backendEnv } from "./backendEnv.js";
 
-const env = import.meta.env || {};
+// One backend switch for every module (src/lib/backendEnv.js): the runtime list served by the API.
+const env = backendEnv;
 const enc = encodeURIComponent;
 const acc = (accountId) => `/v1/accounts/${enc(accountId)}`;
 

@@ -22,11 +22,8 @@ export async function hit(db, bucket, key, limit, { now = Date.now() } = {}) {
   }
 }
 
-/** First X-Forwarded-For entry (Caddy sets it), else the socket address. */
-export function clientIp(req) {
-  const xf = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-  return xf || req.ip || req.socket?.remoteAddress || "unknown";
-}
+/** Caddy's X-Real-IP ({remote_host}, not spoofable through Caddy), else the first X-Forwarded-For entry, else the socket. */
+export { realIp as clientIp } from "./httpSecurity.js";
 
 /** sha256(salt|ip), 32 hex chars (functions/src/sites/api.js ipHash). SITES_IP_SALT keeps hashes comparable with Firebase. */
 export const ipHash = (ip, salt = process.env.SITES_IP_SALT || "nirantar-sites") => createHash("sha256").update(`${salt}|${ip}`).digest("hex").slice(0, 32);

@@ -19,6 +19,9 @@ import { newId } from "../lib/ids.js";
 import * as F from "../files/store.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { randomUUID } from "node:crypto";
+import { billingHooksFor } from "../billing/hooks.js";
+
 export const isValidEmail = (v) => typeof v === "string" && EMAIL_RE.test(v.trim());
 export const emailKey = (v) => String(v || "").trim().toLowerCase();
 
@@ -73,8 +76,18 @@ export function absolutizeFileLinks(html, files) {
   });
 }
 
-export function createEmailService({ pool, transport, files = null, env = process.env, now = () => Date.now() } = {}) {
+/** Staff notification copies (the bell) are the platform's own messages: never metered or wallet-checked. */
+const UNMETERED = new Set(["notification"]);
+
+/**
+ * billing: src/billing/hooks.js (default from billingHooksFor; null with BILLING_METERING=off). VPS email goes out on the
+ * platform's SES account, so it is billed like Firebase's platform-key emails (whoPays "platform_email_key"), unless
+ * EMAIL_BILLING_ACCOUNT=customer (metered at 0 for reporting only).
+ */
+export function createEmailService({ pool, transport, files = null, env = process.env, now = () => Date.now(), billing = undefined } = {}) {
   if (!transport) return null;
+  const meter = billing !== undefined ? billing : billingHooksFor(pool, env);
+  const billingAccount = String(env.EMAIL_BILLING_ACCOUNT || "platform").toLowerCase() === "customer" ? "customer" : "platform";
   const defaultFrom = transport.defaultFrom;
   const fromDomains = new Set(String(env.EMAIL_FROM_DOMAINS || String(defaultFrom).split("@")[1] || "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean));
   const pacer = createPacer(Number(env.EMAIL_MAX_RATE) || 1);
@@ -161,6 +174,18 @@ export function createEmailService({ pool, transport, files = null, env = proces
       throw Object.assign(new Error("Email not sent: an earlier attempt was interrupted, so it was not sent again (it may have gone out). Use Retry to send it again."), { isStepFailure: true, interrupted: true });
     }
     const html = msg.html ? absolutizeFileLinks(msg.html, files) : null;
+    // Locked / paused accounts send nothing; a platform-paid email is prepaid here (refused when the wallet cannot
+    // cover it) and given back when SES refuses it (a retry is a new prepay; the refused one was given back).
+    const metered = Boolean(meter && accountId && !UNMETERED.has(category));
+    let ticket = null;
+    if (metered) {
+      try {
+        ticket = await meter.checkCanSend(accountId, { service: "email", account: billingAccount, units: 1, originKey: `email:${randomUUID()}` });
+      } catch (err) {
+        await pool.query("UPDATE email_messages SET status = 'failed', error = $2, updated_at = now() WHERE id = $1", [c.id, String(err.message || err).slice(0, 500)]).catch(() => {});
+        throw Object.assign(new Error(`Email not sent: ${err.message}`), { isStepFailure: true, billing: err.code || true });
+      }
+    }
     quotaCache.sent += 1;
     await pacer.take();
     let result;
@@ -171,10 +196,12 @@ export function createEmailService({ pool, transport, files = null, env = proces
       });
     } catch (err) {
       const retry = err.retryable && !err.uncertain;
+      if (ticket && !err.uncertain) await meter.releaseUsage(ticket, "provider_rejected");
       await pool.query("UPDATE email_messages SET status = $2, error = $3, updated_at = now() WHERE id = $1", [c.id, retry ? "retry" : "failed", String(err.message || err).slice(0, 500)]).catch(() => {});
       throw err;
     }
     await pool.query("UPDATE email_messages SET status = 'sent', provider = $2, provider_message_id = $3, from_email = $4, updated_at = now() WHERE id = $1", [c.id, result.provider || "ses", result.id || null, result.from || sender.from]);
+    if (metered) await meter.recordEmail(accountId, 1, result.id || c.id, { account: billingAccount, ticket });
     return { id: result.id || null, from: result.from || sender.from, provider: result.provider || "ses", messageRef: c.id };
   }
 

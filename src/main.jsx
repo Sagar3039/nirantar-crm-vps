@@ -7,6 +7,7 @@ import { isAppHost, isVisitorPath, isMarketingPath, MARKETING_PATHS } from '@/li
 import { clearManagedHead } from '@/lib/seo'
 import { installErrorReporting } from '@/lib/errorReporting'
 import '@/index.css'
+import { loadBackendConfig, startBackendConfigRefresh } from '@/lib/backendEnv'
 
 // First thing, so a crash while the app is starting is reported too.
 installErrorReporting();
@@ -74,6 +75,7 @@ const SignDocument = lazy(() => import('@/pages/public/SignDocument'));
 const SocialConnectInvite = lazy(() => import('@/pages/public/SocialConnectInvite'));
 const MemberPortal = lazy(() => import('@/pages/portal/MemberPortal'));
 // Toasts for visitor pages (the full app mounts its own). Fetched only on a visitor path, never on marketing pages.
+const CutoverFreezeNotice = lazy(() => import('@/components/app/CutoverFreezeNotice'));
 const SonnerToaster = lazy(() => import('@/components/ui/sonner').then((m) => ({ default: m.Toaster })));
 // In-app confirmation dialogs (confirmAction) for visitor pages that ask before acting (the social connect invite page).
 const VisitorConfirmHost = lazy(() => import('@/components/app/confirm').then((m) => ({ default: m.ConfirmHost })));
@@ -220,6 +222,7 @@ function Root() {
 const mount = () => ReactDOM.createRoot(document.getElementById('root')).render(
   <PageErrorBoundary fullScreen>
     <Root />
+    {import.meta.env.VITE_CRM_API_URL ? <Suspense fallback={null}><CutoverFreezeNotice /></Suspense> : null}
   </PageErrorBoundary>
 );
 
@@ -228,6 +231,9 @@ if (prerenderedRoute && startsOnLanding && isMarketingPath(path)) {
     .then((m) => { EagerMarketingPage = m.MarketingPage; })
     .catch(() => {})
     .finally(mount);
+  loadBackendConfig().finally(() => startBackendConfigRefresh());
 } else {
-  mount();
+  // Which sub-accounts run on the VPS (one runtime list for every module, src/lib/backendEnv.js) is known before the
+  // first screen reads data; at most 3 s, then the last known list (or the build-time one).
+  loadBackendConfig().finally(() => { mount(); startBackendConfigRefresh(); });
 }

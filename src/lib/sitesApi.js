@@ -4,8 +4,10 @@
  */
 import { pgRequest as request } from "@/lib/contactsApi";
 import { membershipCallRequest, membershipsBackendFor, sitesBackendFor } from "@/lib/sitesApiModel";
+import { backendEnv } from "./backendEnv.js";
 
-const env = import.meta.env || {};
+// One backend switch for every module (src/lib/backendEnv.js): the runtime list served by the API.
+const env = backendEnv;
 export const usesPgSites = (accountId) => sitesBackendFor(accountId, env) === "postgres";
 export const usesPgMemberships = (accountId) => membershipsBackendFor(accountId, env) === "postgres";
 

@@ -7,7 +7,7 @@
  */
 import Fastify from "fastify";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { authorize, isAdminOf, seesOnlyAssigned } from "./auth/permissions.js";
+import { authorize, checkAccountAccess, checkActiveUser, isAdminOf, seesOnlyAssigned } from "./auth/permissions.js";
 import { withTx } from "./db/tx.js";
 import { InputError, parseContactInput, parseCompanyInput, contactDoc, companyDoc } from "./lib/contactModel.js";
 import { isId, newId } from "./lib/ids.js";
@@ -40,6 +40,9 @@ import * as filesStore from "./files/store.js";
 import { sitesConfig } from "./sites/config.js";
 import { registerAdminApi, registerAdminPublic, adminProfileLinker } from "./admin/register.js";
 import { registerAppsApi, registerAppsPublic } from "./apps/register.js";
+import { genReqId, installHttpSecurity, logSerializers } from "./lib/httpSecurity.js";
+import { createBackendConfig } from "./ops/status.js";
+import { opsAdminRoutes, opsPublicRoutes } from "./ops/routes.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -115,8 +118,19 @@ export function readTicket(secret, ticket, now = Date.now()) {
 }
 
 export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
-  const app = Fastify({ logger: config.logger ?? { level: config.logLevel || "info", redact: ["req.headers.authorization"] }, bodyLimit: 2 * 1024 * 1024, trustProxy: true });
+  // JSON logs (pino) with the request id of Caddy's X-Request-Id on every line; secrets in URLs redacted (lib/httpSecurity.js).
+  const app = Fastify({
+    logger: config.logger ?? { level: config.logLevel || "info", redact: ["req.headers.authorization", "req.headers.cookie"], serializers: logSerializers },
+    genReqId,
+    bodyLimit: 2 * 1024 * 1024,
+    trustProxy: true,
+  });
+  installHttpSecurity(app, { publicLimitPerMinute: config.publicIpLimitPerMinute ?? 300 });
   const origins = new Set(config.corsOrigins || []);
+  // Every registered route (method + url), for the route-authorization test (server/test/routes-authz.test.js).
+  const routeList = [];
+  app.addHook("onRoute", (r) => { for (const m of [].concat(r.method)) if (m !== "HEAD") routeList.push({ method: m, url: r.url }); });
+  app.decorate("routeList", routeList);
 
   // CORS for the Vite app's origins only.
   app.addHook("onRequest", async (req, reply) => {
@@ -144,6 +158,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     if (err.code === "22P02" || err.code === "22007" || err.code === "22008") return reply.code(400).send({ error: { code: "invalid-argument", message: "A value has the wrong format." } });
     if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: { code: "bad-request", message: err.message } });
     req.log.error(err);
+    req.serverError = err.message;
     return reply.code(500).send({ error: { code: "internal", message: "Something went wrong on the server." } });
   });
 
@@ -206,6 +221,9 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     ].join("\n");
   });
 
+  // Runtime backend switch (which sub-accounts run on PostgreSQL / are frozen for a cutover): src/ops/status.js.
+  const backendConfig = config.backendConfig || createBackendConfig(pool);
+  opsPublicRoutes(app, { backendConfig });
   workflowHookRoutes(app, { pool }); // public inbound workflow webhooks (secret in the URL)
   /* ---- public Twilio webhooks (signature-checked, no sign-in): src/conversations/webhooks.js ------------------- */
   const conversationsCx = createConversationsContext({ pool, config });
@@ -229,6 +247,25 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       if (/^\/v1\/accounts\/[^/]+\/stream(\?|$)/.test(req.url)) return; // ticket instead
       await authenticate(req);
     });
+    // Defence in depth: every /v1/accounts/:accountId/... route first checks that the caller is an active member of that
+    // sub-account, before the route reads its input (a stranger learns nothing from validation messages). The route's
+    // own guard() then checks the module permission. GET /v1/accounts/:accountId keeps its wider read rule
+    // (canReadSubAccount: verified owner e-mail). Cached by identity.loadAccess (30 s).
+    api.addHook("preHandler", async (req) => {
+      const accountId = req.params?.accountId;
+      if (!req.uid || accountId === undefined || req.routeOptions?.url === "/v1/accounts/:accountId") return;
+      const { profile, subAccount } = await identity.loadAccess(req.uid, String(accountId));
+      for (const r of [checkActiveUser(req.token, profile), checkAccountAccess({ uid: req.uid, profile, accountId: String(accountId), subAccount })]) {
+        if (!r.ok) throw new HttpError(r.status, r.code, r.message);
+      }
+      // Cutover write freeze (docs/vps/CUTOVER.md): reads keep working, changes wait until the move is finished.
+      if (req.method !== "GET" && req.method !== "HEAD" && (await backendConfig.isFrozen(accountId))) {
+        throw new HttpError(423, "locked", "This sub-account is being moved to the new servers; changes are paused for a few minutes.");
+      }
+    });
+
+    /* operations: GET /v1/admin/status (platform admins; src/ops/routes.js) */
+    opsAdminRoutes(api, { pool, identity, HttpError, hub, backendConfig, errorLog: app.errorLog });
 
     /* tenancy reads: /me, /agencies/:id, /accounts/:id (src/routes/tenancy.js) */
     tenancyRoutes(api, { pool, HttpError, linkProfile: adminProfileLinker(pool, config, identity) });

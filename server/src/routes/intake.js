@@ -11,7 +11,7 @@ import { publicFormRoutes } from "./publicForms.js";
 import { leadAdsWebhookRoutes } from "./leadAdsWebhook.js";
 
 /** Paths whose CORS is open to every origin (public API, forms embedded on customer sites). */
-export const PUBLIC_CORS_PATHS = /^\/(v1\/(contacts|opportunities|pipelines|appointments|public\/booking|public\/appointments|public\/documents|public\/chat|public\/reviews)|submitForm|sitesPublic)(\/|\?|$)/;
+export const PUBLIC_CORS_PATHS = /^\/(v1\/(contacts|opportunities|pipelines|appointments|public\/booking|public\/appointments|public\/documents|public\/chat|public\/reviews|public\/backend-config)|submitForm|sitesPublic)(\/|\?|$)/;
 
 export function registerIntake(app, { pool, config = {}, leadAdsGraph = null }) {
   const leadAds = config.leadAds || leadAdsConfig();
