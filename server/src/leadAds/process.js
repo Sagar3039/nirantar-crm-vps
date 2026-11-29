@@ -15,15 +15,16 @@
  *   sweepLeads(pool, { config, graph, budgetMs })     leads due for a retry (2, 10, 30, 120, 360 min; 6 attempts)
  *
  * config: { enabled (LEAD_ADS_ENABLED), appSecret (META_APP_SECRET), verifyToken (META_VERIFY_TOKEN),
- *           graphVersion (META_GRAPH_VERSION, default v21.0) }. Page tokens come from lead_ads_pages (loaded from the
- * MetaConnection export).
+ *           graphVersion (META_GRAPH_VERSION, default v21.0), credentialsKey / credentialsKeyOld (CREDENTIALS_KEY[_OLD]) }.
+ * Page tokens come from lead_ads_pages.page_token_enc (loaded from the MetaConnection export, sealed with CREDENTIALS_KEY).
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { withTx } from "../db/tx.js";
 import { currencyFor, parseDealInput } from "../lib/dealModel.js";
 import { isId } from "../lib/ids.js";
 import * as deals from "../repo/deals.js";
-import { contactName, findIntakeContact, ownCustomFieldIds, saveIntakeContact } from "../repo/intake.js";
+import { contactName, findIntakeContact, openPageToken, ownCustomFieldIds, saveIntakeContact } from "../repo/intake.js";
+import { createSecretBox } from "../lib/secretBox.js";
 import { customIdsIn, leadContactPatch, mergeLeadTags, normalizeQuestions, parseFieldData, platformOf } from "./fields.js";
 
 export const LEASE_MS = 5 * 60 * 1000;
@@ -48,7 +49,17 @@ export function leadAdsConfig(env = process.env) {
     appSecret: env.META_APP_SECRET || "",
     verifyToken: env.META_VERIFY_TOKEN || "",
     graphVersion: env.META_GRAPH_VERSION || "v21.0",
+    credentialsKey: env.CREDENTIALS_KEY || "",
+    credentialsKeyOld: env.CREDENTIALS_KEY_OLD || "",
   };
+}
+
+const boxes = new WeakMap();
+/** The secret box of a lead ads config (cached per config object). */
+export function pageTokenBox(config) {
+  if (!config) return createSecretBox("");
+  if (!boxes.has(config)) boxes.set(config, createSecretBox(config.credentialsKey || "", { oldKeys: [config.credentialsKeyOld].filter(Boolean) }));
+  return boxes.get(config);
 }
 export const isConfigured = (c) => Boolean(c?.appSecret && c?.verifyToken);
 
@@ -170,10 +181,11 @@ export async function processLead(pool, leadgenId, { config, graph }) {
   try {
     const { rows: pages } = await pool.query("SELECT * FROM lead_ads_pages WHERE page_id = $1", [lead.page_id]);
     const page = pages[0];
-    if (!page || page.sub_account_id !== lead.sub_account_id || !page.page_token) {
+    const pageToken = page ? openPageToken(pageTokenBox(config), page) : null;
+    if (!page || page.sub_account_id !== lead.sub_account_id || !pageToken) {
       return failLead(pool, lead, Object.assign(new Error("The Page is no longer connected to this sub-account."), { retryable: false }));
     }
-    const data = await graph.getLead(lead.leadgen_id, page.page_token);
+    const data = await graph.getLead(lead.leadgen_id, pageToken);
     const formId = String(data.form_id || lead.form_id || "");
     if (!isId(formId)) return failLead(pool, lead, Object.assign(new Error("The lead has no form."), { retryable: false }));
     const formKey = `${page.page_id}_${formId}`;
@@ -181,7 +193,7 @@ export async function processLead(pool, leadgenId, { config, graph }) {
     let form = forms[0];
     if (!form) {
       let info = {};
-      try { info = await graph.getForm(formId, page.page_token); } catch { info = {}; }
+      try { info = await graph.getForm(formId, pageToken); } catch { info = {}; }
       const name = String(info.name || "Lead form").slice(0, 200);
       ({ rows: forms } = await pool.query(
         `INSERT INTO lead_ads_forms (id, sub_account_id, agency_id, page_id, page_name, form_id, form_name, form_status, questions, tags, enabled, configured)

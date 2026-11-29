@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState, Field, NativeSelect, StatusPill, fieldClass } from "@/components/app/kit";
 import { _addDoc } from "@/lib/firestoreCrud";
+import { addAppointment, appointmentsOnVps, contactAppointments } from "@/lib/appointmentsStore";
 import { cn } from "@/lib/utils";
 import { appointmentStart, contactDisplayName, splitAppointments } from "./opportunityForm";
 import { listWhere } from "./records";
@@ -31,7 +32,7 @@ export default function AppointmentsTab({ idBase, accountId, agencyId, contact, 
     setError("");
     setAppts(null);
     try {
-      setAppts(await listWhere("Appointment", { contact_id: contactId, sub_account_id: accountId }));
+      setAppts(await contactAppointments(accountId, contactId, () => listWhere("Appointment", { contact_id: contactId, sub_account_id: accountId })));
     } catch (err) {
       setAppts([]);
       setError(errorText(err, "Appointments could not be loaded."));
@@ -87,8 +88,10 @@ export default function AppointmentsTab({ idBase, accountId, agencyId, contact, 
         sub_account_id: accountId,
         created_date: now,
       };
-      const created = await _addDoc("Appointment", payload);
-      _addDoc("Activity", {
+      const onVps = appointmentsOnVps(accountId);
+      const created = await addAppointment(accountId, payload, () => _addDoc("Appointment", payload));
+      // the VPS writes its own "Scheduled" activity with the appointment
+      if (!onVps) _addDoc("Activity", {
         type: "appointment",
         title: `Appointment Booked: ${title}`,
         description: `Scheduled for ${payload.date} at ${payload.time} (${minutes} mins). Notes: ${payload.notes || "None"}`,

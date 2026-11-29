@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { bookingCalendars } from "@/lib/appointmentsStore";
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { listAssignees } from "@/lib/crmApi";
@@ -46,7 +47,7 @@ export function useWorkflowLookups(accountId, { membership = false } = {}) {
         scoped("Campaign"),
         // Lost reasons for the opportunity steps (a pipeline's own list, else the sub-account's) and the time zone.
         getDoc(doc(db, "SubAccount", accountId)).then((s) => (s.exists() ? s.data() : {})).catch(() => ({})),
-        scoped("BookingCalendar"),
+        bookingCalendars(accountId, () => scoped("BookingCalendar")).catch((err) => { console.warn("[workflow] could not load BookingCalendar:", err?.message); return []; }),
       ]);
       // The Send SMS step accepts SMS templates and text snippets (same rule as the backend).
       const sms = new Map();

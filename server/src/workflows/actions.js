@@ -154,6 +154,50 @@ async function runSetDnd(tx, x) {
   return `DND "${channel}" turned ${enabled ? "on" : "off"}.`;
 }
 
+/* ---- appointments (calendars module tables, 401_calendars_core.sql) ------------------------------------------- */
+
+const APPOINTMENT_STATUSES = ["scheduled", "confirmed", "completed", "cancelled", "no_show"];
+
+/**
+ * The appointment an "Update appointment status" step changes (runner.js stepAppointment): which "auto" (default) =
+ * the triggering appointment, else the contact's appointment with the latest start; "next" = the contact's next
+ * upcoming one that is not cancelled. Blocked time is never an appointment here.
+ */
+async function stepAppointment(db, x, { forUpdate = false } = {}) {
+  const { cfg, run } = x;
+  const accountId = run.automation.sub_account_id;
+  const lock = forUpdate ? " FOR UPDATE" : "";
+  if (cfg.which !== "next" && run.recordCollection === "Appointment" && run.recordId) {
+    const { rows } = await db.query(`SELECT id, sub_account_id, title, status FROM appointments WHERE sub_account_id = $1 AND id = $2 AND type IS DISTINCT FROM 'blocked'${lock}`, [accountId, run.recordId]);
+    if (rows[0]) return rows[0];
+  }
+  if (!run.contact?.id) return null;
+  const sql = cfg.which === "next"
+    ? `SELECT id, sub_account_id, title, status FROM appointments WHERE sub_account_id = $1 AND contact_id = $2 AND type IS DISTINCT FROM 'blocked'
+         AND start_time >= now() AND lower(coalesce(status, '')) NOT IN ('cancelled', 'canceled') ORDER BY start_time, id LIMIT 1${lock}`
+    : `SELECT id, sub_account_id, title, status FROM appointments WHERE sub_account_id = $1 AND contact_id = $2 AND type IS DISTINCT FROM 'blocked'
+         ORDER BY start_time DESC NULLS LAST, id DESC LIMIT 1${lock}`;
+  const { rows } = await db.query(sql, [accountId, run.contact.id]);
+  return rows[0] || null;
+}
+
+async function runUpdateAppointmentStatus(tx, x) {
+  const status = String(x.cfg.status || "");
+  if (!APPOINTMENT_STATUSES.includes(status)) failStep("Choose an appointment status.");
+  const appt = await stepAppointment(tx, x, { forUpdate: true });
+  if (!appt) failStep(x.cfg.which === "next" ? "This contact has no upcoming appointment to update." : "This contact has no appointment to update.");
+  if (appt.status === status) return `Appointment already "${status}".`;
+  // The run's transaction carries the workflow as outbox actor: other workflows' "Appointment status changed"
+  // triggers fire on appointment.updated, this workflow's do not (engine.recordWriteSource), like the Firebase stamp.
+  await tx.query(
+    `UPDATE appointments SET status = $3, updated_by = $4, updated_at = now(), version = version + 1,
+            extra = extra || jsonb_build_object('status_changed_by', 'workflow', 'status_changed_at', now()::text)
+      WHERE sub_account_id = $1 AND id = $2`,
+    [x.run.automation.sub_account_id, appt.id, status, `workflow:${x.run.automation.id}`],
+  );
+  return `Appointment "${appt.title || appt.id}" set to "${status}".`;
+}
+
 async function runAddNote(tx, x) {
   const { cfg, run } = x;
   const body = (await renderFor(tx, run, cfg.body || "")).trim();
@@ -617,6 +661,7 @@ export const ACTIONS = Object.freeze({
   [A.ASSIGN_USER]: db(runAssignUser),
   [A.REMOVE_ASSIGNED_USER]: db(runRemoveAssignedUser),
   [A.SET_DND]: db(runSetDnd),
+  [A.UPDATE_APPOINTMENT_STATUS]: db(runUpdateAppointmentStatus),
   [A.ADD_NOTE]: db(runAddNote),
   [A.CREATE_TASK]: db(runCreateTask),
   [A.ADD_TO_WORKFLOW]: db(runAddToWorkflow),
@@ -637,7 +682,7 @@ export const ACTIONS = Object.freeze({
 /** Actions of the Firebase version that need modules not on PostgreSQL yet (the step fails with this message). */
 export const NOT_ON_VPS = Object.freeze({
   [A.UPSERT_OPPORTUNITY]: "opportunities", [A.REMOVE_OPPORTUNITY]: "opportunities", [A.ASSIGN_OPPORTUNITY_USER]: "opportunities",
-  [A.ADD_OPPORTUNITY_FOLLOWERS]: "opportunities", [A.REMOVE_OPPORTUNITY_FOLLOWERS]: "opportunities", [A.UPDATE_APPOINTMENT_STATUS]: "calendars",
+  [A.ADD_OPPORTUNITY_FOLLOWERS]: "opportunities", [A.REMOVE_OPPORTUNITY_FOLLOWERS]: "opportunities",
   [A.SEND_REVIEW_REQUEST]: "reputation", [A.ADD_TO_CAMPAIGN]: "campaigns", [A.SEND_CHANNEL_MESSAGE]: "website chat / Facebook / Instagram",
   [X.SEND_WHATSAPP_TEMPLATE]: "WhatsApp templates", [X.COPY_CONTACT]: "cross-sub-account copy", [X.UPDATE_CUSTOM_VALUE]: "custom values",
   [X.AI_GENERATE]: "AI", [X.SEND_OTP]: "one-time codes", [X.MEMBERSHIP_ACCESS]: "memberships", [X.SEND_INVOICE]: "invoices",
@@ -685,6 +730,14 @@ export async function previewAction(node, run, ctx, services, pool) {
       return { outcome: "would_run", detail: out.value ? `Would set "${out.field}" to "${out.value}".` : `Would clear "${out.field}".` };
     }
     if (node.type === X.END_WORKFLOW) return { outcome: "would_end", detail: "The workflow would end here for this contact." };
+    if (node.type === A.UPDATE_APPOINTMENT_STATUS) {
+      const status = String(x.cfg.status || "");
+      if (!APPOINTMENT_STATUSES.includes(status)) return { outcome: "would_fail", detail: "Choose an appointment status." };
+      const appt = await stepAppointment(pool, x);
+      if (!appt) return { outcome: "would_fail", detail: x.cfg.which === "next" ? "This contact has no upcoming appointment to update." : "This contact has no appointment to update." };
+      if (appt.status === status) return { outcome: "no_change", detail: `The appointment is already "${status}".` };
+      return { outcome: "would_run", detail: `Would set the appointment "${appt.title || appt.id}" to "${status}".` };
+    }
     if (NOT_ON_VPS[node.type]) return { outcome: "would_fail", detail: `This step (${node.type}) isn't available on the VPS yet (${NOT_ON_VPS[node.type]} module).` };
     if (!ACTIONS[node.type]) return { outcome: "would_fail", detail: `Unsupported action "${node.type}".` };
     return { outcome: "would_run", detail: `Would run "${node.name || node.type}".` };

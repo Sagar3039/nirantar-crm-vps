@@ -89,6 +89,7 @@ function fixtures() {
       rec("Deal", "d1", { sub_account_id: "S1", title: "Big", value: 1200, status: "open", pipeline_id: "S1_cold", stage_id: "st1", stage: "New", contact_id: "k1", tags: ["hot"], created_at: T0, updated_at: T0, notes: "n" }),
       rec("Deal", "d2", { sub_account_id: "S1", title: "Odd", status: "weird", probability: 400, company_id: "C9", created_at: T0 }),
     ],
+    MetaConnection: [rec("MetaConnection", "pg1", { sub_account_id: "S1", page_id: "pg1", page_name: "Acme", page_token: "fixture-page-token", status: "connected" })],
     Form: [rec("Form", "F1", { sub_account_id: "S1", name: "Contact us", status: "published", steps: [{ id: "st", fields: [] }], settings: { notify_emails: ["o@example.test"] }, submission_count: 2, created_at: T0, updated_at: T0 })],
     CustomField: [rec("CustomField", "cf1", { sub_account_id: "S1", field_name: "Budget", field_type: "number", object_type: "contact" }), rec("CustomField", "cf2", { field_name: "Shared", field_type: "text" })],
     Site: [rec("Site", "site1", { sub_account_id: "S1", type: "funnel", name: "Webinar", slug: "webinar", status: "published", pages: [{ id: "p1", name: "Home", sections: [] }], published_slug: "webinar", created_at: T0, updated_at: T0, template: "webinar" }),
@@ -229,7 +230,7 @@ test("load: every table filled, no outbox events, recycle bin, tags, tenancy", a
   assert.deepEqual(await getLocks(db, "S2"), { users: false, all: true });
   // Firestore updateTime kept per document for the delta pass
   const ver = (await db.query("SELECT collection, count(*)::int n, min(update_time) t FROM import_doc_versions GROUP BY 1 ORDER BY 1")).rows;
-  assert.deepEqual(ver.map((v) => `${v.collection}:${v.n}`), ["Activity:4", "Agency:2", "Automation:1", "AutomationRun:1", "AutomationVersion:1", "CallRecording:1", "Company:1", "Contact:4", "ConversationState:1", "Course:1", "CustomField:2", "Deal:2", "Form:1", "Lesson:1", "LessonProgress:1", "Member:1", "MemberAccess:1", "Offer:1", "Pipeline:2", "RecycleBin:2", "ScheduledMessage:1", "Site:1", "SiteDomain:1", "SitePage:1", "SiteSlug:1", "SmsInboundSeen:1", "SubAccount:2", "SystemSettings:1", "TenantLock:1", "TwilioCredentials:2", "Users:1"]);
+  assert.deepEqual(ver.map((v) => `${v.collection}:${v.n}`), ["Activity:4", "Agency:2", "Automation:1", "AutomationRun:1", "AutomationVersion:1", "CallRecording:1", "Company:1", "Contact:4", "ConversationState:1", "Course:1", "CustomField:2", "Deal:2", "Form:1", "Lesson:1", "LessonProgress:1", "Member:1", "MemberAccess:1", "MetaConnection:1", "Offer:1", "Pipeline:2", "RecycleBin:2", "ScheduledMessage:1", "Site:1", "SiteDomain:1", "SitePage:1", "SiteSlug:1", "SmsInboundSeen:1", "SubAccount:2", "SystemSettings:1", "TenantLock:1", "TwilioCredentials:2", "Users:1"]);
   assert.equal(ver[0].t.toISOString(), T0);
   const logo = (await db.query("SELECT logo_url FROM sub_accounts WHERE id = 'S1'")).rows[0].logo_url;
   assert.equal(logo, "/api/v1/files/accounts/S1/media/root/pic%201.png");
@@ -350,6 +351,10 @@ test("conversations, workflows, opportunities and intake: secrets sealed, pendin
   const d2 = (await db.query("SELECT status, probability, company_id, extra FROM deals WHERE id = 'd2'")).rows[0];
   assert.deepEqual([d2.status, d2.probability, d2.company_id, d2.extra.original_status, d2.extra.company_id], ["open", null, null, "weird", "C9"]);
   assert.equal((await db.query("SELECT name FROM forms WHERE id = 'F1'")).rows[0].name, "Contact us");
+  const page = (await db.query("SELECT * FROM lead_ads_pages WHERE page_id = 'pg1'")).rows[0];
+  assert.match(page.page_token_enc, /^v1\./);
+  assert.ok(!JSON.stringify(page).includes("fixture-page-token"), "Page token never stored in clear");
+  assert.equal(createSecretBox(process.env.CREDENTIALS_KEY).open(page.page_token_enc), "fixture-page-token");
   assert.deepEqual((await db.query("SELECT id, sub_account_id, name FROM custom_field_defs ORDER BY id")).rows, [{ id: "cf1", sub_account_id: "S1", name: "Budget" }, { id: "cf2", sub_account_id: null, name: "Shared" }]);
   // re-run: nothing changes
   const again = await runLoad(base(), quiet);

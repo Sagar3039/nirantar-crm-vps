@@ -3,7 +3,7 @@
  *   - TEST_DATABASE_URL set (CI, the VPS, a local Docker postgres): a fresh database is created on that server.
  *   - otherwise the `embedded-postgres` package runs PostgreSQL 17 binaries from node_modules; the cluster lives in
  *     server/.pgtest (initialised once, reused) on a random port.
- * startPg() -> { url, pool, connect(), stop() }; every call gets its own new database with all migrations applied.
+ * startPg() -> { url, pool, connect(), stop() }; every call gets its own new database (UTF8) with all migrations applied.
  */
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -41,8 +41,11 @@ async function startServer() {
   return { adminUrl: `postgres://postgres:postgres@127.0.0.1:${port}/postgres`, stop: () => server.stop() };
 }
 
-/** opts.utf8: create the database as UTF8 with the C locale (the embedded cluster on Windows defaults to WIN1252). */
-export async function startPg({ utf8 = false } = {}) {
+/**
+ * Every test database is UTF8 with the C locale by default, like the VPS (the embedded cluster on Windows initialises
+ * as WIN1252, where characters outside that code page fail). `{ utf8: false }` keeps the cluster's default encoding.
+ */
+export async function startPg({ utf8 = true } = {}) {
   const { adminUrl, stop: stopServer } = await startServer();
   const name = `crm_test_${randomBytes(4).toString("hex")}`;
   const admin = new pg.Client({ connectionString: adminUrl });

@@ -9,7 +9,10 @@
  *          `idempotent: true` = the same idempotencyKey never sends twice (then a step interrupted mid-send is
  *          simply sent again after a crash; otherwise it is failed for a manual Retry, like Firebase).
  *   email  { idempotent?, send({ accountId, to, from, fromName, subject, text, html, headers, tags, idempotencyKey }) -> { id, from, provider } }
- *          Default: Amazon SES (./ses.js) when WORKFLOW_EMAIL_FROM and AWS credentials are set.
+ *          The one email service of the VPS (src/email/service.js: suppression list, 24 h quota + pacing, idempotency
+ *          keys, verified From) is registered by the email module in both processes (email/register.js
+ *          registerWorkflowEmail in app.js, startEmailWorker in worker.js). There is no second SES path: unregistered
+ *          (SES not set up) -> the step fails "not set up".
  *   http   { request({ url, method, headers, body }) -> { status, headers, text, truncated } }
  *          Default: public http(s) only, pinned address, no redirects, 10 s, 256 kB (vendored netGuard / webhooks).
  *   templates (optional) { get(kind: "email" | "sms", id, accountId) -> { id, sub_account_id, subject, body, body_format, name } | null }
@@ -19,7 +22,6 @@
  * 15 min, 1 h (Firebase RETRY_BACKOFF_MS). Anything else fails the step.
  */
 import { createRequire } from "node:module";
-import { createSesEmailService } from "./ses.js";
 
 const require = createRequire(import.meta.url);
 const netGuard = require("./vendor/netGuard.cjs");
@@ -68,7 +70,7 @@ export function workflowServices(overrides = {}, env = process.env) {
   const off = automatedSendsOff(env);
   return {
     sms: off ? switchedOff("Automated SMS / WhatsApp") : overrides.sms || registered.sms || notSetUp("SMS / WhatsApp sending"),
-    email: off ? switchedOff("Automated email") : overrides.email || registered.email || createSesEmailService(env) || notSetUp("Email sending (set WORKFLOW_EMAIL_FROM and the AWS credentials)"),
+    email: off ? switchedOff("Automated email") : overrides.email || registered.email || notSetUp("Email sending (set EMAIL_FROM / WORKFLOW_EMAIL_FROM and the AWS credentials)"),
     http: overrides.http || registered.http || guardedHttp,
     templates: overrides.templates || registered.templates || null,
     now: overrides.now || (() => Date.now()),

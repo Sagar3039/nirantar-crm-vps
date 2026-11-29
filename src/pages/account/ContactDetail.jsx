@@ -1,5 +1,6 @@
 import { db, auth, getStorageInstance, functions } from "@/lib/firebase";
 import { workflowCallable } from "@/lib/workflowsApi";
+import { addAppointment, appointmentsOnVps, contactAppointments, deleteAppointment, updateAppointment } from "@/lib/appointmentsStore";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
 import { withActorStamp } from "@/lib/auditStamp";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
@@ -421,7 +422,7 @@ export default function ContactDetail() {
 
       // 7. Load appointments
       try {
-        const appts = await _getDocs("Appointment", { contact_id: contactId, sub_account_id: accountId });
+        const appts = await contactAppointments(accountId, contactId, () => _getDocs("Appointment", { contact_id: contactId, sub_account_id: accountId }));
         if (stale()) return;
         setAppointments((appts || []).sort((a, b) => new Date(b.start_time || b.date || b.created_date) - new Date(a.start_time || a.date || a.created_date)));
       } catch (aErr) {
@@ -1365,11 +1366,12 @@ export default function ContactDetail() {
         sub_account_id: accountId,
         created_date: new Date().toISOString()
       };
-      const created = await _addDoc("Appointment", payload);
+      const onVps = appointmentsOnVps(accountId);
+      const created = await addAppointment(accountId, payload, () => _addDoc("Appointment", payload));
       setAppointments(prev => [created, ...prev]);
 
-      // Log in Activity
-      await _addDoc("Activity", {
+      // Log in Activity (the VPS writes its own "Scheduled" activity with the appointment)
+      if (!onVps) await _addDoc("Activity", {
         type: "appointment",
         title: `Appointment Booked: ${payload.title}`,
         description: `Scheduled for ${payload.date} at ${payload.time} (${payload.duration} mins). Notes: ${payload.notes || "None"}`,
@@ -1395,7 +1397,7 @@ export default function ContactDetail() {
 
   const handleUpdateApptStatus = async (apptId, status) => {
     try {
-      await _updateDoc("Appointment", apptId, { status });
+      await updateAppointment(accountId, apptId, { status }, () => _updateDoc("Appointment", apptId, { status }));
       setAppointments(prev => prev.map(a => a.id === apptId ? { ...a, status } : a));
       toast.success(`Appointment status updated to ${status}`);
     } catch (err) {
@@ -1406,7 +1408,7 @@ export default function ContactDetail() {
   const handleDeleteAppt = async (apptId) => {
     if (!(await confirmAction({ title: "Cancel this appointment?", description: "The appointment is canceled and removed from this contact.", confirmText: "Cancel Appointment", cancelText: "Keep Appointment" }))) return;
     try {
-      await _deleteDoc("Appointment", apptId);
+      await deleteAppointment(accountId, apptId, () => _deleteDoc("Appointment", apptId));
       setAppointments(prev => prev.filter(a => a.id !== apptId));
       toast.success("Appointment removed");
     } catch (err) {

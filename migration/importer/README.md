@@ -20,7 +20,7 @@ Needs `npm install` in `server/` once (`pg`, `embedded-postgres` are taken from 
 | `conversations` | TwilioCredentials, ConversationState, SmsInboundSeen, ScheduledMessage, CallRecording | `twilio_credentials` (secrets sealed with the target's `CREDENTIALS_KEY`, read from the VPS by `to-vps.sh`, never printed) + `phone_number_assignments`, `conversation_states`, `sms_inbound_seen` (expired skipped), `scheduled_messages` (pending ones as `canceled` unless `--keep-scheduled`), `call_recordings` |
 | `workflows` | Automation, AutomationVersion, AutomationRun | `automations` (webhook secrets -> `automation_secrets`), `automation_versions`, `automation_runs` (running / waiting only unless `--all-runs`; running loads as waiting, due now) |
 | `opportunities` | Pipeline, Deal (+ legacy Opportunity), OpportunityView | `pipelines` (one default per sub-account), `deals` (unknown status -> open, foreign company -> extra), `opportunity_views` |
-| `intake` | Form, CustomField, MetaConnection, LeadAdsForm | `forms`, `custom_field_defs`, `lead_ads_pages`, `lead_ads_forms` (`server/src/repo/intake.js`) |
+| `intake` | Form, CustomField, MetaConnection, LeadAdsForm | `forms`, `custom_field_defs`, `lead_ads_pages` (Page token sealed with the target's `CREDENTIALS_KEY` into `page_token_enc`, never in clear), `lead_ads_forms` (`server/src/repo/intake.js`) |
 | `sites` | Site, SitePage (+ daily counters), SiteSlug, SiteDomain (verification kept), UrlRedirect | `sites`, `site_pages`, `site_page_daily`, `site_slugs`, `site_domains`, `url_redirects` (`server/src/sites/repo.js`); SiteVisit not loaded |
 | `memberships` | Course, CourseModule, Lesson, Offer, Member, MemberAccess, LessonProgress | `courses`, `course_modules`, `lessons`, `offers`, `members` (e-mail lower-cased), `member_access` (legacy `transaction_id` folded into `transaction_ids`), `lesson_progress` (`server/src/memberships/repo.js`); MemberClaim not loaded (access comes from these tables) |
 | `activities` | Activity with a `contact_id` | `contact_activities` (whole document in `data`, text copied to `body`) |
@@ -70,7 +70,7 @@ Options: `--sub-account <id>`, `--only <steps>`, `--batch 1000`, `--keep-schedul
 `verify.mjs`: per sub-account counts export vs PostgreSQL (contacts live and in the Recycle Bin, per status, per tag,
 companies, tags, activities), the same per sub-account for activities, conversation states, inbound markers, scheduled
 messages, recordings, Twilio credentials, workflows, active runs, pipelines, deals, views, forms, lead-ad forms (and totals
-for custom fields / Meta pages), a check that every stored auth token is sealed, a seeded sample of activities compared
+for custom fields / Meta pages), a check that every stored auth token and lead-ads Page token is sealed, a seeded sample of activities compared
 column by column and as the API document, tenancy counts, contact tags missing from the tag list, a seeded random sample
 (`--sample 200 --seed 1`) compared column by column and as the API document vs the Firestore document, and search
 spot checks with the API's own queries (email, phone, name: found by the filter, and in the top 20). Exit code 1 on

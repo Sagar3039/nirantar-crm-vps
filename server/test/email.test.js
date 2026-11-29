@@ -16,6 +16,7 @@ import { buildApp } from "../src/app.js";
 import { createFakeTransport, buildMime } from "../src/email/transport.js";
 import { createEmailService, absolutizeFileLinks, createPacer } from "../src/email/service.js";
 import { createEmailDispatcher } from "../src/email/dispatcher.js";
+import { formNotifyHandler } from "../src/events/formNotify.js";
 import { instrumentEmail } from "../src/email/tracking.js";
 import { buildCanonicalString, mapEvent, normalizeSesEvent } from "../src/email/events.js";
 import { toEmailHtml, htmlToText } from "../src/email/render.js";
@@ -442,4 +443,53 @@ test("staff notification emails marked pending by the workflow handler are sent 
   assert.equal(fake.sent.length, before + 1);
   assert.equal(fake.sent.at(-1).to, "staff@example.test");
   assert.equal((await db.pool.query("SELECT email_status FROM staff_notifications WHERE id = 'n1'")).rows[0].email_status, "sent");
+});
+
+test("form notification emails: one owner (the dispatcher), once per address, a crashed send is not repeated", async () => {
+  await db.pool.query(`INSERT INTO forms (id, sub_account_id, name, status, steps, settings) VALUES ('FN1', 'S1', 'Quote', 'published', '[]', '{"notify_emails":["boss@example.test","sales@example.test"]}')`);
+  const ins = (id) => db.pool.query(
+    `INSERT INTO form_submissions (id, sub_account_id, form_id, form_name, answers_labelled, email, notification) VALUES ($1, 'S1', 'FN1', 'Quote', '[{"label":"Name","value":"Asha"}]', 'visitor@example.test', 'pending')`, [id]);
+  await ins("fs1");
+  // the outbox handler sends nothing: it only wakes the dispatcher
+  const notified = [];
+  await formNotifyHandler().handle({ entity_id: "fs1", after: { id: "fs1", notification: "pending" } }, { query: async (sql, p) => { notified.push([sql, p]); return { rows: [] }; } });
+  assert.match(notified[0][0], /pg_notify\('crm_email'/);
+  const before = fake.sent.length;
+  await dispatcher.runOnce();
+  await dispatcher.runOnce();
+  const mine = fake.sent.slice(before);
+  assert.deepEqual(mine.map((m) => m.to).sort(), ["boss@example.test", "sales@example.test"]);
+  assert.equal(mine[0].replyTo, "visitor@example.test");
+  assert.match(mine[0].subject, /^New submission: Quote/);
+  assert.equal((await db.pool.query("SELECT notification FROM form_submissions WHERE id = 'fs1'")).rows[0].notification, "sent");
+  // a worker died after sending: the row is still "sending" past the stale time -> claimed again, nothing re-sent
+  await db.pool.query("UPDATE form_submissions SET notification = 'sending', notification_at = now() - interval '1 hour' WHERE id = 'fs1'");
+  await dispatcher.runOnce();
+  assert.equal(fake.sent.length, before + 2, "idempotency keys: no second copy");
+  assert.equal((await db.pool.query("SELECT notification FROM form_submissions WHERE id = 'fs1'")).rows[0].notification, "sent");
+  const keys = (await db.pool.query("SELECT idempotency_key FROM email_messages WHERE idempotency_key LIKE 'form:fs1:%' ORDER BY 1")).rows.map((r) => r.idempotency_key);
+  assert.deepEqual(keys, ["form:fs1:boss@example.test", "form:fs1:sales@example.test"]);
+  // suppression list honoured: a suppressed address is skipped, the others still go
+  await db.pool.query("INSERT INTO email_suppressions (sub_account_id, email_key, reason) VALUES ('S1', 'sales@example.test', 'hard_bounce') ON CONFLICT DO NOTHING");
+  await ins("fs2");
+  await dispatcher.runOnce();
+  assert.deepEqual(fake.sent.slice(before + 2).map((m) => m.to), ["boss@example.test"]);
+  // AUTOMATED_SENDS=off (staging): failed with the reason, nothing sent
+  const off = createEmailDispatcher({ pool: db.pool, email, files: null, apiUrl: API, env: { AUTOMATED_SENDS: "off" } });
+  await ins("fs3");
+  await off.runOnce();
+  const r3 = (await db.pool.query("SELECT notification, notification_error FROM form_submissions WHERE id = 'fs3'")).rows[0];
+  assert.equal(r3.notification, "failed");
+  assert.match(r3.notification_error, /turned off/);
+  assert.equal(fake.sent.length, before + 3);
+});
+
+test("workflow email: the registered email service is the only one (no second SES path)", async () => {
+  const { registerWorkflowService } = await import("../src/workflows/services.js");
+  registerWorkflowService("email", null);
+  const env = { WORKFLOW_EMAIL_FROM: "no-reply@example.test", AWS_ACCESS_KEY_ID: "AK", AWS_SECRET_ACCESS_KEY: "SK" };
+  await assert.rejects(workflowServices({}, env).email.send({ to: "a@x.test", subject: "s", text: "t" }), /not set up/);
+  registerWorkflowService("email", email);
+  assert.equal(workflowServices({}, env).email, email);
+  assert.equal(workflowServices({}, { ...env, AUTOMATED_SENDS: "off" }).email === email, false);
 });

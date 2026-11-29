@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { accountAppointments, asSnap } from "@/lib/appointmentsStore";
 import { useNavigate } from "react-router-dom";
 import {
   Search,
@@ -626,7 +627,7 @@ export default function GlobalSearchModal({
           fetchDeals({ accountId, uid: user?.uid, restricted, max: SOURCE_MAX })
             .then((rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) }))
             .catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX))).catch(() => ({ docs: [] })),
+          accountAppointments(accountId, () => getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX))), { limit: SOURCE_MAX }).then(asSnap).catch(() => ({ docs: [] })),
           getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] }))
         ]);
         // Deals store pipeline_id only: names for the result subtitles.

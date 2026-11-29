@@ -12,7 +12,7 @@ import { contactDoc } from "../lib/contactModel.js";
 import { core, appointmentDoc, emailLayout, DAY } from "./model.js";
 import * as repo from "./repo.js";
 import { loadBookingCalendar, manageTokenFor, manageUrlFor } from "./booking.js";
-import { emailGuests, isDnd, refusesEmail, sendEmail, sendSms } from "./notify.js";
+import { apptKey, emailGuests, isDnd, refusesEmail, sendEmail, sendSms } from "./notify.js";
 import { remindersOn } from "./config.js";
 
 const HORIZON_MS = 15 * DAY;
@@ -72,7 +72,7 @@ export async function runReminderSweep(cc, { now = Date.now() } = {}) {
       });
       const result = { email: false, sms: false, guests: 0 };
       if (cfg.reminders.email_enabled && fresh.contact_email && !refusesEmail(contact, fresh)) {
-        result.email = await sendEmail(cc, { accountId: cfg.sub_account_id, to: fresh.contact_email, subject: msg.subject, text: msg.text, html: msg.html, fromName: businessName || undefined }, "reminder");
+        result.email = await sendEmail(cc, { accountId: cfg.sub_account_id, to: fresh.contact_email, subject: msg.subject, text: msg.text, html: msg.html, fromName: businessName || undefined, idempotencyKey: `${apptKey(fresh, "reminder", offset)}:${fresh.contact_email}` }, "reminder");
       }
       if (cfg.reminders.email_enabled) result.guests = await emailGuests(cc, "reminder", { appt: fresh, cfg, owner, subAccount, offsetMin: offset });
       if (cfg.reminders.sms_enabled && fresh.contact_phone && !isDnd(contact, "sms") && fresh.sms_consent !== false) {

@@ -15,6 +15,8 @@
  *      back to pending, later. A parent's own bounce rate >= 4 % after 50 sends: it is paused.
  *   6. parents with nothing left to send are finished (campaign completed / failed, bulk job completed / with errors)
  *   7. staff notification emails (staff_notifications.email_status = 'pending', written by the workflow handler)
+ *   8. form / survey staff notification emails (form_submissions.notification = 'pending', written by POST /submitForm;
+ *      the only sender of them: src/events/formNotify.js sendFormNotifications)
  * The 24-hour quota used up: nothing is claimed until it frees up.
  */
 import { randomBytes } from "node:crypto";
@@ -24,6 +26,7 @@ import { bumpParent } from "./events.js";
 import { AudienceError, ab, buildCampaignAudience, compose, loadAttachments, loadParent } from "./sending.js";
 import { contactsByIds } from "./render.js";
 import { emailKey, isValidEmail } from "./service.js";
+import { sendFormNotifications } from "../events/formNotify.js";
 
 const SYSTEM = { type: "system", id: "email", name: "Email dispatcher", source: "email" };
 const INTERRUPTED = "Interrupted (server restart) - not retried to avoid a duplicate message.";
@@ -33,7 +36,7 @@ const MAX_ATTEMPTS = 8;
 
 const isDnd = (c) => Boolean(c?.dnd || c?.dnd_settings?.all || c?.dnd_settings?.email);
 
-export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", owner = `e_${process.pid}_${randomBytes(3).toString("hex")}`, batchSize = 10, staleMs = 10 * 60 * 1000, log = () => {} }) {
+export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", appUrl = process.env.PUBLIC_BASE_URL || "", env = process.env, owner = `e_${process.pid}_${randomBytes(3).toString("hex")}`, batchSize = 10, staleMs = 10 * 60 * 1000, log = () => {} }) {
   let stopped = false;
   let timer = null;
   let running = null;
@@ -271,6 +274,7 @@ export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", 
     }
     await finishParents();
     await staffEmails().catch((err) => log(`staff emails: ${err.message}`));
+    await sendFormNotifications({ pool, email, appUrl, env, staleMs, log }).catch((err) => log(`form notifications: ${err.message}`));
     return n;
   }
 

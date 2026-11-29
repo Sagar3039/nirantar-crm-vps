@@ -10,11 +10,13 @@ import { upsertFormDoc, upsertCustomFieldDoc, upsertLeadAdsPageDoc, upsertLeadAd
 import { validateSubmission, contactPatch, normalizePhoneNumber, publicFormView } from "../src/lib/formModel.js";
 import { leadContactPatch, parseFieldData } from "../src/leadAds/fields.js";
 import { GraphError, sweepLeads, parseLeadgenPayload } from "../src/leadAds/process.js";
+import { createSecretBox } from "../src/lib/secretBox.js";
 import { ensureDefaultPipelines } from "../src/repo/deals.js";
 
 let db;
 let app;
-const leadAds = { enabled: true, appSecret: "app-secret", verifyToken: "verify-me", graphVersion: "v21.0" };
+const TOKEN_KEY = "a".repeat(64);
+const leadAds = { enabled: true, appSecret: "app-secret", verifyToken: "verify-me", graphVersion: "v21.0", credentialsKey: TOKEN_KEY };
 const graphLeads = new Map();
 const graphCalls = [];
 const graph = {
@@ -272,7 +274,8 @@ describe("Meta lead ads", () => {
 
   before(async () => {
     await ensureDefaultPipelines(db.pool, "S1", "A1");
-    await upsertLeadAdsPageDoc(db.pool, "page1", { sub_account_id: "S1", agency_id: "A1", page_name: "Acme Page", page_token: "PAGE_TOKEN" });
+    await assert.rejects(upsertLeadAdsPageDoc(db.pool, "page1", { sub_account_id: "S1", page_token: "PAGE_TOKEN" }), /CREDENTIALS_KEY/, "never stored in clear");
+    await upsertLeadAdsPageDoc(db.pool, "page1", { sub_account_id: "S1", agency_id: "A1", page_name: "Acme Page", page_token: "PAGE_TOKEN" }, { box: createSecretBox(TOKEN_KEY) });
     await upsertCustomFieldDoc(db.pool, "cfLeadBudget", { sub_account_id: "S1", name: "Budget" });
     await upsertLeadAdsFormDoc(db.pool, "page1_lf2", { sub_account_id: "S1", page_id: "page1", form_id: "lf2", form_name: "Deals form", mapping: { budget: "custom:cfLeadBudget", interest: "tag" }, tags: ["FB"], pipeline_id: "S1_hot", stage_id: "hot_contacted" });
     await upsertLeadAdsFormDoc(db.pool, "page1_lf3", { sub_account_id: "S1", page_id: "page1", form_id: "lf3", enabled: false });
@@ -285,6 +288,15 @@ describe("Meta lead ads", () => {
     const t = leadContactPatch(parseFieldData([{ name: "full_name", values: ["<test lead: dummy data for full_name>"] }]));
     assert.deepEqual([t.isTest, t.fields.first_name], [true, "Test"]);
     assert.equal(parseLeadgenPayload({ entry: [{ changes: [{ field: "feed", value: {} }] }] }).length, 0);
+  });
+
+  test("Page tokens are sealed at rest and opened only with CREDENTIALS_KEY", async () => {
+    const row = (await db.pool.query("SELECT * FROM lead_ads_pages WHERE page_id = 'page1'")).rows[0];
+    assert.equal("page_token" in row, false);
+    assert.match(row.page_token_enc, /^v1\./);
+    assert.ok(!row.page_token_enc.includes("PAGE_TOKEN"));
+    assert.equal(createSecretBox(TOKEN_KEY).open(row.page_token_enc), "PAGE_TOKEN");
+    await assert.rejects(db.pool.query("UPDATE lead_ads_pages SET page_token_enc = 'PAGE_TOKEN' WHERE page_id = 'page1'"), /lead_ads_pages_token_sealed/);
   });
 
   test("verification and signatures", async () => {

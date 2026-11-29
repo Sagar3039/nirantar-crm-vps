@@ -38,15 +38,31 @@ export async function upsertCustomFieldDoc(db, id, doc) {
   );
 }
 
-export async function upsertLeadAdsPageDoc(db, pageId, doc) {
-  const { sub_account_id, agency_id, page_name, page_token, status, leads_permission, leads_subscribed, leads_error, leads_last_at, ...rest } = doc;
+/**
+ * MetaConnection -> lead_ads_pages. The Page access token is sealed with CREDENTIALS_KEY (src/lib/secretBox.js, like
+ * the Twilio secrets) into page_token_enc; it is never stored in clear. `box` = createSecretBox(<target's key>).
+ * A token without a configured box is refused (the row is not written).
+ */
+export async function upsertLeadAdsPageDoc(db, pageId, doc, { box = null } = {}) {
+  const { sub_account_id, agency_id, page_name, page_token, page_token_enc: _ignored, status, leads_permission, leads_subscribed, leads_error, leads_last_at, ...rest } = doc;
+  let sealed = null;
+  if (page_token) {
+    if (!box?.configured) throw new Error("CREDENTIALS_KEY is not set: the Page token cannot be stored.");
+    sealed = box.seal(String(page_token));
+  }
   await db.query(
-    `INSERT INTO lead_ads_pages (page_id, sub_account_id, agency_id, page_name, page_token, status, leads_permission, leads_subscribed, leads_error, leads_last_at, data)
+    `INSERT INTO lead_ads_pages (page_id, sub_account_id, agency_id, page_name, page_token_enc, status, leads_permission, leads_subscribed, leads_error, leads_last_at, data)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-     ON CONFLICT (page_id) DO UPDATE SET sub_account_id = EXCLUDED.sub_account_id, agency_id = EXCLUDED.agency_id, page_name = EXCLUDED.page_name, page_token = EXCLUDED.page_token,
+     ON CONFLICT (page_id) DO UPDATE SET sub_account_id = EXCLUDED.sub_account_id, agency_id = EXCLUDED.agency_id, page_name = EXCLUDED.page_name, page_token_enc = EXCLUDED.page_token_enc,
        status = EXCLUDED.status, leads_permission = EXCLUDED.leads_permission, leads_subscribed = EXCLUDED.leads_subscribed, leads_error = EXCLUDED.leads_error, data = EXCLUDED.data, updated_at = now()`,
-    [pageId, sub_account_id, agency_id || null, page_name || null, page_token || null, status || null, leads_permission ?? null, leads_subscribed ?? null, leads_error || null, iso(leads_last_at), JSON.stringify(rest)],
+    [pageId, sub_account_id, agency_id || null, page_name || null, sealed, status || null, leads_permission ?? null, leads_subscribed ?? null, leads_error || null, iso(leads_last_at), JSON.stringify(rest)],
   );
+}
+
+/** The clear Page token of a lead_ads_pages row (null when none or when it cannot be opened with the key). */
+export function openPageToken(box, row) {
+  if (!row?.page_token_enc || !box?.configured) return null;
+  try { return box.open(row.page_token_enc); } catch { return null; }
 }
 
 export async function upsertLeadAdsFormDoc(db, id, doc) {

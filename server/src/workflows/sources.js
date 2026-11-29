@@ -21,8 +21,8 @@
  *
  * A module whose rows are not Firestore-shaped registers its mapper: registerSource("deal", { toDoc: (row) => doc }).
  * The default mapper spreads `data` / `extra` / `doc` jsonb columns and renames created_at -> created_date.
- * Record loaders (deals, appointments, pipelines) are optional providers the same modules register; without them the
- * engine works from the event record only (registerRecordProvider).
+ * Records by id (Deal, Pipeline, Appointment) come from one registry (registerRecordLoader); contact-relative lookups
+ * (latest deal, next appointment) from registerRecordProvider. Without them the engine works from the event record only.
  */
 import { contactDoc } from "../lib/contactModel.js";
 import { dealDoc, pipelineDoc } from "../lib/dealModel.js";
@@ -164,10 +164,30 @@ export function eventsFromOutbox(ev) {
   return events.map((e) => ({ ...e, record }));
 }
 
-/* ---- optional record providers (other modules) ------------------------------------------------------------------ */
+/* ---- record loaders and providers (other modules) ----------------------------------------------------------- */
 
-// Deals and pipelines are on PostgreSQL (301_opportunities.sql): the defaults read them; appointments wait for the
-// calendars module (registerRecordProvider).
+/**
+ * Per-collection record loaders: (db, accountId, id) -> the Firestore-shaped document | null (missing). A collection
+ * without a loader answers undefined ("not on PostgreSQL yet"). One registry for every module:
+ *   Deal, Pipeline   here (301_opportunities.sql; lib/dealModel.js is shared with the opportunities routes)
+ *   Appointment      calendars module (src/calendars/index.js)
+ */
+const recordLoaders = {};
+export function registerRecordLoader(collection, fn) {
+  recordLoaders[collection] = fn;
+}
+export const hasRecordLoader = (collection) => typeof recordLoaders[collection] === "function";
+
+registerRecordLoader("Deal", async (db, accountId, id) => {
+  const { rows } = await db.query("SELECT * FROM deals WHERE sub_account_id = $1 AND id = $2", [accountId, id]);
+  return rows[0] ? dealDoc(rows[0]) : null;
+});
+registerRecordLoader("Pipeline", async (db, accountId, id) => {
+  const { rows } = await db.query("SELECT * FROM pipelines WHERE sub_account_id = $1 AND id = $2", [accountId, id]);
+  return rows[0] ? pipelineDoc(rows[0]) : null;
+});
+
+/** Contact-relative lookups (not by id): the latest deal of a contact, the next appointment (calendars). */
 const providers = {
   latestDealOf: async (db, accountId, contactId) => {
     if (!contactId) return null;
@@ -175,32 +195,19 @@ const providers = {
     return rows[0] ? dealDoc(rows[0]) : null;
   },
   nextAppointmentOf: async () => null,
-  loadPipeline: async (db, accountId, id) => {
-    const { rows } = await db.query("SELECT * FROM pipelines WHERE sub_account_id = $1 AND id = $2", [accountId, id]);
-    return rows[0] ? pipelineDoc(rows[0]) : null;
-  },
-  /** (db, accountId, collection, id) -> doc | null (missing) | undefined (this collection is not on PostgreSQL yet) */
-  loadRecord: async (db, accountId, collection, id) => {
-    if (collection !== "Deal") return undefined;
-    const { rows } = await db.query("SELECT * FROM deals WHERE sub_account_id = $1 AND id = $2", [accountId, id]);
-    return rows[0] ? dealDoc(rows[0]) : null;
-  },
 };
 
-/** Per-collection record loaders (calendars: "Appointment"); they answer before the generic loadRecord provider. */
-const recordLoaders = {};
-export function registerRecordLoader(collection, fn) {
-  recordLoaders[collection] = fn;
-}
-
 export function registerRecordProvider(name, fn) {
-  if (!(name in providers)) throw new Error(`Unknown workflow record provider ${name}`);
+  if (!(name in providers)) throw new Error(`Unknown workflow record provider ${name} (records by id: registerRecordLoader)`);
   providers[name] = fn;
 }
+
+const loadById = (db, a, coll, id) => (coll && id ? (recordLoaders[coll] ? recordLoaders[coll](db, a, String(id)) : Promise.resolve(undefined)) : Promise.resolve(undefined));
 
 export const sources = {
   latestDealOf: (db, a, c) => providers.latestDealOf(db, a, c),
   nextAppointmentOf: (db, a, c) => providers.nextAppointmentOf(db, a, c),
-  loadPipeline: (db, a, id) => (id ? providers.loadPipeline(db, a, String(id)) : null),
-  loadRecord: (db, a, coll, id) => (coll && id ? (recordLoaders[coll] ? recordLoaders[coll](db, a, String(id)) : providers.loadRecord(db, a, coll, id)) : undefined),
+  loadPipeline: async (db, a, id) => (id ? ((await loadById(db, a, "Pipeline", id)) ?? null) : null),
+  /** -> doc | null (missing) | undefined (this collection is not on PostgreSQL yet) */
+  loadRecord: (db, a, coll, id) => loadById(db, a, coll, id),
 };

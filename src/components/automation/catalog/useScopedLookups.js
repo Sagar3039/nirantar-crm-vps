@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { bookingCalendars } from "@/lib/appointmentsStore";
 import { useParams } from "react-router-dom";
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -20,7 +21,7 @@ function cached(key, load) {
 const scoped = (coll, accountId) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })));
 
 const LOADERS = {
-  calendars: (accountId) => scoped("BookingCalendar", accountId).then((list) => list.filter((c) => !c.deleted_at).map((c) => ({ id: c.id, name: c.name || c.title || "Calendar" }))),
+  calendars: (accountId) => bookingCalendars(accountId, () => scoped("BookingCalendar", accountId)).then((list) => list.filter((c) => !c.deleted_at).map((c) => ({ id: c.id, name: c.name || c.title || "Calendar" }))),
   smartLists: (accountId) => scoped("SmartList", accountId).then((list) => list.map((l) => ({ id: l.id, name: l.name || "Smart list" }))),
   offers: (accountId) => scoped("Offer", accountId).then((list) => list.filter((o) => o.status !== "archived").map((o) => ({ id: o.id, name: o.name || "Offer" }))),
   // Membership courses (Memberships -> Courses); drafts too, a workflow can be set up before the course is published.

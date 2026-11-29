@@ -3,11 +3,14 @@
 #  - pg_dump custom format (-Fc, zstd compressed) of every non-template DB except 'postgres'
 #  - roles/globals via pg_dumpall --globals-only (gzip)
 #  - each dump is verified with pg_restore --list before it is kept
+#  - the files directory (/srv/nirantar/files: Media Storage, uploads, the Storage mirror) as files.tar.gz in the same
+#    set (verified with tar -t, owners / modes kept), so it rotates with the dumps
 #  - rotation: KEEP_DAILY daily + KEEP_WEEKLY weekly (Sunday) sets under /srv/nirantar/backups
 #  - optional off-server copy with rclone when RCLONE_REMOTE is set in /etc/nirantar/backup.env
 set -euo pipefail
 
 ROOT=/srv/nirantar/backups
+FILES_DIR=/srv/nirantar/files
 COMPOSE_DIR=/opt/nirantar/deploy
 STATE=/var/lib/nirantar/backup.last
 KEEP_DAILY=14
@@ -47,6 +50,17 @@ for db in $DBS; do
   PG pg_restore --list < "$out" > /dev/null || fail "pg_restore --list failed for $db"
   log "$db: $(du -h "$out" | cut -f1)"
 done
+# files: one tar per run (gzip); exit 1 = "a file changed while being read" (an upload during the run) is accepted
+if [ -d "$FILES_DIR" ]; then
+  rc=0
+  tar -C "$(dirname "$FILES_DIR")" --warning=no-file-changed -czf "$TMP/files.tar.gz" "$(basename "$FILES_DIR")" || rc=$?
+  [ "$rc" -le 1 ] || fail "tar of $FILES_DIR failed ($rc)"
+  NFILES=$(tar -tzf "$TMP/files.tar.gz" | grep -vc '/$' || true)
+  log "files: $(du -h "$TMP/files.tar.gz" | cut -f1), $NFILES files"
+else
+  log "files: $FILES_DIR missing, skipped"
+  NFILES=0
+fi
 ( cd "$TMP" && sha256sum -- * > SHA256SUMS )
 mv "$TMP" "$SET"
 
@@ -76,5 +90,5 @@ else
 fi
 
 mkdir -p "$(dirname "$STATE")"
-echo "OK $(date -Is) $SET $(du -sh "$SET" | cut -f1) $OFFSITE" > "$STATE"
+echo "OK $(date -Is) $SET $(du -sh "$SET" | cut -f1) files=$NFILES $OFFSITE" > "$STATE"
 log "done: $SET ($OFFSITE)"

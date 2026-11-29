@@ -33,6 +33,11 @@ Outbox: `appointment.created | updated | purged` (a delete), `booking_calendar.*
 `appointment.*` (registered source + record loader in `server/src/calendars/index.js`): "appointment booked",
 "status changed" (incl. "rescheduled"), the calendar filter, `{{appointment.*}}`, waits relative to an appointment
 (moved / cancelled / deleted appointments wake the waiting runs: `workflows/handler.js retargetAppointmentWaits`).
+Workflow action "Update appointment status" (`workflows/actions.js`, same rules and texts as Firebase: the triggering
+appointment else the contact's latest, or the next upcoming one; blocked time never) writes in the run's transaction
+with the workflow as actor, so other workflows' "status changed" triggers fire and its own do not.
+Every booking / reminder email carries an idempotency key (`appt:<id>:<kind>[:<offset>]:<reschedules>:<address>`) on
+the one email service (suppression list honoured).
 
 ## Endpoints
 
@@ -84,9 +89,8 @@ provider; nobody's calendar was connected.
 - Booking emails carry no `.ics` attachment (the SES service sends Simple content); no owner-mailbox sender.
 - Staff bell notifications for bookings come from `workflows/staffNotify.js` (appointment.* events); their email copies
   wait for the email module (`email_status = 'pending'`).
-- Workflow action "update appointment status" is still missing in `workflows/actions.js` (calendars module owner: add
-  it there; the table and routes are ready).
 - The OAuth popup page posts to the return URL's origin (Firebase used `*`).
 - Report roll-ups of appointments (`reporting/rollup.js`) and the timezone repair script are not ported.
-- Other readers of Appointment / BookingCalendar in the app (ContactDetail, pipeline modal Appointments tab, workflow
-  lookups, global search) still read Firestore.
+- The pipeline board's card signals (`useCardSignals.js`: next appointment per card, `in` queries per 30 contacts)
+  still read Firestore; the contact page, pipeline modal Appointments tab, global / nav search, workflow lookups and the
+  site editor's calendar picker go through `src/lib/appointmentsStore.js` (the calendars flag).

@@ -94,6 +94,9 @@ export async function verifyMore({ dir, client, ctx, onlySub, allowPartial, samp
   // secrets are stored sealed: never in clear, never empty when the export had one
   const clear = (await client.query("SELECT count(*)::int n FROM twilio_credentials WHERE auth_token_enc IS NOT NULL AND auth_token_enc NOT LIKE 'v1.%'")).rows[0].n;
   if (clear) problem(`${clear} Twilio auth tokens are not sealed`);
+  const clearPages = (await client.query("SELECT count(*)::int n FROM lead_ads_pages WHERE page_token_enc IS NOT NULL AND page_token_enc NOT LIKE 'v1.%'")).rows[0].n;
+  if (clearPages) problem(`${clearPages} lead ads Page tokens are not sealed`);
+  perCollection.lead_ads_page_tokens_sealed = { db: (await client.query("SELECT count(*)::int n FROM lead_ads_pages WHERE page_token_enc LIKE 'v1.%'")).rows[0].n };
   report.more = perCollection;
 
   // seeded sample of activities: columns and the API document

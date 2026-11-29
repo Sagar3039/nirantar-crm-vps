@@ -30,11 +30,11 @@ registerRecordProvider("nextAppointmentOf", (db, accountId, contactId) => repo.n
  */
 export function createCalendars({ pool, config = {}, fetchImpl = fetch, log = () => {} }) {
   const cfg = config.calendars || calendarsConfig(process.env);
-  // Resolved when a message goes out, so a service the conversations module registers after start-up is used.
+  // Resolved when a message goes out (never cached), so the email / SMS services the email and conversations modules
+  // register after start-up are the ones used: one email service (suppression list, idempotency keys).
   const over = config.calendarServices || config.workflowServices || {};
-  let email = null;
   const services = {
-    get email() { return (email ||= workflowServices(over).email); },
+    get email() { return workflowServices(over).email; },
     get sms() { return workflowServices(over).sms; },
   };
   const sync = createCalendarSync({ pool, config: cfg, fetchImpl, log });

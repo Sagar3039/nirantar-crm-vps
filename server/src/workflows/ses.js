@@ -1,13 +1,10 @@
 /**
- * Amazon SES (v2 API, SendEmail) for workflow email, without the AWS SDK: one signed HTTPS POST (Signature Version 4,
- * node:crypto). Same service and region the Firebase version uses (functions/src/lib/sesProvider.js); the Firebase
- * version signs in with the keyless IAM role through a Google identity token, which only exists inside Google Cloud.
+ * Amazon SES request signing (Signature Version 4, node:crypto) and the credentials provider, without the AWS SDK.
+ * Used by the one email transport (src/email/transport.js); the send service itself is src/email/service.js. Same
+ * service and region the Firebase version uses (functions/src/lib/sesProvider.js); the Firebase version signs in with the keyless IAM role through a Google identity token, which only exists inside Google Cloud.
  * On the VPS the credentials come from the environment (never from git), in this order:
  *   AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (+ AWS_SESSION_TOKEN)
  *   AWS_ROLE_ARN + AWS_WEB_IDENTITY_TOKEN_FILE   (STS AssumeRoleWithWebIdentity, refreshed before expiry)
- * Settings: SES_REGION (default ap-southeast-2), WORKFLOW_EMAIL_FROM (verified sender, e.g. no-reply@<verified domain>),
- * WORKFLOW_EMAIL_FROM_NAME, SES_CONFIGURATION_SET (optional, SES events -> SNS).
- * Not set up -> createSesEmailService() returns null and the email step fails with a clear message.
  */
 import { createHash, createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -65,62 +62,4 @@ export function envCredentials(env = process.env, { fetchImpl = fetch } = {}) {
     };
   }
   return null;
-}
-
-const encodeWord = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, "utf8").toString("base64")}?=`);
-const address = ({ email, name }) => (name ? `${encodeWord(String(name).replace(/["\r\n]/g, ""))} <${email}>` : email);
-
-/** SES answers that mean "try again later" (throttling, AWS side trouble). */
-const RETRYABLE = /throttl|too many|rate exceeded|service ?unavailable|internal ?failure|timeout/i;
-
-/**
- * The workflow email service backed by SES: { idempotent: false, send({ to, subject, text, html, fromName, from, headers, tags }) }
- * -> { id, from, provider: "ses" }. Errors carry .retryable (throttling / 5xx) like the Firebase emailStepError.
- */
-export function createSesEmailService(env = process.env, { fetchImpl = fetch, credentials = envCredentials(env, { fetchImpl }) } = {}) {
-  const from = String(env.WORKFLOW_EMAIL_FROM || "").trim();
-  if (!credentials || !from) return null;
-  const region = env.SES_REGION || "ap-southeast-2";
-  const endpoint = `https://email.${region}.amazonaws.com/v2/email/outbound-emails`;
-  return {
-    idempotent: false,
-    provider: "ses",
-    async send({ to, subject, text, html, fromName, from: stepFrom, headers = {}, tags = {}, replyTo = null }) {
-      const sender = address({ email: stepFrom || from, name: fromName || env.WORKFLOW_EMAIL_FROM_NAME || "" });
-      const content = {
-        Simple: {
-          Subject: { Data: subject, Charset: "UTF-8" },
-          Body: { ...(text ? { Text: { Data: text, Charset: "UTF-8" } } : {}), ...(html ? { Html: { Data: html, Charset: "UTF-8" } } : {}) },
-          ...(Object.keys(headers).length ? { Headers: Object.entries(headers).map(([Name, Value]) => ({ Name, Value: String(Value) })) } : {}),
-        },
-      };
-      const body = JSON.stringify({
-        FromEmailAddress: sender,
-        Destination: { ToAddresses: [to] },
-        ...(replyTo ? { ReplyToAddresses: [replyTo] } : {}),
-        Content: content,
-        ...(env.SES_CONFIGURATION_SET ? { ConfigurationSetName: env.SES_CONFIGURATION_SET } : {}),
-        EmailTags: Object.entries(tags).filter(([, v]) => v).map(([Name, Value]) => ({ Name, Value: String(Value).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256) })),
-      });
-      const creds = await credentials();
-      const signed = signRequest({ method: "POST", url: endpoint, body, region, service: "ses", credentials: creds });
-      let res;
-      try {
-        res = await fetchImpl(endpoint, { method: "POST", headers: signed, body, signal: AbortSignal.timeout(15000) });
-      } catch (err) {
-        const e = new Error(`Email not sent: could not reach Amazon SES (${err?.message || "network error"}).`);
-        e.retryable = true;
-        e.uncertain = true;
-        throw e;
-      }
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const msg = String(json?.message || json?.Message || `HTTP ${res.status}`);
-        const e = new Error(`Email not sent: ${msg.replace(/\.$/, "")}.`);
-        e.retryable = res.status === 429 || res.status >= 500 || RETRYABLE.test(msg);
-        throw e;
-      }
-      return { id: json.MessageId || null, from: stepFrom || from, provider: "ses" };
-    },
-  };
 }

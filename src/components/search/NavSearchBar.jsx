@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { accountAppointments, asSnap } from "@/lib/appointmentsStore";
 import { useNavigate } from "react-router-dom";
 import {
   Search,
@@ -700,7 +701,7 @@ export default function NavSearchBar({
             : soft(getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX)))),
           soft(fetchDeals({ accountId, uid: user?.uid, restricted: isRestrictedUser(user, accountId), max: SOURCE_MAX })
             .then((rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) }))),
-          soft(getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX)))),
+          soft(accountAppointments(accountId, () => getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX))), { limit: SOURCE_MAX }).then(asSnap)),
           // The team list is admin-only on the server, so staff / viewers skip the call and get no Team results.
           ["staff", "viewer"].includes(user?.subaccount_access?.[accountId]?.role || user?.role) && !user?.isPlatformAdmin
             ? Promise.resolve([])

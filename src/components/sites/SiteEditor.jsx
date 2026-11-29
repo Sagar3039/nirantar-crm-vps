@@ -3,6 +3,7 @@
  * inspector for content + style, desktop/mobile canvas, page SEO, site settings + custom domain, publish.
  * Edits the `Site` doc; publishing calls the publishSite callable which writes the public SitePage snapshots.
  */
+import { bookingCalendars } from "@/lib/appointmentsStore";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { collection, doc, getDoc, getDocs, query, updateDoc, where } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
@@ -128,7 +129,7 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
     })();
     (sitesPg.usesPgSites(accountId) ? sitesPg.listForms(accountId) : getDocs(query(collection(db, "Form"), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))))
       .then((list) => !off && setForms(list)).catch(() => {});
-    getDocs(query(collection(db, "BookingCalendar"), where("sub_account_id", "==", accountId))).then((s) => !off && setCalendars(s.docs.map((d) => ({ id: d.id, ...d.data() })))).catch(() => {});
+    bookingCalendars(accountId, () => getDocs(query(collection(db, "BookingCalendar"), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))).then((list) => !off && setCalendars(list)).catch(() => {});
     loadStats();
     return () => { off = true; };
   }, [accountId, siteId, loadStats]);

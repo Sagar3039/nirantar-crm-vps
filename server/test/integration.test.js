@@ -13,7 +13,7 @@ import { seedTenancy } from "./helpers/tenancy.js";
 import { buildApp } from "../src/app.js";
 import { createWorker } from "../src/events/worker.js";
 import { lastActivityHandler } from "../src/events/handlers.js";
-import { formNotifyHandler, notificationEmail } from "../src/events/formNotify.js";
+import { formNotifyHandler, notificationEmail, sendFormNotifications } from "../src/events/formNotify.js";
 import { workflowHandlers } from "../src/workflows/handler.js";
 import { createRunner } from "../src/workflows/runner.js";
 import { workflowServices } from "../src/workflows/services.js";
@@ -61,7 +61,7 @@ before(async () => {
   await repo.upsertTwilioCredDoc(db.pool, createSecretBox(KEY), "tcI", {
     sub_account_id: "S1", agency_id: "A1", account_sid: AC, auth_token: TOKEN, default_number: MAIN, assigned_numbers: [MAIN, SECOND], whatsapp_number: MAIN, default_country_code: "1",
   });
-  worker = createWorker({ pool: db.pool, handlers: [lastActivityHandler, formNotifyHandler({ email: fakeEmail, appUrl: BASE }), ...workflowHandlers()] });
+  worker = createWorker({ pool: db.pool, handlers: [lastActivityHandler, formNotifyHandler(), ...workflowHandlers()] });
   runner = createRunner({ pool: db.pool, services, owner: "int-runner", leaseMs: 30000 });
 });
 after(async () => {
@@ -236,7 +236,7 @@ describe("deals, forms and lead ads as workflow triggers", () => {
     for (const wf of [created, moved, won]) await unpublish(wf);
   });
 
-  test("a form submission starts 'Form submitted' and its staff notification goes out through the email service", async () => {
+  test("a form submission starts 'Form submitted' and its staff notification goes out once through the email dispatcher step", async () => {
     const wf = await flow({ name: "FormWF", triggers: [trig("form_submitted", { form_id: "F1" })], steps: [action("add_tag", { tag: "form-lead" })] });
     await db.pool.query(`INSERT INTO forms (id, sub_account_id, name, status, steps, settings) VALUES ('F1', 'S1', 'Contact us', 'published',
       '[{"id":"st1","fields":[{"id":"email","type":"email","label":"Email","map_to":"email"}]}]', '{"notify_emails":["boss@example.test"]}')`);
@@ -245,6 +245,9 @@ describe("deals, forms and lead ads as workflow triggers", () => {
     await pump();
     const [run] = await runsOf(wf);
     assert.equal(run?.status, "success");
+    assert.equal(emails.length, 0, "the outbox handler only wakes the email dispatcher");
+    assert.equal(await sendFormNotifications({ pool: db.pool, email: fakeEmail, appUrl: BASE, env: {} }), 1);
+    assert.equal(await sendFormNotifications({ pool: db.pool, email: fakeEmail, appUrl: BASE, env: {} }), 0, "claimed once");
     const sub = (await q("SELECT notification, notification_error FROM form_submissions WHERE form_id = 'F1'"))[0];
     assert.equal(sub.notification, "sent", sub.notification_error);
     assert.equal(emails.length, 1);

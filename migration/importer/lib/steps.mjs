@@ -16,7 +16,8 @@
  *                  AutomationVersion       -> automation_versions
  *                  AutomationRun           -> automation_runs: active runs (running / waiting) only, unless --all-runs
  *   opportunities  Pipeline, Deal (+ legacy Opportunity), OpportunityView -> pipelines, deals, opportunity_views
- *   intake         Form, CustomField, MetaConnection, LeadAdsForm -> forms, custom_field_defs, lead_ads_pages, lead_ads_forms
+ *   intake         Form, CustomField, MetaConnection, LeadAdsForm -> forms, custom_field_defs, lead_ads_pages (Page token
+ *                  sealed with CREDENTIALS_KEY), lead_ads_forms
  *                                             (server/src/repo/intake.js upsert*Doc)
  */
 import { readCollection } from "./ndjson.mjs";
@@ -507,12 +508,18 @@ export async function loadOpportunities({ dir, client, ctx, report, usable, allo
 
 /* ---- intake: forms, custom fields, lead ads ---------------------------------------------------------------------- */
 
-export async function loadIntake({ dir, client, ctx, report, usable, allowPartial, noteVersion, flushVersions, log }) {
+export async function loadIntake({ dir, client, ctx, report, usable, allowPartial, noteVersion, flushVersions, log, credentialsKey }) {
+  // Page access tokens: sealed with the TARGET environment's CREDENTIALS_KEY (like the Twilio secrets)
+  let pageBox = null;
+  if (client && usable("MetaConnection") === "ok") {
+    if (!credentialsKey) throw new Error("CREDENTIALS_KEY is not set: lead ads Page tokens cannot be stored (to-vps.sh reads it from the VPS).");
+    pageBox = createSecretBox(credentialsKey);
+  }
   const plan = [
     ["Form", (id, d) => upsertFormDoc(client, id, d), { needSub: true }],
     // CustomField: sub_account_id NULL = shared by every sub-account (kept)
     ["CustomField", (id, d) => upsertCustomFieldDoc(client, id, { ...d, name: d.name || d.field_name || d.label }), { needSub: false }],
-    ["MetaConnection", (id, d) => upsertLeadAdsPageDoc(client, d.page_id || id, d), { needSub: true }],
+    ["MetaConnection", (id, d) => upsertLeadAdsPageDoc(client, d.page_id || id, d, { box: pageBox }), { needSub: true }],
     ["LeadAdsForm", (id, d) => upsertLeadAdsFormDoc(client, id, d), { needSub: true }],
   ];
   for (const [key, upsert, { needSub }] of plan) {

@@ -48,6 +48,12 @@ async function userDocs(db, uids) {
   return out;
 }
 
+/**
+ * Idempotency key of one appointment message (the email service never sends the same key twice): appointment, kind,
+ * reschedule count (a new time is a new message), reminder offset. Same shape as the SMS keys.
+ */
+export const apptKey = (appt, kind, offsetMin = null) => `appt:${appt.id}:${kind}:${offsetMin != null ? `${offsetMin}:` : ""}${appt.reschedule_count || 0}`;
+
 async function sendEmail(cc, payload, tag) {
   try {
     await cc.services.email.send({ ...payload, tags: { category: "booking", kind: tag } });
@@ -86,7 +92,7 @@ export async function emailGuests(cc, kind, { appt, cfg, owner, subAccount, offs
     when: core.formatWhen(appt.start_time, appt.timezone || cfg.timezone), location: appt.meeting_url ? "" : appt.location, meetingUrl: appt.meeting_url || "",
     offsetMin, brand: emailLayout.brandOf(subAccount),
   });
-  const sent = await Promise.all(guests.map((to) => sendEmail(cc, { accountId: cfg.sub_account_id, to, subject: msg.subject, text: msg.text, html: msg.html, fromName: businessName || undefined }, `guest_${kind}`)));
+  const sent = await Promise.all(guests.map((to) => sendEmail(cc, { accountId: cfg.sub_account_id, to, subject: msg.subject, text: msg.text, html: msg.html, fromName: businessName || undefined, idempotencyKey: `${apptKey(appt, `guest_${kind}`, offsetMin)}:${to}` }, `guest_${kind}`)));
   return sent.filter(Boolean).length;
 }
 
@@ -106,7 +112,7 @@ export async function notifyAppointment(cc, kind, { appt, cfg, owner, members, s
   const c = contact ? contactDoc(contact) : null;
   const jobs = [];
   if (appt.contact_email && !refusesEmail(c, appt)) {
-    jobs.push(sendEmail(cc, { accountId: cfg.sub_account_id, to: appt.contact_email, subject: msg.subject, text: msg.text, html: msg.html, fromName: businessName || undefined }, kind).then((ok) => { sent.email = ok; }));
+    jobs.push(sendEmail(cc, { accountId: cfg.sub_account_id, to: appt.contact_email, subject: msg.subject, text: msg.text, html: msg.html, fromName: businessName || undefined, idempotencyKey: `${apptKey(appt, kind)}:${appt.contact_email}` }, kind).then((ok) => { sent.email = ok; }));
   }
   if (guests) jobs.push(emailGuests(cc, kind, { appt, cfg, owner, subAccount }).then((n) => { sent.guests = n; }));
   if (cfg.reminders.sms_enabled && appt.contact_phone && !isDnd(c, "sms") && appt.sms_consent !== false) {
@@ -121,7 +127,7 @@ export async function notifyAppointment(cc, kind, { appt, cfg, owner, members, s
     const hosts = (cfg.mode === "collective" ? members : [owner]).filter((m) => m?.uid);
     jobs.push(userDocs(cc.pool, hosts.map((m) => m.uid)).then(async (docs) => {
       const to = [...new Set(Object.values(docs).filter((u) => hostWantsEmail(u, cfg.sub_account_id, subAccount)).map((u) => String(u.email).trim().toLowerCase()))];
-      const all = await Promise.all(to.map((addr) => sendEmail(cc, { accountId: cfg.sub_account_id, to: addr, subject: hostMsg.subject, text: hostMsg.text, html: hostMsg.html, fromName: businessName || undefined }, `host_${kind}`)));
+      const all = await Promise.all(to.map((addr) => sendEmail(cc, { accountId: cfg.sub_account_id, to: addr, subject: hostMsg.subject, text: hostMsg.text, html: hostMsg.html, fromName: businessName || undefined, idempotencyKey: `${apptKey(appt, `host_${kind}`)}:${addr}` }, `host_${kind}`)));
       sent.host = all.some(Boolean);
     }).catch(() => {}));
   }

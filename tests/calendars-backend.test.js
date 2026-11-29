@@ -51,3 +51,17 @@ test("the calendar screens and clients route through the flag", () => {
   const sync = src("src/lib/calendarSyncApi.js");
   for (const fn of ["pgListConnections", "pgStartOAuth", "pgSyncNow", "pgDisconnect", "pgCreateBooking", "pgBookingAvailability"]) assert.match(sync, new RegExp(`vps\\.${fn}\\(`));
 });
+
+test("appointment / calendar readers outside the calendars page route through the flag (appointmentsStore)", () => {
+  const store = src("src/lib/appointmentsStore.js");
+  assert.match(store, /usesPgCalendars/);
+  const contact = src("src/pages/account/ContactDetail.jsx");
+  assert.match(contact, /contactAppointments\(accountId, contactId,/);
+  assert.match(contact, /addAppointment\(accountId,/);
+  assert.match(contact, /updateAppointment\(accountId, apptId,/);
+  assert.match(contact, /deleteAppointment\(accountId, apptId,/);
+  assert.doesNotMatch(contact, /await _(getDocs|addDoc|updateDoc|deleteDoc)\("Appointment"/, "no direct Firestore appointment calls");
+  assert.match(src("src/components/pipeline/modal/AppointmentsTab.jsx"), /contactAppointments\(accountId, contactId,/);
+  for (const f of ["src/components/search/GlobalSearchModal.jsx", "src/components/search/NavSearchBar.jsx"]) assert.match(src(f), /accountAppointments\(accountId,/, f);
+  for (const f of ["src/components/automation/useWorkflowLookups.js", "src/components/automation/catalog/useScopedLookups.js", "src/components/sites/SiteEditor.jsx"]) assert.match(src(f), /bookingCalendars\(accountId,/, f);
+});

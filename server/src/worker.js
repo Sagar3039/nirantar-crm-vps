@@ -37,7 +37,7 @@ const connect = async () => {
 };
 // Calendars: reminders, Google / Outlook push + pull (src/calendars/index.js).
 const calendarWorker = startCalendarWorker({ pool, config: loadConfig(), log: (m) => console.warn(m) });
-const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler({ log: (m) => console.warn(`[forms] ${m}`) }), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers, ...membershipEventHandlers({ log: (m) => console.warn(`[memberships] ${m}`) })], log: (m) => console.warn(`[worker] ${m}`) });
+const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler(), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers, ...membershipEventHandlers({ log: (m) => console.warn(`[memberships] ${m}`) })], log: (m) => console.warn(`[worker] ${m}`) });
 await worker.start({ connect });
 const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS }, log: (m) => console.warn(`[jobs] ${m}`) });
 await jobs.start({ connect });

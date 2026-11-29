@@ -44,7 +44,8 @@ Each agent updates its own lines; branch names say where the work is until it is
   subscription confirm) -> recipient state, counters, contact DND, suppression, timeline, outbox
   campaign_recipient.updated (workflow triggers email opened / clicked / bounced); staff notification emails.
   Front end behind `VITE_MARKETING_BACKEND=postgres` (`src/lib/marketingApi*.js`: campaigns, email templates, bulk email,
-  Media Storage). Importer step `marketing`. Still to do: owner sets `SES_SNS_TOPIC_ARNS` + the SNS subscription,
+  Media Storage). Importer step `marketing`. SES events: configuration sets / SNS topics `nirantar-vps-events`
+  (+ `-staging`) subscribed to `/api/hooks/ses-events` (deploy/vps/README.md "SES events"). Still to do:
   sub-account sender identities / domains (EmailSettings, DKIM), Gmail / Outlook sending + sync (skeleton only), SMS
   campaigns, workflow emails with tracked recipient rows, the email settings / statistics pages, SES production access.
 - [~] **5. Automations / workflows**: engine, schema, API, scheduler and tests on branch `workflows` (detail below);
@@ -56,8 +57,9 @@ Each agent updates its own lines; branch names say where the work is until it is
   + slot re-check in the transaction), reminders sweep (off until `CALENDAR_REMINDERS_ACCOUNTS` names the sub-account),
   outbox `appointment.*` for workflow triggers and waits, `GET /v1/appointments` on the public API, Google / Outlook
   two-way sync + Cal.com / Calendly imports behind `CALENDAR_SYNC_ENABLED` (off), importer step `calendars`, front end
-  behind `VITE_CALENDARS_BACKEND=postgres`. Still to do: ContactDetail / pipeline Appointments tab / search reads,
-  workflow "update appointment status" action, .ics attachments, people reconnect their calendars after cutover.
+  behind `VITE_CALENDARS_BACKEND=postgres`; workflow "update appointment status" action; contact page, pipeline
+  modal Appointments tab, search, workflow lookups, site editor through the flag (`src/lib/appointmentsStore.js`).
+  Still to do: pipeline board card signals, .ics attachments, people reconnect their calendars after cutover.
 - [~] **7. Marketing, social, reputation, lead ads**: lead ads ingestion done on branch `opportunities`
   (`server/src/leadAds/*`, `POST /hooks/meta/leadgen` with X-Hub-Signature-256, retry sweep in the worker every
   10 min, contact + optional deal + activity, outbox lead_ad.saved). Still to do: the lead-ads settings callable
@@ -65,7 +67,9 @@ Each agent updates its own lines; branch names say where the work is until it is
 - [~] **8. Sites, forms, memberships, documents**: public intake done on branch `opportunities`
   (`server/migrations/302_public_intake.sql`, `POST /submitForm`, `GET /sitesPublic/form`: honeypot, fill-time trap,
   6/min per IP, 120/min per form, validation port of sites/forms.js, contact through repo/contacts.js, FormSubmission
-  row with outbox form_submission.created, activity). Still to do: staff notification e-mail (needs SES, phase 4),
+  row with outbox form_submission.created, activity), staff notification e-mail (sent only by the email dispatcher,
+  idempotency key per address; `src/events/formNotify.js`). Lead-ad Page tokens sealed with CREDENTIALS_KEY
+  (`310_lead_ads_token_sealed.sql`). Still to do:
   site page rendering / `/track` / conversions, the form builder writes (forms are loaded from the export).
   Sites, funnels and memberships (branch `sites`, [SITES.md](SITES.md)): migrations 701 / 702, builder API with versions,
   publish / unpublish, server-rendered `/s/*` pages with SEO tags and sitemaps, custom domains (DNS verify + Caddy
@@ -162,11 +166,11 @@ PostgreSQL), front end `src/lib/workflowsApiModel.js` / `workflowsApi.js` (`test
 - **Workflow writes** carry the outbox actor `{ type: "workflow", id, run_id, hops }`, read back as
   `automation_meta`: a workflow never re-triggers itself, chains stop at 5 hops, test runs trigger nothing.
 - **Services** (`server/src/workflows/services.js`): `sms` (the conversations module registers it with
-  `registerWorkflowService("sms", ...)`; until then SMS / WhatsApp steps fail "not set up"), `email` (Amazon SES v2,
-  signed with node:crypto, credentials from the environment; Firebase signs in with the keyless Google-identity role,
-  which does not exist on the VPS: the owner must choose keys or a web-identity token file), `http` (public addresses
-  only), `templates` (optional). Other modules plug in record providers / mappers (`registerSource`,
-  `registerRecordProvider`) for deals, appointments, pipelines.
+  `registerWorkflowService("sms", ...)`; until then SMS / WhatsApp steps fail "not set up"), `email` (the one email
+  service of `server/src/email/service.js`, registered by the email module in the API and the worker: suppression
+  list, quota, idempotency keys; no second SES path), `http` (public addresses only), `templates` (optional). Records
+  by id come from one registry, `registerRecordLoader(collection, fn)` (Deal, Pipeline in `sources.js`, Appointment
+  in the calendars module); contact-relative lookups from `registerRecordProvider`; row mappers `registerSource`.
 
 Parity with Firebase (done / partial / missing):
 
@@ -178,7 +182,7 @@ Parity with Firebase (done / partial / missing):
 | inbound message (reply, stop on response, wait for reply), call missed / completed | done | signed Twilio webhooks -> `activities` -> outbox message.* (server/test/integration.test.js) |
 | opportunity created / stage / status / changed / assigned / deleted | done | deal.created / updated / deleted (derived deal.* topics skipped), deal + pipeline record providers; `opportunity_stale` sweep missing |
 | appointment created / status changed, waits relative to an appointment | partial | engine + retarget ready; calendars module + record provider |
-| form / survey submitted, Facebook / Instagram lead | done | form_submission.created, lead_ad.saved (302_public_intake.sql); staff notification email through SES (events/formNotify.js) |
+| form / survey submitted, Facebook / Instagram lead | done | form_submission.created, lead_ad.saved (302_public_intake.sql); staff notification email sent by the email dispatcher (events/formNotify.js) |
 | payment received / refunded, order, invoice sent / paid, subscription, membership, documents, lead ads | partial | `form_submission` / `payment` / `invoice` / `subscription` rows or `crm_workflow_event()`; emitting modules not on the VPS yet |
 | email opened / clicked / bounced | partial | `campaign_recipient` rows; workflow emails do not create tracked recipient rows yet |
 | trigger link clicked | partial | `link_click` rows / `crm_workflow_event()`; the trackLink endpoint is not on the VPS |
@@ -197,7 +201,7 @@ Parity with Firebase (done / partial / missing):
 | send email | partial | SES, inline or `templates` service; no owner mailbox (Gmail / Outlook), no open / click tracking or unsubscribe link, no attachments, HTML templates rendered without the block builder |
 | webhook (+ response mapping), Slack, Google Sheets | done | premium-action metering not ported; custom values not on the VPS |
 | internal notification | done | in-app + email + SMS through the services |
-| WhatsApp template, opportunity steps, appointment status, review request, add to campaign, chat message, copy contact, custom value, AI, OTP, membership, invoice, document, create / find / delete contact | missing | the step fails with "isn't available on the VPS yet (<module>)" |
+| WhatsApp template, opportunity steps, review request, add to campaign, chat message, copy contact, custom value, AI, OTP, membership, invoice, document, create / find / delete contact | missing | the step fails with "isn't available on the VPS yet (<module>)" |
 | test run, dry run | done / partial | dry-run previews are shorter than Firebase's |
 | retry run, stop enrollment, owner transfer, webhook URL + rotate, versions | done | |
 | staff notifications (bell) | done | email copies marked `pending` for the email module; SMS to the assignee on a reply missing |

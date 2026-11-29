@@ -16,7 +16,7 @@ import { createRunner } from "../src/workflows/runner.js";
 import { runDateReminders, workflowHousekeeping } from "../src/workflows/scheduler.js";
 import { workflowServices } from "../src/workflows/services.js";
 import { eventsFromOutbox, genericDoc } from "../src/workflows/sources.js";
-import { signingKey, signRequest, createSesEmailService } from "../src/workflows/ses.js";
+import { signingKey, signRequest } from "../src/workflows/ses.js";
 import { normalizePhone, contactFromPayload } from "../src/workflows/webhook.js";
 import { finalStatus, logStep } from "../src/workflows/model.js";
 import { engine } from "../src/workflows/engine.js";
@@ -133,20 +133,6 @@ describe("pure pieces", () => {
     assert.equal(h["x-amz-date"], "20261129T100000Z");
     assert.equal(h["x-amz-security-token"], "tok");
     assert.match(h.authorization, /^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/20261129\/ap-southeast-2\/ses\/aws4_request, SignedHeaders=content-type;host;x-amz-date;x-amz-security-token, Signature=[0-9a-f]{64}$/);
-  });
-  test("SES email service: not set up without a sender; sends one signed POST; throttling is retryable", async () => {
-    assert.equal(createSesEmailService({}), null);
-    const calls = [];
-    const env = { WORKFLOW_EMAIL_FROM: "no-reply@example.test", AWS_ACCESS_KEY_ID: "AK", AWS_SECRET_ACCESS_KEY: "SK", SES_REGION: "ap-south-1" };
-    const svc = createSesEmailService(env, { fetchImpl: async (url, init) => { calls.push({ url, init }); return { ok: true, json: async () => ({ MessageId: "m-1" }) }; } });
-    const r = await svc.send({ to: "a@x.test", subject: "Hi", text: "Body", fromName: "Asha Café" });
-    assert.equal(r.id, "m-1");
-    assert.equal(calls[0].url, "https://email.ap-south-1.amazonaws.com/v2/email/outbound-emails");
-    const sent = JSON.parse(calls[0].init.body);
-    assert.equal(sent.Destination.ToAddresses[0], "a@x.test");
-    assert.match(sent.FromEmailAddress, /^=\?UTF-8\?B\?.+\?= <no-reply@example\.test>$/);
-    const slow = createSesEmailService(env, { fetchImpl: async () => ({ ok: false, status: 400, json: async () => ({ message: "Maximum sending rate exceeded." }) }) });
-    await assert.rejects(slow.send({ to: "a@x.test", subject: "s", text: "t" }), (e) => e.retryable === true);
   });
   test("webhook payload -> contact fields, phone normalisation", () => {
     assert.deepEqual(contactFromPayload({ name: "Asha Rao", email: "A@X.test", tags: "a, b" }), { first_name: "Asha", last_name: "Rao", email: "a@x.test", phone: "", company: "", source: "", tags: ["a", "b"] });
@@ -555,6 +541,41 @@ describe("triggers and actions", () => {
     assert.equal(run.status, "failed");
     assert.match(run.steps[0].message, /isn't available on the VPS yet \(opportunities module\)/);
     await unpublish(wf);
+  });
+
+  test("update appointment status: the contact's next appointment; other workflows' status triggers fire, its own do not", async () => {
+    const c = await contact({ first_name: "Apu", tags: [] });
+    await db.pool.query(`INSERT INTO appointments (id, sub_account_id, contact_id, title, status, start_time, end_time) VALUES
+      ('ap_past', 'S1', $1, 'Past', 'scheduled', now() - interval '2 days', now() - interval '2 days' + interval '30 minutes'),
+      ('ap_next', 'S1', $1, 'Next', 'scheduled', now() + interval '1 day', now() + interval '1 day 30 minutes'),
+      ('ap_blk', 'S1', $1, 'Blocked', 'blocked', now() + interval '1 hour', now() + interval '2 hours')`, [c.id]);
+    await db.pool.query("UPDATE appointments SET type = 'blocked' WHERE id = 'ap_blk'");
+    await pump();
+    const setter = await flow({ name: "Confirm", triggers: [trig("tag_added", { tag: "confirm-appt" })], steps: [action("update_appointment_status", { status: "confirmed", which: "next" })] });
+    const self = await flow({ name: "SelfWatch", triggers: [trig("appointment_status_changed", { status: "confirmed" })], steps: [action("add_tag", { tag: "seen-by-other" })] });
+    await patchContact(c.id, { tags: ["confirm-appt"] });
+    await pump();
+    const [run] = await runsOf(setter);
+    assert.equal(run.status, "success", JSON.stringify(run.steps));
+    assert.match(run.steps[0].message, /Appointment "Next" set to "confirmed"/);
+    const rows = await q("SELECT id, status, updated_by FROM appointments WHERE contact_id = $1 ORDER BY id", [c.id]);
+    assert.deepEqual(rows.map((r) => `${r.id}:${r.status}`), ["ap_blk:blocked", "ap_next:confirmed", "ap_past:scheduled"]);
+    assert.equal(rows.find((r) => r.id === "ap_next").updated_by, `workflow:${setter.id}`);
+    assert.equal((await runsOf(self)).length, 1, "another workflow's appointment_status_changed trigger fired");
+    // already confirmed -> no change, no new event
+    await patchContact(c.id, { tags: [] });
+    await patchContact(c.id, { tags: ["confirm-appt"] });
+    await pump();
+    const runs = await runsOf(setter);
+    assert.match(runs.at(-1).steps[0].message, /already "confirmed"/);
+    assert.equal((await runsOf(self)).length, 1);
+    // no appointment -> the step fails with the Firebase text
+    const lonely = await contact({ first_name: "Lone", tags: ["confirm-appt"] });
+    await pump();
+    const failed = (await runsOf(setter)).find((r) => r.contact_id === lonely.id);
+    assert.equal(failed.status, "failed");
+    assert.match(failed.steps[0].message, /no upcoming appointment/);
+    for (const wf of [setter, self]) await unpublish(wf);
   });
 
   test("templates come from the templates service; attachments are refused", async () => {

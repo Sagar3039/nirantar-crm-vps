@@ -230,6 +230,9 @@ happens at boot):
 - `pg_dump -Fc -Z zstd:6` of every non-template DB except `postgres`, plus
   `pg_dumpall --globals-only` (roles) as `globals.sql.gz`; each dump is verified with
   `pg_restore --list`, and a `SHA256SUMS` file is written.
+- Files: `/srv/nirantar/files` (production + staging Media Storage, uploads, the Storage mirror) as
+  `files.tar.gz` in the same set (one tar per run, owners / modes kept, checked with `tar -t`, in `SHA256SUMS`),
+  so it rotates with the dumps. A file changed during the run (an upload) does not fail the backup.
 - Layout: `/srv/nirantar/backups/daily/YYYYMMDD-HHMM/`; Sunday's set is hard-linked into
   `weekly/`. Keeps 14 daily + 8 weekly (`KEEP_DAILY`, `KEEP_WEEKLY` in `backup.env`).
 - Status line in `/var/lib/nirantar/backup.last` (checked by `health.sh`; CRIT if > 26 h old).
@@ -262,6 +265,11 @@ object lock so a compromised VPS cannot destroy old backups.
 
 - **Test restore** (scratch DB, compare exact row counts with live, then drop it):
   `sudo /opt/nirantar/deploy/restore.sh test [SET_DIR]`
+- **Files test restore** (unpack `files.tar.gz` into a scratch dir, compare paths / sizes / owners / modes /
+  sha256 with the live `/srv/nirantar/files`, remove it): `sudo /opt/nirantar/deploy/restore.sh files-test [SET_DIR]`
+  (`restore.sh test` runs it too when the set has the tarball).
+- **Restore files into a new directory**: `sudo /opt/nirantar/deploy/restore.sh files <set> /srv/nirantar/files-restored`,
+  then with api + worker stopped swap the directories by hand (`mv files files-old && mv files-restored/files files`).
 - **Restore into a new database** (inspect / copy rows back selectively):
   `sudo /opt/nirantar/deploy/restore.sh into /srv/nirantar/backups/daily/<set> nirantar nirantar_restored`
 - **Replace the live database** (downtime; deliberate manual steps):
@@ -285,6 +293,38 @@ object lock so a compromised VPS cannot destroy old backups.
 Test restore recorded 2026-11-29: 200,000-row contacts table (citext + trigram GIN index) +
 50,000-row notes table -> 9.9 MB dump, restored in 5 s, row counts identical, all extensions
 present. Run `restore.sh test` monthly.
+
+## SES events (bounces, complaints, deliveries)
+
+SES publishes what happened to each email to an SNS topic; SNS POSTs it to the API (`POST /hooks/ses-events`,
+`server/src/email/publicRoutes.js`: SNS signature, topic allowlist, account check, subscription confirmation), which
+updates the send log, recipient rows, counters, contact DND and the suppression list. The Firebase version has its own
+set / topic (`nirantar-crm-events` / `nirantar-ses-events`); the VPS never uses them.
+
+Set up (account 762399037917, region ap-southeast-2; done 2026-11-29 with the AWS CLI profile `nirantar`):
+
+| | Production | Staging |
+|---|---|---|
+| Configuration set | `nirantar-vps-events` | `nirantar-vps-events-staging` |
+| Event destination | `sns-nirantar-vps-events`: SEND, REJECT, BOUNCE, COMPLAINT, DELIVERY, DELIVERY_DELAY, RENDERING_FAILURE (opens / clicks come from the API's own pixel / redirect) | same, `sns-nirantar-vps-events-staging` |
+| SNS topic | `arn:aws:sns:ap-southeast-2:762399037917:nirantar-vps-events` | `...:nirantar-vps-events-staging` |
+| Topic policy | `ses.amazonaws.com` may publish, only with `AWS:SourceAccount` = the account and `AWS:SourceArn` = that configuration set | same |
+| Subscription (HTTPS) | `https://srv2214325.hstgr.cloud/api/hooks/ses-events` | `https://srv2214325.hstgr.cloud/staging/api/hooks/ses-events` |
+| Env | `/etc/nirantar/api.env`: `SES_CONFIGURATION_SET=nirantar-vps-events`, `SES_SNS_TOPIC_ARNS=<topic arn>` | `/etc/nirantar/staging-api.env`: the staging pair |
+
+Owner steps to redo it (console or CLI):
+
+1. SNS > Topics > Create topic (Standard) `nirantar-vps-events`; access policy: allow `ses.amazonaws.com`
+   `SNS:Publish` with the two conditions above.
+2. SES > Configuration sets > Create `nirantar-vps-events`; Event destinations > Add: the event types above,
+   destination Amazon SNS, the topic.
+3. On the VPS: `SES_CONFIGURATION_SET` and `SES_SNS_TOPIC_ARNS` in `/etc/nirantar/api.env` (comma-separated ARNs),
+   then a release (or `docker compose up -d --force-recreate api worker`): the API must know the topic **before**
+   the subscription, because it confirms only allowlisted topics.
+4. SNS > the topic > Create subscription: protocol HTTPS, the endpoint above (raw message delivery off). The API
+   confirms it by itself within seconds (status "Confirmed"; `aws sns list-subscriptions-by-topic`).
+5. Check: send one email (SES is in the sandbox: only verified recipients) and look for its events:
+   `sudo docker compose exec postgres psql -U postgres -d nirantar -c "SELECT kind, outcome, received_at FROM email_events ORDER BY received_at DESC LIMIT 5"`.
 
 ## Monitoring
 
