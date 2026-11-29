@@ -8,6 +8,19 @@ import {
 } from "lucide-react";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { tenancyBackendIsPostgres, tenancyRequest } from "@/lib/tenancyApi";
+
+/** BrandSettings/{accountId}: Firestore, or /v1/accounts/:a/brand-settings with tenancy on the VPS (same rules). */
+const brandPath = (accountId) => `/v1/accounts/${encodeURIComponent(accountId)}/brand-settings`;
+async function readBrand(accountId) {
+  if (tenancyBackendIsPostgres()) return (await tenancyRequest("GET", brandPath(accountId))).settings || null;
+  const snap = await getDoc(doc(db, "BrandSettings", accountId));
+  return snap.exists() ? snap.data() : null;
+}
+async function writeBrand(accountId, data) {
+  if (tenancyBackendIsPostgres()) return tenancyRequest("PUT", brandPath(accountId), data);
+  return setDoc(doc(db, "BrandSettings", accountId), data, { merge: true });
+}
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -41,10 +54,9 @@ export default function BrandBoardsView({ accountId }) {
     if (!accountId) return undefined;
     let alive = true;
     setLoading(true);
-    getDoc(doc(db, "BrandSettings", accountId))
-      .then((snap) => {
-        if (!alive || !snap.exists()) return;
-        const data = snap.data();
+    readBrand(accountId)
+      .then((data) => {
+        if (!alive || !data) return;
         if (data.colors && Array.isArray(data.colors) && data.colors.length > 0) {
           setColors(data.colors);
         }
@@ -103,8 +115,8 @@ export default function BrandBoardsView({ accountId }) {
     if (!accountId || readOnly) return;
     setSaving(true);
     try {
-      await setDoc(
-        doc(db, "BrandSettings", accountId),
+      await writeBrand(
+        accountId,
         {
           sub_account_id: accountId,
           colors,
@@ -113,7 +125,6 @@ export default function BrandBoardsView({ accountId }) {
           bodyFont,
           updated_at: new Date().toISOString(),
         },
-        { merge: true }
       );
       toast.success("Brand board style guidelines saved");
     } catch (err) {

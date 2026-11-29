@@ -164,6 +164,83 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
     return r.rowCount;
   }
 
+  /**
+   * billing/lifecycle.js scheduleSubAccountDeletion (+ the agency owners' bell entries): `scope` "agency" (Sub-Accounts
+   * page, 24 h) or "workspace" (asked from inside the sub-account, dataRights accountDeletion: SELF_DELETION_GRACE_DAYS).
+   * Legal hold refuses; workflows go to draft; lock markers re-derived. -> { ok, purge_at, already? }
+   */
+  async function scheduleDeletion(c, accountId, { scope = "agency", graceHours = core.SUB_ACCOUNT_UNDO_HOURS, req = null, auditAction = "subaccount.deletion_scheduled", summary = null, metadata = null } = {}) {
+    const sub0 = await tenancy.getSubAccountDoc(pool, accountId);
+    if (!sub0) throw fail("not-found", "Sub-account not found.");
+    const agencyId = sub0.agency_id || null;
+    const t = nowIso(now());
+    const hours = Number(graceHours);
+    if (!Number.isFinite(hours) || hours < core.SUB_ACCOUNT_UNDO_HOURS) throw fail("failed-precondition", "The undo window cannot be shorter than 24 hours.");
+    return tx(c, async (db) => {
+      const s = await mutateSubAccount(db, accountId, async (x) => {
+        if (x.lifecycle_status === "pending_deletion") return null;
+        const held = (await db.query("SELECT count(*)::int AS n FROM call_recordings WHERE sub_account_id = $1 AND legal_hold", [accountId])).rows[0].n;
+        if (held) throw fail("failed-precondition", `${held} call recording${held === 1 ? " is" : "s are"} on legal hold. Release the hold before deleting this sub-account.`);
+        return { ...x, lifecycle_status: "pending_deletion", previous_lifecycle_status: x.lifecycle_status || "active", deletion_requested_at: t, deletion_requested_by: c.uid,
+          deletion_scope: scope === "workspace" ? "workspace" : "agency", purge_at: nowIso(now() + hours * 3600000), updated_at: t };
+      });
+      if (s.lifecycle_status === "pending_deletion" && s.deletion_requested_at !== t) return { ok: true, purge_at: s.purge_at, already: true };
+      const drafted = await draftWorkflows(db, accountId, "subaccount_deleted");
+      await syncSubAccountLocks(db, accountId);
+      if (agencyId) await logEvent(db, "sub_account.deletion_scheduled", await ensureAccount(db, `agency_${agencyId}`, now()), { sub_account: accountId, purge_at: s.purge_at, scope: s.deletion_scope, workflows_drafted: drafted });
+      await writeAudit(db, { agencyId, subAccountId: accountId, actor: c, action: auditAction, targetType: "sub_account", targetId: accountId, documentName: sub0.name || null,
+        summary: summary || `Scheduled sub-account "${subName(s)}" for deletion (undo until ${s.purge_at})`, metadata: { purge_at: s.purge_at, ...(metadata || {}) }, request: requestInfo(req) });
+      // The agency's other owners hear about it (the bell).
+      if (agencyId) {
+        const { rows } = await db.query("SELECT id FROM users WHERE agency_id = $1 AND role IN ('agency_owner','agency_admin','admin','owner') AND status = 'active' AND id <> $2", [agencyId, c.uid]);
+        const label = hours > 24 && hours % 24 === 0 ? `${hours / 24} days` : `${hours} hours`;
+        for (const r of rows) {
+          await db.query(
+            `INSERT INTO staff_notifications (id, user_id, sub_account_id, sub_account_name, agency_id, type, title, body, link) VALUES ($1, $2, $3, $4, $5, 'account_deletion', $6, $7, '/agency/sub-accounts')
+             ON CONFLICT (id) DO NOTHING`,
+            [`account_deletion_${accountId}_${r.id}`.slice(0, 300), r.id, accountId, subName(s), agencyId, `${subName(s)} is scheduled for deletion`, `It is deleted for good after ${label} unless someone undoes it.`],
+          );
+        }
+      }
+      return { ok: true, purge_at: s.purge_at };
+    });
+  }
+
+  /** billing/lifecycle.js undoSubAccountDeletion: `agencyWide` false = only a deletion the workspace asked for itself. */
+  async function undoDeletion(c, accountId, { agencyWide = false, req = null, auditAction = "subaccount.deletion_undone", summary = null } = {}) {
+    const sub0 = await tenancy.getSubAccountDoc(pool, accountId);
+    if (!sub0) throw fail("failed-precondition", "This sub-account was already deleted and cannot be restored.");
+    const agencyId = sub0.agency_id || null;
+    const t = nowIso(now());
+    return tx(c, async (db) => {
+      await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`sub_account_create:${agencyId}`]);
+      const s = await tenancy.getSubAccountDoc(db, accountId);
+      if (s.lifecycle_status !== "pending_deletion") throw fail("failed-precondition", "This sub-account is not scheduled for deletion.");
+      if (s.purge_started_at) throw fail("failed-precondition", "The deletion has already started and cannot be undone.");
+      if (!agencyWide && s.deletion_scope !== "workspace") throw fail("permission-denied", "The agency asked for this deletion, so only the agency owner can undo it.");
+      if (Date.parse(s.purge_at) <= now()) {
+        const hours = Math.round((Date.parse(s.purge_at) - Date.parse(s.deletion_requested_at)) / 3600000);
+        const label = Number.isFinite(hours) && hours > 24 && hours % 24 === 0 ? `${hours / 24}-day` : "24-hour";
+        throw fail("failed-precondition", `The ${label} undo window has passed.`);
+      }
+      if (agencyId && !isPlatformAdmin(c.profile)) {
+        const access = await agencyAccess(db, agencyId);
+        const limit = access?.limits?.sub_accounts;
+        const live = await liveSubCount(db, agencyId, accountId);
+        if (limit !== undefined && limit !== -1 && live + 1 > limit) {
+          throw fail("resource-exhausted", `Your ${access.plan_name || "current"} plan includes ${limit} sub-account${limit === 1 ? "" : "s"} and you already have ${live}. Delete another sub-account or upgrade your plan before restoring this one.`);
+        }
+      }
+      await mutateSubAccount(db, accountId, (x) => ({ ...x, lifecycle_status: x.previous_lifecycle_status === "paused" ? "paused" : "active", previous_lifecycle_status: null,
+        deletion_requested_at: null, deletion_requested_by: null, deletion_scope: null, purge_at: null, updated_at: t }));
+      await syncSubAccountLocks(db, accountId);
+      if (agencyId) await logEvent(db, "sub_account.deletion_undone", await ensureAccount(db, `agency_${agencyId}`, now()), { sub_account: accountId });
+      await writeAudit(db, { agencyId, subAccountId: accountId, actor: c, action: auditAction, targetType: "sub_account", targetId: accountId, documentName: sub0.name || null,
+        summary: summary || `Restored sub-account "${subName(s)}" (deletion undone)`, request: requestInfo(req) });
+      return { ok: true };
+    });
+  }
+
   async function subAccountLifecycle(req, data = {}) {
     const accountId = String(data.accountId || "");
     if (!accountId || !isId(accountId)) throw fail("invalid-argument", "accountId is required.");
@@ -195,56 +272,8 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
         await audit(db, "subaccount.resumed", `Resumed sub-account "${subName(s)}"`);
         return { ok: true };
       }));
-      case "delete": {
-        const out = await tx(c, async (db) => {
-          const s = await mutateSubAccount(db, accountId, async (x) => {
-            if (x.lifecycle_status === "pending_deletion") return null;
-            const held = (await db.query("SELECT count(*)::int AS n FROM call_recordings WHERE sub_account_id = $1 AND legal_hold", [accountId])).rows[0].n;
-            if (held) throw fail("failed-precondition", `${held} call recording${held === 1 ? " is" : "s are"} on legal hold. Release the hold before deleting this sub-account.`);
-            return { ...x, lifecycle_status: "pending_deletion", previous_lifecycle_status: x.lifecycle_status || "active", deletion_requested_at: t, deletion_requested_by: c.uid,
-              deletion_scope: "agency", purge_at: nowIso(now() + core.SUB_ACCOUNT_UNDO_HOURS * 3600000), updated_at: t };
-          });
-          if (s.lifecycle_status === "pending_deletion" && s.deletion_requested_at !== t) return { ok: true, purge_at: s.purge_at, already: true };
-          const drafted = await draftWorkflows(db, accountId, "subaccount_deleted");
-          await syncSubAccountLocks(db, accountId);
-          await ev(db, "sub_account.deletion_scheduled", { purge_at: s.purge_at, scope: "agency", workflows_drafted: drafted });
-          await audit(db, "subaccount.deletion_scheduled", `Scheduled sub-account "${subName(s)}" for deletion (undo until ${s.purge_at})`, { purge_at: s.purge_at });
-          // The agency's other owners hear about it (the bell).
-          if (agencyId) {
-            const { rows } = await db.query("SELECT id FROM users WHERE agency_id = $1 AND role IN ('agency_owner','agency_admin','admin','owner') AND status = 'active' AND id <> $2", [agencyId, c.uid]);
-            for (const r of rows) {
-              await db.query(
-                `INSERT INTO staff_notifications (id, user_id, sub_account_id, sub_account_name, agency_id, type, title, body, link) VALUES ($1, $2, $3, $4, $5, 'account_deletion', $6, $7, '/agency/sub-accounts')
-                 ON CONFLICT (id) DO NOTHING`,
-                [`account_deletion_${accountId}_${r.id}`.slice(0, 300), r.id, accountId, subName(s), agencyId, `${subName(s)} is scheduled for deletion`, `It is deleted for good after ${core.SUB_ACCOUNT_UNDO_HOURS} hours unless someone undoes it.`],
-              );
-            }
-          }
-          return { ok: true, purge_at: s.purge_at };
-        });
-        return done(out);
-      }
-      case "undo_delete": return done(await tx(c, async (db) => {
-        await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`sub_account_create:${agencyId}`]);
-        const s = await tenancy.getSubAccountDoc(db, accountId);
-        if (s.lifecycle_status !== "pending_deletion") throw fail("failed-precondition", "This sub-account is not scheduled for deletion.");
-        if (s.purge_started_at) throw fail("failed-precondition", "The deletion has already started and cannot be undone.");
-        if (Date.parse(s.purge_at) <= now()) throw fail("failed-precondition", "The 24-hour undo window has passed.");
-        if (agencyId && !isPlatformAdmin(c.profile)) {
-          const access = await agencyAccess(db, agencyId);
-          const limit = access?.limits?.sub_accounts;
-          const live = await liveSubCount(db, agencyId, accountId);
-          if (limit !== undefined && limit !== -1 && live + 1 > limit) {
-            throw fail("resource-exhausted", `Your ${access.plan_name || "current"} plan includes ${limit} sub-account${limit === 1 ? "" : "s"} and you already have ${live}. Delete another sub-account or upgrade your plan before restoring this one.`);
-          }
-        }
-        await mutateSubAccount(db, accountId, (x) => ({ ...x, lifecycle_status: x.previous_lifecycle_status === "paused" ? "paused" : "active", previous_lifecycle_status: null,
-          deletion_requested_at: null, deletion_requested_by: null, deletion_scope: null, purge_at: null, updated_at: t }));
-        await syncSubAccountLocks(db, accountId);
-        await ev(db, "sub_account.deletion_undone");
-        await audit(db, "subaccount.deletion_undone", `Restored sub-account "${subName(s)}" (deletion undone)`);
-        return { ok: true };
-      }));
+      case "delete": return done(await scheduleDeletion(c, accountId, { scope: "agency", graceHours: core.SUB_ACCOUNT_UNDO_HOURS, req }));
+      case "undo_delete": return done(await undoDeletion(c, accountId, { agencyWide: true, req }));
       default: throw fail("invalid-argument", "Unknown action.");
     }
   }
@@ -705,7 +734,7 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
 
   return {
     createSubAccount, subAccountLifecycle, saveSubAccountSettings, listAgencies, createAgency, updateAgency, deleteAgency, saveAgencySettings,
-    getPlatformSettings, savePlatformSettings, getPlatformStatus, subAccountContact, listCustomValues, saveCustomValue, deleteCustomValue, saveTag, removeTagFromList,
+    getPlatformSettings, savePlatformSettings, getPlatformStatus, subAccountContact, scheduleDeletion, undoDeletion, listCustomValues, saveCustomValue, deleteCustomValue, saveTag, removeTagFromList,
     currentContact,
   };
 }

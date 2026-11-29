@@ -42,6 +42,10 @@ export const readOwnProfile = async () => (await getMe()).profile || null;
 export const patchOwnProfile = (patch) => request("PATCH", "/v1/me/profile", patch);
 export const getSubAccountDoc = async (accountId) => (await request("GET", `/v1/accounts/${encodeURIComponent(accountId)}`)).subAccount || null;
 export const patchSubAccountSettings = (accountId, patch) => request("PATCH", `/v1/accounts/${encodeURIComponent(accountId)}/settings`, patch);
+export const getAgencyDoc = async (agencyId) => (await request("GET", `/v1/agencies/${encodeURIComponent(agencyId)}`)).agency || null;
+export const patchAgencySettings = (agencyId, patch) => request("PATCH", `/v1/agencies/${encodeURIComponent(agencyId)}/settings`, patch);
+/** Any other tenancy REST route of the VPS (brand settings, access requests, snapshots, data rights). */
+export const tenancyRequest = (method, path, body) => request(method, path, body);
 export const getPlatformSettings = async () => (await request("GET", "/v1/platform/settings")).settings || {};
 export const savePlatformSettings = (patch) => request("PUT", "/v1/platform/settings", patch);
 

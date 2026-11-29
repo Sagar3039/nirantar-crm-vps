@@ -11,8 +11,10 @@ import { cn } from "@/lib/utils";
 import { PageHeader, PageTabs, Segmented } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { _listDocs, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
-import { saveCustomField, saveFieldFolder, seedFieldDefaults, isDuplicateError, isGoneError, isDeniedError } from "@/lib/customSchema";
+import {
+  saveCustomField, saveFieldFolder, seedFieldDefaults, isDuplicateError, isGoneError, isDeniedError,
+  listSchemaRecords, updateFieldRecord, deleteFieldRecord, deleteFolderRecord,
+} from "@/lib/customSchema";
 import { customFieldKey, fieldName, findFieldDuplicate, findFolderDuplicate, isFieldFolder, objectOf, sameName } from "@/lib/customFieldNames";
 import { userErrorMessage } from "@/lib/errorMessage";
 import UniqueNameField from "@/components/settings/UniqueNameField";
@@ -115,9 +117,9 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   /** What the sub-account has now: { fields, folders, anyFolder }. Workflow folders share the collection. */
   const loadRecords = useCallback(async () => {
     const own = (list) => (list || []).filter(d => !d.sub_account_id || d.sub_account_id === accountId);
-    const [allFields, allFolders] = await Promise.all([_listDocs("CustomField"), _listDocs("Folder")]);
+    const { fields: allFields, folders: allFolders, anyFolder } = await listSchemaRecords(accountId);
     const folderDocs = own(allFolders);
-    return { fields: own(allFields), folders: folderDocs.filter(isFieldFolder), anyFolder: folderDocs.length > 0 };
+    return { fields: own(allFields), folders: folderDocs.filter(isFieldFolder), anyFolder: anyFolder ?? folderDocs.length > 0 };
   }, [accountId]);
 
   // Load + seed
@@ -332,7 +334,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     if (SYSTEM_FIELDS.has(f.field_name)) { toast.error("System fields cannot be deleted"); return; }
     if (!(await confirmAction({ title: `Delete field "${fieldName(f)}"?`, description: "The field is removed from forms and records. Data stored in it is no longer shown.", confirmText: "Delete Field" }))) return;
     try {
-      await _deleteDoc("CustomField", f.id);
+      await deleteFieldRecord(accountId, f.id);
       setFields(p => p.filter(x => x.id !== f.id));
       toast.success("Field deleted");
     } catch (err) {
@@ -345,7 +347,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     // A folder spelled a little differently is the one that exists, not a second one.
     const existing = folders.find(x => objectOf(x) === objectOf(f) && sameName(x.name, typed));
     try {
-      const updated = await _updateDoc("CustomField", f.id, { folder: existing ? existing.name : typed.trim() });
+      const updated = await updateFieldRecord(accountId, f.id, { folder: existing ? existing.name : typed.trim() });
       setFields(p => p.map(x => x.id === f.id ? { ...x, ...updated } : x));
       toast.success("Field moved");
     } catch (err) {
@@ -386,7 +388,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     });
     if (!ok) return;
     setBulkDeleting(true);
-    const results = await Promise.allSettled(targets.map(f => _deleteDoc("CustomField", f.id)));
+    const results = await Promise.allSettled(targets.map(f => deleteFieldRecord(accountId, f.id)));
     const deletedIds = targets.filter((_, i) => results[i].status === "fulfilled").map(f => f.id);
     setFields(p => p.filter(x => !deletedIds.includes(x.id)));
     setSelected(p => p.filter(id => !deletedIds.includes(id)));
@@ -466,7 +468,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     }
     if (!(await confirmAction({ title: `Delete folder "${f.name}"?`, description: "The empty folder is removed.", confirmText: "Delete Folder" }))) return;
     try {
-      await _deleteDoc("Folder", f.id);
+      await deleteFolderRecord(accountId, f.id);
       setFolders(p => p.filter(x => x.id !== f.id));
       toast.success("Folder deleted");
     } catch (err) {

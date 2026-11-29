@@ -7,7 +7,8 @@
  *   resendStaffInvite, updateSubAccountStaff, assignSubAccountStaff, removeSubAccountStaff, assignSubAccountOwner,
  *   createSubAccountInvite, acceptSubAccountInvite, listSubAccountInvites, revokeSubAccountInvite, createSubAccount,
  *   subAccountLifecycle, subAccountContact, listAgencies, createAgency, updateAgency, deleteAgency, auditLogs,
- *   reportSummary, customSchema (save_value only)
+ *   reportSummary, customSchema (save_field / save_folder / seed_defaults / save_value: src/admin/customSchema.js), requestAccess, resolveAccessRequest, exportAccountData, accountDeletion
+ *   (workspace actions), snapshots (src/admin/extras.js)
  *   public (no sign-in): getSubAccountInvite, getPlatformStatus
  * REST:
  *   PATCH /v1/me/profile                       own profile (not the privileged fields)
@@ -18,6 +19,9 @@
  *   GET, POST /v1/accounts/:a/custom-values, PATCH, DELETE /v1/accounts/:a/custom-values/:id
  *   POST /v1/accounts/:a/tag-list, DELETE /v1/accounts/:a/tag-list/:name
  *   /v1/notifications ...                      the bell (src/admin/notifications.js)
+ *   GET, PUT /v1/accounts/:a/brand-settings    BrandSettings/{accountId}
+ *   GET /v1/access-requests?accountId=         pending AccessRequests sent to me (the requests panel)
+ *   GET /v1/accounts/:a/custom-schema, PATCH|DELETE .../custom-schema/fields/:id | folders/:id   custom fields + folders
  */
 import { STATUS_OF } from "../billing/core.js";
 import { createMarketingContext } from "../email/register.js";
@@ -31,6 +35,9 @@ import { createReports, rollupHandler, rebuildStaleRollups } from "./reports.js"
 import { createAuditLogs } from "./auditLogs.js";
 import { auditEntriesHandler, pruneExpired } from "./audit.js";
 import { notificationRoutes } from "./notifications.js";
+import { createExtras } from "./extras.js";
+import { createCustomSchema } from "./customSchema.js";
+import { filesConfig } from "../files/store.js";
 
 const contexts = new WeakMap();
 
@@ -59,7 +66,9 @@ export function adminContext(pool, config = {}, { identity = null, env = process
   const accounts = createAccounts({ pool, mail, sms, team, appUrl, now, invalidate });
   const reports = createReports({ pool });
   const audit = createAuditLogs({ pool, files: mk.files, now });
-  const ctx = { mail, sms, appUrl, team, accounts, reports, audit, files: mk.files, identityRef };
+  const extras = createExtras({ pool, mail, appUrl, files: mk.files, accounts, now });
+  const schema = createCustomSchema({ pool, accounts, now });
+  const ctx = { mail, sms, appUrl, team, accounts, reports, audit, extras, schema, files: mk.files, identityRef };
   byConfig.set(config, ctx);
   return ctx;
 }
@@ -88,7 +97,7 @@ export function registerAdminPublic(app, { pool, config, HttpError }) {
 export function registerAdminApi(api, { pool, HttpError, identity, config }) {
   const c = adminContext(pool, config, { identity });
   const run = runner(HttpError);
-  const { team, accounts, reports, audit } = c;
+  const { team, accounts, reports, audit, extras, schema } = c;
   const callables = {
     ensureUserProfile: team.ensureProfile, listUsers: team.listUsers, setUserStatus: team.setUserStatus, addTeamMember: team.addTeamMember,
     listSubAccountStaff: team.listSubAccountStaff, inviteSubAccountStaff: team.inviteSubAccountStaff, resendStaffInvite: team.resendStaffInvite,
@@ -98,10 +107,9 @@ export function registerAdminApi(api, { pool, HttpError, identity, config }) {
     createSubAccount: accounts.createSubAccount, subAccountLifecycle: accounts.subAccountLifecycle, subAccountContact: accounts.subAccountContact,
     listAgencies: accounts.listAgencies, createAgency: accounts.createAgency, updateAgency: accounts.updateAgency, deleteAgency: accounts.deleteAgency,
     auditLogs: audit.auditLogs, reportSummary: reports.reportSummary,
-    customSchema: async (req, d) => {
-      if (d.action !== "save_value") throw new CallableError("unimplemented", "Only custom values are saved on the VPS yet (custom fields and folders stay on Firebase).");
-      return accounts.saveCustomValue(req, String(d.accountId || ""), d.id || null, d.data || {});
-    },
+    requestAccess: extras.requestAccess, resolveAccessRequest: extras.resolveAccessRequest, exportAccountData: extras.exportAccountData,
+    accountDeletion: extras.accountDeletion, snapshots: extras.snapshots,
+    customSchema: schema.customSchema,
   };
   for (const [name, fn] of Object.entries(callables)) api.post(`/callables/${name}`, run(fn));
 
@@ -121,6 +129,14 @@ export function registerAdminApi(api, { pool, HttpError, identity, config }) {
   api.delete("/accounts/:accountId/custom-values/:id", run((req) => accounts.deleteCustomValue(req, acc(req), req.params.id)));
   api.post("/accounts/:accountId/tag-list", run((req, b) => accounts.saveTag(req, acc(req), b)));
   api.delete("/accounts/:accountId/tag-list/:name", run((req) => accounts.removeTagFromList(req, acc(req), decodeURIComponent(req.params.name))));
+  api.get("/accounts/:accountId/brand-settings", run((req) => extras.getBrandSettings(req, acc(req))));
+  api.put("/accounts/:accountId/brand-settings", run((req, b) => extras.saveBrandSettings(req, acc(req), b)));
+  api.get("/accounts/:accountId/custom-schema", run((req) => schema.listSchema(req, acc(req))));
+  api.patch("/accounts/:accountId/custom-schema/fields/:id", run((req, b) => schema.updateField(req, acc(req), req.params.id, b)));
+  api.delete("/accounts/:accountId/custom-schema/fields/:id", run((req) => schema.deleteField(req, acc(req), req.params.id)));
+  api.patch("/accounts/:accountId/custom-schema/folders/:id", run((req, b) => schema.updateFolder(req, acc(req), req.params.id, b)));
+  api.delete("/accounts/:accountId/custom-schema/folders/:id", run((req) => schema.deleteFolder(req, acc(req), req.params.id)));
+  api.get("/access-requests", run((req) => extras.listAccessRequests(req, req.query || {})));
   notificationRoutes(api, { pool, HttpError });
 }
 
@@ -141,10 +157,16 @@ export function adminProfileLinker(pool, config, identity) {
 /** Outbox handlers: Firebase-style audit entries and the report roll-ups. */
 export const adminEventHandlers = () => [auditEntriesHandler, rollupHandler];
 
-/** Worker timers: audit retention + expired codes hourly; stale report roll-ups rebuilt every 10 minutes. -> { stop() } */
-export function startAdminWorker(pool, { log = () => {} } = {}) {
+/** Worker timers: audit retention + expired codes + expired exports hourly; stale report roll-ups every 10 minutes. -> { stop() } */
+export function startAdminWorker(pool, { log = () => {}, config = {}, env = process.env } = {}) {
   let busy = false;
+  const files = { ...filesConfig(env, { publicApiUrl: config.publicApiUrl, streamSecret: config.streamSecret }), ...(config.files || {}) };
+  const extras = createExtras({ pool, files });
   const hourly = async () => {
+    try {
+      const x = await extras.cleanupExports();
+      if (x.files_removed || x.records_removed) log(`[admin] exports cleanup ${JSON.stringify(x)}`);
+    } catch (err) { log(`[admin] exports cleanup failed: ${err.message}`); }
     try {
       const n = await pruneExpired(pool);
       await pool.query("DELETE FROM verification_codes WHERE expires_at < now() - interval '1 day'");

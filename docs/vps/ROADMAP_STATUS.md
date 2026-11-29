@@ -151,7 +151,7 @@ To do:
   export + reload. Until the writes below move, re-run the tenancy export/load (small: ~12 users, 10 sub-accounts,
   6 agencies) before each cutover and on a schedule from the owner's PC, or freeze team changes during the transition.
 - [x] Front end: AuthContext / SubAccountSwitcher read `GET /v1/me` behind `VITE_TENANCY_BACKEND=postgres` (branch `admin`).
-- [x] Tenancy **writes** on the VPS (branch `admin`, ADMIN.md; gaps listed there: AccessRequest, data rights, BrandSettings, snapshots):
+- [x] Tenancy **writes** on the VPS (branch `admin`, ADMIN.md; AccessRequest, workspace data rights, BrandSettings, snapshots, customSchema, System Emails on branch `gaps-app-tenancy`):
   - [ ] user role / status changes, approve / suspend (`auth.js` team management; Team page, My Staff)
   - [ ] per sub-account role, permissions, "disabled in this sub-account" (`subaccount_access`), "only assigned data"
   - [ ] invitations: `SubAccountInvitations` (create, revoke, accept by token, max uses, expiry) and `AccessRequest`
@@ -166,7 +166,7 @@ To do:
   - [x] ApiKey (branch `opportunities`): `api_keys` table, `GET/POST /v1/agencies/:id/api-keys`, `.../:keyId/revoke`;
     public REST API `/v1/contacts`, `/v1/opportunities`, `/v1/pipelines` with the Firebase shapes; RateLimits in
     `rate_limits`. Plan check (`api_access` feature) not ported yet (billing is still on Firebase).
-  - [ ] BrandSettings, snapshots, data rights / account export
+  - [x] BrandSettings, snapshots, data rights / account export (branch `gaps-app-tenancy`; agency deletion / login deletion not yet)
 - [ ] Drop the unused `firebase-admin` dependency from `server/package.json` (left in to avoid lockfile conflicts
   with parallel branches).
 - [ ] Invalidate the 30 s cache on tenancy writes once they run on the VPS (today a change applies within 30 s).

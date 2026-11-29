@@ -15,6 +15,8 @@ export const TENANCY_CALLABLES = new Set([
   "updateSubAccountStaff", "assignSubAccountStaff", "removeSubAccountStaff", "assignSubAccountOwner", "createSubAccountInvite", "acceptSubAccountInvite",
   "listSubAccountInvites", "revokeSubAccountInvite", "createSubAccount", "subAccountLifecycle", "subAccountContact", "listAgencies", "createAgency",
   "updateAgency", "deleteAgency", "auditLogs", "reportSummary",
+  // server/src/admin/extras.js + customSchema.js
+  "requestAccess", "resolveAccessRequest", "exportAccountData", "accountDeletion", "snapshots", "customSchema",
 ]);
 /** Answered without a sign-in. */
 export const PUBLIC_CALLABLES = new Set(["getSubAccountInvite", "getPlatformStatus"]);

@@ -34,6 +34,20 @@ import {
 
 const require = createRequire(import.meta.url);
 const platformRules = require("./vendor/platform.cjs");
+const systemEmails = require("./vendor/systemEmails.cjs");
+
+/** agency/systemEmails.js buildSystemEmail on the VPS: the Agency row instead of the Firestore doc. Never throws. */
+export async function buildSystemEmail(db, agencyId, kind, vars, fallback, { credential = false } = {}) {
+  if (!agencyId || !systemEmails.KINDS.includes(kind)) return { ...fallback, custom: false };
+  try {
+    const agency = await tenancy.getAgencyDoc(db, agencyId);
+    if (!agency) return { ...fallback, custom: false };
+    return systemEmails.renderSystemEmail(agency, kind, vars, fallback, { credential });
+  } catch (err) {
+    console.warn("buildSystemEmail failed, using default:", err?.message || err);
+    return { ...fallback, custom: false };
+  }
+}
 
 const STAFF_ROLE_LABELS = { sub_account_admin: "Sub-Account Admin", sub_account_owner: "Sub-Account Owner", staff: "Staff Member", viewer: "Viewer (Read Only)" };
 const INVITE_DAYS = 14;
@@ -50,15 +64,25 @@ export function profileResponse(d) {
   };
 }
 
+const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
 export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), invalidate = () => {}, log = () => {} }) {
   const link = (path) => `${String(appUrl || "").replace(/\/+$/, "")}${path}`;
   const tx = (caller, fn) => withTx(pool, caller ? actorOf(caller) : { type: "system" }, fn);
   const platformConfig = async (db = pool) => platformRules.normalizeConfig(await tenancy.getPlatformSetting(db, "platform_config"));
   const done = (out) => { invalidate(); return out; };
+  /** {{login_details}}: the sign-in block (no password: the person creates their login, or uses their own). */
+  const loginDetails = (email, isNew) => `<p><strong>Email:</strong> ${escHtml(email)}<br/><strong>Password:</strong> ${isNew ? "Create your login with this email address (or sign in with Google using it)" : "Use your existing password"}<br/><a href="${escHtml(link("/login"))}">Log in</a></p>`;
 
-  async function sendMail(accountId, to, spec, category, brand) {
+  /**
+   * `system` { agencyId, kind, vars }: the agency's own System Emails template (Agency.system_emails, vendored
+   * agency/systemEmails.js) replaces the built-in layout when it is switched on. The VPS never mails a one-time
+   * credential (people create their login through Firebase Auth), so the template is used as written (credential: false).
+   */
+  async function sendMail(accountId, to, spec, category, brand, system = null) {
     if (!mail || !to) return { sent: false, error: "Email is not set up on this server." };
-    const m = renderMail(spec, { brand });
+    let m = renderMail(spec, { brand });
+    if (system?.agencyId) m = await buildSystemEmail(pool, system.agencyId, system.kind || "invite", system.vars || {}, m);
     try {
       await mail({ accountId, to, subject: m.subject, html: m.html, text: m.text, category });
       return { sent: true, error: null };
@@ -72,18 +96,20 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     const subName = subAccount?.name || subAccount?.business_name || "your workspace";
     const roleName = STAFF_ROLE_LABELS[role] || role;
     const loginUrl = link("/login");
+    const system = { agencyId: subAccount?.agency_id || null, kind: "invite",
+      vars: { invitee_name: fullName, sub_account_name: subName, role: roleName, link: kind === "new" ? link("/login?signup=1") : loginUrl, login_details: loginDetails(email, kind === "new") } };
     if (kind === "new") {
       return sendMail(accountId, email, {
         subject: `You've been added to ${subName}`, heading: `You've been added to ${subName}`, greeting: `Hello ${fullName},`,
         intro: `Your role is ${roleName}. Create your login with this email address (${email}) - or sign in with Google using it - to get started.`,
         cta: { label: "Create your login", url: link("/login?signup=1") },
         after: [`Already have a login with ${email}? Just log in: ${loginUrl}`],
-      }, "team_invite", subName);
+      }, "team_invite", subName, system);
     }
     return sendMail(accountId, email, {
       subject: `You now have access to ${subName}`, heading: `You now have access to ${subName}`, greeting: `Hello ${fullName},`,
       intro: `Your role is ${roleName}. Log in with ${email} and your existing password.`, cta: { label: "Log in", url: loginUrl },
-    }, "notification", subName);
+    }, "notification", subName, system);
   }
 
   /* ---- first sign-in -------------------------------------------------------------------------------------- */
@@ -429,7 +455,8 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     let emailError = null;
     if (res.isNew) {
       const r = await sendMail(null, email, { subject: "You've been invited to Nirantar CRM", heading: "You've been invited", greeting: `Hello ${fullName},`,
-        intro: `Create your login with this email address (${email}) - or sign in with Google using it - to join the team.`, cta: { label: "Create your login", url: link("/login?signup=1") } }, "team_invite");
+        intro: `Create your login with this email address (${email}) - or sign in with Google using it - to join the team.`, cta: { label: "Create your login", url: link("/login?signup=1") } }, "team_invite", undefined,
+        agencyId ? { agencyId, kind: "invite", vars: { invitee_name: fullName, sub_account_name: (await tenancy.getAgencyDoc(pool, agencyId))?.name || "", role: STAFF_ROLE_LABELS[role] || role, link: link("/login?signup=1"), login_details: loginDetails(email, true) } } : null);
       emailSent = r.sent; emailError = r.error;
       if (emailSent) await pool.query("UPDATE users SET data = data || jsonb_build_object('invite_sent_at', $2::text) WHERE id = $1", [res.uid, nowIso(now())]);
     }
