@@ -30,6 +30,7 @@ import { getAccess } from "../billing/service.js";
 import { assertCanSend, authorizeUsage, recordUsage, voidUsage } from "../billing/metering.js";
 import { registerWorkflowAction } from "../workflows/actions.js";
 import { failStep } from "../workflows/model.js";
+import { automatedSendsOff } from "../workflows/services.js";
 import { renderFor } from "../workflows/context.js";
 import { updateContact } from "../repo/contacts.js";
 import { parseContactInput, contactDoc } from "../lib/contactModel.js";
@@ -149,8 +150,9 @@ export function aiInboundHandler() {
 }
 
 /** Claims queued inbound messages (at most once) and lets the agent answer them. -> number handled */
-export async function processAiInbound(pool, config = {}, { limit = 5, log = () => {} } = {}) {
+export async function processAiInbound(pool, config = {}, { limit = 5, log = () => {}, env = process.env } = {}) {
   await ready(pool, config);
+  if (automatedSendsOff(env)) return 0; // staging: agents never answer real customers on their own (queue kept)
   const { rows } = await pool.query(
     `UPDATE app_ai_inbound SET doc = doc || '{"status": "processing"}'::jsonb, updated_at = now()
       WHERE (parent_id, id) IN (SELECT parent_id, id FROM app_ai_inbound WHERE doc @> '{"status": "queued"}' ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED)

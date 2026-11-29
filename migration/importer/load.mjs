@@ -17,6 +17,7 @@
  *   calendars   BookingCalendar, CalendarGroup, CalendarSchedule, CalendarPreferences, Appointment (blocked time too),
  *               CalendarConnections (metadata, no tokens), CalendarSecrets  -> calendar tables (lib/calendars.mjs)
  *   marketing   EmailTemplate, Campaign, CampaignRecipient, MediaFolder, MediaFile, storage manifest, suppressions (lib/marketing.mjs)
+ *   apps        Document, DocumentTemplate, DocumentEvent, Review*, ReputationSettings, ChatWidget, ChatSession, AIAgent, AISuggestion, AIUsage (lib/apps.mjs)
  *
  * Idempotent: every row is upserted by its Firestore id and only rewritten when something changed, so a re-run with
  * the same export changes nothing and a re-run with a newer export applies the differences. The session runs with
@@ -46,6 +47,7 @@ import { loadCalendars } from "./lib/calendars.mjs";
 import { loadDocs, SITE_COLLECTIONS, MEMBERSHIP_COLLECTIONS } from "./lib/sites.mjs";
 import { loadMarketing } from "./lib/marketing.mjs";
 import { loadBilling } from "./lib/billing.mjs";
+import { loadApps } from "./lib/apps.mjs";
 
 /**
  * Importer bookkeeping (not an app table, so not a server migration): the Firestore createTime / updateTime of each
@@ -68,7 +70,7 @@ const VERSIONS_SQL = `INSERT INTO import_doc_versions (collection, id, sub_accou
     update_time = EXCLUDED.update_time, export_name = EXCLUDED.export_name, loaded_at = now()
   WHERE (import_doc_versions.update_time, import_doc_versions.sub_account_id) IS DISTINCT FROM (EXCLUDED.update_time, EXCLUDED.sub_account_id)`;
 
-export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing", "billing", "sites", "memberships"];
+export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing", "billing", "sites", "memberships", "apps"];
 const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
 
 export function parseArgs(argv) {
@@ -412,6 +414,9 @@ export async function runLoad(opts, { log = console.log } = {}) {
         if (client) await client.query("COMMIT");
       } catch (e) { if (client) await client.query("ROLLBACK").catch(() => {}); throw e; }
     }
+
+    /* ---- documents, reputation, live chat, AI agents (lib/apps.mjs, docs/vps/APPS.md) ---- */
+    if (only.includes("apps")) await loadApps({ dir, ctx, client, usable, readCollection, allowPartial, newStats, reject, finishStats, noteVersion, flushVersions, log, report });
 
     if (client) {
       report.outboxAfter = Number((await client.query("SELECT coalesce(max(id), 0) AS m FROM outbox")).rows[0].m);

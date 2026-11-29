@@ -365,10 +365,12 @@ export function documentPaymentHandler() {
 }
 
 /** The daily documents job (expire / remind / invoice retry), checked hourly, one worker at a time. -> { stop } */
-export function startDocumentsWorker(pool, { config = {}, log = () => {}, intervalMs = 60 * 60 * 1000 } = {}) {
+export function startDocumentsWorker(pool, { config = {}, log = () => {}, intervalMs = 60 * 60 * 1000, env = process.env } = {}) {
   let busy = false;
   const tick = async () => {
     if (busy) return;
+    // Staging (AUTOMATED_SENDS=off): no automatic reminders / expiry notices to real customers.
+    if (automatedSendsOff(env)) return;
     busy = true;
     const client = await pool.connect();
     try {
