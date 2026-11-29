@@ -155,3 +155,12 @@ tests/e2e/.cache/
 
 # scripts/deploy.sh: per-batch logs, the lock and the last deployed commit, per project
 .deploy-logs/
+
+# Data migration: exported Firestore / Storage data is real customer data (PII). Never commit it.
+# Exports are written outside the repo (D:\ or C:\nirantar-migration-data\); these patterns are a second safety net.
+nirantar-migration-data/
+migration/**/data/
+migration/**/export-*/
+*.ndjson
+*.ndjson.gz
+*.checkpoint.json
