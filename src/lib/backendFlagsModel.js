@@ -16,9 +16,11 @@
 /** Every front-end module that has a Firestore / PostgreSQL switch (the VITE_<NAME>_BACKEND flags). */
 export const MODULES = [
   "CONTACTS", "CONVERSATIONS", "OPPORTUNITIES", "WORKFLOWS", "CALENDARS", "MARKETING", "SITES", "MEMBERSHIPS", "BILLING",
-  // apps / admin modules (their models read the same flags once merged)
-  "DOCUMENTS", "REPUTATION", "LIVECHAT", "AI", "TENANCY",
+  // apps modules (src/lib/appsApiModel.js; their account list is VITE_APPS_PG_ACCOUNTS)
+  "DOCUMENTS", "REPUTATION", "LIVECHAT", "AI",
 ];
+// Not per sub-account, so not in the list: tenancy (VITE_TENANCY_BACKEND, users / roles for everyone) and platform
+// billing (VITE_BILLING_PLATFORM_BACKEND from `platformBilling`). They keep their own switches.
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 export const cleanAccounts = (v) => {
@@ -63,6 +65,7 @@ export function effectiveEnv(base = {}, runtime = null) {
     // the models read an empty list as "every sub-account", so a list is always written unless "*" is meant
     out[`VITE_${m}_PG_ACCOUNTS`] = on && !all ? ids.join(",") : "";
   }
+  out.VITE_APPS_PG_ACCOUNTS = on && !all ? ids.join(",") : "";
   out.VITE_BILLING_PLATFORM_BACKEND = api && cfg.platformBilling ? "postgres" : "firestore";
   out.VITE_FROZEN_ACCOUNTS = cfg.frozenAccounts.join(",");
   return out;

@@ -13,6 +13,15 @@
 //   node migration/firestore/export.mjs --out <dir>           # resume / continue an export in <dir>
 //   node migration/firestore/export.mjs --collections Contact,Tag --exclude Activity --last Activity,AuditLog
 //   options: --pageSize 300  --parallel 2  --maxDocsPerSec 400 (env MAX_DOCS_PER_SEC)  --minFreeGB 5
+//
+// Delta export for a cutover (docs/vps/CUTOVER.md), still READ-ONLY:
+//   node migration/firestore/export.mjs --sub-account <id> --since <ISO time> --out <new dir>
+//   --sub-account <id>  top-level collections are read with `sub_account_id == <id>` (automatic single-field index);
+//                       the tenancy collections (Users, Agency, SubAccount, TenantLock, SystemSettings) and any named in
+//                       --full a,b are read whole; subcollection groups are skipped unless --collections names them
+//   --since <ISO>       only documents with updateTime > since are written (Firestore cannot filter on updateTime, so
+//                       the sub-account's documents are still read); every id seen goes to <key>.ids (one per line) so
+//                       documents deleted since the first export can be found (cutover.sh verify reports them)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +34,11 @@ const arg = (k, d) => { const i = argv.indexOf(`--${k}`); return i < 0 ? d : (ar
 const list = (v) => (v && v !== true ? String(v).split(',').map((s) => s.trim()).filter(Boolean) : []);
 
 const PAGE = Number(arg('pageSize', 300));
+const SUB = arg('sub-account') && arg('sub-account') !== true ? String(arg('sub-account')) : null;
+const SINCE = arg('since') && arg('since') !== true ? new Date(String(arg('since'))) : null;
+if (SINCE && Number.isNaN(SINCE.getTime())) { console.error('--since must be an ISO time'); process.exit(2); }
+if (SUB && !/^[A-Za-z0-9_-]{1,128}$/.test(SUB)) { console.error('--sub-account: invalid id'); process.exit(2); }
+const FULL = new Set(['Users', 'Agency', 'SubAccount', 'TenantLock', 'SystemSettings', ...list(arg('full'))]);
 const PARALLEL = Number(arg('parallel', 2));
 const MIN_FREE_GB = Number(arg('minFreeGB', 5));
 if (arg('maxDocsPerSec')) limiter.maxDocsPerSec = Number(arg('maxDocsPerSec'));
@@ -68,6 +82,8 @@ async function plan() {
     ...groups.map((g) => ({ key: `_group.${g}`, collectionId: g, group: true, topLevelSameName: top.includes(g) })),
   ];
   if (want.length) units = units.filter((u) => want.includes(u.key) || want.includes(u.collectionId));
+  else if (SUB) units = units.filter((u) => !u.group); // groups have no single-field index on sub_account_id
+  if (SUB) units = units.map((u) => (FULL.has(u.collectionId) ? u : { ...u, whereEquals: { field: 'sub_account_id', value: SUB } }));
   units = units.filter((u) => !exclude.has(u.key) && !exclude.has(u.collectionId));
   // smallest first; the biggest (and any --last) at the end so progress is visible and huge ones don't block the rest
   units.sort((a, b) => (invCount.get(a.key) ?? 0) - (invCount.get(b.key) ?? 0));
@@ -91,7 +107,7 @@ async function exportUnit(u) {
   const resumed = !!ck;
   ck = ck || { key: u.key, collectionId: u.collectionId, group: u.group, lastName: null, docs: 0, bytes: 0, done: false, startedAt: new Date().toISOString(), seconds: 0, skippedTopLevel: 0 };
   // drop any bytes written after the last checkpoint (a partial page from an interrupted run)
-  const restart = () => { ck.bytes = 0; ck.docs = 0; ck.lastName = null; ck.skippedTopLevel = 0; if (fs.existsSync(file)) fs.truncateSync(file, 0); };
+  const restart = () => { ck.bytes = 0; ck.docs = 0; ck.lastName = null; ck.skippedTopLevel = 0; ck.unchanged = 0; if (fs.existsSync(file)) fs.truncateSync(file, 0); if (fs.existsSync(path.join(OUT, `${u.key}.ids`))) fs.rmSync(path.join(OUT, `${u.key}.ids`)); };
   if (fs.existsSync(file)) { const sz = fs.statSync(file).size; if (sz < ck.bytes) restart(); else if (sz > ck.bytes) fs.truncateSync(file, ck.bytes); } else if (ck.bytes) restart();
   const fd = fs.openSync(file, 'a');
   const schema = new SchemaStats();
@@ -102,18 +118,24 @@ async function exportUnit(u) {
     for (;;) {
       if (stopping) break;
       if (freeGB() < MIN_FREE_GB) throw new Error(`free disk below ${MIN_FREE_GB} GB, stopping`);
-      const page = await queryPage(u.collectionId, { allDescendants: u.group, afterName: ck.lastName, limit: PAGE });
+      const page = await queryPage(u.collectionId, { allDescendants: u.group, afterName: ck.lastName, limit: PAGE, whereEquals: u.whereEquals || null });
       await limiter.take(Math.max(1, page.length));
       if (!page.length) { ck.done = true; break; }
       let buf = '';
+      let ids = '';
       for (const d of page) {
         const p = relPath(d.name);
         if (u.group && p.split('/').length <= 2) { ck.skippedTopLevel++; continue; } // top-level docs with the same collection id
+        if (SINCE) {
+          ids += `${p.slice(p.lastIndexOf('/') + 1)}\n`;
+          if (!(new Date(d.updateTime) > SINCE)) { ck.unchanged = (ck.unchanged || 0) + 1; continue; }
+        }
         schema.add(d.fields);
         buf += JSON.stringify({ path: p, id: p.slice(p.lastIndexOf('/') + 1), createTime: d.createTime, updateTime: d.updateTime, data: decodeFields(d.fields || {}) }) + '\n';
         ck.docs++;
       }
       if (buf) { const b = Buffer.from(buf, 'utf8'); fs.writeSync(fd, b); ck.bytes += b.length; }
+      if (ids) fs.appendFileSync(path.join(OUT, `${u.key}.ids`), ids);
       ck.lastName = page[page.length - 1].name;
       ck.seconds = secBefore + (Date.now() - t0) / 1000;
       if (page.length < PAGE) ck.done = true;
@@ -142,7 +164,7 @@ async function exportUnit(u) {
 function writeSummary(units, t0, errors) {
   const per = units.map((u) => readCk(u.key) || { key: u.key, docs: 0, bytes: 0, done: false });
   const sum = {
-    project: 'nirantarcrm', out: OUT, updatedAt: new Date().toISOString(),
+    project: 'nirantarcrm', out: OUT, updatedAt: new Date().toISOString(), subAccount: SUB, since: SINCE ? SINCE.toISOString() : null,
     runSeconds: Math.round((Date.now() - t0) / 1000), requests: stats.requests, retries: stats.retries,
     totals: { units: per.length, done: per.filter((c) => c.done).length, docs: per.reduce((a, c) => a + c.docs, 0), bytes: per.reduce((a, c) => a + c.bytes, 0), exportSeconds: Math.round(per.reduce((a, c) => a + (c.seconds || 0), 0)) },
     collections: per.map((c) => ({ key: c.key, docs: c.docs, bytes: c.bytes, seconds: Math.round(c.seconds || 0), done: !!c.done, expected: invCount.get(c.key) ?? null, skippedTopLevel: c.skippedTopLevel || 0 })),

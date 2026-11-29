@@ -17,9 +17,10 @@ import { decodeRecord, toStoredBlocks } from "../documentModel";
 import { appsBackendFor, DOCUMENT_ENTITY_TYPES, documentPatch } from "@/lib/appsApiModel";
 import { appsRequest } from "@/lib/appsApi";
 import { subscribeAccount } from "@/lib/contactsApi";
+import { backendEnv } from "@/lib/backendEnv";
 
 /* ---- VITE_DOCUMENTS_BACKEND=postgres: the same hooks over the VPS API, refreshed by the live-update stream ---- */
-const onPg = (accountId) => appsBackendFor("documents", accountId, import.meta.env || {}) === "postgres";
+const onPg = (accountId) => appsBackendFor("documents", accountId, backendEnv) === "postgres";
 
 /** GET `path` -> pick(data); re-read whenever a documents record of the sub-account changes. -> { value, loading, error, retry } */
 function usePgRead(accountId, path, pick, enabled) {

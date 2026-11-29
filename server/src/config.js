@@ -31,5 +31,7 @@ export function loadConfig(env = process.env) {
     credentialsKeyOld: env.CREDENTIALS_KEY_OLD || "",
     publicBaseUrl: env.PUBLIC_BASE_URL || "",
     fileOrigins: list(env.FILE_ORIGINS),
+    // Per-IP limit (per API process) on the anonymous public routes (src/lib/httpSecurity.js).
+    publicIpLimitPerMinute: num(env.PUBLIC_IP_LIMIT_PER_MINUTE, 300),
   };
 }

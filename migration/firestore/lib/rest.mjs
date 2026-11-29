@@ -108,12 +108,14 @@ export async function count(collectionId, { parentPath = '', allDescendants = fa
  * One page of documents ordered by __name__, strictly after `afterName` (full resource name).
  * Returns raw REST documents ({name, fields, createTime, updateTime}).
  */
-export async function queryPage(collectionId, { parentPath = '', allDescendants = false, afterName = null, limit = 300 } = {}) {
+export async function queryPage(collectionId, { parentPath = '', allDescendants = false, afterName = null, limit = 300, whereEquals = null } = {}) {
   const structuredQuery = {
     from: [{ collectionId, allDescendants }],
     orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
     limit,
   };
+  // one equality filter (e.g. sub_account_id == X): served by Firestore's automatic single-field index, no new index
+  if (whereEquals) structuredQuery.where = { fieldFilter: { field: { fieldPath: whereEquals.field }, op: 'EQUAL', value: { stringValue: String(whereEquals.value) } } };
   if (afterName) structuredQuery.startAt = { values: [{ referenceValue: afterName }], before: false };
   const r = await postRead('runQuery', { structuredQuery }, { parent: parentPath });
   return (Array.isArray(r) ? r : [r]).filter((x) => x.document).map((x) => x.document);

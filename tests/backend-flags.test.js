@@ -16,6 +16,7 @@ import { calendarsBackendFor, tokenBackend } from '../src/lib/calendarsApiModel.
 import { marketingBackendFor } from '../src/lib/marketingApiModel.js';
 import { sitesBackendFor, membershipsBackendFor } from '../src/lib/sitesApiModel.js';
 import { billingBackendFor } from '../src/lib/billingApiModel.js';
+import { appsBackendFor } from '../src/lib/appsApiModel.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API = { VITE_CRM_API_URL: 'https://vps.example/api' };
@@ -29,6 +30,10 @@ const every = (accountId, env) => ({
   sites: sitesBackendFor(accountId, env),
   memberships: membershipsBackendFor(accountId, env),
   payments: billingBackendFor('paymentsHub', { accountId }, env),
+  documents: appsBackendFor('documents', accountId, env),
+  reputation: appsBackendFor('reputation', accountId, env),
+  livechat: appsBackendFor('livechat', accountId, env),
+  ai: appsBackendFor('ai', accountId, env),
 });
 const all = (v) => Object.fromEntries(Object.keys(every('x', {})).map((k) => [k, v]));
 
@@ -51,7 +56,8 @@ describe('backend switch', () => {
     assert.deepEqual(every('ACC1', env), all('postgres'));
     assert.deepEqual(every('ACC2', env), all('postgres'));
     assert.deepEqual(every('OTHER', env), all('firestore'));
-    assert.deepEqual(every(null, env), all('firestore'));
+    // no sub-account (public signing page / widgets): the apps modules try the VPS first, the rest stay on Firestore
+    assert.equal(contactsBackendFor(null, env), 'firestore');
     assert.equal(tokenBackend(env), 'both');
     for (const m of MODULES) assert.equal(env[`VITE_${m}_PG_ACCOUNTS`], 'ACC1,ACC2', m);
   });
@@ -91,7 +97,7 @@ describe('backend switch', () => {
     const all = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? all(path.join(dir, d.name)) : /\.(js|jsx)$/.test(d.name) ? [path.join(dir, d.name)] : []));
     for (const file of all(path.join(ROOT, 'src'))) {
       const src = fs.readFileSync(file, 'utf8');
-      if (/BackendFor\([^)]*import\.meta\.env/.test(src) || /tokenBackend\(\s*import\.meta\.env/.test(src)) offenders.push(path.relative(ROOT, file));
+      if (/BackendFor\([^)]*import\.meta\.env/.test(src) || /tokenBackend\(\s*import\.meta\.env/.test(src) || /CallableRoute\([^)]*import\.meta\.env/.test(src)) offenders.push(path.relative(ROOT, file));
     }
     assert.deepEqual(offenders, []);
   });

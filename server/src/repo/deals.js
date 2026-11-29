@@ -363,13 +363,27 @@ export async function board(db, accountId, pipeline, { filters = {}, sort = "cre
     a.p.values,
   );
 
+  // Cards: per stage, the first size+1 deals whose stage_id is that stage (an index range read per column,
+  // migrations/991_board_index.sql), plus the few legacy deals whose stage_id is unknown (mapped by stage name / to the
+  // first stage, ranked among themselves); the outer ranking merges both, so the answer is the same as ranking all.
   const b = whereForDeals(accountId, f, params(), { restrictUid, uid, stages });
   const sc = stageColumn(stages, b.p);
+  const dir = s.sqlDir.toUpperCase();
   const { rows } = await db.query(
     `SELECT * FROM (
-       SELECT d.*, ${sc.col} AS board_stage_id, ${s.expr} AS sort_value,
-              row_number() OVER (PARTITION BY ${sc.col} ORDER BY ${s.expr} ${s.sqlDir.toUpperCase()}, d.id ${s.sqlDir.toUpperCase()}) AS rn
-         FROM deals d WHERE ${b.sql}) x
+       SELECT u.*, row_number() OVER (PARTITION BY u.board_stage_id ORDER BY u.sort_value ${dir}, u.id ${dir}) AS rn FROM (
+         SELECT x.* FROM unnest(${sc.ids}::text[]) AS st(id)
+         CROSS JOIN LATERAL (
+           SELECT d.*, st.id AS board_stage_id, ${s.expr} AS sort_value FROM deals d
+            WHERE ${b.sql} AND d.stage_id = st.id
+            ORDER BY ${s.expr} ${dir}, d.id ${dir} LIMIT ${size + 1}) x
+         UNION ALL
+         SELECT (y.d_row).*, y.board_stage_id, y.sort_value FROM (
+           SELECT d AS d_row, ${sc.col} AS board_stage_id, ${s.expr} AS sort_value,
+                  row_number() OVER (PARTITION BY ${sc.col} ORDER BY ${s.expr} ${dir}, d.id ${dir}) AS lrn
+             FROM deals d WHERE ${b.sql} AND (d.stage_id IS NULL OR NOT (d.stage_id = ANY (${sc.ids}::text[])))) y
+          WHERE y.lrn <= ${size + 1}
+       ) u) z
       WHERE rn <= ${size + 1} ORDER BY board_stage_id, rn`,
     b.p.values,
   );

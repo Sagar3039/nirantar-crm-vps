@@ -4,8 +4,10 @@
  */
 import { auth } from "@/lib/firebase";
 import { apiError, apiUrl } from "@/lib/contactsApiModel";
+import { backendEnv } from "./backendEnv.js";
 
-const env = import.meta.env || {};
+// One backend switch for every module (src/lib/backendEnv.js).
+const env = backendEnv;
 
 export async function appsRequest(method, path, body, query) {
   const user = auth.currentUser;

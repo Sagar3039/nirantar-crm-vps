@@ -79,3 +79,12 @@ spot checks with the API's own queries (email, phone, name: found by the filter,
 any difference.
 
 Tests (synthetic fixtures, real PostgreSQL): `node --test --test-concurrency=1 migration/importer/test/`.
+
+## Per-sub-account cutover (delta)
+
+`deploy/vps/cutover.sh` (runbook: `docs/vps/CUTOVER.md`) exports ONE sub-account READ-ONLY with
+`migration/firestore/export.mjs --sub-account <id> [--since <ISO>]` (top-level collections filtered on
+`sub_account_id ==`, tenancy collections whole; `--since` writes only documents with a newer `updateTime` and lists
+every id seen in `<Collection>.ids` for the deletion check) and loads it with `to-vps.sh <dir> --sub-account <id>`:
+documents that did not change are left alone, changed ones are rewritten, nothing else of other sub-accounts is
+touched. A full per-sub-account export (no `--since`) is what `verify.mjs --sub-account` compares exactly.
