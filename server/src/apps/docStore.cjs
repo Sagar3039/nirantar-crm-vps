@@ -171,16 +171,20 @@ class QuerySnap {
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 
 /**
- * createStore(pool, { collections: { Name: "table" | { table, subcollections: { messages: "table2" } } }, virtual,
- *   actor })
+ * createStore(pool, { collections: { Name: "table" | { table, subcollections: { messages: "table2" }, sealed: ["field"] } },
+ *   virtual, actor, sealer })
+ * `sealed` top-level fields (tokens, secrets) are stored as "sealed:<CREDENTIALS_KEY ciphertext of the JSON value>" and
+ * read back in clear; `sealer()` returns the secret box (src/lib/secretBox.js). They cannot be queried on.
  */
-function createStore(pool, { collections = {}, virtual = {}, actor = { type: "system", source: "apps" }, clock = () => Date.now() } = {}) {
+function createStore(pool, { collections = {}, virtual = {}, actor = { type: "system", source: "apps" }, clock = () => Date.now(), sealer = () => null } = {}) {
   const nowIso = () => new Date(clock()).toISOString();
   const tables = new Map(); // "Name" or "Parent/sub" -> table
+  const sealedOf = new Map(); // table -> [fields]
   for (const [name, spec] of Object.entries(collections)) {
     const t = typeof spec === "string" ? spec : spec.table;
     if (!IDENT.test(t)) throw new Error(`bad table ${t}`);
     tables.set(name, t);
+    if (typeof spec === "object" && Array.isArray(spec.sealed) && spec.sealed.length) sealedOf.set(t, spec.sealed);
     for (const [sub, st] of Object.entries((typeof spec === "object" && spec.subcollections) || {})) {
       if (!IDENT.test(st)) throw new Error(`bad table ${st}`);
       tables.set(`${name}/${sub}`, st);
@@ -239,6 +243,38 @@ function createStore(pool, { collections = {}, virtual = {}, actor = { type: "sy
     return null;
   }
 
+  const SEALED = "sealed:";
+  function sealDoc(table, doc) {
+    const fields = sealedOf.get(table);
+    if (!fields || !doc) return doc;
+    const out = { ...doc };
+    for (const f of fields) {
+      const v = out[f];
+      if (v === undefined || v === null || v === "" || (typeof v === "string" && v.startsWith(SEALED))) continue;
+      const box = sealer();
+      if (!box || !box.configured) throw new StoreError("failed-precondition", "CREDENTIALS_KEY is not set: secrets cannot be stored.");
+      out[f] = SEALED + box.seal(JSON.stringify(v));
+    }
+    return out;
+  }
+  function openDoc(table, doc) {
+    const fields = sealedOf.get(table);
+    if (!fields || !doc) return doc;
+    const out = { ...doc };
+    for (const f of fields) {
+      const v = out[f];
+      if (typeof v !== "string" || !v.startsWith(SEALED)) continue;
+      try {
+        const box = sealer();
+        out[f] = box && box.configured ? JSON.parse(box.open(v.slice(SEALED.length))) : null;
+      } catch {
+        out[f] = null; // another key (rotation not finished, other environment): as if missing
+      }
+    }
+    return out;
+  }
+  const openRow = (table, row) => (row && sealedOf.has(table) ? { ...row, doc: openDoc(table, row.doc) } : row);
+
   async function readRow(client, ref, { lock = false } = {}) {
     const r = resolve(ref.parent.path);
     if (r.virtual) {
@@ -247,7 +283,7 @@ function createStore(pool, { collections = {}, virtual = {}, actor = { type: "sy
     }
     const q = `SELECT doc, created_at, updated_at FROM ${r.table} WHERE parent_id = $1 AND id = $2${lock ? " FOR UPDATE" : ""}`;
     const { rows } = await (client || pool).query(q, [r.parentId, ref.id]);
-    return rows[0] || null;
+    return openRow(r.table, rows[0] || null);
   }
 
   async function writeRow(client, ref, doc) {
@@ -257,7 +293,7 @@ function createStore(pool, { collections = {}, virtual = {}, actor = { type: "sy
     await client.query(
       `INSERT INTO ${r.table} (parent_id, id, sub_account_id, doc) VALUES ($1, $2, $3, $4)
        ON CONFLICT (parent_id, id) DO UPDATE SET doc = EXCLUDED.doc, sub_account_id = EXCLUDED.sub_account_id, updated_at = now()`,
-      [r.parentId, ref.id, sub, doc],
+      [r.parentId, ref.id, sub, sealDoc(r.table, doc)],
     );
   }
 
@@ -363,8 +399,9 @@ function createStore(pool, { collections = {}, virtual = {}, actor = { type: "sy
     if (q.offsetN) sql += ` OFFSET ${Math.max(0, Math.floor(Number(q.offsetN)))}`;
     if (q.countOnly) sql = `SELECT count(*)::int AS n FROM (${sql}) x`;
     else if (lock) sql += " FOR UPDATE";
-    const { rows } = await (client || pool).query(sql, params);
-    if (q.countOnly) return rows[0].n;
+    const { rows: raw } = await (client || pool).query(sql, params);
+    if (q.countOnly) return raw[0].n;
+    const rows = sealedOf.has(r.table) ? raw.map((row) => openRow(r.table, row)) : raw;
     if (r.group) {
       const [parentColl, sub] = r.group;
       return rows.map((row) => new DocSnap(new DocRef(new CollRef(`${parentColl}/${row.parent_id}/${sub}`, new DocRef(new CollRef(parentColl), row.parent_id)), row.id), row.doc, row));

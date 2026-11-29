@@ -18,6 +18,7 @@ import {
 import { confirmAction } from "@/components/app/confirm";
 import AgentEditorDialog from "@/components/marketing/ai/AgentEditorDialog";
 import AiSuggestionCard from "@/components/marketing/ai/AiSuggestionCard";
+import { listsOnVps, loadAiAgents, loadAiSuggestions, loadAiUsage } from "@/lib/appsLists";
 
 const call = (name, data) => httpsCallable(functions, name)(data).then((r) => r.data);
 
@@ -169,6 +170,18 @@ export default function AccountAIAgents() {
   const [suggestionFilter, setSuggestionFilter] = useState("pending");
 
   const reload = useCallback(async () => {
+    if (listsOnVps("ai", accountId)) {
+      // VPS (VITE_AI_BACKEND=postgres): the lists come from GET /v1/accounts/:a/ai-agents | ai-suggestions | ai-usage.
+      const [a, s, u] = await Promise.all([
+        loadAiAgents(accountId).catch(() => []),
+        loadAiSuggestions(accountId).catch(() => []),
+        loadAiUsage(accountId).catch(() => []),
+      ]);
+      setAgents(a);
+      setSuggestions(s);
+      setUsage(u);
+      return;
+    }
     const [a, s, u] = await Promise.all([
       loadList("AIAgent", accountId).catch(() => []),
       loadList("AISuggestion", accountId).catch(() => []),

@@ -16,6 +16,26 @@ import {
 import { confirmAction } from "@/components/app/confirm";
 import ContactMultiPicker from "@/components/marketing/reputation/ContactMultiPicker";
 import { localDayKey, parseCalendarDay } from "@/lib/localeDefaults";
+import { listsOnVps, loadReviews, loadReviewRequests, loadReputationSettings, createReview, updateReview, deleteReview } from "@/lib/appsLists";
+
+/** Review writes: the VPS routes when this sub-account's reputation moved there (VITE_REPUTATION_BACKEND), else Firestore. */
+function reviewWrites(accountId) {
+  if (listsOnVps("reputation", accountId)) {
+    return {
+      update: (id, patch) => updateReview(accountId, id, patch),
+      create: (payload) => createReview(accountId, payload),
+      remove: (id) => deleteReview(accountId, id),
+    };
+  }
+  return {
+    update: (id, patch) => updateDoc(doc(db, "Review", id), patch),
+    create: async (payload) => {
+      const sub = await getDoc(doc(db, "SubAccount", accountId)).catch(() => null);
+      await addDoc(collection(db, "Review"), { ...payload, sub_account_id: accountId, agency_id: sub?.data()?.agency_id || null });
+    },
+    remove: (id) => deleteDoc(doc(db, "Review", id)),
+  };
+}
 
 const DEFAULT_SMS = "Hi {{first_name}}, thanks for choosing {{location.name}}! Would you leave us a quick review? {{review_link}}";
 const DEFAULT_SUBJECT = "How did we do, {{first_name}}?";
@@ -77,8 +97,18 @@ export default function AccountReputation() {
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const writes = useMemo(() => reviewWrites(accountId), [accountId]);
+
   const load = useCallback(async () => {
     try {
+      if (listsOnVps("reputation", accountId)) {
+        // VPS: GET /v1/accounts/:a/reviews | review-requests | reputation-settings (already sorted newest first).
+        const [rv, rq, st] = await Promise.all([loadReviews(accountId), loadReviewRequests(accountId), loadReputationSettings(accountId).catch(() => ({}))]);
+        setReviews(rv);
+        setRequests(rq);
+        setSettings(st);
+        return;
+      }
       const [rv, rq, st] = await Promise.all([
         getDocs(query(collection(db, "Review"), where("sub_account_id", "==", accountId))),
         getDocs(query(collection(db, "ReviewRequest"), where("sub_account_id", "==", accountId))),
@@ -141,11 +171,8 @@ export default function AccountReputation() {
     };
     setSavingReview(true);
     try {
-      if (editing) await updateDoc(doc(db, "Review", editing.id), payload);
-      else {
-        const sub = await getDoc(doc(db, "SubAccount", accountId)).catch(() => null);
-        await addDoc(collection(db, "Review"), { ...payload, sub_account_id: accountId, agency_id: sub?.data()?.agency_id || null, created_at: now });
-      }
+      if (editing) await writes.update(editing.id, payload);
+      else await writes.create({ ...payload, created_at: now });
       toast.success(editing ? "Review updated" : "Review added");
       setReviewOpen(false);
       load();
@@ -157,7 +184,7 @@ export default function AccountReputation() {
   };
   const setStatus = async (r, status) => {
     try {
-      await updateDoc(doc(db, "Review", r.id), { status, updated_at: new Date().toISOString() });
+      await writes.update(r.id, { status, updated_at: new Date().toISOString() });
       setReviews((list) => list.map((x) => (x.id === r.id ? { ...x, status } : x)));
     } catch {
       toast.error("Could not update the review.");
@@ -166,7 +193,7 @@ export default function AccountReputation() {
   const removeReview = async (r) => {
     if (!(await confirmAction({ title: `Delete the review from ${r.reviewer_name}?`, description: "The review is removed from this account and from your review widget. This cannot be undone.", confirmText: "Delete Review", tone: "danger" }))) return;
     try {
-      await deleteDoc(doc(db, "Review", r.id));
+      await writes.remove(r.id);
       toast.success("Review deleted");
       load();
     } catch {
@@ -182,7 +209,7 @@ export default function AccountReputation() {
     setSavingReply(true);
     try {
       const reply = replyText.trim();
-      await updateDoc(doc(db, "Review", replyFor.id), { reply, replied_at: reply ? new Date().toISOString() : null, updated_at: new Date().toISOString() });
+      await writes.update(replyFor.id, { reply, replied_at: reply ? new Date().toISOString() : null, updated_at: new Date().toISOString() });
       toast.success(reply ? "Reply saved" : "Reply removed");
       setReplyFor(null);
       load();

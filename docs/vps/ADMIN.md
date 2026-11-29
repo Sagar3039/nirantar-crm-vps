@@ -87,8 +87,9 @@ The VPS has no Firebase Admin credential (DECISIONS.md #8 / #9), so these differ
 - Audit entries from Automation / Campaign / Form / Document / CustomField / Tag writes: those tables have no outbox
   rows yet (custom values and tag-list changes write explicit entries).
 - Bell: no live push (the page polls); notification e-mails / push to devices stay with their modules.
-- Dashboard: `GET /v1/accounts/:a/dashboard` exists; `AccountDashboard.jsx` still reads Firestore (the widgets that
-  use contacts / deals already follow their own flags).
+- Dashboard: `AccountDashboard.jsx` reads its totals (contacts, deals by status / value) from
+  `GET /v1/accounts/:a/dashboard` with `VITE_TENANCY_BACKEND=postgres` and the sub-account's contacts on PostgreSQL
+  (branch `meta`); its pipeline / campaign lists and activity feeds still follow their own modules' flags.
 - Audit CSV export is built in the request (max 100,000 rows) instead of a background trigger.
 
 ## Importer and staging

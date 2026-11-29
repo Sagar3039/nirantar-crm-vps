@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { MessagesSquare, Facebook, Instagram, ExternalLink, Loader2 } from "lucide-react";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { listsOnVps, loadChatSession } from "@/lib/appsLists";
 import { chatSessionDetails, socialIdentity, composerChannelFor } from "@/lib/conversationChannels";
 
 const formatWhen = (iso) => {
@@ -73,16 +74,21 @@ export default function ContactChannels({ contact, chatChannels = [], onReplyOn 
     }
     let cancelled = false;
     setSession({ id: sessionId, loading: true, details: null, error: false });
-    getDoc(doc(db, "ChatSession", String(sessionId)))
-      .then((snap) => {
-        if (!cancelled) setSession({ id: sessionId, loading: false, details: snap.exists() ? chatSessionDetails(snap.data()) : null, error: false });
+    const accountId = contact?.sub_account_id || null;
+    // VPS (VITE_LIVECHAT_BACKEND=postgres): GET /v1/accounts/:a/chat-sessions/:id; else the Firestore document.
+    const read = listsOnVps("livechat", accountId)
+      ? loadChatSession(accountId, String(sessionId))
+      : getDoc(doc(db, "ChatSession", String(sessionId))).then((snap) => (snap.exists() ? snap.data() : null));
+    read
+      .then((data) => {
+        if (!cancelled) setSession({ id: sessionId, loading: false, details: data ? chatSessionDetails(data) : null, error: false });
       })
       .catch((err) => {
         console.warn("ContactChannels: chat session not loaded:", err?.message);
         if (!cancelled) setSession({ id: sessionId, loading: false, details: null, error: true });
       });
     return () => { cancelled = true; };
-  }, [sessionId]);
+  }, [sessionId, contact?.sub_account_id]);
 
   const social = socialIdentity(contact);
   const reply = (type) => (onReplyOn && chatChannels.includes(type) ? () => onReplyOn(composerChannelFor(type)) : null);

@@ -63,7 +63,8 @@ Each agent updates its own lines; branch names say where the work is until it is
 - [~] **7. Marketing, social, reputation, lead ads**: lead ads ingestion done on branch `opportunities`
   (`server/src/leadAds/*`, `POST /hooks/meta/leadgen` with X-Hub-Signature-256, retry sweep in the worker every
   10 min, contact + optional deal + activity, outbox lead_ad.saved). Still to do: the lead-ads settings callable
-  (forms list / mapping / enable page / import of past leads), moving the shared Meta webhook (with conversations).
+  (forms list / mapping / enable page / import of past leads). The shared Meta webhook is on the VPS (branch `meta`,
+  `/hooks/meta`: Page leadgen changes go to `ingestLeadgen`); social planner on branch `meta` (META.md).
 - [~] **8. Sites, forms, memberships, documents**: public intake done on branch `opportunities`
   (`server/migrations/302_public_intake.sql`, `POST /submitForm`, `GET /sitesPublic/form`: honeypot, fill-time trap,
   6/min per IP, 120/min per form, validation port of sites/forms.js, contact through repo/contacts.js, FormSubmission
@@ -99,8 +100,15 @@ Each agent updates its own lines; branch names say where the work is until it is
   requests, settings, reviews, widget), website chat (VPS-signed visitor tokens, inbox entries, agent replies),
   Conversation AI (inbound queue, auto replies / suggestions, Claude over HTTP, `ai_agent` metering); workflow steps
   `send_document`, `send_review_request`, `ai_generate`; importer step `apps` (staging loaded + verified); flags
-  `VITE_DOCUMENTS/REPUTATION/LIVECHAT/AI_BACKEND`. Still to do: WhatsApp Cloud API + templates step, Facebook /
-  Instagram messages, social planner, `send_channel_message`, mailbox sending, chat message history export.
+  `VITE_DOCUMENTS/REPUTATION/LIVECHAT/AI_BACKEND`; list reads of those pages + dashboard on the VPS (branch `meta`).
+  Still to do: mailbox sending, chat message history export.
+- [~] **WhatsApp Cloud API, Messenger / Instagram, Social Planner** (branch `meta`, [META.md](META.md)): vendored
+  `conversations/whatsapp/*`, `meta/*`, `channels.js`, `social/*` on the document store (`961_meta.sql`), shared Meta
+  webhook `/hooks/meta` (X-Hub-Signature-256 on the raw body; Page leadgen -> lead ads) + `/hooks/whatsapp`, Facebook
+  Login connect flow (Page tokens sealed in `lead_ads_pages`), WhatsApp connect / templates / free-form sends routed
+  through Meta, steps `send_whatsapp_template` / `send_channel_message`, `whatsapp` metering, Social Planner callables,
+  lists, invites and sweeps (off with AUTOMATED_SENDS=off), importer step `meta` (tokens not copied: reconnect),
+  flags `VITE_WHATSAPP/META/SOCIAL_BACKEND`. Still to do: bulk WhatsApp on the VPS, per-app webhook cutover.
 - [ ] **12. Scheduled jobs** (22 `onSchedule`): worker cron with an advisory-lock leader.
 - [ ] **13. Hosting**: Caddy serves the Vite build at `/`, API at `/api/*` on `srv2214325.hstgr.cloud` (DECISIONS.md #3).
 - [~] **14. Identity**: Phase A (Firebase ID tokens verified with Google public keys only) done on branch `tenancy`;

@@ -23,6 +23,7 @@ import { contactDoc } from "../../server/src/lib/contactModel.js";
 import { searchContacts, countContacts } from "../../server/src/repo/contacts.js";
 import { verifyMore } from "./lib/verifyMore.mjs";
 import { verifyApps } from "./lib/apps.mjs";
+import { verifyMeta } from "./lib/meta.mjs";
 
 /** Small seeded PRNG (mulberry32) so a sample can be repeated. */
 function rng(seed) {
@@ -188,6 +189,10 @@ export async function runVerify(opts, { log = console.log } = {}) {
       const apps = await verifyApps({ dir, ctx: { ...ctx, onlySub }, client, usable: (k) => (collectionState(dir, k).exists ? "ok" : "missing"), readCollection });
       report.apps = apps.counts;
       for (const d of apps.diffs) problem(`apps: ${d}`);
+      // WhatsApp / Meta / Social Planner (lib/meta.mjs)
+      const meta = await verifyMeta({ dir, ctx: { ...ctx, onlySub }, client, usable: (k) => (collectionState(dir, k).exists ? "ok" : "missing"), readCollection });
+      report.meta = meta.counts;
+      for (const d of meta.diffs) problem(`meta: ${d}`);
     }
 
     /* ---- 3. search spot checks (the API's own queries) ---- */

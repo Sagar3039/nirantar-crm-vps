@@ -61,11 +61,11 @@ function defaultDeps() {
   return {
     db,
     auth: admin.auth(),
-    rateLimit: require("../../apps/fb/unavailable.cjs") /* VPS: was ../lib/rateLimit */.enforceRateLimit,
+    rateLimit: require("../../apps/fb/rateLimit.cjs") /* VPS: was ../lib/rateLimit */.enforceRateLimit,
     sendEmail: (msg) => email().sendEmailInternal(msg),
     inboundEmailDomain: () => email().inboundEmailDomain(),
     mergeContacts: (args) => require("../../apps/fb/unavailable.cjs") /* VPS: was ../wave/crmModel */.runMergeContacts(db, args),
-    normalizePhone: (p) => require("../../apps/fb/unavailable.cjs") /* VPS: was ../lib/guard */.normalizePhoneNumber(p),
+    normalizePhone: (p) => require("../../apps/fb/guard.cjs") /* VPS: was ../lib/guard */.normalizePhoneNumber(p),
     now: () => Date.now(),
     env: process.env,
   };

@@ -184,7 +184,7 @@ function compose(items, { sub, origin }) {
 function createNotificationMailer({
   db,
   send = (message) => require("./unavailable.cjs") /* VPS: was ../email */.sendEmailInternal(message),
-  appOrigin = () => require("./unavailable.cjs") /* VPS: was ./appUrls */.appOrigin(),
+  appOrigin = () => require("./appUrls.cjs") /* VPS: was ./appUrls */.appOrigin(),
   now = () => Date.now(),
   logger = require("./logger.cjs") /* VPS: was firebase-functions/logger */,
 }) {

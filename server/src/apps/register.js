@@ -8,6 +8,8 @@ import { registerRecordLoader } from "../workflows/sources.js";
 import { aiRoutes, registerAiWorkflow, configureAi, aiInboundHandler, startAiWorker } from "../aiAgents/index.js";
 import { liveChatRoutes, liveChatPublicRoutes } from "../liveChat/index.js";
 import { reputationRoutes, reputationPublicRoutes, registerReputationWorkflow, loadReviewRecord } from "../reputation/index.js";
+import { metaRoutes, metaPublicRoutes, registerMetaWorkflow, configureMeta, startMetaWorker } from "../meta/index.js";
+import { socialRoutes, socialPublicRoutes, startSocialWorker } from "../social/index.js";
 
 /** Public routes (no sign-in). Also sets up the apps document store and the workflow steps of this process. */
 export function registerAppsPublic(app, { pool, config = {} }) {
@@ -16,6 +18,8 @@ export function registerAppsPublic(app, { pool, config = {} }) {
   documentsPublicRoutes(app, { pool, config });
   reputationPublicRoutes(app, { pool, config });
   liveChatPublicRoutes(app, { pool, config });
+  metaPublicRoutes(app, { pool, config, log: (m) => app.log?.warn?.(m) });
+  socialPublicRoutes(app, { pool, config });
 }
 
 /** Authenticated routes (inside /v1). */
@@ -24,6 +28,8 @@ export function registerAppsApi(api, { pool, guard, HttpError, config = {} }) {
   reputationRoutes(api, { pool, guard, HttpError, config });
   liveChatRoutes(api, { pool, guard, HttpError, config });
   aiRoutes(api, { pool, guard, HttpError, config });
+  metaRoutes(api, { pool, guard, HttpError, config });
+  socialRoutes(api, { pool, guard, HttpError, config });
 }
 
 /** Workflow steps + record loaders (the API's test runs and the worker's scheduler both use them). */
@@ -34,6 +40,8 @@ export function registerAppsWorkflow(pool, config = {}, env = process.env) {
   registerRecordLoader("Review", loadReviewRecord);
   configureAi(pool, config, env);
   registerAiWorkflow(pool, config);
+  configureMeta(pool, config, env);
+  registerMetaWorkflow(pool, config, env);
 }
 
 /** Worker: outbox handlers + timers. -> { handlers, stop() } */
@@ -42,8 +50,10 @@ export function startAppsWorker(pool, { config = {}, log = () => {} } = {}) {
   registerAppsWorkflow(pool, config);
   const documents = startDocumentsWorker(pool, { config, log });
   const ai = startAiWorker(pool, { config, log });
+  const meta = startMetaWorker(pool, { config, log });
+  const social = startSocialWorker(pool, { config, log });
   return {
     handlers: [documentPaymentHandler(), aiInboundHandler()],
-    stop() { documents.stop(); ai.stop(); },
+    stop() { documents.stop(); ai.stop(); meta.stop(); social.stop(); },
   };
 }

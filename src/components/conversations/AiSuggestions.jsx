@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import AiSuggestionCard from "@/components/marketing/ai/AiSuggestionCard";
+import { listsOnVps, loadPendingSuggestions } from "@/lib/appsLists";
+import { SUGGESTION_POLL_MS } from "@/lib/appsListsModel";
 
 /**
  * Pending Conversation AI drafts for one contact (AISuggestion docs written by functions/src/growth/aiAgents.js),
@@ -14,6 +16,14 @@ export default function AiSuggestions({ accountId, contactId }) {
   useEffect(() => {
     setItems([]);
     if (!accountId || !contactId) return undefined;
+    if (listsOnVps("ai", accountId)) {
+      // VPS: no Firestore listener; re-read the pending drafts every few seconds.
+      let alive = true;
+      const tick = () => loadPendingSuggestions(accountId, contactId).then((rows) => alive && setItems(rows)).catch(() => alive && setItems([]));
+      tick();
+      const t = setInterval(tick, SUGGESTION_POLL_MS);
+      return () => { alive = false; clearInterval(t); };
+    }
     const q = query(
       collection(db, "AISuggestion"),
       where("sub_account_id", "==", accountId),

@@ -22,7 +22,7 @@ const { onDocumentCreated } = require("../../apps/fb/https.cjs") /* VPS: was fir
 const dns = require("node:dns").promises;
 const net = require("node:net");
 const { db } = require("../../apps/fb/admin.cjs") /* VPS: was ../lib/admin */;
-const { requireAccountAccess, requirePermission, requireString, assertStaffCan, loadSubAccount } = require("../../apps/fb/unavailable.cjs") /* VPS: was ../lib/guard */;
+const { requireAccountAccess, requirePermission, requireString, assertStaffCan, loadSubAccount } = require("../../apps/fb/guard.cjs") /* VPS: was ../lib/guard */;
 const engine = require("../../workflows/vendor/engine.cjs") /* VPS: was ../automation/engine */;
 const { isChannelDnd, parseOptKeyword } = require("../../liveChat/vendor/helpers.cjs") /* VPS: was ../conversations/helpers */;
 
@@ -55,15 +55,15 @@ const deps = {
   now: () => Date.now(),
   // Plan / wallet gates and metering (billing/hooks.js). Throws an HttpsError when the plan has no AI agents
   // (Conversation AI add-on, or Agency Pro) or sending is paused.
-  checkModule: (accountId) => require("../../apps/fb/unavailable.cjs") /* VPS: was ../billing/hooks */.checkModule(accountId, "ai_agents", "AI agents"),
+  checkModule: (accountId) => require("../../apps/fb/billingHooks.cjs") /* VPS: was ../billing/hooks */.checkModule(accountId, "ai_agents", "AI agents"),
   // May the reply go out on its own? Locks only: the reply itself is billed (or not) by the channel that sends it.
-  checkCanSend: (accountId) => require("../../apps/fb/unavailable.cjs") /* VPS: was ../billing/hooks */.checkCanSend(accountId, { wallet: false }),
+  checkCanSend: (accountId) => require("../../apps/fb/billingHooks.cjs") /* VPS: was ../billing/hooks */.checkCanSend(accountId, { wallet: false }),
   // The platform pays Anthropic for every model call, so each one is prepaid BEFORE the model is called (suggest mode,
   // auto replies, workflow AI steps and agent tests alike), captured once a reply exists, and given back otherwise.
-  authorizeAi: (accountId, ref, meta) => require("../../apps/fb/unavailable.cjs") /* VPS: was ../billing/hooks */.authorizeAi(accountId, ref, meta),
-  releaseAi: (accountId, ref, reason) => require("../../apps/fb/unavailable.cjs") /* VPS: was ../billing/hooks */.releaseAi(accountId, ref, reason),
-  recordAiMessage: (accountId, ref) => require("../../apps/fb/unavailable.cjs") /* VPS: was ../billing/hooks */.recordAiMessage(accountId, ref),
-  rateLimit: (bucket, key, perMinute) => require("../../apps/fb/unavailable.cjs") /* VPS: was ../lib/rateLimit */.enforceRateLimit(bucket, key, perMinute),
+  authorizeAi: (accountId, ref, meta) => require("../../apps/fb/billingHooks.cjs") /* VPS: was ../billing/hooks */.authorizeAi(accountId, ref, meta),
+  releaseAi: (accountId, ref, reason) => require("../../apps/fb/billingHooks.cjs") /* VPS: was ../billing/hooks */.releaseAi(accountId, ref, reason),
+  recordAiMessage: (accountId, ref) => require("../../apps/fb/billingHooks.cjs") /* VPS: was ../billing/hooks */.recordAiMessage(accountId, ref),
+  rateLimit: (bucket, key, perMinute) => require("../../apps/fb/rateLimit.cjs") /* VPS: was ../lib/rateLimit */.enforceRateLimit(bucket, key, perMinute),
 };
 const AI_TEST_PER_MINUTE = 10;
 

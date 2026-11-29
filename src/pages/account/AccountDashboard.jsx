@@ -24,6 +24,8 @@ import { CREATED_FIELDS, DEAL_CLOSED_FIELDS, recordDate, periodTotals, trendOf }
 import { forgetContactCount, loadAccountContacts } from "@/lib/contactsData";
 import { contactStatusCounts, countContactsWhere, countPendingTasks, loadAccountActivities, newContactTotals } from "@/lib/accountStats";
 import { statusCountsOf, totalLabel } from "@/lib/accountStatsModel";
+import { listsOnVps, loadDashboardTotals } from "@/lib/appsLists";
+import { tenancyBackendIsPostgres, getSubAccountDoc } from "@/lib/tenancyApi";
 
 /** Activity types shown under "Calls & SMS" in the activity stream (every messaging channel; "message" is legacy). */
 const MESSAGE_ACTIVITY_TYPES = new Set([...CONVERSATION_ACTIVITY_TYPES.filter((t) => t !== "call"), "message"]);
@@ -38,6 +40,8 @@ const byNewest = (fields) => (a, b) => (recordDate(b, fields)?.getTime() || 0) -
  * to "only assigned data", whose numbers come from the deals they can read instead.
  */
 async function loadServerTotals(accountId, { withDeals = true } = {}) {
+  // VPS (VITE_TENANCY_BACKEND=postgres, contacts on PostgreSQL): GET /v1/accounts/:a/dashboard counts them in SQL.
+  if (listsOnVps("dashboard", accountId)) return loadDashboardTotals(accountId, { withDeals });
   const scoped = (coll, ...extra) => query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra);
   const agg = (q) => getAggregateFromServer(q, { n: count(), v: sum("value") }).then((s) => s.data());
   const c = await getAggregateFromServer(scoped("Contact"), { n: count() }).then((s) => s.data());
@@ -159,7 +163,7 @@ export default function AccountDashboard() {
       .catch((err) => console.warn("Dashboard totals aggregation failed; using loaded records:", err?.code || err?.message));
 
     Promise.all([
-      _getDoc("SubAccount", accountId).catch(() => null),
+      (tenancyBackendIsPostgres() ? getSubAccountDoc(accountId) : _getDoc("SubAccount", accountId)).catch(() => null),
       loadContactNumbers(accountId).catch(() => NO_CONTACTS),
       // Staff limited to "only assigned data" only read the deals they own or follow (firestore.rules).
       loadAccountDeals(user, accountId).then(

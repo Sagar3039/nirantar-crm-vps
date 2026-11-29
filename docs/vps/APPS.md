@@ -60,7 +60,8 @@ ChatSession 2 (no Review*, AIAgent* in the export); verify OK.
   AI email replies become suggestions; review requests go through SES.
 - Inbound email replies to chat transcripts (EmailReplyRoute) are not on the VPS.
 - Uploaded contact files of the Document collection stay with the contacts module (not loaded here).
-- Front end: AI agents / reputation / chat pages still read their lists from Firestore (only the callables move);
-  `GET /v1/accounts/:a/ai-agents`, `reviews`, `chat-widgets`, `chat-sessions` are ready for them.
-- Not ported yet: WhatsApp Cloud API (Meta) + templates and the `send_whatsapp_template` step, Facebook / Instagram
-  messages (`metaWebhook`), the social planner, workflow `send_channel_message` (chat / FB / IG).
+- Front end (branch `meta`): the AI agents, reputation, chat widget / session and dashboard pages read their lists from
+  the VPS behind the same flags (`src/lib/appsListsModel.js`, `appsLists.js`, `tests/apps-lists.test.js`); conversation
+  AI drafts are polled every 10 s instead of a live listener.
+- WhatsApp Cloud API, Facebook / Instagram messages, the social planner and `send_whatsapp_template` /
+  `send_channel_message`: branch `meta`, [META.md](META.md).

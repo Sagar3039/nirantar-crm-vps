@@ -20,6 +20,28 @@ import LockedButton from "@/components/access/LockedButton";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
 import { errorText } from "./api";
+import { listsOnVps, loadChatWidgets, createChatWidget, updateChatWidget, deleteChatWidget } from "@/lib/appsLists";
+
+/** ChatWidget reads and writes: the VPS routes when the sub-account's chat moved there (VITE_LIVECHAT_BACKEND), else Firestore. */
+function widgetStore(accountId) {
+  if (listsOnVps("livechat", accountId)) {
+    return {
+      list: () => loadChatWidgets(accountId),
+      create: async (data) => ({ id: (await createChatWidget(accountId, data)).id }),
+      update: (id, patch) => updateChatWidget(accountId, id, patch),
+      remove: (id) => deleteChatWidget(accountId, id),
+    };
+  }
+  return {
+    async list() {
+      const list = await widgetStore(accountId).list();
+      return list;
+    },
+    create: (data) => addDoc(collection(db, "ChatWidget"), data),
+    update: (id, patch) => updateDoc(doc(db, "ChatWidget", id), patch),
+    remove: (id) => deleteDoc(doc(db, "ChatWidget", id)),
+  };
+}
 import {
   COLLECT_FIELDS, COLLECT_MODES, WEEK, newWidget, normalizeWidget, validateWidget, widgetDocFromForm,
   contrastText, isWithinBusinessHours, embedSnippet, frameUrl, chatEnv,
@@ -210,7 +232,7 @@ export default function ChatWidgetSettings({ accountId, agencyId, canEdit, canDe
     try {
       const data = { ...newWidget(accountId, agencyId, { timezone: browserTimezone() }), created_at: now, updated_at: now };
       if (widgets.length) data.name = `Website chat ${widgets.length + 1}`;
-      const ref = await addDoc(collection(db, "ChatWidget"), data);
+      const ref = await widgetStore(accountId).create(data);
       toast.success("Chat widget created. Adjust it, then copy the code onto your website.");
       await load(ref.id);
     } catch (err) {
@@ -229,7 +251,7 @@ export default function ChatWidgetSettings({ accountId, agencyId, canEdit, canDe
     }
     setSaving(true);
     try {
-      await updateDoc(doc(db, "ChatWidget", selectedId), { ...widgetDocFromForm(form), updated_at: new Date().toISOString() });
+      await widgetStore(accountId).update(selectedId, { ...widgetDocFromForm(form), updated_at: new Date().toISOString() });
       toast.success("Chat widget saved");
       await load(selectedId);
     } catch (err) {
@@ -248,7 +270,7 @@ export default function ChatWidgetSettings({ accountId, agencyId, canEdit, canDe
     });
     if (!ok) return;
     try {
-      await deleteDoc(doc(db, "ChatWidget", selectedId));
+      await widgetStore(accountId).remove(selectedId);
       toast.success("Chat widget deleted");
       await load();
     } catch (err) {

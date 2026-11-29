@@ -32,6 +32,16 @@ export class SendError extends InputError {
 
 const contactName = (c) => (c ? `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || null : null);
 
+/**
+ * WhatsApp on the Meta Cloud API (src/meta: Settings -> WhatsApp -> provider). Asked first for every "whatsapp:+..."
+ * send, like twilioMessaging.deliverSms asks whatsapp/send.js routeWhatsApp: null = this sub-account's WhatsApp goes
+ * through Twilio (below), else the message went through Meta ({ sid: wamid, status, formattedTo, isWhatsApp, provider }).
+ */
+let whatsappRouter = null;
+export function registerWhatsAppRouter(fn) {
+  whatsappRouter = fn;
+}
+
 export async function deliverSms(cx, accountId, { to, from = null, message, mediaUrls = [], fallbackFrom = false, contact = null }) {
   const rawTo = String(to || "").trim();
   if (!rawTo) throw new InputError("to is required.");
@@ -40,6 +50,10 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
   if (!media.length && !body) throw new InputError("message is required.");
   if (!M.isLikelyPhone(rawTo)) throw new InputError(`"${rawTo}" doesn't look like a valid phone number.`);
   if (body.length > 1600) throw new InputError("Message is too long (max 1600 characters).");
+  if (rawTo.startsWith("whatsapp:") && whatsappRouter) {
+    const viaMeta = await whatsappRouter(accountId, { to: rawTo, message: body, mediaUrls: media, contactId: contact?.id || null });
+    if (viaMeta) return { ...viaMeta, formattedFrom: viaMeta.formattedFrom || null, fromSource: "whatsapp_cloud", cred: null };
+  }
   if (!cx.rateLimit.take(`sms:${accountId}`, SMS_RATE_LIMIT_PER_MINUTE)) {
     throw new SendError(429, "resource-exhausted", `Too many messages: at most ${SMS_RATE_LIMIT_PER_MINUTE} a minute from this sub-account. Try again in a moment.`);
   }
@@ -135,7 +149,7 @@ export async function performSmsSend(cx, accountId, sender, data = {}, { subAcco
       data: {
         contact_name: contact?.name || shownTo,
         owner_email: senderEmail, owner_name: senderName, sender_name: senderName, sender_email: senderEmail, sender_photo: senderPhoto,
-        provider: "twilio", sent_via: "vps",
+        provider: sent.provider || "twilio", sent_via: "vps",
         ...(attachments.length ? { attachments } : {}),
         ...(data.templateId ? { template_id: String(data.templateId).slice(0, 128) } : {}),
         ...(data.scheduledMessageId ? { scheduled_message_id: String(data.scheduledMessageId) } : {}),

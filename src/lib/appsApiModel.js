@@ -7,19 +7,39 @@
  *   VITE_REPUTATION_BACKEND   review requests + reputation settings
  *   VITE_LIVECHAT_BACKEND     the website chat (widget loader with backend=vps, inbox replies)
  *   VITE_AI_BACKEND           Conversation AI agents and suggestions
+ *   VITE_WHATSAPP_BACKEND     WhatsApp Business Platform (Meta Cloud API): connection, templates, template sends
+ *   VITE_META_BACKEND         Facebook / Instagram: Meta app, Page connect flow, Messenger / Instagram / chat replies
+ *   VITE_SOCIAL_BACKEND       Social Planner (posts, accounts, categories, feeds, connect invites)
  *   VITE_APPS_PG_ACCOUNTS     optional comma list of sub-account ids that moved; empty = every sub-account
  * A module moves per sub-account and only after that sub-account's contacts did (they read and write contacts).
  */
 import { contactsBackendFor } from "./contactsApiModel.js";
 
-export const MODULE_FLAGS = Object.freeze({ documents: "VITE_DOCUMENTS_BACKEND", reputation: "VITE_REPUTATION_BACKEND", livechat: "VITE_LIVECHAT_BACKEND", ai: "VITE_AI_BACKEND" });
+export const MODULE_FLAGS = Object.freeze({
+  documents: "VITE_DOCUMENTS_BACKEND", reputation: "VITE_REPUTATION_BACKEND", livechat: "VITE_LIVECHAT_BACKEND", ai: "VITE_AI_BACKEND",
+  whatsapp: "VITE_WHATSAPP_BACKEND", meta: "VITE_META_BACKEND", social: "VITE_SOCIAL_BACKEND",
+});
 
 /** Callable name -> module (the VPS route is POST /v1/callables/<name> with the same payload). */
 export const CALLABLE_MODULES = Object.freeze({
   documentSend: "documents", documentVoid: "documents", documentRemind: "documents", documentSigningLink: "documents",
   sendReviewRequest: "reputation", saveReputationSettings: "reputation",
   aiAgentStatus: "ai", aiAgentSave: "ai", aiAgentDelete: "ai", aiAgentRefreshKnowledge: "ai", aiAgentTest: "ai", aiSuggestionSend: "ai", aiSuggestionDismiss: "ai",
+  whatsapp: "whatsapp",
+  metaSaveAppConfig: "meta", metaAppStatus: "meta", metaConnectUrl: "meta", metaPendingPages: "meta", metaConnectPages: "meta", metaConnections: "meta", metaDisconnect: "meta",
+  sendChannelMessage: "meta",
+  socialPlanner: "social",
 });
+
+/** Social Planner lists the browser reads (GET /v1/accounts/:a/social/<kind>) by Firestore collection. */
+export const SOCIAL_LISTS = Object.freeze({ SocialAccount: "accounts", SocialPost: "posts", SocialCategory: "categories", SocialRssFeed: "feeds" });
+export const socialListPath = (collection, accountId) => (SOCIAL_LISTS[collection] && accountId ? `/v1/accounts/${encodeURIComponent(accountId)}/social/${SOCIAL_LISTS[collection]}` : null);
+/** SSE change events (contactsApi.subscribeAccount) that mean "reload the Social Planner lists". */
+export const SOCIAL_ENTITY_TYPES = new Set(["social_account", "social_post", "social_category", "social_feed"]);
+/** The client's invite link (no sign-in): POST <api>/v1/public/social/invite when the Social Planner is on the VPS. */
+export function socialInviteUrl(env = {}) {
+  return on(env, "social") ? `${String(env.VITE_CRM_API_URL).replace(/\/+$/, "")}/v1/public/social/invite` : null;
+}
 
 const on = (env, module) => String(env[MODULE_FLAGS[module]] || "firestore").trim().toLowerCase() === "postgres" && Boolean(env.VITE_CRM_API_URL);
 

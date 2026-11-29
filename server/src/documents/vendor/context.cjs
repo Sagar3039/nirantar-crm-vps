@@ -71,7 +71,7 @@ function defaultDeps() {
     },
     emit: (events, eventId) => require("../../apps/fb/unavailable.cjs") /* VPS: was ../automation/emit */.emitEvents(events, eventId),
     mergeContext: (args) => require("../../workflows/vendor/templateRender.cjs") /* VPS: was ../lib/templateRender */.loadMergeContext(args),
-    rateLimit: (...a) => require("../../apps/fb/unavailable.cjs") /* VPS: was ../lib/rateLimit */.enforceRateLimit(...a),
+    rateLimit: (...a) => require("../../apps/fb/rateLimit.cjs") /* VPS: was ../lib/rateLimit */.enforceRateLimit(...a),
     appUrl: () => require("../../apps/fb/appUrls.cjs") /* VPS: was ../lib/appUrls */.appOrigin(),
   };
 }
