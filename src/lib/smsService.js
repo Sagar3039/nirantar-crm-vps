@@ -1,5 +1,4 @@
-import { functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
+import { callConversations } from "@/lib/conversationsApi";
 
 /**
  * SMS/WhatsApp sending lives entirely in Cloud Functions
@@ -16,6 +15,7 @@ import { httpsCallable } from "@/lib/callable";
  */
 export async function sendSmsMessage({ accountId, to, from, fromChosen, message, contactId, senderName, senderPhoto }) {
   // fromChosen: the person picked `from` by hand, so it becomes the contact's conversation number.
-  const res = await httpsCallable(functions, "sendSms")({ accountId, to, from, ...(fromChosen ? { fromChosen: true } : {}), message, contactId, senderName, senderPhoto });
+  // A sub-account on PostgreSQL sends through the VPS API (same answer shape).
+  const res = await callConversations("sendSms", { accountId, to, from, ...(fromChosen ? { fromChosen: true } : {}), message, contactId, senderName, senderPhoto });
   return res.data;
 }

@@ -1,5 +1,4 @@
-import { functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
+import { callConversations } from "@/lib/conversationsApi";
 
 /**
  * Retrieves a Twilio Voice Access Token for an account.
@@ -13,6 +12,7 @@ import { httpsCallable } from "@/lib/callable";
  */
 export async function getTwilioVoiceToken(accountId) {
   // The server always uses the signed-in user's uid as the identity (inbound calls ring each person by uid).
-  const res = await httpsCallable(functions, "getTwilioVoiceToken")({ accountId });
+  // A sub-account on PostgreSQL gets its token from the VPS API (server/src/conversations/voice.js).
+  const res = await callConversations("getTwilioVoiceToken", { accountId });
   return res.data.token;
 }

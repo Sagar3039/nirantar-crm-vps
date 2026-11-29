@@ -1,4 +1,4 @@
-import { db, functions, auth } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, setDoc, limit } from "firebase/firestore";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
@@ -193,7 +193,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Segmented, StatusPill, Field, NativeSelect, fieldClass } from "@/components/app/kit";
-import { httpsCallable } from "@/lib/callable";
+import { callConversations, logCall as pgLogCall, usesPostgresConversations } from "@/lib/conversationsApi";
 import { phoneExampleE164 } from "@/lib/localeDefaults";
 
 const KEYS = [
@@ -373,7 +373,7 @@ function InCallView({
       user: user || auth?.currentUser || {}
     });
     try {
-      const res = await httpsCallable(functions, "sendSms")({
+      const res = await callConversations("sendSms", {
         accountId,
         to: callee,
         message: renderedMsg,
@@ -1326,7 +1326,7 @@ export default function Dialer({ accountId: propAccountId }) {
     heldRef.current = false;
     setMuted(false);
     if (wasHeld && callSid && accountId) {
-      httpsCallable(functions, "invoke")({ action: "endCall", accountId, callSid }).then(r => r.data).catch(() => {});
+      callConversations("invoke", { action: "endCall", accountId, callSid }).then(r => r.data).catch(() => {});
     }
   };
 
@@ -1343,7 +1343,7 @@ export default function Dialer({ accountId: propAccountId }) {
     }
     const fromNum = callFrom || selectedNumber || defaultNumber || phoneNumbers[0];
     const action = type === "warm" ? "warmTransfer" : "blindTransfer";
-    const res = await httpsCallable(functions, "invoke")({
+    const res = await callConversations("invoke", {
       action,
       accountId,
       callSid,
@@ -1386,7 +1386,7 @@ export default function Dialer({ accountId: propAccountId }) {
 
     const callSid = twilioCallRef.current?.parameters?.CallSid || currentCallSidRef.current;
     if (callSid && accountId) {
-      httpsCallable(functions, "invoke")({ action: "setCallHold", accountId, callSid, hold }).catch((e) => {
+      callConversations("invoke", { action: "setCallHold", accountId, callSid, hold }).catch((e) => {
         console.warn("Hold sync notice:", e);
       });
     }
@@ -1445,6 +1445,16 @@ export default function Dialer({ accountId: propAccountId }) {
     };
 
     try {
+      if (usesPostgresConversations(accountId)) {
+        // Sub-account on PostgreSQL: the VPS keeps the call record; it adds the notes (or creates the record).
+        const contact = callSid ? null : await findContactByPhone(accountId, dialed);
+        await pgLogCall(accountId, {
+          callSid,
+          patch: afterCallPatch({ disposition, notes: finalNotes, hadRecording }),
+          activity: newCallActivity({ dialed, fromNumber: callFrom || selectedNumber, callSid, contact, ownerEmail: auth.currentUser?.email, accountId, durationSeconds: duration, formattedDuration: formatCallDuration(duration), disposition, notes: finalNotes, hadRecording }),
+        });
+        return;
+      }
       if (callSid) {
         // The voice webhooks already keep Activity/call_<sid> (status, duration, created_date, contact). Only add
         // what the agent entered here, so nothing the server wrote is overwritten.
