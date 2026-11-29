@@ -17,6 +17,7 @@ import {
   countDeals
 } from "@/lib/pipelineOps";
 import { followBulkAction, startPipelineJob } from "@/lib/bulkActions";
+import { usesPgOpportunities } from "@/lib/opportunitiesApi";
 import StageEditor from "./manage/StageEditor";
 import LostReasonsEditor from "./manage/LostReasonsEditor";
 import MoveStageDealsDialog from "./manage/MoveStageDealsDialog";
@@ -221,7 +222,9 @@ export default function PipelineManagerModal({
         return { from: { id: m.from.id, name: m.from.name }, to: { id: to.id, name: to.name } };
       });
       let job = null;
-      if ((moves.length || renamed.length) && acc && pipeline?.id) {
+      // PostgreSQL: the save itself carries the moves (PATCH .../pipelines/:id { moves }); the server starts the job in
+      // the same transaction and answers its actionId.
+      if ((moves.length || renamed.length) && acc && pipeline?.id && !usesPgOpportunities(acc)) {
         job = await startPipelineJob({
           accountId: acc, op: "stage_changes", pipelineId: pipeline.id, moves,
           renamed: renamed.map((r) => ({ before: { id: r.before.id, name: r.before.name }, after: { id: r.after.id, name: r.after.name } })),
@@ -229,7 +232,8 @@ export default function PipelineManagerModal({
         });
       }
       // 2. Save the pipeline.
-      await onSavePipeline?.({ id: pipeline.id, name, stages, lost_reasons: lostReasonsToSave() });
+      const saved = await onSavePipeline?.({ id: pipeline.id, name, stages, lost_reasons: lostReasonsToSave(), ...(usesPgOpportunities(acc) ? { moves } : {}) });
+      if (!job && saved?.actionId) job = { actionId: saved.actionId };
       if (job?.actionId) {
         toast.success(moves.length ? "Pipeline saved. Moving the opportunities of deleted stages on the server." : "Pipeline saved. Updating the stage name on its opportunities on the server.", {
           description: "Follow it under Bulk Actions. You can close this window.",

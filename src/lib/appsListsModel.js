@@ -3,18 +3,18 @@
  * dashboard totals. Pure: no Firebase, no "@/" imports (tests/apps-lists.test.js). The HTTP side is src/lib/appsLists.js.
  *
  * Which backend: the module flags of src/lib/appsApiModel.js (VITE_AI_BACKEND, VITE_REPUTATION_BACKEND,
- * VITE_LIVECHAT_BACKEND, per sub-account, after its contacts); the dashboard follows VITE_TENANCY_BACKEND (the admin
- * module serves GET /v1/accounts/:a/dashboard) and the sub-account's contacts (it counts contacts and deals in SQL).
+ * VITE_LIVECHAT_BACKEND, per sub-account, after its contacts); the dashboard follows the sub-account's contacts: once
+ * they are on PostgreSQL, GET /v1/accounts/:a/dashboard counts contacts, tasks and deals in SQL (the admin module
+ * serves it whatever VITE_TENANCY_BACKEND says: it reads the tenancy rows the API always has).
  * Default everywhere: Firestore, exactly as before.
  */
 import { appsBackendFor } from "./appsApiModel.js";
 import { contactsBackendFor } from "./contactsApiModel.js";
-import { tenancyOnPostgres } from "./tenancyApiModel.js";
 
 /** "postgres" | "firestore" for a page's lists. kind: ai | reputation | livechat | dashboard. */
 export function listsBackendFor(kind, accountId, env = {}) {
   if (kind === "dashboard") {
-    if (!accountId || !tenancyOnPostgres(env)) return "firestore";
+    if (!accountId) return "firestore";
     return contactsBackendFor(accountId, env) === "postgres" ? "postgres" : "firestore";
   }
   return appsBackendFor(kind, accountId, env);
@@ -102,5 +102,24 @@ export function dashboardTotalsFrom(res, { withDeals = true } = {}) {
       lostCount: of("lost").n, lostValue: of("lost").v,
       abandonedCount: of("abandoned").n, abandonedValue: of("abandoned").v,
     },
+  };
+}
+
+/**
+ * GET /dashboard -> the numbers AccountDashboard otherwise counts in Firestore: contacts by status (accountStatsModel
+ * STATUS_KEYS), new contacts in the last 30 days vs the 30 before ({ current, previous }, reportData.periodTotals
+ * shape), the open tasks and the contact total.
+ */
+export function dashboardNumbersFrom(res) {
+  const c = res?.contacts || {};
+  const by = c.byStatus && typeof c.byStatus === "object" ? c.byStatus : {};
+  const total = Number(c.total) || 0;
+  const status = { lead: 0, prospect: 0, customer: 0, churned: 0, unqualified: 0 };
+  for (const k of Object.keys(status)) status[k] = Number(by[k]) || 0;
+  return {
+    total,
+    status,
+    created: { current: Number(c.new30) || 0, previous: Number(c.prev30) || 0 },
+    pendingTasks: res?.tasks && Number.isFinite(Number(res.tasks.pending)) ? Number(res.tasks.pending) : null,
   };
 }

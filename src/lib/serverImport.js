@@ -13,6 +13,7 @@ import { httpsCallable } from "@/lib/callable";
 import { runPool, withRetry } from "@/lib/importRun";
 import { importTransport } from "@/lib/contactsWrite";
 import { membersImportTransport, usesPgMemberships } from "@/lib/sitesApi";
+import { oppImportTransport, usesPgOpportunities } from "@/lib/opportunitiesApi";
 
 const PART_ROWS = 1000;
 const PART_BYTES = 900 * 1000;
@@ -66,8 +67,9 @@ function holdTab() {
 export async function sendImportToServer({ accountId, kind, start, rows, onSent = null, shouldStop = null }) {
   const release = holdTab();
   let actionId = null;
-  // Company imports of a sub-account on PostgreSQL go to the VPS API (contactsWrite.js); the others to bulkJobs.
-  const t = kind === "company_import" ? importTransport(accountId, "companies") : kind === "members_import" && usesPgMemberships(accountId) ? membersImportTransport(accountId) : {
+  // Company, members and opportunity imports of a sub-account on PostgreSQL go to the VPS API; the others to bulkJobs.
+  const t = kind === "company_import" ? importTransport(accountId, "companies") : kind === "members_import" && usesPgMemberships(accountId) ? membersImportTransport(accountId)
+    : kind === "opp_import" && usesPgOpportunities(accountId) ? oppImportTransport(accountId) : {
     start: (data) => call({ action: `${kind}_start`, accountId, ...data }),
     rows: (id, part, rows) => call({ action: `${kind}_rows`, accountId, actionId: id, part, rows }),
     commit: (id, parts) => call({ action: `${kind}_commit`, accountId, actionId: id, parts }),

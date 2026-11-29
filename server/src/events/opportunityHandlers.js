@@ -8,8 +8,13 @@
  *                      opportunity_value (open deals), opportunity_stage and pipeline (newest open deal), kept in
  *                      contacts.extra (syncDealToContact). Written with the outbox suppressed, like the Firebase sync that
  *                      never touched watched fields: it must not look like a contact edit to workflows.
+ *   deal_activity      a person's stage move / status change / new deal / board undo -> the opportunity's timeline
+ *                      entry (Activity type "opportunity", deal_id), which the Firebase browser wrote itself
+ *                      (lib/dealActivityModel.js); ids opp_<event>_<n>, so a retried event writes it once.
  * The workflow engine (branch `workflows`) consumes deal.stage_changed / status_changed / assigned itself.
  */
+import { dealActivityEntries } from "../lib/dealActivityModel.js";
+
 const ACTIONS = { created: "create", updated: "update", deleted: "delete" };
 
 export const dealAuditHandler = {
@@ -77,4 +82,39 @@ export const dealRollupHandler = {
   },
 };
 
-export const opportunityEventHandlers = [dealAuditHandler, dealContactSyncHandler, dealRollupHandler];
+const ACTIVITY_FIELDS = ["stage_id", "pipeline_id", "status"];
+
+export const dealActivityHandler = {
+  name: "deal_activity",
+  topics: ["deal.created", "deal.updated"],
+  async handle(ev, tx) {
+    const a = ev.actor || {};
+    if (a.type !== "user" || !a.id || a.source === "bulk") return;
+    if (ev.topic === "deal.updated" && !(ev.changed || []).some((k) => ACTIVITY_FIELDS.includes(k))) return;
+    const after = ev.after;
+    const before = ev.topic === "deal.created" ? null : ev.before;
+    if (!after) return;
+    let names = null;
+    const pipelineName = (id) => names?.get(id) || null;
+    if (before && (before.pipeline_id || null) !== (after.pipeline_id || null) && after.pipeline_id) {
+      const { rows } = await tx.query("SELECT id, name FROM pipelines WHERE sub_account_id = $1 AND id = $2", [ev.sub_account_id, after.pipeline_id]);
+      names = new Map(rows.map((r) => [r.id, r.name]));
+    }
+    const entries = dealActivityEntries(before, after, { undo: a.undo === true, pipelineName });
+    if (!entries.length) return;
+    const { rows: who } = await tx.query("SELECT email::text AS email FROM users WHERE id = $1", [a.id]);
+    for (const [i, e] of entries.entries()) {
+      const data = {
+        ...(e.extra || {}), deal_id: ev.entity_id, pipeline_id: (e.extra && "pipeline_id" in e.extra) ? e.extra.pipeline_id : after.pipeline_id || null,
+        contact_name: after.contact_name || "", owner_email: who[0]?.email || null, owner_uid: a.id,
+      };
+      await tx.query(
+        `INSERT INTO activities (id, sub_account_id, agency_id, contact_id, type, status, title, body, sender_id, data, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'opportunity', 'completed', $5, $6, $7, $8, $9, $9) ON CONFLICT (id) DO NOTHING`,
+        [`opp_${ev.id}_${i}`, ev.sub_account_id, after.agency_id || null, after.contact_id || null, e.title.slice(0, 500), e.description, a.id, JSON.stringify(data), ev.created_at],
+      );
+    }
+  },
+};
+
+export const opportunityEventHandlers = [dealAuditHandler, dealContactSyncHandler, dealRollupHandler, dealActivityHandler];

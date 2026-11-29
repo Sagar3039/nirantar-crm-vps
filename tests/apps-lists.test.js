@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   listsBackendFor, LIST_PATHS, aiAgentsFrom, newestItemsFrom, pendingSuggestionsFor, reviewsFrom, reviewRequestsFrom,
-  reputationSettingsFrom, reviewBody, chatWidgetsFrom, chatWidgetBody, chatSessionFrom, dashboardTotalsFrom,
+  reputationSettingsFrom, reviewBody, chatWidgetsFrom, chatWidgetBody, chatSessionFrom, dashboardTotalsFrom, dashboardNumbersFrom,
 } from "../src/lib/appsListsModel.js";
 
 const API = "https://srv.example.test/api";
@@ -18,7 +18,7 @@ test("Firestore stays the default for every page; each moves with its own flag",
   }
   assert.equal(listsBackendFor("ai", "S1", { ...PG, VITE_AI_BACKEND: "firestore" }), "firestore");
   assert.equal(listsBackendFor("reputation", "S1", { ...PG, VITE_AI_BACKEND: "firestore" }), "postgres");
-  assert.equal(listsBackendFor("dashboard", "S1", { ...PG, VITE_TENANCY_BACKEND: "firestore" }), "firestore", "dashboard = admin module flag");
+  assert.equal(listsBackendFor("dashboard", "S1", { ...PG, VITE_TENANCY_BACKEND: "firestore" }), "postgres", "the dashboard follows the sub-account, not the tenancy switch");
   assert.equal(listsBackendFor("dashboard", "S1", { ...PG, VITE_AI_BACKEND: "firestore", VITE_REPUTATION_BACKEND: "", VITE_LIVECHAT_BACKEND: "" }), "postgres");
   assert.equal(listsBackendFor("dashboard", null, PG), "firestore");
   assert.equal(listsBackendFor("ai", "S2", { ...PG, VITE_APPS_PG_ACCOUNTS: "S1" }), "firestore");
@@ -79,4 +79,15 @@ test("dashboard: the server's numbers -> the page's aggregation shape", () => {
   });
   assert.deepEqual(dashboardTotalsFrom(res, { withDeals: false }), { contactCount: 120, deals: null });
   assert.deepEqual(dashboardTotalsFrom({}), { contactCount: 0, deals: { dealCount: 0, dealValue: 0, wonCount: 0, wonValue: 0, lostCount: 0, lostValue: 0, abandonedCount: 0, abandonedValue: 0 } });
+});
+
+test("dashboard: status chart, new contacts and open tasks from the server", () => {
+  const res = { contacts: { total: 120, byStatus: { lead: 100, customer: 20 }, new30: 5, prev30: 3 }, tasks: { pending: 7 } };
+  assert.deepEqual(dashboardNumbersFrom(res), {
+    total: 120,
+    status: { lead: 100, prospect: 0, customer: 20, churned: 0, unqualified: 0 },
+    created: { current: 5, previous: 3 },
+    pendingTasks: 7,
+  });
+  assert.equal(dashboardNumbersFrom({}).pendingTasks, null, "unknown, not 0");
 });

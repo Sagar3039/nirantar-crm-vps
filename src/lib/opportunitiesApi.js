@@ -5,7 +5,7 @@
  * "Only assigned data" is applied by the server, so no owner / follower query split is needed here.
  */
 import { pgRequest as request, subscribeAccount } from "@/lib/contactsApi";
-import { condsToQuery, dealWriteBody, opportunitiesBackendFor } from "@/lib/opportunitiesApiModel";
+import { condsToQuery, dealWriteBody, opportunitiesBackendFor, undoPatchBody } from "@/lib/opportunitiesApiModel";
 import { backendEnv } from "./backendEnv.js";
 
 // One backend switch for every module (src/lib/backendEnv.js): the runtime list served by the API.
@@ -65,12 +65,19 @@ export function pgSubscribePipelines(accountId, onChange, onError) {
   return live(accountId, ["pipeline"], async () => (await request("GET", `${acc(accountId)}/pipelines`)).pipelines || [], onChange, onError);
 }
 
+export const pgListPipelines = async (accountId) => (await request("GET", `${acc(accountId)}/pipelines`)).pipelines || [];
 export const pgBoard = (accountId, pipelineId, query = {}) => request("GET", `${acc(accountId)}/pipelines/${enc(pipelineId)}/board`, { query });
 
 /* ---- writes ---------------------------------------------------------------------------------------------------- */
 
 export const pgCreateDeal = async (accountId, fields) => (await request("POST", `${acc(accountId)}/deals`, { body: dealWriteBody(fields) })).deal;
 export const pgUpdateDeal = async (accountId, id, fields) => (await request("PATCH", `${acc(accountId)}/deals/${enc(id)}`, { body: dealWriteBody(fields) })).deal;
+/** The board's Undo: the reverted fields and the times they had (restore_times), so the dates go back too. */
+export const pgUndoDeal = async (accountId, id, patch, exact) => (await request("PATCH", `${acc(accountId)}/deals/${enc(id)}`, { body: undoPatchBody(dealWriteBody(patch), exact) })).deal;
+/** The opportunity window's Activity tab (entries the server writes for moves / status changes / new deals). */
+export const pgDealActivity = async (accountId, id) => (await request("GET", `${acc(accountId)}/deals/${enc(id)}/activity`)).activities || [];
+/** Board card signals for up to 300 contacts: { activities, tasks, appointments, states } (null = not readable). */
+export const pgCardSignals = (accountId, contactIds) => request("POST", `${acc(accountId)}/deals/card-signals`, { body: { contact_ids: contactIds } });
 export const pgMoveDeal = async (accountId, id, { stage_id, pipeline_id }) => (await request("POST", `${acc(accountId)}/deals/${enc(id)}/move`, { body: { stage_id, pipeline_id } })).deal;
 export const pgDeleteDeal = (accountId, id) => request("DELETE", `${acc(accountId)}/deals/${enc(id)}`);
 
@@ -84,3 +91,14 @@ export const pgDeletePipeline = (accountId, id) => request("DELETE", `${acc(acco
 export const pgStartDealsJob = (accountId, body) => request("POST", `${acc(accountId)}/jobs/opportunities`, { body });
 export const pgStartPipelineMove = (accountId, body) => request("POST", `${acc(accountId)}/jobs/pipelines`, { body: { op: "move_pipeline", ...body } });
 export const pgStartOpportunityImport = (accountId, body) => request("POST", `${acc(accountId)}/jobs/opportunity-imports`, { body });
+
+/** serverImport.sendImportToServer transport of an opportunity import on PostgreSQL (generic job rows / commit / cancel). */
+export function oppImportTransport(accountId) {
+  return {
+    start: (start) => pgStartOpportunityImport(accountId, start),
+    rows: (id, part, rows) => request("POST", `${acc(accountId)}/jobs/${enc(id)}/rows`, { body: { part, rows } }),
+    commit: (id, parts) => request("POST", `${acc(accountId)}/jobs/${enc(id)}/commit`, { body: { parts } }),
+    cancel: (id) => request("POST", `${acc(accountId)}/jobs/${enc(id)}/cancel`, { body: {} }),
+  };
+}
+export const pgGetAccountJob = async (accountId, id) => (await request("GET", `${acc(accountId)}/jobs/${enc(id)}`)).job;
