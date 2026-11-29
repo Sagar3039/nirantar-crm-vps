@@ -267,6 +267,16 @@ test("streaming: SSE deltas, a fallback resets the partial text, refusal is repo
   assert.equal(j.json().status, "refused");
 });
 
+test("streaming over a real socket (not inject): the whole text arrives, no early abort", async () => {
+  next = { text: "A complete streamed answer over HTTP." };
+  const address = await app.listen({ port: 0, host: "127.0.0.1" });
+  const res = await fetch(`${address}/v1/accounts/S1/ai-assist/run`, { method: "POST", headers: { ...auth("staff"), "content-type": "application/json" }, body: JSON.stringify({ action: "expand", text: "short", surface: "general", stream: true }) });
+  assert.equal(res.status, 200);
+  const ev = events(await res.text());
+  assert.equal(ev.at(-1).event, "done", JSON.stringify(ev.at(-1)));
+  assert.equal(ev.at(-1).data.text, next.text);
+});
+
 test("API errors void the authorization; typed SDK errors map to clear messages", async () => {
   meterCalls.length = 0;
   next = { status: 500 };

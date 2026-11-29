@@ -421,7 +421,8 @@ export function aiAssistRoutes(api, { pool, guard, HttpError, config = {}, env =
     }
     // Server-sent events over this POST (EventSource cannot POST): the browser reads the body as a stream.
     const abort = new AbortController();
-    req.raw.on("close", () => { if (!reply.raw.writableEnded) abort.abort(); });
+    // The response's "close" (not the request's, which fires once the body is read) = the browser went away.
+    reply.raw.on("close", () => { if (!reply.raw.writableFinished) abort.abort(); });
     reply.hijack();
     const raw = reply.raw;
     raw.writeHead(200, { ...reply.getHeaders(), "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no", connection: "keep-alive" });
