@@ -30987,6 +30987,6 @@
   "requests": 5342,
   "retries": 6,
   "errors": 0,
-  "location": "outside git (see docs/vps/INVENTORY.md)"
+  "dir": "C:\\nirantar-migration-data\\firestore\\2026-11-29T02-57-15"
  }
 }

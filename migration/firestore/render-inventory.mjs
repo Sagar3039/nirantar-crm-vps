@@ -31,7 +31,7 @@ if (exportDir) {
   };
   for (const c of inv.collections) fold(c, c.name);
   for (const c of inv.subcollections) fold(c, `_group.${c.name}`);
-  inv.export = { finishedAt: summary.updatedAt, totals: summary.totals, runSeconds: summary.runSeconds, requests: summary.requests, retries: summary.retries, errors: summary.errors.length, location: 'outside git (see docs/vps/INVENTORY.md)' };
+  inv.export = { finishedAt: summary.updatedAt, totals: summary.totals, runSeconds: summary.runSeconds, requests: summary.requests, retries: summary.retries, errors: summary.errors.length, dir: path.resolve(exportDir) };
 }
 
 // Re-apply key redaction to every schema path (defence in depth: schema files may come from an older redaction rule).

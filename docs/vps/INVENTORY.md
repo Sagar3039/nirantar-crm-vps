@@ -144,7 +144,7 @@ Scope column: `sub-account` = a sub-account id field (`sub_account_id` / `accoun
 ## Export
 
 - Tool: `node migration/firestore/export.mjs` (read-only, resumable per collection via `<name>.checkpoint.json`, ≤ 400 docs/s, retries 429/5xx with backoff).
-- Location: `(see summary)` — **outside any git repo**; contains real customer data (PII). Do not commit, upload or share. `.gitignore` also blocks `*.ndjson`, checkpoints and `nirantar-migration-data/`.
+- Location: `C:\nirantar-migration-data\firestore\2026-11-29T02-57-15` — **outside any git repo**; contains real customer data (PII). Do not commit, upload or share. `.gitignore` also blocks `*.ndjson`, checkpoints and `nirantar-migration-data/`.
 - Format: one NDJSON file per top-level collection (`<Collection>.ndjson`) and per subcollection group (`_group.<sub>.ndjson`); one line per document `{"path","id","createTime","updateTime","data"}`; timestamps → ISO strings, references → `Coll/id` paths, geopoints → `{latitude,longitude}`, bytes → base64. `summary.json` has counts/bytes/time per file; `<key>.schema.json` the full field schema.
 
 ## Field schema per collection
