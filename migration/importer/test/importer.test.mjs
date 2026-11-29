@@ -91,6 +91,17 @@ function fixtures() {
     ],
     Form: [rec("Form", "F1", { sub_account_id: "S1", name: "Contact us", status: "published", steps: [{ id: "st", fields: [] }], settings: { notify_emails: ["o@example.test"] }, submission_count: 2, created_at: T0, updated_at: T0 })],
     CustomField: [rec("CustomField", "cf1", { sub_account_id: "S1", field_name: "Budget", field_type: "number", object_type: "contact" }), rec("CustomField", "cf2", { field_name: "Shared", field_type: "text" })],
+    Site: [rec("Site", "site1", { sub_account_id: "S1", type: "funnel", name: "Webinar", slug: "webinar", status: "published", pages: [{ id: "p1", name: "Home", sections: [] }], published_slug: "webinar", created_at: T0, updated_at: T0, template: "webinar" }),
+      rec("Site", "site9", { sub_account_id: "GONE", type: "funnel", name: "Orphan" })],
+    SitePage: [rec("SitePage", "site1_p1", { sub_account_id: "S1", site_id: "site1", page_id: "p1", site_slug: "webinar", name: "Home", slug: "home", published: true, published_at: T0, views: 5, daily: { "2026-01-02": { views: 5 } } })],
+    SiteSlug: [rec("SiteSlug", "S1__webinar", { sub_account_id: "S1", site_id: "site1", slug: "webinar", first_page_slug: "home", pages: { home: "p1" }, nav: [{ name: "Home", slug: "home" }] })],
+    SiteDomain: [rec("SiteDomain", "www.webinar.test", { sub_account_id: "S1", site_id: "site1", site_slug: "webinar", domain: "www.webinar.test", verified: true, requested_at: T0 })],
+    Course: [rec("Course", "c1", { sub_account_id: "S1", title: "Yoga", status: "published", order: 2, created_at: T0 })],
+    Lesson: [rec("Lesson", "l1", { sub_account_id: "S1", course_id: "c1", title: "Breathe", drip_days: 2, files: [{ name: "n", url: URL_TOKEN }], created_at: T0 })],
+    Offer: [rec("Offer", "o1", { sub_account_id: "S1", name: "Gold", course_ids: ["c1"], price_type: "free", status: "active", created_at: T0 })],
+    Member: [rec("Member", "m1", { sub_account_id: "S1", email: "Asha@Example.test", uid: "fbuid1", status: "active", created_at: T0 })],
+    MemberAccess: [rec("MemberAccess", "m1_o1", { sub_account_id: "S1", member_id: "m1", offer_id: "o1", course_ids: ["c1"], source: "purchase", transaction_id: "tx1", created_at: T0, revoked_at: null })],
+    LessonProgress: [rec("LessonProgress", "m1_l1", { sub_account_id: "S1", member_id: "m1", course_id: "c1", lesson_id: "l1", completed_at: T0 })],
   };
 }
 
@@ -218,7 +229,7 @@ test("load: every table filled, no outbox events, recycle bin, tags, tenancy", a
   assert.deepEqual(await getLocks(db, "S2"), { users: false, all: true });
   // Firestore updateTime kept per document for the delta pass
   const ver = (await db.query("SELECT collection, count(*)::int n, min(update_time) t FROM import_doc_versions GROUP BY 1 ORDER BY 1")).rows;
-  assert.deepEqual(ver.map((v) => `${v.collection}:${v.n}`), ["Activity:4", "Agency:2", "Automation:1", "AutomationRun:1", "AutomationVersion:1", "CallRecording:1", "Company:1", "Contact:4", "ConversationState:1", "CustomField:2", "Deal:2", "Form:1", "Pipeline:2", "RecycleBin:2", "ScheduledMessage:1", "SmsInboundSeen:1", "SubAccount:2", "SystemSettings:1", "TenantLock:1", "TwilioCredentials:2", "Users:1"]);
+  assert.deepEqual(ver.map((v) => `${v.collection}:${v.n}`), ["Activity:4", "Agency:2", "Automation:1", "AutomationRun:1", "AutomationVersion:1", "CallRecording:1", "Company:1", "Contact:4", "ConversationState:1", "Course:1", "CustomField:2", "Deal:2", "Form:1", "Lesson:1", "LessonProgress:1", "Member:1", "MemberAccess:1", "Offer:1", "Pipeline:2", "RecycleBin:2", "ScheduledMessage:1", "Site:1", "SiteDomain:1", "SitePage:1", "SiteSlug:1", "SmsInboundSeen:1", "SubAccount:2", "SystemSettings:1", "TenantLock:1", "TwilioCredentials:2", "Users:1"]);
   assert.equal(ver[0].t.toISOString(), T0);
   const logo = (await db.query("SELECT logo_url FROM sub_accounts WHERE id = 'S1'")).rows[0].logo_url;
   assert.equal(logo, "/api/v1/files/accounts/S1/media/root/pic%201.png");
@@ -349,4 +360,25 @@ test("conversations, workflows, opportunities and intake: secrets sealed, pendin
   assert.equal(v.more.Activity.db, 4);
   assert.equal(v.more.Automation.export, 1);
   assert.equal(v.activitySample.identical, v.activitySample.size);
+});
+
+test("sites and memberships: published pages, slugs, verified domains, content, members and grants (legacy transaction_id folded)", async () => {
+  const r = await runLoad({ ...base(), only: "tenancy,sites,memberships" }, quiet);
+  const db = pg.pool;
+  assert.equal(r.outboxEventsWritten, 0);
+  assert.equal(r.collections.Site.accepted, 1);
+  assert.equal(r.collections.Site.rejected["sub-account not in the SubAccount export"], 1);
+  const site = (await db.query("SELECT * FROM sites WHERE id = 'site1'")).rows[0];
+  assert.equal(site.data.template, "webinar");
+  assert.equal((await db.query("SELECT views FROM site_pages WHERE id = 'site1_p1'")).rows[0].views, 5);
+  assert.equal((await db.query("SELECT verified FROM site_domains WHERE domain = 'www.webinar.test'")).rows[0].verified, true);
+  assert.equal((await db.query("SELECT first_page_slug FROM site_slugs WHERE sub_account_id = 'S1' AND slug = 'webinar'")).rows[0].first_page_slug, "home");
+  const lesson = (await db.query("SELECT * FROM lessons WHERE id = 'l1'")).rows[0];
+  assert.equal(lesson.drip_days, 2);
+  assert.match(lesson.files[0].url, /^\/api\/v1\/files\/accounts\/S1\//, "storage links rewritten");
+  assert.equal((await db.query("SELECT email FROM members WHERE id = 'm1'")).rows[0].email, "asha@example.test");
+  assert.deepEqual((await db.query("SELECT transaction_ids FROM member_access WHERE id = 'm1_o1'")).rows[0].transaction_ids, ["tx1"]);
+  assert.equal((await db.query("SELECT count(*)::int n FROM lesson_progress")).rows[0].n, 1);
+  const again = await runLoad({ ...base(), only: "sites,memberships" }, quiet);
+  assert.equal(again.collections.Member.accepted, 1);
 });

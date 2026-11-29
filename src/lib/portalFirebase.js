@@ -11,6 +11,8 @@ import { firebaseConfig } from "@/lib/firebase";
 import { startAppCheck } from "@/lib/appCheck";
 import { regionFor } from "@/lib/callable";
 import { portalErrorFrom, errorCode, shouldRefreshToken, isTransientError } from "@/pages/portal/portalModel";
+import { membershipsBackendFor, portalCallRequest } from "@/lib/sitesApiModel";
+import { apiError, apiUrl } from "@/lib/contactsApiModel";
 
 const APP_NAME = "member-portal";
 const useEmulator = import.meta.env?.VITE_USE_FIREBASE_EMULATOR === "true";
@@ -46,8 +48,34 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
  * - `retryTransient`: retry once after a network blip. Only for calls that are safe to run twice.
  * Errors come back with a readable `message` and a bare `code` ("permission-denied", ...).
  */
+/**
+ * VITE_MEMBERSHIPS_BACKEND=postgres for this portal's sub-account: the same calls go to the VPS API (server/src/
+ * memberships/routes.js) with the member's ID token. "authEmail" (member_link) answers "unavailable" there, so the
+ * portal falls back to Firebase Auth e-mailing its own sign-in link (the VPS cannot mint one: DECISIONS.md #9).
+ */
+async function vpsCall(name, data) {
+  if (name === "authEmail") throw Object.assign(new Error("unavailable"), { code: "unavailable" });
+  const r = portalCallRequest(name, data);
+  if (!r) throw Object.assign(new Error(`${name} is not available on the VPS.`), { code: "unimplemented" });
+  const headers = r.body !== undefined ? { "content-type": "application/json" } : {};
+  if (r.auth) {
+    const user = portalAuth.currentUser;
+    if (!user) throw Object.assign(new Error("Sign in to open your courses."), { code: "unauthenticated" });
+    headers.authorization = `Bearer ${await user.getIdToken()}`;
+  }
+  let res;
+  try {
+    res = await fetch(apiUrl(import.meta.env.VITE_CRM_API_URL, r.path), { method: r.method, headers, body: r.body !== undefined ? JSON.stringify(r.body) : undefined });
+  } catch {
+    throw Object.assign(new Error("unavailable"), { code: "unavailable" });
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw apiError(res.status, body);
+  return body;
+}
+
 export async function portalCall(name, data, { retryTransient = false } = {}) {
-  const run = async () => (await httpsCallable(functionsFor(name), name)(data)).data;
+  const run = async () => (membershipsBackendFor(data?.accountId, import.meta.env || {}) === "postgres" ? vpsCall(name, data) : (await httpsCallable(functionsFor(name), name)(data)).data);
   try {
     return await run();
   } catch (err) {

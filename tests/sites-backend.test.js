@@ -1,0 +1,45 @@
+/** The sites / memberships backend flags and request mapping (src/lib/sitesApiModel.js), and that the screens route through them. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { sitesBackendFor, membershipsBackendFor, membershipListRequest, applyRest, membershipCallRequest, portalCallRequest } from "../src/lib/sitesApiModel.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const src = (p) => readFileSync(path.join(root, p), "utf8");
+const API = { VITE_CRM_API_URL: "https://api.example.test" };
+
+test("Firestore stays the default; each module has its own flag and account list", () => {
+  assert.equal(sitesBackendFor("S1", {}), "firestore");
+  assert.equal(sitesBackendFor("S1", { VITE_SITES_BACKEND: "postgres" }), "firestore", "no API URL -> no switch");
+  assert.equal(sitesBackendFor("S1", { ...API, VITE_SITES_BACKEND: "postgres" }), "postgres");
+  assert.equal(membershipsBackendFor("S1", { ...API, VITE_SITES_BACKEND: "postgres" }), "firestore");
+  const only = { ...API, VITE_MEMBERSHIPS_BACKEND: "postgres", VITE_MEMBERSHIPS_PG_ACCOUNTS: "S1, S9" };
+  assert.equal(membershipsBackendFor("S9", only), "postgres");
+  assert.equal(membershipsBackendFor("S2", only), "firestore");
+});
+
+test("list / callable / portal requests map to the VPS routes", () => {
+  const r = membershipListRequest("Lesson", { sub_account_id: "S1", course_id: "c1", module_id: "m1", type: "video" });
+  assert.equal(r.path, "/v1/accounts/S1/memberships/content/Lesson");
+  assert.deepEqual(r.query, { course_id: "c1", module_id: "m1" });
+  assert.deepEqual(applyRest([{ type: "video" }, { type: "text" }], r.rest), [{ type: "video" }]);
+  assert.equal(membershipListRequest("MemberAccess", { sub_account_id: "S1", offer_id: "o1" }).path, "/v1/accounts/S1/memberships/offers/o1/grants");
+  assert.equal(membershipListRequest("Member", { sub_account_id: "S1" }), null);
+  assert.equal(membershipListRequest("Offer", {}), null);
+  assert.deepEqual(membershipCallRequest("membershipsStaff", { accountId: "S1", action: "deleteContent", kind: "module", id: "m1" }), { method: "DELETE", path: "/v1/accounts/S1/memberships/content/CourseModule/m1" });
+  assert.equal(membershipCallRequest("memberGrantAccess", { accountId: "S1" }).path, "/v1/accounts/S1/memberships/grant");
+  assert.equal(membershipCallRequest("membershipsStaff", { accountId: "S1", action: "importMembers" }), null);
+  assert.deepEqual(portalCallRequest("memberMarkLessonComplete", { accountId: "S1", lessonId: "l1", completed: false }), { method: "POST", path: "/v1/portal/S1/lessons/l1/complete", body: { completed: false }, auth: true });
+  assert.equal(portalCallRequest("memberPortalInfo", { accountId: "S1" }).auth, false);
+});
+
+test("the sites, forms and memberships screens route through the flag", () => {
+  for (const f of ["src/pages/account/AccountSites.jsx", "src/components/sites/SiteEditor.jsx", "src/components/sites/FormBuilder.jsx", "src/components/sites/FormSubmissions.jsx"]) {
+    assert.match(src(f), /sitesPg\.usesPgSites\(accountId\)/, f);
+  }
+  assert.match(src("src/components/marketing/memberships/membershipsApi.js"), /usesPgMemberships/);
+  assert.match(src("src/lib/portalFirebase.js"), /membershipsBackendFor\(/);
+  assert.match(src("src/lib/serverImport.js"), /membersImportTransport/);
+});

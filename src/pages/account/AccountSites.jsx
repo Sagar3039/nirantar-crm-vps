@@ -22,6 +22,7 @@ import { defaultSite, templateSite, SITE_TEMPLATES, isExternalLink, sitePath, sl
 import { defaultForm, newStep, newField, uid } from "@/components/sites/formModel";
 import { copyText } from "@/components/sites/editorControls";
 import ChatWidgetSettings from "@/components/settings/subaccount/ChatWidgetSettings";
+import * as sitesPg from "@/lib/sitesApi";
 
 const inputCls = cn(fieldClass, "h-9");
 const nowIso = () => new Date().toISOString();
@@ -74,6 +75,21 @@ export default function AccountSites() {
 
   const load = useCallback(async () => {
     setLoadError("");
+    if (sitesPg.usesPgSites(accountId)) {
+      // VITE_SITES_BACKEND=postgres: sites, page counters and forms from the VPS API.
+      try {
+        const [s, f] = await Promise.all([sitesPg.listSites(accountId), sitesPg.listForms(accountId)]);
+        setSites(s.sites || []);
+        setStats(s.stats || {});
+        setForms(f);
+      } catch (err) {
+        console.error(err);
+        setSites((x) => x || []);
+        setForms((x) => x || []);
+        setLoadError(err?.code === "permission-denied" ? "You do not have access to sites in this sub-account." : "Could not load sites. Refresh to try again.");
+      }
+      return;
+    }
     try {
       const [s, f] = await Promise.all([
         getDocs(query(collection(db, "Site"), where("sub_account_id", "==", accountId))),
@@ -136,7 +152,7 @@ export default function AccountSites() {
       const base = { sub_account_id: accountId, created_at: nowIso(), updated_at: nowIso(), created_by: auth.currentUser?.uid || null };
       if (createOpen === "form") {
         const data = { ...(createKind === "survey" ? surveyStarter(name) : defaultForm(name)), ...base };
-        const ref = await addDoc(collection(db, "Form"), data);
+        const ref = sitesPg.usesPgSites(accountId) ? await sitesPg.createForm(accountId, data) : await addDoc(collection(db, "Form"), data);
         toast.success(`${createKind === "survey" ? "Survey" : "Form"} created`);
         openEditor("form", ref.id);
       } else {
@@ -144,7 +160,7 @@ export default function AccountSites() {
         const used = new Set((sites || []).map((s) => s.slug).filter(Boolean));
         let slug = site.slug;
         for (let n = 2; used.has(slug); n++) slug = `${site.slug}-${n}`;
-        const ref = await addDoc(collection(db, "Site"), { ...site, slug, ...base });
+        const ref = sitesPg.usesPgSites(accountId) ? await sitesPg.createSite(accountId, { ...site, slug }) : await addDoc(collection(db, "Site"), { ...site, slug, ...base });
         toast.success(`${createOpen === "funnel" ? "Funnel" : "Website"} created`);
         openEditor("site", ref.id);
       }
@@ -167,8 +183,11 @@ export default function AccountSites() {
     });
     if (!ok) return;
     try {
-      if (!external && site.status === "published") await httpsCallable(functions, "unpublishSite")({ accountId, siteId: site.id });
-      await deleteDoc(doc(db, "Site", site.id));
+      if (sitesPg.usesPgSites(accountId)) await sitesPg.deleteSite(accountId, site.id); // also takes it offline
+      else {
+        if (!external && site.status === "published") await httpsCallable(functions, "unpublishSite")({ accountId, siteId: site.id });
+        await deleteDoc(doc(db, "Site", site.id));
+      }
       setSites((s) => s.filter((x) => x.id !== site.id));
       toast.success("Deleted");
     } catch (err) {
@@ -178,6 +197,17 @@ export default function AccountSites() {
   };
 
   const duplicateSite = async (site) => {
+    if (sitesPg.usesPgSites(accountId)) {
+      try {
+        const copy = await sitesPg.duplicateSite(accountId, site.id);
+        setSites((s) => [copy, ...s]);
+        toast.success("Copy created");
+      } catch (err) {
+        console.error(err);
+        toast.error("Could not duplicate. Try again.");
+      }
+      return;
+    }
     try {
       const { id: _id, status: _s, published_at: _p, published_slug: _ps, published_pages: _pp, ...rest } = site;
       const used = new Set((sites || []).map((s) => s.slug));
@@ -204,7 +234,8 @@ export default function AccountSites() {
     });
     if (!ok) return;
     try {
-      await deleteDoc(doc(db, "Form", form.id));
+      if (sitesPg.usesPgSites(accountId)) await sitesPg.deleteForm(accountId, form.id);
+      else await deleteDoc(doc(db, "Form", form.id));
       setForms((f) => f.filter((x) => x.id !== form.id));
       toast.success("Form deleted");
     } catch (err) {
@@ -217,8 +248,8 @@ export default function AccountSites() {
     try {
       const { id: _id, submission_count: _c, last_submission_at: _l, ...rest } = form;
       const data = { ...rest, name: `${form.name} (copy)`, status: "draft", submission_count: 0, created_at: nowIso(), updated_at: nowIso(), created_by: auth.currentUser?.uid || null };
-      const ref = await addDoc(collection(db, "Form"), data);
-      setForms((f) => [{ id: ref.id, ...data }, ...f]);
+      const ref = sitesPg.usesPgSites(accountId) ? await sitesPg.createForm(accountId, data) : await addDoc(collection(db, "Form"), data);
+      setForms((f) => [{ ...data, id: ref.id }, ...f]);
       toast.success("Copy created as a draft");
     } catch (err) {
       console.error(err);
@@ -233,12 +264,13 @@ export default function AccountSites() {
     if (error) return setLinkError(error);
     try {
       if (linkDialog.id) {
-        await updateDoc(doc(db, "Site", linkDialog.id), { name, url, updated_at: nowIso() });
+        if (sitesPg.usesPgSites(accountId)) await sitesPg.saveSite(accountId, linkDialog.id, { name, url });
+        else await updateDoc(doc(db, "Site", linkDialog.id), { name, url, updated_at: nowIso() });
         setSites((s) => s.map((x) => (x.id === linkDialog.id ? { ...x, name, url } : x)));
       } else {
         const data = { name, url, type: "link", sub_account_id: accountId, created_at: nowIso(), updated_at: nowIso() };
-        const ref = await addDoc(collection(db, "Site"), data);
-        setSites((s) => [{ id: ref.id, ...data }, ...s]);
+        const ref = sitesPg.usesPgSites(accountId) ? await sitesPg.createSite(accountId, { name, url, type: "link" }) : await addDoc(collection(db, "Site"), data);
+        setSites((s) => [{ ...data, id: ref.id }, ...s]);
       }
       toast.success("Link saved");
       setLinkDialog(null);

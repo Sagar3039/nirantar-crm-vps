@@ -5,6 +5,7 @@ import { collection, getDocs, limit, orderBy, query, where } from "firebase/fire
 import { ChevronDown, ChevronRight, Download, Inbox } from "lucide-react";
 import { toast } from "sonner";
 import { db } from "@/lib/firebase";
+import * as sitesPg from "@/lib/sitesApi";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Pagination, SearchInput, Section, Toolbar } from "@/components/app/kit";
 import { allFields, formatAnswer, submissionsToRows, toCsv } from "./formModel";
@@ -12,6 +13,16 @@ import { allFields, formatAnswer, submissionsToRows, toCsv } from "./formModel";
 const MAX = 2000;
 
 async function loadSubmissions(accountId, formId) {
+  if (sitesPg.usesPgSites(accountId)) {
+    const out = [];
+    let cursor = null;
+    do {
+      const r = await sitesPg.formSubmissions(accountId, formId, { cursor, limit: 200 });
+      out.push(...(r.submissions || []));
+      cursor = r.nextCursor;
+    } while (cursor && out.length < MAX);
+    return out.slice(0, MAX);
+  }
   const base = [collection(db, "FormSubmission"), where("sub_account_id", "==", accountId), where("form_id", "==", formId)];
   try {
     const snap = await getDocs(query(...base, orderBy("created_at", "desc"), limit(MAX)));

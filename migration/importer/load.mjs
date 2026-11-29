@@ -12,6 +12,8 @@
  *   workflows   Automation, AutomationVersion, AutomationRun (active runs)  -> 201_workflows.sql tables
  *   opportunities  Pipeline, Deal (+ legacy Opportunity), OpportunityView  -> 301_opportunities.sql tables
  *   intake      Form, CustomField, MetaConnection, LeadAdsForm           -> 302_public_intake.sql tables
+ *   sites       Site, SitePage, SiteSlug, SiteDomain, UrlRedirect         -> 701_sites.sql tables (lib/sites.mjs)
+ *   memberships Course, CourseModule, Lesson, Offer, Member, MemberAccess, LessonProgress -> 702_memberships.sql tables
  *   calendars   BookingCalendar, CalendarGroup, CalendarSchedule, CalendarPreferences, Appointment (blocked time too),
  *               CalendarConnections (metadata, no tokens), CalendarSecrets  -> calendar tables (lib/calendars.mjs)
  *   marketing   EmailTemplate, Campaign, CampaignRecipient, MediaFolder, MediaFile, storage manifest, suppressions (lib/marketing.mjs)
@@ -41,6 +43,7 @@ import { newStats as stepStats, loadActivities, loadConversations, loadWorkflows
 import { openTarget, connectChecked, upsertSql, runUpsert, migrate, pg, assertOutsideGit } from "./lib/db.mjs";
 import { upsertUserDoc, upsertAgencyDoc, upsertSubAccountDoc, setTenantLock, upsertPlatformSetting } from "../../server/src/repo/tenancy.js";
 import { loadCalendars } from "./lib/calendars.mjs";
+import { loadDocs, SITE_COLLECTIONS, MEMBERSHIP_COLLECTIONS } from "./lib/sites.mjs";
 import { loadMarketing } from "./lib/marketing.mjs";
 import { loadBilling } from "./lib/billing.mjs";
 
@@ -65,7 +68,7 @@ const VERSIONS_SQL = `INSERT INTO import_doc_versions (collection, id, sub_accou
     update_time = EXCLUDED.update_time, export_name = EXCLUDED.export_name, loaded_at = now()
   WHERE (import_doc_versions.update_time, import_doc_versions.sub_account_id) IS DISTINCT FROM (EXCLUDED.update_time, EXCLUDED.sub_account_id)`;
 
-export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing", "billing"];
+export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing", "billing", "sites", "memberships"];
 const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
 
 export function parseArgs(argv) {
@@ -394,6 +397,21 @@ export async function runLoad(opts, { log = console.log } = {}) {
 
     /* ---- billing and payments (lib/billing.mjs) ---- */
     if (only.includes("billing")) await loadBilling({ dir, client, readCollection, usable, report, log, onlySub, cleanValue, ctx, allowPartial });
+    /* ---- sites, memberships (lib/sites.mjs), each in one transaction ---- */
+    for (const [step, plan] of [["sites", SITE_COLLECTIONS], ["memberships", MEMBERSHIP_COLLECTIONS]]) {
+      if (!only.includes(step)) continue;
+      if (client && (await client.query("SELECT to_regclass($1) IS NULL AS missing", [step === "sites" ? "sites" : "members"])).rows[0].missing) {
+        if (opts.only && opts.only !== true) throw new Error(`The ${step} tables are missing (run the server migrations first, or --migrate).`);
+        report[`${step}Note`] = `${step} tables missing (server migrations 701/702 not applied): not loaded`;
+        log(report[`${step}Note`]);
+        continue;
+      }
+      if (client) await client.query("BEGIN");
+      try {
+        await loadDocs({ plan, client, ctx, report, usable, readCollection: (key) => readCollection(dir, key, { allowPartial }), newStats: stepStats, reject, bump, noteVersion, flushVersions, log });
+        if (client) await client.query("COMMIT");
+      } catch (e) { if (client) await client.query("ROLLBACK").catch(() => {}); throw e; }
+    }
 
     if (client) {
       report.outboxAfter = Number((await client.query("SELECT coalesce(max(id), 0) AS m FROM outbox")).rows[0].m);

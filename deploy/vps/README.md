@@ -169,6 +169,8 @@ and `/opt/nirantar/deploy/staging/.env` (`STAGING_API_TAG`). `push.sh` never cop
 | `/webhooks/*` | `api:8080` **unchanged** (Twilio webhooks, `server/src/conversations/webhooks.js`). Not stripped: Twilio signs the exact public URL and the API checks `X-Twilio-Signature` against `PUBLIC_BASE_URL` + the path. Idle until a sub-account's numbers are repointed ([docs/vps/CONVERSATIONS.md](../../docs/vps/CONVERSATIONS.md)) |
 | `/staging/webhooks/*` | `staging-api:8081` with `/staging` stripped (staging `PUBLIC_BASE_URL=https://<site>/staging`) |
 | `/api/metrics`, `/staging/api/metrics` | 404 (internal only: backend network / `docker compose exec`) |
+| `/s/*` | `api:8080` unchanged: published funnels / websites rendered with their SEO tags (`server/src/sites/public.js`) |
+| any other host (`https://` catch-all) | customers' own site domains: on-demand TLS only for hosts `GET /sitesPublic/domain-check` accepts (verified site domains); web-release files served, other paths -> `api:8080/sites-host/...` ([docs/vps/SITES.md](../../docs/vps/SITES.md)) |
 | `/healthz` | Caddy itself |
 | everything else | the web app: existing file or cleanUrls (`/pricing` -> `pricing.html`), app prefixes and extension-less paths -> `/app.html`, missing files with an extension -> `/404.html` |
 

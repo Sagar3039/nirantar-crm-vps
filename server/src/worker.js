@@ -20,6 +20,9 @@ import { startLeadAdsSweep } from "./routes/intake.js";
 import { startCalendarWorker } from "./calendars/index.js";
 import { startEmailWorker } from "./email/register.js";
 import { startBillingWorker } from "./billing/register.js";
+import { membershipEventHandlers } from "./memberships/handlers.js";
+import { MEMBERSHIP_JOB_HANDLERS } from "./memberships/jobs.js";
+import { pruneSiteVisits } from "./sites/repo.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -34,9 +37,9 @@ const connect = async () => {
 };
 // Calendars: reminders, Google / Outlook push + pull (src/calendars/index.js).
 const calendarWorker = startCalendarWorker({ pool, config: loadConfig(), log: (m) => console.warn(m) });
-const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler({ log: (m) => console.warn(`[forms] ${m}`) }), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers], log: (m) => console.warn(`[worker] ${m}`) });
+const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler({ log: (m) => console.warn(`[forms] ${m}`) }), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers, ...membershipEventHandlers({ log: (m) => console.warn(`[memberships] ${m}`) })], log: (m) => console.warn(`[worker] ${m}`) });
 await worker.start({ connect });
-const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS }, log: (m) => console.warn(`[jobs] ${m}`) });
+const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS }, log: (m) => console.warn(`[jobs] ${m}`) });
 await jobs.start({ connect });
 // Conversations context shared by the scheduled sender and the workflow SMS / WhatsApp steps (same sender rules).
 const conversationsCx = createConversationsContext({ pool, config: loadConfig() });
@@ -52,7 +55,7 @@ const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] $
 const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices
 
 const HOUR = 60 * 60 * 1000;
-const tidy = () => Promise.all([housekeeping(pool), conversationsHousekeeping(pool)])
+const tidy = () => Promise.all([housekeeping(pool), conversationsHousekeeping(pool), pruneSiteVisits(pool).then((n) => ({ siteVisitsPruned: n }))])
   .then((r) => console.log("[worker] housekeeping", Object.assign({}, ...r))).catch((e) => console.warn("[worker] housekeeping failed", e.message));
 const tidyTimer = setInterval(tidy, HOUR);
 tidy();

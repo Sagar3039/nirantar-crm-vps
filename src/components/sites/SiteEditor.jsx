@@ -15,6 +15,7 @@ import { confirmAction, promptText } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import SiteRenderer from "./SiteRenderer";
+import * as sitesPg from "@/lib/sitesApi";
 import { FONTS, PADDINGS, SECTION_LIBRARY, WIDTHS, duplicateSection, newPage, newSection, sectionDef, sitePath, slugify, videoEmbedUrl } from "./blockLibrary";
 import { uid } from "./formModel";
 import { ColorInput, ImageInput, ItemsInput, LinkInput, TextArea, TextInput, Toggle, copyText, inputCls, isoToLocalInput, localInputToIso } from "./editorControls";
@@ -39,8 +40,10 @@ function DomainPanel({ value, onChange, accountId, siteSlug }) {
     let off = false;
     setStatus(null);
     if (!domain || !valid) return undefined;
-    getDoc(doc(db, "SiteDomain", domain))
-      .then((s) => !off && setStatus(s.exists() ? (s.data().verified ? "connected" : "pending") : "unsaved"))
+    (sitesPg.usesPgSites(accountId)
+      ? sitesPg.siteDomain(accountId, domain).then((d) => (d && !d.taken ? (d.verified ? "connected" : "pending") : "unsaved"))
+      : getDoc(doc(db, "SiteDomain", domain)).then((s) => (s.exists() ? (s.data().verified ? "connected" : "pending") : "unsaved")))
+      .then((st) => !off && setStatus(st))
       .catch(() => !off && setStatus("unknown"));
     return () => { off = true; };
   }, [domain, valid]);
@@ -91,6 +94,10 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
   const [drag, setDrag] = useState(null);
 
   const loadStats = useCallback(() => {
+    if (sitesPg.usesPgSites(accountId)) {
+      sitesPg.sitePages(accountId, siteId).then((pages) => setStats(Object.fromEntries(pages.map((p) => [p.page_id, p])))).catch(() => {});
+      return;
+    }
     getDocs(query(collection(db, "SitePage"), where("sub_account_id", "==", accountId), where("site_id", "==", siteId)))
       .then((s) => setStats(Object.fromEntries(s.docs.map((d) => [d.data().page_id, d.data()]))))
       .catch(() => {});
@@ -100,9 +107,13 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
     let off = false;
     (async () => {
       try {
-        const snap = await getDoc(doc(db, "Site", siteId));
+        let data;
+        if (sitesPg.usesPgSites(accountId)) data = (await sitesPg.getSite(accountId, siteId).catch((e) => (e.status === 404 ? { site: null } : Promise.reject(e)))).site;
+        else {
+          const snap = await getDoc(doc(db, "Site", siteId));
+          data = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+        }
         if (off) return;
-        const data = snap.exists() ? { id: snap.id, ...snap.data() } : null;
         if (!data || data.sub_account_id !== accountId || !["funnel", "website"].includes(data.type)) { setMissing(true); return; }
         data.pages = Array.isArray(data.pages) && data.pages.length ? data.pages : [newPage("Home")];
         data.theme = data.theme || { font: "sans", primary: "#2563eb", background: "#ffffff", text: "#0f172a" };
@@ -115,7 +126,8 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
         if (!off) setMissing(true);
       }
     })();
-    getDocs(query(collection(db, "Form"), where("sub_account_id", "==", accountId))).then((s) => !off && setForms(s.docs.map((d) => ({ id: d.id, ...d.data() })))).catch(() => {});
+    (sitesPg.usesPgSites(accountId) ? sitesPg.listForms(accountId) : getDocs(query(collection(db, "Form"), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))))
+      .then((list) => !off && setForms(list)).catch(() => {});
     getDocs(query(collection(db, "BookingCalendar"), where("sub_account_id", "==", accountId))).then((s) => !off && setCalendars(s.docs.map((d) => ({ id: d.id, ...d.data() })))).catch(() => {});
     loadStats();
     return () => { off = true; };
@@ -245,8 +257,15 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
     if (JSON.stringify(payload).length > MAX_DOC_BYTES) { toast.error("This site is too large to save. Split long pages or remove some sections."); return false; }
     setSaving(true);
     try {
-      await updateDoc(doc(db, "Site", siteId), payload);
-      const next = { ...draft, ...payload };
+      let next;
+      if (sitesPg.usesPgSites(accountId)) {
+        const { updated_at: _u, ...body } = payload;
+        const site = await sitesPg.saveSite(accountId, siteId, body);
+        next = { ...draft, ...payload, version: site.version, updated_at: site.updated_at };
+      } else {
+        await updateDoc(doc(db, "Site", siteId), payload);
+        next = { ...draft, ...payload };
+      }
       setSaved(clone(next));
       setDraft(next);
       if (!quiet) toast.success("Site saved");
@@ -264,7 +283,7 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
     if (dirty && !(await save({ quiet: true }))) return;
     setPublishing(true);
     try {
-      const res = await httpsCallable(functions, "publishSite")({ accountId, siteId });
+      const res = sitesPg.usesPgSites(accountId) ? { data: await sitesPg.publishSite(accountId, siteId) } : await httpsCallable(functions, "publishSite")({ accountId, siteId });
       const url = `${window.location.origin}${res.data.path}`;
       setSaved((s) => ({ ...s, status: "published", published_slug: res.data.slug, published_at: new Date().toISOString() }));
       setDraft((d) => ({ ...d, status: "published", published_slug: res.data.slug }));
@@ -282,7 +301,8 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
   const unpublish = async () => {
     if (!(await confirmAction({ title: `Unpublish “${draft.name}”?`, description: "Visitors see “Page not found” until you publish again. Your pages and stats are kept.", confirmText: "Unpublish Site", tone: "danger" }))) return;
     try {
-      await httpsCallable(functions, "unpublishSite")({ accountId, siteId });
+      if (sitesPg.usesPgSites(accountId)) await sitesPg.unpublishSite(accountId, siteId);
+      else await httpsCallable(functions, "unpublishSite")({ accountId, siteId });
       setSaved((s) => ({ ...s, status: "draft" }));
       setDraft((d) => ({ ...d, status: "draft" }));
       toast.success("Site unpublished");

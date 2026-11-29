@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { collection, doc, getDoc, getDocs, query, updateDoc, where } from "firebase/firestore";
+import * as sitesPg from "@/lib/sitesApi";
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, ExternalLink, GripVertical, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { db } from "@/lib/firebase";
@@ -154,10 +155,14 @@ export default function FormBuilder({ accountId, formId, onBack }) {
     let off = false;
     (async () => {
       try {
-        const snap = await getDoc(doc(db, "Form", formId));
+        let data;
+        if (sitesPg.usesPgSites(accountId)) data = await sitesPg.getForm(accountId, formId).catch((e) => (e.status === 404 ? null : Promise.reject(e)));
+        else {
+          const snap = await getDoc(doc(db, "Form", formId));
+          data = snap.exists() && snap.data().sub_account_id === accountId ? { id: snap.id, ...snap.data() } : null;
+        }
         if (off) return;
-        if (!snap.exists() || snap.data().sub_account_id !== accountId) { setMissing(true); return; }
-        const data = { id: snap.id, ...snap.data() };
+        if (!data) { setMissing(true); return; }
         data.steps = Array.isArray(data.steps) && data.steps.length ? data.steps : [newStep("")];
         data.settings = data.settings || {};
         setSaved(data);
@@ -168,8 +173,8 @@ export default function FormBuilder({ accountId, formId, onBack }) {
         if (!off) setMissing(true);
       }
     })();
-    getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)))
-      .then((s) => !off && setCustomFields(s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((f) => !f.object_type || f.object_type === "Contact")))
+    (sitesPg.usesPgSites(accountId) ? sitesPg.customFields(accountId) : getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))))
+      .then((list) => !off && setCustomFields(list.filter((f) => !f.object_type || f.object_type === "Contact")))
       .catch(() => {});
     return () => { off = true; };
   }, [accountId, formId]);
@@ -193,7 +198,8 @@ export default function FormBuilder({ accountId, formId, onBack }) {
     setSaving(true);
     try {
       const payload = { name: draft.name.trim(), status: draft.status || "active", steps: draft.steps, settings: draft.settings, updated_at: new Date().toISOString() };
-      await updateDoc(doc(db, "Form", formId), payload);
+      if (sitesPg.usesPgSites(accountId)) await sitesPg.saveForm(accountId, formId, payload);
+      else await updateDoc(doc(db, "Form", formId), payload);
       const next = { ...draft, ...payload };
       setSaved(clone(next));
       setDraft(next);

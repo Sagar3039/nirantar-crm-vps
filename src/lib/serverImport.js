@@ -12,6 +12,7 @@ import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { runPool, withRetry } from "@/lib/importRun";
 import { importTransport } from "@/lib/contactsWrite";
+import { membersImportTransport, usesPgMemberships } from "@/lib/sitesApi";
 
 const PART_ROWS = 1000;
 const PART_BYTES = 900 * 1000;
@@ -66,7 +67,7 @@ export async function sendImportToServer({ accountId, kind, start, rows, onSent 
   const release = holdTab();
   let actionId = null;
   // Company imports of a sub-account on PostgreSQL go to the VPS API (contactsWrite.js); the others to bulkJobs.
-  const t = kind === "company_import" ? importTransport(accountId, "companies") : {
+  const t = kind === "company_import" ? importTransport(accountId, "companies") : kind === "members_import" && usesPgMemberships(accountId) ? membersImportTransport(accountId) : {
     start: (data) => call({ action: `${kind}_start`, accountId, ...data }),
     rows: (id, part, rows) => call({ action: `${kind}_rows`, accountId, actionId: id, part, rows }),
     commit: (id, parts) => call({ action: `${kind}_commit`, accountId, actionId: id, parts }),

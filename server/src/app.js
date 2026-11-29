@@ -32,6 +32,12 @@ import { registerIntake, PUBLIC_CORS_PATHS } from "./routes/intake.js";
 import { createCalendars, calendarRoutes, calendarPublicRoutes } from "./calendars/index.js";
 import { createMarketingContext, marketingApiRoutes, marketingPublicRoutes, registerWorkflowEmail } from "./email/register.js";
 import { registerBillingApi, registerBillingPublic } from "./billing/register.js";
+import { sitesRoutes } from "./sites/routes.js";
+import { sitesPublicRoutes } from "./sites/public.js";
+import { membershipsRoutes, membershipsPublicRoutes } from "./memberships/routes.js";
+import { createFilesUrlResolver, registerFileUrlResolver } from "./lib/fileUrls.js";
+import * as filesStore from "./files/store.js";
+import { sitesConfig } from "./sites/config.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -207,6 +213,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   /* ---- files, media, email (src/files, src/email): public file links, tracking, unsubscribe, SES events ---------- */
   const marketingCx = createMarketingContext({ pool, config });
   if (!config.workflowServices) registerWorkflowEmail(pool, marketingCx);
+  registerFileUrlResolver(createFilesUrlResolver(marketingCx.files, filesStore, { origin: (config.sites || sitesConfig()).origin })); // member portal file links
   marketingPublicRoutes(app, { pool, identity, guard, HttpError, cx: marketingCx });
   registerBillingPublic(app, { pool, config, HttpError }); // public pay page + Razorpay webhook (src/billing/register.js)
 
@@ -231,6 +238,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     calendarRoutes(api, { calendars, guard, HttpError });
     marketingApiRoutes(api, { pool, guard, HttpError, cx: marketingCx });
     registerBillingApi(api, { pool, guard, HttpError, identity, config }); // platform billing + sub-account payments
+    sitesRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.dnsResolver ? { resolver: config.dnsResolver } : {}) });
+    membershipsRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.membershipEmail !== undefined ? { email: config.membershipEmail } : {}) });
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {
@@ -782,6 +791,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   }, { prefix: "/v1" });
 
   registerIntake(app, { pool, config, leadAdsGraph });
+  app.register(async (s) => sitesPublicRoutes(s, { pool, ...(config.sites ? { config: config.sites } : {}), ...(config.siteShell ? { shell: config.siteShell } : {}), log: (m) => app.log.warn(m) }));
+  app.register(async (s) => membershipsPublicRoutes(s, { pool, ...(config.sites ? { config: config.sites } : {}), ...(config.membershipEmail !== undefined ? { email: config.membershipEmail } : {}) }));
 
   return app;
 }
