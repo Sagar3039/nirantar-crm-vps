@@ -86,7 +86,7 @@ const UNMETERED = new Set(["notification"]);
  */
 export function createEmailService({ pool, transport, files = null, env = process.env, now = () => Date.now(), billing = undefined } = {}) {
   if (!transport) return null;
-  const meter = billing !== undefined ? billing : billingHooksFor(pool, env);
+  const meter = billing !== undefined ? billing : billingHooksFor(pool, { BILLING_METERING: process.env.BILLING_METERING, ...env });
   const billingAccount = String(env.EMAIL_BILLING_ACCOUNT || "platform").toLowerCase() === "customer" ? "customer" : "platform";
   const defaultFrom = transport.defaultFrom;
   const fromDomains = new Set(String(env.EMAIL_FROM_DOMAINS || String(defaultFrom).split("@")[1] || "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean));

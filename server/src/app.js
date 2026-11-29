@@ -253,7 +253,9 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     // (canReadSubAccount: verified owner e-mail). Cached by identity.loadAccess (30 s).
     api.addHook("preHandler", async (req) => {
       const accountId = req.params?.accountId;
-      if (!req.uid || accountId === undefined || req.routeOptions?.url === "/v1/accounts/:accountId") return;
+      const route = req.routeOptions?.url || "";
+      // GET /v1/accounts/:accountId keeps its wider read rule; /v1/portal/* is the member portal (members, not staff).
+      if (!req.uid || accountId === undefined || route === "/v1/accounts/:accountId" || route.startsWith("/v1/portal/")) return;
       const { profile, subAccount } = await identity.loadAccess(req.uid, String(accountId));
       for (const r of [checkActiveUser(req.token, profile), checkAccountAccess({ uid: req.uid, profile, accountId: String(accountId), subAccount })]) {
         if (!r.ok) throw new HttpError(r.status, r.code, r.message);
