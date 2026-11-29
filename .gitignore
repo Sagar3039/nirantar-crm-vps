@@ -163,3 +163,10 @@ migration/**/users.json
 migration/**/hash-config.json
 migration/**/_sync/
 migration/**/objects/
+# Data migration: exported Firestore / Storage data is real customer data (PII). Never commit it.
+# Exports are written outside the repo (D:\ or C:\nirantar-migration-data\); these patterns are a second safety net.
+migration/**/data/
+migration/**/export-*/
+*.ndjson
+*.ndjson.gz
+*.checkpoint.json
