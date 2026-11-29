@@ -18,6 +18,7 @@ import { registerWorkflowService, workflowServices } from "./workflows/services.
 import { formNotifyHandler } from "./events/formNotify.js";
 import { startLeadAdsSweep } from "./routes/intake.js";
 import { startCalendarWorker } from "./calendars/index.js";
+import { startEmailWorker } from "./email/register.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -39,6 +40,8 @@ await jobs.start({ connect });
 // Conversations context shared by the scheduled sender and the workflow SMS / WhatsApp steps (same sender rules).
 const conversationsCx = createConversationsContext({ pool, config: loadConfig() });
 registerWorkflowService("sms", createWorkflowSmsService(conversationsCx));
+// Email (campaigns, bulk email, staff notification emails); registers the workflow "email" / "templates" services first.
+const email = await startEmailWorker({ pool, connect, log: (m) => console.warn(`[email] ${m}`) });
 const workflows = createWorkflowScheduler({ pool, services: workflowServices(), log: (m) => console.warn(`[workflows] ${m}`) });
 await workflows.start({ connect });
 // Conversations: "Schedule send" messages (src/conversations/scheduler.js).
@@ -55,6 +58,7 @@ tidy();
 const shutdown = async () => {
   clearInterval(tidyTimer);
   await workflows.stop();
+  await email.stop();
   await scheduled.stop();
   leadAds.stop();
   calendarWorker.stop();

@@ -14,6 +14,7 @@
  *   intake      Form, CustomField, MetaConnection, LeadAdsForm           -> 302_public_intake.sql tables
  *   calendars   BookingCalendar, CalendarGroup, CalendarSchedule, CalendarPreferences, Appointment (blocked time too),
  *               CalendarConnections (metadata, no tokens), CalendarSecrets  -> calendar tables (lib/calendars.mjs)
+ *   marketing   EmailTemplate, Campaign, CampaignRecipient, MediaFolder, MediaFile, storage manifest, suppressions (lib/marketing.mjs)
  *
  * Idempotent: every row is upserted by its Firestore id and only rewritten when something changed, so a re-run with
  * the same export changes nothing and a re-run with a newer export applies the differences. The session runs with
@@ -40,6 +41,7 @@ import { newStats as stepStats, loadActivities, loadConversations, loadWorkflows
 import { openTarget, connectChecked, upsertSql, runUpsert, migrate, pg, assertOutsideGit } from "./lib/db.mjs";
 import { upsertUserDoc, upsertAgencyDoc, upsertSubAccountDoc, setTenantLock, upsertPlatformSetting } from "../../server/src/repo/tenancy.js";
 import { loadCalendars } from "./lib/calendars.mjs";
+import { loadMarketing } from "./lib/marketing.mjs";
 
 /**
  * Importer bookkeeping (not an app table, so not a server migration): the Firestore createTime / updateTime of each
@@ -62,7 +64,7 @@ const VERSIONS_SQL = `INSERT INTO import_doc_versions (collection, id, sub_accou
     update_time = EXCLUDED.update_time, export_name = EXCLUDED.export_name, loaded_at = now()
   WHERE (import_doc_versions.update_time, import_doc_versions.sub_account_id) IS DISTINCT FROM (EXCLUDED.update_time, EXCLUDED.sub_account_id)`;
 
-export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars"];
+export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing"];
 const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
 
 export function parseArgs(argv) {
@@ -379,6 +381,14 @@ export async function runLoad(opts, { log = console.log } = {}) {
         readCollection: (key) => readCollection(dir, key, { allowPartial }),
       });
       if (client) await client.query("ANALYZE appointments; ANALYZE booking_calendars");
+    }
+
+    /* ---- marketing: email templates, campaigns, recipients, media, stored files, suppressions (lib/marketing.mjs) ---- */
+    if (only.includes("marketing")) {
+      const manifestLines = opts.storageManifest && opts.storageManifest !== true
+        ? fs.readFileSync(opts.storageManifest, "utf8").split(/\r?\n/).filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch { return null; } })
+        : null;
+      await loadMarketing({ dir, ctx, client, usable, readCollection, allowPartial, batchSize, newStats, reject, accept, finishStats, noteVersion, flushVersions, manifestLines, log, report });
     }
 
     if (client) {

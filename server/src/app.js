@@ -30,6 +30,7 @@ import { opportunityRoutes } from "./routes/opportunities.js";
 import { apiKeyRoutes } from "./routes/apiKeys.js";
 import { registerIntake, PUBLIC_CORS_PATHS } from "./routes/intake.js";
 import { createCalendars, calendarRoutes, calendarPublicRoutes } from "./calendars/index.js";
+import { createMarketingContext, marketingApiRoutes, marketingPublicRoutes, registerWorkflowEmail } from "./email/register.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -202,6 +203,10 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   webhookRoutes(app, { cx: conversationsCx, identity, log: (m) => app.log.warn(m) });
   const calendars = createCalendars({ pool, config, log: (m) => app.log.warn(m) });
   calendarPublicRoutes(app, { calendars }); // booking pages + /appointment/:token links (src/calendars/routes.js)
+  /* ---- files, media, email (src/files, src/email): public file links, tracking, unsubscribe, SES events ---------- */
+  const marketingCx = createMarketingContext({ pool, config });
+  if (!config.workflowServices) registerWorkflowEmail(pool, marketingCx);
+  marketingPublicRoutes(app, { pool, identity, guard, HttpError, cx: marketingCx });
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 
@@ -222,6 +227,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     opportunityRoutes(api, { pool, guard, HttpError });
     apiKeyRoutes(api, { pool, identity, HttpError });
     calendarRoutes(api, { calendars, guard, HttpError });
+    marketingApiRoutes(api, { pool, guard, HttpError, cx: marketingCx });
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {

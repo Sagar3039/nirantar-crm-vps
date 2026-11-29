@@ -32,7 +32,21 @@ Each agent updates its own lines; branch names say where the work is until it is
   the PG job routes, opportunity Activity entries, the Firestore -> Postgres loader for Pipeline / Deal / Opportunity /
   OpportunityView, workflow consumption of deal.* (branch `workflows`), stale-deal sweep.
 - [ ] **3. Conversations, SMS, voice**: webhooks dual-run per number, `messages` partitioned by month.
-- [ ] **4. Email**: AWS SES worker jobs, SNS events.
+- [~] **4. Email** (branch `email`): `server/migrations/502_email.sql` (email_templates, campaigns, campaign_recipients
+  = CampaignRecipient for campaigns / bulk / workflow rows, email_messages send log, email_suppressions, email_events
+  receipts, email_mailboxes skeleton), `server/src/email/*`: one send service on SES v2 (suppression list, 24 h quota +
+  pacing from SES GetAccount, idempotency keys, From only on verified domains, raw MIME for attachments) registered
+  as the workflow `email` + `templates` services; campaigns (audience, A/B subject test, schedule) and bulk email
+  (now / scheduled / drip via the vendored bulkSchedule, pause / resume / run now / cancel; jobs rows the generic runner
+  never claims) sent by the email dispatcher in the worker (claim committed before send: at most once; throttling /
+  quota back in line; 4 % bounce breaker); open pixel `/t/o`, click redirect `/t/c`, unsubscribe page + RFC 8058
+  one-click; `POST /hooks/ses-events` (SNS signature, topic allowlist `SES_SNS_TOPIC_ARNS`, account check,
+  subscription confirm) -> recipient state, counters, contact DND, suppression, timeline, outbox
+  campaign_recipient.updated (workflow triggers email opened / clicked / bounced); staff notification emails.
+  Front end behind `VITE_MARKETING_BACKEND=postgres` (`src/lib/marketingApi*.js`: campaigns, email templates, bulk email,
+  Media Storage). Importer step `marketing`. Still to do: owner sets `SES_SNS_TOPIC_ARNS` + the SNS subscription,
+  sub-account sender identities / domains (EmailSettings, DKIM), Gmail / Outlook sending + sync (skeleton only), SMS
+  campaigns, workflow emails with tracked recipient rows, the email settings / statistics pages, SES production access.
 - [~] **5. Automations / workflows**: engine, schema, API, scheduler and tests on branch `workflows` (detail below);
   front end behind `VITE_WORKFLOWS_BACKEND=postgres` (callables routed; builder / list writes still Firestore).
 - [~] **6. Calendars / bookings** (branch `calendars`, [CALENDARS.md](CALENDARS.md)): schema `401_calendars_core.sql` /
@@ -57,8 +71,15 @@ Each agent updates its own lines; branch names say where the work is until it is
 - [~] **10. Tenancy, users, team, billing locks**: reads done on branch `tenancy` (below); writes not started.
 - [~] **11. Storage / media**: export and mirror tooling on branch `migration-auth-storage` (AUTH_STORAGE.md); the 11
   objects copied to `/srv/nirantar/files/staging` (uid 1000, not web-public; `migration/importer/files-to-vps.sh`); the
-  loader rewrites stored Firebase Storage URLs to `/api/v1/files/<path>`. The files route itself (signed URLs) is not
-  built yet (DECISIONS.md #7).
+  loader rewrites stored Firebase Storage URLs to `/api/v1/files/<path>`. Files route on branch `email`
+  (`server/src/files/*`, `501_files.sql`): `GET /v1/files/<path>` (public prefixes; Media Storage "anyone with the
+  link" like the token URLs; private ones with a 15-min HMAC signature, a Bearer token or the HttpOnly file-session
+  cookie + per-sub-account check; platform-only prefixes for platform admins; Range, nosniff, sandbox CSP, risky types
+  as downloads), `POST /v1/files/sign`, `/v1/files/session`, uploads with the storage.rules size / type limits and a
+  content sniff, Media Storage library (files, folders, rename / move / tags / replace same link / poster / delete /
+  signed download); `/srv/nirantar/files/<production|staging>` mounted at `/srv/files` in api + worker. Importer loads
+  MediaFile / MediaFolder and `stored_files` from the storage manifest. Not on the VPS yet: stock images, AI images,
+  Google Drive / Canva imports, zips, "used in", the plan's storage limit.
 - [ ] **12. Scheduled jobs** (22 `onSchedule`): worker cron with an advisory-lock leader.
 - [ ] **13. Hosting**: Caddy serves the Vite build at `/`, API at `/api/*` on `srv2214325.hstgr.cloud` (DECISIONS.md #3).
 - [~] **14. Identity**: Phase A (Firebase ID tokens verified with Google public keys only) done on branch `tenancy`;

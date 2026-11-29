@@ -31,6 +31,8 @@ services:
   staging-api:
     <<: *app
     env_file: /etc/nirantar/staging-api.env       # PORT=8081, runtime role nirantar_staging_api
+    volumes:
+      - /srv/nirantar/files/staging:/srv/files      # files served at /staging/api/v1/files/* (DECISIONS.md #7)
     expose: ["8081"]
     networks: [backend, web]
     mem_limit: 512m
@@ -46,6 +48,8 @@ services:
     <<: *app
     env_file: /etc/nirantar/staging-api.env
     command: ["node", "src/worker.js"]
+    volumes:
+      - /srv/nirantar/files/staging:/srv/files
     mem_limit: 256m
     healthcheck:
       disable: true
