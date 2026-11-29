@@ -1,0 +1,349 @@
+/**
+ * Conversations: pure rules shared by the API, the webhooks and the worker (no database here). Each block names the
+ * Firebase code it ports, so the two can be kept in step:
+ *   phones              twilioMessaging.formatE164 / isLikelyPhone, guard.getPhoneSearchCandidates
+ *   sender numbers      lib/senderNumbers.js, conversations/conversationNumber.js
+ *   delivery status     lib/messageStatus.js (twilioStatusPatch)
+ *   DND / STOP / START  conversations/helpers.js
+ *   attachments         conversations/helpers.js cleanAttachments, twilioMediaAttachments
+ *   schedules           conversations/helpers.js validateSchedule
+ *   ring targets        voiceWebhooks.ringTargets
+ *   recording settings  lib/callRecording.js
+ *   activity rows       Firestore Activity document <-> activities row
+ */
+import { InputError } from "../lib/contactModel.js";
+
+export const INBOX_MESSAGE_TYPES = ["sms", "whatsapp", "email", "call", "note", "live_chat", "facebook", "instagram"];
+
+/* ---- phones ---------------------------------------------------------------------------------------------------- */
+
+export const digitsOf = (v) => String(v ?? "").replace(/^whatsapp:/i, "").replace(/\D/g, "");
+export const tailOf = (v) => digitsOf(v).slice(-10);
+
+export function isLikelyPhone(raw) {
+  return /^\+?[0-9()\-.\s]{7,20}$/.test(String(raw || "").replace("whatsapp:", "").trim());
+}
+
+/** "+91..." form; "whatsapp:" kept. Same rule as the Firebase version (default country 91). */
+export function formatE164(phone, defaultCountryCode = "91") {
+  if (!phone) return phone;
+  const isWhatsApp = String(phone).startsWith("whatsapp:");
+  let digits = String(isWhatsApp ? phone.replace("whatsapp:", "") : phone).trim().replace(/[^\d+]/g, "");
+  if (!digits.startsWith("+")) {
+    const code = String(defaultCountryCode || "91").replace(/\D/g, "");
+    digits = code && digits.length > 10 && digits.startsWith(code) ? `+${digits}` : `+${code}${digits}`;
+  }
+  return isWhatsApp ? `whatsapp:${digits}` : digits;
+}
+
+/* ---- sender numbers (lib/senderNumbers.js, conversations/conversationNumber.js) -------------------------------- */
+
+/** The sub-account's own numbers: default first, then assigned, no duplicates. Never the Twilio account's full list. */
+export function ownNumbers(cred) {
+  const out = [];
+  const seen = new Set();
+  for (const n of [cred?.default_number, ...(Array.isArray(cred?.assigned_numbers) ? cred.assigned_numbers : [])]) {
+    const d = digitsOf(n);
+    if (!d || seen.has(d)) continue;
+    seen.add(d);
+    out.push(String(n));
+  }
+  return out;
+}
+export const ownNumberOf = (cred, number) => {
+  const d = digitsOf(number);
+  return d ? ownNumbers(cred).find((n) => digitsOf(n) === d) || null : null;
+};
+export const isOwnNumber = (cred, number) => Boolean(ownNumberOf(cred, number));
+export const defaultSender = (cred) => ownNumbers(cred)[0] || null;
+/** A browser dialer identity ("client:<uid>") or an empty value is not a number someone picked. */
+export const isPickedNumber = (v) => typeof v === "string" && v.trim() !== "" && !/^client:/i.test(v.trim());
+export const isManualFlag = (v) => v === true || v === "1" || v === "true";
+
+export const CONVERSATION_NUMBER_SOURCES = ["inbound_sms", "inbound_call", "manual_sms", "manual_call"];
+
+/** The contact's conversation number while it is still one of the sub-account's numbers, else null. */
+export function conversationSenderFor(cred, contact) {
+  const v = contact?.conversation_number;
+  const stored = v && typeof v === "object" ? String(v.number || "") : "";
+  return stored ? ownNumberOf(cred, stored) : null;
+}
+
+/** { number, source, at } to store as contact.conversation_number, or null when the event changes nothing. */
+export function conversationNumberValue(contact, { cred, number, source, at = new Date().toISOString() }) {
+  if (!CONVERSATION_NUMBER_SOURCES.includes(source)) return null;
+  const own = ownNumberOf(cred, number);
+  if (!own) return null;
+  const cur = contact?.conversation_number && typeof contact.conversation_number === "object" ? contact.conversation_number : null;
+  if (cur?.at && String(cur.at) > String(at)) return null;
+  if (cur && digitsOf(cur.number) === digitsOf(own) && cur.source === source && String(cur.at || "").slice(0, 19) === String(at).slice(0, 19)) return null;
+  return { number: own, source, at };
+}
+
+/* ---- delivery status (lib/messageStatus.js) -------------------------------------------------------------------- */
+
+const STATUS_RANK = { accepted: 0, scheduled: 0, queued: 0, sending: 0, sent: 1, failed: 2, undelivered: 2, canceled: 2, delivered: 3, read: 4 };
+const STATUS_TIME_FIELD = { sent: "sent_at", delivered: "delivered_at", read: "read_at", failed: "failed_at", undelivered: "failed_at" };
+export const statusRank = (s) => (Object.prototype.hasOwnProperty.call(STATUS_RANK, s) ? STATUS_RANK[s] : -1);
+
+/**
+ * The fields one Twilio status callback sets on a message ({ status?, data: {...} }), or null when it changes nothing.
+ * Status only moves forward; each status's time is stored once; the sender number fills in when missing.
+ */
+export function twilioStatusPatch(current, { status, errorCode = null, from = null } = {}, atIso = new Date().toISOString()) {
+  const cur = current || {};
+  const out = {};
+  const data = {};
+  const next = statusRank(status);
+  const field = STATUS_TIME_FIELD[status];
+  if (next >= 0 && next >= statusRank(String(cur.status || "")) && field && !cur[field]) data[field] = atIso;
+  if (next >= 0 && next > statusRank(String(cur.status || ""))) {
+    out.status = status;
+    if (errorCode) data.error_code = String(errorCode);
+  }
+  if (from && !cur.from_number) out.from_number = String(from).slice(0, 64);
+  if (!Object.keys(out).length && !Object.keys(data).length) return null;
+  data.updated_date = atIso;
+  return { ...out, data };
+}
+
+/* ---- DND and STOP / START (conversations/helpers.js) ----------------------------------------------------------- */
+
+export const dndOf = (contact) => ({ ...(contact?.dnd && typeof contact.dnd === "object" ? contact.dnd : {}), ...(contact?.dnd_settings || {}) });
+export function isChannelDnd(contact, channel) {
+  const d = dndOf(contact);
+  return Boolean(d.all || d[channel]);
+}
+const CHANNEL_LABEL = { sms: "SMS", whatsapp: "WhatsApp", email: "email", calls: "calls" };
+export function dndRefusalMessage(contact, channel) {
+  const d = dndOf(contact);
+  const name = [contact?.first_name, contact?.last_name].filter(Boolean).join(" ").trim() || contact?.name || "This contact";
+  if (d.all) return `${name} has Do Not Disturb turned on for all channels. Turn it off on the contact's DND settings to message them.`;
+  return `${name} has Do Not Disturb turned on for ${CHANNEL_LABEL[channel] || channel}. Turn it off on the contact's DND settings, or use another channel.`;
+}
+
+const STOP_WORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]);
+const START_WORDS = new Set(["START", "UNSTOP"]);
+export function optKeywordToken(body) {
+  const w = String(body || "").trim().replace(/[.!?,;:'"\s]+$/g, "").replace(/^[.!?,;:'"\s]+/g, "").toUpperCase();
+  return !w || /\s/.test(w) ? null : w;
+}
+export function customOptOutWords(value) {
+  return String(value || "").toUpperCase().split(/[\s,;]+/).filter((w) => /^[A-Z0-9]{2,20}$/.test(w) && !START_WORDS.has(w));
+}
+/** "stop" | "start" | null: only a message that is JUST the keyword counts. */
+export function parseOptKeyword(body, { stopWords = [] } = {}) {
+  const w = optKeywordToken(body);
+  if (!w) return null;
+  if (STOP_WORDS.has(w) || stopWords.includes(w)) return "stop";
+  if (START_WORDS.has(w)) return "start";
+  return null;
+}
+export function applyOptKeyword(dnd, channel, keyword) {
+  const next = { ...(dnd || {}) };
+  if (keyword === "stop") next[channel] = true;
+  if (keyword === "start") next[channel] = false;
+  return next;
+}
+export function optConfirmationText(keyword, businessName) {
+  const who = businessName ? ` from ${businessName}` : "";
+  return keyword === "stop"
+    ? `You have been unsubscribed and will not receive more messages${who}. Reply START to subscribe again.`
+    : `You have been resubscribed to messages${who}. Reply STOP to unsubscribe.`;
+}
+
+/* ---- attachments ----------------------------------------------------------------------------------------------- */
+
+/** Twilio inbound body -> [{ url, content_type, name, source }] (NumMedia / MediaUrlN / MediaContentTypeN). */
+export function twilioMediaAttachments(body) {
+  const n = Math.min(Number(body?.NumMedia || 0) || 0, 10);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const url = body[`MediaUrl${i}`];
+    if (!url || !/^https:\/\//i.test(url)) continue;
+    const type = String(body[`MediaContentType${i}`] || "application/octet-stream");
+    out.push({ url, content_type: type, name: `attachment-${i + 1}.${(type.split("/")[1] || "bin").split(";")[0]}`, source: "twilio" });
+  }
+  return out;
+}
+
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Client-supplied attachments [{ path, url, name, content_type, size }]: only files of this sub-account's
+ * conversations folder or Media Storage, on Firebase Storage or on this server's file store (`fileOrigins`), so a
+ * caller can never make Twilio fetch an arbitrary URL or another tenant's file.
+ */
+export function cleanAttachments(raw, accountId, { fileOrigins = [] } = {}) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new InputError("attachments must be a list.");
+  if (raw.length > 10) throw new InputError("Attach at most 10 files.");
+  const prefix = `accounts/${accountId}/conversations/`;
+  const media = `accounts/${accountId}/media/`;
+  let total = 0;
+  return raw.map((a) => {
+    const path = String(a?.path || "");
+    const url = String(a?.url || "");
+    const inLibrary = path.startsWith(media) && !path.startsWith(`${media}_replace/`);
+    if (!(path.startsWith(prefix) || inLibrary) || path.includes("..")) throw new InputError("Attachment is not in this sub-account's conversation files or Media Storage.");
+    let u;
+    try { u = new URL(url); } catch { throw new InputError("Attachment URL is invalid."); }
+    const firebase = u.protocol === "https:" && (u.hostname === "firebasestorage.googleapis.com" || u.hostname.endsWith(".firebasestorage.app") || u.hostname === "storage.googleapis.com");
+    const ours = fileOrigins.some((o) => url.startsWith(String(o).replace(/\/+$/, "") + "/"));
+    if (!firebase && !ours) throw new InputError("Attachment URL must be a Firebase Storage or CRM file URL.");
+    if (!decodeURIComponent(u.pathname).includes(path)) throw new InputError("Attachment URL does not match its file path.");
+    const size = Math.max(0, Number(a?.size) || 0);
+    total += size;
+    if (size > MAX_ATTACHMENT_BYTES || total > MAX_ATTACHMENT_BYTES) throw new InputError("Attachments are limited to 10 MB in total.");
+    return { path, url, name: String(a?.name || path.split("/").pop() || "file").slice(0, 200), content_type: String(a?.content_type || "application/octet-stream").slice(0, 100), size };
+  });
+}
+
+/* ---- merge tags (a subset of lib/templateRender.js) ------------------------------------------------------------ */
+
+/** {{contact.first_name}}, {{contact.name}}, {{contact.phone}}, {{contact.email}}, {{contact.company_name}},
+ *  {{user.name}}, {{user.email}}, {{location.name}}. Unknown tags are left as they are (the Firebase renderer also
+ *  knows custom values, custom fields and trigger links: docs/vps/CONVERSATIONS.md "Gaps"). */
+export function renderMergeTags(text, { contact = {}, user = {}, location = {} } = {}) {
+  const name = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.name || "";
+  const values = {
+    "contact.first_name": contact.first_name || "", "contact.last_name": contact.last_name || "", "contact.name": name,
+    "contact.full_name": name, "contact.phone": contact.phone || "", "contact.email": contact.email || "",
+    "contact.company_name": contact.company || contact.company_name || "",
+    "user.name": user.name || "", "user.first_name": String(user.name || "").split(" ")[0], "user.email": user.email || "",
+    "location.name": location.name || "", "location.phone": location.phone || "", "location.email": location.email || "",
+  };
+  return String(text || "").replace(/\{\{\s*([a-z_]+\.[a-z_]+)\s*\}\}/gi, (m, key) => (Object.prototype.hasOwnProperty.call(values, key.toLowerCase()) ? values[key.toLowerCase()] : m));
+}
+
+/* ---- scheduled messages (conversations/helpers.js validateSchedule) -------------------------------------------- */
+
+export function validateSchedule(input, nowMs = Date.now()) {
+  const channel = String(input?.channel || "").toLowerCase();
+  if (!["sms", "whatsapp", "email"].includes(channel)) throw new InputError("channel must be sms, whatsapp or email.");
+  if (channel === "email") throw new InputError("Scheduled emails are not available for this sub-account yet (email moves to the VPS with the email module).");
+  const sendAt = new Date(input?.send_at || input?.sendAt || "");
+  if (Number.isNaN(sendAt.getTime())) throw new InputError("Pick a valid date and time to send.");
+  if (sendAt.getTime() < nowMs + 60000) throw new InputError("Pick a time at least 1 minute from now.");
+  if (sendAt.getTime() > nowMs + 366 * 86400000) throw new InputError("Messages can be scheduled up to a year ahead.");
+  const body = String(input?.body ?? "").trim();
+  const hasAttachments = Array.isArray(input?.attachments) && input.attachments.length > 0;
+  if (!body && !hasAttachments) throw new InputError("Write a message to schedule.");
+  if (body.length > 1600) throw new InputError("Message is too long (max 1600 characters).");
+  return { channel, sendAtIso: sendAt.toISOString(), body };
+}
+
+/* ---- inbound calls (voiceWebhooks.ringTargets) ----------------------------------------------------------------- */
+
+/** users: [{ uid, data }] already filtered to people who may take calls here -> { clients: [uid], numbers: [E.164] }. */
+export function ringTargets(users, to, mainNumber = null) {
+  const dialled = digitsOf(to);
+  const isMain = Boolean(mainNumber) && digitsOf(mainNumber) === dialled;
+  const dedicated = dialled && !isMain ? users.filter((u) => digitsOf(u.data?.call_settings?.inbound_number) === dialled) : [];
+  const ring = dedicated.length ? dedicated : users;
+  const clients = [];
+  const numbers = [];
+  for (const u of ring) {
+    const fw = Array.isArray(u.data?.call_settings?.forward_calls_to) && u.data.call_settings.forward_calls_to.length ? u.data.call_settings.forward_calls_to : ["web_app"];
+    const phone = String(u.data?.phone_number || u.data?.phone || "").trim();
+    const canPhone = fw.includes("my_phone") && /^\+[1-9]\d{7,14}$/.test(phone);
+    if (fw.includes("web_app") || !canPhone) clients.push(u.uid);
+    if (canPhone && !numbers.includes(phone)) numbers.push(phone);
+  }
+  return { clients, numbers };
+}
+
+/** A dialer identity "client:<uid>" from Caller / From, or null. */
+export function dialerIdentity(body) {
+  for (const v of [body?.Caller, body?.From]) {
+    const m = typeof v === "string" ? /^client:([A-Za-z0-9_-]{1,128})$/.exec(v.trim()) : null;
+    if (m) return m[1];
+  }
+  return null;
+}
+
+export function formatCallDuration(totalSeconds) {
+  const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(Math.floor(sec / 3600))} hr, ${pad(Math.floor((sec % 3600) / 60))} min, ${pad(sec % 60)} sec`;
+}
+
+/* ---- call recording settings (lib/callRecording.js) ------------------------------------------------------------ */
+
+export const DEFAULT_NOTICE_TEXT = "This call may be recorded for quality and training purposes.";
+export const RECORDING_SID_RE = /^RE[0-9a-fA-F]{32}$/;
+export function recordingSettings(settings) {
+  const s = settings && typeof settings === "object" ? settings : {};
+  const text = typeof s.call_recording_notice_text === "string" ? s.call_recording_notice_text.replace(/\s+/g, " ").trim() : "";
+  return {
+    mode: ["off", "inbound", "outbound", "all"].includes(s.call_recording_mode) ? s.call_recording_mode : "off",
+    notice: s.call_recording_notice !== false,
+    noticeText: text ? text.slice(0, 300) : DEFAULT_NOTICE_TEXT,
+  };
+}
+export const shouldAutoRecord = (s, direction) => Boolean(s && s.mode !== "off" && (s.mode === "all" || s.mode === direction));
+export const shouldAnnounce = (s) => Boolean(s && s.notice && s.mode && s.mode !== "off");
+
+const REC_RANK = { "in-progress": 1, paused: 1, stopped: 2, processing: 2, completed: 3, failed: 3, absent: 3 };
+/** Recording status only moves forward (callRecording.nextStatus). */
+export function nextRecordingStatus(prev, incoming) {
+  const inc = incoming === "stopped" ? "processing" : incoming;
+  if (!inc) return prev || "in-progress";
+  if (!prev) return inc;
+  const rp = REC_RANK[prev] || 0;
+  const ri = REC_RANK[inc] || 0;
+  if (rp >= 3 || ri < rp) return prev;
+  return ri === 0 ? prev : inc;
+}
+
+/* ---- Activity documents <-> rows ------------------------------------------------------------------------------- */
+
+const iso = (v) => (v instanceof Date ? v.toISOString() : v ?? null);
+const COLUMN_FIELDS = new Set(["id", "sub_account_id", "agency_id", "contact_id", "type", "direction", "status", "title", "description",
+  "from_number", "to_number", "provider_sid", "sender_id", "created_date", "created_at", "updated_date", "updated_at", "party_digits", "conv_key"]);
+
+/** A Firestore Activity document (import, or what the webhooks build) -> row values. */
+export function activityRowFromDoc(id, doc) {
+  const data = {};
+  for (const [k, v] of Object.entries(doc || {})) if (!COLUMN_FIELDS.has(k) && v !== undefined) data[k] = v;
+  const created = doc?.created_date || doc?.created_at || null;
+  const t = (v) => (v === undefined || v === null || v === "" ? null : String(v));
+  return {
+    id, sub_account_id: String(doc.sub_account_id), agency_id: t(doc.agency_id), contact_id: t(doc.contact_id), type: String(doc.type || "note"),
+    direction: t(doc.direction), status: t(doc.status), title: t(doc.title), body: doc.description === undefined || doc.description === null ? null : String(doc.description),
+    from_number: t(doc.from_number), to_number: t(doc.to_number), provider_sid: t(doc.provider_sid), sender_id: t(doc.sender_id),
+    data, created_at: created ? new Date(created).toISOString() : new Date().toISOString(),
+    updated_at: doc?.updated_date ? new Date(doc.updated_date).toISOString() : null,
+  };
+}
+
+/** An activities row -> the Activity document the React app reads (created_date, description, ...). */
+export function activityDoc(r) {
+  if (!r) return null;
+  const doc = {
+    ...(r.data || {}),
+    id: r.id,
+    sub_account_id: r.sub_account_id,
+    contact_id: r.contact_id ?? null,
+    type: r.type,
+    created_date: iso(r.created_at),
+    updated_date: iso(r.updated_at),
+  };
+  for (const [col, field] of [["agency_id", "agency_id"], ["direction", "direction"], ["status", "status"], ["title", "title"], ["body", "description"],
+    ["from_number", "from_number"], ["to_number", "to_number"], ["provider_sid", "provider_sid"], ["sender_id", "sender_id"]]) {
+    if (r[col] !== null && r[col] !== undefined) doc[field] = r[col];
+  }
+  if (r.source_table) doc._source = r.source_table;
+  return doc;
+}
+
+/** The parts of an Activity the browser may change itself (read receipts / manual unread, as firestore.rules allows). */
+export const BROWSER_ACTIVITY_FIELDS = new Set(["read", "read_at", "read_by", "manual_unread_at", "manual_unread_by", "is_on_hold"]);
+
+/** Conversation key in a URL: a contact id, or "n:<digits>" for messages without a contact. */
+export function parseConversationKey(key) {
+  const s = String(key || "");
+  if (/^n:\d{5,15}$/.test(s)) return { key: s, contactId: null, digits: s.slice(2) };
+  if (/^[A-Za-z0-9_-]{1,128}$/.test(s)) return { key: s, contactId: s, digits: null };
+  throw new InputError("That conversation id is not valid.");
+}

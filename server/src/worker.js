@@ -6,6 +6,11 @@ import pg from "pg";
 import { createWorker } from "./events/worker.js";
 import { defaultHandlers, housekeeping } from "./events/handlers.js";
 import { createJobRunner } from "./jobs/runner.js";
+import { JOB_HANDLERS } from "./jobs/handlers.js";
+import { loadConfig } from "./config.js";
+import { createConversationsContext } from "./conversations/context.js";
+import { CONVERSATION_JOB_HANDLERS } from "./conversations/routes.js";
+import { conversationsHousekeeping, createScheduledRunner, messageLastActivityHandler } from "./conversations/scheduler.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -18,18 +23,23 @@ const connect = async () => {
   await c.connect();
   return c;
 };
-const worker = createWorker({ pool, handlers: defaultHandlers(), log: (m) => console.warn(`[worker] ${m}`) });
+const worker = createWorker({ pool, handlers: [...defaultHandlers(), messageLastActivityHandler], log: (m) => console.warn(`[worker] ${m}`) });
 await worker.start({ connect });
-const jobs = createJobRunner({ pool, log: (m) => console.warn(`[jobs] ${m}`) });
+const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS }, log: (m) => console.warn(`[jobs] ${m}`) });
 await jobs.start({ connect });
+// Conversations: "Schedule send" messages (src/conversations/scheduler.js).
+const scheduled = createScheduledRunner({ cx: createConversationsContext({ pool, config: loadConfig() }), log: (m) => console.warn(`[scheduled] ${m}`) });
+scheduled.start();
 
 const HOUR = 60 * 60 * 1000;
-const tidy = () => housekeeping(pool).then((r) => console.log("[worker] housekeeping", r)).catch((e) => console.warn("[worker] housekeeping failed", e.message));
+const tidy = () => Promise.all([housekeeping(pool), conversationsHousekeeping(pool)])
+  .then((r) => console.log("[worker] housekeeping", Object.assign({}, ...r))).catch((e) => console.warn("[worker] housekeeping failed", e.message));
 const tidyTimer = setInterval(tidy, HOUR);
 tidy();
 
 const shutdown = async () => {
   clearInterval(tidyTimer);
+  await scheduled.stop();
   await jobs.stop();
   await worker.stop();
   await pool.end();

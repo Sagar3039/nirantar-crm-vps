@@ -23,5 +23,11 @@ export function loadConfig(env = process.env) {
     streamSecret: env.STREAM_SECRET || "",
     // Optional bearer token for /metrics (Caddy also keeps /metrics off the public site).
     metricsToken: env.METRICS_TOKEN || "",
+    // Conversations / Twilio: AES-256-GCM key for stored Twilio secrets (32 bytes, hex or base64), the previous key
+    // during a rotation, and the public base URL Twilio calls (webhook signatures are checked against it).
+    credentialsKey: env.CREDENTIALS_KEY || "",
+    credentialsKeyOld: env.CREDENTIALS_KEY_OLD || "",
+    publicBaseUrl: env.PUBLIC_BASE_URL || "",
+    fileOrigins: list(env.FILE_ORIGINS),
   };
 }
