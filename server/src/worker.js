@@ -22,7 +22,9 @@ import { startEmailWorker } from "./email/register.js";
 import { startBillingWorker } from "./billing/register.js";
 import { membershipEventHandlers } from "./memberships/handlers.js";
 import { MEMBERSHIP_JOB_HANDLERS } from "./memberships/jobs.js";
-import { pruneSiteVisits } from "./sites/repo.js";
+import { pruneSiteVisits, startDomainSweep } from "./sites/repo.js";
+import { sitesConfig } from "./sites/config.js";
+import { promises as dnsPromises } from "node:dns";
 import { adminEventHandlers, startAdminWorker } from "./admin/register.js";
 import { startAppsWorker } from "./apps/register.js";
 import { startHeartbeat } from "./ops/status.js";
@@ -58,8 +60,11 @@ const scheduled = createScheduledRunner({ cx: conversationsCx, log: (m) => conso
 scheduled.start();
 const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] ${m}`) });
 const messaging = startMessagingWorker(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }); // MSG91 queue, recordings sweep, text recovery, domain checks
-const admin = startAdminWorker(pool, { log: (m) => console.warn(m) }); // audit retention, report roll-ups
+const admin = startAdminWorker(pool, { log: (m) => console.warn(m), config: loadConfig() }); // audit retention, report roll-ups, export cleanup
 const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices
+
+// Sites: custom domains re-verified every 15 minutes (pending until their DNS points here; verified ones once a day).
+const domainSweep = startDomainSweep(pool, { resolver: dnsPromises, targets: sitesConfig().domainTargets, log: (m) => console.warn(`[sites] ${m}`) });
 
 // Heartbeat (worker_heartbeats): deploy/vps/health.sh alerts when it is older than 2 minutes; GET /v1/admin/status shows it.
 const stopHeartbeat = startHeartbeat(pool, process.env.WORKER_NAME || "worker", { log: (m) => console.warn(`[worker] ${m}`) });
@@ -72,6 +77,7 @@ tidy();
 
 const shutdown = async () => {
   clearInterval(tidyTimer);
+  domainSweep.stop();
   stopHeartbeat();
   await workflows.stop();
   await email.stop();

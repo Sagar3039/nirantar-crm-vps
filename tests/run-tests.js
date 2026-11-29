@@ -38,6 +38,7 @@ const waveFiles = [
   'tenancy-backend.test.js',
   'apps-backend.test.js',
   'apps-lists.test.js',
+  'live-updates.test.js',
   'meta-backend.test.js',
   'backend-flags.test.js',
   'workflows-backend.test.js',

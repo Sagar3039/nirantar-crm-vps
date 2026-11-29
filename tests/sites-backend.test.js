@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { sitesBackendFor, membershipsBackendFor, membershipListRequest, applyRest, membershipCallRequest, portalCallRequest } from "../src/lib/sitesApiModel.js";
+import { sitesBackendFor, membershipsBackendFor, membershipListRequest, applyRest, membershipCallRequest, portalCallRequest, vpsDnsRecords } from "../src/lib/sitesApiModel.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const src = (p) => readFileSync(path.join(root, p), "utf8");
@@ -42,4 +42,13 @@ test("the sites, forms and memberships screens route through the flag", () => {
   assert.match(src("src/components/marketing/memberships/membershipsApi.js"), /usesPgMemberships/);
   assert.match(src("src/lib/portalFirebase.js"), /membershipsBackendFor\(/);
   assert.match(src("src/lib/serverImport.js"), /membersImportTransport/);
+});
+
+test("custom domain DNS help on the VPS: A / AAAA records to this server, apex and subdomain", () => {
+  assert.deepEqual(vpsDnsRecords("example.com", ["203.0.113.5", "2001:db8::5"]), [
+    { type: "A", host: "@", value: "203.0.113.5" }, { type: "AAAA", host: "@", value: "2001:db8::5" },
+  ]);
+  assert.deepEqual(vpsDnsRecords("www.shop.example.com", ["203.0.113.5"]), [{ type: "A", host: "www.shop", value: "203.0.113.5" }]);
+  assert.deepEqual(vpsDnsRecords("example.com", []), []);
+  assert.deepEqual(vpsDnsRecords("", ["203.0.113.5"]), []);
 });

@@ -6,6 +6,7 @@ import { collection, query, where, getDocs, limit } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
+import { usesPgOpportunities } from "@/lib/opportunitiesApi";
 import { _addDoc, cleanData } from "@/lib/firestoreCrud";
 import { createContact } from "@/lib/contactsWrite";
 import { combineDeals } from "@/lib/crmModel";
@@ -160,6 +161,8 @@ export function loadOpportunityCustomFields(accountId, { refresh = false } = {})
  */
 export function logDealActivity({ deal, accountId, agencyId = null, user = null, title, description = "", extra = null }) {
   if (!deal?.id || !accountId) return Promise.resolve(null);
+  // PostgreSQL: the server writes the entry from the deal change itself (server/src/events/opportunityHandlers.js).
+  if (usesPgOpportunities(accountId)) return Promise.resolve(null);
   return _addDoc("Activity", cleanData({
     ...(extra || {}),
     type: "opportunity",

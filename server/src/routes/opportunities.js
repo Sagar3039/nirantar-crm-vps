@@ -13,7 +13,9 @@
  *   POST   /accounts/:a/deals/lookup                 { ids }                                              read
  *   GET    /accounts/:a/deals/:id                                                                         read
  *   POST   /accounts/:a/deals                        create                                               create
- *   PATCH  /accounts/:a/deals/:id                    patch (If-Match: version)                            edit
+ *   PATCH  /accounts/:a/deals/:id                    patch (If-Match: version); restore_times = the Undo  edit
+ *   GET    /accounts/:a/deals/:id/activity           the deal's Activity entries (type opportunity)      read
+ *   POST   /accounts/:a/deals/card-signals           { contact_ids } tasks / notes / messages / appointments / states for the cards
  *   POST   /accounts/:a/deals/:id/move               { stage_id, pipeline_id? } (drag on the board)       edit
  *   DELETE /accounts/:a/deals/:id                                                                         delete
  *   GET    /accounts/:a/deals/:id/contacts, POST .../contacts { contactIds, role }, POST .../contacts/unlink
@@ -31,11 +33,15 @@ import { withTx } from "../db/tx.js";
 import { InputError } from "../lib/contactModel.js";
 import { isId, newId } from "../lib/ids.js";
 import { cleanTags } from "../lib/tags.js";
-import { currencyFor, dealDoc, normalizeStages, parseDealInput, pipelineDoc, validateStages } from "../lib/dealModel.js";
+import { currencyFor, dealDoc, normalizeStages, parseDealInput, pipelineDoc, restoreTimesOf, validateStages } from "../lib/dealModel.js";
+import { activityDoc } from "../conversations/model.js";
+import { staffAppointmentDoc } from "../calendars/model.js";
+import { stateDoc } from "../conversations/repo.js";
 import * as deals from "../repo/deals.js";
 import * as jobs from "../repo/jobs.js";
 
 const MAX_IDS = 1000;
+const MESSAGES_PER_CONTACT = 50;
 const MAX_JOB_IDS = 200000;
 const JOB_BODY_LIMIT = 4 * 1024 * 1024;
 const arr = (v) => (v === undefined || v === null || v === "" ? [] : Array.isArray(v) ? v : String(v).split(",")).map((s) => String(s).trim()).filter(Boolean);
@@ -275,10 +281,11 @@ export function opportunityRoutes(api, { pool, guard, HttpError }) {
     return reply.code(201).send({ deal: dealDoc(row) });
   });
 
-  async function patchDeal(req, input) {
+  async function patchDeal(req, input, { exact = null } = {}) {
     const ctx = await guard(req, req.params.accountId, need("edit"));
     const restrict = restrictOf(ctx);
-    const row = await tx(ctx, async (db) => {
+    // An undo names itself in the outbox actor, so the timeline says "Change Undone" (events/opportunityHandlers.js).
+    const row = await tx(exact ? { ...ctx, actor: { ...ctx.actor, undo: true } } : ctx, async (db) => {
       const cur = await deals.getDeal(db, ctx.accountId, req.params.id, { forUpdate: true, restrictUid: restrict });
       if (!cur) throw notFound();
       if (restrict && "owner_id" in input.patch && input.patch.owner_id !== ctx.uid && cur.owner_id === ctx.uid && !(cur.follower_ids || []).includes(ctx.uid)) {
@@ -288,14 +295,65 @@ export function opportunityRoutes(api, { pool, guard, HttpError }) {
       const pipeline = pipelineId ? await deals.getPipeline(db, ctx.accountId, pipelineId) : null;
       if (pipelineId && !pipeline && "pipeline_id" in input.patch) throw new InputError("That pipeline is not in this sub-account.");
       if (input.patch.contact_id && input.patch.contact_id !== cur.contact_id) Object.assign(input.patch, { ...(await contactCopies(db, ctx.accountId, input.patch.contact_id)), ...pick(input.patch, ["contact_name", "contact_email", "contact_phone", "contact_company"]) });
-      const out = await deals.updateDeal(db, { accountId: ctx.accountId, prev: cur, input, pipeline, actorUid: ctx.uid, currency: currencyFor(ctx.subAccount), expectedVersion: expected(req) });
+      const out = await deals.updateDeal(db, { accountId: ctx.accountId, prev: cur, input, pipeline, actorUid: ctx.uid, currency: currencyFor(ctx.subAccount), expectedVersion: expected(req), exact });
       if (!out) throw new HttpError(409, "conflict", "Someone else changed this opportunity. Reload it and try again.");
       return out;
     });
     return { deal: dealDoc(row) };
   }
 
-  api.patch("/accounts/:accountId/deals/:id", async (req) => patchDeal(req, parseDealInput(req.body)));
+  api.patch("/accounts/:accountId/deals/:id", async (req) => {
+    const { restore_times: restore, ...body } = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+    return patchDeal(req, parseDealInput(req.body && typeof req.body === "object" ? body : req.body), { exact: restoreTimesOf(restore) });
+  });
+
+  /** The opportunity window's Activity tab: Activity entries with this deal_id, newest first (ActivityTab.jsx). */
+  api.get("/accounts/:accountId/deals/:id/activity", async (req) => {
+    const ctx = await guard(req, req.params.accountId, need("view"));
+    if (!(await deals.getDeal(pool, ctx.accountId, req.params.id, { restrictUid: restrictOf(ctx) }))) throw notFound();
+    const { rows } = await pool.query(
+      "SELECT * FROM activities WHERE sub_account_id = $1 AND data ? 'deal_id' AND (data ->> 'deal_id') = $2 ORDER BY created_at DESC, id DESC LIMIT 500",
+      [ctx.accountId, req.params.id],
+    );
+    return { activities: rows.map(activityDoc) };
+  });
+
+  /**
+   * The board cards' signals (board/useCardSignals.js) for up to 300 contacts in one call: their tasks and notes, the
+   * newest MESSAGES_PER_CONTACT messages (unread), upcoming appointments and ConversationState docs. A source the
+   * caller may not read (no Conversations / Calendars permission) is null, as when the Firestore query was refused.
+   */
+  api.post("/accounts/:accountId/deals/card-signals", async (req) => {
+    const ctx = await guard(req, req.params.accountId, need("view"));
+    const ids = idList(req.body?.contact_ids, "contact_ids", 300);
+    const allowed = async (module) => {
+      try { await guard(req, req.params.accountId, { module, action: "view" }); return true; } catch { return false; }
+    };
+    const [convOk, calOk] = [await allowed("conversations"), await allowed("calendars")];
+    let activities = null;
+    let states = null;
+    let appointments = null;
+    if (convOk) {
+      const { rows } = await pool.query(
+        `SELECT m.* FROM unnest($2::text[]) AS c(id) CROSS JOIN LATERAL (
+           SELECT * FROM activities a WHERE a.sub_account_id = $1 AND a.contact_id = c.id AND a.type = ANY (crm_inbox_types()) AND a.type <> 'note'
+            ORDER BY a.created_at DESC, a.id DESC LIMIT ${MESSAGES_PER_CONTACT}) m
+         UNION ALL
+         SELECT * FROM activities WHERE sub_account_id = $1 AND contact_id = ANY ($2::text[]) AND type IN ('task', 'note')`,
+        [ctx.accountId, ids],
+      );
+      activities = rows.map(activityDoc);
+      states = (await pool.query("SELECT * FROM conversation_states WHERE sub_account_id = $1 AND contact_id = ANY ($2::text[])", [ctx.accountId, ids])).rows.map(stateDoc);
+    }
+    if (calOk) {
+      const { rows } = await pool.query(
+        "SELECT * FROM appointments WHERE sub_account_id = $1 AND contact_id = ANY ($2::text[]) AND start_time >= now() AND status NOT ILIKE 'cancel%' ORDER BY start_time LIMIT 2000",
+        [ctx.accountId, ids],
+      );
+      appointments = rows.map(staffAppointmentDoc);
+    }
+    return { activities, tasks: [], appointments, states };
+  });
 
   api.post("/accounts/:accountId/deals/:id/move", async (req) => {
     const b = req.body || {};

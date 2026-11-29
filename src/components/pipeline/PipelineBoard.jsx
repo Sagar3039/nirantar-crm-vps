@@ -73,7 +73,7 @@ import { startContactsJob } from "@/lib/contactsWrite";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, PageTabs, Segmented, Section, Toolbar, EmptyState, SearchInput } from "@/components/app/kit";
 import { db } from "@/lib/firebase";
-import { usesPgOpportunities, pgCreateDeal, pgUpdateDeal, pgDeleteDeal, pgCreatePipeline, pgUpdatePipeline, pgSetDefaultPipeline, pgDeletePipeline } from "@/lib/opportunitiesApi";
+import { usesPgOpportunities, pgCreateDeal, pgUpdateDeal, pgUndoDeal, pgDeleteDeal, pgCreatePipeline, pgUpdatePipeline, pgSetDefaultPipeline, pgDeletePipeline } from "@/lib/opportunitiesApi";
 import { cleanData } from "@/lib/firestoreCrud";
 import { useAuth } from "@/lib/AuthContext";
 import { confirmAction } from "@/components/app/confirm";
@@ -280,7 +280,7 @@ export default function PipelineBoard({
   // `extra` carries ids for reports (from_stage_id / to_stage_id give exact time-in-stage in the Forecast tab).
   const logActivity = (deal, activityTitle, description, extra = null) => {
     if (!deal?.id || !accountId) return;
-    if (onPg) return; // the opportunity timeline entry moves with the activity module (deal.* outbox events carry it meanwhile)
+    if (onPg) return; // PostgreSQL: the server writes the timeline entry from the deal change (events/opportunityHandlers.js)
     addDoc(collection(db, "Activity"), cleanData({
       type: "opportunity",
       title: activityTitle,
@@ -306,8 +306,9 @@ export default function PipelineBoard({
     const prev = latest.current.rawById.get(deal.id) || deal;
     const fields = { ...dealWriteFields(prev, patch, pipelineOf(prev, patch), { currency: latest.current.currency }), ...(exact || {}) };
     if (onPg) {
-      // `exact` (undo) carries server-kept times the API sets itself: the undo restores stage / status, not their dates.
-      await pgUpdateDeal(accountId, prev.id, { ...patch, ...(exact ? Object.fromEntries(Object.entries(exact).filter(([k]) => ["probability", "lost_reason", "lost_note", "status", "stage_id", "stage", "pipeline_id"].includes(k))) : {}) });
+      // An undo also puts the server-kept times back (restore_times), so "days in stage" and won / lost dates are as before.
+      if (exact) await pgUndoDeal(accountId, prev.id, patch, exact);
+      else await pgUpdateDeal(accountId, prev.id, patch);
     } else if (prev._legacy) {
       const dataToWrite = cleanData({
         ...dealFromLegacy(prev, fields),
@@ -577,15 +578,15 @@ export default function PipelineBoard({
   // Save from the pipeline manager.
   const handleSavePipeline = async (pipelineData) => {
     if (!canManagePipelines) throw noPipelinePermission();
-    const { id, sub_account_id: _s, agency_id: _a, created_at: _c, ...rest } = pipelineData || {};
+    const { id, sub_account_id: _s, agency_id: _a, created_at: _c, moves, ...rest } = pipelineData || {};
     if (!id) throw new Error("This pipeline no longer exists.");
     const before = pipelineById.get(id);
     const nextStages = normalizeStages(rest.stages || before?.stages || []);
     const problem = validateStages(nextStages);
     if (problem) throw new Error(problem);
     if (onPg) {
-      await pgUpdatePipeline(accountId, id, { name: String(rest.name || "").trim() || before?.name || "Pipeline", stages: nextStages, ...(Array.isArray(rest.lost_reasons) ? { lost_reasons: rest.lost_reasons } : {}) });
-      return;
+      // Deleted stages' moves go with the save; the server starts the stage job (renames too) -> { pipeline, actionId? }
+      return pgUpdatePipeline(accountId, id, { name: String(rest.name || "").trim() || before?.name || "Pipeline", stages: nextStages, ...(Array.isArray(rest.lost_reasons) ? { lost_reasons: rest.lost_reasons } : {}), ...(Array.isArray(moves) && moves.length ? { moves } : {}) });
     }
     await updateDoc(doc(db, "Pipeline", id), cleanData({
       ...rest,

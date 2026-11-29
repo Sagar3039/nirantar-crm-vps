@@ -168,9 +168,10 @@ export async function insertDeal(db, { accountId, agencyId = null, actorUid = nu
  * Patch a deal. prev: the current row (read FOR UPDATE). pipeline: the pipeline the deal is (or moves) in.
  * -> the new row, or null when expectedVersion does not match.
  */
-export async function updateDeal(db, { accountId, prev, input, pipeline, actorUid = null, currency = null, expectedVersion = null, now = new Date().toISOString() }) {
+export async function updateDeal(db, { accountId, prev, input, pipeline, actorUid = null, currency = null, expectedVersion = null, exact = null, now = new Date().toISOString() }) {
   const patch = { ...input.patch };
-  const fields = dealWriteFields(dealPrev(prev), patch, pipeline, { now, currency });
+  // exact: server-kept times put back as they were (the board's Undo, restoreTimesOf), over what dealWriteFields stamped.
+  const fields = { ...dealWriteFields(dealPrev(prev), patch, pipeline, { now, currency }), ...(exact || {}) };
   const cols = columnsOf(fields);
   const p = params();
   const merging = Object.keys(input.merges || {}).length > 0;

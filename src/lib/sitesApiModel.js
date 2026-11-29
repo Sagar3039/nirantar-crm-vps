@@ -70,3 +70,20 @@ export function portalCallRequest(name, data = {}) {
   if (name === "memberMarkLessonComplete") return { method: "POST", path: `/v1/portal/${a}/lessons/${encodeURIComponent(data.lessonId || "")}/complete`, body: { completed: data.completed !== false }, auth: true };
   return null;
 }
+
+/**
+ * The DNS records a customer adds for a custom domain served by the VPS (server/src/sites: verified when an A / AAAA
+ * answer is one of SITES_DOMAIN_TARGETS, which GET .../site-domains/:domain returns as `targets`). Apex and
+ * subdomains alike point A (IPv4) / AAAA (IPv6) records at the server: no CNAME, no Firebase Hosting TXT.
+ * -> [{ type, host, value }]
+ */
+export function vpsDnsRecords(domain, targets = []) {
+  const d = String(domain || "").trim().toLowerCase();
+  if (!d) return [];
+  const parts = d.split(".");
+  const host = parts.length <= 2 ? "@" : parts.slice(0, -2).join(".");
+  return (Array.isArray(targets) ? targets : [])
+    .map((t) => String(t || "").trim())
+    .filter(Boolean)
+    .map((ip) => ({ type: ip.includes(":") ? "AAAA" : "A", host, value: ip }));
+}

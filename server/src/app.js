@@ -44,6 +44,7 @@ import { registerAppsApi, registerAppsPublic } from "./apps/register.js";
 import { genReqId, installHttpSecurity, logSerializers } from "./lib/httpSecurity.js";
 import { createBackendConfig } from "./ops/status.js";
 import { opsAdminRoutes, opsPublicRoutes } from "./ops/routes.js";
+import { cspAdminRoutes, cspPublicRoutes } from "./ops/csp.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -225,6 +226,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   // Runtime backend switch (which sub-accounts run on PostgreSQL / are frozen for a cutover): src/ops/status.js.
   const backendConfig = config.backendConfig || createBackendConfig(pool);
   opsPublicRoutes(app, { backendConfig });
+  cspPublicRoutes(app, { pool, log: (m) => app.log.warn(m) });
   workflowHookRoutes(app, { pool }); // public inbound workflow webhooks (secret in the URL)
   /* ---- public Twilio webhooks (signature-checked, no sign-in): src/conversations/webhooks.js ------------------- */
   const conversationsCx = createConversationsContext({ pool, config });
@@ -270,6 +272,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
 
     /* operations: GET /v1/admin/status (platform admins; src/ops/routes.js) */
     opsAdminRoutes(api, { pool, identity, HttpError, hub, backendConfig, errorLog: app.errorLog });
+    cspAdminRoutes(api, { pool, identity, HttpError });
 
     /* tenancy reads: /me, /agencies/:id, /accounts/:id (src/routes/tenancy.js) */
     tenancyRoutes(api, { pool, HttpError, linkProfile: adminProfileLinker(pool, config, identity) });

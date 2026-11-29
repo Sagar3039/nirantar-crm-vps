@@ -333,25 +333,105 @@ export async function deleteSite(db, { accountId, siteId }) {
  * DNS check of a claimed domain: verified when an A / AAAA record (CNAMEs are followed by the resolver) is one of
  * `targets` (this server's public addresses). -> the site_domains row after the check.
  */
+/**
+ * DNS check of one domain against this server's addresses. -> { ok, reason, definite }
+ * definite = the answer is a real "no" (records elsewhere / no records), not a lookup failure (timeout, SERVFAIL).
+ */
+export async function checkDomainDns(domain, { resolver, targets }) {
+  const found = new Set();
+  let error = null;
+  for (const fn of ["resolve4", "resolve6"]) {
+    try { for (const a of await resolver[fn](domain)) found.add(String(a).toLowerCase()); } catch (e) { if (!["ENODATA", "ENOTFOUND", "ENOTIMP"].includes(e?.code)) error = e?.code || e?.message; }
+  }
+  const want = new Set(targets.map((t) => t.toLowerCase()));
+  const ok = [...found].some((a) => want.has(a));
+  const reason = ok ? null : found.size ? `${domain} points to ${[...found].slice(0, 3).join(", ")}, not to this server (${targets.join(", ")}).` : `${domain} has no DNS records yet${error ? ` (${error})` : ""}. DNS changes can take up to a few hours.`;
+  return { ok, reason, definite: ok || found.size > 0 || !error };
+}
+
 export async function verifyDomain(db, { accountId, siteId, resolver, targets }) {
   const { rows } = await db.query("SELECT * FROM site_domains WHERE site_id = $1 AND sub_account_id = $2 ORDER BY requested_at DESC LIMIT 1 FOR UPDATE", [siteId, accountId]);
   const claim = rows[0];
   if (!claim) throw new SiteError(412, "failed-precondition", "Publish the site with its custom domain first.");
   if (!targets.length) throw new SiteError(412, "failed-precondition", "Custom domains are not set up on this server yet (SITES_DOMAIN_TARGETS).");
-  const found = new Set();
-  let error = null;
-  for (const fn of ["resolve4", "resolve6"]) {
-    try { for (const a of await resolver[fn](claim.domain)) found.add(String(a).toLowerCase()); } catch (e) { if (!["ENODATA", "ENOTFOUND", "ENOTIMP"].includes(e?.code)) error = e?.code || e?.message; }
-  }
-  const want = new Set(targets.map((t) => t.toLowerCase()));
-  const ok = [...found].some((a) => want.has(a));
-  const reason = ok ? null : found.size ? `${claim.domain} points to ${[...found].slice(0, 3).join(", ")}, not to this server (${targets.join(", ")}).` : `${claim.domain} has no DNS records yet${error ? ` (${error})` : ""}. DNS changes can take up to a few hours.`;
+  const { ok, reason } = await checkDomainDns(claim.domain, { resolver, targets });
   const { rows: out } = await db.query(
-    `UPDATE site_domains SET verified = $2, verified_at = CASE WHEN $2 THEN coalesce(verified_at, now()) ELSE NULL END, last_check_at = now(), last_check_error = $3, updated_at = now()
+    `UPDATE site_domains SET verified = $2, verified_at = CASE WHEN $2 THEN coalesce(verified_at, now()) ELSE NULL END,
+            vps_verified_at = CASE WHEN $2 THEN coalesce(vps_verified_at, now()) ELSE NULL END, check_failures = 0,
+            last_check_at = now(), last_check_error = $3, updated_at = now()
       WHERE domain = $1 RETURNING *`,
     [claim.domain, ok, reason],
   );
   return out[0];
+}
+
+export const DOMAIN_SWEEP = Object.freeze({
+  pendingEveryMin: 15,      // a domain waiting for its DNS: every 15 minutes during its first 2 days ...
+  pendingFreshDays: 2,
+  pendingSlowEveryMin: 360, // ... then every 6 hours
+  pendingGiveUpDays: 30,    // and not at all after 30 days (the editor's "Verify" still works)
+  verifiedEveryMin: 1440,   // a verified domain: once a day
+  unverifyAfter: 7,         // definite "not here" answers in a row before a VPS-verified domain is taken offline
+  batch: 50,
+});
+
+/**
+ * Re-verification sweep (worker). Pending claims whose DNS now points here become verified (Caddy then issues the
+ * certificate on the first visit); verified ones get last_check_error when their DNS moved away, and a domain
+ * verified on the VPS is unverified after DOMAIN_SWEEP.unverifyAfter definite failures in a row. Lookup errors
+ * (timeouts) change nothing but the check time. -> { checked, verified, unverified }
+ */
+export async function sweepDomains(pool, { resolver, targets, rules = DOMAIN_SWEEP, log = () => {} } = {}) {
+  const out = { checked: 0, verified: 0, unverified: 0 };
+  if (!targets?.length || !resolver) return out;
+  const { rows } = await pool.query(
+    `SELECT domain, verified FROM site_domains
+      WHERE (verified AND (last_check_at IS NULL OR last_check_at < now() - make_interval(mins => $1::int)))
+         OR (NOT verified AND requested_at > now() - make_interval(days => $2::int) AND (last_check_at IS NULL OR last_check_at < now() - make_interval(mins =>
+               CASE WHEN requested_at > now() - make_interval(days => $3::int) THEN $4::int ELSE $5::int END)))
+      ORDER BY last_check_at NULLS FIRST LIMIT $6`,
+    [rules.verifiedEveryMin, rules.pendingGiveUpDays, rules.pendingFreshDays, rules.pendingEveryMin, rules.pendingSlowEveryMin, rules.batch],
+  );
+  for (const { domain, verified: was } of rows) {
+    let res;
+    try { res = await checkDomainDns(domain, { resolver, targets }); } catch (err) { log(`domain ${domain}: ${err.message}`); continue; }
+    out.checked++;
+    const drop = "($3::boolean AND verified AND vps_verified_at IS NOT NULL AND check_failures + 1 >= $4::int)";
+    const { rows: done } = await pool.query(
+      `UPDATE site_domains SET
+          verified = CASE WHEN $2 THEN true WHEN ${drop} THEN false ELSE verified END,
+          verified_at = CASE WHEN $2 THEN coalesce(verified_at, now()) WHEN ${drop} THEN NULL ELSE verified_at END,
+          vps_verified_at = CASE WHEN $2 THEN coalesce(vps_verified_at, now()) WHEN ${drop} THEN NULL ELSE vps_verified_at END,
+          check_failures = CASE WHEN $2::boolean THEN 0 WHEN $3::boolean THEN check_failures + 1 ELSE check_failures END,
+          last_check_at = now(),
+          last_check_error = CASE WHEN $2 THEN NULL WHEN $3 THEN $5 ELSE last_check_error END,
+          updated_at = now()
+        WHERE domain = $1 RETURNING verified`,
+      [domain, res.ok, res.definite && !res.ok, rules.unverifyAfter, res.reason],
+    );
+    const now = done[0]?.verified;
+    if (!was && now) { out.verified++; log(`domain ${domain} verified`); }
+    if (was && now === false) { out.unverified++; log(`domain ${domain} unverified: ${res.reason}`); }
+  }
+  return out;
+}
+
+/** Worker timer: sweepDomains every 15 minutes (SITES_DOMAIN_TARGETS unset = nothing to do). -> { stop() } */
+export function startDomainSweep(pool, { resolver, targets, everyMs = 15 * 60 * 1000, log = () => {} } = {}) {
+  if (!targets?.length) return { stop() {} };
+  let busy = false;
+  const run = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await sweepDomains(pool, { resolver, targets, log });
+      if (r.verified || r.unverified) log(`domain sweep: ${JSON.stringify(r)}`);
+    } catch (err) { log(`domain sweep failed: ${err.message}`); } finally { busy = false; }
+  };
+  const t = setInterval(run, everyMs);
+  const first = setTimeout(run, 60000);
+  t.unref?.(); first.unref?.();
+  return { stop() { clearInterval(t); clearTimeout(first); } };
 }
 
 /** Caddy's on-demand TLS `ask`: is this hostname a verified site domain? */

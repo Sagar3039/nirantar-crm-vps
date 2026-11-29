@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import SiteRenderer from "./SiteRenderer";
 import * as sitesPg from "@/lib/sitesApi";
+import { vpsDnsRecords } from "@/lib/sitesApiModel";
 import { FONTS, PADDINGS, SECTION_LIBRARY, WIDTHS, duplicateSection, newPage, newSection, sectionDef, sitePath, slugify, videoEmbedUrl } from "./blockLibrary";
 import { uid } from "./formModel";
 import { ColorInput, ImageInput, ItemsInput, LinkInput, TextArea, TextInput, Toggle, copyText, inputCls, isoToLocalInput, localInputToIso } from "./editorControls";
@@ -32,29 +33,67 @@ function editable(site) {
   return { name, slug, type, theme, pages, domain };
 }
 
-function DomainPanel({ value, onChange, accountId, siteSlug }) {
+function DomainPanel({ value, onChange, accountId, siteSlug, siteId }) {
   const domain = String(value || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
   const valid = !domain || /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
   const apex = domain && domain.split(".").length === 2;
   const host = apex ? "@" : domain.split(".").slice(0, -2).join(".");
   const [status, setStatus] = useState(null);
+  const vps = sitesPg.usesPgSites(accountId);
+  // VPS: the records point at this server (targets from the API); the last check's problem, and a "Check now".
+  const [vpsInfo, setVpsInfo] = useState({ targets: [], error: null, checking: false });
+  const applyClaim = (d) => {
+    setStatus(d && !d.taken ? (d.verified ? "connected" : "pending") : "unsaved");
+    setVpsInfo((v) => ({ ...v, error: d && !d.taken && !d.verified ? d.last_check_error || null : null }));
+  };
   useEffect(() => {
     let off = false;
     setStatus(null);
     if (!domain || !valid) return undefined;
-    (sitesPg.usesPgSites(accountId)
-      ? sitesPg.siteDomain(accountId, domain).then((d) => (d && !d.taken ? (d.verified ? "connected" : "pending") : "unsaved"))
-      : getDoc(doc(db, "SiteDomain", domain)).then((s) => (s.exists() ? (s.data().verified ? "connected" : "pending") : "unsaved")))
+    if (vps) {
+      sitesPg.siteDomainInfo(accountId, domain)
+        .then(({ domain: d, targets }) => { if (off) return; setVpsInfo((v) => ({ ...v, targets })); applyClaim(d); })
+        .catch(() => !off && setStatus("unknown"));
+      return () => { off = true; };
+    }
+    getDoc(doc(db, "SiteDomain", domain)).then((s) => (s.exists() ? (s.data().verified ? "connected" : "pending") : "unsaved"))
       .then((st) => !off && setStatus(st))
       .catch(() => !off && setStatus("unknown"));
     return () => { off = true; };
   }, [domain, valid]);
+  const checkNow = async () => {
+    setVpsInfo((v) => ({ ...v, checking: true }));
+    try { applyClaim((await sitesPg.verifySiteDomain(accountId, siteId)).domain); } catch (err) { setVpsInfo((v) => ({ ...v, error: err?.message || "The check did not run. Try again." })); }
+    setVpsInfo((v) => ({ ...v, checking: false }));
+  };
+  const vpsRecords = vps ? vpsDnsRecords(domain, vpsInfo.targets) : [];
   return (
     <div className="space-y-3">
       <Field label="Custom domain" hint="Optional. Your published site stays available at its default address either way." error={valid ? null : "Enter a domain like www.example.com (no https:// or path)."}>
         <input type="text" className={inputCls} spellCheck={false} autoComplete="off" value={value || ""} onChange={(e) => onChange(e.target.value.trim().toLowerCase())} placeholder="www.example.com" />
       </Field>
-      {domain && valid ? (
+      {domain && valid && vps ? (
+        <div className="rounded-lg border border-line bg-surface-2 p-3 text-[12.5px] text-ink-2">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="font-medium text-ink">DNS records</span>
+            {status === "connected" ? <StatusPill tone="green">Connected</StatusPill> : status === "pending" ? <StatusPill tone="amber">Waiting for DNS</StatusPill> : <StatusPill tone="neutral">Not requested yet</StatusPill>}
+          </div>
+          <p className="mb-2 text-ink-3">Add these at your domain registrar and remove any other A, AAAA or CNAME record for this name. Publishing the site requests the domain. We check the DNS every 15 minutes: once it points here the domain connects by itself and gets its SSL certificate on the first visit.</p>
+          {vpsRecords.length ? (
+            <table className="w-full font-mono text-[12px]">
+              <thead><tr className="text-left text-ink-3"><th className="py-1 font-normal">Type</th><th className="py-1 font-normal">Host</th><th className="py-1 font-normal">Value</th></tr></thead>
+              <tbody>
+                {vpsRecords.map((r) => <tr key={`${r.type}${r.value}`}><td className="py-1">{r.type}</td><td className="py-1">{r.host}</td><td className="py-1 break-all">{r.value}</td></tr>)}
+              </tbody>
+            </table>
+          ) : <p className="text-ink-3">Your agency has not set up custom domains on this server yet. Ask them for the address to point the domain at.</p>}
+          {status === "pending" && vpsInfo.error ? <p className="mt-2 text-amber-300">Last check: {vpsInfo.error}</p> : null}
+          {status === "pending" && siteId ? (
+            <button type="button" className="mt-2 text-[12px] font-medium text-blue-300 underline-offset-4 hover:underline disabled:opacity-60" onClick={checkNow} disabled={vpsInfo.checking}>{vpsInfo.checking ? "Checking..." : "Check now"}</button>
+          ) : null}
+          <p className="mt-2 text-ink-3">DNS changes can take up to a few hours. Until then visitors use <span className="font-mono text-ink-2">{window.location.origin}{sitePath(accountId, siteSlug)}</span>.</p>
+        </div>
+      ) : domain && valid ? (
         <div className="rounded-lg border border-line bg-surface-2 p-3 text-[12.5px] text-ink-2">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="font-medium text-ink">DNS records</span>
@@ -589,7 +628,7 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
             <Field label="Text colour"><ColorInput value={draft.theme.text} onChange={(v) => mutate((d) => { d.theme.text = v; })} /></Field>
           </div>
           <div className="border-t border-line pt-4">
-            <DomainPanel value={draft.domain?.name} onChange={(v) => mutate((d) => { d.domain = { ...(d.domain || {}), name: v, requested_at: d.domain?.requested_at || new Date().toISOString() }; })} accountId={accountId} siteSlug={slugify(draft.slug)} />
+            <DomainPanel value={draft.domain?.name} onChange={(v) => mutate((d) => { d.domain = { ...(d.domain || {}), name: v, requested_at: d.domain?.requested_at || new Date().toISOString() }; })} accountId={accountId} siteSlug={slugify(draft.slug)} siteId={siteId} />
           </div>
         </div>
       </FormDialog>

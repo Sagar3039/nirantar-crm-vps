@@ -18,6 +18,7 @@ import { confirmAction } from "@/components/app/confirm";
 import ContactMultiPicker from "@/components/marketing/reputation/ContactMultiPicker";
 import { localDayKey, parseCalendarDay } from "@/lib/localeDefaults";
 import { listsOnVps, loadReviews, loadReviewRequests, loadReputationSettings, createReview, updateReview, deleteReview } from "@/lib/appsLists";
+import { useLiveReload } from "@/lib/liveUpdates";
 
 /** Review writes: the VPS routes when this sub-account's reputation moved there (VITE_REPUTATION_BACKEND), else Firestore. */
 function reviewWrites(accountId) {
@@ -128,6 +129,8 @@ export default function AccountReputation() {
   }, [accountId]);
 
   useEffect(() => { load(); }, [load]);
+  // VPS: new reviews, request status changes and settings show up through the live-update stream.
+  useLiveReload(accountId, "reputation", load, { enabled: listsOnVps("reputation", accountId) });
 
   const stats = useMemo(() => {
     const rated = reviews.filter((r) => Number(r.rating) > 0);

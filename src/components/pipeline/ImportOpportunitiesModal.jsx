@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { parseRFC4180Csv, downloadCsvFile } from "@/utils/csvHelper";
 import { listAssignees } from "@/lib/crmApi";
 import { currencyFor, isRestrictedUser } from "@/lib/pipelineOps";
+import { usesPgOpportunities, pgListPipelines } from "@/lib/opportunitiesApi";
 import { formatCurrency } from "./pipelineConstants";
 import { stagesForEditing } from "./manage/stageModel";
 import {
@@ -163,8 +164,8 @@ export default function ImportOpportunitiesModal({
       .then((snap) => set({ customFields: snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(isOpportunityCustomField) }))
       .catch(() => set({ customFields: [] }));
     if (!pipelinesProp) {
-      getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId)))
-        .then((snap) => set({ pipelines: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
+      (usesPgOpportunities(accountId) ? pgListPipelines(accountId) : getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))).then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
+        .then((list) => set({ pipelines: list }))
         .catch(() => set({ pipelines: [] }));
     }
     if (!subAccountProp) {

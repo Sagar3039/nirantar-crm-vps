@@ -16,6 +16,8 @@ import {
   listDocs, getOne, createDoc, deleteContent, countLessons, listMembersPage, membersByIds, staffCall,
 } from "@/components/marketing/memberships/membershipsApi";
 import { plural, dq, sq, membershipRights } from "@/components/marketing/memberships/membershipsModel";
+import { usesPgMemberships } from "@/lib/sitesApi";
+import { useLiveReload } from "@/lib/liveUpdates";
 
 const LOCK = { requestKey: "settings:memberships", label: "Edit memberships" };
 const EMPTY_MEMBERS = { items: [], cursor: null, hasMore: false, ordered: true, loaded: false, loading: false, loadingMore: false, error: "" };
@@ -153,6 +155,14 @@ export default function AccountMemberships() {
   };
 
   const refreshAfterMemberChange = useCallback(() => Promise.all([loadStats(), loadMembers()]), [loadStats, loadMembers]);
+
+  // VPS: members joining (checkout, form, import) or losing access elsewhere update the totals and the first page of
+  // members through the live-update stream. Pages loaded further down are kept (re-reading them would reset the scroll).
+  useLiveReload(accountId, "memberships", () => {
+    loadStats();
+    const m = membersRef.current;
+    if (m.loaded && !m.loading && !m.loadingMore && m.items.length <= 50) loadMembers();
+  }, { enabled: usesPgMemberships(accountId), debounceMs: 800 });
 
   const setTab = (key) => setParams(key === "courses" ? {} : { tab: key });
   const openCourse = (id) => setParams(id ? { course: id } : {});

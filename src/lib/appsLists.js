@@ -5,7 +5,7 @@
 import { appsRequest } from "@/lib/appsApi";
 import {
   LIST_PATHS as P, listsBackendFor, aiAgentsFrom, newestItemsFrom, pendingSuggestionsFor, reviewsFrom, reviewRequestsFrom,
-  reputationSettingsFrom, reviewBody, chatWidgetsFrom, chatWidgetBody, chatSessionFrom, dashboardTotalsFrom,
+  reputationSettingsFrom, reviewBody, chatWidgetsFrom, chatWidgetBody, chatSessionFrom, dashboardTotalsFrom, dashboardNumbersFrom,
 } from "@/lib/appsListsModel";
 import { backendEnv } from "./backendEnv.js";
 
@@ -39,3 +39,8 @@ export const loadChatSession = async (a, id) => chatSessionFrom(await appsReques
 
 // dashboard
 export const loadDashboardTotals = async (a, opts) => dashboardTotalsFrom(await appsRequest("GET", P.dashboard(a)), opts);
+/** One GET /dashboard -> { totals (loadServerTotals shape), numbers (dashboardNumbersFrom) }. */
+export async function loadDashboard(a, opts) {
+  const res = await appsRequest("GET", P.dashboard(a));
+  return { totals: dashboardTotalsFrom(res, opts), numbers: dashboardNumbersFrom(res) };
+}

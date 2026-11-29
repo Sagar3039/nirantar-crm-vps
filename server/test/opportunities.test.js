@@ -9,6 +9,8 @@ import { createWorker } from "../src/events/worker.js";
 import { opportunityEventHandlers } from "../src/events/opportunityHandlers.js";
 import { dealWriteFields, normalizeStages, validateStages, findStage, parseDealInput, currencyFor } from "../src/lib/dealModel.js";
 import { planBulkUpdate } from "../src/jobs/opportunityHandlers.js";
+import { dealActivityEntries } from "../src/lib/dealActivityModel.js";
+import { restoreTimesOf } from "../src/lib/dealModel.js";
 
 // People only this file needs (each test file runs in its own process).
 Object.assign(USERS, {
@@ -395,5 +397,65 @@ describe("worker handlers", () => {
     await ok("DELETE", `/v1/accounts/S1/contacts/${c.id}`, undefined, "agencyOwner");
     while ((await w.runOnce()) > 0);
     assert.equal((await db.pool.query("SELECT contact_deleted FROM deals WHERE id = $1", [d1.id])).rows[0].contact_deleted, true);
+  });
+});
+
+describe("opportunity timeline, undo, card signals", () => {
+  test("pure: entries like the Firebase board; undo; restore_times checks", () => {
+    const b = { title: "T", stage_id: "a", stage: "A", pipeline_id: "P", status: "open", value: 5, currency: "INR" };
+    assert.deepEqual(dealActivityEntries(null, b).map((e) => [e.title, e.description]), [["New Opportunity: T", 'Value: ₹5 in stage "A"']]);
+    const moved = dealActivityEntries(b, { ...b, stage_id: "b", stage: "B", status: "lost", lost_reason: "Price", lost_note: "too high" });
+    assert.deepEqual(moved.map((e) => [e.title, e.description]), [["Opportunity Moved: T", 'Stage changed from "A" to "B"'], ["Opportunity Marked Lost: T", "Lost reason: Price - too high"]]);
+    assert.deepEqual(moved[0].extra, { from_stage_id: "a", to_stage_id: "b" });
+    const other = dealActivityEntries(b, { ...b, pipeline_id: "Q", stage_id: "x", stage: "X" }, { pipelineName: () => "Warm" });
+    assert.equal(other[0].description, 'Stage changed from "A" to "Warm › X"');
+    assert.equal(dealActivityEntries(b, { ...b, status: "won" }, { undo: true })[0].title, "Opportunity Change Undone: T");
+    assert.deepEqual(dealActivityEntries(b, { ...b, title: "x" }), []);
+    assert.equal(restoreTimesOf(undefined), null);
+    assert.deepEqual(restoreTimesOf({ won_at: null, last_stage_change: "2026-01-01T00:00:00Z" }), { won_at: null, last_stage_change: "2026-01-01T00:00:00.000Z" });
+    assert.throws(() => restoreTimesOf({ created_at: "2026-01-01" }), /cannot be restored/);
+    assert.throws(() => restoreTimesOf({ won_at: "2999-01-01" }), /past date/);
+  });
+
+  test("a person's moves / status changes / undo write Activity entries once; jobs and plain edits none; the Activity tab reads them", async () => {
+    const c = (await ok("POST", "/v1/accounts/S1/contacts", { first_name: "Timeline" }, "agencyOwner", 201)).contact;
+    const d = await deal({ title: "Tl", value: 7, contact_id: c.id });
+    const at = (await ok("GET", `/v1/accounts/S1/deals/${d.id}`)).deal.last_stage_change;
+    await ok("POST", `/v1/accounts/S1/deals/${d.id}/move`, { stage_id: "cold_contacted" });
+    await ok("PATCH", `/v1/accounts/S1/deals/${d.id}`, { title: "Tl" });
+    const undone = (await ok("PATCH", `/v1/accounts/S1/deals/${d.id}`, { stage_id: d.stage_id, restore_times: { last_stage_change: at } })).deal;
+    assert.equal(undone.last_stage_change, at, "the undo puts the stage time back");
+    assert.equal((await call("PATCH", `/v1/accounts/S1/deals/${d.id}`, "agencyOwner", { restore_times: { won_at: "2999-01-01" } })).statusCode, 400);
+    await ok("PATCH", `/v1/accounts/S1/deals/${d.id}`, { status: "won" });
+    const w = createWorker({ pool: db.pool, handlers: opportunityEventHandlers });
+    while ((await w.runOnce()) > 0);
+    await db.pool.query("UPDATE outbox SET processed_at = NULL WHERE entity_id = $1", [d.id]);
+    await db.pool.query("DELETE FROM outbox_deliveries WHERE handler = 'deal_activity'");
+    while ((await w.runOnce()) > 0);
+    const tab = (await ok("GET", `/v1/accounts/S1/deals/${d.id}/activity`)).activities;
+    assert.deepEqual(tab.map((a) => a.title).reverse(), ["New Opportunity: Tl", "Opportunity Moved: Tl", "Opportunity Change Undone: Tl", "Opportunity Marked Won: Tl"], "once each, even when the events run again");
+    assert.equal(tab[0].type, "opportunity");
+    assert.equal(tab[0].deal_id, d.id);
+    assert.equal(tab[0].contact_id, c.id);
+    assert.equal(tab.find((a) => a.title.startsWith("Opportunity Moved")).to_stage_id, "cold_contacted");
+    assert.equal((await call("GET", `/v1/accounts/S1/deals/${d.id}/activity`, "restricted")).statusCode, 404, "only assigned data");
+  });
+
+  test("card signals: tasks, notes, messages, upcoming appointments and states of the cards' contacts", async () => {
+    const c = (await ok("POST", "/v1/accounts/S1/contacts", { first_name: "Cards" }, "agencyOwner", 201)).contact;
+    const ins = (id, type, extra = {}) => db.pool.query(
+      "INSERT INTO activities (id, sub_account_id, contact_id, type, direction, status, data, created_at) VALUES ($1, 'S1', $2, $3, $4, $5, $6, now())",
+      [id, c.id, type, extra.direction || null, extra.status || null, JSON.stringify(extra.data || {})],
+    );
+    await ins("cs_task", "task", { status: "pending", data: { due_date: "2020-01-01" } });
+    await ins("cs_note", "note");
+    await ins("cs_sms", "sms", { direction: "inbound" });
+    await db.pool.query("INSERT INTO appointments (id, sub_account_id, contact_id, title, status, start_time, end_time) VALUES ('cs_appt', 'S1', $1, 'Call', 'scheduled', now() + interval '1 day', now() + interval '1 day 1 hour'), ('cs_old', 'S1', $1, 'Old', 'scheduled', now() - interval '1 day', now())", [c.id]);
+    const r = await ok("POST", "/v1/accounts/S1/deals/card-signals", { contact_ids: [c.id, "nobody"] });
+    assert.deepEqual(r.activities.map((a) => a.id).sort(), ["cs_note", "cs_sms", "cs_task"]);
+    assert.deepEqual(r.appointments.map((a) => a.id), ["cs_appt"]);
+    assert.deepEqual(r.states, []);
+    assert.equal((await call("POST", "/v1/accounts/S1/deals/card-signals", "agencyOwner", { contact_ids: [] })).statusCode, 400);
+    assert.equal((await call("POST", "/v1/accounts/S1/deals/card-signals", "outsider", { contact_ids: [c.id] })).statusCode, 403);
   });
 });

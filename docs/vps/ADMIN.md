@@ -31,7 +31,9 @@ re-derived via `billing/locks.js`, legal-hold check, other agency owners get a b
 the conversations SMS service; the new main e-mail becomes owner, the old owner stays as staff), `listAgencies`,
 `createAgency`, `updateAgency` (suspension -> `billing/service.setPlatformSuspension` + locks), `deleteAgency`
 (refused with sub-accounts; subscription cancelled, open invoices voided), `auditLogs` (list / actors / subaccounts /
-export / exports / download), `reportSummary`, `customSchema` (save_value only). Public: `getSubAccountInvite`,
+export / exports / download), `reportSummary`, `customSchema` (all actions, `src/admin/customSchema.js`),
+`requestAccess` / `resolveAccessRequest`, `exportAccountData`, `accountDeletion` (workspace actions), `snapshots`
+(`src/admin/extras.js`, see "Tenancy extras" below). Public: `getSubAccountInvite`,
 `getPlatformStatus`.
 
 REST: `GET /v1/me` (now links a first verified sign-in: placeholder or owner e-mail), `PATCH /v1/me/profile` (not the
@@ -40,7 +42,9 @@ refused, staff only the Business Profile / pipelines / tags fields, viewers noth
 `PATCH /v1/agencies/:id/settings`, `GET|PUT /v1/platform/settings` (maintenance mode, self-registration, legal links;
 legacy keys dropped), `GET /v1/accounts/:a/dashboard`, `GET|POST /v1/accounts/:a/custom-values`,
 `PATCH|DELETE .../custom-values/:id`, `POST /v1/accounts/:a/tag-list`, `DELETE .../tag-list/:name`,
-`GET /v1/notifications`, `GET /v1/notifications/unread`, `POST /v1/notifications/read|read-all|delete`.
+`GET /v1/notifications`, `GET /v1/notifications/unread`, `POST /v1/notifications/read|read-all|delete`,
+`GET|PUT /v1/accounts/:a/brand-settings`, `GET /v1/access-requests?accountId=`, `GET /v1/accounts/:a/custom-schema`,
+`PATCH|DELETE /v1/accounts/:a/custom-schema/fields/:id`, `PATCH|DELETE /v1/accounts/:a/custom-schema/folders/:id`.
 
 Every write: the same checks as the Firebase callable / rule, one transaction, an audit entry (savepoint: a failed
 audit write never undoes the change), and the 30 s tenancy cache cleared in this process (other API processes within
@@ -76,16 +80,33 @@ The VPS has no Firebase Admin credential (DECISIONS.md #8 / #9), so these differ
 7. Firebase invite placeholders that came with the export (profiles with no Auth user behind them) are not claimable
    on the VPS (only `pending_` ids are); re-invite those people.
 
+## Tenancy extras (995_tenancy_extras.sql, `src/admin/extras.js`, `customSchema.js`, `snapshotStore.js`)
+
+| Firebase | VPS | Notes |
+| --- | --- | --- |
+| `customSchema` (customSchema/api.js + service.js) | `custom_field_defs` (whole CustomField doc in `data`, `name` = field_name), `custom_field_folders` (new), `custom_values` | service vendored unchanged (`vendor/customSchemaService.cjs`, `customFieldNames.cjs`, `customSchemaDefaults.cjs`); CustomSchemaLock = `pg_advisory_xact_lock(hashtext('custom_schema:<acc>'))`; the page's direct deletes / folder moves through REST with the firestore.rules checks. Front end: `src/lib/customSchema.js` (`listSchemaRecords`, `updateFieldRecord`, `deleteFieldRecord`, `deleteFolderRecord`, `listValueRecords`, `deleteValueRecord`), Custom Fields / Custom Values settings pages. |
+| AccessRequest (access/requestAccess.js) | `access_requests` + bell rows | same keys, labels, recipients, 24 h duplicate rule, 20 / person / day; grant + claim in one transaction (`team.staff_updated` audit). AccessRequestsPanel polls `GET /v1/access-requests` every 30 s (no listener). |
+| BrandSettings | `brand_settings` | read: sub-account access; write: Marketing edit + locks / maintenance; merge like `setDoc(..., { merge: true })`; no audit entry (as on Firebase). |
+| exportAccountData (accountExport.js, dataRights/exportService.js) | `account_exports`, files store `exports/<acc>/<id>/` | same job / view / actions / limits (4 per day, 30 s per run, lease, 24 h, 15-min signed link, ready e-mail, audit started / downloaded); one `<table>.ndjson` per PostgreSQL table holding the workspace's rows (credentials, OAuth state, outbox, rate limits, codes excluded; vendored `dataRights/scrub.js` on every row; vendored `zip.js`), `_workspace`, `_team`, `_files` (stored_files list), README. File names are VPS table names, not Firestore collections. Hourly cleanup in the worker. |
+| accountDeletion (dataRights/api.js, deletion.js) | `accounts.scheduleDeletion / undoDeletion` (shared with `subAccountLifecycle`) | workspace_status / request_workspace / undo_workspace: workspace admins get SELF_DELETION_GRACE_DAYS (7) and may undo only a workspace-scoped deletion; agency owners 24 h; legal hold refuses; audit `subaccount.deletion_requested` / `deletion_undone`. Not on the VPS: agency_status / request_agency / undo_agency (no agency purge on the VPS yet) and delete_login (Firebase Auth admin): `unimplemented`. Agency owners get the bell entry but not the e-mail copy. |
+| snapshots (snapshots.js) | `app_account_snapshots` (document store) | vendored unchanged on a Firestore-shaped store whose component collections are the typed tables (pipelines, email_templates, booking_calendars, calendar_groups, forms, sites, automations, custom_field_defs, custom_values, custom_field_folders, account_tags, sub_accounts tags). SmsTemplate, Snippet, TriggerLink, SmartList and workflow folders have no VPS table: captured as empty, deploys report them in `not_on_vps` instead of writing them. Plan gate = `agencyAccess(...).features.snapshots`. |
+| System Emails (agency/systemEmails.js) | Agency `system_emails` (agency settings PATCH) | vendored with `lib/safeEmailHtml.js`, `lib/emailSafety.js`; the invite / "you now have access" / team invite e-mails use the agency's enabled `invite` template (`credential: false`: the VPS never mails one-time password links). `password_reset` stays with Firebase Auth. Front end: `src/lib/agencyApi.js` loadAgencyDoc / saveAgencyFields go to the VPS with the tenancy flag. |
+
 ## Parity gaps (known)
 
 - Errors carry `code` + `message` only (no `details.reason` such as `identity_in_use`, `email-not-verified`).
-- `customSchema` save_field / save_folder / seed_defaults, AccessRequest (requestAccess / resolveAccessRequest),
-  data-rights export / workspace deletion requested from inside a sub-account (`dataRights/*`), BrandSettings,
-  snapshots, the agency audit triggers for SystemSettings / platform secrets (platform settings writes are audited
-  explicitly instead), System Emails templates (invites use a plain built-in layout), the `auth.signed_in` entry only
-  when ensureUserProfile runs.
-- Audit entries from Automation / Campaign / Form / Document / CustomField / Tag writes: those tables have no outbox
-  rows yet (custom values and tag-list changes write explicit entries).
+- Agency deletion / login deletion requests (above), the agency audit triggers for SystemSettings / platform secrets
+  (platform settings writes are audited explicitly instead), the `auth.signed_in` entry only when ensureUserProfile runs.
+- Custom fields are read by the other pages (contact page, pipeline modal, smart lists, form builder) from their own
+  modules; only the Settings pages use the VPS records above.
+- Audit entries from Automation / Campaign / Form / Document / CustomField / Tag writes come from outbox rows
+  (992_audit_sources.sql: `crm_outbox_audit_row` skips writes that only touch counters / run bookkeeping, so sends and
+  runs add no events; `app_documents` rows carry the document before / after) through the vendored builders, same
+  actions and modules as Firebase. Tag-list changes from every path (Settings > Tags, a contact's new tag, tag jobs)
+  are logged by the `account_tags` trigger (the explicit entries were removed). CustomField documents name themselves
+  in `field_name`, which the Firebase builder does not read ("Untitled custom field", identical on Firebase). Custom
+  field folders are not audited (Firebase's Folder collection has no audit trigger). Custom values keep their explicit
+  entries.
 - Bell: no live push (the page polls); notification e-mails / push to devices stay with their modules.
 - Dashboard: `AccountDashboard.jsx` reads its totals (contacts, deals by status / value) from
   `GET /v1/accounts/:a/dashboard` with `VITE_TENANCY_BACKEND=postgres` and the sub-account's contacts on PostgreSQL

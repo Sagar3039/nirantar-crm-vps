@@ -6,6 +6,10 @@ import { toast } from "sonner";
 import { db, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { useAuth } from "@/lib/AuthContext";
+import { tenancyBackendIsPostgres, tenancyRequest } from "@/lib/tenancyApi";
+
+/** How often the VPS list is re-read (no Firestore listener there), plus on tab focus. */
+const VPS_POLL_MS = 30000;
 import { MODULE_PERMISSIONS_CONFIG } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -88,6 +92,22 @@ export default function AccessRequestsPanel({
       return undefined;
     }
     setState("loading");
+    if (tenancyBackendIsPostgres()) {
+      // Tenancy on the VPS: GET /v1/access-requests (pending ones sent to me), polled.
+      let stopped = false;
+      const load = async () => {
+        try {
+          const r = await tenancyRequest("GET", `/v1/access-requests${accountId ? `?accountId=${encodeURIComponent(accountId)}` : ""}`);
+          if (!stopped) { setRows(sortRequests(r.requests || [])); setState("ready"); }
+        } catch (err) {
+          if (!stopped) { setRows([]); setState("off"); if (err?.status !== 403) console.warn("[access] requests not loaded:", err?.message); }
+        }
+      };
+      load();
+      const timer = setInterval(load, VPS_POLL_MS);
+      window.addEventListener("focus", load);
+      return () => { stopped = true; clearInterval(timer); window.removeEventListener("focus", load); };
+    }
     const filters = [where("recipients", "array-contains", uid)];
     if (accountId) filters.push(where("sub_account_id", "==", accountId));
     filters.push(where("status", "==", "pending"));

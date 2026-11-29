@@ -23,6 +23,7 @@ import { defaultForm, newStep, newField, uid } from "@/components/sites/formMode
 import { copyText } from "@/components/sites/editorControls";
 import ChatWidgetSettings from "@/components/settings/subaccount/ChatWidgetSettings";
 import * as sitesPg from "@/lib/sitesApi";
+import { useLiveReload } from "@/lib/liveUpdates";
 
 const inputCls = cn(fieldClass, "h-9");
 const nowIso = () => new Date().toISOString();
@@ -121,6 +122,8 @@ export default function AccountSites() {
   useEffect(() => {
     if (!formParam && !siteParam) load();
   }, [load, formParam, siteParam]);
+  // VPS: sites and forms changed elsewhere (another tab, a teammate, publish from the editor) refresh the lists.
+  useLiveReload(accountId, "sites", load, { enabled: sitesPg.usesPgSites(accountId) && !formParam && !siteParam });
 
   const setTab = (t) => setParams({ tab: t });
   const openEditor = (key, id) => setParams({ [key]: id });

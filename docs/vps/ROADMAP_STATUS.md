@@ -27,10 +27,14 @@ Each agent updates its own lines; branch names say where the work is until it is
   per column, list, CRUD, move, links, saved views), jobs (bulk update / delete / create from contacts, stage delete +
   rename, move / delete pipeline, CSV import), worker handlers (audit, contact -> deal copies, deal -> contact roll-up),
   "only assigned data" in SQL (owner or follower). Front end behind `VITE_OPPORTUNITIES_BACKEND=postgres`
-  (`src/lib/opportunitiesApi*.js`; board reads, deal create / edit / delete, pipeline CRUD). Still to do: pipeline
-  manager stage moves through PATCH `moves` (the browser still starts the Firebase stage job), bulk / import dialogs on
-  the PG job routes, opportunity Activity entries, the Firestore -> Postgres loader for Pipeline / Deal / Opportunity /
-  OpportunityView, workflow consumption of deal.* (branch `workflows`), stale-deal sweep.
+  (`src/lib/opportunitiesApi*.js`; board reads, deal create / edit / delete, pipeline CRUD). Branch `gaps-app-pipeline`:
+  pipeline manager stage moves / renames saved through PATCH `moves` (server job in the same transaction), bulk
+  actions / create-from-contacts / move-pipeline / CSV import on the PG job routes (report from the job's failed rows),
+  board Undo restores last_stage_change / last_status_change / won_at / lost_at (`restore_times`), opportunity Activity
+  entries written by the worker from a person's deal changes (`deal_activity` handler, Firebase titles; Activity tab
+  reads `GET .../deals/:id/activity`, migration 997), board card signals from `POST .../deals/card-signals`, contact
+  page opportunities on the API, dashboard numbers / pipelines / campaigns / activity stream from the VPS. Still to
+  do: the Firestore -> Postgres loader for Pipeline / Deal / Opportunity / OpportunityView, stale-deal sweep.
 - [ ] **3. Conversations, SMS, voice**: webhooks dual-run per number, `messages` partitioned by month.
 - [~] **4. Email** (branch `email`): `server/migrations/502_email.sql` (email_templates, campaigns, campaign_recipients
   = CampaignRecipient for campaigns / bulk / workflow rows, email_messages send log, email_suppressions, email_events
@@ -59,7 +63,7 @@ Each agent updates its own lines; branch names say where the work is until it is
   two-way sync + Cal.com / Calendly imports behind `CALENDAR_SYNC_ENABLED` (off), importer step `calendars`, front end
   behind `VITE_CALENDARS_BACKEND=postgres`; workflow "update appointment status" action; contact page, pipeline
   modal Appointments tab, search, workflow lookups, site editor through the flag (`src/lib/appointmentsStore.js`).
-  Still to do: pipeline board card signals, .ics attachments, people reconnect their calendars after cutover.
+  Still to do: .ics attachments, people reconnect their calendars after cutover (board card signals: branch `gaps-app-pipeline`).
 - [~] **7. Marketing, social, reputation, lead ads**: lead ads ingestion done on branch `opportunities`
   (`server/src/leadAds/*`, `POST /hooks/meta/leadgen` with X-Hub-Signature-256, retry sweep in the worker every
   10 min, contact + optional deal + activity, outbox lead_ad.saved). Still to do: the lead-ads settings callable
@@ -78,6 +82,10 @@ Each agent updates its own lines; branch names say where the work is until it is
   memberships content / offers / grants / drip / portal (access from PostgreSQL, Firebase email-link sign-in kept),
   welcome e-mails via SES, imports as jobs, payment-linked grants from billing's `payment.*` / `subscription.*` outbox events,
   importer steps `sites`, `memberships`, flags `VITE_SITES_BACKEND` / `VITE_MEMBERSHIPS_BACKEND`. Documents not started.
+  Branch `gaps-app`: custom-domain re-verification sweep (993), VPS DNS help in the editor (A / AAAA to the server),
+  conversions once per page and browser session, live SSE reloads in Sites / Memberships / AI agents / reputation /
+  chat (`src/lib/liveUpdates.js`), audit entries for Automation / Campaign / Form / Document / CustomField / Tag (992),
+  app CSP in report-only mode with `POST /v1/public/csp-report` (994, SECURITY.md).
 - [~] **9. Payments + platform billing** (branch `billing`, [BILLING.md](BILLING.md)): plans / entitlements / trial / dunning / locks / retention sweep, usage metering + wallets (whoPays), GST invoices + PDFs, notices via SES, admin endpoints (manual payments); sub-account invoices, estimates, links, products, coupons, credit notes, subscriptions, recurring, reminders, overdue events; `manual` provider + Razorpay adapter and webhook behind config (off); importer step `billing`; front-end flag `VITE_BILLING_BACKEND`. Still to do: gateway charging, SaaS mode, add-ons / pause, GSTR-1, usage call sites in conversations / email.
 - [~] **10. Tenancy, users, team, billing locks**: reads done on branch `tenancy`; writes, audit log, bell, reporting roll-ups,
   custom values on branch `admin` ([ADMIN.md](ADMIN.md): `801_admin.sql`, `server/src/admin/*`, callables at
@@ -147,7 +155,7 @@ To do:
   export + reload. Until the writes below move, re-run the tenancy export/load (small: ~12 users, 10 sub-accounts,
   6 agencies) before each cutover and on a schedule from the owner's PC, or freeze team changes during the transition.
 - [x] Front end: AuthContext / SubAccountSwitcher read `GET /v1/me` behind `VITE_TENANCY_BACKEND=postgres` (branch `admin`).
-- [x] Tenancy **writes** on the VPS (branch `admin`, ADMIN.md; gaps listed there: AccessRequest, data rights, BrandSettings, snapshots):
+- [x] Tenancy **writes** on the VPS (branch `admin`, ADMIN.md; AccessRequest, workspace data rights, BrandSettings, snapshots, customSchema, System Emails on branch `gaps-app-tenancy`):
   - [ ] user role / status changes, approve / suspend (`auth.js` team management; Team page, My Staff)
   - [ ] per sub-account role, permissions, "disabled in this sub-account" (`subaccount_access`), "only assigned data"
   - [ ] invitations: `SubAccountInvitations` (create, revoke, accept by token, max uses, expiry) and `AccessRequest`
@@ -162,7 +170,7 @@ To do:
   - [x] ApiKey (branch `opportunities`): `api_keys` table, `GET/POST /v1/agencies/:id/api-keys`, `.../:keyId/revoke`;
     public REST API `/v1/contacts`, `/v1/opportunities`, `/v1/pipelines` with the Firebase shapes; RateLimits in
     `rate_limits`. Plan check (`api_access` feature) not ported yet (billing is still on Firebase).
-  - [ ] BrandSettings, snapshots, data rights / account export
+  - [x] BrandSettings, snapshots, data rights / account export (branch `gaps-app-tenancy`; agency deletion / login deletion not yet)
 - [ ] Drop the unused `firebase-admin` dependency from `server/package.json` (left in to avoid lockfile conflicts
   with parallel branches).
 - [ ] Invalidate the 30 s cache on tenancy writes once they run on the VPS (today a change applies within 30 s).

@@ -98,3 +98,25 @@ test("helpers: limiter window, real ip, URL redaction for logs", () => {
   assert.equal(redactUrl("/v1/files/a/b.png?exp=1&sig=zzz"), "/v1/files/a/b.png?exp=1&sig=***");
   assert.equal(redactUrl("/unsubscribe/tok123"), "/unsubscribe/***");
 });
+
+test("CSP report-only reports: both browser formats folded into counts without query strings; platform admins read them", async () => {
+  const { parseCspReports, blockedOrigin, pagePath } = await import("../src/ops/csp.js");
+  assert.equal(blockedOrigin("https://evil.example/x.js?token=abc"), "https://evil.example");
+  assert.equal(blockedOrigin("inline"), "inline");
+  assert.equal(blockedOrigin("data:image/png;base64,AAAA"), "data:");
+  assert.equal(pagePath("https://app.test/account/QbJGv6Nt5zXrHbSt4phT/contacts?q=ravi@example.com#x"), "/account/:id/contacts");
+  assert.deepEqual(parseCspReports("not json"), []);
+  const legacy = JSON.stringify({ "csp-report": { "document-uri": "https://app.test/account/QbJGv6Nt5zXrHbSt4phT/dashboard?x=1", "effective-directive": "script-src-elem", "blocked-uri": "https://cdn.other.test/lib.js?k=1", disposition: "report" } });
+  const modern = JSON.stringify([{ type: "csp-violation", body: { documentURL: "https://app.test/account/QbJGv6Nt5zXrHbSt4phT/dashboard", effectiveDirective: "script-src-elem", blockedURL: "https://cdn.other.test/other.js", disposition: "report" } },
+    { type: "deprecation", body: { id: "x" } }]);
+  const post = (payload, type, ip) => app.inject({ method: "POST", url: "/v1/public/csp-report", headers: { "content-type": type, "x-real-ip": ip }, payload });
+  assert.equal((await post(legacy, "application/csp-report", "10.8.0.1")).statusCode, 204);
+  assert.equal((await post(modern, "application/reports+json", "10.8.0.2")).statusCode, 204);
+  assert.equal((await post("{bad", "application/json", "10.8.0.3")).statusCode, 204, "a broken report is ignored, never an error");
+  const { rows } = await db.pool.query("SELECT directive, blocked, document_path, count FROM csp_reports");
+  assert.deepEqual(rows, [{ directive: "script-src-elem", blocked: "https://cdn.other.test", document_path: "/account/:id/dashboard", count: 2 }]);
+  assert.equal((await app.inject({ method: "GET", url: "/v1/admin/csp-reports", headers: auth("agencyOwner") })).statusCode, 403);
+  const r = await app.inject({ method: "GET", url: "/v1/admin/csp-reports", headers: auth("platform") });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.json().reports[0].count, 2);
+});

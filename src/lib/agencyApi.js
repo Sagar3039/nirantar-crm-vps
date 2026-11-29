@@ -6,6 +6,7 @@ import { httpsCallable } from "@/lib/callable";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { functions, db } from "@/lib/firebase";
 import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
+import { tenancyBackendIsPostgres, getAgencyDoc, patchAgencySettings } from "@/lib/tenancyApi";
 
 async function invoke(name, payload = {}) {
   try {
@@ -38,6 +39,11 @@ export const publicApiBaseUrl = () => `${functionsBaseUrl()}/api`;
 /** Reads the agency document (client-readable by members of the agency). */
 export async function loadAgencyDoc(agencyId) {
   if (!agencyId) return null;
+  // Tenancy on the VPS (VITE_TENANCY_BACKEND=postgres): GET /v1/agencies/:id (same Agency read rule).
+  if (tenancyBackendIsPostgres()) {
+    const a = await getAgencyDoc(agencyId);
+    return a ? { id: agencyId, ...a } : null;
+  }
   const snap = await getDoc(doc(db, "Agency", agencyId));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
@@ -45,6 +51,11 @@ export async function loadAgencyDoc(agencyId) {
 /** Merges fields into the agency document (agency owner / platform admin, per firestore.rules). */
 export async function saveAgencyFields(agencyId, fields) {
   if (!agencyId) throw new Error("No agency is selected. Pick an agency first.");
+  // VPS: PATCH /v1/agencies/:id/settings (owner-editable fields only, audited as agency.updated).
+  if (tenancyBackendIsPostgres()) {
+    await patchAgencySettings(agencyId, fields);
+    return;
+  }
   await setDoc(doc(db, "Agency", agencyId), { ...fields, updated_at: new Date().toISOString() }, { merge: true });
 }
 
