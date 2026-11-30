@@ -11,7 +11,9 @@ import { httpsCallable as sdkHttpsCallable } from "firebase/functions";
 import { functionsInRegion } from "@/lib/firebase";
 import { tidyCallableError } from "@/lib/errorMessage";
 import regions from "../../functions/src/functionRegions.json";
-import { tenancyCallable } from "@/lib/tenancyApi";
+import { tenancyCallable, callTenancyOnVps } from "@/lib/tenancyApi";
+import { ACCOUNT_TENANCY_CALLABLES } from "@/lib/tenancyApiModel";
+import { accountOnVps } from "@/lib/vpsRecords";
 import { appsCallableRoute } from "@/lib/appsApiModel";
 import { callVpsCallable } from "@/lib/appsApi";
 import { backendEnv } from "@/lib/backendEnv";
@@ -38,6 +40,8 @@ export function httpsCallable(_functions, name, options) {
   const fn = sdkHttpsCallable(functionsFor(name), name, options);
   // Apps modules moved to the VPS (documents, reputation, AI agents: src/lib/appsApiModel.js flags) answer there.
   const call = (data) => {
+    // per-sub-account tenancy callables (customSchema) of a sub-account on the VPS
+    if (ACCOUNT_TENANCY_CALLABLES.has(name) && accountOnVps(data?.accountId)) return callTenancyOnVps(name, data);
     const vps = appsCallableRoute(name, data, backendEnv) || messagingCallableRoute(name, data, backendEnv);
     if (vps) return callVpsCallable(vps, data);
     return fn(data).catch((err) => { throw tidyCallableError(err); });

@@ -37,6 +37,18 @@ export function tenancyCallable(name) {
   };
 }
 
+/** POST /v1/callables/<name> as a callable result ({ data }), with err.code like the SDK. */
+export async function callTenancyOnVps(name, data) {
+  try {
+    return { data: await request("POST", `/v1/callables/${name}`, data || {}) };
+  } catch (err) {
+    const e = new Error(err.message);
+    e.code = err.code;
+    e.status = err.status;
+    throw e;
+  }
+}
+
 export const getMe = ({ agencyId = null } = {}) => request("GET", agencyId ? `/v1/me?agency_id=${encodeURIComponent(agencyId)}` : "/v1/me");
 export const readOwnProfile = async () => (await getMe()).profile || null;
 export const patchOwnProfile = (patch) => request("PATCH", "/v1/me/profile", patch);

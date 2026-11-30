@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { collection, getCountFromServer, getDocs, limit, orderBy, query, startAfter, where } from "firebase/firestore";
 import { ExternalLink, Loader2, RefreshCw, RotateCcw, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
-import { workflowCallable } from "@/lib/workflowsApi";
+import { listRunsPage, runStats, workflowCallable, workflowsOnPostgres } from "@/lib/workflowsApi";
 import { db, functions } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
@@ -55,6 +55,13 @@ export function useWorkflowRuns(accountId, workflowId, { pageSize = PAGE_SIZE, f
   const generation = useRef(0);
 
   const fetchPage = useCallback(async (after) => {
+    if (workflowsOnPostgres(accountId)) {
+      // VPS: cursor pages, newest first, date range on the server (shaped like a snapshot for the code below)
+      const r = await listRunsPage(accountId, { automationId: workflowId, from, to, cursor: after?.vpsCursor || null, limit: pageSize });
+      const docs = r.runs.map((run) => ({ id: run.id, data: () => run }));
+      if (docs.length) docs[docs.length - 1].vpsCursor = r.nextCursor;
+      return { docs, vpsMore: Boolean(r.nextCursor) };
+    }
     const coll = collection(db, "AutomationRun");
     const scope = [where("sub_account_id", "==", accountId), where("automation_id", "==", workflowId)];
     const page = (extra) => getDocs(query(coll, ...scope, ...extra, ...(after ? [startAfter(after)] : []), limit(pageSize)));
@@ -96,7 +103,8 @@ export function useWorkflowRuns(accountId, workflowId, { pageSize = PAGE_SIZE, f
         pages.current = 1;
         cursor.current = snap.docs[snap.docs.length - 1] || null;
       }
-      setState((s) => ({ ...s, runs: sorted(), loading: false, error: "", hasMore: firstPageOnly ? snap.docs.length === pageSize : s.hasMore }));
+      const full = snap.vpsMore !== undefined ? snap.vpsMore : snap.docs.length === pageSize;
+      setState((s) => ({ ...s, runs: sorted(), loading: false, error: "", hasMore: firstPageOnly ? full : s.hasMore }));
     } catch (err) {
       if (gen !== generation.current) return;
       console.error("Failed to load workflow runs:", err);
@@ -114,7 +122,7 @@ export function useWorkflowRuns(accountId, workflowId, { pageSize = PAGE_SIZE, f
       snap.docs.forEach((d) => byId.current.set(d.id, { id: d.id, ...d.data() }));
       cursor.current = snap.docs[snap.docs.length - 1] || cursor.current;
       pages.current += 1;
-      setState((s) => ({ ...s, runs: sorted(), loadingMore: false, hasMore: snap.docs.length === pageSize }));
+      setState((s) => ({ ...s, runs: sorted(), loadingMore: false, hasMore: snap.vpsMore !== undefined ? snap.vpsMore : snap.docs.length === pageSize }));
     } catch (err) {
       console.error("Failed to load more runs:", err);
       if (gen === generation.current) setState((s) => ({ ...s, loadingMore: false }));
@@ -144,6 +152,17 @@ export function useRunStats(accountId, workflow, reloadKey) {
     if (!accountId || !workflowId) return undefined;
     let cancelled = false;
     (async () => {
+      if (workflowsOnPostgres(accountId)) {
+        try {
+          const r = await runStats(accountId, workflowId);
+          if (!cancelled) setStats({ enrolled: r.enrolled, active: r.active, completed: r.completed, failed: r.failed });
+        } catch (err) {
+          console.warn("[workflow] could not count runs:", err?.code || err?.message);
+          const w = fallback.current;
+          if (!cancelled) setStats({ enrolled: totalEnrolled(w), active: activeEnrolled(w), completed: null, failed: null });
+        }
+        return;
+      }
       const coll = collection(db, "AutomationRun");
       const scope = [where("sub_account_id", "==", accountId), where("automation_id", "==", workflowId), where("is_test", "==", false)];
       const count = async (...extra) => (await getCountFromServer(query(coll, ...scope, ...extra))).data().count;
@@ -181,6 +200,19 @@ export function useStepCounts(accountId, workflowId, { enabled = true, recent = 
     if (hit && Date.now() - hit.at < STEP_COUNT_TTL) { setCounts(hit.counts); return undefined; }
     let cancelled = false;
     (async () => {
+      if (workflowsOnPostgres(accountId)) {
+        const [a, b] = await Promise.all([
+          listRunsPage(accountId, { automationId: workflowId, limit: recent }).catch(() => null),
+          listRunsPage(accountId, { automationId: workflowId, status: "waiting", limit: 2000 }).catch(() => null),
+        ]);
+        if (cancelled || (!a && !b)) return;
+        const all = new Map();
+        [a, b].forEach((r) => r?.runs.forEach((run) => all.set(run.id, run)));
+        const next = stepRunCounts(Array.from(all.values()));
+        STEP_COUNT_CACHE.set(workflowId, { at: Date.now(), counts: next });
+        setCounts(next);
+        return;
+      }
       const coll = collection(db, "AutomationRun");
       const scope = [where("sub_account_id", "==", accountId), where("automation_id", "==", workflowId)];
       const recentRuns = getDocs(query(coll, ...scope, orderBy("created_at", "desc"), limit(recent)))

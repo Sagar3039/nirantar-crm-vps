@@ -190,7 +190,7 @@ export async function webhookSecret(db, row, { rotate = false } = {}) {
 
 /* ---- enrollments ------------------------------------------------------------------------------------------------ */
 
-export async function listRuns(db, accountId, { automationId = null, contactId = null, status = null, since = null, includeTest = false, limit = 100, before = null } = {}) {
+export async function listRuns(db, accountId, { automationId = null, contactId = null, status = null, since = null, until = null, includeTest = false, limit = 100, before = null } = {}) {
   const vals = [accountId];
   const where = ["sub_account_id = $1"];
   const add = (sql, v) => { vals.push(v); where.push(sql.replace("?", `$${vals.length}`)); };
@@ -198,6 +198,7 @@ export async function listRuns(db, accountId, { automationId = null, contactId =
   if (contactId) add("contact_id = ?", contactId);
   if (status) add("status = ANY (?::text[])", String(status).split(",").map((s) => s.trim()).filter(Boolean));
   if (since) add("created_at >= ?::timestamptz", since);
+  if (until) add("created_at <= ?::timestamptz", until);
   if (before) {
     const [at, id] = String(before).split("|");
     vals.push(at, id || "");

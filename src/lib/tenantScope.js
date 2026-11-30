@@ -1,5 +1,6 @@
 import { collection, query, where, orderBy, limit, getDocs, doc, getDoc, getCountFromServer } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { vpsAccountFor, vpsList } from "@/lib/vpsRecords";
 
 /**
  * Tenant-scoped reads.
@@ -103,7 +104,12 @@ export async function listScoped(coll) {
   }
 
   const routeMatch = typeof window !== "undefined" ? window.location.pathname.match(/^\/account\/([^/]+)/) : null;
-  if (routeMatch) return bySubAccountIds(coll, [routeMatch[1]]);
+  if (routeMatch) {
+    // a sub-account on the VPS: the collections it serves are read there (src/lib/vpsRecords.js), never Firestore
+    const vps = vpsAccountFor(coll, routeMatch[1], { filters: {} });
+    if (vps) return vpsList(vps, coll, {});
+    return bySubAccountIds(coll, [routeMatch[1]]);
+  }
 
   if (user.isPlatformAdmin && !user.activeAgencyId) {
     return docsOf(await getDocs(query(collection(db, coll), ...bounded(coll))));

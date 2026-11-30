@@ -5,7 +5,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
+import { scopedList } from "@/lib/accountDocs";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { Segmented } from "@/components/app/kit";
@@ -483,8 +484,9 @@ function useDocumentTemplates() {
     if (!accountId) { setState({ templates: [], loading: false }); return undefined; }
     let alive = true;
     if (!templateCache.has(accountId)) {
-      templateCache.set(accountId, getDocs(query(collection(db, "DocumentTemplate"), where("sub_account_id", "==", accountId)))
-        .then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((t) => !t.deleted_at)
+      // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+      templateCache.set(accountId, scopedList("DocumentTemplate", accountId)
+        .then((list) => list.filter((t) => !t.deleted_at)
           .map((t) => ({ id: t.id, name: t.name || "Untitled template", kind: t.kind || "" }))
           .sort((a, b) => a.name.localeCompare(b.name)))
         .catch((err) => { templateCache.delete(accountId); console.warn("[workflow] document templates not loaded:", err?.message); return []; }));

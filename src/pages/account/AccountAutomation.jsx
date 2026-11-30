@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { addDoc, collection, deleteDoc, doc, getDocs, query, updateDoc, where } from "firebase/firestore";
 import {
   AlertTriangle, BookOpen, ChevronDown, ChevronRight, Clock, Copy, Download, Eye, Filter, Folder, FolderInput, FolderPlus, Home, List,
   Pencil, Play, Plus, RotateCcw, Search, Share2, Square, Trash2, Upload, X, Zap,
 } from "lucide-react";
 import { toast } from "sonner";
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
+import {
+  createWorkflowDoc, createWorkflowFolder, deleteWorkflowFolder, loadWorkflowsAndFolders, purgeWorkflowDoc, updateWorkflowDoc, updateWorkflowFolder, workflowsOnVps,
+} from "@/lib/workflowsStore";
 import { useAuth } from "@/lib/AuthContext";
 import { canPerform, getScopedUser, hasSubPermission } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -101,12 +103,10 @@ export default function AccountAutomation() {
   const load = useCallback(async () => {
     if (!accountId) return;
     try {
-      const [wSnap, fSnap] = await Promise.all([
-        getDocs(query(collection(db, "Automation"), where("sub_account_id", "==", accountId))),
-        getDocs(query(collection(db, "Folder"), where("sub_account_id", "==", accountId))),
-      ]);
-      setWorkflows(wSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      setRawFolders(fSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((f) => f.folder_type === "workflow"));
+      // Firestore, or the VPS API for a sub-account on the VPS (src/lib/workflowsStore.js)
+      const { workflows: list, folders: fl } = await loadWorkflowsAndFolders(accountId);
+      setWorkflows(list);
+      setRawFolders(fl);
       setLoadError(false);
     } catch (err) {
       console.error("Failed to load workflows:", err);
@@ -226,9 +226,9 @@ export default function AccountAutomation() {
       ...(recipe ? { recipe_id: recipe.id } : {}),
     };
     full.trigger_types = triggerTypesOf(full);
-    const ref = await addDoc(collection(db, "Automation"), full);
+    const newId = await createWorkflowDoc(accountId, full);
     setRecipesOpen(false);
-    navigate(`/account/${accountId}/automation/${ref.id}`);
+    navigate(`/account/${accountId}/automation/${newId}`);
   });
 
   // ---- per-workflow operations (used by the row menus and the bulk bar) ----------
@@ -245,14 +245,15 @@ export default function AccountAutomation() {
       // legacy workflow: publish in the new shape so the builder and the engine agree
       Object.assign(patch, { triggers: up.triggers, steps: up.steps, trigger_types: up.trigger_types, trigger: null, actions: [], conditions: [], condition_match: "all", settings: up.settings });
     }
-    await updateDoc(doc(db, "Automation", w.id), patch);
-    saveVersion(accountId, { ...up, id: w.id }, "Published").catch(() => null);
+    await updateWorkflowDoc(accountId, w.id, patch, { current: w });
+    // the VPS records the "Published" version itself when it publishes
+    if (!workflowsOnVps(accountId)) saveVersion(accountId, { ...up, id: w.id }, "Published").catch(() => null);
     return null;
   };
 
   const unpublishOne = async (w) => {
     if (!isPublished(w)) return { skipped: "Already a draft." };
-    await updateDoc(doc(db, "Automation", w.id), { status: "draft", updated_at: nowIso() });
+    await updateWorkflowDoc(accountId, w.id, { status: "draft", updated_at: nowIso() }, { current: w });
     return null;
   };
 
@@ -270,24 +271,24 @@ export default function AccountAutomation() {
       notes: Array.isArray(src.notes) ? JSON.parse(JSON.stringify(src.notes)) : [],
     };
     data.trigger_types = triggerTypesOf(data);
-    await addDoc(collection(db, "Automation"), data);
+    await createWorkflowDoc(accountId, data);
     return null;
   };
 
   const moveOne = (target) => async (w) => {
     if (folderOf(w) === (target || null)) return { skipped: "Already in that folder." };
-    await updateDoc(doc(db, "Automation", w.id), { folder_id: target || null, updated_at: nowIso() });
+    await updateWorkflowDoc(accountId, w.id, { folder_id: target || null, updated_at: nowIso() }, { current: w });
     return null;
   };
 
   const deleteOne = async (w) => {
     const at = nowIso();
-    await updateDoc(doc(db, "Automation", w.id), { deleted_at: at, status: "draft", updated_at: at });
+    await updateWorkflowDoc(accountId, w.id, { deleted_at: at, status: "draft", updated_at: at }, { current: w });
     return null;
   };
 
   const restoreOne = async (w) => {
-    await updateDoc(doc(db, "Automation", w.id), { deleted_at: null, status: "draft", folder_id: folderOf(w), updated_at: nowIso() });
+    await updateWorkflowDoc(accountId, w.id, { deleted_at: null, status: "draft", folder_id: folderOf(w), updated_at: nowIso() }, { current: w });
     return null;
   };
 
@@ -322,7 +323,7 @@ export default function AccountAutomation() {
   const doRestore = (list) => runBulk("Restored", list, restoreOne);
   const doHardDelete = guard(async (w) => {
     if (!(await confirmAction({ title: `Permanently delete “${w.name}”?`, description: "The workflow and its settings are gone for good. This cannot be undone.", confirmText: "Delete Forever", tone: "danger" }))) return;
-    await deleteDoc(doc(db, "Automation", w.id));
+    await purgeWorkflowDoc(accountId, w.id);
     toast.success("Deleted permanently");
     await load();
   });
@@ -339,7 +340,7 @@ export default function AccountAutomation() {
 
   const doImport = guard(async (portables) => {
     const built = buildImportDocs(portables, sourceLookups, { subAccountId: accountId, ownerUid: uid, folderId, newId: newAutomationId });
-    await createWorkflowDocs(built);
+    await createWorkflowDocs(accountId, built);
     setImportOpen(false);
     const missing = built.flatMap((b) => b.unresolved);
     toast.success(`Imported ${built.length} workflow${built.length === 1 ? "" : "s"} as draft${built.length === 1 ? "" : "s"}`, {
@@ -350,8 +351,8 @@ export default function AccountAutomation() {
 
   // ---- folders ---------------------------------------------------------------------
   const saveFolder = guard(async (name) => {
-    if (folderDialog?.mode === "rename") await updateDoc(doc(db, "Folder", folderDialog.folder.id), { name, updated_at: nowIso() });
-    else await addDoc(collection(db, "Folder"), { name, folder_type: "workflow", sub_account_id: accountId, parent_id: folderId || null, created_at: nowIso(), updated_at: nowIso() });
+    if (folderDialog?.mode === "rename") await updateWorkflowFolder(accountId, folderDialog.folder.id, { name, updated_at: nowIso() });
+    else await createWorkflowFolder(accountId, { name, folder_type: "workflow", sub_account_id: accountId, parent_id: folderId || null, created_at: nowIso(), updated_at: nowIso() });
     setFolderDialog(null);
     await load();
   }, { folder: true });
@@ -359,7 +360,7 @@ export default function AccountAutomation() {
   const moveFolder = guard(async (folder, target) => {
     if ((folder.parent_id || null) === (target || null)) { setMoveDialog(null); return; }
     if (!canMoveFolder(folders, folder.id, target)) { toast.error("A folder can't go inside itself or one of its own folders."); return; }
-    await updateDoc(doc(db, "Folder", folder.id), { parent_id: target || null, updated_at: nowIso() });
+    await updateWorkflowFolder(accountId, folder.id, { parent_id: target || null, updated_at: nowIso() });
     setMoveDialog(null);
     toast.success(`Moved “${folder.name}”`);
     await load();
@@ -369,7 +370,7 @@ export default function AccountAutomation() {
     const plan = folderDeletePlan(folders, workflows, folder.id, "move");
     if (!plan.empty) { setDeleteFolderDialog(folder); return; }
     if (!(await confirmAction({ title: `Delete folder “${folder.name}”?`, description: "The folder is empty and will be removed.", confirmText: "Delete Folder", tone: "danger" }))) return;
-    await deleteDoc(doc(db, "Folder", folder.id));
+    await deleteWorkflowFolder(accountId, folder.id);
     if (folderId === folder.id) setFolderId(folder.parent_id || null);
     await load();
   }, { folder: true });
@@ -378,8 +379,8 @@ export default function AccountAutomation() {
   const deleteFolder = guard(async (folder, mode) => {
     const plan = folderDeletePlan(folders, workflows, folder.id, mode);
     const writes = [
-      ...plan.workflowPatches.map((p) => updateDoc(doc(db, "Automation", p.id), p.patch)),
-      ...plan.folderPatches.map((p) => updateDoc(doc(db, "Folder", p.id), p.patch)),
+      ...plan.workflowPatches.map((p) => updateWorkflowDoc(accountId, p.id, p.patch, { current: workflows.find((w) => w.id === p.id) })),
+      ...plan.folderPatches.map((p) => updateWorkflowFolder(accountId, p.id, p.patch)),
     ];
     const settled = await Promise.allSettled(writes);
     const failed = settled.filter((r) => r.status === "rejected");
@@ -390,7 +391,7 @@ export default function AccountAutomation() {
       return;
     }
     for (const id of plan.folderDeletes) {
-      try { await deleteDoc(doc(db, "Folder", id)); } catch (err) {
+      try { await deleteWorkflowFolder(accountId, id); } catch (err) {
         setDeleteFolderDialog(null);
         toast.error("The contents were moved, but the folder couldn't be removed.", { description: friendlyError(err) });
         await load();

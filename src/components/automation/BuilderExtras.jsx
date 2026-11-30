@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { addDoc, collection, deleteDoc, doc, getDocs, query, where } from "firebase/firestore";
 import { AlertTriangle, History, Loader2, Search, Keyboard, RotateCcw, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
+import { addWorkflowVersion, deleteWorkflowVersion, listWorkflowVersions } from "@/lib/workflowsStore";
 import { cn } from "@/lib/utils";
 import { PanelShell } from "./panels";
 import { Field, NativeSelect, StepIcon, TextInput, formatDateTime } from "./ui";
@@ -104,8 +104,9 @@ export function VersionPanel({ accountId, workflow, onClose, onRestore, refreshK
 
   const load = useCallback(async () => {
     try {
-      const snap = await getDocs(query(collection(db, "AutomationVersion"), where("sub_account_id", "==", accountId), where("automation_id", "==", workflow.id)));
-      setVersions(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
+      // Firestore, or the VPS API for a sub-account on the VPS (src/lib/workflowsStore.js)
+      const list = await listWorkflowVersions(accountId, workflow.id);
+      setVersions([...list].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
     } catch (err) {
       console.error(err);
       setVersions([]);
@@ -126,7 +127,7 @@ export function VersionPanel({ accountId, workflow, onClose, onRestore, refreshK
 
   const remove = async (v) => {
     if (!(await confirmAction({ title: "Delete this saved version?", description: "The saved version is permanently deleted. The current workflow is not affected.", confirmText: "Delete Version" }))) return;
-    try { await deleteDoc(doc(db, "AutomationVersion", v.id)); await load(); } catch (err) { toast.error(err?.code === "permission-denied" ? "You don't have permission to delete versions." : "Could not delete the version."); }
+    try { await deleteWorkflowVersion(accountId, workflow.id, v.id); await load(); } catch (err) { toast.error(err?.code === "permission-denied" ? "You don't have permission to delete versions." : "Could not delete the version."); }
   };
 
   return (
@@ -161,7 +162,8 @@ export function VersionPanel({ accountId, workflow, onClose, onRestore, refreshK
 
 /** Snapshot of a workflow's content. Webhook secrets are never stored in a version (restoring keeps the current URL). */
 export async function saveVersion(accountId, workflow, label) {
-  await addDoc(collection(db, "AutomationVersion"), {
+  // VPS: the server snapshots the stored workflow (the builder autosaves first) under this label
+  await addWorkflowVersion(accountId, workflow.id, {
     sub_account_id: accountId,
     automation_id: workflow.id,
     label,

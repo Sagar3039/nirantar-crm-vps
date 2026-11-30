@@ -23,6 +23,7 @@ import { contactDoc } from "../../server/src/lib/contactModel.js";
 import { searchContacts, countContacts } from "../../server/src/repo/contacts.js";
 import { verifyMore } from "./lib/verifyMore.mjs";
 import { verifyApps } from "./lib/apps.mjs";
+import { verifyRecords } from "./lib/records.mjs";
 import { verifyMeta } from "./lib/meta.mjs";
 
 /** Small seeded PRNG (mulberry32) so a sample can be repeated. */
@@ -193,6 +194,10 @@ export async function runVerify(opts, { log = console.log } = {}) {
       const meta = await verifyMeta({ dir, ctx: { ...ctx, onlySub }, client, usable: (k) => (collectionState(dir, k).exists ? "ok" : "missing"), readCollection });
       report.meta = meta.counts;
       for (const d of meta.diffs) problem(`meta: ${d}`);
+      // smart lists, SMS templates, snippets, workflow folders, tasks, ... (lib/records.mjs)
+      const records = await verifyRecords({ dir, ctx: { ...ctx, onlySub }, client, usable: (k) => (collectionState(dir, k).exists ? "ok" : "missing"), readCollection });
+      report.records = records.counts;
+      for (const d of records.diffs) problem(`records: ${d}`);
     }
 
     /* ---- 3. search spot checks (the API's own queries) ---- */

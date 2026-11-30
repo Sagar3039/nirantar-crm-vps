@@ -47,6 +47,8 @@ import { genReqId, installHttpSecurity, logSerializers } from "./lib/httpSecurit
 import { createBackendConfig } from "./ops/status.js";
 import { opsAdminRoutes, opsPublicRoutes } from "./ops/routes.js";
 import { cspAdminRoutes, cspPublicRoutes } from "./ops/csp.js";
+import { recordRoutes } from "./records/routes.js";
+import { activityRoutes } from "./records/activities.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -296,6 +298,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     membershipsRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.membershipEmail !== undefined ? { email: config.membershipEmail } : {}) });
     registerAdminApi(api, { pool, HttpError, identity, config }); // tenancy writes, audit log, bell, reports (src/admin)
     registerAppsApi(api, { pool, guard, HttpError, config }); // documents & contracts, ... (src/apps/register.js)
+    activityRoutes(api, { pool, guard, HttpError }); // tasks / notes / timeline entries the browser writes (src/records/activities.js)
+    recordRoutes(api, { pool, guard, HttpError }); // smart lists, SMS templates, snippets, workflow folders, tasks, ... (src/records)
 
     /* contacts */
     api.get("/accounts/:accountId/contacts", async (req) => {

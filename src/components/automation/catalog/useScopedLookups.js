@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { bookingCalendars } from "@/lib/appointmentsStore";
 import { useParams } from "react-router-dom";
-import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { payHub } from "@/lib/billingApi";
+import { scopedGet, scopedList } from "@/lib/accountDocs";
 
 /**
  * Small sub-account lists the newer trigger fields and conditions need that useWorkflowLookups does not load yet
@@ -18,7 +17,8 @@ function cached(key, load) {
   return cache.get(key);
 }
 
-const scoped = (coll, accountId) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })));
+// Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+const scoped = (coll, accountId) => scopedList(coll, accountId);
 
 const LOADERS = {
   calendars: (accountId) => bookingCalendars(accountId, () => scoped("BookingCalendar", accountId)).then((list) => list.filter((c) => !c.deleted_at).map((c) => ({ id: c.id, name: c.name || c.title || "Calendar" }))),
@@ -75,7 +75,7 @@ export function useCourseLessons(courseId) {
     if (!courseId || !accountId) { setState({ items: [], loading: false }); return undefined; }
     let alive = true;
     cached(`lessons|${accountId}|${courseId}`, async () => {
-      const inCourse = (coll) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), where("course_id", "==", courseId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const inCourse = (coll) => scopedList(coll, accountId, { course_id: courseId });
       const [modules, lessons] = await Promise.all([inCourse("CourseModule"), inCourse("Lesson")]);
       const sortedModules = modules.sort(byOrder);
       const rank = new Map(sortedModules.map((m, i) => [m.id, i]));
@@ -97,9 +97,8 @@ export function useFormQuestions(formId) {
     if (!formId || !accountId) { setState({ items: [], loading: false }); return undefined; }
     let alive = true;
     cached(`form|${accountId}|${formId}`, async () => {
-      const snap = await getDoc(doc(db, "Form", formId));
-      const form = snap.exists() ? snap.data() : null;
-      if (!form || form.sub_account_id !== accountId) return [];
+      const form = await scopedGet("Form", accountId, formId);
+      if (!form) return [];
       const fields = [...(Array.isArray(form.steps) ? form.steps.flatMap((st) => (Array.isArray(st?.fields) ? st.fields : [])) : []), ...(Array.isArray(form.fields) ? form.fields : [])];
       return fields.filter((f) => f && f.id && !["heading", "paragraph", "divider", "html"].includes(f.type)).map((f) => ({ id: f.id, label: f.label || f.name || f.id, type: f.type || "text", options: Array.isArray(f.options) ? f.options.map(String) : [] }));
     }).then((items) => { if (alive) setState({ items, loading: false }); });

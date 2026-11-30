@@ -54,6 +54,10 @@ export const unpublishWorkflow = async (accountId, id, { content = null, expecte
   (await request("POST", `${wf(accountId, id)}/unpublish`, { body: { content, expected_updated_at: expectedUpdatedAt, force } })).workflow;
 export const deleteWorkflow = async (accountId, id) => (await request("DELETE", wf(accountId, id))).workflow;
 export const restoreWorkflow = async (accountId, id) => (await request("POST", `${wf(accountId, id)}/restore`, { body: {} })).workflow;
+/** "Delete Forever" of a workflow in the Deleted tab. */
+export const purgeWorkflow = (accountId, id) => request("POST", `${wf(accountId, id)}/purge`, { body: {} });
+/** Imported / copied workflows created together, all or none (ids chosen by the page so they can point at each other). */
+export const createWorkflowsBatch = async (accountId, docs) => (await request("POST", `${acc(accountId)}/workflows/batch`, { body: { workflows: docs } })).workflows;
 
 export const listVersions = async (accountId, id) => (await request("GET", `${wf(accountId, id)}/versions`)).versions;
 export const saveVersion = async (accountId, id, label) => (await request("POST", `${wf(accountId, id)}/versions`, { body: { label } })).version;
@@ -63,6 +67,13 @@ export const deleteVersion = async (accountId, id, versionId) => request("DELETE
 export async function listRuns(accountId, opts = {}) {
   return (await request("GET", `${acc(accountId)}/workflow-runs`, { query: runsQuery(opts) })).runs;
 }
+/** One page of a workflow's enrollments (newest first, test runs included like the builder's history). -> { runs, nextCursor } */
+export async function listRunsPage(accountId, { automationId = null, contactId = null, status = null, from = "", to = "", cursor = null, limit = 50, includeTest = true } = {}) {
+  const r = await request("GET", `${acc(accountId)}/workflow-runs`, { query: { automation_id: automationId, contact_id: contactId, status, since: from, until: to, cursor, limit, include_test: includeTest ? "1" : "" } });
+  return { runs: r.runs || [], nextCursor: r.nextCursor || null };
+}
+/** The builder's stats header: { enrolled, active, completed, failed } (test runs left out). */
+export const runStats = (accountId, automationId) => request("GET", `${acc(accountId)}/workflow-runs/stats`, { query: { automation_id: automationId } });
 export const getRun = async (accountId, runId) => (await request("GET", `${acc(accountId)}/workflow-runs/${encodeURIComponent(runId)}`)).run;
 
 /** httpsCallable(functions, name)(data) for the workflow callables -> { data } (same shape as the SDK's result). */

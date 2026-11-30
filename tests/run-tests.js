@@ -42,6 +42,7 @@ const waveFiles = [
   'meta-backend.test.js',
   'backend-flags.test.js',
   'workflows-backend.test.js',
+  'vps-records.test.js',
   'conversations-backend.test.js',
   'phone-system.test.js',
   'opportunities-backend.test.js',

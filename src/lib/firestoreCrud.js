@@ -2,6 +2,14 @@ import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, g
 import { db, auth } from "@/lib/firebase";
 import { listScoped } from "@/lib/tenantScope";
 import { withActorStamp } from "@/lib/auditStamp";
+import { vpsAccountFor, vpsList, vpsAdd, vpsUpdate, vpsDelete, vpsGet } from "@/lib/vpsRecords";
+
+/*
+ * Backend switch: for a sub-account on the VPS (backend_config pg_accounts, src/lib/vpsRecords.js) the collections the
+ * VPS serves through these helpers (vpsRecordsModel.js: account records, module lists, browser-written activities)
+ * are read and written there, never in Firestore. The sub-account is the document's / filter's sub_account_id, else
+ * the page's (/account/:id). Everything else, and every sub-account still on Firestore, works exactly as before.
+ */
 
 /** Audited collections get the "who made this write" stamp (Settings > Audit Logs, src/lib/auditStamp.js). */
 const stamped = (coll, data) => withActorStamp(coll, data, auth?.currentUser?.uid || null);
@@ -14,6 +22,8 @@ export const cleanData = (obj) => {
 };
 
 export const _getDocs = async (coll, filters) => {
+  const vps = vpsAccountFor(coll, filters?.sub_account_id, { filters: filters || {} });
+  if (vps) return vpsList(vps, coll, filters || {});
   let q = collection(db, coll);
   if (filters) {
     for (const [k, v] of Object.entries(filters)) {
@@ -42,23 +52,31 @@ export const _listDocs = async (coll, sortField, limitNum) => {
 };
 
 export const _addDoc = async (coll, data) => {
+  const vps = vpsAccountFor(coll, data?.sub_account_id, { write: true });
+  if (vps) return vpsAdd(vps, coll, cleanData(data));
   const sanitized = stamped(coll, cleanData(data));
   const ref = await addDoc(collection(db, coll), sanitized);
   return { id: ref.id, ...sanitized };
 };
 
 export const _updateDoc = async (coll, id, data) => {
+  const vps = vpsAccountFor(coll, data?.sub_account_id, { write: true });
+  if (vps) return { id, ...(await vpsUpdate(vps, coll, id, cleanData(data))) };
   const sanitized = stamped(coll, cleanData(data));
   await updateDoc(doc(db, coll, id), sanitized);
   return { id, ...sanitized };
 };
 
 export const _deleteDoc = async (coll, id) => {
+  const vps = vpsAccountFor(coll, null, { write: true });
+  if (vps) return vpsDelete(vps, coll, id);
   await deleteDoc(doc(db, coll, id));
   return true;
 };
 
 export const _getDoc = async (coll, id) => {
+  const vps = coll === "SubAccount" ? null : vpsAccountFor(coll, null, { filters: {} });
+  if (vps) return vpsGet(vps, coll, id);
   const snap = await getDoc(doc(db, coll, id));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };

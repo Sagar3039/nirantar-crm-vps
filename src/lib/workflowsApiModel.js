@@ -64,3 +64,43 @@ export function runsQuery({ automationId = null, contactId = null, days = 30, ma
   if (contactId) q.contact_id = contactId;
   return q;
 }
+
+/** Content fields a publish / unpublish carries (server/src/workflows/repo.js DRAFT_FIELDS). */
+export const CONTENT_FIELDS = Object.freeze(["triggers", "steps", "settings", "notes"]);
+const STATUS_NOISE = new Set(["updated_at", "published_at", "updated_by"]);
+
+/**
+ * A Firestore-style patch of an Automation document -> the VPS operations that make the same change:
+ *   { remove }            deleted_at set: soft delete (the VPS also sets status draft)
+ *   { restore, rest }     deleted_at cleared: restore, then the rest (folder_id ...)
+ *   { publish, content, rest }    status "active": PATCH the rest (legacy clean-up fields), then publish with content
+ *   { unpublish, content, rest }  status "draft" / "inactive" on a published workflow (wasActive !== false)
+ *   { rest }              everything else: one PATCH (autosave, rename, move, draft)
+ * `isDelete(v)` recognises deleteField(); timestamps the server keeps are dropped.
+ */
+export function splitWorkflowPatch(patch = {}, { isDelete = () => false, wasActive = null } = {}) {
+  const p = { ...(patch || {}) };
+  for (const k of STATUS_NOISE) delete p[k];
+  const out = { remove: false, restore: false, publish: false, unpublish: false, content: null, rest: {} };
+  if ("deleted_at" in p) {
+    const v = p.deleted_at;
+    delete p.deleted_at;
+    if (v && !isDelete(v)) return { ...out, remove: true };
+    out.restore = true;
+    delete p.status; // a restored workflow is a draft
+  }
+  if ("status" in p) {
+    const s = p.status;
+    delete p.status;
+    if (s === "active") out.publish = true;
+    else if ((s === "draft" || s === "inactive") && wasActive !== false && !out.restore) out.unpublish = true;
+    else if (s === "draft" || s === "inactive") out.rest.status = s;
+  }
+  if (out.publish || out.unpublish) {
+    const content = {};
+    for (const f of CONTENT_FIELDS) if (f in p) { content[f] = p[f]; delete p[f]; }
+    out.content = Object.keys(content).length ? content : null;
+  }
+  Object.assign(out.rest, p);
+  return out;
+}
