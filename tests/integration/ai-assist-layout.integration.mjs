@@ -133,6 +133,23 @@ async function openPage({ width, height, mobile }, { details = true, theme = 'da
 const shot = (page, name) => (process.env.AI_LAYOUT_SHOTS ? page.screenshot({ path: `${process.env.AI_LAYOUT_SHOTS}/${name}.png` }) : null);
 const tool = (page, label) => page.locator('[data-ai-toolbar] button', { hasText: label });
 
+// Warm-up: the first load makes Vite transform the whole page (and maybe optimise a dependency and reload), which can
+// take minutes on a cold cache. Load it until it is ready (up to 3 tries) before anything is measured.
+for (let attempt = 1; attempt <= 3; attempt++) {
+  const context = await browser.newContext({ viewport: { width: 1480, height: 760 } });
+  const page = await context.newPage();
+  await page.route(`${API}/**`, fakeApi);
+  try {
+    await page.goto(`${ORIGIN}/tests/integration/ai-layout/index.html`, { timeout: 180000 });
+    await page.waitForSelector('[data-testid="ai-conversation-tools"][data-ai-state="ready"]', { timeout: 180000 });
+    await context.close();
+    break;
+  } catch (err) {
+    await context.close().catch(() => {});
+    if (attempt === 3) check('the test page loads (warm-up)', false, String(err?.message || err).slice(0, 400));
+  }
+}
+
 for (const size of SIZES.filter((x) => !process.env.AI_LAYOUT_ONLY || x.name.includes(process.env.AI_LAYOUT_ONLY))) {
   for (const details of size.mobile ? [false] : [true, false]) {
     const tag = `${size.name}, Details ${details ? 'open' : 'closed'}`;
