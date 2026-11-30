@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   aiAssistEnabled, applyText, appendText, parseSse, transcriptFromThread, conversationBody, unavailableReason,
   isAssistableField, channelOf, actionTitle, errorText, QUICK_ACTIONS, TONES, LANGUAGES,
+  AI_LAYER, AI_CARD_MAX_HEIGHT, aiCardWidth, createAiSurfaceRegistry, aiToolbarState, keepOpenOnOutside, NOTE_CHANNEL_REASON, AI_PANEL_TITLES,
 } from "../src/lib/aiAssistModel.js";
 
 test("flag: off by default, on only with VITE_AI_ASSIST=on and the VPS API URL", () => {
@@ -75,4 +76,59 @@ test("status reasons, channels, labels, errors, fields", () => {
   assert.equal(QUICK_ACTIONS.length, 4);
   assert.deepEqual(TONES.map((t) => t.id), ["friendly", "professional", "persuasive", "empathetic", "concise"]);
   assert.deepEqual(LANGUAGES.map((l) => l.label), ["English", "Hindi", "Bengali"]);
+});
+
+test("AI cards: one layer above page chrome and dialogs, below confirmations and toasts; sized to the window", () => {
+  // Dialogs / sheets / popovers z-50, floating trays z-[55]; alert dialogs and the incoming-call card z-[60], toasts z-[100].
+  assert.ok(AI_LAYER.zIndex > 55 && AI_LAYER.zIndex < 60);
+  assert.equal(AI_LAYER.className, `z-[${AI_LAYER.zIndex}]`);
+  assert.match(AI_CARD_MAX_HEIGHT, /--radix-popover-content-available-height/);
+  assert.match(aiCardWidth("menu"), /^min\(360px, calc\(100vw - 24px\)\)$/);
+  assert.match(aiCardWidth("composer"), /--radix-popover-trigger-width/);
+  assert.match(aiCardWidth("composer"), /calc\(100vw - 24px\)/);
+});
+
+test("AI cards: only one open at a time; opening another closes (and so aborts) the first", () => {
+  const reg = createAiSurfaceRegistry();
+  const closed = [];
+  reg.open("toolbar", () => closed.push("toolbar"));
+  assert.equal(reg.current(), "toolbar");
+  reg.open("toolbar", () => closed.push("toolbar-again")); // the same card re-opening (switching tool) closes nothing
+  assert.deepEqual(closed, []);
+  reg.open("menu", () => closed.push("menu"));
+  assert.deepEqual(closed, ["toolbar-again"]); // the latest close of that card
+  assert.equal(reg.current(), "menu");
+  reg.release("toolbar"); // a card that is no longer current releasing changes nothing
+  assert.equal(reg.current(), "menu");
+  reg.release("menu");
+  assert.equal(reg.current(), null);
+  reg.open("ctrl-j", () => { throw new Error("gone"); });
+  assert.doesNotThrow(() => reg.open("menu", () => {}));
+  assert.equal(reg.current(), "menu");
+});
+
+test("conversation toolbar: ready, checking, unavailable (one line, full reason), internal note", () => {
+  const ready = aiToolbarState({ reason: null, channel: "SMS" });
+  assert.equal(ready.mode, "ready");
+  assert.equal(ready.reason, null);
+  assert.deepEqual(Object.values(ready.actions).map((a) => a.disabled), [false, false, false]);
+  assert.equal(aiToolbarState({ reason: "Checking AI…", channel: "SMS" }).mode, "checking");
+  const plan = "AI is not included in the Starter plan. Upgrade in Settings → Billing to use reply suggestions and drafts.";
+  const off = aiToolbarState({ reason: plan, channel: "SMS" });
+  assert.equal(off.mode, "unavailable");
+  assert.equal(off.reason, plan); // the whole message, never cut
+  assert.equal(off.actions.suggest.disabled, true);
+  const note = aiToolbarState({ reason: null, channel: "Note" });
+  assert.equal(note.mode, "ready");
+  assert.deepEqual([note.actions.suggest.disabled, note.actions.draft.disabled, note.actions.analyse.disabled], [true, true, false]);
+  assert.equal(note.actions.suggest.why, NOTE_CHANNEL_REASON);
+  assert.equal(aiToolbarState({ channel: "Internal Comment" }).actions.draft.why, NOTE_CHANNEL_REASON);
+  assert.equal(aiToolbarState({ channel: "WhatsApp" }).actions.draft.disabled, false);
+  assert.deepEqual(Object.keys(AI_PANEL_TITLES), ["replies", "draft", "analysis"]);
+});
+
+test("click outside closes an AI card, except mid-selection (press started in the card) or on its own triggers", () => {
+  assert.equal(keepOpenOnOutside({}), false);
+  assert.equal(keepOpenOnOutside({ selecting: true }), true);
+  assert.equal(keepOpenOnOutside({ targetIsTrigger: true }), true);
 });

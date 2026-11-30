@@ -1,26 +1,35 @@
 /**
  * The "AI" button beside a text box (docs/vps/AI_ASSIST.md). Hidden unless VITE_AI_ASSIST=on; greyed out with the
- * reason when AI is not set up / switched off / not in the plan. Opens AiAssistPanel in a popover.
+ * reason when AI is not set up / switched off / not in the plan. Opens AiAssistPanel in the shared AI card
+ * (AiCard.jsx): same layer, edges, Esc / click-outside and "one AI card at a time" as the conversation tools and Ctrl+J.
  *
  *   <AiAssistMenu value={text} onChange={setText} surface="campaigns" channel="email" field="subject" subjectSource={body} />
  * `onChange` gets the new full text (never called unless the person picks Replace / Insert).
+ * `resetKey`: when it changes (another contact, another channel) an open card closes and its request stops.
+ * `side`: where the card opens ("bottom" by default; "top" for a composer at the bottom of the screen). It flips when
+ * there is no room.
  */
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverTrigger } from "@radix-ui/react-popover";
 import { cn } from "@/lib/utils";
 import AiAssistPanel from "./AiAssistPanel";
+import { AiCardContent, useAiSurface } from "./AiCard";
 import { useAiAssistStatus } from "./useAiAssist";
 
-export default function AiAssistMenu({ accountId, value, onChange, surface = "general", channel, field = "body", subjectSource, conversation, draftAction = null, label = "", className = "", align = "end", disabled = false }) {
+export default function AiAssistMenu({ accountId, value, onChange, surface = "general", channel, field = "body", subjectSource, conversation, draftAction = null, label = "", className = "", align = "end", side = "bottom", resetKey = "", disabled = false }) {
   const { flag, accountId: acc, reason } = useAiAssistStatus(accountId);
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef(null);
+  const focusRef = useAiSurface(open, () => setOpen(false));
+  useEffect(() => { setOpen(false); }, [resetKey]);
   if (!flag || !acc) return null;
   const title = reason || "AI Assist: rewrite, fix, shorten, translate (Ctrl+J)";
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           aria-label={label ? undefined : "AI assist"}
           aria-haspopup="dialog"
@@ -29,6 +38,7 @@ export default function AiAssistMenu({ accountId, value, onChange, surface = "ge
           data-ai-assist-trigger=""
           className={cn(
             "inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40",
+            open && "bg-surface-3 text-ink",
             reason && "opacity-60",
             className,
           )}
@@ -37,22 +47,23 @@ export default function AiAssistMenu({ accountId, value, onChange, surface = "ge
           {label ? <span>{label}</span> : null}
         </button>
       </PopoverTrigger>
-      <PopoverContent align={align} className="w-[min(92vw,360px)] p-0">
-        <AiAssistPanel
-          accountId={acc}
-          value={value}
-          onApply={onChange}
-          surface={surface}
-          channel={channel}
-          field={field}
-          subjectSource={subjectSource}
-          conversation={conversation}
-          draftAction={draftAction}
-          reason={reason}
-          onDone={() => setOpen(false)}
-          autoFocus
-        />
-      </PopoverContent>
+      {open ? (
+        <AiCardContent label="AI Assist" kind="menu" side={side} align={align} focusRef={focusRef} returnFocus={() => triggerRef.current?.focus()}>
+          <AiAssistPanel
+            accountId={acc}
+            value={value}
+            onApply={onChange}
+            surface={surface}
+            channel={channel}
+            field={field}
+            subjectSource={subjectSource}
+            conversation={conversation}
+            draftAction={draftAction}
+            reason={reason}
+            onDone={() => { focusRef.current = "trigger"; setOpen(false); }}
+          />
+        </AiCardContent>
+      ) : null}
     </Popover>
   );
 }

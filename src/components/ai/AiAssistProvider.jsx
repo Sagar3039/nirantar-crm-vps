@@ -3,12 +3,17 @@
  * are typing in, on any page of a sub-account, including boxes that have no AI button of their own. The result goes
  * back into that box (as if typed, so the page's own state updates); nothing is sent or saved by the AI.
  * Mounted once in SubAccountLayout. Renders nothing extra unless VITE_AI_ASSIST=on.
+ *
+ * It opens the same AI card as the ✦ button (AiCard.jsx), anchored to that text box, on the same layer, closing the
+ * other AI cards. It is modal (focus stays in it, the page behind does not react to clicks) because the text box may
+ * sit inside a dialog of its own; Esc or a click outside closes it and puts the cursor back in the text box.
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Popover, PopoverAnchor } from "@radix-ui/react-popover";
 import { isAssistableField } from "@/lib/aiAssistModel";
 import AiAssistPanel from "./AiAssistPanel";
+import { AiCardBody, AiCardContent, AiCardHeader, useAiSurface } from "./AiCard";
 import { useAiAssistStatus } from "./useAiAssist";
 
 const SURFACE_BY_PATH = [
@@ -27,11 +32,23 @@ export function setFieldValue(el, value) {
 
 const fieldName = (el) => `${el?.getAttribute?.("aria-label") || ""} ${el?.name || ""} ${el?.placeholder || ""}`;
 
+/** With no text box: a point a third of the way down the middle of the window. */
+const windowPoint = () => ({
+  getBoundingClientRect() {
+    const x = window.innerWidth / 2;
+    const y = Math.round(window.innerHeight / 3);
+    return { x, y, left: x, top: y, right: x, bottom: y, width: 0, height: 0, toJSON() { return this; } };
+  },
+});
+
 export default function AiAssistProvider({ accountId, children }) {
   const { flag, accountId: acc, reason } = useAiAssistStatus(accountId);
   const location = useLocation();
   const lastField = useRef(null);
   const [target, setTarget] = useState(null); // { el, value, field }
+  const close = useCallback(() => setTarget(null), []);
+  const focusRef = useAiSurface(Boolean(target), close);
+  const anchorRef = useMemo(() => ({ current: target?.el || windowPoint() }), [target]);
 
   const openFor = useCallback((el) => {
     const field = el && el.isConnected && isAssistableField(el) ? el : null;
@@ -41,7 +58,7 @@ export default function AiAssistProvider({ accountId, children }) {
   useEffect(() => {
     if (!flag || !acc) return undefined;
     const onFocus = (e) => {
-      if (e.target?.closest?.("[data-ai-assist-dialog]")) return;
+      if (e.target?.closest?.("[data-ai-card]")) return;
       if (isAssistableField(e.target)) lastField.current = e.target;
     };
     const onKey = (e) => {
@@ -56,39 +73,48 @@ export default function AiAssistProvider({ accountId, children }) {
     return () => { document.removeEventListener("focusin", onFocus); document.removeEventListener("keydown", onKey); };
   }, [flag, acc, openFor]);
 
-  const close = () => {
-    const el = target?.el;
-    setTarget(null);
-    if (el?.isConnected) setTimeout(() => el.focus(), 0);
-  };
+  const returnFocus = () => { const el = target?.el; if (el?.isConnected) el.focus(); };
 
   return (
     <>
       {children}
       {flag && acc ? (
-        <Dialog open={Boolean(target)} onOpenChange={(o) => { if (!o) close(); }}>
-          <DialogContent className="max-w-[400px] p-0" data-ai-assist-dialog="">
-            <DialogTitle className="sr-only">Ask AI</DialogTitle>
-            <DialogDescription className="sr-only">AI actions for the text box you were typing in.</DialogDescription>
-            {target && !target.el ? (
-              <div className="p-4 text-[13px] text-ink-2" role="status">
-                <p className="mb-1 text-[14px] font-semibold text-ink">Ask AI</p>
-                Click into a text box (a message, note, email or description), then press Ctrl+J to rewrite, fix, shorten, expand or translate what you wrote.
-              </div>
-            ) : target ? (
-              <AiAssistPanel
-                accountId={acc}
-                value={target.value}
-                onApply={(v) => { if (target.el?.isConnected) setFieldValue(target.el, v); }}
-                surface={surfaceForPath(location.pathname)}
-                field={target.field}
-                reason={reason}
-                onDone={close}
-                autoFocus
-              />
-            ) : null}
-          </DialogContent>
-        </Dialog>
+        <Popover open={Boolean(target)} onOpenChange={(o) => { if (!o) close(); }} modal>
+          <PopoverAnchor virtualRef={anchorRef} />
+          {target ? (
+            <AiCardContent
+              label="Ask AI"
+              kind="menu"
+              side="bottom"
+              align={target.el ? "start" : "center"}
+              focusRef={focusRef}
+              returnFocus={returnFocus}
+              // Modal: a click outside only closes it, so the cursor goes back to the text box all the same.
+              outsideFocus="trigger"
+              data-ai-assist-dialog=""
+            >
+              {!target.el ? (
+                <>
+                  <AiCardHeader title="Ask AI" onClose={close} />
+                  <AiCardBody role="status">
+                    <p className="text-[13px] leading-snug text-ink-2">Click into a text box (a message, note, email or description), then press Ctrl+J to rewrite, fix, shorten, expand or translate what you wrote.</p>
+                  </AiCardBody>
+                </>
+              ) : (
+                <AiAssistPanel
+                  title="Ask AI"
+                  accountId={acc}
+                  value={target.value}
+                  onApply={(v) => { if (target.el?.isConnected) setFieldValue(target.el, v); }}
+                  surface={surfaceForPath(location.pathname)}
+                  field={target.field}
+                  reason={reason}
+                  onDone={() => { focusRef.current = "trigger"; close(); }}
+                />
+              )}
+            </AiCardContent>
+          ) : null}
+        </Popover>
       ) : null}
     </>
   );

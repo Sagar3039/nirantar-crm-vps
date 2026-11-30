@@ -5,7 +5,12 @@
  *   2. A refusal shows the message and keeps the text; Insert Below keeps the original.
  *   3. Conversations: Suggest Replies fills the composer only when a reply is picked; Analyse shows the result.
  *   4. Ctrl+J on any text box (AiAssistProvider) fixes the text in place.
+ *   3b. One interaction model: the result is a floating card on the AI layer; Esc closes it and focus returns to the
+ *      button; Use closes; only one AI card at a time (toolbar vs the AI assist menu); switching contact / channel
+ *      closes and aborts; on an internal note Suggest / Draft are disabled with the reason.
+ *   3c. AI unavailable: the toolbar is one quiet line with the full reason.
  *   5. AI not set up on the server: the button stays, greyed, and says why.
+ * Layout in a real browser (on top, inside the window, nothing moves): ai-assist-layout.integration.mjs.
  * Run: node tests/integration/ai-assist-composer.integration.mjs   (also part of `npm run test:pages`)
  */
 import { JSDOM } from 'jsdom';
@@ -193,6 +198,89 @@ await settle(4);
 check('analysis: summary, intent, sentiment, open questions, next steps', ['Asha wants a Saturday slot.', 'Book a facial', 'positive', 'What is the price?', 'Send the price'].every((t) => text().includes(t)), text().slice(0, 500));
 await unmount();
 
+/* ---- 3b. one interaction model: Esc, Use closes, one card at a time, contact / channel switch, note channel ---------- */
+let setConvContact = null; let setConvChannel = null;
+const Conv2 = () => {
+  const [message, setMessage] = React.useState('Hi there');
+  const [cid, setCid] = React.useState('c9');
+  const [ch, setCh] = React.useState('SMS');
+  setConvContact = setCid; setConvChannel = setCh; composed = message;
+  return h('div', null,
+    h(AiConversationTools, { accountId: 'acc1', contact: { id: cid, first_name: 'Asha' }, channel: ch, message, setMessage, messages: [] }),
+    h('textarea', { 'aria-label': 'Message', value: message, onChange: (e) => setMessage(e.target.value) }),
+    h(AiAssistMenu, { accountId: 'acc1', value: message, onChange: setMessage, surface: 'conversations', channel: ch, side: 'top', resetKey: `${cid}|${ch}` }));
+};
+const card = () => document.querySelector('[data-ai-card]');
+const resultCard = () => document.querySelector('[data-testid="ai-conversation-result"]');
+const esc = async () => { await act(async () => { (document.activeElement || document.body).dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); }); await settle(4); };
+await mount(h(Conv2), '/account/acc1/conversations');
+const suggestBtn = () => btn('Suggest Replies');
+await click(suggestBtn(), 'Suggest Replies');
+await settle(4);
+check('3b the result opens in the floating AI card, portalled out of the composer, on the AI layer', Boolean(resultCard()) && !document.getElementById('root').contains(resultCard()) && /z-\[58\]/.test(resultCard().className) && resultCard().getAttribute('role') === 'dialog', resultCard()?.outerHTML.slice(0, 300));
+check('3b the card has a title and a close button', /Suggested Replies/.test(text(resultCard())) && Boolean(btn('Close AI result', resultCard())));
+check('3b the toolbar button says its card is open', suggestBtn().getAttribute('aria-expanded') === 'true');
+await esc();
+check('3b Esc closes the card', !resultCard(), text(document.body).slice(0, 200));
+check('3b ...and puts focus back on the button that opened it', document.activeElement === suggestBtn(), document.activeElement?.outerHTML.slice(0, 120));
+await click(btn('Draft Reply'), 'Draft Reply');
+await settle(6);
+check('3b Draft Reply streams into the card (aria-live)', text(document.querySelector('[data-testid="ai-draft"]')) === nextText && document.querySelector('[data-testid="ai-draft"]').getAttribute('aria-live') === 'polite', text(resultCard()));
+await click(btn('Use Draft', resultCard()), 'Use Draft');
+check('3b Use Draft fills the composer and closes the card', composed === nextText && !resultCard(), `${composed} | ${Boolean(resultCard())}`);
+await click(btn('Analyse'), 'Analyse');
+await settle(4);
+check('3b Analyse opens its card', /Conversation Analysis/.test(text(resultCard())));
+await click(btn('AI assist'), 'the AI assist button');
+await settle(4);
+check('3b one AI card at a time: opening the AI assist menu closes the Analyse card', !resultCard() && document.querySelectorAll('[data-ai-card]').length === 1 && Boolean(btn('Shorten', card())), `${document.querySelectorAll('[data-ai-card]').length} | ${text(card()).slice(0, 120)}`);
+await click(suggestBtn(), 'Suggest Replies');
+await settle(4);
+check('3b ...and the other way round', Boolean(resultCard()) && document.querySelectorAll('[data-ai-card]').length === 1 && !btn('Shorten'), String(document.querySelectorAll('[data-ai-card]').length));
+let aborted = false;
+const realFetch = globalThis.fetch;
+globalThis.fetch = (url, init = {}) => new Promise((resolve, reject) => {
+  requests.push({ url: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null });
+  init.signal?.addEventListener('abort', () => { aborted = true; reject(new DOMException('Aborted', 'AbortError')); });
+});
+await click(btn('Analyse'), 'Analyse (slow)');
+check('3b while it works the card shows the shared loading state', /Reading the conversation/.test(text(resultCard())) && Boolean(resultCard().querySelector('[role="status"]')) && Boolean(resultCard().querySelector('[aria-busy="true"]')), text(resultCard()));
+await act(async () => { setConvContact('c10'); });
+await settle(4);
+check('3b switching contact closes the card and aborts its request', !resultCard() && aborted === true, `${Boolean(resultCard())} ${aborted}`);
+aborted = false;
+await click(btn('Analyse'), 'Analyse (slow)');
+await act(async () => { setConvChannel('WhatsApp'); });
+await settle(4);
+check('3b switching channel closes the card and aborts its request', !resultCard() && aborted === true, `${Boolean(resultCard())} ${aborted}`);
+globalThis.fetch = realFetch;
+await click(btn('AI assist'), 'the AI assist button');
+check('3b the AI assist card is open', Boolean(card()));
+await act(async () => { setConvChannel('SMS'); });
+await settle(4);
+check('3b switching channel closes the AI assist card too', !card());
+await act(async () => { setConvChannel('Note'); });
+await settle(4);
+const before3b = runs().length;
+await click(suggestBtn(), 'Suggest Replies on a note');
+check('3b on an internal note Suggest / Draft are disabled (still focusable, with the reason) and do nothing', suggestBtn().getAttribute('aria-disabled') === 'true' && btn('Draft Reply').getAttribute('aria-disabled') === 'true' && !suggestBtn().disabled && !resultCard() && runs().length === before3b, suggestBtn().outerHTML.slice(0, 200));
+check('3b ...Analyse still works on a note', btn('Analyse').getAttribute('aria-disabled') === null);
+await act(async () => { suggestBtn().focus(); });
+await settle(10);
+check('3b ...and the reason shows as a tooltip on focus', /Internal notes are only for your team/.test(text(document.body)), text(document.body).slice(-300));
+await unmount();
+
+/* ---- 3c. AI not available: one quiet line with the whole reason ---------------------------------------------------- */
+const longPlan = 'AI Assist is not part of the Starter plan. Upgrade to Growth or Pro in Settings, Billing to turn on reply suggestions, drafts and analysis for this sub-account.';
+status = { configured: true, enabled: true, plan: { included: false, message: longPlan }, available: false };
+await getAiStatus('acc1', { force: true });
+await mount(h(Conv), '/account/acc1/conversations');
+const tb = document.querySelector('[data-testid="ai-conversation-tools"]');
+check('3c unavailable: the toolbar is one quiet line with the full plan message, no dead buttons', tb?.dataset.aiState === 'unavailable' && text(tb).includes(longPlan) && !tb.querySelector('button'), tb?.outerHTML.slice(0, 400));
+await unmount();
+status = { configured: true, enabled: true, plan: { included: true }, available: true, model: 'claude-opus-5-5', can_manage: false, settings: { enabled: true } };
+await getAiStatus('acc1', { force: true });
+
 /* ---- 4. Ctrl+J on any text box --------------------------------------------------------------------------------- */
 nextText = 'We are open on Saturday.';
 let plain = 'we is open saturday';
@@ -213,6 +301,13 @@ check('the surface comes from the page (opportunities)', runs().at(-1)?.body.sur
 await click(btn('Replace Text'), 'Replace Text');
 await settle(4);
 check('the fixed text lands in the box through React state', plain === nextText && ta.value === nextText, `${plain} | ${ta.value}`);
+await act(async () => { ta.focus(); ta.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true })); });
+await settle(6);
+const cj = document.querySelector('[data-ai-assist-dialog]');
+check('Ctrl+J uses the same AI card (layer, title, close)', Boolean(cj) && cj.hasAttribute('data-ai-card') && /z-\[58\]/.test(cj.className) && Boolean(btn('Close AI', cj)), cj?.outerHTML.slice(0, 200));
+await act(async () => { document.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+await settle(4);
+check('Esc closes Ctrl+J and the cursor goes back to the text box', !document.querySelector('[data-ai-assist-dialog]') && document.activeElement === ta, document.activeElement?.outerHTML.slice(0, 100));
 await unmount();
 
 /* ---- 5. AI not set up ------------------------------------------------------------------------------------------ */

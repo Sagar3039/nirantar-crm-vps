@@ -831,7 +831,7 @@ export default function ChatThread({
         </div>
 
         {/* Messages */}
-        <div ref={messagesContainerRef} className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">
+        <div ref={messagesContainerRef} data-chat-messages="" className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">
           {hasOlder && messages.length > 0 && (
             <div className="text-center">
               <button
@@ -900,8 +900,8 @@ export default function ChatThread({
         </div>
 
         {/* Composer */}
-        <div className="flex-shrink-0 border-t border-line bg-canvas px-4 pb-3 pt-3">
-          {!isMinimized && <AiConversationTools accountId={accountId} contact={contact} messages={messages} channel={channel} message={message} setMessage={setMessage} />}
+        <div data-chat-composer="" className="flex-shrink-0 border-t border-line bg-canvas px-4 pb-3 pt-3">
+          {!isMinimized && <AiConversationTools accountId={accountId} contact={contact} messages={messages} channel={channel} message={message} setMessage={setMessage} onUsed={() => textareaRef.current?.focus()} />}
           {error && (
             <div role="alert" className="mb-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
               {error}
@@ -1103,7 +1103,7 @@ export default function ChatThread({
                     placeholder="Subject"
                     className="w-full bg-transparent text-[13px] font-medium text-ink placeholder:text-ink-4 focus-visible:outline-none"
                   />
-                  <AiAssistMenu accountId={accountId} value={emailSubject || ""} onChange={(v) => setEmailSubject?.(v)} surface="conversations" channel="email" field="subject" subjectSource={message} />
+                  <AiAssistMenu accountId={accountId} value={emailSubject || ""} onChange={(v) => setEmailSubject?.(v)} surface="conversations" channel="email" field="subject" subjectSource={message} resetKey={contact?.id || ""} />
                   <button
                     type="button"
                     onClick={() => setShowCcBcc((p) => !p)}
@@ -1223,7 +1223,9 @@ export default function ChatThread({
                   onChange={setMessage}
                   surface="conversations"
                   channel={channel}
+                  side="top"
                   align="start"
+                  resetKey={`${contact?.id || ""}|${channel}`}
                 />
                 <button aria-label="Insert snippet" type="button" onClick={handleOpenSnippetModal} className={composerIcon} title="Insert snippet">
                   <FileText aria-hidden="true" className="h-4 w-4" />

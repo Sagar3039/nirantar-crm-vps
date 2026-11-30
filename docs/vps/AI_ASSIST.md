@@ -28,10 +28,35 @@ the person is editing, and a person reviews it and clicks Send / Save. `AUTOMATE
 Insight cards run only when someone clicks **Generate** (each run is metered). Buttons are hidden when the flag is off;
 when AI is not set up / switched off / not in the plan they stay visible but greyed, and say why.
 
+### In the page: one AI card, one set of rules
+
+The conversation toolbar's results, the ✦ menu and Ctrl+J all open the same floating card
+(`src/components/ai/AiCard.jsx`):
+
+- **Layer.** Portalled to `<body>` at `AI_LAYER` (`z-[58]`): above page chrome (headers, the Details panel, floating
+  trays at `z-[55]`) and ordinary dialogs (`z-50`, so it also works from a dialog's text box); below confirmations and
+  the incoming-call card (`z-[60]`) and toasts (`z-[100]`).
+- **Position.** Anchored to what opened it (the toolbar results to the top of the composer, the ✦ card to its button,
+  Ctrl+J to the text box), flipping side when there is no room, kept 12 px inside the window. Its height never exceeds
+  the room on its side (`--radix-popover-content-available-height`, at most 80vh): the header and buttons stay in
+  view and the body scrolls. Nothing in the page moves or resizes when it opens (the toolbar is one fixed-height row).
+- **Behaviour.** Esc or the close button closes and returns focus to the button (Ctrl+J: to the text box). A click
+  outside closes, but not while text in the card is selected, and not on the toolbar's own buttons (they switch tool).
+  Only one AI card is open at a time (`aiSurfaces`); opening another closes the first and aborts its request, as does
+  switching contact or channel. "Use" puts the text in the composer, closes, and focuses the composer. Loading,
+  streaming (`aria-live`), error (with Try Again) and empty states are the same shared pieces everywhere.
+- **Unavailable.** Not set up / switched off / not in the plan: the conversation toolbar is one quiet line with the
+  full reason (no dead buttons). On an internal note, Suggest Replies and Draft Reply are disabled (still focusable)
+  with a tooltip saying why; Analyse still works.
+- Ctrl+J's card is modal (focus stays in it; the page behind ignores clicks) because its text box may be inside a
+  dialog of its own.
+
 Shared front-end pieces: `src/lib/aiAssistModel.js` (pure, `tests/ai-assist.test.js`), `src/lib/aiAssistApi.js`
 (status cache, streaming reader), `src/components/ai/` (`AiAssistMenu`, `AiAssistPanel`, `AiConversationTools`,
-`AiInsightCard`, `AiAssistProvider` = Ctrl+J, `AiAssistSettingsCard`, `useAiAssist`). Page test:
-`tests/integration/ai-assist-composer.integration.mjs`.
+`AiInsightCard`, `AiAssistProvider` = Ctrl+J, `AiAssistSettingsCard`, `useAiAssist`, `AiCard` = the shared card).
+Page tests: `tests/integration/ai-assist-composer.integration.mjs` (jsdom: behaviour) and
+`tests/integration/ai-assist-layout.integration.mjs` (real Chromium: on top, inside the window, nothing moves, at
+1280x720 / 1480x760 / 1920x1080 / phone, Details panel open and closed, light theme).
 
 ## API (`server/src/aiAssist/`, signed in)
 
@@ -143,8 +168,10 @@ Example: a team member who makes 50 quick actions, 20 suggestion sets and 5 anal
   outsiders, only-assigned deals), switch, plan gate, missing key, rate limit, audit and usage rows without text,
   simulated cache reads (`cache_read_input_tokens` on the repeated call and in the usage row).
 - `server/test/ai.test.js`: Conversation AI on the SDK client.
-- `tests/ai-assist.test.js` (pure helpers), `tests/integration/ai-assist-composer.integration.mjs` (bulk SMS dialog,
-  conversation tools, Ctrl+J, not-set-up state).
+- `tests/ai-assist.test.js` (pure helpers, the AI layer, one-card-at-a-time registry, toolbar states),
+  `tests/integration/ai-assist-composer.integration.mjs` (bulk SMS dialog, conversation tools, Esc / Use / one card at
+  a time / contact and channel switch, internal note, Ctrl+J, unavailable and not-set-up states),
+  `tests/integration/ai-assist-layout.integration.mjs` (real browser geometry, see above).
 
 ## Not done / later
 

@@ -3,39 +3,63 @@
  * channel's style), Draft Reply (streamed into a preview), Analyse (summary, intent, sentiment, open questions, next
  * steps). Picking a reply only puts it in the composer: a person still clicks Send.
  *
+ * The toolbar is one row that never changes height; results open in the shared AI card (AiCard.jsx) floating above
+ * the composer, so the message list and the composer never move. Switching contact or channel closes the card and
+ * aborts its request. When AI is unavailable the toolbar is one quiet line with the full reason.
+ *
  * Props: accountId, contact ({ id, _allIds, name / first_name }), messages (ChatThread messages), channel, message,
- * setMessage.
+ * setMessage, onUsed() (after a reply was put in the composer, e.g. to focus it).
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Loader2, MessageSquareText, ScanText, Sparkles, X } from "lucide-react";
+import { Copy, MessageSquareText, PenLine, RotateCcw, ScanText, Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import { Popover, PopoverAnchor } from "@radix-ui/react-popover";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { channelOf, conversationBody, errorText } from "@/lib/aiAssistModel";
+import { AI_PANEL_TITLES, aiToolbarState, channelOf, conversationBody, errorText } from "@/lib/aiAssistModel";
 import { runAiAction, streamAiText } from "@/lib/aiAssistApi";
-import { useAiAssistStatus } from "./useAiAssist";
 import { backendEnv } from "@/lib/backendEnv";
+import { useAiAssistStatus } from "./useAiAssist";
+import { AiCardBody, AiCardContent, AiCardFooter, AiCardHeader, AiEmpty, AiError, AiLoading, useAiSurface } from "./AiCard";
 
 const SENTIMENT_TONE = { positive: "text-emerald-300", negative: "text-red-300", mixed: "text-amber-300", neutral: "text-ink-2" };
-const pill = "inline-flex h-7 items-center gap-1.5 rounded-full border border-line-2 bg-surface-1 px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40";
+const pill = "inline-flex h-7 items-center gap-1.5 rounded-full border border-line-2 bg-surface-1 px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-surface-1 aria-disabled:hover:text-ink-2";
+const pillOn = "border-primary/50 bg-surface-3 text-ink";
+const LOADING = { replies: "Writing replies…", draft: "Writing…", analysis: "Reading the conversation…" };
 
-export default function AiConversationTools({ accountId, contact, messages, channel, message = "", setMessage }) {
+export default function AiConversationTools({ accountId, contact, messages, channel, message = "", setMessage, onUsed }) {
   const { flag, accountId: acc, reason } = useAiAssistStatus(accountId);
   const [panel, setPanel] = useState(null); // null | "replies" | "draft" | "analysis"
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [replies, setReplies] = useState([]);
+  const [replies, setReplies] = useState(null);
   const [draft, setDraft] = useState("");
   const [analysis, setAnalysis] = useState(null);
   const abortRef = useRef(null);
-  const contactKey = contact?.id || "";
+  const triggerRefs = useRef({});
+  const reset = () => { abortRef.current?.abort(); abortRef.current = null; setBusy(false); setPanel(null); setError(""); };
+  const focusRef = useAiSurface(Boolean(panel), reset);
+  const resetKey = `${contact?.id || ""}|${channelOf(channel) || ""}`;
 
-  useEffect(() => { abortRef.current?.abort(); setPanel(null); setReplies([]); setAnalysis(null); setDraft(""); setError(""); }, [contactKey]);
+  // Another contact or channel: close and abort (what was written was for the old one).
+  useEffect(() => { reset(); setReplies(null); setAnalysis(null); setDraft(""); }, [resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => abortRef.current?.abort(), []);
 
   if (!flag || !acc || !contact?.id) return null;
+  const state = aiToolbarState({ reason, channel });
+
+  if (state.mode !== "ready") {
+    // One quiet line with the whole reason (it wraps, never cut), the same height as the toolbar when it fits.
+    return (
+      <div className="mb-2 flex min-h-7 items-start gap-1.5 text-[12px] text-ink-4" data-testid="ai-conversation-tools" data-ai-state={state.mode} role="status">
+        <span className="eyebrow flex h-7 shrink-0 items-center gap-1 text-ink-4"><Sparkles aria-hidden="true" className="h-3.5 w-3.5" />AI</span>
+        <span className="min-w-0 py-[0.4rem] leading-snug">{state.mode === "checking" ? "Checking AI…" : state.reason}</span>
+      </div>
+    );
+  }
+
   const env = backendEnv; // live backend switch (src/lib/backendEnv.js): which sub-accounts are on PostgreSQL
-  const isNote = channelOf(channel) === "note";
   const conv = () => conversationBody(acc, {
     contactId: contact.id,
     contactIds: Array.isArray(contact._allIds) && contact._allIds.length > 1 ? contact._allIds : undefined,
@@ -53,106 +77,173 @@ export default function AiConversationTools({ accountId, contact, messages, chan
     return ctrl;
   };
   const end = (ctrl) => { if (abortRef.current === ctrl) setBusy(false); };
+  const failed = (ctrl, err) => { if (err?.name !== "AbortError" && !ctrl.signal.aborted) setError(errorText(err)); };
 
   const suggest = async () => {
     const ctrl = begin("replies");
-    setReplies([]);
+    setReplies(null);
     try {
       const out = await runAiAction(acc, { action: "suggest_replies", surface: "conversations", channel: channelOf(channel), text: message || undefined, ...conv() }, { signal: ctrl.signal });
+      if (ctrl.signal.aborted) return;
       if (out.status === "refused") setError(out.message);
       else setReplies(out.result?.suggestions || []);
-    } catch (err) { if (err?.name !== "AbortError") setError(errorText(err)); } finally { end(ctrl); }
+    } catch (err) { failed(ctrl, err); } finally { end(ctrl); }
   };
   const draftReply = async () => {
     const ctrl = begin("draft");
     setDraft("");
     try {
-      const out = await streamAiText(acc, { action: "draft_reply", surface: "conversations", channel: channelOf(channel), text: message || undefined, ...conv() }, { signal: ctrl.signal, onText: setDraft });
-      if (out.status === "refused") setError(out.message);
-    } catch (err) { if (err?.name !== "AbortError") setError(errorText(err)); } finally { end(ctrl); }
+      const out = await streamAiText(acc, { action: "draft_reply", surface: "conversations", channel: channelOf(channel), text: message || undefined, ...conv() }, { signal: ctrl.signal, onText: (t) => { if (!ctrl.signal.aborted) setDraft(t); } });
+      if (!ctrl.signal.aborted && out.status === "refused") setError(out.message);
+    } catch (err) { failed(ctrl, err); } finally { end(ctrl); }
   };
   const analyse = async () => {
     const ctrl = begin("analysis");
     setAnalysis(null);
     try {
       const out = await runAiAction(acc, { action: "analyze_conversation", surface: "conversations", ...conv() }, { signal: ctrl.signal });
+      if (ctrl.signal.aborted) return;
       if (out.status === "refused") setError(out.message);
       else setAnalysis(out.result || null);
-    } catch (err) { if (err?.name !== "AbortError") setError(errorText(err)); } finally { end(ctrl); }
+    } catch (err) { failed(ctrl, err); } finally { end(ctrl); }
   };
+  const RUN = { replies: suggest, draft: draftReply, analysis: analyse };
+
+  /** A toolbar button opens its result; pressed again while its result is open, it closes it. */
+  const toggle = (which) => {
+    if (panel === which) { focusRef.current = "trigger"; reset(); return; }
+    RUN[which]();
+  };
+  const closeToTrigger = () => { focusRef.current = "trigger"; reset(); };
   const use = (text) => {
     setMessage?.(text);
+    focusRef.current = onUsed ? "none" : "trigger";
+    reset();
+    if (onUsed) requestAnimationFrame(() => onUsed());
     toast.success("Reply added to the message box. Review it, then send.");
   };
-  const close = () => { abortRef.current?.abort(); setBusy(false); setPanel(null); setError(""); };
+
+  const tools = [
+    { id: "replies", label: "Suggest Replies", icon: MessageSquareText, gate: state.actions.suggest },
+    { id: "draft", label: "Draft Reply", icon: PenLine, gate: state.actions.draft },
+    { id: "analysis", label: "Analyse", icon: ScanText, gate: state.actions.analyse },
+  ];
 
   return (
-    <div className="mb-2" data-testid="ai-conversation-tools">
-      <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="AI tools for this conversation">
-        <span className="eyebrow mr-0.5 flex items-center gap-1"><Sparkles aria-hidden="true" className="h-3.5 w-3.5" />AI</span>
-        <button type="button" className={pill} disabled={Boolean(reason) || isNote} title={reason || (isNote ? "Pick a channel to reply on" : undefined)} onClick={suggest}>
-          <MessageSquareText aria-hidden="true" className="h-3.5 w-3.5" />Suggest Replies
-        </button>
-        <button type="button" className={pill} disabled={Boolean(reason) || isNote} title={reason || undefined} onClick={draftReply}>Draft Reply</button>
-        <button type="button" className={pill} disabled={Boolean(reason)} title={reason || undefined} onClick={analyse}>
-          <ScanText aria-hidden="true" className="h-3.5 w-3.5" />Analyse
-        </button>
-        {reason ? <span className="text-[11.5px] text-ink-4">{reason}</span> : null}
-      </div>
-
-      {panel && (
-        <div className="mt-2 rounded-xl border border-line bg-surface-1 p-3" role="region" aria-label="AI result" aria-busy={busy}>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-[13px] font-semibold text-ink">{panel === "replies" ? "Suggested Replies" : panel === "draft" ? "Draft Reply" : "Conversation Analysis"}</p>
-            <button type="button" aria-label="Close AI result" onClick={close} className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
-              <X aria-hidden="true" className="h-4 w-4" />
-            </button>
+    <Popover open={Boolean(panel)} onOpenChange={(o) => { if (!o) reset(); }}>
+      <TooltipProvider delayDuration={150}>
+        <PopoverAnchor asChild>
+          <div className="mb-2 flex min-h-7 flex-wrap items-center gap-1.5" role="toolbar" aria-label="AI tools for this conversation" data-testid="ai-conversation-tools" data-ai-state="ready" data-ai-toolbar="">
+            <span className="eyebrow mr-0.5 flex items-center gap-1"><Sparkles aria-hidden="true" className="h-3.5 w-3.5" />AI</span>
+            {tools.map(({ id, label, icon: Icon, gate }) => {
+              const b = (
+                <button
+                  key={id}
+                  ref={(n) => { triggerRefs.current[id] = n; }}
+                  type="button"
+                  className={cn(pill, panel === id && pillOn)}
+                  aria-disabled={gate.disabled || undefined}
+                  aria-expanded={panel === id}
+                  aria-haspopup="dialog"
+                  data-ai-trigger={id}
+                  onClick={() => { if (!gate.disabled) toggle(id); }}
+                >
+                  <Icon aria-hidden="true" className="h-3.5 w-3.5" />{label}
+                </button>
+              );
+              if (!gate.disabled) return b;
+              // Disabled but still focusable, so the reason is reachable by keyboard and mouse alike.
+              return (
+                <Tooltip key={id}>
+                  <TooltipTrigger asChild>{b}</TooltipTrigger>
+                  <TooltipContent side="top" className="max-w-[280px] text-[12px] leading-snug">{gate.why}</TooltipContent>
+                </Tooltip>
+              );
+            })}
           </div>
-          {busy && !(panel === "draft" && draft) && (
-            <p className="flex items-center gap-1.5 text-[12.5px] text-ink-3" role="status"><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />{panel === "analysis" ? "Reading the conversation…" : "Writing…"}</p>
-          )}
-          {error && <p role="alert" className="text-[12.5px] text-red-300">{error}</p>}
+        </PopoverAnchor>
+      </TooltipProvider>
 
-          {panel === "replies" && replies.length > 0 && (
-            <ul className="space-y-1.5">
-              {replies.map((r, i) => (
-                <li key={i}>
-                  <button type="button" onClick={() => use(r.text)} className="w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-left transition-colors hover:border-line-2 hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-                    {r.label ? <span className="eyebrow block pb-0.5">{r.label}</span> : null}
-                    <span className="whitespace-pre-wrap text-[13px] text-ink-2">{r.text}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+      {panel ? (
+        <AiCardContent
+          label={AI_PANEL_TITLES[panel]}
+          kind="composer"
+          side="top"
+          align="start"
+          focusRef={focusRef}
+          returnFocus={() => triggerRefs.current[panel]?.focus()}
+          isTrigger={(t) => Boolean(t.closest?.("[data-ai-toolbar]"))}
+          data-testid="ai-conversation-result"
+        >
+          <AiCardHeader title={AI_PANEL_TITLES[panel]} onClose={closeToTrigger} closeLabel="Close AI result" />
+          <AiCardBody busy={busy}>
+            {error ? (
+              <AiError message={error} onRetry={busy ? undefined : RUN[panel]} />
+            ) : busy && !(panel === "draft" && draft) ? (
+              <AiLoading label={LOADING[panel]} />
+            ) : null}
 
-          {panel === "draft" && (draft || !busy) && (
-            <>
-              <div aria-live="polite" className="max-h-52 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13.5px] text-ink">{draft}</div>
-              <div className="mt-2 flex gap-1.5">
-                <Button size="sm" disabled={busy || !draft} onClick={() => { use(draft); close(); }}>Use Draft</Button>
-                <Button size="sm" variant="ghost" disabled={busy} onClick={draftReply}>Try Again</Button>
+            {panel === "replies" && !busy && !error && Array.isArray(replies) ? (replies.length ? (
+              <ul className="space-y-1.5" aria-label="Suggested replies">
+                {replies.map((r, i) => (
+                  <li key={i}>
+                    <button
+                      type="button"
+                      data-ai-autofocus={i === 0 ? "" : undefined}
+                      onClick={() => use(r.text)}
+                      className="group w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-left transition-colors hover:border-line-2 hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <span className="flex items-center justify-between gap-2 pb-0.5">
+                        <span className="eyebrow">{r.label || `Option ${i + 1}`}</span>
+                        <span aria-hidden="true" className="text-[11.5px] font-medium text-ink-4 group-hover:text-ink-2 group-focus-visible:text-ink-2">Use</span>
+                      </span>
+                      <span className="block whitespace-pre-wrap text-[13px] text-ink-2">{r.text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <AiEmpty>No suggestions this time. Try again.</AiEmpty>) : null}
+
+            {panel === "draft" && (draft || (!busy && !error)) ? (
+              <div aria-live="polite" data-testid="ai-draft" className="whitespace-pre-wrap rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13.5px] leading-relaxed text-ink">
+                {draft || <span className="text-ink-4">No draft this time. Try again.</span>}
               </div>
-            </>
-          )}
+            ) : null}
 
-          {panel === "analysis" && analysis && (
-            <div className="space-y-2.5 text-[13px] text-ink-2">
-              <p>{analysis.summary}</p>
-              <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-[12.5px]">
-                <dt className="text-ink-3">Customer wants</dt><dd>{analysis.customer_intent}</dd>
-                <dt className="text-ink-3">Sentiment</dt>
-                <dd><span className={cn("font-medium capitalize", SENTIMENT_TONE[analysis.sentiment])}>{analysis.sentiment}</span>{analysis.sentiment_reason ? ` — ${analysis.sentiment_reason}` : ""}</dd>
-                <dt className="text-ink-3">Urgency</dt><dd className="capitalize">{analysis.urgency}</dd>
-              </dl>
-              {analysis.open_questions?.length > 0 && <List title="Open Questions" items={analysis.open_questions} />}
-              {analysis.next_steps?.length > 0 && <List title="Suggested Next Steps" items={analysis.next_steps} />}
-            </div>
-          )}
-          <p className="mt-2 text-[11.5px] text-ink-4">AI suggestions only. Nothing is sent until you click Send.</p>
-        </div>
-      )}
-    </div>
+            {panel === "analysis" && !busy && !error ? (analysis ? (
+              <div className="space-y-2.5 text-[13px] text-ink-2">
+                {analysis.summary ? <p>{analysis.summary}</p> : null}
+                <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-[12.5px]">
+                  {analysis.customer_intent ? <><dt className="text-ink-3">Customer wants</dt><dd>{analysis.customer_intent}</dd></> : null}
+                  {analysis.sentiment ? (
+                    <>
+                      <dt className="text-ink-3">Sentiment</dt>
+                      <dd><span className={cn("font-medium capitalize", SENTIMENT_TONE[analysis.sentiment])}>{analysis.sentiment}</span>{analysis.sentiment_reason ? ` — ${analysis.sentiment_reason}` : ""}</dd>
+                    </>
+                  ) : null}
+                  {analysis.urgency ? <><dt className="text-ink-3">Urgency</dt><dd className="capitalize">{analysis.urgency}</dd></> : null}
+                </dl>
+                {analysis.open_questions?.length > 0 && <List title="Open Questions" items={analysis.open_questions} />}
+                {analysis.next_steps?.length > 0 && <List title="Suggested Next Steps" items={analysis.next_steps} />}
+              </div>
+            ) : <AiEmpty>No analysis this time. Try again.</AiEmpty>) : null}
+          </AiCardBody>
+          <AiCardFooter>
+            {panel === "draft" ? (
+              <>
+                <Button size="sm" disabled={busy || !draft} onClick={() => use(draft)} data-ai-autofocus="">Use Draft</Button>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={draftReply}><RotateCcw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />Try Again</Button>
+                <Button size="sm" variant="ghost" aria-label="Copy draft" disabled={busy || !draft} onClick={() => { navigator.clipboard?.writeText(draft).then(() => toast.success("Copied")).catch(() => {}); }}>
+                  <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" variant="ghost" disabled={busy} onClick={RUN[panel]}><RotateCcw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />{panel === "analysis" ? "Analyse Again" : "Try Again"}</Button>
+            )}
+          </AiCardFooter>
+        </AiCardContent>
+      ) : null}
+    </Popover>
   );
 }
 
