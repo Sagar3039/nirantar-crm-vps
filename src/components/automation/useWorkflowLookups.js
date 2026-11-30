@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { bookingCalendars } from "@/lib/appointmentsStore";
-import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
 import { listAssignees } from "@/lib/crmApi";
 import { mergeTags } from "@/lib/tagNames";
 import { loadScopedList } from "./catalog/useScopedLookups";
@@ -28,7 +29,8 @@ export function useWorkflowLookups(accountId, { membership = false } = {}) {
   useEffect(() => {
     if (!accountId) return undefined;
     let cancelled = false;
-    const scoped = (coll, ...extra) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch((err) => { console.warn(`[workflow] could not load ${coll}:`, err?.message); return []; });
+    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js); SubAccount (tenancy) stays on Firebase
+    const scoped = (coll) => scopedList(coll, accountId).catch((err) => { console.warn(`[workflow] could not load ${coll}:`, err?.message); return []; });
 
     (async () => {
       const [emailTemplates, smsRaw, snippets, pipelines, tags, customFields, workflows, staffRes, triggerLinks, forms, campaigns, subAccount, calendars] = await Promise.all([

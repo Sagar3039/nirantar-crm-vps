@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { collection, getDocs, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
 import { startBulkMessage } from "@/lib/bulkMessagingApi";
 import { useSubAccountTimeZone } from "@/lib/bulkActions";
 import { MAX_SMS_LENGTH, buildBulkMessagePayload, previewText, summarizeRecipients, toCustomValues, validateBulkMessage } from "@/lib/bulkMessagingModel";
@@ -44,8 +43,9 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
   useEffect(() => {
     if (!accountId) return undefined;
     let alive = true;
-    getDocs(query(collection(db, "CustomValue"), where("sub_account_id", "==", accountId)))
-      .then((s) => { if (alive) setCustomValues(toCustomValues(s.docs.map((d) => ({ id: d.id, ...d.data() })))); })
+    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+    scopedList("CustomValue", accountId)
+      .then((list) => { if (alive) setCustomValues(toCustomValues(list)); })
       .catch(() => {});
     return () => { alive = false; };
   }, [accountId]);

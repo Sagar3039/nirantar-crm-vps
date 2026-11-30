@@ -3,6 +3,7 @@ import { Upload, FileSpreadsheet, Download, AlertCircle, Check, Loader2, X, File
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
 import { db } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
 import { useAuth } from "@/lib/AuthContext";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -159,9 +160,9 @@ export default function ImportOpportunitiesModal({
     let cancelled = false;
     const set = (patch) => { if (!cancelled) setLookups((prev) => ({ ...prev, ...patch })); };
     if (!assigneesProp) listAssignees(accountId).then((list) => set({ assignees: list || [] })).catch(() => set({ assignees: [] }));
-    getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)))
+    scopedList("CustomField", accountId)
       // Same fields as the opportunity window (not the ones named like a built-in field, which it never shows).
-      .then((snap) => set({ customFields: snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(isOpportunityCustomField) }))
+      .then((list) => set({ customFields: list.filter(isOpportunityCustomField) }))
       .catch(() => set({ customFields: [] }));
     if (!pipelinesProp) {
       (usesPgOpportunities(accountId) ? pgListPipelines(accountId) : getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))).then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }))))

@@ -63,16 +63,14 @@ import useContactSearch from "@/components/conversations/useContactSearch";
 import BulkTagModal from "@/components/contacts/BulkTagModal";
 import {
   collection,
-  query,
-  where,
   doc,
   updateDoc,
-  addDoc,
-  onSnapshot
+  addDoc
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { addNote as pgAddNote, patchMessages as pgPatchMessages, usesPostgresConversations } from "@/lib/conversationsApi";
 import { confirmAction } from "@/components/app/confirm";
+import { storeWatch } from "@/lib/accountStore";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeLabel, isAssignedTo } from "@/lib/assignees";
 
@@ -777,14 +775,10 @@ export default function Conversations() {
   // Real-time listener for Snippets in this sub-account
   useEffect(() => {
     if (!accountId) return;
-    const qSnip = query(
-      collection(db, "Snippet"),
-      where("sub_account_id", "==", accountId)
-    );
-    const unsub = onSnapshot(
-      qSnip,
-      (snapshot) => {
-        const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // Firestore, or the VPS (account records) for a sub-account on the VPS
+    const unsub = storeWatch("Snippet", accountId, {},
+      (docs) => {
+        const list = [...docs];
         list.sort((a, b) => {
           const dateA = new Date(a.updated_date || a.created_date || 0);
           const dateB = new Date(b.updated_date || b.created_date || 0);

@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, SearchInput, fieldClass } from "@/components/app/kit";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, orderBy, limit, startAfter } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { readMessages as pgReadMessages, usesPostgresConversations } from "@/lib/conversationsApi";
 import { formatCallDuration } from "@/lib/callUtils";
 import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/RecordingPlayer";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
@@ -101,6 +102,11 @@ const newestFirst = (a, b) => String(b.created_date || "").localeCompare(String(
  * unordered set and sorts it here (local: true - "Load more" then pages through that set).
  */
 async function fetchRecentCalls(accountId, cursor) {
+  if (usesPostgresConversations(accountId)) {
+    // VPS: GET /messages?types=call, cursor pages newest first
+    const r = await pgReadMessages(accountId, { types: ["call"] }, RECENTS_PAGE, cursor?._cursor || null);
+    return { items: r.docs.map((d) => ({ id: d.id, ...d.data() })), cursor: r.docs[r.docs.length - 1] || null, hasMore: Boolean(r.docs[r.docs.length - 1]?._cursor), local: false };
+  }
   const base = [where("sub_account_id", "==", accountId), where("type", "==", "call")];
   try {
     const after = cursor ? [startAfter(cursor)] : [];
@@ -646,14 +652,16 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
     if (!accountId || importing) return;
     setImporting(true);
     try {
-      const snap = await getDocs(
-        query(
-          collection(db, "Activity"),
-          where("sub_account_id", "==", accountId),
-          where("status", "==", "missed"),
-          limit(MISSED_CALLS_MAX)
-        )
-      ).catch(() => ({ docs: [] }));
+      const snap = usesPostgresConversations(accountId)
+        ? await pgReadMessages(accountId, { types: ["call"] }, MISSED_CALLS_MAX).then((r) => ({ docs: r.docs.filter((d) => d.data().status === "missed") })).catch(() => ({ docs: [] }))
+        : await getDocs(
+          query(
+            collection(db, "Activity"),
+            where("sub_account_id", "==", accountId),
+            where("status", "==", "missed"),
+            limit(MISSED_CALLS_MAX)
+          )
+        ).catch(() => ({ docs: [] }));
 
       const existingPhones = new Set(queue.map((q) => (q.phone || "").replace(/\D/g, "")));
       const newItems = [];

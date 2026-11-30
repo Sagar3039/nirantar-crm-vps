@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { Workflow, Loader2, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
-import { collection, getDocs, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { listLiveWorkflows } from "@/lib/workflowsStore";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -24,11 +23,11 @@ export default function BulkWorkflowModal({ open, onClose, accountId, contacts =
     if (!open || !accountId) return undefined;
     let alive = true;
     setWorkflowId(""); setSaving(false); setLoadError(""); setLoading(true);
-    getDocs(query(collection(db, "Automation"), where("sub_account_id", "==", accountId)))
-      .then((snap) => {
+    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/workflowsStore.js)
+    listLiveWorkflows(accountId)
+      .then((docs) => {
         if (!alive) return;
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
+        const list = docs
           .filter((w) => w.status === "active" && !w.deleted_at)
           .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
         setWorkflows(list);

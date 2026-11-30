@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bookmark, Check, ChevronDown, Plus, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { addDoc, collection, deleteDoc, doc, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,9 +37,21 @@ export default function SavedViews({
   const [name, setName] = useState("");
   const [shared, setShared] = useState(false);
   const [saving, setSaving] = useState(false);
+  const reloadRef = useRef(null); // VPS: reads the list again after a save / delete
 
   useEffect(() => {
     if (!accountId || !uid) return undefined;
+    if (accountOnVps(accountId)) {
+      // the VPS answers the person's own views + the shared ones (GET .../opportunity-views); re-read after changes
+      let alive = true;
+      const load = () => vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/opportunity-views`)
+        .then((r) => { if (alive) { setLoadError(null); setViews([...(r.views || [])].sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))); } })
+        .catch((err) => { if (alive) { console.warn("Saved views could not be loaded:", err?.code || err); setLoadError(err); } });
+      load();
+      reloadRef.current = load;
+      const t = setInterval(load, 60000);
+      return () => { alive = false; reloadRef.current = null; clearInterval(t); };
+    }
     const coll = collection(db, "OpportunityView");
     const parts = [new Map(), new Map()];
     const emit = () => {
@@ -74,7 +87,9 @@ export default function SavedViews({
     }
     setSaving(true);
     try {
-      const ref = await addDoc(collection(db, "OpportunityView"), {
+      const ref = accountOnVps(accountId)
+        ? (await vpsRequest("POST", `/v1/accounts/${encodeURIComponent(accountId)}/opportunity-views`, { body: { name: clean, shared: Boolean(shared), filters: normalizeFilters(filters), sort: normalizeSort(sort) } })).view
+        : await addDoc(collection(db, "OpportunityView"), {
         sub_account_id: accountId,
         agency_id: agencyId || null,
         owner_uid: uid,
@@ -85,6 +100,7 @@ export default function SavedViews({
         created_at: new Date().toISOString()
       });
       toast.success(shared ? `Saved "${clean}" and shared it with your team` : `Saved "${clean}"`);
+      reloadRef.current?.();
       onApply?.({ id: ref.id, name: clean, filters: normalizeFilters(filters), sort: normalizeSort(sort) });
       setDialogOpen(false);
     } catch (err) {
@@ -104,7 +120,8 @@ export default function SavedViews({
     });
     if (!ok) return;
     try {
-      await deleteDoc(doc(db, "OpportunityView", view.id));
+      if (accountOnVps(accountId)) { await vpsRequest("DELETE", `/v1/accounts/${encodeURIComponent(accountId)}/opportunity-views/${encodeURIComponent(view.id)}`); reloadRef.current?.(); }
+      else await deleteDoc(doc(db, "OpportunityView", view.id));
       if (view.id === activeViewId) onReset?.();
       toast.success("View deleted");
     } catch (err) {

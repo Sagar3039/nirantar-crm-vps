@@ -11,6 +11,11 @@ import { functions } from "@/lib/firebase";
 import { isInstalledApp } from "@/lib/auditStamp";
 import { _listDocs, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import { tenancyBackendIsPostgres, tenancyRequest } from "@/lib/tenancyApi";
+import { accountOnVps } from "@/lib/vpsRecords";
+
+// A sub-account on the VPS keeps its custom fields / folders / values there (the workflow engine and merge tags read
+// them), whatever the platform-wide tenancy switch says; src/lib/callable.js routes its customSchema callable too.
+const onVps = (accountId) => tenancyBackendIsPostgres() || accountOnVps(accountId);
 
 const call = async (payload) => {
   const res = await httpsCallable(functions, "customSchema")({ ...payload, source: isInstalledApp() ? "mobile" : "web" });
@@ -39,7 +44,7 @@ const schemaPath = (accountId, rest = "") => `/v1/accounts/${encodeURIComponent(
 
 /** -> { fields, folders: every Folder doc of the sub-account (workflow folders included on Firestore) } */
 export async function listSchemaRecords(accountId) {
-  if (tenancyBackendIsPostgres()) {
+  if (onVps(accountId)) {
     const r = await tenancyRequest("GET", schemaPath(accountId));
     return { fields: r.fields || [], folders: r.folders || [], anyFolder: Boolean(r.anyFolder) };
   }
@@ -47,24 +52,24 @@ export async function listSchemaRecords(accountId) {
   return { fields, folders, anyFolder: null };
 }
 export async function updateFieldRecord(accountId, id, patch) {
-  if (tenancyBackendIsPostgres()) return (await tenancyRequest("PATCH", schemaPath(accountId, `/fields/${encodeURIComponent(id)}`), patch)).record;
+  if (onVps(accountId)) return (await tenancyRequest("PATCH", schemaPath(accountId, `/fields/${encodeURIComponent(id)}`), patch)).record;
   return _updateDoc("CustomField", id, patch);
 }
 export async function deleteFieldRecord(accountId, id) {
-  if (tenancyBackendIsPostgres()) return tenancyRequest("DELETE", schemaPath(accountId, `/fields/${encodeURIComponent(id)}`));
+  if (onVps(accountId)) return tenancyRequest("DELETE", schemaPath(accountId, `/fields/${encodeURIComponent(id)}`));
   return _deleteDoc("CustomField", id);
 }
 export async function deleteFolderRecord(accountId, id) {
-  if (tenancyBackendIsPostgres()) return tenancyRequest("DELETE", schemaPath(accountId, `/folders/${encodeURIComponent(id)}`));
+  if (onVps(accountId)) return tenancyRequest("DELETE", schemaPath(accountId, `/folders/${encodeURIComponent(id)}`));
   return _deleteDoc("Folder", id);
 }
 
 /** Custom values: GET / DELETE /v1/accounts/:a/custom-values on the VPS, direct Firestore otherwise. */
 export async function listValueRecords(accountId) {
-  if (tenancyBackendIsPostgres()) return (await tenancyRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/custom-values`)).values || [];
+  if (onVps(accountId)) return (await tenancyRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/custom-values`)).values || [];
   return (await _listDocs("CustomValue")) || [];
 }
 export async function deleteValueRecord(accountId, id) {
-  if (tenancyBackendIsPostgres()) return tenancyRequest("DELETE", `/v1/accounts/${encodeURIComponent(accountId)}/custom-values/${encodeURIComponent(id)}`);
+  if (onVps(accountId)) return tenancyRequest("DELETE", `/v1/accounts/${encodeURIComponent(accountId)}/custom-values/${encodeURIComponent(id)}`);
   return _deleteDoc("CustomValue", id);
 }

@@ -15,6 +15,7 @@ import { starterTemplateDocs } from "./starterTemplates";
 import { loadPdfExporter } from "./external";
 import { decodeRecord, toStoredBlocks } from "../documentModel";
 import { appsBackendFor, DOCUMENT_ENTITY_TYPES, documentPatch } from "@/lib/appsApiModel";
+import { pgContactsByIds } from "@/lib/contactsApi";
 import { appsRequest } from "@/lib/appsApi";
 import { subscribeAccount } from "@/lib/contactsApi";
 import { backendEnv } from "@/lib/backendEnv";
@@ -216,6 +217,14 @@ export function useContactsById(accountId, ids) {
     setMap(known());
     const missing = list.filter((id) => !contactCache.has(`${accountId}/${id}`));
     if (!missing.length) return undefined;
+    // a sub-account on the VPS: the contacts API (one lookup), never Firestore
+    if (onPg(accountId)) {
+      pgContactsByIds(accountId, missing)
+        .then((found) => { for (const id of missing) contactCache.set(`${accountId}/${id}`, found.get(id) || null); })
+        .catch(() => { for (const id of missing) contactCache.set(`${accountId}/${id}`, null); })
+        .then(() => { if (mine === seq.current) setMap(known()); });
+      return undefined;
+    }
     Promise.all(missing.map((id) =>
       getDoc(doc(db, "Contact", id))
         .then((snap) => contactCache.set(`${accountId}/${id}`, snap.exists() && snap.data().sub_account_id === accountId ? { id, ...snap.data() } : null))

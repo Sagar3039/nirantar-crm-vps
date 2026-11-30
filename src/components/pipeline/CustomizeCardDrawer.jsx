@@ -25,6 +25,7 @@ import { addDoc, collection } from "firebase/firestore";
 import { forgetAccountTags, loadAccountTags } from "@/hooks/useAccountTags";
 import { cleanTagName, existingTag } from "@/lib/tagNames";
 import { db } from "@/lib/firebase";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
 import { promptText } from "@/components/app/confirm";
 import {
   FIELD_DEFINITIONS,
@@ -121,7 +122,9 @@ export default function CustomizeCardDrawer({
         toast.info(`The tag "${known}" already exists.`);
         return;
       }
-      await addDoc(collection(db, "Tag"), { name: clean, sub_account_id: accountId, agency_id: agencyId || null, created_at: new Date().toISOString() });
+      // VPS: the sub-account tag list (account_tags) through POST .../tag-list
+      if (accountOnVps(accountId)) await vpsRequest("POST", `/v1/accounts/${encodeURIComponent(accountId)}/tag-list`, { body: { name: clean } });
+      else await addDoc(collection(db, "Tag"), { name: clean, sub_account_id: accountId, agency_id: agencyId || null, created_at: new Date().toISOString() });
       forgetAccountTags(accountId);
       toast.success(`Tag "${clean}" created`);
     } catch (err) {

@@ -5,7 +5,10 @@
 import { httpsCallable } from "@/lib/callable";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { functions, db } from "@/lib/firebase";
-import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
+import { functionsBaseUrl, vpsPublicApiBase } from "@/lib/functionsBaseUrl";
+import { platformOnVps } from "@/lib/backendFlagsModel";
+import { backendEnv } from "@/lib/backendEnv";
+import { vpsRequest } from "@/lib/vpsRecords";
 import { tenancyBackendIsPostgres, getAgencyDoc, patchAgencySettings } from "@/lib/tenancyApi";
 
 async function invoke(name, payload = {}) {
@@ -33,8 +36,19 @@ export const ideasApi = (action, data = {}) => invoke("ideas", { action, ...data
 export const supportApi = (action, data = {}) => invoke("support", { action, ...data });
 export const agencyAffiliate = (action = "get", data = {}) => invoke("agencyAffiliate", { action, ...data });
 
-/** Base URL of the public REST API (the `api` HTTP function). */
-export const publicApiBaseUrl = () => `${functionsBaseUrl()}/api`;
+/**
+ * Base URL of the public REST API, version included (".../v1"): the VPS (https://<app host>/api/v1) when sub-accounts run
+ * there, else the `api` HTTP function.
+ */
+export const publicApiBaseUrl = () => (platformOnVps(backendEnv) && vpsPublicApiBase() ? `${vpsPublicApiBase()}/v1` : `${functionsBaseUrl()}/api/v1`);
+
+/* Agency API keys: the VPS keys (/v1/agencies/:id/api-keys, server/src/routes/apiKeys.js) when sub-accounts run there. */
+export const apiKeysOnVps = () => platformOnVps(backendEnv);
+const keysPath = (agencyId, rest = "") => `/v1/agencies/${encodeURIComponent(agencyId)}/api-keys${rest}`;
+export const listApiKeysVps = async (agencyId) => (await vpsRequest("GET", keysPath(agencyId))).keys || [];
+/** -> the new key's secret (shown once) */
+export const createApiKeyVps = async (agencyId, name) => (await vpsRequest("POST", keysPath(agencyId), { body: { name } })).key?.key || "";
+export const revokeApiKeyVps = (agencyId, keyId) => vpsRequest("POST", keysPath(agencyId, `/${encodeURIComponent(keyId)}/revoke`), { body: {} });
 
 /** Reads the agency document (client-readable by members of the agency). */
 export async function loadAgencyDoc(agencyId) {

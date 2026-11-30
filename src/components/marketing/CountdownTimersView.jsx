@@ -10,16 +10,8 @@ import {
   X,
   Code2,
 } from "lucide-react";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  addDoc,
-  deleteDoc,
-  doc,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
+import { storeAdd, storeDelete } from "@/lib/accountStore";
 import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
@@ -91,12 +83,9 @@ export default function CountdownTimersView({ accountId }) {
   const loadTimers = async () => {
     setLoading(true);
     try {
-      const q = query(
-        collection(db, "CountdownTimer"),
-        where("sub_account_id", "==", accountId)
-      );
-      const snap = await getDocs(q);
-      setTimers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      // Firestore, or the VPS (account records) for a sub-account on the VPS
+      const listed = await scopedList("CountdownTimer", accountId);
+      setTimers(listed);
     } catch (err) {
       console.error("Error loading countdown timers:", err);
     } finally {
@@ -143,7 +132,7 @@ export default function CountdownTimersView({ accountId }) {
         theme: "dark",
         created_at: new Date().toISOString(),
       };
-      const docRef = await addDoc(collection(db, "CountdownTimer"), newTimer);
+      const docRef = await storeAdd("CountdownTimer", accountId, newTimer);
       setTimers((prev) => [{ id: docRef.id, ...newTimer }, ...prev]);
       toast.success("Countdown timer created");
       setNewTitle("");
@@ -160,7 +149,7 @@ export default function CountdownTimersView({ accountId }) {
 
   const handleDelete = async (id) => {
     try {
-      await deleteDoc(doc(db, "CountdownTimer", id));
+      await storeDelete("CountdownTimer", accountId, id);
       setTimers((prev) => prev.filter((t) => t.id !== id));
       toast.success("Timer removed");
     } catch (err) {

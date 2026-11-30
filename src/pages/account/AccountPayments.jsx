@@ -1,7 +1,7 @@
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { scopedList } from "@/lib/accountDocs";
 import { toast } from "sonner";
 import {
   Plus, Trash2, Pencil, Copy, Send, Ban, Loader2, FileText, Package, Link2, Repeat, Receipt, ExternalLink, Download, Banknote, Undo2,
@@ -12,7 +12,6 @@ import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { db } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { payHub, saveBase64Pdf, saveBase64File } from "@/lib/billingApi";
 import { toMinor, currencySymbol } from "@/lib/money";
@@ -373,7 +372,8 @@ function TransactionsTab({ accountId, isAdmin, reloadStatus, currency }) {
   const { data, loading, error, reload } = useAsync(async () => {
     const [items, legacy] = await Promise.all([
       payHub(accountId, "list", { type: "transaction" }),
-      getDocs(query(collection(db, "Payment"), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: `legacy_${d.id}`, legacy: true, ...d.data() }))).catch(() => []),
+      // legacy Payment history: Firestore, or the VPS records for a sub-account on the VPS (src/lib/accountDocs.js)
+      scopedList("Payment", accountId).then((list) => list.map((d) => ({ ...d, id: `legacy_${d.id}`, legacy: true }))).catch(() => []),
     ]);
     // Legacy Payment docs spell method / status / dates several ways (lib/paymentDisplay.paymentRecordView).
     const old = legacy.map((p) => {

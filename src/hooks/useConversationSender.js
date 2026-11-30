@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { watchContact } from "@/lib/contactsApi";
+import { accountOnVps, routeAccountId } from "@/lib/vpsRecords";
 import { isContactDocId, resolveSender, storedConversationNumber } from "@/lib/conversationNumber";
 
 /**
@@ -15,9 +17,16 @@ export default function useConversationSender({ contactId, contact = null, numbe
   const listenId = isContactDocId(contactId) ? String(contactId) : "";
   const [live, setLive] = useState({ id: "", number: "" });
   const [manual, setManual] = useState({ id: "", number: "" });
+  const contactAccountRef = useRef(contact?.sub_account_id || null);
+  contactAccountRef.current = contact?.sub_account_id || null;
 
   useEffect(() => {
     if (!listenId) return undefined;
+    // A sub-account on the VPS: the contact from the VPS API, live through its update stream.
+    const accountId = contactAccountRef.current || routeAccountId();
+    if (accountOnVps(accountId)) {
+      return watchContact(accountId, listenId, (c) => setLive({ id: listenId, number: storedConversationNumber(c) }), (err) => console.warn("Conversation number not loaded:", err?.message));
+    }
     // One document, live: a reply to another number while the conversation is open moves the default with it.
     return onSnapshot(doc(db, "Contact", listenId),
       (snap) => setLive({ id: listenId, number: snap.exists() ? storedConversationNumber(snap.data()) : "" }),

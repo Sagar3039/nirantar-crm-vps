@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
+import { scopedList } from "@/lib/accountDocs";
 import { Plus, Trash2 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
@@ -65,7 +66,8 @@ function loadOnce(key, fn) {
   return lookupCache.get(key);
 }
 
-const scoped = (coll, accountId) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })));
+// Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js); SubAccount lists stay on Firebase (tenancy)
+const scoped = (coll, accountId) => scopedList(coll, accountId);
 
 /** The custom value's merge-tag key ({{custom_values.<key>}}), same rules as the server renderer. */
 export function customValueKey(v) {

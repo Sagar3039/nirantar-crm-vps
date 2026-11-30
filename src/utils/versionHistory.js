@@ -1,6 +1,13 @@
 import { db, auth } from "../lib/firebase.js";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { stripServerContactFields } from "../lib/lastActivity.js";
+import { accountBackend } from "../lib/backendFlagsModel.js";
+import { backendEnv } from "../lib/backendEnv.js";
+
+// A sub-account on the VPS keeps its version snapshots there (account records, server/src/records/routes.js). The VPS
+// client is loaded only for such a sub-account (this file is also loaded by Node tests without the "@/" aliases).
+const snapshotsOnVps = (accountId) => Boolean(accountId) && accountBackend(accountId, backendEnv) === "postgres";
+const vps = () => import("../lib/vpsRecords.js");
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -95,6 +102,7 @@ export async function captureSnapshotResult({ subAccountId, scope, payload, summ
     created_date: new Date().toISOString()
   };
   try {
+    if (snapshotsOnVps(subAccountId)) return { snapshot: await (await vps()).vpsAdd(subAccountId, "VersionSnapshot", data), reason: null };
     return { snapshot: await _addDoc("VersionSnapshot", data), reason: null };
   } catch (e) {
     if (isPermissionDenied(e)) {
@@ -127,7 +135,9 @@ export async function listSnapshots(subAccountId, scope = null) {
   try {
     const filter = { sub_account_id: subAccountId };
     if (scope) filter.scope = scope;
-    const res = await _getDocs("VersionSnapshot", filter);
+    const res = snapshotsOnVps(subAccountId)
+      ? await (await vps()).vpsList(subAccountId, "VersionSnapshot", scope ? { scope } : {})
+      : await _getDocs("VersionSnapshot", filter);
     return (res || []).sort(
       (a, b) => (snapshotTime(b.created_date) ?? 0) - (snapshotTime(a.created_date) ?? 0)
     );

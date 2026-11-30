@@ -8,9 +8,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Trash2, ArrowUp, ArrowDown, X } from "lucide-react";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { collection, query, where } from "firebase/firestore";
 // BookingCalendar reads / writes: Firestore, or the VPS API for sub-accounts on PostgreSQL (src/lib/calendarsStore.js)
 import { storeQuery, storeAdd, storeUpdate } from "@/lib/calendarsStore";
+import { scopedList } from "@/lib/accountDocs";
 import { db } from "@/lib/firebase";
 import { FormDialog, Field, NativeSelect, Segmented, StatusPill } from "@/components/app/kit";
 import { Input } from "@/components/ui/input";
@@ -164,8 +165,9 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
 
   useEffect(() => {
     if (!open || !accountId) return;
-    getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)))
-      .then((snap) => setCustomFields(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((f) => !f.object_type || /contact/i.test(f.object_type))))
+    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+    scopedList("CustomField", accountId)
+      .then((list) => setCustomFields(list.filter((f) => !f.object_type || /contact/i.test(f.object_type))))
       .catch(() => setCustomFields([]));
   }, [open, accountId]);
 

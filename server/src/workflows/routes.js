@@ -5,6 +5,8 @@
  *
  *   GET    /accounts/:a/workflows                         { workflows }            (?deleted=1: the deleted ones)
  *   POST   /accounts/:a/workflows                         { workflow }             create (body = the Automation document)
+ *   POST   /accounts/:a/workflows/batch                   { workflows }            imported / copied workflows, all or none
+ *   POST   /accounts/:a/workflows/:id/purge               Delete Forever (only from the Deleted tab)
  *   GET    /accounts/:a/workflows/:id                     { workflow }
  *   PATCH  /accounts/:a/workflows/:id                     { workflow } | 409 { error, remote }   body { patch, expected_updated_at, force }
  *   POST   /accounts/:a/workflows/:id/publish             { workflow }             body { content?, expected_updated_at?, force? }
@@ -15,7 +17,8 @@
  *   POST   /accounts/:a/workflows/:id/webhook-url         { url, rotated }         body { rotate }
  *   POST   /accounts/:a/workflows/:id/test                { status, steps, runId } | { dry_run: true, plan }   body { contactId, dry_run }
  *   POST   /accounts/:a/workflows/:id/enroll              counts                    body { contactIds, source }
- *   GET    /accounts/:a/workflow-runs                     { runs, nextCursor }     ?automation_id, contact_id, status, since, include_test, limit, cursor
+ *   GET    /accounts/:a/workflow-runs                     { runs, nextCursor }     ?automation_id, contact_id, status, since, until, include_test, limit, cursor
+ *   GET    /accounts/:a/workflow-runs/stats               { enrolled, active, completed, failed }   ?automation_id (test runs left out)
  *   GET    /accounts/:a/workflow-runs/:runId              { run }
  *   POST   /accounts/:a/workflow-runs/:runId/retry        retryWorkflowRun
  *   POST   /accounts/:a/workflow-runs/:runId/stop         stopWorkflowEnrollment
@@ -40,6 +43,7 @@ const EDIT = { module: "automation", action: "edit" };
 const PUBLISH = { module: "automation", action: "publish" };
 const box = (what) => ["automation", "edit_workflows", what];
 const MAX_BULK_ENROLL = 500;
+const MAX_BATCH_CREATE = 50; // src/components/automation/list/workflowTransfer.js MAX_IMPORT_WORKFLOWS
 const ENROLL_SOURCES = new Set(["contacts", "pipeline", "import", "conversations", "builder", "api"]);
 
 const callerName = (ctx) => ctx.profile?.display_name || `${ctx.profile?.first_name || ""} ${ctx.profile?.last_name || ""}`.trim() || ctx.profile?.email || ctx.token?.email || "a team member";
@@ -80,6 +84,26 @@ export function workflowRoutes(api, { pool, guard, HttpError, services: given = 
     const row = await withTx(pool, ctx.actor, (tx) => repo.createAutomation(tx, ctx.accountId, ctx.uid, body, { id, status: wantsActive ? "active" : ["draft", "inactive"].includes(body.status) ? body.status : "draft" })).catch(asHttp);
     reply.code(201);
     return { workflow: automationDoc(row) };
+  });
+
+  // Imported / copied workflows created together (the Firestore writeBatch of the Workflows list): all or none.
+  api.post("/accounts/:accountId/workflows/batch", async (req, reply) => {
+    const list = Array.isArray(req.body?.workflows) ? req.body.workflows : null;
+    if (!list || !list.length) fail(400, "invalid-argument", "workflows must be a non-empty list.");
+    if (list.length > MAX_BATCH_CREATE) fail(400, "invalid-argument", `At most ${MAX_BATCH_CREATE} workflows at a time.`);
+    const ctx = await guard(req, req.params.accountId, CREATE);
+    if (list.some((w) => w?.status === "active")) await guard(req, req.params.accountId, PUBLISH);
+    const rows = await withTx(pool, ctx.actor, async (tx) => {
+      const out = [];
+      for (const body of list) {
+        const id = body?.id && isId(String(body.id)) ? String(body.id) : newId();
+        const status = body?.status === "active" ? "active" : ["draft", "inactive"].includes(body?.status) ? body.status : "draft";
+        out.push(await repo.createAutomation(tx, ctx.accountId, ctx.uid, body || {}, { id, status }));
+      }
+      return out;
+    }).catch(asHttp);
+    reply.code(201);
+    return { workflows: rows.map(automationDoc) };
   });
 
   api.get("/accounts/:accountId/workflows/:id", async (req) => {
@@ -125,6 +149,21 @@ export function workflowRoutes(api, { pool, guard, HttpError, services: given = 
     const ctx = await guard(req, req.params.accountId, { ...EDIT, boxes: [["automation", "delete_workflows", "delete workflows"]] });
     const row = await withTx(pool, ctx.actor, async (tx) => repo.setDeleted(tx, await lockedRow(tx, ctx, req.params.id), ctx.uid, true));
     return { workflow: automationDoc(row) };
+  });
+
+  // "Delete Forever" in the Deleted tab (firestore.rules: automation delete). Only a workflow already in the Deleted
+  // tab; its runs, versions and secrets go with it.
+  api.post("/accounts/:accountId/workflows/:id/purge", async (req) => {
+    const ctx = await guard(req, req.params.accountId, { module: "automation", action: "delete", boxes: [["automation", "delete_workflows", "delete workflows"]] });
+    if (!isId(req.params.id)) fail(404, "not-found", "Workflow not found.");
+    await withTx(pool, ctx.actor, async (tx) => {
+      const cur = await repo.getAutomationRow(tx, ctx.accountId, req.params.id, { forUpdate: true });
+      if (!cur) fail(404, "not-found", "Workflow not found.");
+      if (!cur.deleted_at) fail(400, "failed-precondition", "Move the workflow to Deleted first.");
+      await tx.query("DELETE FROM automation_runs WHERE sub_account_id = $1 AND automation_id = $2", [ctx.accountId, cur.id]);
+      await tx.query("DELETE FROM automations WHERE sub_account_id = $1 AND id = $2", [ctx.accountId, cur.id]);
+    });
+    return { deleted: true };
   });
 
   api.post("/accounts/:accountId/workflows/:id/restore", async (req) => {
@@ -249,10 +288,24 @@ export function workflowRoutes(api, { pool, guard, HttpError, services: given = 
     const ctx = await guard(req, req.params.accountId, VIEW);
     const q = req.query || {};
     const { rows, nextCursor } = await repo.listRuns(pool, ctx.accountId, {
-      automationId: q.automation_id || null, contactId: q.contact_id || null, status: q.status || null, since: q.since || null,
+      automationId: q.automation_id || null, contactId: q.contact_id || null, status: q.status || null, since: q.since || null, until: q.until || null,
       includeTest: q.include_test === "1", limit: q.limit, before: q.cursor || null,
     });
     return { runs: rows.map(runDoc), nextCursor };
+  });
+
+  // The builder's stats header (the Firestore page counted with getCountFromServer): test runs left out.
+  api.get("/accounts/:accountId/workflow-runs/stats", async (req) => {
+    const ctx = await guard(req, req.params.accountId, VIEW);
+    const id = String(req.query?.automation_id || "");
+    if (!isId(id)) fail(400, "invalid-argument", "automation_id is required.");
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS enrolled,
+              count(*) FILTER (WHERE status IN ('waiting', 'running'))::int AS active,
+              count(*) FILTER (WHERE status IN ('success', 'partial'))::int AS completed,
+              count(*) FILTER (WHERE status IN ('failed', 'partial'))::int AS failed
+         FROM automation_runs WHERE sub_account_id = $1 AND automation_id = $2 AND NOT is_test`, [ctx.accountId, id]);
+    return rows[0];
   });
 
   api.get("/accounts/:accountId/workflow-runs/:runId", async (req) => {

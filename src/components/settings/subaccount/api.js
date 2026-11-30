@@ -7,6 +7,7 @@ import { httpsCallable } from "@/lib/callable";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { db, functions } from "@/lib/firebase";
 import { tenancyBackendIsPostgres, getSubAccountDoc, patchSubAccountSettings } from "@/lib/tenancyApi";
+import { accountOnVps } from "@/lib/vpsRecords";
 
 const call = async (name, data = {}) => {
   const res = await httpsCallable(functions, name)(data);
@@ -20,7 +21,12 @@ export const getPlatformStatus = () => call("getPlatformStatus", {});
 export const getStorageUsage = (accountId) => call("getStorageUsage", { accountId });
 
 /** Recomputes Contact.score for every contact of the sub-account from SubAccount.scoring_rules. */
-export const recomputeContactScores = (accountId) => call("recomputeContactScores", { accountId });
+// A sub-account on the VPS: the Cloud Function would write the scores into Firestore contacts, so it is not called
+// (docs/vps/FIRESTORE_LEFTOVERS.md: contact scoring is still open on the VPS).
+export const recomputeContactScores = (accountId) => {
+  if (accountOnVps(accountId)) return Promise.reject(Object.assign(new Error("Recalculating scores isn't available on the new servers yet. New scores apply as contacts change."), { code: "unimplemented" }));
+  return call("recomputeContactScores", { accountId });
+};
 
 export async function loadSubAccount(accountId) {
   if (tenancyBackendIsPostgres()) return getSubAccountDoc(accountId);

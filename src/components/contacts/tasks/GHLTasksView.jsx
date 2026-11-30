@@ -26,11 +26,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
-import { db } from "@/lib/firebase";
-import {
-  collection, query, where, getDocs, doc,
-  deleteDoc, updateDoc, addDoc
-} from "firebase/firestore";
+import { _getDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import { listScoped } from "@/lib/tenantScope";
 import { loadAccountDeals, loadDealsForAccounts, seesEveryDeal } from "@/components/pipeline/forecast/dealReads";
 import { listAssignees } from "@/lib/crmApi";
@@ -43,33 +39,7 @@ import ManageFieldsModal from "./ManageFieldsModal";
 import AddListModal from "./AddListModal";
 import { confirmAction } from "@/components/app/confirm";
 
-// Helper functions for Firestore
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined && v !== null) q = query(q, where(k, "==", v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
-
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
-
+// _getDocs / _addDoc / ... from src/lib/firestoreCrud.js: Firestore as before, the VPS API for a sub-account on the VPS.
 // Date utilities for "Due today", "Overdue", "Upcoming"
 function getDayBounds(dateObj = new Date()) {
   const yr = dateObj.getFullYear();

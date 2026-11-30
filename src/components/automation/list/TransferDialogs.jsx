@@ -144,7 +144,7 @@ export function CopyToAccountsDialog({ open, onOpenChange, items, excludeAccount
         try {
           const target = await loadTransferLookups(id);
           const built = buildImportDocs(portables, target, { subAccountId: id, ownerUid, folderId: null, newId: newAutomationId });
-          await createWorkflowDocs(built);
+          await createWorkflowDocs(id, built);
           out.push({ id, name: account?.name || id, ok: true, unresolved: built.flatMap((b) => b.unresolved) });
         } catch (err) {
           out.push({ id, name: account?.name || id, ok: false, reason: friendlyError(err) });

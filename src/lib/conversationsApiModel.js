@@ -35,6 +35,7 @@ export function messageQuery(spec = {}, { limit = 200, cursor = null, since = nu
   if (spec.contactId) q.contact_id = String(spec.contactId);
   if (spec.direction) q.direction = String(spec.direction);
   if (spec.noContact) q.unassigned = "1";
+  if (Array.isArray(spec.types) && spec.types.length) q.types = spec.types.slice(0, 20).map(String).join(",");
   // The API matches a number on either side (the other party's digits), so from_number and to_number ask the same.
   if (Array.isArray(spec.numbers) && spec.numbers.length) q.numbers = spec.numbers.slice(0, 30).map(String).join(",");
   if (cursor) q.cursor = cursor;

@@ -3,9 +3,8 @@ import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useParams } from "react-router-dom";
 import { Eye, EyeOff, Info, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { collection, query, where, getDocs } from "firebase/firestore";
-import { httpsCallable } from "@/lib/callable";
-import { functions, db } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
+import { callConversations } from "@/lib/conversationsApi";
 import { startBulkMessage, uploadBulkAttachment } from "@/lib/bulkMessagingApi";
 import { useSubAccountTimeZone } from "@/lib/bulkActions";
 import {
@@ -80,7 +79,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
     setActionName(""); setMessage(""); setTemplateId(""); setAttachments([]); setSchedule(defaultScheduleForm()); setConsent(false); setSending(false); setTried(false);
     let alive = true;
     if (accountId) {
-      httpsCallable(functions, "getTwilioNumbers")({ accountId })
+      callConversations("getTwilioNumbers", { accountId })
         .then((res) => {
           if (!alive) return;
           // Only the numbers assigned to this sub-account (Settings → Phone System), default first: never every
@@ -92,7 +91,8 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
           setNumbersError(list.length ? "" : "No phone number is assigned to this sub-account yet (Settings → Phone System).");
         })
         .catch(() => { if (alive) setNumbersError("Could not load your phone numbers. Twilio may not be set up."); });
-      const scoped = (c) => getDocs(query(collection(db, c), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
+      // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+      const scoped = (c) => scopedList(c, accountId).catch(() => []);
       Promise.all([scoped("Snippet"), scoped("SmsTemplate"), scoped("TriggerLink"), scoped("CustomValue")]).then(([snips, smsT, links, values]) => {
         if (!alive) return;
         const map = new Map();

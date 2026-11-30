@@ -15,7 +15,7 @@ import { dealStageName } from "../pipelineConstants";
 import OpportunityModal from "../OpportunityModal";
 import { DEAL_STATUS_LABEL, DEAL_STATUS_TONE, dealStatusOf, sortNewestFirst, stageMoveText } from "./opportunityForm";
 import { fetchContactDeals, listWhere, logDealActivity, useDealAccess } from "./records";
-import { usesPgOpportunities, pgCreateDeal, pgUpdateDeal, pgListPipelines } from "@/lib/opportunitiesApi";
+import { usesPgOpportunities, pgCreateDeal, pgUpdateDeal, pgListPipelines, pgDeleteDeal } from "@/lib/opportunitiesApi";
 import { TabLoading, TabError, errorText } from "./shared";
 
 const stagesOf = (pipeline) => (Array.isArray(pipeline?.stages) ? pipeline.stages : []);
@@ -162,7 +162,8 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
   const handleDelete = async (dealId) => {
     const d = (deals || []).find((x) => x.id === dealId);
     try {
-      await deleteDoc(doc(db, d?._legacy ? "Opportunity" : "Deal", dealId));
+      if (usesPgOpportunities(accountId)) await pgDeleteDeal(accountId, dealId);
+      else await deleteDoc(doc(db, d?._legacy ? "Opportunity" : "Deal", dealId));
       setDeals((list) => (list || []).filter((x) => x.id !== dealId));
       toast.success("Opportunity deleted");
     } catch (err) {

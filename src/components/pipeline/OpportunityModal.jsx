@@ -13,6 +13,7 @@ import { confirmAction } from "@/components/app/confirm";
 import { listAssignees } from "@/lib/crmApi";
 import { lostReasonsFor } from "@/lib/crmModel";
 import { _getDoc } from "@/lib/firestoreCrud";
+import { usesPostgres, pgGetContact } from "@/lib/contactsApi";
 import { currencyFor, dealProbability, formatMoney } from "@/lib/pipelineOps";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
@@ -234,12 +235,12 @@ export default function OpportunityModal({
     let cancelled = false;
     const id = contact.id;
     setContactLoading(true);
-    _getDoc("Contact", id)
+    (usesPostgres(accountId) ? pgGetContact(accountId, id) : _getDoc("Contact", id))
       .then((docData) => { if (!cancelled && docData) setContact((c) => (c?.id === id ? docData : c)); })
       .catch(() => null)
       .finally(() => { if (!cancelled) setContactLoading(false); });
     return () => { cancelled = true; };
-  }, [open, contact?.id, contact?._stub]);
+  }, [open, accountId, contact?.id, contact?._stub]);
 
   // Sub-account (currency, lost reasons, duplicate setting) when the caller did not pass it.
   useEffect(() => {

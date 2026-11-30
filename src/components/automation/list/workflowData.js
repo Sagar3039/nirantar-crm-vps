@@ -3,9 +3,12 @@
  * (atomic) creation of imported / copied workflows. The pure rules live in workflowListModel.js / workflowTransfer.js.
  */
 import { useCallback, useEffect, useState } from "react";
-import { collection, doc, getDoc, getDocs, limit, orderBy, query, where, writeBatch } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { listAssignees } from "@/lib/crmApi";
+import { scopedList } from "@/lib/accountDocs";
+import { listRuns, workflowsOnPostgres } from "@/lib/workflowsApi";
+import { createWorkflowDocsIn } from "@/lib/workflowsStore";
 import { MAX_IMPORT_WORKFLOWS } from "./workflowTransfer.js";
 
 /** People of a sub-account [{ id, name, email }] (works for staff too, unlike listSubAccountStaff). */
@@ -31,6 +34,13 @@ export function useRecentRuns(accountId, days = 30, max = 1500) {
     if (!accountId) return undefined;
     let alive = true;
     const since = new Date(Date.now() - days * 86400000).toISOString();
+    if (workflowsOnPostgres(accountId)) {
+      // the VPS: the same window, newest first, test runs left out (src/lib/workflowsApiModel.js runsQuery)
+      listRuns(accountId, { days, max })
+        .then((runs) => { if (alive) setState({ runs: (runs || []).filter((r) => !r.is_test), error: false }); })
+        .catch(() => { if (alive) setState({ runs: [], error: true }); });
+      return () => { alive = false; };
+    }
     const base = collection(db, "AutomationRun");
     getDocs(query(base, where("sub_account_id", "==", accountId), where("created_at", ">=", since), orderBy("created_at", "desc"), limit(max)))
       // without the composite index: the latest runs, filtered here
@@ -62,7 +72,8 @@ export function failedRunsByWorkflow(runs) {
  * useWorkflowLookups, names only). Fails loudly when the sub-account can't be read at all.
  */
 export async function loadTransferLookups(accountId) {
-  const scoped = (coll) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
+  // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+  const scoped = (coll) => scopedList(coll, accountId).catch(() => []);
   const [emailTemplates, smsRaw, snippets, pipelines, triggerLinks, campaigns, forms, customFields, workflows, staff, subAccount, courses] = await Promise.all([
     scoped("EmailTemplate"), scoped("SmsTemplate"), scoped("Snippet"), scoped("Pipeline"), scoped("TriggerLink"), scoped("Campaign"), scoped("Form"),
     scoped("CustomField"), scoped("Automation"), listAssignees(accountId).catch(() => []),
@@ -94,13 +105,14 @@ export async function loadTransferLookups(accountId) {
 /** A Firestore id for a new Automation document (so workflows imported together can point at each other). */
 export const newAutomationId = () => doc(collection(db, "Automation")).id;
 
-/** Create imported / copied workflows all at once: either every one is created, or none (no half-done imports). */
-export async function createWorkflowDocs(built) {
+/**
+ * Create imported / copied workflows in a sub-account all at once: either every one is created, or none (no half-done
+ * imports). Firestore batch, or the VPS batch route for a sub-account on the VPS.
+ */
+export async function createWorkflowDocs(accountId, built) {
   if (!built.length) return;
   if (built.length > MAX_IMPORT_WORKFLOWS) throw new Error(`At most ${MAX_IMPORT_WORKFLOWS} workflows at a time.`);
-  const batch = writeBatch(db);
-  for (const b of built) batch.set(doc(db, "Automation", b.id), b.data);
-  await batch.commit();
+  await createWorkflowDocsIn(accountId, built);
 }
 
 /** Save JSON as a file download. */

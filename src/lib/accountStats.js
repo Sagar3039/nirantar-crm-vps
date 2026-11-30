@@ -18,6 +18,25 @@ import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
 import { tagForms } from "@/lib/contactListQuery";
 import { SMALL_ACCOUNT_MAX, findContactsByKeys, isLargeAccount, latestActivities, loadAccountContacts } from "@/lib/contactsData";
 import { createdWindow, duplicatePhoneForms, inBatches, periodWindows, statusCountsFrom, statusForms, STATUS_KEYS } from "@/lib/accountStatsModel";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { subscribeAccount } from "@/lib/contactsApi";
+import { BROWSER_ACTIVITY_TYPES } from "@/lib/vpsRecordsModel";
+
+/* A sub-account on the VPS (src/lib/vpsRecords.js) reads its activities from the VPS API, never Firestore. */
+const enc = encodeURIComponent;
+/** The contact's timeline on the VPS: the newest `max` entries plus every task and note (up to 500 each). */
+async function vpsContactActivities(accountId, contactId, max) {
+  const [timeline, kept] = await Promise.all([
+    vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts/${enc(contactId)}/activities`, { query: { limit: Math.min(max, 1000) } }).then((r) => r.activities || []),
+    vpsRequest("GET", `/v1/accounts/${enc(accountId)}/activities`, { query: { type: "task,note", contact_id: contactId, limit: 1000 } }).then((r) => r.activities || []).catch(() => []),
+  ]);
+  return uniqueById(kept, timeline);
+}
+/** Activities of one browser-written type on the VPS (tasks, notes, ...): -> { items, total, complete } */
+async function vpsOfType(accountId, type, max) {
+  const rows = (await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/activities`, { query: { type, limit: Math.min(max + 1, 2000) } })).activities || [];
+  return rows.length <= max ? { items: rows, total: rows.length, complete: true } : { items: rows.slice(0, max), total: null, complete: false };
+}
 
 const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 const isMissingIndex = (err) => String(err?.code || "").includes("failed-precondition");
@@ -72,6 +91,15 @@ const uniqueById = (...lists) => [...new Map(lists.flat().map((x) => [x.id, x]))
  */
 export async function loadAccountActivities(accountId, { max = SMALL_ACCOUNT_MAX, preview = 50, perKind = 20 } = {}) {
   if (!accountId) return { activities: [], complete: true };
+  if (accountOnVps(accountId)) {
+    const all = await latestActivities(accountId, { max: Math.min(max + 1, 2000) });
+    if (all.length <= max) return { activities: all, complete: true };
+    const [messages, other] = await Promise.all([
+      latestActivities(accountId, { types: MESSAGE_TYPES, max: perKind }).catch(() => []),
+      latestActivities(accountId, { types: OTHER_TYPES, max: perKind }).catch(() => []),
+    ]);
+    return { activities: uniqueById(all.slice(0, preview), messages, other), complete: false };
+  }
   const total = await countActivities(accountId).catch(() => null);
   if (total === null || total <= max) {
     const all = docsOf(await getDocs(scoped("Activity", accountId, limit(max + 1))));
@@ -93,6 +121,7 @@ export const TASKS_MAX = 2000;
  */
 export async function loadOfType(accountId, type, { max }) {
   if (!accountId) return { items: [], total: 0, complete: true };
+  if (accountOnVps(accountId) && BROWSER_ACTIVITY_TYPES.includes(type)) return vpsOfType(accountId, type, max);
   const isType = where("type", "==", type);
   const all = docsOf(await getDocs(scoped("Activity", accountId, isType, limit(max + 1))));
   if (all.length <= max) return { items: all, total: all.length, complete: true };
@@ -111,6 +140,10 @@ export async function loadTasks(accountId, { max = TASKS_MAX } = {}) {
 
 /** How many tasks are still open (status "pending", or none written). Counted by Firestore above `max` tasks. */
 export async function countPendingTasks(accountId, { max = 500 } = {}) {
+  if (accountOnVps(accountId)) {
+    const r = await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/activities`, { query: { type: "task", limit: 2000 } });
+    return (r.activities || []).filter((t) => t.status === "pending" || !t.status).length;
+  }
   const total = await countActivities(accountId, where("type", "==", "task"));
   if (!total) return 0;
   if (total > max) return countActivities(accountId, where("type", "==", "task"), where("status", "==", "pending"));
@@ -143,6 +176,7 @@ export async function contactTasksAndNotes(accountId, contactId) {
 /** One contact's activities (unsorted): all of them, or the newest `max` (plus tasks and notes) of a contact that has more. */
 export async function contactActivities(accountId, contactId, max = CONTACT_ACTIVITY_MAX) {
   if (!accountId || !contactId) return [];
+  if (accountOnVps(accountId)) return vpsContactActivities(accountId, contactId, max);
   const q = activityQueries(accountId, contactId, max);
   const all = docsOf(await getDocs(q.all));
   if (all.length <= max) return all;
@@ -160,6 +194,19 @@ export async function contactActivities(accountId, contactId, max = CONTACT_ACTI
  * Live version of contactActivities: onChange(activities) now and on every change. Returns the function that stops it.
  */
 export function watchContactActivities(accountId, contactId, onChange, onError = () => {}, max = CONTACT_ACTIVITY_MAX) {
+  if (accountOnVps(accountId)) {
+    // VPS: read now and again after activity changes in the sub-account (SSE stream), once per burst
+    let live = true;
+    let t = null;
+    const load = () => vpsContactActivities(accountId, contactId, max).then((a) => { if (live) onChange(a); }).catch((err) => { if (live) onError(err); });
+    load();
+    const off = subscribeAccount(accountId, (ev) => {
+      if (ev.type !== "resync" && !["activity", "message"].includes(ev.entity_type)) return;
+      clearTimeout(t);
+      t = setTimeout(load, 300);
+    });
+    return () => { live = false; clearTimeout(t); off(); };
+  }
   const q = activityQueries(accountId, contactId, max);
   let ended = false;
   let stop = () => {};
@@ -218,7 +265,10 @@ export async function possibleDuplicates(accountId, { email, phone } = {}) {
 /* ---- tags -------------------------------------------------------------------------------------------------------- */
 
 /** How many contacts carry this tag (any of its usual spellings). */
-export const countTagged = (accountId, tag) => countContactsWhere(accountId, where("tags", "array-contains-any", tagForms(tag)));
+export const countTagged = (accountId, tag) => (accountOnVps(accountId)
+  // VPS: tags are matched case-insensitively there already (tag_keys)
+  ? vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts/count`, { query: { tag } }).then((r) => Number(r.total) || 0)
+  : countContactsWhere(accountId, where("tags", "array-contains-any", tagForms(tag))));
 
 /** How many contacts carry each of these tags, in the same order (null = could not be counted). onProgress(done, total). */
 export async function countTags(accountId, tags, onProgress) {

@@ -12,8 +12,7 @@ import {
   Loader2,
   ChevronDown
 } from "lucide-react";
-import { collection, getDocs, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -81,11 +80,11 @@ function WorkflowDialog({ open, onOpenChange, accountId, contactCount, missingCo
     if (!open || !accountId) return undefined;
     let alive = true;
     setWorkflowId(""); setSaving(false); setLoadError(""); setLoading(true);
-    getDocs(query(collection(db, "Automation"), where("sub_account_id", "==", accountId)))
-      .then((snap) => {
+    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+    scopedList("Automation", accountId)
+      .then((list) => {
         if (!alive) return;
-        setWorkflows(snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
+        setWorkflows(list
           .filter((w) => w.status === "active" && !w.deleted_at)
           .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))));
       })

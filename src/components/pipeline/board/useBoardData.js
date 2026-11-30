@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { collection, doc, getDoc, getDocs, onSnapshot, query, where, writeBatch } from "firebase/firestore";
 import { toast } from "sonner";
 import { db } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
 import { subscribeDeals, normalizeStages, currencyFor, isRestrictedUser } from "@/lib/pipelineOps";
 import { usesPgOpportunities, pgSubscribePipelines, pgSubscribeDeals } from "@/lib/opportunitiesApi";
 import { getScopedUser } from "@/lib/permissions";
@@ -286,11 +287,12 @@ export function useBoardData({ accountId, user, activePipelineId }) {
     if (!accountId) return undefined;
     let alive = true;
     // Same source as Settings > Custom Fields (CustomField docs of this sub-account), opportunity fields only.
-    getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)))
-      .then((snap) => {
+    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+    scopedList("CustomField", accountId)
+      .then((list) => {
         if (!alive) return;
         // Not the ones named like a built-in field: nothing writes those (see boardCustomFields).
-        setCustomFields(boardCustomFields(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
+        setCustomFields(boardCustomFields(list));
       })
       .catch((err) => console.warn("Opportunity custom fields could not be loaded:", err?.code || err));
     return () => { alive = false; };

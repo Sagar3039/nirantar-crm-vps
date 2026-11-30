@@ -16,6 +16,7 @@ import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc } 
 import { httpsCallable } from "@/lib/callable";
 import { pgCreateEmailTemplate, pgDeleteEmailTemplate, pgListEmailTemplates, pgSendTemplateTest, pgUpdateEmailTemplate, usesPgMarketing } from "@/lib/marketingApi";
 import { db, functions } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
 import { MERGE_TAGS, renderTemplate } from "@/lib/templateRender";
 import { SYSTEM_EMAIL_TEMPLATES, TEMPLATE_CATEGORIES } from "./systemEmailTemplates";
 
@@ -69,8 +70,8 @@ export default function EmailTemplatesView({ accountId }) {
       // Sub-accounts on the VPS keep their templates there (src/lib/marketingApi.js).
       const onVps = usesPgMarketing(accountId);
       const snap = onVps ? null : await getDocs(query(collection(db, "EmailTemplate"), where("sub_account_id", "==", accountId)));
-      getDocs(query(collection(db, "TriggerLink"), where("sub_account_id", "==", accountId)))
-        .then((s) => setTriggerLinks(s.docs.map((d) => ({ id: d.id, ...d.data() }))))
+      scopedList("TriggerLink", accountId)
+        .then((links) => setTriggerLinks(links))
         .catch(() => {});
       const list = onVps ? await pgListEmailTemplates(accountId) : snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       list.sort((a, b) => new Date(b.updated_at || b.created_at || 0) - new Date(a.updated_at || a.created_at || 0));
@@ -123,12 +124,13 @@ export default function EmailTemplatesView({ accountId }) {
   useEffect(() => {
     if (!deletingTemplate) { setUsage(null); return undefined; }
     let cancelled = false;
-    getDocs(query(collection(db, "Automation"), where("sub_account_id", "==", accountId)))
-      .then((snap) => {
+    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+    scopedList("Automation", accountId)
+      .then((list) => {
         const uses = [];
         const walk = (steps) => (steps || []).some((st) => (st.type === "send_email" && st.config?.template_id === deletingTemplate.id) || (st.kind === "if_else" && ((st.branches || []).some((b) => walk(b.steps)) || walk(st.else_steps))));
-        snap.docs.forEach((d) => {
-          const w = d.data();
+        list.forEach((d) => {
+          const w = d;
           if (w.deleted_at) return;
           const legacy = (w.actions || []).some((a) => a.type === "send_email" && a.config?.template_id === deletingTemplate.id);
           if (legacy || walk(w.steps)) uses.push({ id: d.id, name: w.name || "Untitled workflow", published: w.status === "active" });

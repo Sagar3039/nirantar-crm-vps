@@ -15,8 +15,7 @@ import {
 import {
   contactImportFields, autoMapContactColumns, buildContactImportRecordsAsync, mappedCustomFields, ambiguousDateColumns, shortDateSample
 } from "@/lib/contactImportModel";
-import { collection, query, where, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
 import { runBackgroundImport } from "@/lib/backgroundImport";
 import { loadAccountContacts } from "@/lib/contactsData";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
@@ -1003,21 +1002,22 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   useEffect(() => {
     if (!accountId) return;
     setLoadingWorkflows(true);
-    getDocs(query(collection(db, "Automation"), where("sub_account_id", "==", accountId)))
-      .then((snap) => {
-        setWorkflows(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+    scopedList("Automation", accountId)
+      .then((list) => {
+        setWorkflows(list);
       })
       .catch((err) => console.warn("Could not load automations for import:", err))
       .finally(() => setLoadingWorkflows(false));
 
     // Tags to suggest: the saved ones, and those on the contacts (on the newest few of a large sub-account).
     Promise.allSettled([
-      getDocs(query(collection(db, "Tag"), where("sub_account_id", "==", accountId))),
+      scopedList("Tag", accountId),
       loadAccountContacts(accountId)
     ]).then(([saved, loaded]) => {
       const tagSet = new Set();
       const add = (t) => { if (typeof t === "string" && t.trim()) tagSet.add(t.trim()); };
-      if (saved.status === "fulfilled") saved.value.docs.forEach((d) => add(d.data()?.name));
+      if (saved.status === "fulfilled") saved.value.forEach((d) => add(d?.name));
       if (loaded.status === "fulfilled") loaded.value.contacts.forEach((c) => (Array.isArray(c.tags) ? c.tags : []).forEach(add));
       else console.warn("Could not load contact tags for import:", loaded.reason);
       setAvailableTags(Array.from(tagSet).sort());
@@ -1031,8 +1031,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
     if (!accountId) return;
     setRefreshingFields(true);
     try {
-      const snap = await getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)));
-      setCustomFieldDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setCustomFieldDocs(await scopedList("CustomField", accountId));
       if (announce) toast.success("Custom fields refreshed");
     } catch (err) {
       console.warn("Could not load custom fields for import:", err);

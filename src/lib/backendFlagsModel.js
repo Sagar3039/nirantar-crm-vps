@@ -86,3 +86,18 @@ export function sameConfig(a, b) {
   const key = (c) => (c ? JSON.stringify([[...c.pgAccounts].sort(), [...c.frozenAccounts].sort(), c.platformBilling]) : "");
   return key(a) === key(b);
 }
+
+/** Is any sub-account served by the VPS? (platform-wide pages: API keys, support, suggestions follow the VPS then) */
+export const platformOnVps = (env = {}) => Boolean(env.VITE_CRM_API_URL) && String(env.VITE_CONTACTS_BACKEND || "").trim().toLowerCase() === "postgres";
+
+/**
+ * The VPS API as an absolute URL for links people copy or send (trigger links, the public REST API base): the build's
+ * VITE_CRM_API_URL ("/api" when the app and the API share the host, crm.inasuitcase.com) resolved against the page.
+ */
+export function absoluteApiBase(env = {}, origin = "") {
+  const raw = String(env.VITE_CRM_API_URL || "").trim().replace(/\/+$/, "");
+  if (!raw) return "";
+  if (/^https?:\/\//i.test(raw)) return raw;
+  const o = String(origin || "").replace(/\/+$/, "");
+  return `${o}${raw.startsWith("/") ? "" : "/"}${raw}`;
+}

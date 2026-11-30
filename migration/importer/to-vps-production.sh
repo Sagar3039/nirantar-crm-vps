@@ -18,7 +18,7 @@ if [ "${1:-}" = "--verify-only" ]; then VERIFY_ONLY=1; shift; fi
 EXPORT="${1:?usage: to-vps.sh [--verify-only] <export-dir> [options]}"
 shift
 
-case " $* " in *" --sub-account "*|*" --only tenancy "*|*" --only billing "*) ;; *) echo "production load needs --sub-account <id> (or --only tenancy / --only billing)" >&2; exit 2 ;; esac
+case " $* " in *" --sub-account "*|*" --only tenancy "*|*" --only billing "*|*" --only support "*) ;; *) echo "production load needs --sub-account <id> (or --only tenancy / --only billing / --only support)" >&2; exit 2 ;; esac
 for a in "$@"; do
   case "$a" in
     --allow-production|--expect-db|--local-pg|--database-url-env|--via) echo "refusing option $a (this script only loads $EXPECT_DB)" >&2; exit 2 ;;

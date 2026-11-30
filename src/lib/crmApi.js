@@ -1,6 +1,7 @@
 import { httpsCallable } from "@/lib/callable";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db, functions } from "@/lib/firebase";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
 
 /**
  * Callables of the "crm" wave (functions/src/wave/crm.js) plus the review-request callable owned
@@ -26,7 +27,10 @@ export const mergeContacts = ({ accountId, primaryId, duplicateIds, fieldChoices
   call("mergeContacts", { accountId, primaryId, duplicateIds, fieldChoices });
 
 /** -> { invoices: [...], transactions: [...] } */
-export const listContactPayments = (accountId, contactId) => call("crmListContactPayments", { accountId, contactId });
+export const listContactPayments = (accountId, contactId) => (accountOnVps(accountId)
+  // a sub-account on the VPS: its invoices / payments are in PostgreSQL (server/src/records/contactPayments.js)
+  ? vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/payments`)
+  : call("crmListContactPayments", { accountId, contactId }));
 
 /**
  * People who can own / follow records in the sub-account: [{ id, name, email }].

@@ -18,6 +18,21 @@ export const TENANCY_CALLABLES = new Set([
   // server/src/admin/extras.js + customSchema.js
   "requestAccess", "resolveAccessRequest", "exportAccountData", "accountDeletion", "snapshots", "customSchema",
 ]);
+/**
+ * Tenancy callables that work on ONE sub-account's data (data.accountId). For a sub-account served by the VPS
+ * (backend_config pg_accounts) they go to the VPS whatever VITE_TENANCY_BACKEND says, so its custom fields, folders
+ * and custom values live where its workflows and merge tags read them (docs/vps/FIRESTORE_LEFTOVERS.md).
+ */
+export const ACCOUNT_TENANCY_CALLABLES = new Set(["customSchema"]);
+/**
+ * Platform-wide callables the VPS serves for everyone once the app runs against the VPS (at least one sub-account on
+ * PostgreSQL): customer support and the suggestions board (server/src/support). Their data was moved by the importer
+ * step `support`, so they no longer go to Firebase at all then.
+ */
+export const PLATFORM_VPS_CALLABLES = new Set(["support", "ideas"]);
+export function platformCallableOnVps(name, env = {}) {
+  return PLATFORM_VPS_CALLABLES.has(name) && Boolean(env.VITE_CRM_API_URL) && String(env.VITE_CONTACTS_BACKEND || "").trim().toLowerCase() === "postgres";
+}
 /** Answered without a sign-in. */
 export const PUBLIC_CALLABLES = new Set(["getSubAccountInvite", "getPlatformStatus"]);
 

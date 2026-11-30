@@ -18,7 +18,7 @@ import { currencyFor, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { loadAccountDeals, dealLoadMessage } from "@/components/pipeline/forecast/dealReads";
 import { prepareStages, dealsOfPipeline, defaultPipelineOf, stageFunnel, dealClosedAt, statusOf } from "@/components/pipeline/forecast/forecastMath";
 import { WidgetNote, stageColor, share } from "@/components/pipeline/forecast/ForecastWidgets";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, getAggregateFromServer, count, sum } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, getDoc, getAggregateFromServer, count, sum } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
 import { CREATED_FIELDS, DEAL_CLOSED_FIELDS, recordDate, periodTotals, trendOf } from "@/components/marketing/reporting/reportData";
@@ -133,18 +133,6 @@ const _getDocs = async (coll, filters) => {
   }
   const snap = await getDocs(q);
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
 };
 const _getDoc = async (coll, id) => {
   const snap = await getDoc(doc(db, coll, id));

@@ -146,7 +146,7 @@ export default function VersionHistory() {
     if (!canManage) return;
     if (!(await confirmAction({ title: "Delete this snapshot?", description: "The snapshot is permanently deleted. This cannot be undone.", confirmText: "Delete Snapshot" }))) return;
     try {
-      await _deleteDoc("VersionSnapshot", snap.id);
+      await _deleteDoc("VersionSnapshot", snap.id); // the page's sub-account on the VPS: its account records (firestoreCrud)
       setSnapshots(prev => prev.filter(s => s.id !== snap.id));
       toast.success("Snapshot deleted");
     } catch (e) {

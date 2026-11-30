@@ -119,6 +119,8 @@ const SELF = {
   "POST /v1/callables/paymentsHub": "guard() on data.accountId",
   "POST /v1/callables/createPaymentLinkForContact": "guard() on data.accountId",
   "POST /v1/callables/ensureUserProfile": "creates / reads the caller's own profile",
+  "POST /v1/callables/support": "the caller's own support requests (admin_* actions: platform admins only)",
+  "POST /v1/callables/ideas": "the suggestions board: the caller's own posts / votes (admin_* actions: platform admins only)",
   "POST /v1/callables/listAgencies": "agencies the caller may see (own agency; all for platform admins)",
   "POST /v1/callables/acceptSubAccountInvite": "the caller accepts an invite by its token",
   "PATCH /v1/me/profile": "own profile (non-privileged fields)",
