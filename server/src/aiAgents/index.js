@@ -26,7 +26,7 @@ import { createSecretBox } from "../lib/secretBox.js";
 import { createConversationsContext } from "../conversations/context.js";
 import { deliverSms } from "../conversations/send.js";
 import { activityDoc } from "../conversations/model.js";
-import { getAccess } from "../billing/service.js";
+import { getAccess, moduleGateMessage } from "../billing/service.js";
 import { assertCanSend, authorizeUsage, recordUsage, voidUsage } from "../billing/metering.js";
 import { registerWorkflowAction } from "../workflows/actions.js";
 import { failStep } from "../workflows/model.js";
@@ -93,7 +93,7 @@ export function configureAi(pool, config = {}, env = process.env) {
       if (!sub?.agency_id) return null;
       const access = await getAccess(pool, { agencyId: sub.agency_id, accountId });
       if (access.state === "setup_required" || access.state === "restricted" || access.account_paused) throw new AiError("failed-precondition", "This account's subscription is inactive. Reactivate it in Settings → Billing to continue.");
-      if (!access.modules?.ai_agents) throw new AiError("permission-denied", "AI agents is not included in this account's plan. Upgrade in Settings → Billing.");
+      if (!access.modules?.ai_agents) throw new AiError("permission-denied", moduleGateMessage(access, "ai_agents", "AI"));
       return access;
     },
     checkCanSend: (accountId) => assertCanSend(pool, accountId, { wallet: false }),

@@ -13,6 +13,26 @@ import { syncBillingLock } from "./locks.js";
 
 const ACTOR = { type: "system", id: "billing" };
 
+/**
+ * Why a module is off for this sub-account, in words the person seeing it can act on (no "Upgrade in Settings ->
+ * Billing": agencies cannot change their platform plan there, and sub-account users never could).
+ *   access  getAccess() result;  module  core.MODULES id (or a plan feature id with { feature: true });  label  "AI"...
+ */
+export function moduleGateMessage(access, module, label, { feature = false } = {}) {
+  const what = label || module;
+  if (access?.source === "saas") {
+    const plan = access.saas_plan_name ? `the "${access.saas_plan_name}" plan` : "the plan";
+    return `${what} is switched off in ${plan} your agency set up for this sub-account. Ask your agency to switch ${what} on for that plan.`;
+  }
+  const has = (p) => (feature ? Boolean(p.features?.[module]) : (p.modules || []).includes(module));
+  const plans = core.PLANS.filter(has).map((p) => p.name);
+  const unlocks = (a) => (feature ? core.ADDON_UNLOCKS[a.id]?.features : core.ADDON_UNLOCKS[a.id]?.modules) || [];
+  const addons = core.ADDONS.filter((a) => unlocks(a).includes(module)).map((a) => `the ${a.name} add-on`);
+  const ways = [...(plans.length ? [`the ${plans.join(" or ")} plan`] : []), ...addons];
+  const current = access?.plan_name ? `your agency's ${access.plan_name} plan` : "your agency's current plan";
+  return `${what} is not part of ${current}.${ways.length ? ` It comes with ${ways.join(" or ")}.` : ""} Your agency owner can contact support to have it added.`;
+}
+
 export function walletView(acc) {
   const w = acc?.wallet || {};
   return {

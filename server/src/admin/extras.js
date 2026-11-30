@@ -31,7 +31,7 @@ import * as tenancy from "../repo/tenancy.js";
 import { isId } from "../lib/ids.js";
 import { hit } from "../lib/rateLimit.js";
 import { authorize } from "../auth/permissions.js";
-import { agencyAccess } from "../billing/service.js";
+import { agencyAccess, moduleGateMessage } from "../billing/service.js";
 import { getAccount } from "../billing/accounts.js";
 import { core } from "../billing/core.js";
 import { writeBuffer, signPath, diskPath, removeObject, statObject } from "../files/store.js";
@@ -838,7 +838,7 @@ export function createExtras({ pool, mail = null, appUrl = "", files = null, acc
         const access = await agencyAccess(pool, agId);
         if (access.state === "setup_required") throw fail("failed-precondition", "Add a card to start your free trial first (Settings → Billing).");
         if (access.state === "restricted") throw fail("failed-precondition", "Your subscription is inactive. Reactivate it in Settings → Billing to continue.");
-        if (!access.features?.[feature]) throw fail("permission-denied", `${label || feature} is not included in your ${access.plan_name || "current"} plan. Upgrade in Settings → Billing.`);
+        if (!access.features?.[feature]) throw fail("permission-denied", moduleGateMessage(access, feature, label || feature, { feature: true }));
       },
     };
     const svc = snapshotsVendor.createSnapshotsService({ db, billingService: billing, clock: now, audit: (entry) => writeAudit(pool, { ...entry, actor: caller, request: requestInfo(req) }) });
