@@ -12,14 +12,19 @@
 #                                     https://<site>/<api>/healthz through Caddy -> worker.
 #                                     Any failure: back to the previous tag (automatic rollback).
 #   rollout.sh activate-web TAG       point /opt/nirantar/web/current at TAG (atomic), check, else revert
+#   rollout.sh docs TAG               build the help site (docs-site/ tar on stdin, plain node, no npm install)
+#                                     into /opt/nirantar/docs/releases/TAG (not live yet)
+#   rollout.sh has-docs TAG           exit 0 when that docs release exists
+#   rollout.sh activate-docs TAG      point /opt/nirantar/docs/current at TAG (atomic), check docs.<brand>, else revert
 #   rollout.sh rollback prod|staging  deploy the tag that was live before the current one
-#   rollout.sh prune                  keep the 3 newest api images / web releases (+ whatever is live)
+#   rollout.sh prune                  keep the 3 newest api images / web / docs releases (+ whatever is live)
 #   rollout.sh status                 tags, containers, health
 #
 # Migrations must be backward compatible with the previous API version: a rollback does not undo them.
 set -euo pipefail
 DEPLOY=/opt/nirantar/deploy
 WEB=/opt/nirantar/web
+DOCS=/opt/nirantar/docs
 STATE=/var/lib/nirantar
 KEEP=3
 mkdir -p "$STATE"
@@ -32,6 +37,7 @@ SITE=${SITE:-srv2214325.hstgr.cloud}
 BRAND_HOSTS=$(sed -n 's/^BRAND_SITE_ADDRESSES=//p' "$DEPLOY/.env" 2>/dev/null | tail -1 | tr -d '" ')
 APP_ORIGIN=$(sed -n 's/^APP_ORIGIN=//p' "$DEPLOY/.env" 2>/dev/null | tail -1)
 APP_ORIGIN=${APP_ORIGIN:-https://$SITE}
+BRAND_APEX=$(sed -n 's/^BRAND_APEX=//p' "$DEPLOY/.env" 2>/dev/null | tail -1 | tr -d '" ')
 
 env_get() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1; }
 env_set() { # file key value
@@ -97,6 +103,48 @@ cmd_web() {
   mv "$out.tmp" "$out"
   rm -rf "$src"
   log "web release $tag ready ($(du -sh "$out" | cut -f1))"
+}
+
+cmd_docs() {
+  local tag=$1; valid_tag "$tag"
+  local out=$DOCS/releases/$tag
+  if [ -f "$out/index.html" ]; then log "docs release $tag exists"; cat >/dev/null; return 0; fi
+  local src=/opt/nirantar/build/docs-$tag
+  rm -rf "$src"; mkdir -p "$src" "$DOCS/releases"
+  tar -xf - -C "$src"
+  log "building the help site ($tag) in node:22-bookworm-slim"
+  docker run --rm --memory 512m --network none -v "$src:/src" -w /src node:22-bookworm-slim     node build.mjs --out /src/dist > "$STATE/docs-build-$tag.log" 2>&1     || { tail -30 "$STATE/docs-build-$tag.log"; rm -rf "$src"; die "docs build failed (full log $STATE/docs-build-$tag.log)"; }
+  [ -f "$src/dist/index.html" ] && [ -f "$src/dist/404.html" ] && [ -f "$src/dist/sitemap.xml" ] || { rm -rf "$src"; die "docs dist/ is incomplete"; }
+  rm -rf "$out.tmp"; mv "$src/dist" "$out.tmp"
+  chown -R root:root "$out.tmp"; chmod -R a+rX "$out.tmp"
+  mv "$out.tmp" "$out"
+  rm -rf "$src"
+  log "docs release $tag ready ($(du -sh "$out" | cut -f1), $(tail -1 "$STATE/docs-build-$tag.log"))"
+}
+
+cmd_activate_docs() {
+  local tag=$1; valid_tag "$tag"
+  [ -f "$DOCS/releases/$tag/index.html" ] || die "no docs release $tag"
+  local prev; prev=$(readlink "$DOCS/current" || true)
+  ln -sfn "releases/$tag" "$DOCS/current.tmp" && mv -Tf "$DOCS/current.tmp" "$DOCS/current"
+  if [ -z "$BRAND_APEX" ]; then
+    log "docs: BRAND_APEX is not set in $DEPLOY/.env; $tag is current but was not checked"
+    echo "$(date -Is) docs $tag prev=${prev#releases/}" >> "$STATE/releases.log"
+    return 0
+  fi
+  local host="docs.$BRAND_APEX" ok=1 p code want
+  for p in / /contacts/tags/ /sitemap.xml /robots.txt /no-such-page/; do
+    want=200; [ "$p" = /no-such-page/ ] && want=404
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:443:127.0.0.1" "https://$host$p" || true)
+    [ "$code" = "$want" ] || { log "docs: $p -> $code (want $want)"; ok=0; }
+  done
+  if [ $ok = 1 ]; then
+    echo "$(date -Is) docs $tag prev=${prev#releases/}" >> "$STATE/releases.log"
+    log "docs: $tag is live on https://$host"
+  else
+    [ -n "$prev" ] && ln -sfn "$prev" "$DOCS/current.tmp" && mv -Tf "$DOCS/current.tmp" "$DOCS/current"
+    die "docs: checks failed; back to ${prev:-nothing}"
+  fi
 }
 
 # rollout of TAG for one target; returns 1 (after restoring what ran before) on failure
@@ -202,6 +250,12 @@ cmd_prune() {
     [ "$r" = "$cur" ] && continue
     rm -rf "${WEB:?}/releases/$r" && log "removed web release $r"
   done
+  [ -d "$DOCS/releases" ] || return 0
+  local dcur; dcur=$(readlink "$DOCS/current" 2>/dev/null | sed 's|releases/||')
+  ls -1t "$DOCS/releases" | grep -v '^placeholder$' | tail -n +$((KEEP + 1)) | while read -r r; do
+    [ "$r" = "$dcur" ] && continue
+    rm -rf "${DOCS:?}/releases/$r" && log "removed docs release $r"
+  done || true
 }
 
 cmd_status() {
@@ -209,6 +263,7 @@ cmd_status() {
   echo "prod    API_TAG=$(env_get "$DEPLOY/.env" API_TAG)"
   echo "staging STAGING_API_TAG=$(env_get "$DEPLOY/staging/.env" STAGING_API_TAG)"
   echo "web     current -> $(readlink "$WEB/current")"
+  echo "docs    current -> $(readlink "$DOCS/current" 2>/dev/null || echo none)"
   (cd "$DEPLOY" && docker compose ps --format 'table {{.Name}}\t{{.Image}}\t{{.Status}}')
   (cd "$DEPLOY/staging" && docker compose ps --format 'table {{.Name}}\t{{.Image}}\t{{.Status}}')
   echo "images: $(docker images nirantar-api --format '{{.Tag}}' | tr '\n' ' ')"
@@ -226,7 +281,10 @@ case "${1:-}" in
   deploy) cmd_deploy "${2:?prod|staging}" "${3:?tag}" ;;
   rollback) cmd_rollback "${2:?prod|staging}" ;;
   activate-web) cmd_activate_web "${2:?tag}" ;;
+  docs) cmd_docs "${2:?tag}" ;;
+  has-docs) [ -f "$DOCS/releases/${2:?tag}/index.html" ] ;;
+  activate-docs) cmd_activate_docs "${2:?tag}" ;;
   prune) cmd_prune ;;
   status) cmd_status ;;
-  *) sed -n '2,20p' "$0"; exit 2 ;;
+  *) sed -n '2,24p' "$0"; exit 2 ;;
 esac

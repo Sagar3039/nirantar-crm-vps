@@ -1,5 +1,5 @@
 /**
- * Integration test: the "?" help menu in the top bar (Customer Support, Suggest an Improvement), mounted in jsdom.
+ * Integration test: the "?" help menu in the top bar (Help Center, Customer Support, Suggest an Improvement), mounted in jsdom.
  * Run: node tests/integration/help-menu.integration.mjs   (also part of `npm run test:pages`)
  */
 import { JSDOM } from 'jsdom';
@@ -44,7 +44,13 @@ const SUB = { supportPath: '/account/acc1/support', suggestionsPath: '/account/a
 await mount(SUB);
 check('a button named Help', Boolean(trigger()) && trigger().getAttribute('aria-haspopup') === 'menu');
 await open();
-check('two choices, in order', items().length === 2 && /^Customer Support/.test(items()[0].textContent) && /^Suggest an Improvement/.test(items()[1].textContent), items().map((i) => i.textContent).join(' | '));
+check('three choices, in order', items().length === 3 && /^Help Center/.test(items()[0].textContent) && /^Customer Support/.test(items()[1].textContent) && /^Suggest an Improvement/.test(items()[2].textContent), items().map((i) => i.textContent).join(' | '));
+const opened = [];
+w.open = (...a) => { opened.push(a); return null; };
+await pick('Help Center');
+check('Help Center opens the docs site in a new tab, no navigation', opened.length === 1 && opened[0][0] === 'https://docs.inasuitcase.com' && opened[0][1] === '_blank' && /noopener/.test(opened[0][2]) && where.pathname === '/account/acc1/contacts/k9XyZ', JSON.stringify(opened));
+await mount(SUB);
+await open();
 await pick('Customer Support');
 check('Customer Support opens the support page and remembers the page', where.pathname === '/account/acc1/support' && where.state?.from === '/account/acc1/contacts/k9XyZ', JSON.stringify(where));
 check('the menu closes', items().length === 0);

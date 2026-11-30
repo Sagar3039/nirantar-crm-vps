@@ -1,11 +1,13 @@
 import { useLocation, useNavigate } from "react-router-dom";
-import { CircleHelp, Headset, Lightbulb } from "lucide-react";
+import { BookOpen, CircleHelp, Headset, Lightbulb } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { HELP_CENTER_URL } from "@/lib/helpCenter";
 
 /**
- * The "?" in the top bar, beside notes and notifications: Customer Support and Suggest an Improvement. Open to every
+ * The "?" in the top bar, beside notes and notifications: Help Center (the public docs site, in a new tab), Customer
+ * Support and Suggest an Improvement. Open to every
  * role and plan. `supportPath` / `suggestionsPath`: where they open in this part of the app (sub-account, agency,
  * platform). Suggest an Improvement opens the board with the form on top; `from` is the page the person was on, kept
  * (without ids) on what they post.
@@ -15,6 +17,10 @@ export default function HelpMenu({ supportPath, suggestionsPath }) {
   const { pathname } = useLocation();
 
   const items = [
+    {
+      key: "docs", icon: BookOpen, label: "Help Center", hint: "Guides for every part of the app",
+      open: () => window.open(HELP_CENTER_URL, "_blank", "noopener,noreferrer"),
+    },
     {
       key: "support", icon: Headset, label: "Customer Support", hint: "Get help from our team",
       open: () => navigate(supportPath, { state: { from: pathname } }),

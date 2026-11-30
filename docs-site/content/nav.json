@@ -1,0 +1,19 @@
+[
+  { "title": "Getting started", "pages": ["getting-started/sign-up-and-sign-in", "getting-started/agency-and-sub-accounts", "getting-started/team-and-roles", "getting-started/finding-your-way"] },
+  { "title": "Contacts", "pages": ["contacts/managing-contacts", "contacts/importing-contacts", "contacts/tags", "contacts/bulk-actions"] },
+  { "title": "Conversations", "pages": ["conversations/inbox", "conversations/channels-and-sending-numbers", "conversations/connect-channels", "conversations/ai-assist"] },
+  { "title": "Phone System", "pages": ["phone-system/connect-twilio-and-numbers", "phone-system/call-handling", "phone-system/recordings-and-dialer", "phone-system/sms-compliance"] },
+  { "title": "Calendars", "pages": ["calendars/calendars-and-bookings"] },
+  { "title": "Opportunities", "pages": ["opportunities/pipelines-and-opportunities"] },
+  { "title": "Workflows", "pages": ["workflows/building-workflows", "workflows/triggers-and-actions"] },
+  { "title": "Marketing", "pages": ["marketing/email-campaigns", "marketing/bulk-email-and-sms", "marketing/media-storage-and-trigger-links"] },
+  { "title": "Sites", "pages": ["sites/funnels-and-websites", "sites/forms-and-surveys"] },
+  { "title": "Memberships", "pages": ["memberships/courses-and-members"] },
+  { "title": "Payments", "pages": ["payments/invoices-and-payments"] },
+  { "title": "Documents", "pages": ["documents/documents-and-contracts"] },
+  { "title": "Reputation", "pages": ["reputation/reviews"] },
+  { "title": "Reporting", "pages": ["reporting/analytics"] },
+  { "title": "Settings & billing", "pages": ["settings/sub-account-settings", "settings/email-sending", "settings/agency-settings-and-billing"] },
+  { "title": "Public API", "pages": ["api/overview", "api/contacts", "api/opportunities-and-appointments"] },
+  { "title": "Help", "pages": ["help/troubleshooting", "help/faq"] }
+]

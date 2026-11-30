@@ -16,6 +16,7 @@ it is copied to `/opt/nirantar/deploy` on the VPS.
 | API (`nirantar-api:<tag>`, Node 22, Fastify) | containers `nirantar-api-N` + `nirantar-worker-1` | built on the VPS from `server/`; runtime role `nirantar_api` (DML only); see "Releases" |
 | Migrations | one-shot `docker compose run --rm migrate` | owner role `nirantar` (DDL); run by every release before the api is replaced |
 | Web app (Vite `dist/`) | `/opt/nirantar/web/releases/<tag>`, live = symlink `/opt/nirantar/web/current` | served by Caddy at `/` |
+| Help site (`docs-site/`, plain Node build) | `/opt/nirantar/docs/releases/<tag>`, live = symlink `/opt/nirantar/docs/current` | served by Caddy on `docs.<BRAND_APEX>` (`/srv/docs/current`); `release.sh` builds and activates it with the web app (`--no-docs` skips it; `--no-api --no-web` releases only the docs) |
 | Staging | compose project `nirantar-staging` (`/opt/nirantar/deploy/staging`), DB `nirantar_staging` | `https://<site>/staging/api/*`; same Postgres and Caddy |
 | ufw | host | allow 22/tcp, 80/tcp, 443/tcp, 443/udp; deny everything else |
 | fail2ban | host | sshd jail, 5 failures / 10 min -> 1 h ban (via ufw) |

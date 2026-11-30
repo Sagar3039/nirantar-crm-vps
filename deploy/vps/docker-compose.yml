@@ -102,6 +102,8 @@ services:
       # without recreating the container (`caddy reload`, symlink swap).
       - ./caddy:/etc/caddy:ro
       - /opt/nirantar/web:/srv/web:ro
+      # Help site (docs.<brand>): releases built by rollout.sh docs, live = /opt/nirantar/docs/current.
+      - /opt/nirantar/docs:/srv/docs:ro
       - caddy_data:/data
       - caddy_config:/config
     environment:

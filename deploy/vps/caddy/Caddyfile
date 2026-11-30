@@ -173,8 +173,9 @@
 
 # Brand domains (DNS A records -> this server). BRAND_SITE_ADDRESSES in /opt/nirantar/deploy/.env, e.g.
 # "inasuitcase.com, www.inasuitcase.com, crm.inasuitcase.com, support.inasuitcase.com, docs.inasuitcase.com, status.inasuitcase.com"
-# www -> apex; crm.* opens the app (sign-in); support.* / status.* open those pages; docs.* -> docs (placeholder: the
-# landing site's feature pages until a docs site exists); the apex serves the public landing site.
+# www -> apex; crm.* opens the app (sign-in); support.* / status.* open those pages; docs.* serves the help site
+# (docs-site/, built by rollout.sh docs into /opt/nirantar/docs/releases/<tag>, live = /srv/docs/current);
+# the apex serves the public landing site.
 {$BRAND_SITE_ADDRESSES} {
 	header {
 		Strict-Transport-Security "max-age=31536000"
@@ -205,11 +206,32 @@
 	}
 	redir @statusRoot /status 302
 
-	@docsRoot {
-		host docs.{$BRAND_APEX}
-		path /
+	# Help site: static files of the docs release (docs-site/build.mjs). Pretty URLs are folders with index.html
+	# (/contacts/tags -> /contacts/tags/ by file_server); hashed /assets/* are immutable; a missing page gets the
+	# site's own 404.html with status 404. The docs host serves only the help site: this handle wins over app_site's
+	# handles there (checked with a test Caddy: docs./api/healthz -> the docs 404).
+	@docs host docs.{$BRAND_APEX}
+	handle @docs {
+		root * /srv/docs/current
+		import compress
+		header X-Frame-Options "SAMEORIGIN"
+		@docsAssets path /assets/*
+		header @docsAssets Cache-Control "public, max-age=31536000, immutable"
+		@docsMeta path /robots.txt /sitemap.xml
+		header @docsMeta Cache-Control "public, max-age=3600"
+		@docsPages not path /assets/* /robots.txt /sitemap.xml
+		header @docsPages Cache-Control "no-cache"
+		@docsMissing not file {path} {path}/index.html
+		handle @docsMissing {
+			rewrite * /404.html
+			file_server {
+				status 404
+			}
+		}
+		handle {
+			file_server
+		}
 	}
-	redir @docsRoot https://{$BRAND_APEX}/features 302
 
 	import app_site
 }

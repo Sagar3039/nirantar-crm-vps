@@ -148,6 +148,8 @@ const waveFiles = [
   'invite-form.test.js',
   // Platform > Agencies: suspending an agency is confirmed first.
   'platform-suspend-confirm.test.js',
+  // Help site (docs-site/): every page builds, no broken links or anchors, sitemap / robots / SEO tags, search index.
+  'docs-site.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

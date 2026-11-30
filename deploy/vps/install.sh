@@ -23,6 +23,14 @@ if [ ! -e /opt/nirantar/web/current ]; then
   cp www/index.html /opt/nirantar/web/releases/placeholder/app.html
   ln -sfn releases/placeholder /opt/nirantar/web/current
 fi
+# Help site (docs.<brand>): until the first docs release, a placeholder page (rollout.sh docs / activate-docs).
+install -d -m 755 /opt/nirantar/docs /opt/nirantar/docs/releases
+if [ ! -e /opt/nirantar/docs/current ]; then
+  install -d -m 755 /opt/nirantar/docs/releases/placeholder
+  cp www/index.html /opt/nirantar/docs/releases/placeholder/index.html
+  cp www/index.html /opt/nirantar/docs/releases/placeholder/404.html
+  ln -sfn releases/placeholder /opt/nirantar/docs/current
+fi
 touch .env staging/.env; chmod 644 .env staging/.env
 
 install -m 644 systemd/nirantar-*.service systemd/nirantar-*.timer /etc/systemd/system/

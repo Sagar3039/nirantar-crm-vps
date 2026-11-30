@@ -33,6 +33,8 @@ const fullHtml = (route) => chromeSrc + pageHtml[route];
 const hrefs = (html) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
 const ids = (html) => new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]).concat('top'));
 const APP_LINKS = new Set(['/login', '/signup']);
+// The help site (docs-site/, its own build test: tests/docs-site.test.js).
+const EXTERNAL_LINKS = new Set(['https://docs.inasuitcase.com']);
 
 describe('marketing pages: routes', () => {
   it('every route in MARKETING_PATHS has content in meta.js / pages.js, and nothing extra', () => {
@@ -62,7 +64,7 @@ describe('marketing pages: no dead links', () => {
           continue;
         }
         const [p, hash] = href.split('#');
-        if (APP_LINKS.has(p)) continue;
+        if (APP_LINKS.has(p) || EXTERNAL_LINKS.has(href)) continue;
         assert.ok(isMarketingPath(p), `${route}: ${href} is not a page`);
         if (hash) assert.ok(ids(fullHtml(p)).has(hash), `${route}: ${href} - no #${hash} on ${p}`);
       }
