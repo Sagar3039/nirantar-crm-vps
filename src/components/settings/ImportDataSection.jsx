@@ -9,6 +9,9 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { collection, query, where, limit, getDocs, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { accountOnVps } from "@/lib/vpsRecords";
+import { scopedList } from "@/lib/accountDocs";
+import { pgListJobs } from "@/lib/contactsApi";
 import { parseContactsCsvFile } from "@/utils/csvHelper";
 import { normalizeAction } from "@/lib/bulkActionModel";
 import { runBackgroundImport } from "@/lib/backgroundImport";
@@ -76,6 +79,28 @@ export default function ImportDataSection({ accountId }) {
   useEffect(() => {
     if (!accountId) return;
     setLoadingHistory(true);
+
+    if (accountOnVps(accountId)) {
+      // VPS: imports are server jobs (server/src/jobs); their records are BulkAction-shaped
+      let alive = true;
+      const load = () => pgListJobs(accountId, { limit: 100 })
+        .then((items) => {
+          if (!alive) return;
+          const logs = (items || []).map(normalizeAction).filter((b) => b.type === "contacts_import").map((b) => ({
+            id: b.id, source: "CSV File", fileName: b.fileName || b.title || "contacts-import.csv", importedBy: b.createdBy.name || "User",
+            status: b.running ? "importing" : b.status === "completed" || b.status === "completed_with_errors" ? "completed" : "failed",
+            records: b.stats.created ?? b.stats.succeeded ?? 0, updated: b.stats.updated || 0, skipped: b.stats.skipped || 0, errors: b.stats.failed || 0,
+            created_date: b.raw.created_at || b.raw.executed_at, completedAt: b.raw.completed_at || b.raw.executed_at,
+          }));
+          logs.sort((a, b) => new Date(b.created_date || 0) - new Date(a.created_date || 0));
+          setHistory(logs);
+        })
+        .catch((err) => console.warn("Could not load import history:", err?.message))
+        .finally(() => { if (alive) setLoadingHistory(false); });
+      load();
+      const t = setInterval(load, 15000);
+      return () => { alive = false; clearInterval(t); };
+    }
 
     const q = query(
       collection(db, "Activity"),
@@ -147,8 +172,8 @@ export default function ImportDataSection({ accountId }) {
       let customFields = [];
       if (accountId) {
         try {
-          const snap = await getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)));
-          customFields = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          // Firestore, or the VPS custom fields (src/lib/accountDocs.js)
+          customFields = await scopedList("CustomField", accountId);
         } catch (cfErr) {
           console.warn("ImportDataSection: could not load custom fields:", cfErr);
         }

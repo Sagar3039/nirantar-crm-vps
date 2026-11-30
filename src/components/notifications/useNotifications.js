@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getDocs, onSnapshot } from "firebase/firestore";
-import { feedQuery, toNotification, unreadQuery } from "./notificationsApi";
+import { feedQuery, mergeSources, pollVps, toNotification, unreadQuery, vpsFeedPage, vpsUnreadIds } from "./notificationsApi";
 import { NOTIFICATION_PAGE_SIZE, UNREAD_CAP, mergeLiveWindow, mergePages } from "./notificationUtils";
 
 /** Live ids of the user's unread notifications (capped at UNREAD_CAP + 1, enough for "99+"). */
 export function useUnreadIds(uid) {
   const [ids, setIds] = useState([]);
+  const [vpsIds, setVpsIds] = useState([]); // the VPS bell (sub-accounts on the VPS), polled
   useEffect(() => {
     if (!uid) {
       setIds([]);
@@ -17,7 +18,12 @@ export function useUnreadIds(uid) {
       (err) => console.warn("[notifications] unread count failed:", err?.code || err?.message)
     );
   }, [uid]);
-  return ids;
+  useEffect(() => {
+    setVpsIds([]);
+    if (!uid) return undefined;
+    return pollVps(async () => setVpsIds(await vpsUnreadIds()));
+  }, [uid]);
+  return useMemo(() => (vpsIds.length ? [...new Set([...ids, ...vpsIds])].slice(0, UNREAD_CAP + 1) : ids), [ids, vpsIds]);
 }
 
 /** Re-renders every `ms` while `active`, so "5m ago" labels keep up. Returns the current time. */
@@ -41,6 +47,8 @@ export function useNotificationFeed(uid, mode = "all") {
   const [state, setState] = useState({ items: [], loading: true, error: null, hasMore: false });
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [vps, setVps] = useState({ items: [], cursor: null, more: false }); // the VPS bell, first page polled
+  const vpsOlderRef = useRef(false);
   const cursorRef = useRef(null); // last DocumentSnapshot fetched (live window, then the last older page)
   const olderLoadedRef = useRef(false);
   const genRef = useRef(0);
@@ -79,7 +87,30 @@ export function useNotificationFeed(uid, mode = "all") {
     );
   }, [uid, mode, attempt]);
 
+  useEffect(() => {
+    setVps({ items: [], cursor: null, more: false });
+    vpsOlderRef.current = false;
+    if (!uid) return undefined;
+    return pollVps(async () => {
+      const page = await vpsFeedPage(mode, null, NOTIFICATION_PAGE_SIZE);
+      setVps((prev) => {
+        if (!vpsOlderRef.current) return { items: page.items, cursor: page.cursor, more: Boolean(page.cursor) };
+        const fresh = new Map(page.items.map((n) => [n.id, n]));
+        return { ...prev, items: mergeSources(prev.items.filter((n) => !fresh.has(n.id)), page.items) };
+      });
+    });
+  }, [uid, mode, attempt]);
+
+  const loadMoreVps = useCallback(async () => {
+    if (!vps.more || !vps.cursor) return false;
+    const page = await vpsFeedPage(mode, vps.cursor, NOTIFICATION_PAGE_SIZE);
+    vpsOlderRef.current = true;
+    setVps((prev) => ({ items: mergeSources(prev.items, page.items), cursor: page.cursor, more: Boolean(page.cursor) }));
+    return true;
+  }, [mode, vps.more, vps.cursor]);
+
   const loadMore = useCallback(async () => {
+    if (uid && !cursorRef.current && vps.more) return loadMoreVps();
     if (!uid || !cursorRef.current || busyRef.current) return false;
     const gen = genRef.current;
     busyRef.current = true;
@@ -91,6 +122,7 @@ export function useNotificationFeed(uid, mode = "all") {
       olderLoadedRef.current = true;
       const page = snap.docs.map(toNotification);
       setState((prev) => ({ ...prev, items: mergePages(prev.items, page), hasMore: snap.docs.length >= NOTIFICATION_PAGE_SIZE }));
+      await loadMoreVps().catch(() => false);
       return true;
     } catch (err) {
       console.warn("[notifications] load more failed:", err?.code || err?.message);
@@ -101,12 +133,16 @@ export function useNotificationFeed(uid, mode = "all") {
         setLoadingMore(false);
       }
     }
-  }, [uid, mode]);
+  }, [uid, mode, vps.more, loadMoreVps]);
 
   /** Local edit of the loaded list (optimistic read/unread/remove for pages that are not live). */
-  const patchItems = useCallback((fn) => setState((prev) => ({ ...prev, items: fn(prev.items) })), []);
+  const patchItems = useCallback((fn) => {
+    setState((prev) => ({ ...prev, items: fn(prev.items) }));
+    setVps((prev) => ({ ...prev, items: fn(prev.items) }));
+  }, []);
 
   const retry = useCallback(() => setAttempt((a) => a + 1), []);
 
-  return { ...state, loadingMore, loadMore, patchItems, retry };
+  const items = useMemo(() => (vps.items.length ? mergeSources(state.items, vps.items) : state.items), [state.items, vps.items]);
+  return { ...state, items, hasMore: state.hasMore || vps.more, loadingMore, loadMore, patchItems, retry };
 }

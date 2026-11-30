@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Braces, CalendarClock, Building2, ChevronRight, ExternalLink, Link2, Search, Sparkles, User, UserCog, Variable } from "lucide-react";
-import { collection, getDocs, query as fsQuery, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { buildMergeCatalog, filterMergeCatalog, mergeTagText } from "@/lib/mergeFieldCatalog";
 import { cn } from "@/lib/utils";
@@ -18,8 +17,9 @@ function useCustomFields(accountId, enabled, given) {
     if (given) { setFields(given); return undefined; }
     if (!enabled || !accountId || fields) return undefined;
     let alive = true;
-    getDocs(fsQuery(collection(db, "CustomField"), where("sub_account_id", "==", accountId)))
-      .then((snap) => { if (alive) setFields(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); })
+    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+    scopedList("CustomField", accountId)
+      .then((list) => { if (alive) setFields(list); })
       .catch(() => { if (alive) setFields([]); });
     return () => { alive = false; };
   }, [accountId, enabled, given, fields]);

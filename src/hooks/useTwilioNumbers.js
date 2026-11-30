@@ -1,6 +1,5 @@
-import { functions } from "@/lib/firebase";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { httpsCallable } from "@/lib/callable";
+import { callConversations } from "@/lib/conversationsApi";
 import { defaultSenderOf, senderOptions } from "@/lib/senderNumbers";
 
 /**
@@ -33,7 +32,8 @@ export default function useTwilioNumbers(accountId) {
     setError(null);
 
     try {
-      const res = await httpsCallable(functions, "getTwilioNumbers")({ accountId });
+      // the VPS phone routes for a sub-account on the VPS (conversationsApiModel phoneCallableRoute), else the callable
+      const res = await callConversations("getTwilioNumbers", { accountId });
       // Only assigned numbers are usable senders for this sub-account.
       // `all` is every number on the shared Twilio account and must not
       // leak into senders/pickers.

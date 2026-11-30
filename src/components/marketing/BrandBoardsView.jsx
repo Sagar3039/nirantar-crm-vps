@@ -9,16 +9,20 @@ import {
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { tenancyBackendIsPostgres, tenancyRequest } from "@/lib/tenancyApi";
+import { accountOnVps } from "@/lib/vpsRecords";
+
+// A sub-account on the VPS keeps its brand board there too, whatever the platform-wide tenancy switch says.
+const brandOnVps = (accountId) => tenancyBackendIsPostgres() || accountOnVps(accountId);
 
 /** BrandSettings/{accountId}: Firestore, or /v1/accounts/:a/brand-settings with tenancy on the VPS (same rules). */
 const brandPath = (accountId) => `/v1/accounts/${encodeURIComponent(accountId)}/brand-settings`;
 async function readBrand(accountId) {
-  if (tenancyBackendIsPostgres()) return (await tenancyRequest("GET", brandPath(accountId))).settings || null;
+  if (brandOnVps(accountId)) return (await tenancyRequest("GET", brandPath(accountId))).settings || null;
   const snap = await getDoc(doc(db, "BrandSettings", accountId));
   return snap.exists() ? snap.data() : null;
 }
 async function writeBrand(accountId, data) {
-  if (tenancyBackendIsPostgres()) return tenancyRequest("PUT", brandPath(accountId), data);
+  if (brandOnVps(accountId)) return tenancyRequest("PUT", brandPath(accountId), data);
   return setDoc(doc(db, "BrandSettings", accountId), data, { merge: true });
 }
 import { useAuth } from "@/lib/AuthContext";

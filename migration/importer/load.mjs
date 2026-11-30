@@ -21,6 +21,8 @@
  *   meta        WhatsAppConnection / Template / Thread, MetaThread, Social* (lib/meta.mjs; tokens not copied, nothing that would publish)
  *   records     SmartList, SmsTemplate, Snippet, SnippetFolder, Folder (workflow folders), Task, CountdownTimer, AdCampaign,
  *               Affiliate, VersionSnapshot -> account_records (lib/records.mjs, server/migrations/998_account_records.sql)
+ *   support     SupportRequest, SupportMessage, Idea, IdeaVote, IdeaTag, IdeaComment, IdeaNote (platform-wide, always whole;
+ *               lib/support.mjs, server/migrations/999_support_ideas.sql)
  *
  * Idempotent: every row is upserted by its Firestore id and only rewritten when something changed, so a re-run with
  * the same export changes nothing and a re-run with a newer export applies the differences. The session runs with
@@ -53,6 +55,7 @@ import { loadBilling } from "./lib/billing.mjs";
 import { loadAdmin } from "./lib/admin.mjs";
 import { loadApps } from "./lib/apps.mjs";
 import { loadRecords } from "./lib/records.mjs";
+import { loadSupport } from "./lib/support.mjs";
 import { loadMeta } from "./lib/meta.mjs";
 
 /**
@@ -76,7 +79,7 @@ const VERSIONS_SQL = `INSERT INTO import_doc_versions (collection, id, sub_accou
     update_time = EXCLUDED.update_time, export_name = EXCLUDED.export_name, loaded_at = now()
   WHERE (import_doc_versions.update_time, import_doc_versions.sub_account_id) IS DISTINCT FROM (EXCLUDED.update_time, EXCLUDED.sub_account_id)`;
 
-export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing", "billing", "sites", "memberships", "admin", "apps", "meta", "records"];
+export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing", "billing", "sites", "memberships", "admin", "apps", "meta", "records", "support"];
 const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
 
 export function parseArgs(argv) {
@@ -437,6 +440,17 @@ export async function runLoad(opts, { log = console.log } = {}) {
         log(report.recordsNote);
       } else {
         await loadRecords({ dir, ctx, client, usable, readCollection, allowPartial, newStats, reject, finishStats, noteVersion, flushVersions, log, report });
+      }
+    }
+
+    /* ---- customer support + suggestions board (lib/support.mjs): platform-wide, a --sub-account load still loads all ---- */
+    if (only.includes("support")) {
+      if (client && (await client.query("SELECT to_regclass('app_support_requests') IS NULL AS missing")).rows[0].missing) {
+        if (opts.only && opts.only !== true) throw new Error("The support tables are missing (run the server migrations first, or --migrate).");
+        report.supportNote = "support tables missing (server migration 999 not applied): not loaded";
+        log(report.supportNote);
+      } else {
+        await loadSupport({ dir, ctx: { ...ctx, onlySub: null }, client, usable, readCollection, allowPartial, newStats, reject, finishStats, log, report });
       }
     }
 

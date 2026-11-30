@@ -14,16 +14,14 @@ import { confirmAction } from "@/components/app/confirm";
 import { localDayKey } from "@/lib/localeDefaults";
 import { usesPostgresConversations } from "@/lib/conversationsApi";
 import { pgRequest } from "@/lib/contactsApi";
-import { backendEnv } from "@/lib/backendEnv";
 
 const PAGE_SIZE = 20;
 const scoped = (coll, accountId, ...extra) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })));
 
 // Sub-accounts whose conversations are on the VPS keep their links there (server/src/conversations/triggerLinks.js).
 const pgPath = (accountId, rest = "") => `/v1/accounts/${encodeURIComponent(accountId)}/trigger-links${rest}`;
-const linkUrlFor = (accountId, key) => (usesPostgresConversations(accountId)
-  ? `${String(backendEnv.VITE_CRM_API_URL || "").replace(/\/+$/, "")}/v1/hooks/links/${encodeURIComponent(key)}`
-  : triggerLinkUrl(key));
+// absolute (the build's API base may be "/api" on the app's own host)
+const linkUrlFor = (accountId, key) => triggerLinkUrl(key, null, accountId);
 
 const copy = async (text, label) => {
   try { await navigator.clipboard.writeText(text); toast.success(`${label} copied`); } catch { toast.error("Could not copy - select it and copy manually."); }

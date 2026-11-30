@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { accountOnVps, vpsList } from "@/lib/vpsRecords";
 import { mergeTags, tagKey, withAddedTags } from "@/lib/tagNames";
 
 /**
@@ -27,8 +28,10 @@ const NONE = [];
 async function readAccountTags(accountId) {
   const [sub, tagDocs] = await Promise.all([
     getDoc(doc(db, "SubAccount", accountId)).then((s) => (s.exists() ? s.data() : null)).catch(() => null),
-    getDocs(query(collection(db, "Tag"), where("sub_account_id", "==", accountId), limit(TAG_DOCS_MAX)))
-      .then((s) => s.docs.map((d) => d.data()))
+    // the tag list: the VPS's account_tags for a sub-account on the VPS (GET /tags), else the Tag collection
+    (accountOnVps(accountId)
+      ? vpsList(accountId, "Tag", {})
+      : getDocs(query(collection(db, "Tag"), where("sub_account_id", "==", accountId), limit(TAG_DOCS_MAX))).then((s) => s.docs.map((d) => d.data())))
       .catch(() => []),
   ]);
   const meta = (Array.isArray(sub?.tags_meta) ? sub.tags_meta : []).filter((m) => m && typeof m.name === "string");

@@ -5,7 +5,8 @@
  */
 import { collection, query, where, limit, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { SMALL_ACCOUNT_MAX, LARGE_PREVIEW, dialCodes } from "@/lib/contactsData";
+import { SMALL_ACCOUNT_MAX, LARGE_PREVIEW, dialCodes, loadAccountContacts, searchContacts } from "@/lib/contactsData";
+import { accountOnVps } from "@/lib/vpsRecords";
 import { TASKS_MAX } from "@/lib/accountStats";
 import { countScoped, listScopedUpTo, newestScoped, scopeConditions } from "@/lib/tenantScope";
 import { searchSpecs } from "@/lib/contactListQuery";
@@ -18,6 +19,8 @@ const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
  * total is null when the contacts could not be counted.
  */
 export async function loadScopedContacts({ max = SMALL_ACCOUNT_MAX, preview = LARGE_PREVIEW, accountId = null } = {}) {
+  // one sub-account on the VPS: its contacts API (contactsData.js), never Firestore
+  if (accountId && accountOnVps(accountId)) return loadAccountContacts(accountId, { max, preview });
   const total = await countScoped("Contact", [], { accountId }).catch((err) => {
     console.warn("Contacts could not be counted:", err?.code || err?.message);
     return null;
@@ -45,6 +48,7 @@ export async function loadScopedTasks({ max = TASKS_MAX } = {}) {
 export async function searchScopedContacts(term, { max = 20, accountId = null } = {}) {
   const t = String(term || "").trim();
   if (!t) return [];
+  if (accountId && accountOnVps(accountId)) return searchContacts(accountId, t, { max });
   const scopes = await scopeConditions(accountId);
   const specs = searchSpecs(t, (phone) => phoneLookupVariants(phone, dialCodes()));
   const found = new Map();

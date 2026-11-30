@@ -1,4 +1,6 @@
 import app from "@/lib/firebase";
+import { absoluteApiBase, accountBackend } from "@/lib/backendFlagsModel";
+import { backendEnv } from "@/lib/backendEnv";
 
 /** Base URL of the deployed Cloud Functions (public endpoints such as trackLink). */
 export function functionsBaseUrl() {
@@ -7,9 +9,17 @@ export function functionsBaseUrl() {
   return `https://${import.meta.env?.VITE_FUNCTIONS_REGION || "us-central1"}-${projectId}.cloudfunctions.net`;
 }
 
-/** Tracked URL of a trigger link. Without a contact id a click is counted but not attributed to anyone. */
-export function triggerLinkUrl(key, contactId) {
-  return `${functionsBaseUrl()}/trackLink/${encodeURIComponent(key)}${contactId ? `?c=${encodeURIComponent(contactId)}` : ""}`;
+/** The VPS API as an absolute URL ("" when the build has no VPS API). */
+export const vpsPublicApiBase = () => absoluteApiBase(backendEnv, typeof window !== "undefined" ? window.location.origin : "");
+
+/**
+ * Tracked URL of a trigger link. Without a contact id a click is counted but not attributed to anyone. A sub-account on
+ * the VPS (`accountId`) gets the VPS redirect GET /v1/hooks/links/<key> (server/src/conversations/triggerLinks.js).
+ */
+export function triggerLinkUrl(key, contactId, accountId = null) {
+  const c = contactId ? `?c=${encodeURIComponent(contactId)}` : "";
+  if (accountId && accountBackend(accountId, backendEnv) === "postgres" && vpsPublicApiBase()) return `${vpsPublicApiBase()}/v1/hooks/links/${encodeURIComponent(key)}${c}`;
+  return `${functionsBaseUrl()}/trackLink/${encodeURIComponent(key)}${c}`;
 }
 
 export function newTriggerLinkKey() {

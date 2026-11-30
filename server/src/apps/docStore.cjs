@@ -389,9 +389,16 @@ function createStore(pool, { collections = {}, virtual = {}, actor = { type: "sy
       order.push(`${pathSql(field, n)} ${dir === "desc" ? "DESC" : "ASC"}`);
     }
     if (q.startAfterValues) {
-      // startAfter(value) on the first orderBy only (enough for the paging the vendored code does).
+      // startAfter(value) on the first orderBy; startAfter(value, id) when the second orderBy is the document id
+      // (orderBy(f).orderBy("__name__"), same direction) compares the pair, so ties on `value` page correctly.
       const o = q.orders[0];
-      if (o) where.push(`${pathSql(o.field, add(String(o.field).split(".")))} ${o.dir === "desc" ? "<" : ">"} $${add(JSON.stringify(plain(q.startAfterValues[0], nowIso())))}::jsonb`);
+      const isName = (f) => f === "__name__" || f === "id";
+      const lhs = (f) => (isName(f) ? "to_jsonb(id)" : pathSql(f, add(String(f).split("."))));
+      const cmp = o?.dir === "desc" ? "<" : ">";
+      const o2 = q.orders[1];
+      if (o && o2 && isName(o2.field) && !isName(o.field) && o2.dir === o.dir && q.startAfterValues.length > 1) {
+        where.push(`(${lhs(o.field)}, to_jsonb(id)) ${cmp} ($${add(JSON.stringify(plain(q.startAfterValues[0], nowIso())))}::jsonb, $${add(JSON.stringify(String(q.startAfterValues[1])))}::jsonb)`);
+      } else if (o) where.push(`${lhs(o.field)} ${cmp} $${add(JSON.stringify(plain(q.startAfterValues[0], nowIso())))}::jsonb`);
     }
     order.push(`id ${q.orders[0]?.dir === "desc" ? "DESC" : "ASC"}`);
     let sql = `SELECT parent_id, id, doc, created_at, updated_at FROM ${r.table} WHERE ${where.join(" AND ")} ORDER BY ${order.join(", ")}`;

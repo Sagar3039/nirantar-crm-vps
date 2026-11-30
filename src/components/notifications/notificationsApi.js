@@ -12,7 +12,9 @@
  */
 import { collection, deleteDoc, doc, getDocs, limit, orderBy, query, startAfter, updateDoc, where, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { NOTIFICATION_PAGE_SIZE } from "./notificationUtils";
+import { backendEnv } from "@/lib/backendEnv";
+import { vpsRequest } from "@/lib/vpsRecords";
+import { NOTIFICATION_PAGE_SIZE, sortNewestFirst } from "./notificationUtils";
 
 const COLLECTION = "Notification";
 const BATCH = 400;
@@ -73,14 +75,76 @@ async function runWrites(ids, { batchOp, singleOp }) {
   return { done, failed };
 }
 
+/*
+ * The VPS bell (server/src/admin/notifications.js, staff_notifications): workflows of sub-accounts on the VPS notify
+ * there, never in Firestore. While any sub-account runs on the VPS the bell shows both sources merged by id, and
+ * read / delete / mark-all go to both (a missing id counts as done on either side).
+ */
+export const vpsBellOn = () => Boolean(backendEnv.VITE_CRM_API_URL) && String(backendEnv.VITE_CONTACTS_BACKEND || "") === "postgres";
+const VPS_IDS = new Set();
+const remember = (list) => { for (const n of list || []) if (n?.id) VPS_IDS.add(n.id); return list || []; };
+
+/** One page of the VPS feed: { items, cursor } (cursor null at the end). */
+export async function vpsFeedPage(mode = "all", cursor = null, size = NOTIFICATION_PAGE_SIZE) {
+  const r = await vpsRequest("GET", "/v1/notifications", { query: { mode, limit: Math.min(size, 100), cursor } });
+  return { items: remember(r.notifications), cursor: r.nextCursor || null };
+}
+/** Ids of the user's unread VPS notifications (newest 400). */
+export async function vpsUnreadIds() {
+  const r = await vpsRequest("GET", "/v1/notifications/unread");
+  r.ids?.forEach((id) => VPS_IDS.add(id));
+  return r.ids || [];
+}
+/** Firestore + VPS lists as one, newest first; the VPS copy wins for an id in both (imported notifications). */
+export function mergeSources(fsList, vpsList) {
+  const byId = new Map();
+  for (const n of fsList || []) byId.set(n.id, n);
+  for (const n of vpsList || []) byId.set(n.id, n);
+  return sortNewestFirst([...byId.values()]);
+}
+/** Polls `load` now, every `everyMs` and when the tab gets focus. -> stop */
+export function pollVps(load, everyMs = 30000) {
+  if (!vpsBellOn()) return () => {};
+  let stopped = false;
+  const tick = () => { if (!stopped) load().catch((err) => console.warn("[notifications] VPS bell failed:", err?.code || err?.message)); };
+  tick();
+  const t = setInterval(tick, everyMs);
+  const onFocus = () => tick();
+  if (typeof window !== "undefined") window.addEventListener("focus", onFocus);
+  return () => { stopped = true; clearInterval(t); if (typeof window !== "undefined") window.removeEventListener("focus", onFocus); };
+}
+async function vpsWrite(path, ids, body) {
+  const mine = (ids || []).filter((id) => VPS_IDS.has(id));
+  if (!mine.length || !vpsBellOn()) return { done: [], failed: [] };
+  try {
+    const r = await vpsRequest("POST", path, { body: { ...body, ids: mine } });
+    return { done: r.done || [], failed: r.failed || [] };
+  } catch (err) {
+    return { done: [], failed: mine.map((id) => ({ id, code: err?.code || "unknown" })) };
+  }
+}
+const both = (a, b) => {
+  const failed = new Map();
+  for (const f of [...a.failed, ...b.failed]) failed.set(f.id, f);
+  return { done: [...new Set([...a.done, ...b.done])].filter((id) => !failed.has(id)), failed: [...failed.values()] };
+};
+
 /** Marks the ids read (or unread). Only read / read_at change, as the rules require. */
-export function setNotificationsRead(ids, read = true) {
+export async function setNotificationsRead(ids, read = true) {
   const data = { read: Boolean(read), read_at: read ? new Date().toISOString() : null };
-  return runWrites(ids, { batchOp: (batch, ref) => batch.update(ref, data), singleOp: (ref) => updateDoc(ref, data) });
+  const [fs, vps] = await Promise.all([
+    runWrites(ids, { batchOp: (batch, ref) => batch.update(ref, data), singleOp: (ref) => updateDoc(ref, data) }),
+    vpsWrite("/v1/notifications/read", ids, { read: Boolean(read) }),
+  ]);
+  return both(fs, vps);
 }
 
-export function deleteNotifications(ids) {
-  return runWrites(ids, { batchOp: (batch, ref) => batch.delete(ref), singleOp: (ref) => deleteDoc(ref) });
+export async function deleteNotifications(ids) {
+  const [fs, vps] = await Promise.all([
+    runWrites(ids, { batchOp: (batch, ref) => batch.delete(ref), singleOp: (ref) => deleteDoc(ref) }),
+    vpsWrite("/v1/notifications/delete", ids, {}),
+  ]);
+  return both(fs, vps);
 }
 
 /**
@@ -89,6 +153,9 @@ export function deleteNotifications(ids) {
  */
 export async function markAllNotificationsRead(uid) {
   let count = 0;
+  if (vpsBellOn()) {
+    try { count += Number((await vpsRequest("POST", "/v1/notifications/read-all", { body: {} })).count) || 0; } catch (err) { console.warn("[notifications] VPS mark all failed:", err?.code || err?.message); }
+  }
   for (let round = 0; round < 25; round += 1) {
     const snap = await getDocs(unreadQuery(uid, BATCH));
     if (snap.empty) break;

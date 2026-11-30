@@ -3,6 +3,7 @@ import { Check, Trash2, Plus, CheckCircle2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { collection, getCountFromServer, getDocs, limit, orderBy, query, startAfter, where } from "firebase/firestore";
 import { _updateDoc, _deleteDoc, _addDoc } from "@/lib/firestoreCrud";
+import { accountOnVps, vpsList } from "@/lib/vpsRecords";
 import { auth, db } from "@/lib/firebase";
 import { getContactsByIds, loadAccountContacts } from "@/lib/contactsData";
 import useContactSearch from "@/components/conversations/useContactSearch";
@@ -146,6 +147,11 @@ const pendingTasks = (accountId, ...rest) => query(
  * building, in no particular order). `more`: there are others after the last one.
  */
 async function readTasks(accountId, after) {
+  // a sub-account on the VPS: its pending tasks from /activities (newest 1,000), shaped like a snapshot
+  if (accountOnVps(accountId)) {
+    const docs = await vpsList(accountId, "Activity", { type: "task", status: "pending" });
+    return { docs: docs.map((t) => ({ id: t.id, data: () => t })), more: false };
+  }
   if (!after) {
     const all = await getDocs(pendingTasks(accountId, limit(TASK_PAGE + 1)));
     if (all.docs.length <= TASK_PAGE) return { docs: all.docs, more: false };

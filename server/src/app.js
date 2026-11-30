@@ -48,7 +48,13 @@ import { createBackendConfig } from "./ops/status.js";
 import { opsAdminRoutes, opsPublicRoutes } from "./ops/routes.js";
 import { cspAdminRoutes, cspPublicRoutes } from "./ops/csp.js";
 import { recordRoutes } from "./records/routes.js";
+import { supportRoutes } from "./support/index.js";
+import { opportunityHistoryRoutes } from "./records/opportunityHistory.js";
 import { activityRoutes } from "./records/activities.js";
+import { conversationStatsRoutes } from "./records/conversationStats.js";
+import { conversationEmailRoutes } from "./records/conversationEmail.js";
+import { marketingExtrasRoutes } from "./records/marketingExtras.js";
+import { contactExtraRoutes } from "./records/contactExtras.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -297,8 +303,14 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     sitesRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.dnsResolver ? { resolver: config.dnsResolver } : {}) });
     membershipsRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.membershipEmail !== undefined ? { email: config.membershipEmail } : {}) });
     registerAdminApi(api, { pool, HttpError, identity, config }); // tenancy writes, audit log, bell, reports (src/admin)
+    supportRoutes(api, { pool, HttpError, config }); // customer support + suggestions board callables (src/support)
     registerAppsApi(api, { pool, guard, HttpError, config }); // documents & contracts, ... (src/apps/register.js)
+    conversationStatsRoutes(api, { pool, guard }); // Conversations analytics totals + message info extras (src/records/conversationStats.js)
+    conversationEmailRoutes(api, { pool, guard, HttpError, email: marketingCx.email }); // composer e-mail + settings test e-mail
+    marketingExtrasRoutes(api, { pool, guard, HttpError }); // affiliates: referral counts (src/records/marketingExtras.js)
     activityRoutes(api, { pool, guard, HttpError }); // tasks / notes / timeline entries the browser writes (src/records/activities.js)
+    contactExtraRoutes(api, { pool, guard, HttpError }); // contact Payments tab, activity feed, contact lookup by keys (src/records/contactExtras.js)
+    opportunityHistoryRoutes(api, { pool, guard, HttpError }); // Forecast tab stage history (src/records/opportunityHistory.js)
     recordRoutes(api, { pool, guard, HttpError }); // smart lists, SMS templates, snippets, workflow folders, tasks, ... (src/records)
 
     /* contacts */
@@ -432,8 +444,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       if (!c || (ctx.onlyAssignedUid && c.assigned_to !== ctx.onlyAssignedUid)) throw new HttpError(404, "not-found", "Contact not found.");
       // activities is the one Activity table (migration 102): notes, tasks, messages, calls, form / lead-ad entries.
       const { rows } = await pool.query(
-        "SELECT * FROM activities WHERE sub_account_id = $1 AND contact_id = $2 ORDER BY created_at DESC, id DESC LIMIT 200",
-        [ctx.accountId, req.params.id],
+        "SELECT * FROM activities WHERE sub_account_id = $1 AND contact_id = $2 ORDER BY created_at DESC, id DESC LIMIT $3",
+        [ctx.accountId, req.params.id, Math.max(1, Math.min(Number(req.query?.limit) || 200, 1000))], // ?limit= (contact timeline: 1000)
       );
       return { activities: rows.map(noteOut) };
     });

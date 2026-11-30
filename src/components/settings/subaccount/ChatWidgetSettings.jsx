@@ -34,8 +34,8 @@ function widgetStore(accountId) {
   }
   return {
     async list() {
-      const list = await widgetStore(accountId).list();
-      return list;
+      const snap = await getDocs(query(collection(db, "ChatWidget"), where("sub_account_id", "==", accountId)));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     },
     create: (data) => addDoc(collection(db, "ChatWidget"), data),
     update: (id, patch) => updateDoc(doc(db, "ChatWidget", id), patch),
@@ -202,8 +202,8 @@ export default function ChatWidgetSettings({ accountId, agencyId, canEdit, canDe
   const load = async (keepId) => {
     setLoading(true);
     try {
-      const snap = await getDocs(query(collection(db, "ChatWidget"), where("sub_account_id", "==", accountId)));
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      // the VPS routes for a sub-account on the VPS, else Firestore (widgetStore)
+      const list = [...(await widgetStore(accountId).list())];
       list.sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
       setWidgets(list);
       select(list.find((w) => w.id === keepId) || list[0] || null);

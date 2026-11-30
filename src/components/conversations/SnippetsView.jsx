@@ -7,11 +7,11 @@ import {
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/app/kit";
 import { toast } from "sonner";
-import {
-  collection, query, where, getDocs, doc, deleteDoc, updateDoc,
-  addDoc, getDoc, onSnapshot, setDoc
-} from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+// Snippet / SnippetFolder / SmsTemplate: Firestore, or the VPS (account records) for a sub-account on the VPS
+import { storeAdd, storeDelete, storeSet, storeUpdate, storeWatch } from "@/lib/accountStore";
+import { scopedList } from "@/lib/accountDocs";
 import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal";
 import CreateEmailSnippetModal from "@/components/snippets/CreateEmailSnippetModal";
 import { NewFolderModal, MoveToFolderModal } from "@/components/snippets/FolderManageModals";
@@ -91,9 +91,8 @@ export default function SnippetsView({ accountId }) {
   useEffect(() => {
     setSavedFolders([]);
     if (!accountId) return undefined;
-    const unsub = onSnapshot(
-      query(collection(db, "SnippetFolder"), where("sub_account_id", "==", accountId)),
-      (snap) => setSavedFolders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    const unsub = storeWatch("SnippetFolder", accountId, {},
+      (docs) => setSavedFolders(docs),
       (err) => console.warn("SnippetFolder listener error:", err?.message || err)
     );
     return () => unsub();
@@ -104,11 +103,9 @@ export default function SnippetsView({ accountId }) {
     if (!accountId) return;
     setLoading(true);
 
-    const q = query(collection(db, "Snippet"), where("sub_account_id", "==", accountId));
-    const unsubscribe = onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const unsubscribe = storeWatch("Snippet", accountId, {},
+      (docs) => {
+        const list = [...docs];
         // Sort descending by updated_date / created_date
         list.sort((a, b) => {
           const dateA = new Date(a.updated_date || a.created_date || 0);
@@ -126,15 +123,15 @@ export default function SnippetsView({ accountId }) {
         // snippet you delete later does not come back.
         if (!migrationStarted.current) {
           migrationStarted.current = true;
-          getDocs(query(collection(db, "SmsTemplate"), where("sub_account_id", "==", accountId)))
-            .then((smsSnap) => {
-              smsSnap.docs.forEach(async (docSnap) => {
-                const legacy = docSnap.data();
+          scopedList("SmsTemplate", accountId)
+            .then((smsDocs) => {
+              smsDocs.forEach(async (docSnap) => {
+                const legacy = docSnap;
                 if (legacy.migrated_to_snippet || (!legacy.name && !legacy.body)) return;
                 try {
                   const duplicate = list.some((existing) => existing.id === docSnap.id || (existing.name?.trim().toLowerCase() === (legacy.name || "").trim().toLowerCase() && (existing.body || "") === (legacy.body || "")));
                   if (!duplicate) {
-                    await setDoc(doc(db, "Snippet", docSnap.id), {
+                    await storeSet("Snippet", accountId, docSnap.id, {
                       sub_account_id: accountId,
                       name: legacy.name || "SMS Snippet",
                       body: legacy.body || "",
@@ -146,7 +143,7 @@ export default function SnippetsView({ accountId }) {
                       updated_date: legacy.updated_at || new Date().toISOString(),
                     });
                   }
-                  await updateDoc(doc(db, "SmsTemplate", docSnap.id), { migrated_to_snippet: true });
+                  await storeUpdate("SmsTemplate", accountId, docSnap.id, { migrated_to_snippet: true });
                 } catch (e) {
                   console.warn("Failed to migrate legacy SmsTemplate:", e);
                 }
@@ -225,7 +222,7 @@ export default function SnippetsView({ accountId }) {
     const now = new Date().toISOString();
     if (data.id) {
       // Update
-      await updateDoc(doc(db, "Snippet", data.id), {
+      await storeUpdate("Snippet", accountId, data.id, {
         name: data.name,
         body: data.body,
         subject: data.subject || "",
@@ -237,7 +234,7 @@ export default function SnippetsView({ accountId }) {
       toast.success("Snippet updated successfully");
     } else {
       // Create
-      await addDoc(collection(db, "Snippet"), {
+      await storeAdd("Snippet", accountId, {
         name: data.name,
         body: data.body,
         subject: data.subject || "",
@@ -255,7 +252,7 @@ export default function SnippetsView({ accountId }) {
   const handleDeleteSnippet = async (id, name = "Snippet") => {
     if (!(await confirmAction({ title: `Delete "${name}"?`, description: "The snippet is permanently deleted.", confirmText: "Delete Snippet" }))) return;
     try {
-      await deleteDoc(doc(db, "Snippet", id));
+      await storeDelete("Snippet", accountId, id);
       setSelectedIds((prev) => prev.filter((x) => x !== id));
       toast.success("Snippet deleted");
     } catch (err) {
@@ -267,7 +264,7 @@ export default function SnippetsView({ accountId }) {
   const handleDuplicateSnippet = async (snippet) => {
     try {
       const now = new Date().toISOString();
-      await addDoc(collection(db, "Snippet"), {
+      await storeAdd("Snippet", accountId, {
         name: `${snippet.name} (Copy)`,
         body: snippet.body || "",
         subject: snippet.subject || "",
@@ -292,7 +289,7 @@ export default function SnippetsView({ accountId }) {
 
     toast.loading("Deleting snippets…", { id: "bulk-snippet-del" });
     try {
-      await Promise.all(selectedIds.map((id) => deleteDoc(doc(db, "Snippet", id))));
+      await Promise.all(selectedIds.map((id) => storeDelete("Snippet", accountId, id)));
       setSelectedIds([]);
       toast.success("Selected snippets deleted", { id: "bulk-snippet-del" });
     } catch (err) {
@@ -310,7 +307,7 @@ export default function SnippetsView({ accountId }) {
     try {
       await Promise.all(
         ids.map((id) =>
-          updateDoc(doc(db, "Snippet", id), {
+          storeUpdate("Snippet", accountId, id, {
             folder: folderName,
             updated_date: now
           })
@@ -331,7 +328,7 @@ export default function SnippetsView({ accountId }) {
       return;
     }
     const now = new Date().toISOString();
-    await addDoc(collection(db, "SnippetFolder"), { sub_account_id: accountId, name, created_date: now, updated_date: now });
+    await storeAdd("SnippetFolder", accountId, { sub_account_id: accountId, name, created_date: now, updated_date: now });
     toast.success(`Folder "${name}" created`);
   };
 

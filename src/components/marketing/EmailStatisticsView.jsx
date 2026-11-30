@@ -21,6 +21,7 @@ import {
 } from "recharts";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { pgListCampaigns, usesPgMarketing } from "@/lib/marketingApi";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Section, StatGrid, EmptyState, Toolbar } from "@/components/app/kit";
@@ -66,13 +67,11 @@ export default function EmailStatisticsView({
     const fetchRealData = async () => {
       setLoadingReal(true);
       try {
-        const q = query(
-          collection(db, "Campaign"),
-          where("sub_account_id", "==", accountId)
-        );
-        const snap = await getDocs(q);
-        const docs = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
+        // Sub-accounts on the VPS: the campaigns (with their counters) from the VPS API (src/lib/marketingApi.js)
+        const all = usesPgMarketing(accountId)
+          ? await pgListCampaigns(accountId)
+          : (await getDocs(query(collection(db, "Campaign"), where("sub_account_id", "==", accountId)))).docs.map((d) => ({ id: d.id, ...d.data() }));
+        const docs = all
           .filter((c) => c.type !== "social" && c.type !== "sms"); // email statistics only
         setRealCampaigns(docs);
       } catch (err) {

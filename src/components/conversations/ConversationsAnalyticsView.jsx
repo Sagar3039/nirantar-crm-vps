@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { MessagesSquare } from "lucide-react";
 import { collection, getCountFromServer, orderBy, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
 import { INBOX_MESSAGE_TYPES } from "@/lib/conversationChannels";
 import { Page, PageHeader, StatCard, Section, EmptyState } from "@/components/app/kit";
 import { lastVisibleMessage, messageRole } from "@/lib/conversationReadModel";
@@ -15,6 +16,13 @@ function useServerCounts(accountId, enabled) {
     setCounts(null);
     if (!accountId || !enabled) return undefined;
     let alive = true;
+    if (accountOnVps(accountId)) {
+      // the VPS counts them (server/src/records/conversationStats.js)
+      vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/conversations/stats`)
+        .then((r) => { if (alive) setCounts({ sent: r.sent, received: r.received, last7: r.last7 }); })
+        .catch((err) => { console.warn("Conversation counts:", err?.code || err?.message); if (alive) setCounts({ sent: null, received: null, last7: null }); });
+      return () => { alive = false; };
+    }
     const count = (types, ...conds) => getCountFromServer(query(collection(db, "Activity"), where("sub_account_id", "==", accountId), where("type", "in", types), ...conds))
       .then((snap) => Number(snap.data().count) || 0)
       .catch((err) => { console.warn("Conversation counts:", err?.code || err?.message); return null; });

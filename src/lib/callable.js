@@ -12,7 +12,7 @@ import { functionsInRegion } from "@/lib/firebase";
 import { tidyCallableError } from "@/lib/errorMessage";
 import regions from "../../functions/src/functionRegions.json";
 import { tenancyCallable, callTenancyOnVps } from "@/lib/tenancyApi";
-import { ACCOUNT_TENANCY_CALLABLES } from "@/lib/tenancyApiModel";
+import { ACCOUNT_TENANCY_CALLABLES, platformCallableOnVps } from "@/lib/tenancyApiModel";
 import { accountOnVps } from "@/lib/vpsRecords";
 import { appsCallableRoute } from "@/lib/appsApiModel";
 import { callVpsCallable } from "@/lib/appsApi";
@@ -42,6 +42,8 @@ export function httpsCallable(_functions, name, options) {
   const call = (data) => {
     // per-sub-account tenancy callables (customSchema) of a sub-account on the VPS
     if (ACCOUNT_TENANCY_CALLABLES.has(name) && accountOnVps(data?.accountId)) return callTenancyOnVps(name, data);
+    // customer support + suggestions board: platform-wide, on the VPS once the app runs against it (server/src/support)
+    if (platformCallableOnVps(name, backendEnv)) return callVpsCallable(`/v1/callables/${name}`, data);
     const vps = appsCallableRoute(name, data, backendEnv) || messagingCallableRoute(name, data, backendEnv);
     if (vps) return callVpsCallable(vps, data);
     return fn(data).catch((err) => { throw tidyCallableError(err); });

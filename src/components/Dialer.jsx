@@ -35,6 +35,11 @@ const findContactByPhone = async (accountId, phone) => {
   const candidates = phoneLookupCandidates(phone);
   if (!accountId || candidates.length === 0) return null;
   try {
+    if (accountOnVps(accountId)) {
+      // VPS: the contacts search (phone digits), then the same exact-number match as the query below
+      const r = await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/search`, { query: { q: String(phone || "").replace(/\D/g, "").slice(-10) } });
+      return (r.contacts || []).find((c) => candidates.includes(c.phone)) || null;
+    }
     const snap = await getDocs(
       query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where("phone", "in", candidates), limit(1))
     );
@@ -194,6 +199,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Segmented, StatusPill, Field, NativeSelect, fieldClass } from "@/components/app/kit";
 import { callConversations, logCall as pgLogCall, usesPostgresConversations } from "@/lib/conversationsApi";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
 import { phoneExampleE164 } from "@/lib/localeDefaults";
 
 const KEYS = [

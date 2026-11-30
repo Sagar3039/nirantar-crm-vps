@@ -37,6 +37,7 @@ import TagBadge from "@/components/common/TagBadge";
 import TagColorPicker from "@/components/common/TagColorPicker";
 import { DEFAULT_TAG_COLOR } from "@/utils/tagColors";
 import { forgetAccountTags } from "@/hooks/useAccountTags";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -338,6 +339,20 @@ export default function TagsManager({ accountId }) {
       });
     } catch (err) {
       console.warn("Error updating SubAccount with tags:", err);
+    }
+    if (accountOnVps(accountId)) {
+      // The sub-account's tag list on the VPS (account_tags: tag boxes, workflows, contacts) follows: new / recoloured
+      // tags are saved there, removed ones taken off. Categories and parent tags stay on the SubAccount settings.
+      const base = `/v1/accounts/${encodeURIComponent(accountId)}/tag-list`;
+      const keep = new Set(newTags.map(t => String(t.name || "").trim().toLowerCase()));
+      try {
+        await Promise.all([
+          ...newTags.filter(t => t?.name).map(t => vpsRequest("POST", base, { body: { name: t.name, color: t.color || null } })),
+          ...tags.filter(t => t?.name && !keep.has(String(t.name).trim().toLowerCase())).map(t => vpsRequest("DELETE", `${base}/${encodeURIComponent(t.name)}`)),
+        ]);
+      } catch (err) {
+        console.warn("Tag list on the VPS not updated:", err?.message);
+      }
     }
   };
 

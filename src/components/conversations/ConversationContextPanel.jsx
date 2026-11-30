@@ -370,7 +370,8 @@ export default function ConversationContextPanel({
         const restricted = isRestrictedUser(user, accountId);
         const [deals, legacy] = await Promise.all([
           fetchDeals({ accountId, uid: user?.uid, restricted, conds: [["contact_id", contact.id]] }),
-          restricted
+          // legacy Opportunity docs: a sub-account on the VPS has them as deals already (importer step opportunities)
+          restricted || usesPostgresConversations(accountId)
             ? Promise.resolve([])
             : getDocs(query(collection(db, "Opportunity"), where("contact_id", "==", contact.id), where("sub_account_id", "==", accountId)))
               .then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })))

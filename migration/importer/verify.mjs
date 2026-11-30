@@ -24,6 +24,7 @@ import { searchContacts, countContacts } from "../../server/src/repo/contacts.js
 import { verifyMore } from "./lib/verifyMore.mjs";
 import { verifyApps } from "./lib/apps.mjs";
 import { verifyRecords } from "./lib/records.mjs";
+import { verifySupport } from "./lib/support.mjs";
 import { verifyMeta } from "./lib/meta.mjs";
 
 /** Small seeded PRNG (mulberry32) so a sample can be repeated. */
@@ -198,6 +199,10 @@ export async function runVerify(opts, { log = console.log } = {}) {
       const records = await verifyRecords({ dir, ctx: { ...ctx, onlySub }, client, usable: (k) => (collectionState(dir, k).exists ? "ok" : "missing"), readCollection });
       report.records = records.counts;
       for (const d of records.diffs) problem(`records: ${d}`);
+      // customer support + suggestions board (lib/support.mjs; platform-wide)
+      const support = await verifySupport({ dir, ctx, client, usable: (k) => (collectionState(dir, k).exists ? "ok" : "missing"), readCollection });
+      report.support = support.counts;
+      for (const d of support.diffs) problem(`support: ${d}`);
     }
 
     /* ---- 3. search spot checks (the API's own queries) ---- */

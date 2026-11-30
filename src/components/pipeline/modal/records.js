@@ -7,6 +7,9 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
 import { usesPgOpportunities } from "@/lib/opportunitiesApi";
+import { accountOnVps } from "@/lib/vpsRecords";
+import { scopedList, servedByVps } from "@/lib/accountDocs";
+import { pgContactsPage, pgSearchContacts } from "@/lib/contactsApi";
 import { _addDoc, cleanData } from "@/lib/firestoreCrud";
 import { createContact } from "@/lib/contactsWrite";
 import { combineDeals } from "@/lib/crmModel";
@@ -24,6 +27,14 @@ function dialCodes() {
 
 /** Docs of `coll` matching every `field == value` pair (equality only, so no composite index is needed). */
 export async function listWhere(coll, filters) {
+  // a sub-account on the VPS: the collections it serves are read there (src/lib/accountDocs.js), never Firestore
+  const accountId = filters?.sub_account_id;
+  if (accountId && accountOnVps(accountId)) {
+    if (servedByVps(coll, accountId, filters)) return scopedList(coll, accountId, filters);
+    // legacy Opportunity docs were loaded into deals by the importer; Contact goes through the contacts API
+    if (coll === "Opportunity") return [];
+    throw Object.assign(new Error(`${coll} is not read this way on the VPS.`), { code: "unimplemented" });
+  }
   const conds = Object.entries(filters).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => where(k, "==", v));
   return docsOf(await getDocs(query(collection(db, coll), ...conds)));
 }
@@ -72,6 +83,7 @@ export function rememberContact() {}
 /** A few contacts to show before anything is typed (no ordering, so no index needed). */
 export async function firstContacts(accountId, max = 6) {
   if (!accountId) return [];
+  if (accountOnVps(accountId)) return (await pgContactsPage(accountId, {}, { pageSize: max })).contacts || [];
   return docsOf(await getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), limit(max))));
 }
 
@@ -83,6 +95,19 @@ export async function findExistingContact(accountId, { email, phone } = {}) {
   const e = String(email || "").trim();
   const p = String(phone || "").trim();
   try {
+    if (accountOnVps(accountId)) {
+      // the contacts API search (exact email, then the phone as typed / as stored)
+      if (e) {
+        const hit = (await pgSearchContacts(accountId, e, { max: 20 })).find((c) => String(c.email || "").toLowerCase() === e.toLowerCase());
+        if (hit) return hit;
+      }
+      if (p) {
+        const variants = new Set([p, ...phoneLookupVariants(p, dialCodes())]);
+        const found = (await pgSearchContacts(accountId, p, { max: 20 })).filter((c) => variants.has(c.phone));
+        return found.find((c) => c.phone === p) || found[0] || null;
+      }
+      return null;
+    }
     if (e) {
       const byEmail = (await listWhere("Contact", { sub_account_id: accountId, email: e }))[0]
         || (e !== e.toLowerCase() ? (await listWhere("Contact", { sub_account_id: accountId, email: e.toLowerCase() }))[0] : null);

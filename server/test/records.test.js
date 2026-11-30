@@ -121,6 +121,15 @@ describe("account records", () => {
     assert.ok(RECORD_COLLECTIONS.includes("SmsTemplate"));
   });
 
+  test("legacy Payment history is read-only (loaded by the importer; admins may delete)", async () => {
+    await upsertRecordDoc(db.pool, "Payment", "payLegacy00000000001", { sub_account_id: "S1", agency_id: "A1", amount: 500, status: "paid" });
+    assert.equal((await ok("GET", R("Payment"))).records[0].amount, 500);
+    assert.equal((await call("POST", R("Payment"), "agencyOwner", { record: { amount: 1 } })).statusCode, 403);
+    assert.equal((await call("PATCH", `${R("Payment")}/payLegacy00000000001`, "agencyOwner", { patch: { amount: 1 } })).statusCode, 403);
+    assert.equal((await call("DELETE", `${R("Payment")}/payLegacy00000000001`, "staff")).statusCode, 403);
+    await ok("DELETE", `${R("Payment")}/payLegacy00000000001`);
+  });
+
   test("bad input", async () => {
     assert.equal((await call("POST", R("SmartList"), "agencyOwner", { record: "x" })).statusCode, 400);
     assert.equal((await call("POST", R("SmartList"), "agencyOwner", { record: { "a.b": 1 } })).statusCode, 400);

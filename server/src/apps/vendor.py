@@ -104,6 +104,12 @@ FILES = [
     ("automation/actions/whatsappTemplate.js", f"{M}/whatsappTemplate.cjs", {}),
     # sendChannelMessage / deliverOutbound (website chat, Facebook, Instagram); live chat sends through the VPS module
     ("conversations/channels.js", f"{M}/channels.cjs", {"conversations/liveChat": f"{FB}/liveChatSend.cjs"}),
+    # Customer support + suggestions board (server/src/support; the callables are ported in support/index.js)
+    ("agency/suggestionModel.js", "support/vendor/suggestionModel.cjs", {}),
+    ("agency/ideas.js", "support/vendor/ideas.cjs", {}),
+    ("agency/ideasTeam.js", "support/vendor/ideasTeam.cjs", {}),
+    ("support/model.js", "support/vendor/model.cjs", {}),
+    ("support/service.js", "support/vendor/service.cjs", {"lib/guard": "support/guardShim.cjs"}),
     # Social planner
     *[(f"social/{n}.js", f"{S}/{n}.cjs", {}) for n in SOCIAL],
     *[(f"social/networks/{n}.js", f"{S}/networks/{n}.cjs", {}) for n in NETWORKS],

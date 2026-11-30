@@ -30,6 +30,12 @@ export const COLLECTIONS = Object.freeze({
   AdCampaign: { module: "marketing" },
   Affiliate: { module: "marketing" },
   VersionSnapshot: { module: "general", admin: true },
+  // A contact's uploaded files / saved links (Firestore Document without `blocks`; contracts live in app_documents).
+  // Bulk actions this browser tab runs itself (bulkActions.startBrowserBulkAction); server jobs are the `jobs` table.
+  BulkAction: { module: "general", check: (d) => (d.runner === "browser" && ["in_progress", "completed", "completed_with_errors", "failed", "cancelled"].includes(d.status)) || "Only browser-run bulk actions are kept here." },
+  ContactFile: { module: "contacts", check: (d) => typeof d.contact_id === "string" && d.contact_id.length > 0 || "A contact file needs contact_id." },
+  // Legacy Payment history (read-only, firestore.rules: create / update false; admins may delete). Loaded by the importer.
+  Payment: { module: "payments", readOnly: true, admin: true },
 });
 export const RECORD_COLLECTIONS = Object.keys(COLLECTIONS);
 
@@ -70,6 +76,7 @@ export function recordRoutes(api, { pool, guard, HttpError }) {
   }
   const need = (s, action) => {
     if (action === "view") return { module: s.module, action: "view" };
+    if (s.readOnly && action !== "delete") fail(403, "permission-denied", "These records are read-only.");
     return { module: s.module, action: s.write || action, ...(s.admin ? { admin: true } : {}) };
   };
   function cleanDoc(raw, s, { partial = false } = {}) {

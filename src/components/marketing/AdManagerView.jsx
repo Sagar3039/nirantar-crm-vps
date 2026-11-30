@@ -9,17 +9,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  addDoc,
-  deleteDoc,
-  updateDoc,
-  doc,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
+import { storeAdd, storeDelete, storeUpdate } from "@/lib/accountStore";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
@@ -47,12 +38,9 @@ export default function AdManagerView({ accountId }) {
   const loadCampaigns = async () => {
     setLoading(true);
     try {
-      const q = query(
-        collection(db, "AdCampaign"),
-        where("sub_account_id", "==", accountId)
-      );
-      const snap = await getDocs(q);
-      setCampaigns(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      // Firestore, or the VPS (account records) for a sub-account on the VPS
+      const listed = await scopedList("AdCampaign", accountId);
+      setCampaigns(listed);
     } catch (err) {
       console.error("Error loading ad campaigns:", err);
     } finally {
@@ -73,7 +61,7 @@ export default function AdManagerView({ accountId }) {
     next.ctr = next.impressions > 0 ? Number(((next.clicks / next.impressions) * 100).toFixed(2)) : 0;
     next.roas = next.spend > 0 && next.revenue > 0 ? Number((next.revenue / next.spend).toFixed(2)) : 0;
     try {
-      await updateDoc(doc(db, "AdCampaign", editing.id), { ...next, results_updated_at: new Date().toISOString() });
+      await storeUpdate("AdCampaign", accountId, editing.id, { ...next, results_updated_at: new Date().toISOString() });
       setCampaigns((prev) => prev.map((c) => (c.id === editing.id ? { ...c, ...next } : c)));
       setEditing(null);
       toast.success("Results updated");
@@ -105,7 +93,7 @@ export default function AdManagerView({ accountId }) {
         status: "active",
         created_at: new Date().toISOString(),
       };
-      const docRef = await addDoc(collection(db, "AdCampaign"), newCamp);
+      const docRef = await storeAdd("AdCampaign", accountId, newCamp);
       setCampaigns((prev) => [{ id: docRef.id, ...newCamp }, ...prev]);
       toast.success("Ad campaign tracked successfully");
       setNewName("");
@@ -122,7 +110,7 @@ export default function AdManagerView({ accountId }) {
 
   const handleDelete = async (id) => {
     try {
-      await deleteDoc(doc(db, "AdCampaign", id));
+      await storeDelete("AdCampaign", accountId, id);
       setCampaigns((prev) => prev.filter((c) => c.id !== id));
       toast.success("Ad campaign removed");
     } catch (err) {
@@ -134,7 +122,7 @@ export default function AdManagerView({ accountId }) {
   const handleToggleStatus = async (camp) => {
     const nextStatus = camp.status === "active" ? "paused" : "active";
     try {
-      await updateDoc(doc(db, "AdCampaign", camp.id), { status: nextStatus });
+      await storeUpdate("AdCampaign", accountId, camp.id, { status: nextStatus });
       setCampaigns((prev) =>
         prev.map((c) => (c.id === camp.id ? { ...c, status: nextStatus } : c))
       );

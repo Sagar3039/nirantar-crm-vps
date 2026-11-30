@@ -17,7 +17,7 @@ import { db } from "@/lib/firebase";
 import { guessCountryCode, phoneExampleE164 } from "@/lib/localeDefaults";
 import { contactMatches, rankContacts, phoneLookupVariants } from "@/components/pipeline/modal/opportunityForm";
 import { searchSpecs } from "@/lib/contactListQuery";
-import { usesPostgres, pgCountContacts, pgSearchContacts, pgContactsByIds } from "@/lib/contactsApi";
+import { usesPostgres, pgCountContacts, pgSearchContacts, pgContactsByIds, pgRequest } from "@/lib/contactsApi";
 
 /** Up to this many contacts a screen may still load the whole list (and filter / sort it itself). */
 export const SMALL_ACCOUNT_MAX = 2000;
@@ -31,6 +31,24 @@ const ID_LIMIT = 10; // ids per query: the security rules check each one, and re
 const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 const contactsOf = (accountId, ...conds) => query(collection(db, "Contact"), where("sub_account_id", "==", accountId), ...conds);
 const isMissingIndex = (err) => String(err?.code || "").includes("failed-precondition");
+
+/* ---- a sub-account on the VPS (usesPostgres): the contacts API instead of Firestore ---- */
+/** contactsPage / countMatching filters -> the API's list query. */
+const pgListQuery = ({ status, source, tags, importList, direction, limit: n, cursor } = {}) => ({
+  status, source, tag: tags?.length ? tags.join(",") : undefined, import_list: importList, sort: "created_date", direction: direction === "asc" ? "asc" : "desc", limit: n, cursor,
+});
+/** The newest `max` contacts, by cursor pages of 200. */
+async function pgNewest(accountId, max) {
+  const out = [];
+  let cursor = null;
+  while (out.length < max) {
+    const r = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts`, { query: { sort: "created_date", direction: "desc", limit: Math.min(200, max - out.length), cursor } });
+    out.push(...(r.contacts || []));
+    if (!r.nextCursor) break;
+    cursor = r.nextCursor;
+  }
+  return out;
+}
 
 const countCache = new Map(); // accountId -> { at, promise }
 
@@ -67,6 +85,8 @@ export async function isLargeAccount(accountId, max = SMALL_ACCOUNT_MAX) {
 
 /** The newest contacts first. `conds`: extra where(...) clauses that have an index with created_date. */
 export async function newestContacts(accountId, max, ...conds) {
+  // VPS (no extra where(...) clauses there: they are Firestore queries)
+  if (usesPostgres(accountId) && !conds.length) return pgNewest(accountId, max);
   try {
     return docsOf(await getDocs(contactsOf(accountId, ...conds, orderBy("created_date", "desc"), limit(max))));
   } catch (err) {
@@ -82,6 +102,12 @@ export async function newestContacts(accountId, max, ...conds) {
 export async function loadAccountContacts(accountId, { max = SMALL_ACCOUNT_MAX, preview = LARGE_PREVIEW } = {}) {
   if (!accountId) return { contacts: [], total: 0, complete: true };
   const total = await countContacts(accountId);
+  if (usesPostgres(accountId)) {
+    // VPS: pages of 200 by cursor, newest first; one more than `max` says the list is not complete
+    const contacts = await pgNewest(accountId, total !== null && total > max ? preview : max + 1);
+    if (contacts.length <= max && (total === null || total <= max)) return { contacts, total: contacts.length, complete: true };
+    return { contacts: contacts.slice(0, preview), total: total ?? contacts.length, complete: false };
+  }
   if (total === null || total <= max) {
     // Read one more than `max`, so a stale count (contacts just imported) can't pull in a huge list.
     const contacts = docsOf(await getDocs(contactsOf(accountId, limit(max + 1))));
@@ -158,6 +184,11 @@ const emailForms = (v) => {
 
 /** Existing contacts that have one of these emails or phones (as typed, and as phones are usually stored). */
 export async function findContactsByKeys(accountId, { emails = [], phones = [] } = {}) {
+  if (usesPostgres(accountId)) {
+    // VPS: exact email / last-10-digit phone matches (server/src/records/contactExtras.js)
+    const r = await pgRequest("POST", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/by-keys`, { body: { emails: emails.filter(Boolean), phones: phones.filter(Boolean) } });
+    return r.contacts || [];
+  }
   const codes = dialCodes();
   const want = {
     email: [...new Set(emails.flatMap(emailForms))],
@@ -191,6 +222,10 @@ function listConds({ status, source, tags, importList }) {
  * `after`: the cursor the previous page returned. -> { contacts, cursor, hasMore }
  */
 export async function contactsPage(accountId, { status, source, tags, importList, direction = "desc", pageSize = 20, after = null } = {}) {
+  if (usesPostgres(accountId)) {
+    const r = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts`, { query: pgListQuery({ status, source, tags, importList, direction, limit: pageSize, cursor: after }) });
+    return { contacts: r.contacts || [], cursor: r.nextCursor || null, hasMore: Boolean(r.nextCursor) };
+  }
   const conds = [...listConds({ status, source, tags, importList }), orderBy("created_date", direction === "asc" ? "asc" : "desc")];
   if (after) conds.push(startAfter(after));
   const snap = await getDocs(contactsOf(accountId, ...conds, limit(pageSize + 1)));
@@ -200,6 +235,7 @@ export async function contactsPage(accountId, { status, source, tags, importList
 
 /** How many contacts match (same filters as contactsPage). */
 export async function countMatching(accountId, filters = {}) {
+  if (usesPostgres(accountId)) return Number(await pgCountContacts(accountId, pgListQuery(filters))) || 0;
   return Number((await getCountFromServer(contactsOf(accountId, ...listConds(filters)))).data().count) || 0;
 }
 
@@ -209,6 +245,11 @@ export async function countMatching(accountId, filters = {}) {
  */
 export async function latestActivities(accountId, { types = null, max = 500 } = {}) {
   if (!accountId) return [];
+  if (usesPostgres(accountId)) {
+    // VPS: every activity type from the one activities table (server/src/records/contactExtras.js)
+    const r = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/activity-feed`, { query: { types: types ? [...new Set(types)].join(",") : "", limit: max } });
+    return r.activities || [];
+  }
   const base = [where("sub_account_id", "==", accountId)];
   const list = types ? [...new Set(types)].slice(0, IN_LIMIT) : null;
   if (list) base.push(list.length === 1 ? where("type", "==", list[0]) : where("type", "in", list));

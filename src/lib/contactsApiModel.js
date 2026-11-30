@@ -79,5 +79,6 @@ export function apiError(status, body) {
   const e = new Error(body?.error?.message || `The server answered ${status}.`);
   e.code = body?.error?.code || (status === 401 ? "unauthenticated" : status === 403 ? "permission-denied" : status === 404 ? "not-found" : "internal");
   e.status = status;
+  if (body?.error?.details !== undefined) e.details = body.error.details; // callables answered by the VPS (support, ideas)
   return e;
 }

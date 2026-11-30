@@ -27,6 +27,20 @@ import { resolveTimeZone } from "@/lib/localeDefaults";
 import { followPgJob, isPgJobId, usePgJobs, watchPgJob } from "@/lib/pgJobs";
 import { usesPgOpportunities, pgStartDealsJob, pgStartPipelineMove } from "@/lib/opportunitiesApi";
 import { dealsJobBody, pipelineJobBody } from "@/lib/opportunitiesApiModel";
+import { accountOnVps, routeAccountId, vpsAdd, vpsGet, vpsRequest, vpsUpdate, vpsWatch } from "@/lib/vpsRecords";
+
+/*
+ * Sub-accounts on the VPS (src/lib/vpsRecords.js): server jobs are API jobs (pgJobs.js); the records of operations a
+ * browser tab runs itself are account records (BulkAction, server/src/records/routes.js); bulk message batches come
+ * from /messaging/bulk/:id/batches. Nothing of theirs is read or written in Firestore.
+ */
+/** A browser-run bulk action of a VPS sub-account, followed by polling its record (and the SSE stream). */
+function watchVpsAction(accountId, actionId, onRecord, onError = () => {}) {
+  let live = true;
+  const load = () => vpsGet(accountId, "BulkAction", actionId).then((a) => { if (live && a) onRecord(a); }).catch((err) => { if (live) onError(err); });
+  const off = vpsWatch(accountId, "BulkAction", {}, () => load(), () => {}, { everyMs: 5000 });
+  return () => { live = false; off(); };
+}
 
 const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
 
@@ -71,6 +85,8 @@ export function watchBulkAction(actionId, onChange) {
   if (!actionId) return () => {};
   // A job of a sub-account on PostgreSQL (src/lib/pgJobs.js): same record shape, read from the VPS API.
   if (isPgJobId(actionId)) return watchPgJob(actionId, (a) => onChange(normalizeAction(a)));
+  const vpsAccount = routeAccountId();
+  if (accountOnVps(vpsAccount)) return watchVpsAction(vpsAccount, actionId, (a) => onChange(normalizeAction(a)), (err) => console.debug("Bulk action not readable:", err?.code || err?.message || err));
   return onSnapshot(doc(db, "BulkAction", actionId), (snap) => {
     const a = typeof snap.data === "function" ? snap.data() : null;
     if (a) onChange(normalizeAction({ id: snap.id || actionId, ...a }));
@@ -92,6 +108,20 @@ export const startDealsJob = ({ accountId, op, ids, params = null }) => (usesPgO
  */
 export function followBulkAction(actionId, onUpdate = null) {
   if (isPgJobId(actionId)) return followPgJob(actionId, onUpdate);
+  const vpsAccount = routeAccountId();
+  if (accountOnVps(vpsAccount)) {
+    let stopVps = () => {};
+    const done = new Promise((resolve) => {
+      let finished = false;
+      const end = (v) => { if (finished) return; finished = true; stopVps(); resolve(v); };
+      stopVps = watchVpsAction(vpsAccount, actionId, (a) => {
+        try { onUpdate?.(a); } catch (e) { console.warn("Bulk action watcher failed:", e); }
+        if (!RUNNING_STATUSES.includes(a.status)) end(a);
+      }, () => end(null));
+    });
+    done.stop = () => stopVps();
+    return done;
+  }
   let stop = () => {};
   const done = new Promise((resolve) => {
     let finished = false;
@@ -150,6 +180,12 @@ export function useBulkActionBatches(accountId, actionId, version = 0) {
   useEffect(() => {
     if (!accountId || !actionId) { setState({ items: [], loading: false }); return undefined; }
     let alive = true;
+    if (accountOnVps(accountId)) {
+      vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/messaging/bulk/${encodeURIComponent(actionId)}/batches`)
+        .then((r) => { if (alive) setState({ items: (r.batches || []).sort((a, b) => (a.n || 0) - (b.n || 0)), loading: false }); })
+        .catch(() => { if (alive) setState({ items: [], loading: false }); });
+      return () => { alive = false; };
+    }
     const q = query(collection(db, "BulkActionBatch"), where("sub_account_id", "==", accountId), where("bulk_action_id", "==", actionId));
     const unsub = onSnapshot(q, (snap) => {
       if (alive) setState({ items: snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.n || 0) - (b.n || 0)), loading: false });
@@ -162,6 +198,7 @@ export function useBulkActionBatches(accountId, actionId, version = 0) {
 /** Asks the server to write the audit-log entries this record is due (idempotent; failures are ignored). */
 export function requestAudit(accountId, actionId) {
   if (!accountId || !actionId) return Promise.resolve(null);
+  if (accountOnVps(accountId)) return Promise.resolve(null); // the VPS audits record writes from the outbox
   return call("bulkJobs", { action: "audit", accountId, actionId }).catch((err) => {
     console.debug("Bulk action audit request failed (the scheduler will write it):", err?.message || err);
     return null;
@@ -229,7 +266,7 @@ export async function startBrowserBulkAction({
       ...(pipeline?.id ? { pipeline_id: pipeline.id, pipeline_name: pipeline.name || "" } : {}),
     };
     try {
-      const ref = await addDoc(collection(db, "BulkAction"), record);
+      const ref = accountOnVps(accountId) ? await vpsAdd(accountId, "BulkAction", record) : await addDoc(collection(db, "BulkAction"), record);
       tracker.id = ref.id;
       localTrackers.set(ref.id, tracker);
       requestAudit(accountId, ref.id);
@@ -241,7 +278,8 @@ export async function startBrowserBulkAction({
   const write = async (patch) => {
     if (!tracker.id) return;
     try {
-      await updateDoc(doc(db, "BulkAction", tracker.id), patch);
+      if (accountOnVps(accountId)) await vpsUpdate(accountId, "BulkAction", tracker.id, patch);
+      else await updateDoc(doc(db, "BulkAction", tracker.id), patch);
     } catch (err) {
       console.debug("Bulk action progress not saved:", err?.code || err);
     }
@@ -352,16 +390,29 @@ function useLiveQuery(buildQuery, deps, { fallback = null } = {}) {
 const byNewest = (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0);
 
 /** Every bulk action of a sub-account, newest first, live. `max` grows with "Load more". */
+/** Browser-run bulk actions of a VPS sub-account (account records), live. Nothing for a Firestore sub-account. */
+function useVpsBrowserActions(accountId) {
+  const enabled = accountOnVps(accountId);
+  const [state, setState] = useState({ items: [], loading: enabled });
+  useEffect(() => {
+    if (!enabled) { setState({ items: [], loading: false }); return undefined; }
+    return vpsWatch(accountId, "BulkAction", {}, (items) => setState({ items, loading: false }), () => setState({ items: [], loading: false }), { everyMs: 15000 });
+  }, [accountId, enabled]);
+  return state;
+}
+
 export function useBulkActions(accountId, { max = 200 } = {}) {
+  const onVps = accountOnVps(accountId);
+  const vpsLocal = useVpsBrowserActions(accountId);
   const live = useLiveQuery(
-    () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), orderBy("created_at", "desc"), fsLimit(max)) : null),
-    [accountId, max],
-    { fallback: () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), fsLimit(max)) : null) },
+    () => (accountId && !onVps ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), orderBy("created_at", "desc"), fsLimit(max)) : null),
+    [accountId, max, onVps],
+    { fallback: () => (accountId && !onVps ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), fsLimit(max)) : null) },
   );
   // Sub-accounts on PostgreSQL: their server jobs come from the VPS API (the same record shape).
   const pg = usePgJobs(accountId, { limit: Math.min(max, 200) });
-  const items = useMemo(() => [...live.items, ...pg.items].map(normalizeAction).sort(byNewest), [live.items, pg.items]);
-  return { items, loading: live.loading || pg.loading, error: live.error, maybeMore: live.items.length >= max };
+  const items = useMemo(() => [...live.items, ...vpsLocal.items, ...pg.items].map(normalizeAction).sort(byNewest), [live.items, vpsLocal.items, pg.items]);
+  return { items, loading: live.loading || pg.loading || vpsLocal.loading, error: live.error, maybeMore: live.items.length >= max };
 }
 
 /**
@@ -369,22 +420,24 @@ export function useBulkActions(accountId, { max = 200 } = {}) {
  * recently finished ones can show their result). Live; reads records, not component state, so it survives reloads.
  */
 export function useBulkActionTray(accountId) {
+  const onVps = accountOnVps(accountId);
+  const vpsLocal = useVpsBrowserActions(accountId);
   const running = useLiveQuery(
-    () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), where("status", "in", RUNNING_STATUSES), orderBy("created_at", "desc"), fsLimit(30)) : null),
-    [accountId],
-    { fallback: () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), where("status", "in", RUNNING_STATUSES), fsLimit(30)) : null) },
+    () => (accountId && !onVps ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), where("status", "in", RUNNING_STATUSES), orderBy("created_at", "desc"), fsLimit(30)) : null),
+    [accountId, onVps],
+    { fallback: () => (accountId && !onVps ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), where("status", "in", RUNNING_STATUSES), fsLimit(30)) : null) },
   );
   const recent = useLiveQuery(
-    () => (accountId ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), orderBy("created_at", "desc"), fsLimit(15)) : null),
-    [accountId],
+    () => (accountId && !onVps ? query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId), orderBy("created_at", "desc"), fsLimit(15)) : null),
+    [accountId, onVps],
   );
   const pg = usePgJobs(accountId, { limit: 30 });
   const items = useMemo(() => {
     const map = new Map();
-    for (const r of [...running.items, ...recent.items, ...pg.items]) map.set(r.id, r);
+    for (const r of [...running.items, ...recent.items, ...vpsLocal.items.slice(0, 30), ...pg.items]) map.set(r.id, r);
     return [...map.values()].map(normalizeAction).sort(byNewest);
-  }, [running.items, recent.items, pg.items]);
-  return { items, loading: running.loading || recent.loading || pg.loading };
+  }, [running.items, recent.items, vpsLocal.items, pg.items]);
+  return { items, loading: running.loading || recent.loading || pg.loading || vpsLocal.loading };
 }
 
 /**

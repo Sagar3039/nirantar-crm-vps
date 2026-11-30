@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import NotificationRow from "./NotificationRow";
 import { cancelArrivals, queueArrivals, registerAnnouncer, useUnreadTitle } from "./notificationAlerts";
-import { deleteNotifications, feedQuery, markAllNotificationsRead, setNotificationsRead, toNotification } from "./notificationsApi";
+import { deleteNotifications, feedQuery, markAllNotificationsRead, mergeSources, pollVps, setNotificationsRead, toNotification, vpsFeedPage } from "./notificationsApi";
 import {
   NOTIFICATION_LIMIT, createArrivalTracker, groupByDay, notificationsPathFor, patchRead, safeLink, sortNewestFirst, unreadLabel, useAlertPrefs,
   writeFailureMessage,
@@ -75,18 +75,33 @@ export default function NotificationBell({ className }) {
     setLoading(true);
     setError("");
     const tracker = createArrivalTracker({ windowSize: NOTIFICATION_LIMIT });
+    // Firestore (live) and the VPS bell (polled, sub-accounts on the VPS) merged by id
+    let fsList = [];
+    let vpsList = [];
+    let fsReady = false;
+    const show = () => {
+      const list = mergeSources(fsList, vpsList).slice(0, NOTIFICATION_LIMIT);
+      setItems(list);
+      return list;
+    };
+    const stopVps = pollVps(async () => {
+      vpsList = (await vpsFeedPage("all", null, NOTIFICATION_LIMIT)).items;
+      const list = show();
+      if (fsReady) { const fresh = tracker.take(list); if (fresh.length) queueArrivals(fresh); }
+    });
     const unsubscribe = onSnapshot(
       feedQuery(uid, "all", null, NOTIFICATION_LIMIT),
       // Metadata changes too, so we hear when the server confirms a cached first answer that had nothing new in it.
       { includeMetadataChanges: true },
       (snap) => {
-        const list = snap.docs.map(toNotification);
-        setItems(list);
+        fsList = snap.docs.map(toNotification);
+        const list = show();
         setLoading(false);
         setError("");
         // The baseline is the first answer from the server: a cached first snapshot can be partial, and everything
         // the server then adds would look new. Our own writes only change or remove known ids, so they never toast.
         if (!tracker.started && snap.metadata?.fromCache) return;
+        fsReady = true;
         const fresh = tracker.take(list);
         if (fresh.length) queueArrivals(fresh); // buffered + paced in notificationAlerts
       },
@@ -98,6 +113,7 @@ export default function NotificationBell({ className }) {
     );
     return () => {
       unsubscribe();
+      stopVps();
       cancelArrivals(); // signed out / another user: never announce the previous user's notifications
     };
   }, [uid]);

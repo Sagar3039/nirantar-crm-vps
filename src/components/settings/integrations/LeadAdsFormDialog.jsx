@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { scopedList } from "@/lib/accountDocs";
 import { AlertTriangle, Download, Loader2 } from "lucide-react";
-import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -16,7 +15,8 @@ import { MAX_IMPORT_DAYS, clampDays, duplicateTargets, importSummary, isMissingT
  * Questions come live from Facebook (leadAds "form"); custom fields and pipelines are the sub-account's own.
  */
 
-const scoped = (coll, accountId) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })));
+// Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+const scoped = (coll, accountId) => scopedList(coll, accountId);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export default function LeadAdsFormDialog({ open, accountId, page, form, onClose, onSaved }) {

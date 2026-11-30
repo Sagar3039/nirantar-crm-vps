@@ -143,9 +143,9 @@ export function usePipelineDelete({ accountId = null, pipelines = [], deals = nu
       // No opportunities: the pipeline is deleted right here (one document).
       if (pipeline.is_default && rest.length) {
         if (onSetDefaultPipeline) await onSetDefaultPipeline(rest[0].id);
-        else await setDefaultPipelineDirect(pipelines, rest[0].id);
+        else await setDefaultPipelineDirect(pipelines, rest[0].id, acc);
       }
-      const res = onDeletePipeline ? await onDeletePipeline(pipeline.id, { confirmed: true, moved: 0 }) : await deletePipelineDirect(pipeline.id);
+      const res = onDeletePipeline ? await onDeletePipeline(pipeline.id, { confirmed: true, moved: 0 }) : await deletePipelineDirect(pipeline.id, acc);
       if (res === false) return;
       toast.success(`Deleted “${pipeline.name}”.`);
       onDeleted?.(pipeline);

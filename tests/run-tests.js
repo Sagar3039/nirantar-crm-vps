@@ -43,6 +43,8 @@ const waveFiles = [
   'backend-flags.test.js',
   'workflows-backend.test.js',
   'vps-records.test.js',
+  'firestore-account-switch.test.js',
+  'support-backend.test.js',
   'conversations-backend.test.js',
   'phone-system.test.js',
   'opportunities-backend.test.js',

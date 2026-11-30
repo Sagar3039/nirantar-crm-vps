@@ -57,13 +57,13 @@ import {
   PopoverTrigger,
   PopoverContent,
 } from "@/components/ui/popover";
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
 import { uploadConversationAttachment, formatBytes, MAX_ATTACHMENT_BYTES } from "@/lib/conversationMessaging";
 import MediaPicker from "@/components/marketing/MediaPicker";
 import ScheduledMessages, { ScheduleDialog } from "@/components/conversations/ScheduledMessages";
 import PaymentLinkPicker from "@/components/conversations/PaymentLinkPicker";
 import AiSuggestions from "@/components/conversations/AiSuggestions";
-import { collection, query, where, onSnapshot, addDoc } from "firebase/firestore";
+import { storeAdd, storeWatch } from "@/lib/accountStore";
 import { renderTemplate } from "@/lib/templateRender";
 import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal";
 import ConversationBubble, { formatSessionDateHeader, BubbleAvatar } from "@/components/conversations/ConversationBubble";
@@ -271,14 +271,10 @@ export default function ChatThread({
   // Real-time synchronization of Snippets from Firestore
   useEffect(() => {
     if (!accountId) return;
-    const q = query(
-      collection(db, "Snippet"),
-      where("sub_account_id", "==", accountId)
-    );
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // Firestore, or the VPS (account records) for a sub-account on the VPS
+    const unsub = storeWatch("Snippet", accountId, {},
+      (docs) => {
+        const list = [...docs];
         list.sort((a, b) => {
           const dateA = new Date(a.updated_date || a.created_date || 0);
           const dateB = new Date(b.updated_date || b.created_date || 0);
@@ -336,7 +332,7 @@ export default function ChatThread({
       const now = new Date().toISOString();
       await Promise.all(
         STARTER_SNIPPETS.map((s) =>
-          addDoc(collection(db, "Snippet"), {
+          storeAdd("Snippet", accountId, {
             ...s,
             sub_account_id: accountId,
             created_date: now,
@@ -359,7 +355,7 @@ export default function ChatThread({
       return;
     }
     const now = new Date().toISOString();
-    await addDoc(collection(db, "Snippet"), {
+    await storeAdd("Snippet", accountId, {
       name: snippetData.name,
       body: snippetData.body,
       folder: snippetData.folder || "",

@@ -42,12 +42,18 @@ import {
 import { collection, query, where, getDocs, limit } from "firebase/firestore";
 import { listScopedAsSnap } from "@/lib/tenantScope";
 import { db, functions } from "@/lib/firebase";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { scopedList } from "@/lib/accountDocs";
 import { httpsCallable } from "@/lib/callable";
 import { cn } from "@/lib/utils";
 import { useContactPicker } from "@/hooks/useContactPicker";
 import { SOURCE_MAX, dealSearchParts, digitsOf, isEmailLike, isPhoneLike, mergeById, rankItems } from "./searchUtils";
 import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { defaultCurrency } from "@/lib/localeDefaults";
+
+/** Rows -> a Firestore-snapshot-like { docs } (VPS reads keep the code below unchanged). */
+const asDocsSnap = (rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) });
+
 
 const DEBOUNCE_MS = 150;
 // Loaded lists are reused while the dropdown is reopened, then re-read so new records show up.
@@ -698,6 +704,7 @@ export default function NavSearchBar({
           // Staff limited to "only assigned data" may only read deals they own or follow (firestore.rules).
           isRestrictedUser(user, accountId)
             ? Promise.resolve({ docs: [] })
+            : accountOnVps(accountId) ? Promise.resolve({ docs: [] }) // legacy Opportunity docs are deals on the VPS
             : soft(getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX)))),
           soft(fetchDeals({ accountId, uid: user?.uid, restricted: isRestrictedUser(user, accountId), max: SOURCE_MAX })
             .then((rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) }))),
@@ -707,7 +714,7 @@ export default function NavSearchBar({
             ? Promise.resolve([])
             : httpsCallable(functions, "listSubAccountStaff")({ accountId }).then((r) => r.data?.staff || []).catch(() => []),
           // Only for pipeline names on deal results: not a search source, so a failure is not reported as one.
-          getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] }))
+          scopedList("Pipeline", accountId).then(asDocsSnap).catch(() => ({ docs: [] }))
         ]);
         if (!stillCurrent()) return;
         // Deals store pipeline_id only: names for the result subtitles.
@@ -874,7 +881,11 @@ export default function NavSearchBar({
       : [...new Set([q, `+${digitsOf(q)}`, digitsOf(q)])].map((v) => ["phone", v]);
     setLiveSearching(true);
     Promise.all(values.map(([field, value]) =>
-      getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where(field, "==", value), limit(10)))
+      (accountOnVps(accountId)
+        // VPS: the contacts search, then the same exact match on the field
+        ? vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/search`, { query: { q: value } })
+          .then((r) => asDocsSnap((r.contacts || []).filter((c) => c[field] === value).slice(0, 10)))
+        : getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where(field, "==", value), limit(10))))
         .then((s) => s.docs)
         .catch(() => [])
     )).then((parts) => {

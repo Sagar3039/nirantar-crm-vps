@@ -42,11 +42,17 @@ import {
 import { collection, query, where, getDocs, limit } from "firebase/firestore";
 import { listScopedAsSnap } from "@/lib/tenantScope";
 import { db } from "@/lib/firebase";
+import { accountOnVps } from "@/lib/vpsRecords";
+import { scopedList } from "@/lib/accountDocs";
 import { cn } from "@/lib/utils";
 import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { SOURCE_MAX, dealSearchParts, mergeById } from "./searchUtils";
 import { defaultCurrency } from "@/lib/localeDefaults";
 import { useContactPicker } from "@/hooks/useContactPicker";
+
+/** Rows -> a Firestore-snapshot-like { docs } (VPS reads keep the code below unchanged). */
+const asDocsSnap = (rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) });
+
 
 /* ── Static Navigation Catalogs ───────────────────────────────────── */
 
@@ -622,13 +628,13 @@ export default function GlobalSearchModal({
         // Query Opportunities/Deals, Appointments
         const restricted = isRestrictedUser(user, accountId);
         const [oppsSnap, dealsSnap, apptsSnap, pipelinesSnap] = await Promise.all([
-          restricted ? { docs: [] } : getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX))).catch(() => ({ docs: [] })),
+          restricted || accountOnVps(accountId) ? { docs: [] } : getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX))).catch(() => ({ docs: [] })),
           // Staff limited to "only assigned data" may only read deals they own or follow (firestore.rules).
           fetchDeals({ accountId, uid: user?.uid, restricted, max: SOURCE_MAX })
             .then((rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) }))
             .catch(() => ({ docs: [] })),
           accountAppointments(accountId, () => getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX))), { limit: SOURCE_MAX }).then(asSnap).catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] }))
+          scopedList("Pipeline", accountId).then(asDocsSnap).catch(() => ({ docs: [] }))
         ]);
         // Deals store pipeline_id only: names for the result subtitles.
         const pipelineNames = Object.fromEntries((pipelinesSnap.docs || []).map((p) => [p.id, p.data().name || ""]));

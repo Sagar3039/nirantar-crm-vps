@@ -38,6 +38,10 @@ import { useAuth } from "@/lib/AuthContext";
 import { isRestrictedUser } from "@/lib/pipelineOps";
 import { loadAccountDeals } from "@/components/pipeline/forecast/dealReads";
 import { listAssignees } from "@/lib/crmApi";
+import { getTwilioNumbers } from "@/lib/twilioCredentialsService";
+import { accountOnVps, vpsAdd, vpsRequest } from "@/lib/vpsRecords";
+import { loadDashboard } from "@/lib/appsLists";
+import { listLiveWorkflows } from "@/lib/workflowsStore";
 import LockedButton from "@/components/access/LockedButton";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -254,10 +258,11 @@ export default function Launchpad() {
       const byAccount = (coll, ...extra) => query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra);
       const accountRead = getDoc(doc(db, "SubAccount", accountId));
       // Assigned Twilio numbers (the default first).
-      const twilioRead = httpsCallable(functions, "getTwilioNumbers")({ accountId })
-        .then((res) => {
-          const rawAssigned = res.data?.assigned || [];
-          const def = res.data?.defaultNumber;
+      // routed to the VPS for a sub-account there (src/lib/twilioCredentialsService.js)
+      const twilioRead = getTwilioNumbers(accountId)
+        .then((data) => {
+          const rawAssigned = data?.assigned || [];
+          const def = data?.defaultNumber;
           return def && rawAssigned.includes(def) ? [def, ...rawAssigned.filter((n) => n !== def)] : rawAssigned;
         })
         .catch((twErr) => {
@@ -265,7 +270,19 @@ export default function Launchpad() {
           return [];
         });
       // Counts (aggregation queries: nothing is downloaded)
-      const countsRead = Promise.all([
+      // A sub-account on the VPS: the same numbers from the VPS API (dashboard totals, conversations, workflows).
+      const onVps = accountOnVps(accountId);
+      const vpsDash = onVps ? loadDashboard(accountId).catch(() => null) : null;
+      const countsRead = onVps ? Promise.all([
+        vpsDash.then((d) => d?.numbers?.total ?? 0),
+        isRestrictedUser(user, accountId)
+          ? loadAccountDeals(user, accountId).then((list) => list.length).catch(() => 0)
+          : vpsDash.then((d) => d?.totals?.deals?.dealCount ?? 0),
+        vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/conversations`, { query: { limit: 1 } }).then((r) => (r.conversations || []).length).catch(() => 0),
+        vpsDash.then((d) => d?.numbers?.pendingTasks ?? 0),
+        listLiveWorkflows(accountId).then((l) => l.length).catch(() => 0),
+        getEmailStatus(accountId).catch(() => null),
+      ]) : Promise.all([
         countOf(byAccount("Contact")),
         // Staff limited to "only assigned data" may not count every deal: count the ones they own or follow.
         isRestrictedUser(user, accountId)
@@ -451,7 +468,7 @@ export default function Launchpad() {
     }
 
     try {
-      await addDoc(collection(db, "Activity"), {
+      const task = {
         sub_account_id: accountId,
         type: "task",
         status: "pending",
@@ -460,7 +477,10 @@ export default function Launchpad() {
         due_date: newTaskForm.due_date || null,
         created_date: new Date().toISOString(),
         created_at: new Date().toISOString(),
-      });
+      };
+      // VPS: POST /v1/accounts/:a/activities (src/lib/vpsRecords.js)
+      if (accountOnVps(accountId)) await vpsAdd(accountId, "Activity", task);
+      else await addDoc(collection(db, "Activity"), task);
       toast.success("Task created successfully!");
       setShowTaskModal(false);
       setNewTaskForm({ title: "", due_date: "", priority: "medium" });

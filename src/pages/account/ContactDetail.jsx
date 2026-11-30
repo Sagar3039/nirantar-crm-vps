@@ -4,7 +4,6 @@ import AiInsightCard from "@/components/ai/AiInsightCard";
 import { workflowCallable } from "@/lib/workflowsApi";
 import { addAppointment, appointmentsOnVps, contactAppointments, deleteAppointment, updateAppointment } from "@/lib/appointmentsStore";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
-import { withActorStamp } from "@/lib/auditStamp";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useAuth } from "@/lib/AuthContext";
@@ -35,9 +34,8 @@ import { getScopedUser } from "@/lib/permissions";
 import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
 import { pickMessageMeta } from "@/lib/messageInfoModel";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
+import { collection, query, where, doc, getDoc, onSnapshot } from "firebase/firestore";
 import { changeContactTags, deleteContact, updateContact } from "@/lib/contactsWrite";
-import { listScoped } from "@/lib/tenantScope";
 import { confirmAction, promptText } from "@/components/app/confirm";
 import { listAssignees, listContactPayments } from "@/lib/crmApi";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
@@ -49,48 +47,15 @@ import { formatMoney as formatMinor, toMinor } from "@/lib/money";
 import { paymentRecordView } from "@/lib/paymentDisplay";
 import { forgetContactCount } from "@/lib/contactsData";
 import { usesPostgres, pgGetContact, watchContact, pgListCompanies } from "@/lib/contactsApi";
+import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { accountOnVps, vpsAdd, vpsDelete, vpsList, vpsWatch } from "@/lib/vpsRecords";
+import { pgUploadFile } from "@/lib/marketingApi";
 import { CONTACT_ACTIVITY_MAX, contactActivities, contactNeighbours, possibleDuplicates, watchContactActivities } from "@/lib/accountStats";
 import { neighboursInList } from "@/lib/accountStatsModel";
 
 
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, '==', v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
-const _listDocs = async (coll, sortField, limitNum) => {
-  let results = await listScoped(coll);
-  if (sortField) {
-    const desc = sortField.startsWith('-');
-    const field = desc ? sortField.slice(1) : sortField;
-    results.sort((a, b) => {
-      const aVal = a[field] || '';
-      const bVal = b[field] || '';
-      return desc ? (bVal > aVal ? 1 : -1) : (aVal > bVal ? 1 : -1);
-    });
-  }
-  if (limitNum) {
-    results = results.slice(0, limitNum);
-  }
-  return results;
-};
-// Contact / Deal / Appointment writes carry the "who made this write" stamp (Settings > Audit Logs).
-const _addDoc = async (coll, data) => {
-  const stamped = withActorStamp(coll, data, auth.currentUser?.uid || null);
-  const ref = await addDoc(collection(db, coll), stamped);
-  return { id: ref.id, ...stamped };
-};
-const _updateDoc = async (coll, id, data) => {
-  const stamped = withActorStamp(coll, data, auth.currentUser?.uid || null);
-  await updateDoc(doc(db, coll, id), stamped);
-  return { id, ...stamped };
-};
-
+// _getDocs / _addDoc / ... come from src/lib/firestoreCrud.js: same Firestore behaviour (with the audit stamp), and for a
+// sub-account on the VPS the collections it serves go to the VPS API (src/lib/vpsRecords.js).
 /** Value equality for change detection (strings compared trimmed, missing == ""). */
 const normForDiff = (v) => (typeof v === "string" ? v.trim() : v ?? "");
 const sameValue = (a, b) => JSON.stringify(normForDiff(a)) === JSON.stringify(normForDiff(b));
@@ -113,14 +78,6 @@ const applyPartial = (target, partial) => {
     }
   }
   return next;
-};
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
-const _getDoc = async (coll, id) => {
-  const snap = await getDoc(doc(db, coll, id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
 
 const TIMEZONES = [
@@ -433,7 +390,9 @@ export default function ContactDetail() {
 
       // 8. Load documents
       try {
-        const docList = await _getDocs("Document", { contact_id: contactId, sub_account_id: accountId });
+        const docList = accountOnVps(accountId)
+          ? await vpsList(accountId, "ContactFile", { contact_id: contactId })
+          : await _getDocs("Document", { contact_id: contactId, sub_account_id: accountId });
         if (stale()) return;
         // E-signature documents share the collection; they are listed under "Contracts" (ContactContracts).
         setDocuments((docList || []).filter((d) => !isSignDocument(d)));
@@ -443,7 +402,8 @@ export default function ContactDetail() {
 
       // 9. Load payments
       try {
-        const pmtList = await _getDocs("Payment", { contact_id: contactId, sub_account_id: accountId });
+        // the legacy Payment collection is Firebase-only; on the VPS payments are in the Payments tab (pay_* tables)
+        const pmtList = accountOnVps(accountId) ? [] : await _getDocs("Payment", { contact_id: contactId, sub_account_id: accountId });
         if (stale()) return;
         setPayments(pmtList || []);
       } catch (pErr) {
@@ -639,6 +599,11 @@ export default function ContactDetail() {
   // Real-time listener for Snippets in this sub-account
   useEffect(() => {
     if (!accountId) return;
+    const sortSnips = (list) => [...list].sort((a, b) => new Date(b.updated_date || b.created_date || 0) - new Date(a.updated_date || a.created_date || 0));
+    if (accountOnVps(accountId)) {
+      const off = vpsWatch(accountId, "Snippet", {}, (list) => setSnippets(sortSnips(list)), (err) => console.warn("Snippets could not be loaded:", err?.message));
+      return () => off();
+    }
     const qSnip = query(
       collection(db, "Snippet"),
       where("sub_account_id", "==", accountId)
@@ -1448,7 +1413,8 @@ export default function ContactDetail() {
     if (!(await confirmAction({ title: "Remove from workflow?", description: "This will cancel any pending actions for this contact in this workflow.", confirmText: "Remove" }))) return;
     setWorkflowBusyId(runId);
     try {
-      await _updateDoc("AutomationRun", runId, { status: "cancelled", cancelled_at: new Date().toISOString() });
+      if (accountOnVps(accountId)) await workflowCallable(functions, "stopWorkflowEnrollment")({ accountId, runId });
+      else await _updateDoc("AutomationRun", runId, { status: "cancelled", cancelled_at: new Date().toISOString() });
       toast.success("Removed from workflow");
       loadAll();
     } catch (e) {
@@ -1545,7 +1511,12 @@ export default function ContactDetail() {
     setDocProgress(0);
     try {
       let fileMeta = {};
-      if (docMode === "file") {
+      if (docMode === "file" && accountOnVps(accountId)) {
+        // the VPS file store (server/src/files): accounts/<id>/contacts/<contact>/...
+        const up = await pgUploadFile(accountId, `contacts/${contactId}`, docFile, setDocProgress);
+        link = up.signed_url || up.url;
+        fileMeta = { storage_path: up.path, vps_file: true, file_name: docFile.name, size_bytes: up.size ?? docFile.size, content_type: up.content_type || docFile.type || null };
+      } else if (docMode === "file") {
         const storage = await getStorageInstance();
         const { ref, uploadBytesResumable, getDownloadURL } = await import("firebase/storage");
         const safeName = docFile.name.replace(/[^\w.-]+/g, "_").slice(-120);
@@ -1574,7 +1545,7 @@ export default function ContactDetail() {
         uploaded_by: authUser?.email || user?.email || null,
         created_date: new Date().toISOString()
       };
-      const created = await _addDoc("Document", payload);
+      const created = accountOnVps(accountId) ? await vpsAdd(accountId, "ContactFile", payload) : await _addDoc("Document", payload);
       setDocuments(prev => [created, ...prev]);
 
       await _addDoc("Activity", {
@@ -1610,8 +1581,9 @@ export default function ContactDetail() {
     if (!(await confirmAction({ title: "Delete this document?", description: "The document is removed from this contact.", confirmText: "Delete Document" }))) return;
     try {
       const target = documents.find(d => d.id === docId);
-      await _deleteDoc("Document", docId);
-      if (target?.storage_path) {
+      if (accountOnVps(accountId)) await vpsDelete(accountId, "ContactFile", docId);
+      else await _deleteDoc("Document", docId);
+      if (target?.storage_path && !accountOnVps(accountId)) { // VPS files stay (no delete route yet); Firebase Storage is never touched for a VPS sub-account
         try {
           const storage = await getStorageInstance();
           const { ref, deleteObject } = await import("firebase/storage");

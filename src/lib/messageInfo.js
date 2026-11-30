@@ -14,6 +14,7 @@ import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/
 import { sendConversationSms, sendConversationEmail, sendChannelMessage } from "@/lib/conversationMessaging";
 import { channelContactId } from "@/lib/conversationChannels";
 import { messageSource, resendPlan } from "@/lib/messageInfoModel";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
 
 async function readTenantDoc(coll, id, accountId) {
   if (!id || !accountId) return null;
@@ -28,6 +29,16 @@ async function readTenantDoc(coll, id, accountId) {
 }
 
 export async function loadMessageExtras(src, accountId) {
+  // A sub-account on the VPS: one read of GET /message-extras (server/src/records/conversationStats.js).
+  if (accountOnVps(accountId)) {
+    const q = { recipient_id: src.campaign_recipient_id || src.bulk_recipient_id || "", campaign_id: src.campaign_id || "", contact_id: src.contact_id || "", bulk_action_id: src.bulk_action_id || "" };
+    try {
+      const r = await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/message-extras`, { query: q });
+      return { recipient: r.recipient || null, origin: r.origin || null };
+    } catch {
+      return { recipient: null, origin: null };
+    }
+  }
   let recipient = null;
   const rid = src.campaign_recipient_id || src.bulk_recipient_id;
   if (rid) {

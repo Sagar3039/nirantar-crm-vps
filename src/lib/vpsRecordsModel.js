@@ -12,7 +12,7 @@
 
 /** Same list as server/src/records/routes.js COLLECTIONS (tests/vps-records.test.js keeps them equal). */
 export const RECORD_COLLECTIONS = Object.freeze([
-  "SmartList", "SmsTemplate", "Snippet", "SnippetFolder", "Folder", "Task", "CountdownTimer", "AdCampaign", "Affiliate", "VersionSnapshot",
+  "SmartList", "SmsTemplate", "Snippet", "SnippetFolder", "Folder", "Task", "CountdownTimer", "AdCampaign", "Affiliate", "VersionSnapshot", "ContactFile", "BulkAction", "Payment",
 ]);
 
 /** Activity types the browser creates itself (server/src/records/activities.js BROWSER_TYPES). */
@@ -32,6 +32,8 @@ export const LIST_ROUTES = Object.freeze({
   EmailTemplate: { path: (a) => `${acc(a)}/email-templates`, key: "templates" },
   Campaign: { path: (a) => `${acc(a)}/campaigns`, key: "campaigns" },
   Pipeline: { path: (a) => `${acc(a)}/pipelines`, key: "pipelines" },
+  // the first 200 by name (pickers; the Companies list itself pages through contactsApi.pgListCompanies)
+  Company: { path: (a) => `${acc(a)}/companies`, key: "companies", query: () => ({ limit: 200 }) },
   OpportunityView: { path: (a) => `${acc(a)}/opportunity-views`, key: "views" },
   TriggerLink: { path: (a) => `${acc(a)}/trigger-links`, key: "links" },
   CustomField: { path: (a) => `${acc(a)}/custom-schema`, key: "fields" },

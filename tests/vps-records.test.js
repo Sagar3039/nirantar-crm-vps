@@ -133,3 +133,17 @@ describe('workflow patches -> VPS operations (src/lib/workflowsStore.js)', () =>
     assert.deepEqual(r, { remove: false, restore: false, publish: false, unpublish: false, content: null, rest: { name: 'A', folder_id: null } });
   });
 });
+
+describe('public links on the VPS (app and API on one host)', async () => {
+  const { absoluteApiBase, platformOnVps } = await import('../src/lib/backendFlagsModel.js');
+  it('a relative API base becomes absolute for links people copy', () => {
+    assert.equal(absoluteApiBase({ VITE_CRM_API_URL: '/api' }, 'https://crm.inasuitcase.com'), 'https://crm.inasuitcase.com/api');
+    assert.equal(absoluteApiBase({ VITE_CRM_API_URL: 'https://x.test/api/' }, 'https://y.test'), 'https://x.test/api');
+    assert.equal(absoluteApiBase({}, 'https://y.test'), '');
+  });
+  it('platform pages follow the VPS once any sub-account runs there', () => {
+    const env = effectiveEnv({ VITE_CRM_API_URL: '/api' }, { pgAccounts: ['S1'], frozenAccounts: [], platformBilling: false });
+    assert.equal(platformOnVps(env), true);
+    assert.equal(platformOnVps(effectiveEnv({ VITE_CRM_API_URL: '/api' }, { pgAccounts: [], frozenAccounts: [], platformBilling: false })), false);
+  });
+});

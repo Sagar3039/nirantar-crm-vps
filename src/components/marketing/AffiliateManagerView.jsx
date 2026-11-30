@@ -18,13 +18,13 @@ import {
   where,
   limit,
   getDocs,
-  addDoc,
-  deleteDoc,
-  updateDoc,
   doc,
   getDoc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { scopedList } from "@/lib/accountDocs";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { storeAdd, storeDelete, storeUpdate } from "@/lib/accountStore";
 import { useAuth } from "@/lib/AuthContext";
 import { currencyFor, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { loadAccountDeals } from "@/components/pipeline/forecast/dealReads";
@@ -52,12 +52,18 @@ const rateOf = (aff) => (Number(String(aff.commissionRate ?? "20").replace(/[^0-
 async function withLiveStats(list, accountId, user = null) {
   try {
     const codes = Array.from(new Set(list.map((a) => a.code).filter(Boolean)));
+    const onVps = accountOnVps(accountId);
+    // VPS: one read of the referral counts + the referred contacts (server/src/records/marketingExtras.js)
+    const vps = onVps && codes.length
+      ? await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/referrals`, { query: { codes: codes.join(",") } })
+      : null;
     // Referrals are counted by Firestore; the referred contacts themselves are only read when there are few.
-    const counts = await inBatches(codes, 8, (code) => countContactsWhere(accountId, where("referred_by", "==", code)));
+    const counts = onVps ? codes.map((c) => Number(vps?.counts?.[c]) || 0) : await inBatches(codes, 8, (code) => countContactsWhere(accountId, where("referred_by", "==", code)));
     const referrals = Object.fromEntries(codes.map((code, i) => [code, counts[i]]));
     const fewReferrals = counts.reduce((a, b) => a + b, 0) <= REFERRED_MAX;
     const codeOf = new Map(); // contact id -> the code it came with
-    if (fewReferrals) {
+    if (onVps) (vps?.contacts || []).forEach((c) => codeOf.set(c.id, c.referred_by));
+    if (fewReferrals && !onVps) {
       for (const part of chunk(codes, 30)) {
         const snap = await getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where("referred_by", "in", part), limit(REFERRED_MAX)));
         snap.docs.forEach((d) => codeOf.set(d.id, d.data().referred_by));
@@ -118,12 +124,9 @@ export default function AffiliateManagerView({ accountId }) {
   const loadAffiliates = async () => {
     setLoading(true);
     try {
-      const q = query(
-        collection(db, "Affiliate"),
-        where("sub_account_id", "==", accountId)
-      );
-      const snap = await getDocs(q);
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      // Firestore, or the VPS (account records) for a sub-account on the VPS
+      const listed = await scopedList("Affiliate", accountId);
+      const list = listed;
       setAffiliates(await withLiveStats(list, accountId, user));
     } catch (err) {
       console.error("Error loading affiliates:", err);
@@ -153,7 +156,7 @@ export default function AffiliateManagerView({ accountId }) {
         status: "active",
         created_at: new Date().toISOString(),
       };
-      const docRef = await addDoc(collection(db, "Affiliate"), newAff);
+      const docRef = await storeAdd("Affiliate", accountId, newAff);
       setAffiliates((prev) => [{ id: docRef.id, ...newAff }, ...prev]);
       toast.success("Affiliate partner added successfully");
       setNewName("");
@@ -170,7 +173,7 @@ export default function AffiliateManagerView({ accountId }) {
 
   const handleDeleteAffiliate = async (id) => {
     try {
-      await deleteDoc(doc(db, "Affiliate", id));
+      await storeDelete("Affiliate", accountId, id);
       setAffiliates((prev) => prev.filter((a) => a.id !== id));
       toast.success("Affiliate removed");
     } catch (err) {
@@ -182,7 +185,7 @@ export default function AffiliateManagerView({ accountId }) {
   const handleToggleStatus = async (aff) => {
     const nextStatus = aff.status === "active" ? "paused" : "active";
     try {
-      await updateDoc(doc(db, "Affiliate", aff.id), { status: nextStatus });
+      await storeUpdate("Affiliate", accountId, aff.id, { status: nextStatus });
       setAffiliates((prev) =>
         prev.map((a) => (a.id === aff.id ? { ...a, status: nextStatus } : a))
       );

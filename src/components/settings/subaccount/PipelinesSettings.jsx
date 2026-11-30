@@ -16,6 +16,8 @@ import { normalizeStages, countDeals } from "@/lib/pipelineOps";
 import { toast } from "sonner";
 import { DEFAULT_LOST_REASONS } from "@/lib/crmModel";
 import { loadSubAccount, saveSubAccountFields, errorText } from "./api";
+import { accountOnVps } from "@/lib/vpsRecords";
+import { pgCreatePipeline, pgListPipelines, pgSetDefaultPipeline, pgUpdatePipeline } from "@/lib/opportunitiesApi";
 
 const REQUEST_KEY = "settings:opportunities-pipelines";
 const VIEWER_REASON = "Viewers can look but not change anything.";
@@ -43,11 +45,13 @@ export default function PipelinesSettings({ accountId, canEdit }) {
   // Reloads without the "Loading…" placeholder (only the first load shows it).
   const load = async () => {
     try {
+      // a sub-account on the VPS: its pipelines live there (src/lib/opportunitiesApi.js)
+      const onVps = accountOnVps(accountId);
       const [snap, acc] = await Promise.all([
-        getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))),
+        onVps ? pgListPipelines(accountId) : getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))),
         loadSubAccount(accountId),
       ]);
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const list = onVps ? [...snap] : snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       list.sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0) || String(a.name || "").localeCompare(String(b.name || "")));
       setPipelines(list);
       setAccount(acc);
@@ -67,7 +71,13 @@ export default function PipelinesSettings({ accountId, canEdit }) {
   // The modal shows its own success / error toasts; these handlers only persist.
   // Timestamps are created_at / updated_at like every other Pipeline writer (the board orders pipelines by created_at;
   // pipelines made here used to carry only created_date and jumped to the top of the board's list).
-  const savePipeline = async ({ id, name, stages, lost_reasons }) => {
+  const savePipeline = async ({ id, name, stages, lost_reasons, moves }) => {
+    if (accountOnVps(accountId)) {
+      // deleted stages' moves go with the save; the server runs the stage job
+      await pgUpdatePipeline(accountId, id, { name, stages, ...(Array.isArray(lost_reasons) ? { lost_reasons } : {}), ...(Array.isArray(moves) && moves.length ? { moves } : {}) });
+      await load();
+      return;
+    }
     const patch = { name, stages, updated_at: new Date().toISOString() };
     if (Array.isArray(lost_reasons)) patch.lost_reasons = lost_reasons;
     await updateDoc(doc(db, "Pipeline", id), patch);
@@ -75,6 +85,11 @@ export default function PipelinesSettings({ accountId, canEdit }) {
   };
   const createPipeline = async (data) => {
     const now = new Date().toISOString();
+    if (accountOnVps(accountId)) {
+      await pgCreatePipeline(accountId, { name: data?.name, stages: data?.stages || [], lost_reasons: Array.isArray(data?.lost_reasons) ? data.lost_reasons : [] });
+      await load();
+      return;
+    }
     await addDoc(collection(db, "Pipeline"), {
       ...data,
       is_default: pipelines.length === 0,
@@ -91,7 +106,8 @@ export default function PipelinesSettings({ accountId, canEdit }) {
       let name = base;
       for (let i = 2; pipelines.some((x) => x.name === name); i += 1) name = `${base} ${i}`;
       const now = new Date().toISOString();
-      await addDoc(collection(db, "Pipeline"), {
+      if (accountOnVps(accountId)) await pgCreatePipeline(accountId, { name, stages: p.stages || [], fresh_ids: true, lost_reasons: Array.isArray(p.lost_reasons) ? p.lost_reasons : [] });
+      else await addDoc(collection(db, "Pipeline"), {
         name,
         // Fresh stage ids: the copy never shares stage ids with the original.
         stages: normalizeStages(stagesForEditing(p.stages || []), { freshIds: true }),
@@ -108,9 +124,9 @@ export default function PipelinesSettings({ accountId, canEdit }) {
       toast.error(errorText(err, "Could not duplicate the pipeline."));
     }
   };
-  const writeDefault = (id) => Promise.all(pipelines.map((p) => updateDoc(doc(db, "Pipeline", p.id), { is_default: p.id === id })));
+  const writeDefault = (id) => (accountOnVps(accountId) ? pgSetDefaultPipeline(accountId, id) : Promise.all(pipelines.map((p) => updateDoc(doc(db, "Pipeline", p.id), { is_default: p.id === id }))));
   const deletePipeline = async (id) => {
-    await deletePipelineDirect(id);
+    await deletePipelineDirect(id, accountId);
     await load();
   };
   const setDefault = async (id) => {

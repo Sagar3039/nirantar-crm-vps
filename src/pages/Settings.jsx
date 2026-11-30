@@ -27,7 +27,7 @@ import Team from "@/pages/Team";
 import AgencyBilling from "@/components/billing/AgencyBilling";
 import StripeConnectPanel from "@/components/billing/StripeConnectPanel";
 import { confirmAction } from "@/components/app/confirm";
-import { revokeMySessions } from "@/lib/agencyApi";
+import { revokeMySessions, apiKeysOnVps, listApiKeysVps, createApiKeyVps, revokeApiKeyVps } from "@/lib/agencyApi";
 import SystemEmailsSettings from "@/components/settings/agency/SystemEmailsSettings";
 import AnnouncementsSettings from "@/components/settings/agency/AnnouncementsSettings";
 import CustomMenuLinksSettings from "@/components/settings/agency/CustomMenuLinksSettings";
@@ -624,12 +624,14 @@ function APIKeys() {
   const [copiedKey, setCopiedKey] = useState(false);
 
   const target = agencyTarget(user);
+  const vpsAgency = target.agencyId || user?.activeAgencyId || null; // the agency whose keys the VPS lists
 
   const loadKeys = async () => {
     try {
       setLoading(true);
-      const res = await bill(target, "api_keys_list");
-      setKeys(res.keys || []);
+      // the VPS keys when sub-accounts run there (src/lib/agencyApi.js), else the Firebase billing callable
+      if (apiKeysOnVps()) setKeys(await listApiKeysVps(vpsAgency));
+      else setKeys((await bill(target, "api_keys_list")).keys || []);
     } catch (err) {
       toast.error(err.message || "Failed to load API keys.");
     } finally {
@@ -646,8 +648,8 @@ function APIKeys() {
     if (!name.trim()) return toast.error("Give the key a name.");
     try {
       setCreating(true);
-      const res = await bill(target, "api_keys_create", { name: name.trim() });
-      setNewKey(res.key);
+      if (apiKeysOnVps()) setNewKey(await createApiKeyVps(vpsAgency, name.trim()));
+      else setNewKey((await bill(target, "api_keys_create", { name: name.trim() })).key);
       setName("");
       toast.success("API key created. Copy it now: it will not be shown again.");
       loadKeys();
@@ -661,7 +663,8 @@ function APIKeys() {
   const handleRevoke = async (keyId) => {
     if (!(await confirmAction({ title: "Revoke this API key?", description: "Apps using it will stop working. This cannot be undone.", confirmText: "Revoke Key" }))) return;
     try {
-      await bill(target, "api_keys_revoke", { keyId });
+      if (apiKeysOnVps()) await revokeApiKeyVps(vpsAgency, keyId);
+      else await bill(target, "api_keys_revoke", { keyId });
       toast.success("API key revoked");
       loadKeys();
     } catch (err) {
