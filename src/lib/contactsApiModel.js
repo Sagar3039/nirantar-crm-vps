@@ -66,7 +66,9 @@ export function specToQuery(spec = {}, { importListKey = null } = {}) {
 
 /** Joins a base URL and a path with query parameters (empty values left out). */
 export function apiUrl(base, path, query = {}) {
-  const u = new URL(String(base).replace(/\/+$/, "") + path);
+  // `base` may be relative ("/api": the app and the API share the host, e.g. crm.<brand> and srv...) or absolute.
+  const origin = typeof globalThis.location?.origin === "string" && globalThis.location.origin !== "null" ? globalThis.location.origin : "http://localhost";
+  const u = new URL(String(base).replace(/\/+$/, "") + path, origin);
   for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null && v !== "") u.searchParams.set(k, String(v));
   return u.toString();
 }

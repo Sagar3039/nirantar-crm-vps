@@ -28,6 +28,10 @@ die() { log "ERROR: $*"; exit 1; }
 
 SITE=$(sed -n 's/^SITE_ADDRESS=//p' "$DEPLOY/.env" 2>/dev/null | tail -1)
 SITE=${SITE:-srv2214325.hstgr.cloud}
+# Brand hosts served by the same app (Caddyfile brand block): the app treats them as its own hosts, not customer sites.
+BRAND_HOSTS=$(sed -n 's/^BRAND_SITE_ADDRESSES=//p' "$DEPLOY/.env" 2>/dev/null | tail -1 | tr -d '" ')
+APP_ORIGIN=$(sed -n 's/^APP_ORIGIN=//p' "$DEPLOY/.env" 2>/dev/null | tail -1)
+APP_ORIGIN=${APP_ORIGIN:-https://$SITE}
 
 env_get() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1; }
 env_set() { # file key value
@@ -83,8 +87,8 @@ cmd_web() {
   tar -xf - -C "$src"
   log "building the web app ($tag) in node:22-bookworm-slim"
   docker run --rm --memory 6g -v "$src:/src" -v nirantar_npm_cache:/root/.npm -w /src \
-    -e VITE_APP_HOSTS="$SITE" -e VITE_BUILD_ID="$tag" -e CI=true \
-    -e VITE_CRM_API_URL="https://$SITE/api" -e VITE_AI_ASSIST="${WEB_AI_ASSIST:-on}" \
+    -e VITE_APP_HOSTS="$SITE${BRAND_HOSTS:+,$BRAND_HOSTS}" -e VITE_BUILD_ID="$tag" -e CI=true \
+    -e VITE_CRM_API_URL="/api" -e VITE_AI_ASSIST="${WEB_AI_ASSIST:-on}" -e VITE_APP_ORIGIN="$APP_ORIGIN" \
     node:22-bookworm-slim sh -c 'npm ci --no-audit --no-fund --loglevel=error && npm run build' > "$STATE/web-build-$tag.log" 2>&1 \
     || { tail -30 "$STATE/web-build-$tag.log"; rm -rf "$src"; die "web build failed (full log $STATE/web-build-$tag.log)"; }
   [ -f "$src/dist/index.html" ] && [ -f "$src/dist/app.html" ] || { rm -rf "$src"; die "dist/ has no index.html / app.html"; }

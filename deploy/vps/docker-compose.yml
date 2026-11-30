@@ -106,6 +106,9 @@ services:
       - caddy_config:/config
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-srv2214325.hstgr.cloud}
+      # Brand domains (Caddyfile "brand" block); the default is a harmless local-only address.
+      BRAND_SITE_ADDRESSES: ${BRAND_SITE_ADDRESSES:-http://brand.localhost}
+      BRAND_APEX: ${BRAND_APEX:-brand.localhost}
     networks: [web]
 
 networks:

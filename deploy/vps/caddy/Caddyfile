@@ -42,16 +42,8 @@
 	}
 }
 
-{$SITE_ADDRESS} {
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), geolocation=(), microphone=(self), payment=(self \"https://js.stripe.com\" \"https://api.razorpay.com\" \"https://checkout.razorpay.com\"), usb=(), serial=(), hid=(), midi=(), display-capture=()"
-		# This host is a technical address, not the public site: keep it out of search results.
-		X-Robots-Tag "noindex, nofollow"
-		-Server
-	}
+# The app (web release + API routes), shared by the technical host and the brand hosts.
+(app_site) {
 
 	# /metrics stays internal (scrape it on the backend network or with docker compose exec).
 	handle /api/metrics {
@@ -164,6 +156,62 @@
 		output stdout
 		format json
 	}
+}
+
+{$SITE_ADDRESS} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self), payment=(self \"https://js.stripe.com\" \"https://api.razorpay.com\" \"https://checkout.razorpay.com\"), usb=(), serial=(), hid=(), midi=(), display-capture=()"
+		# This host is a technical address, not the public site: keep it out of search results.
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+	import app_site
+}
+
+# Brand domains (DNS A records -> this server). BRAND_SITE_ADDRESSES in /opt/nirantar/deploy/.env, e.g.
+# "inasuitcase.com, www.inasuitcase.com, crm.inasuitcase.com, support.inasuitcase.com, docs.inasuitcase.com, status.inasuitcase.com"
+# www -> apex; crm.* opens the app (sign-in); support.* / status.* open those pages; docs.* -> docs (placeholder: the
+# landing site's feature pages until a docs site exists); the apex serves the public landing site.
+{$BRAND_SITE_ADDRESSES} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self), payment=(self \"https://js.stripe.com\" \"https://api.razorpay.com\" \"https://checkout.razorpay.com\"), usb=(), serial=(), hid=(), midi=(), display-capture=()"
+		-Server
+	}
+
+	@www host www.{$BRAND_APEX}
+	redir @www https://{$BRAND_APEX}{uri} permanent
+
+	@crmRoot {
+		host crm.{$BRAND_APEX}
+		path /
+	}
+	redir @crmRoot /login 302
+
+	@supportRoot {
+		host support.{$BRAND_APEX}
+		path /
+	}
+	redir @supportRoot /support 302
+
+	@statusRoot {
+		host status.{$BRAND_APEX}
+		path /
+	}
+	redir @statusRoot /status 302
+
+	@docsRoot {
+		host docs.{$BRAND_APEX}
+		path /
+	}
+	redir @docsRoot https://{$BRAND_APEX}/features 302
+
+	import app_site
 }
 
 # Customers' own domains (DNS -> this server, verified in Sites > Settings > Domain). Built files of the web release
