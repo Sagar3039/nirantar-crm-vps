@@ -152,3 +152,76 @@ export function isAssistableField(el) {
   const type = String(el.type || "text").toLowerCase();
   return ["text", "search", ""].includes(type);
 }
+
+/* ---- AI surfaces in the page (the toolbar results, the ✦ menu, Ctrl+J) -------------------------------------------- */
+
+/**
+ * One layering rule for every AI card: a floating card portalled to <body>, above page chrome (sticky headers, the
+ * Details panel, trays at z-[55], ordinary dialogs at z-50, so it also works from inside a dialog) and below
+ * confirmations, the incoming-call card (z-[60]) and toasts (z-[100]). The class is spelled out so Tailwind keeps it.
+ */
+export const AI_LAYER = Object.freeze({ zIndex: 58, className: "z-[58]" });
+
+/** Space kept between an AI card and the window edge; its height never exceeds the room left on its side. */
+export const AI_CARD_EDGE = 12;
+export const AI_CARD_MAX_HEIGHT = `min(var(--radix-popover-content-available-height, 80vh), 80vh)`;
+
+/** Widths: the composer's results follow the composer (300–600 px); menus are a fixed 360 px. Never wider than the window. */
+export function aiCardWidth(kind = "menu") {
+  const inner = kind === "composer" ? "max(300px, min(var(--radix-popover-trigger-width, 560px), 600px))" : "360px";
+  return `min(${inner}, calc(100vw - ${AI_CARD_EDGE * 2}px))`;
+}
+
+/**
+ * Only one AI card is open at a time: opening one closes the one before it (its close() runs, which also aborts its
+ * request). release() is called when a card closes by itself.
+ */
+export function createAiSurfaceRegistry() {
+  let current = null; // { id, close }
+  return {
+    open(id, close) {
+      if (current && current.id !== id) {
+        const prev = current;
+        current = null;
+        try { prev.close(); } catch { /* a card that is gone already */ }
+      }
+      current = { id, close };
+    },
+    release(id) { if (current?.id === id) current = null; },
+    current: () => current?.id || null,
+  };
+}
+export const aiSurfaces = createAiSurfaceRegistry();
+
+export const NOTE_CHANNEL_REASON = "Internal notes are only for your team. Switch to SMS, WhatsApp, Email or a chat channel to get a reply from AI.";
+
+/**
+ * What the conversation toolbar shows. reason: why AI is unavailable (useAiAssistStatus), null when it works.
+ *   { mode: "checking" | "unavailable" | "ready", reason, actions: { suggest, draft, analyse } each { disabled, why } }
+ * Unavailable collapses to one quiet line with the full reason (no row of dead buttons); on an internal note Suggest
+ * and Draft are disabled with the reason, Analyse still works.
+ */
+export function aiToolbarState({ reason = null, channel } = {}) {
+  const checking = reason === "Checking AI…";
+  const mode = checking ? "checking" : reason ? "unavailable" : "ready";
+  const note = channelOf(channel) === "note";
+  const off = (why) => ({ disabled: Boolean(why), why: why || null });
+  const replyWhy = mode !== "ready" ? reason : note ? NOTE_CHANNEL_REASON : null;
+  return {
+    mode,
+    reason: mode === "ready" ? null : reason,
+    actions: { suggest: off(replyWhy), draft: off(replyWhy), analyse: off(mode !== "ready" ? reason : null) },
+  };
+}
+
+/** Titles of the conversation results. */
+export const AI_PANEL_TITLES = Object.freeze({ replies: "Suggested Replies", draft: "Draft Reply", analysis: "Conversation Analysis" });
+
+/**
+ * A pointer-down / focus outside an AI card closes it, except while the person is still selecting text that they
+ * started selecting in the card (the press has not been released), or when the target is one of the card's own
+ * triggers (they switch tools).
+ */
+export function keepOpenOnOutside({ selecting = false, targetIsTrigger = false } = {}) {
+  return Boolean(selecting || targetIsTrigger);
+}
