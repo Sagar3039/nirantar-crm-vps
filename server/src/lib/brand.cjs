@@ -5,7 +5,7 @@
  * win where they existed.
  *
  * Internal identifiers keep the old name on purpose (DB "nirantar", /etc/nirantar and /srv/nirantar paths, the
- * _nirantar DNS ownership record, X-Nirantar-* webhook headers, Twilio app names looked up by name, User-Agents).
+ * _nirantar DNS ownership record, X-Nirantar-Signature / event-id webhook headers, Twilio app names looked up by name, User-Agents).
  */
 const BRAND = Object.freeze({
   name: "Inasuitcase",
