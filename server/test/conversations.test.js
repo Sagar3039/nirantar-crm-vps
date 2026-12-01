@@ -67,7 +67,8 @@ async function fakeFetch(url, opts = {}) {
   if (/\/Recordings\/RE\w+\.mp3$/.test(url)) return new Response(Buffer.from("ID3-fake-audio"), { status: 200, headers: { "content-type": "audio/mpeg" } });
   return json(404, { message: "not faked" });
 }
-const config = { logger: false, streamSecret: "test-secret", corsOrigins: [], credentialsKey: KEY, publicBaseUrl: BASE, twilioFetch: fakeFetch };
+// files: links of the VPS file store (attachments uploaded there are accepted and signed for Twilio).
+const config = { logger: false, streamSecret: "test-secret", corsOrigins: [], credentialsKey: KEY, publicBaseUrl: BASE, twilioFetch: fakeFetch, files: { publicApiUrl: `${BASE}/api`, secret: "files-secret" } };
 const box = createSecretBox(KEY);
 
 before(async () => {
@@ -335,6 +336,17 @@ describe("send SMS / MMS / WhatsApp and the status webhook", () => {
     twilio.calls.length = 0;
     await ok("POST", "/v1/accounts/S1/messages/sms", { to: "+15551239000", message: "", contactId: contact.id, attachments: [{ path, url: `https://firebasestorage.googleapis.com/v0/b/x/o/${encodeURIComponent(path)}?alt=media`, size: 10, content_type: "image/png" }] });
     assert.equal(twilio.calls[0].rawBody.getAll("MediaUrl").length, 1);
+    // a file in the VPS file store: the message keeps the stable link, Twilio gets a signed one it can fetch
+    const vpsPath = "accounts/S1/conversations/c1/1700000000000_ab12_menu.png";
+    const vpsUrl = `${BASE}/api/v1/files/${vpsPath}`;
+    twilio.calls.length = 0;
+    const mms = await ok("POST", "/v1/accounts/S1/messages/sms", { to: "+15551239000", message: "menu", contactId: contact.id, attachments: [{ path: vpsPath, url: vpsUrl, size: 10, content_type: "image/png" }] });
+    const sentUrl = twilio.calls[0].rawBody.getAll("MediaUrl")[0];
+    assert.ok(sentUrl.startsWith(`${vpsUrl}?exp=`), sentUrl);
+    assert.match(sentUrl, /&sig=[\w-]+$/);
+    assert.equal((await db.pool.query("SELECT data FROM activities WHERE id = $1", [mms.activityId])).rows[0].data.attachments[0].url, vpsUrl);
+    const foreign = await call("POST", "/v1/accounts/S1/messages/sms", "agencyOwner", { to: "+15551239000", message: "", attachments: [{ path: vpsPath, url: `https://evil.test/api/v1/files/${vpsPath}` }] });
+    assert.equal(foreign.statusCode, 400, "only this server's file links");
     twilio.fail = { code: 21211, message: "Invalid To" };
     const e = await call("POST", "/v1/accounts/S1/messages/sms", "agencyOwner", { to: "+15551239000", message: "x" });
     twilio.fail = null;

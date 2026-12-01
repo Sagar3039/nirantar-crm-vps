@@ -81,8 +81,17 @@ export async function pgReplaceMediaFile({ accountId, target, file, contentType,
   return r.file;
 }
 
-/** A file outside Media Storage (conversation attachment, contact document, logo): area as the API names it. */
-export const pgUploadFile = (accountId, area, file, onProgress) => sendBlob(`${acc(accountId)}/uploads`, { area, name: file.name }, file, file.type, onProgress);
+/**
+ * A file outside Media Storage (conversation attachment, contact document, logo, staff photo, site image): area as the
+ * API names it (server/src/files/routes.js AREAS). A Blob without a name / type takes them from `opts`.
+ * -> { path, name, content_type, size, url, signed_url? }
+ */
+export const pgUploadFile = (accountId, area, file, onProgress, { name, contentType } = {}) =>
+  sendBlob(`${acc(accountId)}/uploads`, { area, name: name || file.name || "file" }, file, contentType || file.type, onProgress);
+
+/** Storage usage of a sub-account / an agency from the VPS file store (server/src/files/usage.js). */
+export const pgStorageUsage = (accountId) => request("GET", `${acc(accountId)}/storage-usage`);
+export const pgAgencyStorageUsage = (agencyId) => request("GET", `/v1/agencies/${enc(agencyId)}/storage-usage`);
 
 /** The library, live: read now and again on every media change of the sub-account. -> unsubscribe */
 export function pgWatchMedia(accountId, onData, onError) {

@@ -53,6 +53,8 @@ import { opportunityHistoryRoutes } from "./records/opportunityHistory.js";
 import { activityRoutes } from "./records/activities.js";
 import { conversationStatsRoutes } from "./records/conversationStats.js";
 import { conversationEmailRoutes } from "./records/conversationEmail.js";
+import { countdownTimerPublicRoutes } from "./records/countdownTimer.js";
+import { storageUsageRoutes } from "./files/usage.js";
 import { marketingExtrasRoutes } from "./records/marketingExtras.js";
 import { contactExtraRoutes } from "./records/contactExtras.js";
 import { scoringRoutes } from "./scoring/index.js";
@@ -255,6 +257,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   registerAdminPublic(app, { pool, config, HttpError }); // invite preview + platform status (src/admin/register.js)
   registerAppsPublic(app, { pool, config }); // documents signing page, ... (src/apps/register.js, docs/vps/APPS.md)
   registerMessagingPublic(app, { pool, cx: conversationsCx, config }); // recording audio links, MSG91 reports, trigger links
+  countdownTimerPublicRoutes(app, { pool, log: (m) => app.log.warn(m) }); // countdown timer embed (src/records/countdownTimer.js)
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 
@@ -308,7 +311,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     supportRoutes(api, { pool, HttpError, config }); // customer support + suggestions board callables (src/support)
     registerAppsApi(api, { pool, guard, HttpError, config }); // documents & contracts, ... (src/apps/register.js)
     conversationStatsRoutes(api, { pool, guard }); // Conversations analytics totals + message info extras (src/records/conversationStats.js)
-    conversationEmailRoutes(api, { pool, guard, HttpError, email: marketingCx.email }); // composer e-mail + settings test e-mail
+    conversationEmailRoutes(api, { pool, guard, HttpError, email: marketingCx.email, files: marketingCx.files }); // composer e-mail + settings test e-mail
+    storageUsageRoutes(api, { pool, guard, HttpError }); // storage usage numbers (src/files/usage.js)
     marketingExtrasRoutes(api, { pool, guard, HttpError }); // affiliates: referral counts (src/records/marketingExtras.js)
     activityRoutes(api, { pool, guard, HttpError }); // tasks / notes / timeline entries the browser writes (src/records/activities.js)
     contactExtraRoutes(api, { pool, guard, HttpError }); // contact Payments tab, activity feed, contact lookup by keys (src/records/contactExtras.js)

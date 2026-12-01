@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ImageUp, Images, Loader2, Plus, Trash2, X } from "lucide-react";
 import MediaPicker from "@/components/marketing/MediaPicker";
 import { toast } from "sonner";
-import { getStorageInstance } from "@/lib/firebase";
+import { uploadFile } from "@/lib/storageUpload";
 import { Button } from "@/components/ui/button";
 import { Field, NativeSelect, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
@@ -75,12 +75,10 @@ export function ImageInput({ id, value, onChange, accountId, folder = "general" 
     if (file.size > 5 * 1024 * 1024) return toast.error("Images must be 5 MB or smaller.");
     setBusy(true);
     try {
-      const { ref, uploadBytes, getDownloadURL } = await import("firebase/storage");
-      const storage = await getStorageInstance();
+      // Firebase Storage, or the VPS file store for a sub-account on the VPS (src/lib/storageUpload.js).
       const safe = file.name.toLowerCase().replace(/[^a-z0-9.]+/g, "-").slice(-60);
-      const r = ref(storage, `accounts/${accountId}/sites/${folder}/${Date.now()}-${safe}`);
-      await uploadBytes(r, file, { contentType: file.type, cacheControl: "public, max-age=31536000" });
-      onChange(await getDownloadURL(r));
+      const { url } = await uploadFile(`accounts/${accountId}/sites/${folder}/${Date.now()}-${safe}`, file, { contentType: file.type, cacheControl: "public, max-age=31536000" });
+      onChange(url);
       toast.success("Image uploaded");
     } catch (err) {
       console.error(err);

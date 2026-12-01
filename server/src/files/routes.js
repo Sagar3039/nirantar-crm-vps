@@ -9,7 +9,9 @@
  * Signed in (inside the /v1 scope):
  *   POST /v1/files/session                       sets the HttpOnly file-session cookie (Path = <api>/v1/files, 1 h)
  *   POST /v1/files/sign      { paths[], ttl? }   -> { urls: { path: signed url } } (at most 15 min unless ttl is shorter)
- *   POST /v1/accounts/:a/uploads?area=&name=     raw body: conversations | contacts/<id> | documents | branding | staff
+ *   POST /v1/accounts/:a/uploads?area=&name=     raw body: conversations[/<folder>] | contacts/<id> | documents | branding | staff
+ *                                                | sites[/<folder>]  -> { path, name, content_type, size, url, signed_url? }
+ *                                                (branding / staff / sites are public links; the others need sign-in or a signature)
  *   Media Storage (MediaFile / MediaFolder documents, same fields as Firestore):
  *   GET    /v1/accounts/:a/media                 -> { files, folders, usedBytes }
  *   GET    /v1/accounts/:a/media/status          -> what is set up on this server (stock / AI / Drive / Canva: not yet)
@@ -36,13 +38,17 @@ const ROOT = "root";
 const POSTER_MAX = 5 * S.MB;
 
 /** Upload areas outside Media Storage (storage.rules): path under accounts/<a>/, limit, allowed types. */
+/** sub: "id" = a record id is required (contacts/<contact id>); "optional" = an optional folder name. */
 const AREAS = {
-  conversations: { max: 25 * S.MB, types: S.isMediaType },
+  conversations: { max: 25 * S.MB, types: S.isMediaType, sub: "optional" },
   documents: { max: 25 * S.MB, types: S.isMediaType },
   branding: { max: 5 * S.MB, types: (t) => t.startsWith("image/") },
   staff: { max: 5 * S.MB, types: (t) => t.startsWith("image/") },
-  contacts: { max: 25 * S.MB, types: () => true, needsId: true },
+  sites: { max: 5 * S.MB, types: (t) => t.startsWith("image/"), sub: "optional" },
+  contacts: { max: 25 * S.MB, types: () => true, sub: "id" },
 };
+const SUB_FOLDER = /^[A-Za-z0-9_-]{1,64}$/;
+const badSub = (area, sub) => (area.sub === "id" ? !isId(sub) : area.sub === "optional" ? sub !== undefined && !SUB_FOLDER.test(sub) : sub !== undefined);
 
 const iso = (v) => (v instanceof Date ? v.toISOString() : v ?? null);
 
@@ -411,9 +417,10 @@ export function fileApiRoutes(api, { pool, guard, HttpError, cfg }) {
     /** Files outside Media Storage (attachments, contact documents, logos, staff photos). */
     raw.post("/accounts/:accountId/uploads", async (req, reply) => {
       const q = req.query || {};
-      const [areaName, sub] = String(q.area || "").split("/");
-      const area = AREAS[areaName];
-      if (!area || (area.needsId ? !isId(sub) : sub)) throw new HttpError(400, "invalid-argument", "area must be conversations, documents, branding, staff or contacts/<contact id>.");
+      const parts = String(q.area || "").split("/");
+      const [areaName, sub] = parts;
+      const area = Object.hasOwn(AREAS, areaName) ? AREAS[areaName] : null;
+      if (!area || parts.length > 2 || badSub(area, sub)) throw new HttpError(400, "invalid-argument", "area must be conversations[/<folder>], documents, branding, staff, sites[/<folder>] or contacts/<contact id>.");
       const ctx = await guard(req, req.params.accountId, areaName === "branding" ? { ...VIEW, admin: true, action: "edit", module: "general" } : WRITE("create"));
       const name = cleanName(q.name || "file");
       const type = typeOf(req, name);

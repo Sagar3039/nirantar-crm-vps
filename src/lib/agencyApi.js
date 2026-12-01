@@ -8,7 +8,8 @@ import { functions, db } from "@/lib/firebase";
 import { functionsBaseUrl, vpsPublicApiBase } from "@/lib/functionsBaseUrl";
 import { platformOnVps } from "@/lib/backendFlagsModel";
 import { backendEnv } from "@/lib/backendEnv";
-import { vpsRequest } from "@/lib/vpsRecords";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { mergeAgencyUsage } from "@/lib/storageUsageModel";
 import { tenancyBackendIsPostgres, getAgencyDoc, patchAgencySettings } from "@/lib/tenancyApi";
 import { writeAgency } from "@/lib/tenancyWrites";
 
@@ -29,8 +30,23 @@ export const revokeMySessions = () => invoke("revokeMySessions");
 export const getPlatformStatus = () => invoke("getPlatformStatus");
 /** Platform admins: facts about every platform service for Platform Settings > Overview (functions/src/agency/health.js). */
 export const getPlatformHealth = () => invoke("platformHealth");
-/** { totalBytes, fileCount, byType, subAccounts?: [{ id, name, bytes, files }] } */
-export const getStorageUsage = (params = {}) => invoke("getStorageUsage", params);
+/**
+ * { totalBytes, fileCount, byType, subAccounts?: [{ id, name, bytes, files }] }. A sub-account on the VPS: its stored
+ * files there (GET /v1/accounts/:a/storage-usage, server/src/files/usage.js); an agency while sub-accounts run on the
+ * VPS: the VPS numbers for those, the callable's for the rest (src/lib/storageUsageModel.js).
+ */
+export async function getStorageUsage(params = {}) {
+  if (params.accountId) {
+    if (accountOnVps(params.accountId)) return vpsRequest("GET", `/v1/accounts/${encodeURIComponent(params.accountId)}/storage-usage`);
+    return invoke("getStorageUsage", params);
+  }
+  if (!params.agencyId || !platformOnVps(backendEnv)) return invoke("getStorageUsage", params);
+  const [firebase, vps] = await Promise.all([
+    invoke("getStorageUsage", params).catch(() => null),
+    vpsRequest("GET", `/v1/agencies/${encodeURIComponent(params.agencyId)}/storage-usage`),
+  ]);
+  return mergeAgencyUsage(firebase, vps, accountOnVps);
+}
 /** Suggestions board; use src/lib/suggestionsApi.js. */
 export const ideasApi = (action, data = {}) => invoke("ideas", { action, ...data });
 /** Customer support; use src/lib/supportApi.js. */

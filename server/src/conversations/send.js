@@ -55,7 +55,9 @@ const billingRefusal = (err) => (err instanceof BillingError ? new SendError(STA
 export async function deliverSms(cx, accountId, { to, from = null, message, mediaUrls = [], fallbackFrom = false, contact = null, originKey = null, skipRateLimit = false }) {
   const rawTo = String(to || "").trim();
   if (!rawTo) throw new InputError("to is required.");
-  const media = (Array.isArray(mediaUrls) ? mediaUrls : []).filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10);
+  // Files of this sub-account on the VPS file store that need sign-in go out as signed links (providers fetch them).
+  const media = (Array.isArray(mediaUrls) ? mediaUrls : []).filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10)
+    .map((u) => (cx.mediaUrlFor ? cx.mediaUrlFor(accountId, u) : u));
   const body = String(message || "").trim();
   if (!media.length && !body) throw new InputError("message is required.");
   if (!M.isLikelyPhone(rawTo)) throw new InputError(`"${rawTo}" doesn't look like a valid phone number.`);

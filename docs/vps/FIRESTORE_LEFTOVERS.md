@@ -123,12 +123,12 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | | SubAccount list | read | Firebase (tenancy) |
 | settings/subaccount/ChatWidgetSettings.jsx | ChatWidget | CRUD | fixed (list) / already (writes) |
 | settings/subaccount/api.js | recomputeContactScores | callable | fixed (`POST /accounts/:a/contacts/scores/recompute`: background job, 1,000 contacts per chunk; the Contact score trigger is a worker outbox handler: `server/src/scoring`) |
-| | getStorageUsage | callable | open: read-only, Firebase Storage numbers |
+| | getStorageUsage | callable | fixed (`GET /v1/accounts/:a/storage-usage`, agency `GET /v1/agencies/:id/storage-usage`: every stored file of the sub-account from `stored_files`, by type and area; agency view merges VPS and Firebase per sub-account, src/lib/storageUsageModel.js) |
 | | SubAccount (`loadSubAccount` / `saveSubAccountFields`) | read / write | fixed (`readSubAccount` / `writeSubAccount`) |
 | | getPlatformStatus | read | Firebase (platform-wide) |
 | marketing/EmailStatisticsView.jsx | Campaign | read | fixed (`pgListCampaigns`) |
 | marketing/AffiliateManagerView.jsx, AdManagerView.jsx, CountdownTimersView.jsx | Affiliate, AdCampaign, CountdownTimer | CRUD | fixed (records); referral counts `GET /contacts/referrals` |
-| | public countdown timer embed | read | open: the embed Cloud Function reads Firestore, so timers created on the VPS do not render in the embed yet |
+| | public countdown timer embed | read | fixed (`GET /v1/public/countdown-timers/:id`, server/src/records/countdownTimer.js; the embed code of a VPS sub-account points there, `countdownTimerEmbedUrl`). Embeds copied before the move still point at the Cloud Function |
 | marketing/CampaignsManagementView.jsx, CampaignEditorDialog.jsx, EmailTemplatesView.jsx | Campaign, EmailTemplate, TriggerLink, Automation | read / write | already / fixed |
 | marketing/MarketingProspectingView.jsx | Contact by source | read | fixed |
 | marketing/BrandBoardsView.jsx | BrandSettings | read / write | fixed |
@@ -137,7 +137,9 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | search/NavSearchBar.jsx, GlobalSearchModal.jsx | Contact, Pipeline, legacy Opportunity, Appointment | read | fixed / already |
 | | SubAccount, Users, listSubAccountStaff | read | Firebase (tenancy) |
 | settings/SubAccountPhoneSystem.jsx | SubAccount call settings | read / write | already (VPS uses CallHandlingSection) |
-| conversation attachments | Firebase Storage upload | write | open: attachments upload to Firebase Storage (not Firestore; storage area) |
+| conversation attachments (composer, bulk SMS, snippets, notes) | Firebase Storage upload | write | fixed (`POST /v1/accounts/:a/uploads?area=conversations/<contact>`; the message keeps the stable `/api/v1/files/` link, Twilio / Meta get a 24 h signed link, `providerMediaUrl`; composer e-mail mails the bytes; this server's file links are accepted without FILE_ORIGINS) |
+| logo, staff photos, site images (`storageUpload.uploadFile`, sites `ImageInput`) | Firebase Storage upload | write | fixed (same upload route, areas branding / staff / sites/<site>) |
+| profile photo (`users/<uid>/avatar`), support / suggestion screenshots | Firebase Storage upload | write | Firebase (user profile and support stay with tenancy / support) |
 
 ### Opportunities, calendars, sites, settings, dashboards, notifications, apps
 
@@ -279,9 +281,9 @@ RECONCILE_DATABASE_URL=... node migration/importer/reconcile-tenancy.mjs <dir> -
    still read the Firestore copy, which the mirror keeps equal; the agency sub-account list and switcher read Firestore.
    Before any further `--only tenancy` reload, run `migration/importer/reconcile-tenancy.mjs` first: a reload replaces
    the VPS rows with the Firestore export, so a failed mirror would undo a VPS-side edit.
-3. **Countdown timer embed**, **conversation attachments to Firebase Storage**, **storage usage** numbers. (Lead-ads
-   form mapping, contact scoring, own SendGrid / SES keys and the email bulk recipients list moved to the VPS; see
-   "Lead ads, own email keys" below for the data to load.)
+3. Countdown timer embed, conversation attachments, storage usage, lead-ads form mapping, contact scoring, own
+   SendGrid / SES keys and the email bulk recipients list now run on the VPS (see the sections above / below for the
+   data to load). Left: embed codes copied before a sub-account moved still point at the Cloud Function.
 
 ## Production data for the new tables (owner step)
 

@@ -16,8 +16,10 @@ const call = async (name, data = {}) => {
 /** Public: { maintenanceMode, maintenanceMessage, allowSelfRegistration }. */
 export const getPlatformStatus = () => call("getPlatformStatus", {});
 
-/** { totalBytes, fileCount, byType } for one sub-account. */
-export const getStorageUsage = (accountId) => call("getStorageUsage", { accountId });
+/** { totalBytes, fileCount, byType } for one sub-account (on the VPS: its stored files there, server/src/files/usage.js). */
+export const getStorageUsage = (accountId) => (accountOnVps(accountId)
+  ? vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/storage-usage`)
+  : call("getStorageUsage", { accountId }));
 
 /**
  * Recomputes Contact.score for every contact of the sub-account from SubAccount.scoring_rules. Firebase: done in the
