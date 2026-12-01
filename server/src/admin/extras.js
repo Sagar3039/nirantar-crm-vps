@@ -15,8 +15,11 @@
  *                                          (exports/<acc>/<id>/), 15-minute signed download link, 24 h kept
  *   accountDeletion                        dataRights/api.js: workspace_status / request_workspace / undo_workspace
  *                                          (a workspace admin: SELF_DELETION_GRACE_DAYS, undo only of a deletion the
- *                                          workspace asked for; an agency owner: 24 h). agency_* and delete_login are
- *                                          not on the VPS (agency purge / Firebase Auth admin): "unimplemented".
+ *                                          workspace asked for; an agency owner: 24 h); agency_status / request_agency /
+ *                                          undo_agency (an agency owner: AGENCY_DELETION_GRACE_DAYS, the request in
+ *                                          account_deletion_requests, src/billing/accountDeletion.js; the daily
+ *                                          deletion sweep purges after the window). delete_login is not on the VPS
+ *                                          (Firebase Auth admin): "unimplemented".
  *   snapshots                              snapshots.js, vendored unchanged, on the Firestore-shaped store of
  *                                          ./snapshotStore.js (components without a VPS table are reported in
  *                                          `not_on_vps` instead of being written)
@@ -34,6 +37,7 @@ import { authorize } from "../auth/permissions.js";
 import { agencyAccess, moduleGateMessage } from "../billing/service.js";
 import { getAccount } from "../billing/accounts.js";
 import { core } from "../billing/core.js";
+import { createAgencyDeletion } from "../billing/accountDeletion.js";
 import { writeBuffer, signPath, diskPath, removeObject, statObject } from "../files/store.js";
 import { writeAudit, requestInfo } from "./audit.js";
 import { snapshotStore, NOT_ON_VPS } from "./snapshotStore.js";
@@ -769,6 +773,9 @@ export function createExtras({ pool, mail = null, appUrl = "", files = null, acc
 
   /* ---- workspace deletion (dataRights/api.js + deletion.js, workspace part) ---- */
 
+  let agencyDeletionSvc = null;
+  const agencyDeletion = () => (agencyDeletionSvc ||= createAgencyDeletion({ pool, mail, appUrl, now }));
+
   const agencyWideFor = (profile, sub) => isPlatformAdmin(profile) || isAgencyOwnerOf(profile, sub);
   const windowLabel = (hours) => (hours % 24 === 0 && hours >= 48 ? `${hours / 24} days` : `${hours} hours`);
   const confirmWord = (sub) => String(sub?.name ?? "").trim() || String(sub?.id ?? "");
@@ -814,10 +821,27 @@ export function createExtras({ pool, mail = null, appUrl = "", files = null, acc
       await accounts.undoDeletion(c, sub.id, { agencyWide, req, summary: `Undid the deletion of "${sub.name || sub.id}"` });
       return { ok: true };
     }
-    if (["agency_status", "request_agency", "undo_agency", "delete_login"].includes(action)) {
-      throw fail("unimplemented", action === "delete_login"
-        ? "Deleting a login is not available on this server yet (sign-ins stay with Firebase Authentication). Remove the person from the team instead."
-        : "Deleting a whole agency is not available on this server yet. Contact support.");
+    if (["agency_status", "request_agency", "undo_agency"].includes(action)) {
+      // dataRights/api.js agencyCaller: the agency owner (a platform admin may name the agency)
+      const first = await activeCaller(pool, req);
+      const p = first.profile;
+      const agencyId = isPlatformAdmin(p) ? String(data.agencyId || p.agency_id || "") : String(p.agency_id || "");
+      if (!agencyId) throw fail("failed-precondition", "No agency is linked to your account.");
+      const c = await requireAgencyOwner(pool, req, agencyId, first);
+      const caller = { uid: c.uid, profile: c.profile, token: c.token || req.token || {} };
+      const svc = agencyDeletion();
+      try {
+        if (action === "agency_status") return await svc.status(agencyId);
+        await limit("account_deletion", `agency_${agencyId}`, 10);
+        if (action === "request_agency") return await svc.request({ agencyId, caller, confirmName: data.confirmName });
+        return await svc.undo({ agencyId, caller });
+      } catch (err) {
+        if (err?.name === "DeletionError") throw fail(err.code, err.message);
+        throw err;
+      }
+    }
+    if (action === "delete_login") {
+      throw fail("unimplemented", "Deleting a login is not available on this server yet (sign-ins stay with Firebase Authentication). Remove the person from the team instead.");
     }
     throw fail("invalid-argument", "Unknown action.");
   }

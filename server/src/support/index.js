@@ -10,9 +10,20 @@
  * requests / posts; the admin_* actions are platform admins only. Per-minute limits in rate_limits, daily limits in
  * support_daily_limits (Firebase: RateLimits documents).
  *
+ * E-mails (./mail.js), as on Firebase: a new request goes to the support address and a copy to the requester (the
+ * service's `mailer`); answers, status changes and suggestion updates are queued per person as NotificationEmail
+ * documents (app_notification_emails) by the notifier, with the person's e-mail switches, and sent by the worker every
+ * minute (startSupportMailWorker) with the Firebase template and digest window. Bell entries: staff_notifications.
+ *
  * Differences on the VPS: screenshots are files on the VPS disk (platform-only paths support/** and suggestions/**,
- * served by /v1/files with a signature); the support e-mails to the agency / platform team are not sent (bell entries
- * are); data from before the cutover is loaded by the importer step `support`.
+ * served by /v1/files with a signature). Suggestion screenshots of posts from before the cutover carry an unsigned
+ * /api/v1/files/suggestions/... link (the importer rewrote the Firebase token link): every `ideas` answer re-signs
+ * such links (signShots), so they show from the storage mirror (migration/importer/files-to-vps.sh copies support/
+ * and suggestions/ with the rest of the bucket). Data from before the cutover is loaded by the importer step `support`.
+ *
+ * Data rights (src/billing/accountDeletion.js): eraseLoginFromSupport(pool, uid) = support/erasure.js +
+ * agency/ideasErasure.js (vendored) for a deleted login; a purged sub-account's requests, messages and queued e-mails
+ * go with its other rows (sub_account_id), its screenshots with the support/<accountId>/ folder.
  */
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
@@ -21,6 +32,8 @@ import { getSubAccountDoc, getAgencyDoc, getUserDoc, getPlatformSetting, upsertP
 import { checkActiveUser } from "../auth/permissions.js";
 import { filesConfig, writeBuffer, readBuffer, removeObject, signPath, imageSize } from "../files/store.js";
 import { writeAudit } from "../admin/audit.js";
+import { createMarketingContext } from "../email/register.js";
+import { supportMailer, notificationSender } from "./mail.js";
 
 const require = createRequire(import.meta.url);
 const { createStore } = require("../apps/docStore.cjs");
@@ -30,10 +43,15 @@ const M = require("./vendor/model.cjs");
 const { createSupportService } = require("./vendor/service.cjs");
 const { createIdeasService, IdeaError } = require("./vendor/ideas.cjs");
 const { createIdeasTeam } = require("./vendor/ideasTeam.cjs");
+const { eraseUserFromSupport } = require("./vendor/erasure.cjs");
+const { eraseUserFromIdeas } = require("./vendor/ideasErasure.cjs");
+const { createNotificationMailer } = require("../apps/fb/notifyEmail.cjs");
+const { appOrigin } = require("../apps/fb/appUrls.cjs");
 
 export const SUPPORT_COLLECTIONS = Object.freeze({
   SupportRequest: "app_support_requests", SupportMessage: "app_support_messages",
   Idea: "app_ideas", IdeaVote: "app_idea_votes", IdeaTag: "app_idea_tags", IdeaComment: "app_idea_comments", IdeaNote: "app_idea_notes",
+  NotificationEmail: "app_notification_emails", // lib/notifyEmail.js queue (999s_support_mail_deletion.sql)
 });
 
 const isPlatformAdmin = (p) => p?.role === "platform_admin" || p?.role === "platformAdmin";
@@ -74,8 +92,49 @@ function virtuals() {
         return null;
       },
     },
-    // The hourly "N new ..." bell entries: written through the notifier (staff_notifications, deduplicated by id).
-    Notification: { get: async () => null, query: async () => [] },
+    // Bell entries (staff_notifications): the hourly "N new ..." entries are read and raised in place; erasure.js
+    // deletes the entries of a request (record_id). New entries are written through the notifier.
+    Notification: notificationVirtual(),
+  };
+}
+
+const NOTIFICATION_FIELDS = ["title", "body", "link", "record_id", "sub_account_id", "read"];
+const asNotification = (r) => (r ? {
+  id: r.id, user_id: r.user_id, sub_account_id: r.sub_account_id, sub_account_name: r.sub_account_name, agency_id: r.agency_id, type: r.type, title: r.title,
+  body: r.body, link: r.link, record_id: r.record_id, contact_id: r.contact_id, read: r.read, created_at: r.created_at?.toISOString?.() || r.created_at,
+} : null);
+/** Firestore `Notification` over staff_notifications, for the support / board entries only (types support_* / suggestion_*). */
+function notificationVirtual() {
+  const OURS = "(type LIKE 'support%' OR type LIKE 'suggestion%')";
+  return {
+    async get(id, db) {
+      const { rows } = await db.query(`SELECT * FROM staff_notifications WHERE id = $1 AND ${OURS}`, [String(id)]);
+      return asNotification(rows[0]);
+    },
+    async query(filters, limit, db) {
+      const eq = (f) => filters.find((x) => x.field === f && x.op === "==")?.value;
+      const rec = eq("record_id");
+      if (rec === undefined || filters.some((x) => !["record_id", "user_id"].includes(x.field) || x.op !== "==")) return [];
+      const uid = eq("user_id");
+      const { rows } = await db.query(
+        `SELECT * FROM staff_notifications WHERE record_id = $1 AND ($2::text IS NULL OR user_id = $2) AND ${OURS} ORDER BY created_at LIMIT $3`,
+        [String(rec), uid === undefined ? null : String(uid), Math.min(Number(limit) || 200, 1000)],
+      );
+      return rows.map(asNotification);
+    },
+    async write(op, db) {
+      if (op.type === "delete") {
+        await db.query(`DELETE FROM staff_notifications WHERE id = $1 AND ${OURS}`, [String(op.id)]);
+        return null;
+      }
+      const data = op.data || {};
+      const keys = NOTIFICATION_FIELDS.filter((k) => Object.hasOwn(data, k));
+      if (!keys.length) return null;
+      const sets = keys.map((k, i) => `${k} = $${i + 2}`);
+      await db.query(`UPDATE staff_notifications SET ${sets.join(", ")}, updated_at = now() WHERE id = $1 AND ${OURS}`,
+        [String(op.id), ...keys.map((k) => (k === "read" ? data[k] === true : data[k] ?? null))]);
+      return null;
+    },
   };
 }
 
@@ -139,6 +198,38 @@ function ideaFiles(cfg) {
   };
 }
 
+/**
+ * Suggestion screenshots stored before the cutover: the importer turned their Firebase token links into unsigned
+ * /api/v1/files/suggestions/... links, which /v1/files serves to platform admins only. In every `ideas` answer such a
+ * screenshot ({ path: "suggestions/...", url without a signature }) gets a long-lived signed link, as new ones have.
+ */
+export function signShots(value, cfg, depth = 0) {
+  if (!cfg?.secret || depth > 8 || !value || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    for (const x of value) signShots(x, cfg, depth + 1);
+    return value;
+  }
+  if (typeof value.url === "string" && !/[?&]sig=/.test(value.url)) {
+    // The answers show { url } only; the stored documents also carry { path }.
+    let p = typeof value.path === "string" ? value.path : null;
+    const m = !p && /^(?:https?:\/\/[^/]+)?(?:\/api)?\/v1\/files\/(suggestions\/[^?#]+)$/.exec(value.url);
+    if (m) { try { p = m[1].split("/").map(decodeURIComponent).join("/"); } catch { p = null; } }
+    if (p && p.startsWith("suggestions/") && !p.split("/").includes("..")) value.url = signPath(cfg, p, { ttlS: 10 * 365 * 86400, absolute: false }).url;
+  }
+  for (const x of Object.values(value)) if (x && typeof x === "object") signShots(x, cfg, depth + 1);
+  return value;
+}
+
+/** The e-mail service of the support callables: config.supportEmail (tests), else the VPS send path (null without SES). */
+function emailOf(pool, config, env) {
+  if (config.supportEmail !== undefined) return config.supportEmail;
+  try {
+    return createMarketingContext({ pool, config, env }).email;
+  } catch {
+    return null;
+  }
+}
+
 /* ---- the two callables ------------------------------------------------------------------------------------------ */
 
 const SUPPORT_PER_MINUTE = { config: 30, list: 60, get: 90, messages: 60, file: 120, create: 4, reply: 10, solve: 20 };
@@ -152,10 +243,11 @@ const IDEAS_BUCKET = { unvote: "vote", unfollow: "follow", popular_tags: "list",
 
 export function createSupportCallables({ pool, config = {}, env = process.env }) {
   const store = supportStore(pool);
-  const notifier = createNotifier(() => store);
+  const notifier = createNotifier(() => store, { queueEmails: true });
   const cfg = config.files || filesConfig(env, config);
   const audit = (entry) => writeAudit(pool, entry).catch(() => null);
-  const support = createSupportService({ db: store, notifier, files: supportFiles(cfg), mailer: null, audit });
+  const mailer = supportMailer({ email: emailOf(pool, config, env), env });
+  const support = createSupportService({ db: store, notifier, files: supportFiles(cfg), mailer, audit });
   const board = createIdeasService({ db: store, notifier, files: ideaFiles(cfg) });
   const team = createIdeasTeam({ db: store, board, audit });
   const day = (bucket, key, limit, opts) => dailyLimit(pool, bucket, key, limit, opts);
@@ -253,7 +345,8 @@ export function createSupportCallables({ pool, config = {}, env = process.env })
     if (limit) await perMinute(pool, `${kind}_${BUCKET[action] || action}`, uid, limit);
     const caller = { uid, token: token || {}, profile };
     try {
-      return await fn({ viewer: { uid, isAdmin }, caller, profile, data, userAgent });
+      const out = await fn({ viewer: { uid, isAdmin }, caller, profile, data, userAgent });
+      return kind === "ideas" ? signShots(out, cfg) : out;
     } catch (err) {
       if (err instanceof M.SupportError || err instanceof IdeaError || err?.name === "IdeaError" || err?.name === "SupportError") throw new CallError(err.code, err.message, err.details);
       throw err;
@@ -280,4 +373,56 @@ export function supportRoutes(api, { pool, HttpError, config = {} }) {
       }
     });
   }
+}
+
+/* ---- e-mails waiting in the queue (the minute job of functions/src/lib/notifyEmail.js) ---------------------------- */
+
+/** Sends what is waiting in app_notification_emails once. -> notifyEmail flush() counts. */
+export function flushSupportEmails(pool, { email, env = process.env, now } = {}) {
+  const mailer = createNotificationMailer({
+    db: supportStore(pool), send: notificationSender({ email }), appOrigin: () => appOrigin(env), ...(now ? { now } : {}),
+    logger: { warn: (m) => console.warn(m), error: (m) => console.error(m), info: () => {} },
+  });
+  return mailer.flush();
+}
+
+/** Worker: queued support / suggestion e-mails every minute; sent or expired documents removed after 14 days (Firestore TTL). */
+export function startSupportMailWorker(pool, { config = {}, env = process.env, log = () => {} } = {}) {
+  const email = emailOf(pool, config, env);
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const out = await flushSupportEmails(pool, { email, env });
+      if (out.emails || out.failed) log(`[support] notification e-mails ${JSON.stringify(out)}`);
+    } catch (err) {
+      log(`[support] notification e-mails failed: ${err.message}`);
+    } finally {
+      busy = false;
+    }
+  };
+  const tidy = () => pool.query("DELETE FROM app_notification_emails WHERE doc ? 'expires_at' AND (doc->>'expires_at')::timestamptz < now()").catch((e) => log(`[support] tidy: ${e.message}`));
+  const t1 = setInterval(tick, 60000);
+  const t2 = setInterval(tidy, 60 * 60000);
+  t1.unref?.();
+  t2.unref?.();
+  return { tick, stop() { clearInterval(t1); clearInterval(t2); } };
+}
+
+/* ---- data rights: a deleted login leaves support and the suggestions board ---------------------------------------- */
+
+/**
+ * support/erasure.js + agency/ideasErasure.js on the VPS rows, plus the person's queued notification e-mails. Safe to
+ * repeat (finds nothing the second time). A screenshot that cannot be removed fails the call (the caller repeats it).
+ */
+export async function eraseLoginFromSupport(pool, uid, { files = null, env = process.env } = {}) {
+  if (!uid || typeof uid !== "string") return { ideas: null, support: null, notification_emails: 0 };
+  const store = supportStore(pool);
+  const cfg = files || filesConfig(env);
+  const removeFile = cfg?.dir ? (path) => removeObject(cfg, path) : null;
+  const ideas = await eraseUserFromIdeas(store, uid, { removeFile });
+  const support = await eraseUserFromSupport(store, uid, { removeFile });
+  const mails = await pool.query("DELETE FROM app_notification_emails WHERE doc->>'user_id' = $1", [uid]);
+  return { ideas, support, notification_emails: mails.rowCount };
 }

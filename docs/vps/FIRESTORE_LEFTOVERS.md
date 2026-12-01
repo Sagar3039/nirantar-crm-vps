@@ -187,9 +187,50 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | Suggestions board (`ideas` callable) | Firebase callable | `POST /v1/callables/ideas` (vendored ideas / ideasTeam, tables `app_idea*`) |
 | Notification bell | Firestore only | Firestore + `/v1/notifications` merged (see above) |
 
-Open there: support e-mails to the platform team / agency are not sent on the VPS (bell entries are); the account-deletion
-clean-up of support / ideas data (`support/erasure.js`, `ideasErasure.js`) is not ported; screenshots from before the
-cutover show only if the storage mirror copied `support/` and `suggestions/`.
+Support / suggestions e-mails (done, `server/src/support/mail.js`): every e-mail Firebase sends goes out from the VPS
+through the SES send path, platform sender (`EMAIL_FROM`, no-reply@frannest.com), same template (`emailLayout`) and texts:
+
+| E-mail | Firebase | VPS |
+| --- | --- | --- |
+| New request to the support address (`platform_config.support_contact.email`, Reply-To requester) + "We got your request" copy to the requester | `support/api.js` mailSupport | `supportMailer` (the service's `mailer`), sent at once |
+| Answer / status change to the requester (`support_reply`, `support_status`), suggestion updates / answers to followers (`suggestion_update`, `suggestion_answer`) | `lib/notify.js` -> `NotificationEmail` -> minute job | the support notifier runs in queue mode (`createNotifier(..., { queueEmails: true })`): `NotificationEmail` documents in `app_notification_emails` (migration `999s_support_mail_deletion.sql`), sent by the worker every minute (`startSupportMailWorker`, vendored `createNotificationMailer`: same e-mail switches incl. "off by default" for suggestions, 10-minute digest, retries, access re-check); kept 14 days |
+
+Bell entries stay in `staff_notifications`; for these types the bell row carries no `email_status` (no plain-text
+duplicate from the dispatcher), a repeated id replaces the entry and makes it unread again (Firestore `set()`), and the
+e-mail is queued even when the bell is switched off (as Firebase). Firebase sends no separate support e-mail to agency
+owners either. Without SES nothing is sent and nothing fails.
+
+Screenshots from before the cutover (done): support screenshots are read by their stored storage path from the VPS disk,
+so they show once the storage mirror is copied (`migration/importer/files-to-vps.sh` copies the whole bucket incl.
+`support/` and `suggestions/`; they were private on Firebase, so there is no token URL to fall back to). Suggestion
+screenshots: the importer rewrote their Firebase token links to unsigned `/api/v1/files/suggestions/...` links, which
+`/v1/files` serves to platform admins only; every `ideas` answer now re-signs such links (`signShots`, 10-year
+signature like new uploads), so everyone sees them from the mirror. A file missing from the mirror shows as broken
+(the importer report's `missingPaths` lists them).
+
+Account deletion on the VPS (done, `server/src/billing/accountDeletion.js`, `purge.js`):
+
+- Requests: workspace deletion (agency 24 h, `SUB_ACCOUNT_UNDO_HOURS`; workspace admin 7 days,
+  `SELF_DELETION_GRACE_DAYS`) as before; agency deletion (`accountDeletion` agency_status / request_agency /
+  undo_agency, 14 days, `AGENCY_DELETION_GRACE_DAYS`) now on the VPS too: `account_deletion_requests`, audit entries,
+  bell + e-mail to the owners. `delete_login` stays Firebase (Auth).
+- Purge: the daily billing sweep runs `deletionSweep` (scheduled worker job). Dry run unless `BILLING_PURGE=on`. It
+  never purges before `purge_at`, and refuses rows whose recorded window is shorter than the rule (24 h / 7 days /
+  14 days) or has no request time. Apply: `purge_started_at` stamped first (no undo after that, resumable), every
+  table with `sub_account_id` (contacts, conversations, files rows, records, workflows, support requests / messages,
+  queued e-mails, ...) is emptied, then the folders `accounts/<id>/`, `exports/<id>/`, `support/<id>/`; billing usage,
+  wallet, invoices and the audit log are kept (as Firebase); audit entries `subaccount.purge_started` /
+  `subaccount.purged` / `agency.purge_started` / `agency.purged`. Agency purge as Firebase: platform admins untouched,
+  people with a role in another agency's sub-account kept and moved there, everyone else leaves support (requests
+  deleted) and the board (posts / comments anonymous, votes and screenshots gone) and their profile goes (their
+  Firebase Auth logins are listed in the audit metadata as `auth_logins_left`).
+- Deletions done on Firebase while tenancy is served there: a sub-account still scheduled arrives with the tenancy
+  reload and is purged by the sweep. One Firebase already purged (documents gone) is found by
+  `node migration/importer/firebase-deletions.mjs <export dir with SubAccount, Agency, Users> [--apply]` (dry run by
+  default; refuses a partial export): missing sub-accounts get a fresh 24 h window, missing agencies 14 days, missing
+  logins leave support / the board and their VPS profile goes. Owner step, after each Firebase deletion until tenancy
+  moves to the VPS.
+- Not on Firebase either: a per-contact "data rights" erasure (contacts are deleted through the Recycle Bin).
 
 ## Still open, in order of impact
 

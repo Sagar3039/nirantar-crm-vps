@@ -3,16 +3,23 @@
  * (201_workflows.sql, the table the VPS bell reads), with email_status 'pending' when the person's email switches
  * say so (lib/notifyEmail.js wantsEmail; the email module sends pending copies). Same skip rules as Firebase: gone /
  * inactive people, notifications.in_app === false, notifications[opts.pref] === false. Never throws.
+ *
+ * createNotifier(getDb, { queueEmails: true }) (customer support + suggestions board, src/support): the Firebase
+ * behaviour in full. The e-mail is queued as a NotificationEmail document in getDb() (notifyEmail.cjs
+ * queueNotificationEmail: the Firebase template, digest window, per-event id opts.email.id, "platform" sender) and
+ * sent by its flush job, also when the bell is switched off; the bell row then has no email_status (the plain-text
+ * staff e-mail of the dispatcher would be a second copy). A second write with the same id REPLACES the bell entry
+ * (Firestore set(): a second answer on a request shows again, unread), as functions/src/lib/notify.js does.
  */
 "use strict";
-const { wantsEmail } = require("./notifyEmail.cjs");
+const { wantsEmail, queueNotificationEmail } = require("./notifyEmail.cjs");
 
 const safeId = (s) => String(s || "").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 300);
 const isActive = (u) => Boolean(u) && (u.status || "active") === "active";
 const ADMIN_ROLES = ["sub_account_admin", "sub_account_owner", "subaccount_admin"];
 const AGENCY_OWNER_ROLES = ["agency_owner", "agency_admin", "admin", "owner"];
 
-function createNotifier(getDb) {
+function createNotifier(getDb, { queueEmails = false } = {}) {
   const db = () => (typeof getDb === "function" ? getDb() : getDb);
   const pool = () => db().pool;
 
@@ -27,12 +34,21 @@ function createNotifier(getDb) {
       const user = typeof opts.user === "object" && opts.user ? opts.user : await loadUser(uid);
       if (!isActive(user)) return false;
       const prefs = user.notifications && typeof user.notifications === "object" ? user.notifications : {};
-      if (prefs.in_app === false || (opts.pref && prefs[opts.pref] === false)) return false;
-      const email = opts.email !== false && wantsEmail(user, entry.type);
+      if (opts.pref && prefs[opts.pref] === false) return false;
+      if (queueEmails && opts.email !== false) {
+        const link = cleanLink(entry.link) || "/notifications";
+        await queueNotificationEmail(db(), { ...user, uid }, { ...entry, link }, dedupeId ? safeId(dedupeId) : null, opts.email && typeof opts.email === "object" ? opts.email : {});
+      }
+      if (prefs.in_app === false) return false;
+      const email = !queueEmails && opts.email !== false && wantsEmail(user, entry.type);
       const id = safeId(dedupeId || `${entry.type}_${entry.record_id || Date.now()}_${uid}`);
       const { rowCount } = await pool().query(
         `INSERT INTO staff_notifications (id, user_id, sub_account_id, sub_account_name, agency_id, type, title, body, link, record_id, contact_id, email_status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (id) DO NOTHING`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (id) DO ${queueEmails
+    ? `UPDATE SET sub_account_id = EXCLUDED.sub_account_id, sub_account_name = EXCLUDED.sub_account_name, agency_id = EXCLUDED.agency_id, type = EXCLUDED.type,
+         title = EXCLUDED.title, body = EXCLUDED.body, link = EXCLUDED.link, record_id = EXCLUDED.record_id, contact_id = EXCLUDED.contact_id,
+         read = false, read_at = NULL, created_at = now(), updated_at = now() WHERE staff_notifications.user_id = EXCLUDED.user_id`
+    : "NOTHING"}`,
         [id, uid, entry.sub_account_id || null, String(entry.sub_account_name || ""), entry.agency_id || null, String(entry.type || "workflow"),
           String(entry.title || "").slice(0, 300), String(entry.body || "").slice(0, 2000), entry.link || null, entry.record_id || null, entry.contact_id || null, email ? "pending" : null],
       );

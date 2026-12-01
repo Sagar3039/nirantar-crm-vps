@@ -30,6 +30,7 @@ import { startAppsWorker } from "./apps/register.js";
 import { startHeartbeat } from "./ops/status.js";
 import { messagingJobHandlers, startMessagingWorker } from "./conversations/messagingRegister.js";
 import { startPhoneHealth } from "./phone/health.js";
+import { startSupportMailWorker } from "./support/index.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -64,7 +65,8 @@ scheduled.start();
 const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] ${m}`) });
 const messaging = startMessagingWorker(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }); // MSG91 queue, recordings sweep, text recovery, domain checks
 const admin = startAdminWorker(pool, { log: (m) => console.warn(m), config: loadConfig() }); // audit retention, report roll-ups, export cleanup
-const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices
+const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices (+ the account deletion sweep)
+const supportMail = startSupportMailWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // support / suggestion notification e-mails
 
 // Sites: custom domains re-verified every 15 minutes (pending until their DNS points here; verified ones once a day).
 const domainSweep = startDomainSweep(pool, { resolver: dnsPromises, targets: sitesConfig().domainTargets, log: (m) => console.warn(`[sites] ${m}`) });
@@ -89,6 +91,7 @@ const shutdown = async () => {
   phoneHealth.stop();
   calendarWorker.stop();
   billing.stop();
+  supportMail.stop();
   messaging.stop();
   admin.stop();
   appsWorker.stop();

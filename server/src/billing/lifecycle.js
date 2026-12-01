@@ -25,7 +25,7 @@ import { getAccount, saveAccount, logEvent, priceBook, accountFromRow, agencyKey
 import { createInvoice, invoiceIdFor, listInvoices } from "./invoices.js";
 import { syncBillingLock } from "./locks.js";
 import { queueNotice } from "./notices.js";
-import { purgeAgency, purgeSubAccount } from "./purge.js";
+import { purgeAgency } from "./purge.js";
 
 const DAY = core.DAY;
 const DUE_STATUSES = ["active", "trialing", "past_due", "paused"];
@@ -144,7 +144,7 @@ export async function renewAccount(pool, key, now = Date.now(), ctx = {}) {
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 /** Retention reminders / purge scheduling of one locked agency account (port of lifecycle.tick, agency part). */
-async function retentionStep(pool, acc, now, ctx, purgeEnabled, log) {
+async function retentionStep(pool, acc, now, ctx, purgeEnabled, log, files = null) {
   return withTx(pool, ACTOR, async (tx) => {
     const cur = await getAccount(tx, acc.id, { forUpdate: true });
     if (!cur || !core.PURGEABLE_STATUSES.includes(cur.status) || cur.scope !== "agency") return null;
@@ -182,7 +182,10 @@ async function retentionStep(pool, acc, now, ctx, purgeEnabled, log) {
     return "reminder";
   }).then(async (r) => {
     if (r === "purge_due" && purgeEnabled) {
-      const out = await purgeAgency(pool, acc.owner_id, { log });
+      // Logins the purge removes leave support and the suggestions board too (lifecycle.purgeAgency). Imported here,
+      // not at the top: src/support pulls in the e-mail module, which needs the billing hooks.
+      const { eraseLoginFromSupport } = await import("../support/index.js");
+      const out = await purgeAgency(pool, acc.owner_id, { log, files, eraseLogin: (uid) => eraseLoginFromSupport(pool, uid, { files }) });
       await logEvent(pool, out.complete ? "agency.purged" : "agency.purge_partial", acc, out);
       return out.complete ? "purged" : "purge_due";
     }
@@ -191,12 +194,13 @@ async function retentionStep(pool, acc, now, ctx, purgeEnabled, log) {
 }
 
 /**
- * The whole sweep. opts: { now, purge (bool, default env BILLING_PURGE=on), brand, appUrl, pageSize, log }.
+ * The whole sweep. opts: { now, purge (bool, default env BILLING_PURGE=on), brand, appUrl, pageSize, log, files (the
+ * files store config: a purge removes the workspace's folders too) }.
  * -> counts (and per-account results for the admin "run sweep" button).
  */
-export async function billingSweep(pool, { now = Date.now(), purge = process.env.BILLING_PURGE === "on", brand, appUrl, pageSize = 500, log = () => {} } = {}) {
+export async function billingSweep(pool, { now = Date.now(), purge = process.env.BILLING_PURGE === "on", brand, appUrl, pageSize = 500, log = () => {}, files = null } = {}) {
   const ctx = { brand, appUrl };
-  const out = { checked: 0, results: [], locks: 0, retention: {}, trial_notices: 0, low_balance: 0, sub_accounts_purged: 0, sub_accounts_purge_due: 0, errors: 0 };
+  const out = { checked: 0, results: [], locks: 0, retention: {}, trial_notices: 0, low_balance: 0, sub_accounts_purged: 0, sub_accounts_purge_due: 0, agencies_purged: 0, agencies_purge_due: 0, deletion_refused: 0, errors: 0 };
   // 1. renewals / dunning / cancel at period end
   let after = "";
   for (;;) {
@@ -238,7 +242,7 @@ export async function billingSweep(pool, { now = Date.now(), purge = process.env
     try {
       if (await syncBillingLock(pool, acc.id, now)) out.locks++;
       if (core.PURGEABLE_STATUSES.includes(acc.status)) {
-        const r = await retentionStep(pool, acc, now, ctx, purge, log);
+        const r = await retentionStep(pool, acc, now, ctx, purge, log, files);
         if (r) out.retention[r] = (out.retention[r] || 0) + 1;
       }
     } catch (err) {
@@ -246,20 +250,21 @@ export async function billingSweep(pool, { now = Date.now(), purge = process.env
       log(`[billing] retention ${acc.id}: ${err.message}`);
     }
   }
-  // 3. sub-accounts waiting to be deleted
-  const pend = await pool.query("SELECT id, agency_id, data FROM sub_accounts WHERE lifecycle_status = 'pending_deletion'");
-  for (const s of pend.rows) {
-    const at = Date.parse(s.data?.purge_at || "");
-    if (!(Number.isFinite(at) && at <= now)) continue;
-    if (!purge) { out.sub_accounts_purge_due++; continue; }
-    try {
-      const r = await purgeSubAccount(pool, s.id, { log });
-      if (r.complete) out.sub_accounts_purged++;
-      await logEvent(pool, r.complete ? "sub_account.purged" : "sub_account.purge_partial", { id: `sub_${s.id}`, agency_id: s.agency_id }, r);
-    } catch (err) {
-      out.errors++;
-      log(`[billing] purge ${s.id}: ${err.message}`);
-    }
+  // 3. sub-accounts whose undo window passed, agencies whose owner asked for deletion (src/billing/accountDeletion.js:
+  //    grace checked, audited; without purge a dry run that only counts them)
+  try {
+    const { deletionSweep } = await import("./accountDeletion.js");
+    const d = await deletionSweep(pool, { now, apply: purge, files, log });
+    out.sub_accounts_purged = d.sub_accounts.purged.length;
+    out.sub_accounts_purge_due = purge ? d.sub_accounts.partial.length : d.sub_accounts.due.length;
+    out.agencies_purged = d.agencies.purged.length;
+    out.agencies_purge_due = purge ? d.agencies.partial.length : d.agencies.due.length;
+    out.deletion_refused = d.sub_accounts.refused.length + d.agencies.refused.length;
+    for (const r of d.sub_accounts.results) await logEvent(pool, r.complete ? "sub_account.purged" : "sub_account.purge_partial", { id: `sub_${r.id}`, agency_id: r.agency_id }, { complete: r.complete, deleted: r.deleted, blocked: r.blocked });
+    for (const r of d.agencies.results) await logEvent(pool, r.complete ? "agency.purged" : "agency.purge_partial", { id: `agency_${r.agency_id}`, agency_id: r.agency_id }, r);
+  } catch (err) {
+    out.errors++;
+    log(`[billing] deletion sweep: ${err.message}`);
   }
   // 4. empty wallets that pause sending: one notice per account and month
   const empty = await pool.query("SELECT * FROM billing_accounts WHERE balance_micros <= 0 AND coalesce((doc->'wallet'->>'block_on_empty')::boolean, true) AND status IN ('active', 'trialing', 'past_due') AND scope = 'agency'");
