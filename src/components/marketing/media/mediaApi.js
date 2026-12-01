@@ -15,7 +15,7 @@ import { auth, db, functions, getStorageInstance } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import {
   usesPgMarketing, pgOwnerOf, pgMediaLibrary, pgMediaStatus, pgCreateFolder, pgUpdateFolder, pgDeleteFolder, pgUpdateFile, pgDeleteFile, pgDownloadLink,
-  pgUploadMediaFile, pgReplaceMediaFile,
+  pgUploadMediaFile, pgReplaceMediaFile, pgStorageUsage,
 } from "@/lib/marketingApi";
 import {
   ROOT_FOLDER, SIZE_LIMITS, cleanName, contentTypeOf, fileType, formatBytes, matchesAccept as modelMatchesAccept, sizeOf,
@@ -295,6 +295,11 @@ export const mediaCall = (accountId, action, data = {}) => {
   if (accountId && usesPgMarketing(accountId)) {
     if (action === "status") return pgMediaStatus(accountId);
     if (action === "download_link") return pgDownloadLink(accountId, data.fileId);
+    // Settings > Media Storage Usage: every stored file of the sub-account (server/src/files/usage.js) + the plan limit.
+    if (action === "usage") {
+      return Promise.all([pgStorageUsage(accountId), pgMediaStatus(accountId).catch(() => null)])
+        .then(([usage, status]) => ({ ...usage, limitBytes: usage?.limitBytes ?? status?.limitBytes ?? null }));
+    }
     return Promise.reject(new Error("This Media Storage option isn't available on the new server yet."));
   }
   return call("mediaLibrary", { accountId, action, ...data });
