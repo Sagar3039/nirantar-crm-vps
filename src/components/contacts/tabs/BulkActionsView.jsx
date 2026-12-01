@@ -485,8 +485,9 @@ function Recipients({ view, accountId }) {
     let alive = true;
     setRows(null);
     if (accountOnVps(accountId)) {
-      // VPS: the job's recipient rows (server/src/conversations/bulk.js)
-      vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/messaging/bulk/${encodeURIComponent(view.id)}/recipients`)
+      // VPS: the job's recipient rows (bulk email: server/src/email/routes.js; SMS / WhatsApp: server/src/conversations/bulk.js)
+      const kind = view.type === "send_email" ? "email" : "messaging";
+      vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/${kind}/bulk/${encodeURIComponent(view.id)}/recipients`)
         .then((r) => { if (alive) setRows(r.recipients || []); })
         .catch(() => { if (alive) setRows([]); });
       return () => { alive = false; };
@@ -496,7 +497,7 @@ function Recipients({ view, accountId }) {
       .catch(() => { if (alive) setRows([]); });
     return () => { alive = false; };
   }, [view.id, accountId]);
-  const list = (rows || []).filter((r) => filter === "all" || (filter === "sent" ? r.status === "sent" : filter === "failed" ? r.status === "failed" || r.delivery_status === "undelivered" : r.status === filter));
+  const list = (rows || []).filter((r) => filter === "all" || (filter === "sent" ? r.status === "sent" : filter === "failed" ? r.status === "failed" || r.delivery_status === "undelivered" || r.bounced === true : r.status === filter));
   const download = () => {
     const lines = [["Contact", "Phone", "Email", "Status", "Delivery", "Opened", "Clicked", "Replied", "Reason"]];
     for (const r of rows || []) lines.push([r.contact_name || "", r.phone || "", r.email || "", r.status || "", r.delivery_status || (r.delivered ? "delivered" : ""), r.opened ? "yes" : "", r.clicked ? "yes" : "", r.replied ? "yes" : "", r.error || ""]);

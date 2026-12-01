@@ -12,6 +12,7 @@ import * as M from "../lib/importModel.js";
 import { insertContact, updateContact, softDeleteContacts, restoreContacts, purgeContacts, rememberTags } from "../repo/contacts.js";
 import { createHash } from "node:crypto";
 import { OPPORTUNITY_JOB_HANDLERS } from "./opportunityHandlers.js";
+import { RESCORE_JOB_HANDLERS } from "../scoring/index.js";
 
 const MISSING = "Contact no longer exists (deleted, or not in this sub-account)";
 const NOT_IN_BIN = "No longer in the Recycle Bin";
@@ -352,4 +353,5 @@ export const JOB_HANDLERS = {
   contacts_import: { run: importContacts, chunk: 250 },
   companies_import: { run: importCompanies, chunk: 250 },
   ...OPPORTUNITY_JOB_HANDLERS,
+  ...RESCORE_JOB_HANDLERS, // contacts_rescore: "Recompute scores" (src/scoring/index.js)
 };

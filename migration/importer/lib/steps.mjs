@@ -14,13 +14,15 @@
  *                  CallRecording           -> call_recordings (repo.upsertCallRecordingDoc, legal holds kept)
  *                  TriggerLink             -> trigger_links (counters; clicks are not copied)
  *                  SmsProviderConfig / DltRegistry / DltTemplate -> sms_provider_configs (key + token sealed) / dlt_registry / dlt_templates
- *                  EmailSettings (from / name / reply-to only, no keys) / EmailDomain (re-verified on the VPS) -> email_sender_settings / email_domains
+ *                  EmailSettings (from / name / reply-to, mode; a workspace's own SendGrid key / AWS keys sealed with
+ *                                             CREDENTIALS_KEY) / EmailDomain (re-verified on the VPS) -> email_sender_settings / email_domains
  *   workflows      Automation              -> automations (+ automation_secrets for inbound-webhook secrets, never in doc)
  *                  AutomationVersion       -> automation_versions
  *                  AutomationRun           -> automation_runs: active runs (running / waiting) only, unless --all-runs
  *   opportunities  Pipeline, Deal (+ legacy Opportunity), OpportunityView -> pipelines, deals, opportunity_views
- *   intake         Form, CustomField, MetaConnection, LeadAdsForm -> forms, custom_field_defs, lead_ads_pages (Page token
- *                  sealed with CREDENTIALS_KEY), lead_ads_forms
+ *   intake         Form, CustomField, MetaConnection, LeadAdsForm, LeadAdsLead -> forms, custom_field_defs, lead_ads_pages
+ *                  (Page token sealed with CREDENTIALS_KEY), lead_ads_forms (form -> field mapping; a newer VPS save is
+ *                  kept), lead_ads_leads (lead log / dedupe keys, never queued)
  *                                             (server/src/repo/intake.js upsert*Doc)
  */
 import { readCollection } from "./ndjson.mjs";
@@ -33,7 +35,7 @@ import { upsertSmsProviderDoc, upsertDltRegistryDoc, upsertDltTemplateDoc } from
 import { upsertTriggerLinkDoc } from "../../../server/src/conversations/triggerLinks.js";
 import { upsertEmailSettingsDoc, upsertEmailDomainDoc } from "../../../server/src/email/identities.js";
 import { engine } from "../../../server/src/workflows/engine.js";
-import { upsertFormDoc, upsertCustomFieldDoc, upsertLeadAdsPageDoc, upsertLeadAdsFormDoc } from "../../../server/src/repo/intake.js";
+import { upsertFormDoc, upsertCustomFieldDoc, upsertLeadAdsPageDoc, upsertLeadAdsFormDoc, upsertLeadAdsLeadDoc } from "../../../server/src/repo/intake.js";
 
 export const MORE_STEPS = ["activities", "conversations", "workflows", "opportunities", "intake"];
 
@@ -237,6 +239,7 @@ export async function loadConversations({ dir, client, ctx, report, usable, allo
     if (client) await upsertDltTemplateDoc(client, r.id, { ...doc, sub_account_id: s.sub, created_at: toIso(doc.created_at), updated_at: toIso(doc.updated_at) });
     return { sub: s.sub };
   });
+  const emailBox = client && usable("EmailSettings") === "ok" && credentialsKey ? createSecretBox(credentialsKey) : null;
   await each("EmailSettings", async (r, doc) => {
     const k = text(doc.sub_account_id);
     if (!k) return { reject: "missing sub_account_id" };
@@ -247,7 +250,8 @@ export async function loadConversations({ dir, client, ctx, report, usable, allo
       const s = scopeOf(doc, ctx);
       if (s.reject || s.skip) return s;
     }
-    if (client) await upsertEmailSettingsDoc(client, { ...doc, sub_account_id: k, updated_at: toIso(doc.updated_at) });
+    if (client && !emailBox && (doc.api_key || doc.ses?.access_key_id || doc.ses?.secret_access_key)) throw new Error("CREDENTIALS_KEY is not set: own email keys cannot be stored.");
+    if (client) await upsertEmailSettingsDoc(client, { ...doc, sub_account_id: k, updated_at: toIso(doc.updated_at) }, { box: emailBox });
     return { sub: isDefaultKey(k) ? null : k };
   });
   await each("EmailDomain", async (r, doc) => {
@@ -579,6 +583,8 @@ export async function loadIntake({ dir, client, ctx, report, usable, allowPartia
     ["CustomField", (id, d) => upsertCustomFieldDoc(client, id, { ...d, name: d.name || d.field_name || d.label }), { needSub: false }],
     ["MetaConnection", (id, d) => upsertLeadAdsPageDoc(client, d.page_id || id, d, { box: pageBox }), { needSub: true }],
     ["LeadAdsForm", (id, d) => upsertLeadAdsFormDoc(client, id, d), { needSub: true }],
+    // the lead log + dedupe keys (nothing is queued for processing on the VPS: repo/intake.js upsertLeadAdsLeadDoc)
+    ["LeadAdsLead", (id, d) => upsertLeadAdsLeadDoc(client, id, d), { needSub: true }],
   ];
   for (const [key, upsert, { needSub }] of plan) {
     const st = (report.collections[key] = newStats());

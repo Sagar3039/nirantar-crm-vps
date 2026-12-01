@@ -7,7 +7,7 @@ import { httpsCallable } from "@/lib/callable";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { db, functions } from "@/lib/firebase";
 import { tenancyBackendIsPostgres, getSubAccountDoc, patchSubAccountSettings } from "@/lib/tenancyApi";
-import { accountOnVps } from "@/lib/vpsRecords";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
 
 const call = async (name, data = {}) => {
   const res = await httpsCallable(functions, name)(data);
@@ -20,11 +20,13 @@ export const getPlatformStatus = () => call("getPlatformStatus", {});
 /** { totalBytes, fileCount, byType } for one sub-account. */
 export const getStorageUsage = (accountId) => call("getStorageUsage", { accountId });
 
-/** Recomputes Contact.score for every contact of the sub-account from SubAccount.scoring_rules. */
-// A sub-account on the VPS: the Cloud Function would write the scores into Firestore contacts, so it is not called
-// (docs/vps/FIRESTORE_LEFTOVERS.md: contact scoring is still open on the VPS).
+/**
+ * Recomputes Contact.score for every contact of the sub-account from SubAccount.scoring_rules. Firebase: done in the
+ * call -> { scanned, updated }. A sub-account on the VPS: a background job (server/src/scoring/index.js, safe for the
+ * largest accounts) -> { queued: true, total, job }; its progress shows under Bulk Actions.
+ */
 export const recomputeContactScores = (accountId) => {
-  if (accountOnVps(accountId)) return Promise.reject(Object.assign(new Error("Recalculating scores isn't available on the new servers yet. New scores apply as contacts change."), { code: "unimplemented" }));
+  if (accountOnVps(accountId)) return vpsRequest("POST", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/scores/recompute`, { body: {} });
   return call("recomputeContactScores", { accountId });
 };
 

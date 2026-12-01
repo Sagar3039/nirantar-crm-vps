@@ -422,7 +422,8 @@ describe("email sender identities", () => {
     assert.equal(st.effective_from, "hello@acme.io");
     // another workspace cannot take a verified domain
     assert.equal((await call("POST", "/v1/callables/createEmailIdentity", "otherOwner", { subAccountId: "S2", domainOrEmail: "acme.io" })).statusCode, 409);
-    assert.equal((await call("POST", "/v1/callables/saveEmailSettings", "agencyOwner", { subAccountId: "S1", mode: "own_ses" })).statusCode, 412);
+    // own AWS keys are offered now (src/email/ownProviders.js): without keys typed or saved the choice is refused
+    assert.equal((await call("POST", "/v1/callables/saveEmailSettings", "agencyOwner", { subAccountId: "S1", mode: "own_ses" })).statusCode, 400);
   });
 });
 

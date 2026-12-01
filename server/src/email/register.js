@@ -4,7 +4,8 @@
  *
  *   createMarketingContext({ pool, config, env })  -> { files, email, apiUrl, ses, mailbox }
  *     config.files / config.emailTransport / config.ses / config.mailbox override the environment (tests: a temp files
- *     dir, the fake transport, a test SNS topic)
+ *     dir, the fake transport, a test SNS topic); config.emailFetch: the fetch of a workspace's own SES / SendGrid
+ *     account (src/email/ownProviders.js, keys sealed with CREDENTIALS_KEY)
  *   marketingPublicRoutes(app, ...)   GET /v1/files/*, /t/o, /t/c, /unsubscribe, POST /hooks/ses-events, mailbox callback
  *   marketingApiRoutes(api, ...)      /v1 files + media + email + mailboxes (signed in)
  *   startEmailWorker({ pool, connect, log })   the dispatcher (campaigns, bulk email, staff notification emails), the
@@ -14,6 +15,8 @@ import { filesConfig } from "../files/store.js";
 import { fileApiRoutes, fileRoutes } from "../files/routes.js";
 import { createEmailService } from "./service.js";
 import { createSesTransport } from "./transport.js";
+import { createOwnProviders } from "./ownProviders.js";
+import { createSecretBox } from "../lib/secretBox.js";
 import { emailPublicRoutes, sesEventsConfig } from "./publicRoutes.js";
 import { emailRoutes } from "./routes.js";
 import { createEmailDispatcher } from "./dispatcher.js";
@@ -24,8 +27,10 @@ import { snsDeps } from "./events.js";
 export function createMarketingContext({ pool, config = {}, env = process.env }) {
   const files = { ...filesConfig(env, { publicApiUrl: config.publicApiUrl, streamSecret: config.streamSecret }), ...(config.files || {}) };
   const transport = config.emailTransport !== undefined ? config.emailTransport : createSesTransport(env);
-  const email = createEmailService({ pool, transport, files, env: { ...env, ...(config.emailEnv || {}) } });
-  return { files, email, apiUrl: files.publicApiUrl, ses: config.ses || sesEventsConfig(env), snsDeps: config.snsDeps || snsDeps, mailbox: config.mailbox || mailboxConfig(env), mailboxFetch: config.mailboxFetch || fetch };
+  const box = createSecretBox(config.credentialsKey || env.CREDENTIALS_KEY || "", { oldKeys: [config.credentialsKeyOld || env.CREDENTIALS_KEY_OLD].filter(Boolean) });
+  const ownProviders = createOwnProviders(pool, { box, fetchImpl: config.emailFetch || fetch });
+  const email = createEmailService({ pool, transport, files, env: { ...env, ...(config.emailEnv || {}) }, ownProviders });
+  return { files, email, ownProviders, apiUrl: files.publicApiUrl, ses: config.ses || sesEventsConfig(env), snsDeps: config.snsDeps || snsDeps, mailbox: config.mailbox || mailboxConfig(env), mailboxFetch: config.mailboxFetch || fetch };
 }
 
 /** Email templates for workflow email steps (services.templates). Other kinds (SMS) are not on this module. */
