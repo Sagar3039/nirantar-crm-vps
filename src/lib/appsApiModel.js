@@ -28,6 +28,7 @@ export const CALLABLE_MODULES = Object.freeze({
   whatsapp: "whatsapp",
   metaSaveAppConfig: "meta", metaAppStatus: "meta", metaConnectUrl: "meta", metaPendingPages: "meta", metaConnectPages: "meta", metaConnections: "meta", metaDisconnect: "meta",
   sendChannelMessage: "meta",
+  leadAds: "meta", // Facebook Lead Ads settings: form -> field mapping, import, retry (server/src/leadAds/api.js)
   socialPlanner: "social",
 });
 

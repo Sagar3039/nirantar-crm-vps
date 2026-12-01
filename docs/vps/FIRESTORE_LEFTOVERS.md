@@ -74,7 +74,7 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | contacts/ContactsTab.jsx, CompaniesTab.jsx | SmartList, Contact, Company across sub-accounts | read / write | open: the agency `/contacts` page (cross-account); account pages use AccountContacts |
 | settings/TasksNotesPanel.jsx | Activity add, tasks / notes lists | read / write | fixed |
 | contacts/tabs/BulkActionsView.jsx | BulkAction delete, recipients | read / write | fixed (SMS / WhatsApp bulk recipients `/messaging/bulk/:id/recipients`) |
-| | CampaignRecipient of an email bulk send | read | open: no VPS route for one bulk email's recipients yet |
+| | CampaignRecipient of an email bulk send | read | fixed (`GET /accounts/:a/email/bulk/:id/recipients`: rows with sent / opened / clicked / bounced, status filter, counts) |
 | lib/bulkActions.js | BulkAction add / update / live, BulkActionBatch, bulkJobs | read / write | fixed |
 | | `useMyRunningBulkActions` (by uid, every sub-account) | read | open: header indicator across sub-accounts |
 | | SubAccount time zone | read | fixed (`readSubAccount`) |
@@ -117,12 +117,12 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | lib/messageInfo.js | CampaignRecipient, BulkAction, Campaign | read | fixed (`GET /message-extras`) |
 | lib/emailService.js, lib/conversationMessaging.js | `sendEmail`, `sendTestEmail` | callable | fixed (`POST /messages/email`, `/email/test`; a Gmail / Outlook mailbox request goes through SES, marked `mailbox_skipped`) |
 | | getEmailStatus, saveEmailSettings, createEmailIdentity, getEmailIdentityStatus | callable | already |
-| | validateSendGridKey, validateSesCredentials | callable | open: own SendGrid / SES keys are not offered on the VPS (platform SES + verified domains) |
+| | validateSendGridKey, validateSesCredentials | callable | fixed (`/v1/callables/*`; `saveEmailSettings` own_ses / own_sendgrid seals the keys with CREDENTIALS_KEY, never returned; sends go through the workspace's own account: `server/src/email/ownProviders.js`) |
 | | platformEmail | callable | Firebase (platform-wide) |
 | Dialer.jsx, DialerTabs.jsx | contact by phone, recent / missed calls, call log | read / write | fixed / already |
 | | SubAccount list | read | Firebase (tenancy) |
 | settings/subaccount/ChatWidgetSettings.jsx | ChatWidget | CRUD | fixed (list) / already (writes) |
-| settings/subaccount/api.js | recomputeContactScores | callable | open: refused for VPS sub-accounts (contact scoring not on the VPS yet) |
+| settings/subaccount/api.js | recomputeContactScores | callable | fixed (`POST /accounts/:a/contacts/scores/recompute`: background job, 1,000 contacts per chunk; the Contact score trigger is a worker outbox handler: `server/src/scoring`) |
 | | getStorageUsage | callable | open: read-only, Firebase Storage numbers |
 | | SubAccount (`loadSubAccount` / `saveSubAccountFields`) | read / write | fixed (`readSubAccount` / `writeSubAccount`) |
 | | getPlatformStatus | read | Firebase (platform-wide) |
@@ -133,7 +133,7 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | marketing/MarketingProspectingView.jsx | Contact by source | read | fixed |
 | marketing/BrandBoardsView.jsx | BrandSettings | read / write | fixed |
 | settings/integrations/LeadAdsFormDialog.jsx | CustomField, Pipeline | read | fixed |
-| | `leadAds` settings callable | callable | open: lead-ads form mapping is still saved on Firebase (ingestion already runs on the VPS) |
+| | `leadAds` settings callable | callable | fixed (`/v1/callables/leadAds` with the meta module flag: forms, saveForm into `lead_ads_forms` which ingestion reads, import, retry, status; `server/src/leadAds/api.js`) |
 | search/NavSearchBar.jsx, GlobalSearchModal.jsx | Contact, Pipeline, legacy Opportunity, Appointment | read | fixed / already |
 | | SubAccount, Users, listSubAccountStaff | read | Firebase (tenancy) |
 | settings/SubAccountPhoneSystem.jsx | SubAccount call settings | read / write | already (VPS uses CallHandlingSection) |
@@ -279,11 +279,29 @@ RECONCILE_DATABASE_URL=... node migration/importer/reconcile-tenancy.mjs <dir> -
    still read the Firestore copy, which the mirror keeps equal; the agency sub-account list and switcher read Firestore.
    Before any further `--only tenancy` reload, run `migration/importer/reconcile-tenancy.mjs` first: a reload replaces
    the VPS rows with the Firestore export, so a failed mirror would undo a VPS-side edit.
-3. **Lead-ads form mapping** (`leadAds` callable), **countdown timer embed**, **contact scoring**
-   (`recomputeContactScores`), **own SendGrid / SES keys**, **email bulk recipients list**, **conversation attachments
-   to Firebase Storage**, **storage usage** numbers.
+3. **Countdown timer embed**, **conversation attachments to Firebase Storage**, **storage usage** numbers. (Lead-ads
+   form mapping, contact scoring, own SendGrid / SES keys and the email bulk recipients list moved to the VPS; see
+   "Lead ads, own email keys" below for the data to load.)
 
 ## Production data for the new tables (owner step)
+
+### Lead ads, own email keys, contact scores
+
+Migration `996_email_own_provider.sql` ships with the release. Then, per live sub-account:
+
+```
+node migration/firestore/export.mjs --sub-account <id> --collections MetaConnection,LeadAdsForm,LeadAdsLead,CustomField,EmailSettings,EmailDomain --full EmailSettings --out <dir>
+migration/importer/to-vps-production.sh <dir> --sub-account <id> --only intake,conversations
+```
+
+* `intake` loads LeadAdsForm (the form -> field mapping, tags, pipeline / stage) into `lead_ads_forms` (a form an admin
+  already saved on the VPS after the document's `updated_at` is kept) and LeadAdsLead into `lead_ads_leads` (lead log
+  and dedupe keys; nothing is queued, a lead still "processing" on Firebase loads as `error` for "Retry failed leads").
+* `conversations` loads EmailSettings: a workspace's (or agency's `agency_default:<agencyId>`) own SendGrid key / AWS
+  keys are sealed with the VPS's CREDENTIALS_KEY; mode "own" documents keep sending through their own account.
+  (`--full EmailSettings` reads the agency records too; they have no sub-account id of their own.)
+* Contact scores: the Contact `score` / `lead_score` fields come in with the contacts (`extra`); after the move press
+  Settings > Manage Scoring > Recompute once (a background job) so every score matches the current rules.
 
 The importer step `records` loads SmartList, SmsTemplate, Snippet, SnippetFolder, workflow Folder, Task,
 CountdownTimer, AdCampaign, Affiliate, VersionSnapshot, ContactFile (contact files from Document), finished

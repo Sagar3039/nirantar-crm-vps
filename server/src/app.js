@@ -55,6 +55,8 @@ import { conversationStatsRoutes } from "./records/conversationStats.js";
 import { conversationEmailRoutes } from "./records/conversationEmail.js";
 import { marketingExtrasRoutes } from "./records/marketingExtras.js";
 import { contactExtraRoutes } from "./records/contactExtras.js";
+import { scoringRoutes } from "./scoring/index.js";
+import { leadAdsApiRoutes } from "./leadAds/api.js";
 
 export class HttpError extends Error {
   constructor(statusCode, code, message) {
@@ -311,6 +313,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     activityRoutes(api, { pool, guard, HttpError }); // tasks / notes / timeline entries the browser writes (src/records/activities.js)
     contactExtraRoutes(api, { pool, guard, HttpError }); // contact Payments tab, activity feed, contact lookup by keys (src/records/contactExtras.js)
     opportunityHistoryRoutes(api, { pool, guard, HttpError }); // Forecast tab stage history (src/records/opportunityHistory.js)
+    scoringRoutes(api, { pool, guard, HttpError }); // "Recompute scores" job (src/scoring/index.js)
+    leadAdsApiRoutes(api, { pool, guard, HttpError, config }); // leadAds callable: lead form settings / mapping, import, retry (src/leadAds/api.js)
     recordRoutes(api, { pool, guard, HttpError }); // smart lists, SMS templates, snippets, workflow folders, tasks, ... (src/records)
 
     /* contacts */

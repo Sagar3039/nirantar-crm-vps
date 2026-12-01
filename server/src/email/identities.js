@@ -8,6 +8,10 @@
  * Verified = SES VerifiedForSendingStatus AND the TXT token in DNS. Unverified domains are re-checked by the worker
  * (startIdentityPoller, every 15 minutes for 7 days) and whenever the page asks.
  *
+ * A workspace may also send through its OWN account (mode "own_ses" with its AWS keys, "own_sendgrid" with its API key;
+ * src/email/ownProviders.js): saveEmailSettings seals the keys with CREDENTIALS_KEY, getEmailStatus only says whether
+ * they are saved, and the validateSendGridKey / validateSesCredentials callables test typed or saved keys.
+ *
  * AWS: the identity calls (ses:CreateEmailIdentity, ses:GetEmailIdentity, ses:DeleteEmailIdentity) use their OWN
  * credentials, SES_IDENTITY_ACCESS_KEY_ID / SES_IDENTITY_SECRET_ACCESS_KEY (or SES_IDENTITY_ROLE_ARN with
  * AWS_WEB_IDENTITY_TOKEN_FILE), never the send-only key. Without them the endpoints answer "not set up"
@@ -20,6 +24,7 @@ import { hit } from "../lib/rateLimit.js";
 import { writeAudit } from "../admin/audit.js";
 import { envCredentials, signRequest } from "../workflows/ses.js";
 import { emailKey, isValidEmail } from "./service.js";
+import { OwnProviderError, SES_DEFAULT_REGION, checkSendGridKey, checkSesKeys, cleanSesFields } from "./ownProviders.js";
 
 export const DOMAIN_RE = /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const SHARED = /^(gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|mac|aol|proton|protonmail|zoho|gmx|mail|yandex|rediffmail)\.[a-z.]+$/;
@@ -140,14 +145,15 @@ export function createSenderResolver(pool, { ttlMs = 30000, now = () => Date.now
 
 /* ---- the callables -------------------------------------------------------------------------------------------- */
 
-export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identityClient, resolver = resolveTxt, senders }) {
+export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identityClient, resolver = resolveTxt, senders, ownProviders = undefined }) {
+  const own_ = ownProviders !== undefined ? ownProviders : email?.ownProviders || null;
   const fromDefault = () => email?.defaultFrom || "";
   const platformDomain = () => String(fromDefault()).split("@")[1] || "";
   const wrap = (fn) => async (req) => {
     try {
       return await fn(req, req.body || {});
     } catch (err) {
-      if (err instanceof IdentityError) throw new HttpError({ "invalid-argument": 400, "failed-precondition": 412, unavailable: 503, "already-exists": 409, "permission-denied": 403, "not-found": 404, "resource-exhausted": 429 }[err.code] || 400, err.code, err.message);
+      if (err instanceof IdentityError || err instanceof OwnProviderError) throw new HttpError({ "invalid-argument": 400, "failed-precondition": 412, unavailable: 503, "already-exists": 409, "permission-denied": 403, "not-found": 404, "resource-exhausted": 429 }[err.code] || 400, err.code, err.message);
       throw err;
     }
   };
@@ -180,6 +186,8 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
 
   api.post("/callables/createEmailIdentity", wrap(async (req, d) => {
     const ctx = await ctxFor(req, d, true);
+    const own = await own_?.load(ctx.accountId).catch(() => null);
+    if (own) throw new IdentityError("failed-precondition", own.provider === "ses" ? "This workspace sends with its own AWS account: verify the domain in your AWS console (Amazon SES > Identities)." : "This workspace sends with its own SendGrid account: verify the domain there.");
     if (!identityClient) throw new IdentityError("failed-precondition", "Domain verification isn't set up on this server yet (the platform admin adds the SES identity key). Emails still go out from the platform sender.");
     const domain = domainOf(d.domainOrEmail);
     if (domain === platformDomain()) throw bad("That is the platform's own sending domain. Use your business domain.");
@@ -225,6 +233,23 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
   async function status(ctx) {
     const s = (await pool.query("SELECT * FROM email_sender_settings WHERE sub_account_id = $1", [ctx.accountId])).rows[0] || null;
     const eff = senders ? await senders.load(ctx.accountId) : null;
+    const own = own_ ? await own_.load(ctx.accountId).catch(() => null) : null;
+    const keys = {
+      has_sendgrid_key: Boolean(s?.sendgrid_key_enc),
+      ses: { auth_mode: s?.ses_key_id_enc ? "byo_keys" : "platform", region: s?.ses_region || (s?.ses_key_id_enc ? SES_DEFAULT_REGION : identityClient?.region || null), identity_domain: s?.ses_identity_domain || s?.domain || null, has_custom_keys: Boolean(s?.ses_key_id_enc && s?.ses_secret_enc) },
+      own_accounts_available: Boolean(own_?.box?.configured),
+    };
+    if (own) {
+      // its own SES / SendGrid account carries the mail (the provider checks the From address, not this server)
+      return {
+        provider: own.provider, mode: own.provider === "ses" ? "own_ses" : "own_sendgrid", level: own.level, connected: !own.problem, inherited: own.level !== "own", platform_available: Boolean(email),
+        from_email: s?.from_email || "", sender_name: s?.sender_name || "", reply_to: s?.reply_to || "",
+        effective_from: own.from || "", effective_name: own.name || eff?.senderName || DEFAULT_SENDER_NAME, effective_reply_to: own.replyTo || "",
+        problem: own.problem || (own.from ? null : "Add the From address your own email account sends from."),
+        domain: { name: s?.ses_identity_domain || null, verified: false, dkim_status: null, records: [] },
+        domain_verification_available: false, ...keys,
+      };
+    }
     const d = s?.domain ? (await pool.query("SELECT * FROM email_domains WHERE domain = $1 AND owner_key = $2", [s.domain, ctx.accountId])).rows[0] : null;
     const wanted = eff?.fromEmail || null;
     const ownFrom = wanted && (eff.verified.has(wanted.split("@")[1]) || wanted.split("@")[1] === platformDomain());
@@ -234,10 +259,9 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
       effective_from: ownFrom ? wanted : fromDefault(), effective_name: eff?.senderName || DEFAULT_SENDER_NAME,
       effective_reply_to: ownFrom ? eff?.replyTo || "" : eff?.replyTo || wanted || eff?.subEmail || "",
       problem: email ? null : "Email isn't set up yet. The platform admin has to connect AWS in Platform Settings > Email.",
-      has_sendgrid_key: false,
       domain: d ? { name: d.domain, verified: d.verified, dkim_status: d.dkim_status, records: d.verified ? [] : dnsRecords(d.domain, d.dkim_tokens || [], d.token) } : { name: s?.domain || null, verified: false, dkim_status: null, records: [] },
-      ses: { auth_mode: "platform", region: identityClient?.region || null, identity_domain: s?.domain || null, has_custom_keys: false },
       domain_verification_available: Boolean(identityClient),
+      ...keys,
     };
   }
 
@@ -245,8 +269,17 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
 
   api.post("/callables/saveEmailSettings", wrap(async (req, d) => {
     const ctx = await ctxFor(req, d, true);
-    const mode = String(d.mode || "platform");
-    if (mode !== "platform") throw new IdentityError("failed-precondition", "Own Amazon SES keys or SendGrid aren't available on this server yet. Use the platform sender with your own verified domain.");
+    // emailSettings "wanted" (functions/src/email.js): an explicit mode, else what the provider / keys say, else unchanged
+    const ses = d.ses && typeof d.ses === "object" ? cleanSesFields(d.ses) : null;
+    const apiKey = typeof d.api_key === "string" ? d.api_key.trim() : "";
+    const wanted = ["platform", "own_ses", "own_sendgrid"].includes(d.mode) ? d.mode
+      : d.provider === "sendgrid" ? "own_sendgrid"
+        : d.provider === "ses" ? (ses?.access_key_id || ses?.auth_mode === "byo_keys" ? "own_ses" : ses?.auth_mode === "platform_managed" ? "platform" : null)
+          : null;
+    const sealing = Boolean((wanted === "own_ses" && ses?.access_key_id) || (wanted === "own_sendgrid" && apiKey));
+    const box = own_?.box;
+    if (sealing && !box?.configured) throw new IdentityError("failed-precondition", "Own email accounts can't be saved on this server yet (CREDENTIALS_KEY is not set). Use the platform sender.");
+    if (apiKey && apiKey.length > 300) throw bad("That does not look like a SendGrid API key.");
     const fromEmail = d.from_email === undefined ? undefined : emailKey(d.from_email);
     if (fromEmail && !isValidEmail(fromEmail)) throw bad("Enter a valid From address.");
     const replyTo = d.reply_to === undefined ? undefined : emailKey(d.reply_to);
@@ -255,16 +288,73 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
     await withTx(pool, ctx.actor, async (db) => {
       const cur = (await db.query("SELECT * FROM email_sender_settings WHERE sub_account_id = $1 FOR UPDATE", [ctx.accountId])).rows[0] || {};
       const next = { from_email: fromEmail === undefined ? cur.from_email || null : fromEmail || null, sender_name: name === undefined ? cur.sender_name || null : name || null, reply_to: replyTo === undefined ? cur.reply_to || null : replyTo || null };
+      // keys: typed ones are sealed, blank ones keep what is saved; "platform" keeps them saved but unused
+      const k = {
+        mode: wanted === "platform" ? "platform" : wanted ? "own" : cur.mode || null,
+        provider: wanted === "own_ses" ? "ses" : wanted === "own_sendgrid" ? "sendgrid" : cur.provider || null,
+        sendgrid_key_enc: wanted === "own_sendgrid" && apiKey ? box.seal(apiKey) : cur.sendgrid_key_enc || null,
+        ses_key_id_enc: wanted === "own_ses" && ses?.access_key_id ? box.seal(ses.access_key_id) : cur.ses_key_id_enc || null,
+        ses_secret_enc: wanted === "own_ses" && ses?.secret_access_key ? box.seal(ses.secret_access_key) : cur.ses_secret_enc || null,
+        ses_region: (wanted === "own_ses" && ses?.region) || cur.ses_region || null,
+        ses_configuration_set: (wanted === "own_ses" && ses?.configuration_set) || cur.ses_configuration_set || null,
+        ses_identity_domain: (wanted === "own_ses" && ses?.identity_domain) || cur.ses_identity_domain || null,
+      };
+      if (wanted === "own_ses" && !(k.ses_key_id_enc && k.ses_secret_enc)) throw bad("Enter the AWS access key ID and secret access key.");
+      if (wanted === "own_sendgrid" && !k.sendgrid_key_enc) throw bad("Enter the SendGrid API key.");
       await db.query(
-        `INSERT INTO email_sender_settings (sub_account_id, agency_id, from_email, sender_name, reply_to, domain, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO email_sender_settings (sub_account_id, agency_id, from_email, sender_name, reply_to, domain, updated_by, mode, provider, sendgrid_key_enc, ses_key_id_enc, ses_secret_enc, ses_region, ses_configuration_set, ses_identity_domain)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          ON CONFLICT (sub_account_id) DO UPDATE SET from_email = EXCLUDED.from_email, sender_name = EXCLUDED.sender_name, reply_to = EXCLUDED.reply_to,
-           domain = coalesce(email_sender_settings.domain, EXCLUDED.domain), updated_by = EXCLUDED.updated_by, updated_at = now()`,
-        [ctx.accountId, ctx.subAccount?.agency_id || null, next.from_email, next.sender_name, next.reply_to, next.from_email ? next.from_email.split("@")[1] : null, ctx.uid],
+           domain = coalesce(email_sender_settings.domain, EXCLUDED.domain), updated_by = EXCLUDED.updated_by, updated_at = now(), mode = EXCLUDED.mode, provider = EXCLUDED.provider,
+           sendgrid_key_enc = EXCLUDED.sendgrid_key_enc, ses_key_id_enc = EXCLUDED.ses_key_id_enc, ses_secret_enc = EXCLUDED.ses_secret_enc, ses_region = EXCLUDED.ses_region,
+           ses_configuration_set = EXCLUDED.ses_configuration_set, ses_identity_domain = EXCLUDED.ses_identity_domain`,
+        [ctx.accountId, ctx.subAccount?.agency_id || null, next.from_email, next.sender_name, next.reply_to, next.from_email ? next.from_email.split("@")[1] : null, ctx.uid,
+          k.mode, k.provider, k.sendgrid_key_enc, k.ses_key_id_enc, k.ses_secret_enc, k.ses_region, k.ses_configuration_set, k.ses_identity_domain],
       );
-      await writeAudit(db, { agencyId: ctx.subAccount?.agency_id, subAccountId: ctx.accountId, actor: { uid: ctx.uid, profile: ctx.profile, token: ctx.token }, action: "settings.email_settings_updated", targetType: "sub_account", targetId: ctx.accountId, summary: "Changed email sender settings", metadata: next });
+      // never the keys themselves: which account carries the mail, and whether keys changed
+      const meta = { ...next, mode: k.mode, provider: k.provider, keys_changed: sealing };
+      await writeAudit(db, { agencyId: ctx.subAccount?.agency_id, subAccountId: ctx.accountId, actor: { uid: ctx.uid, profile: ctx.profile, token: ctx.token }, action: "settings.email_settings_updated", targetType: "sub_account", targetId: ctx.accountId, summary: "Changed email sender settings", metadata: meta });
     });
     senders?.clear(ctx.accountId);
+    own_?.clear(ctx.accountId);
     return { success: true, ...(await status(ctx)) };
+  }));
+
+  /** A saved key of this workspace (or, for SendGrid, the agency's it inherits), opened; null when none. */
+  async function savedKeys(accountId) {
+    const box = own_?.box;
+    if (!box?.configured) return {};
+    const { rows: subs } = await pool.query("SELECT agency_id FROM sub_accounts WHERE id = $1", [accountId]);
+    const keys = [accountId, subs[0]?.agency_id ? `agency_default:${subs[0].agency_id}` : null].filter(Boolean);
+    const { rows } = await pool.query("SELECT * FROM email_sender_settings WHERE sub_account_id = ANY ($1::text[])", [keys]);
+    const mine = rows.find((r) => r.sub_account_id === accountId) || null;
+    const agency = rows.find((r) => r.sub_account_id !== accountId) || null;
+    const open = (v) => { try { return v ? box.open(v) : null; } catch { return null; } };
+    return {
+      sendgrid: open(mine?.sendgrid_key_enc) || (!mine?.sendgrid_key_enc ? open(agency?.sendgrid_key_enc) : null),
+      ses: mine?.ses_key_id_enc ? { access_key_id: open(mine.ses_key_id_enc), secret_access_key: open(mine.ses_secret_enc), region: mine.ses_region || null } : null,
+    };
+  }
+
+  // Checks a typed (or the saved) SendGrid key without sending an email. Anyone in the sub-account, like Firebase.
+  api.post("/callables/validateSendGridKey", wrap(async (req, d) => {
+    const ctx = await ctxFor(req, d, false);
+    const apiKey = (typeof d.api_key === "string" ? d.api_key.trim() : "") || (await savedKeys(ctx.accountId)).sendgrid;
+    if (!apiKey) throw bad("No SendGrid API key to test - enter one first.");
+    return checkSendGridKey(apiKey, { fetchImpl: own_?.fetchImpl || fetch });
+  }));
+
+  // Checks typed (or the saved) AWS keys: sending limits and sandbox state. Only the workspace's own keys; admins.
+  api.post("/callables/validateSesCredentials", wrap(async (req, d) => {
+    const ctx = await ctxFor(req, d, true);
+    const typed = cleanSesFields({ access_key_id: d.access_key_id, secret_access_key: d.secret_access_key, region: d.region });
+    const saved = typed.access_key_id ? null : (await savedKeys(ctx.accountId)).ses;
+    const keys = typed.access_key_id ? typed : saved;
+    if (!keys?.access_key_id || !keys?.secret_access_key) throw bad("Enter the AWS keys to test first.");
+    if (!(await hit(pool, "email_key_check", ctx.accountId, 10)).ok) throw new IdentityError("resource-exhausted", "Too many attempts. Try again in a minute.");
+    const result = await checkSesKeys({ accessKeyId: keys.access_key_id, secretAccessKey: keys.secret_access_key, region: typed.region || keys.region }, { fetchImpl: own_?.fetchImpl || fetch });
+    if (!result.valid) throw new IdentityError("failed-precondition", `AWS did not accept these keys: ${result.error}`);
+    return result;
   }));
 
   return { check };
@@ -297,13 +387,39 @@ export function startIdentityPoller(pool, { identityClient, resolver = resolveTx
   return { stop: () => clearInterval(timer), runOnce };
 }
 
-/** The importer: EmailSettings (platform mode only: no keys are copied) and EmailDomain docs. */
-export async function upsertEmailSettingsDoc(db, d) {
+/** Firebase emailProvider.ownProvider on an EmailSettings document: "ses" | "sendgrid" | null. */
+export function firestoreOwnProvider(d) {
+  if (!d || d.mode === "platform") return null;
+  const hasSes = Boolean(d.ses?.access_key_id && d.ses?.secret_access_key);
+  const named = String(d.provider || "").trim().toLowerCase();
+  if (named === "ses") return hasSes ? "ses" : null;
+  if (named === "sendgrid") return d.api_key ? "sendgrid" : null;
+  if (d.api_key) return "sendgrid";
+  return hasSes ? "ses" : null;
+}
+
+/**
+ * The importer: EmailSettings documents. The workspace's own SendGrid key / AWS keys (stored in clear in Firestore) are
+ * sealed with the target's CREDENTIALS_KEY (`box`); a document with keys and no key to seal them is refused.
+ * mode: "platform" stays, a document whose own account Firebase would use becomes "own", anything else NULL (inherits).
+ */
+export async function upsertEmailSettingsDoc(db, d, { box = null } = {}) {
   if (!d?.sub_account_id) return;
+  const ses = d.ses && typeof d.ses === "object" ? d.ses : {};
+  const hasKeys = Boolean(d.api_key || ses.access_key_id || ses.secret_access_key);
+  if (hasKeys && !box?.configured) throw new Error("CREDENTIALS_KEY is not set: own email keys cannot be stored.");
+  const own = firestoreOwnProvider(d);
+  const mode = d.mode === "platform" ? "platform" : own ? "own" : null;
+  const seal = (v) => (v ? box.seal(String(v)) : null);
   await db.query(
-    `INSERT INTO email_sender_settings (sub_account_id, agency_id, from_email, sender_name, reply_to, domain, updated_at) VALUES ($1, $2, $3, $4, $5, $6, coalesce($7::timestamptz, now()))
-     ON CONFLICT (sub_account_id) DO UPDATE SET from_email = EXCLUDED.from_email, sender_name = EXCLUDED.sender_name, reply_to = EXCLUDED.reply_to, domain = EXCLUDED.domain, updated_at = EXCLUDED.updated_at`,
-    [d.sub_account_id, d.agency_id || null, d.from_email || null, d.sender_name || null, d.reply_to || null, d.domain || d.ses?.identity_domain || null, d.updated_at || null],
+    `INSERT INTO email_sender_settings (sub_account_id, agency_id, from_email, sender_name, reply_to, domain, updated_at, mode, provider, sendgrid_key_enc, ses_key_id_enc, ses_secret_enc, ses_region, ses_configuration_set, ses_identity_domain)
+     VALUES ($1, $2, $3, $4, $5, $6, coalesce($7::timestamptz, now()), $8, $9, $10, $11, $12, $13, $14, $15)
+     ON CONFLICT (sub_account_id) DO UPDATE SET from_email = EXCLUDED.from_email, sender_name = EXCLUDED.sender_name, reply_to = EXCLUDED.reply_to, domain = EXCLUDED.domain, updated_at = EXCLUDED.updated_at,
+       mode = EXCLUDED.mode, provider = EXCLUDED.provider, sendgrid_key_enc = EXCLUDED.sendgrid_key_enc, ses_key_id_enc = EXCLUDED.ses_key_id_enc, ses_secret_enc = EXCLUDED.ses_secret_enc,
+       ses_region = EXCLUDED.ses_region, ses_configuration_set = EXCLUDED.ses_configuration_set, ses_identity_domain = EXCLUDED.ses_identity_domain`,
+    [d.sub_account_id, d.agency_id || null, d.from_email || null, d.sender_name || null, d.reply_to || null, d.domain || ses.identity_domain || null, d.updated_at || null,
+      mode, own || (d.provider ? String(d.provider).toLowerCase().slice(0, 20) : null), hasKeys ? seal(d.api_key) : null, hasKeys ? seal(ses.access_key_id) : null, hasKeys ? seal(ses.secret_access_key) : null,
+      ses.region || null, ses.configuration_set || null, ses.identity_domain || null],
   );
 }
 export async function upsertEmailDomainDoc(db, domain, d) {

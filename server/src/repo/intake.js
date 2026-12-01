@@ -1,8 +1,8 @@
 /**
  * Contacts from the outside world (forms, surveys, site forms, lead ads, the public API) and the definitions they need.
  *
- *   upsertFormDoc / upsertCustomFieldDoc / upsertLeadAdsPageDoc / upsertLeadAdsFormDoc
- *        Firestore document -> row, for the export loader (Form, CustomField, MetaConnection, LeadAdsForm).
+ *   upsertFormDoc / upsertCustomFieldDoc / upsertLeadAdsPageDoc / upsertLeadAdsFormDoc / upsertLeadAdsLeadDoc
+ *        Firestore document -> row, for the export loader (Form, CustomField, MetaConnection, LeadAdsForm, LeadAdsLead).
  *   findIntakeContact(db, accountId, { email, phone })
  *        same sub-account, live contacts: email (case-insensitive) first, then the phone's last 10 digits.
  *   saveIntakeContact(db, {...})
@@ -65,14 +65,51 @@ export function openPageToken(box, row) {
   try { return box.open(row.page_token_enc); } catch { return null; }
 }
 
+/**
+ * LeadAdsForm/{pageId}_{formId} -> lead_ads_forms: the form -> field mapping, tags, pipeline / stage, on / off. A row
+ * an admin saved on the VPS after the document's own updated_at is kept (re-running the import never undoes a VPS
+ * save); a row ingestion created on its own (configured = false) always takes the document. An import in progress on
+ * Firebase is not copied (it finishes there, or is started again on the VPS).
+ */
 export async function upsertLeadAdsFormDoc(db, id, doc) {
   await db.query(
-    `INSERT INTO lead_ads_forms (id, sub_account_id, agency_id, page_id, page_name, form_id, form_name, form_status, questions, mapping, tags, pipeline_id, stage_id, enabled, configured, last_lead_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-     ON CONFLICT (id) DO UPDATE SET sub_account_id = EXCLUDED.sub_account_id, form_name = EXCLUDED.form_name, form_status = EXCLUDED.form_status, questions = EXCLUDED.questions,
-       mapping = EXCLUDED.mapping, tags = EXCLUDED.tags, pipeline_id = EXCLUDED.pipeline_id, stage_id = EXCLUDED.stage_id, enabled = EXCLUDED.enabled, configured = EXCLUDED.configured, updated_at = now()`,
+    `INSERT INTO lead_ads_forms (id, sub_account_id, agency_id, page_id, page_name, form_id, form_name, form_status, questions, mapping, tags, pipeline_id, stage_id, enabled, configured, last_lead_at, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, coalesce($17::timestamptz, now()), coalesce($18::timestamptz, now()))
+     ON CONFLICT (id) DO UPDATE SET sub_account_id = EXCLUDED.sub_account_id, agency_id = EXCLUDED.agency_id, page_name = EXCLUDED.page_name, form_name = EXCLUDED.form_name,
+       form_status = EXCLUDED.form_status, questions = EXCLUDED.questions, mapping = EXCLUDED.mapping, tags = EXCLUDED.tags, pipeline_id = EXCLUDED.pipeline_id, stage_id = EXCLUDED.stage_id,
+       enabled = EXCLUDED.enabled, configured = EXCLUDED.configured, last_lead_at = greatest(lead_ads_forms.last_lead_at, EXCLUDED.last_lead_at), updated_at = EXCLUDED.updated_at
+     WHERE NOT lead_ads_forms.configured OR lead_ads_forms.updated_at <= EXCLUDED.updated_at`,
     [id, doc.sub_account_id, doc.agency_id || null, doc.page_id, doc.page_name || null, doc.form_id, doc.form_name || null, doc.form_status || null, JSON.stringify(doc.questions || []),
-      JSON.stringify(doc.mapping || {}), doc.tags || [], doc.pipeline_id || null, doc.stage_id || null, doc.enabled !== false, doc.configured === true, iso(doc.last_lead_at)],
+      JSON.stringify(doc.mapping || {}), doc.tags || [], doc.pipeline_id || null, doc.stage_id || null, doc.enabled !== false, doc.configured === true, iso(doc.last_lead_at),
+      iso(doc.created_at), iso(doc.updated_at)],
+  );
+}
+
+const LEAD_STATUSES = new Set(["received", "processing", "saved", "skipped", "error"]);
+const msIso = (v) => (typeof v === "number" && Number.isFinite(v) ? new Date(v).toISOString() : iso(v));
+
+/**
+ * LeadAdsLead/{leadgenId} -> lead_ads_leads: the lead log (the Lead Ads page's latest leads and failed count) and the
+ * dedupe key, so a lead Firebase already saved is "already in the CRM" for a VPS import or a late webhook retry.
+ * Nothing is queued: next_retry_at stays NULL (Firebase keeps retrying its own leads until the cutover; a failed
+ * one can be retried on the VPS with "Retry failed leads"). A "processing" lead comes in as "error" for that reason.
+ * An existing VPS row is never replaced by the export (ON CONFLICT DO NOTHING): the VPS row is the newer truth.
+ */
+export async function upsertLeadAdsLeadDoc(db, id, doc) {
+  const status = LEAD_STATUSES.has(doc.status) ? (doc.status === "processing" ? "error" : doc.status) : "received";
+  const error = doc.status === "processing" ? "Was still being processed on the old servers when it was copied. Retry it." : doc.error ? String(doc.error).slice(0, 500) : null;
+  await db.query(
+    `INSERT INTO lead_ads_leads (leadgen_id, sub_account_id, agency_id, page_id, page_name, form_id, form_name, ad_id, ad_name, adset_id, adset_name, campaign_id, campaign_name,
+                                 platform, is_organic, is_test, lead_created_at, source, run_workflows, status, attempts, error, error_code, contact_id, contact_name, contact_created,
+                                 opportunity_id, received_at, processed_at, updated_at, next_retry_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, coalesce($28::timestamptz, now()), $29, coalesce($30::timestamptz, now()), NULL)
+     ON CONFLICT (leadgen_id) DO NOTHING`,
+    [String(doc.leadgen_id || id), doc.sub_account_id, doc.agency_id || null, doc.page_id || null, doc.page_name || null, doc.form_id || null, doc.form_name || null, doc.ad_id || null,
+      doc.ad_name || null, doc.adset_id || null, doc.adset_name || null, doc.campaign_id || null, doc.campaign_name || null, doc.platform || null,
+      typeof doc.is_organic === "boolean" ? doc.is_organic : null, doc.is_test === true, iso(doc.lead_created_at), ["webhook", "import", "retry"].includes(doc.source) ? doc.source : "webhook",
+      doc.run_workflows !== false, status, Number(doc.attempts) || 0, error, doc.error_code === undefined || doc.error_code === null ? null : String(doc.error_code).slice(0, 40),
+      doc.contact_id || null, doc.contact_name || null, typeof doc.contact_created === "boolean" ? doc.contact_created : null, doc.opportunity_id || null,
+      msIso(doc.received_at), msIso(doc.processed_at), msIso(doc.updated_at)],
   );
 }
 

@@ -16,7 +16,9 @@ import { conversationsHousekeeping, createScheduledRunner } from "./conversation
 import { createWorkflowSmsService } from "./conversations/workflowSms.js";
 import { registerWorkflowService, workflowServices } from "./workflows/services.js";
 import { formNotifyHandler } from "./events/formNotify.js";
+import { scoreHandler } from "./scoring/index.js";
 import { startLeadAdsSweep } from "./routes/intake.js";
+import { startLeadAdsImportSweep } from "./leadAds/api.js";
 import { startCalendarWorker } from "./calendars/index.js";
 import { startEmailWorker } from "./email/register.js";
 import { startBillingWorker } from "./billing/register.js";
@@ -46,7 +48,7 @@ const connect = async () => {
 // Calendars: reminders, Google / Outlook push + pull (src/calendars/index.js).
 const calendarWorker = startCalendarWorker({ pool, config: loadConfig(), log: (m) => console.warn(m) });
 const appsWorker = startAppsWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // documents, ... (src/apps/register.js)
-const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler(), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers, ...appsWorker.handlers, ...membershipEventHandlers({ log: (m) => console.warn(`[memberships] ${m}`) }), ...adminEventHandlers()], log: (m) => console.warn(`[worker] ${m}`) });
+const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyHandler(), scoreHandler(), ...workflowHandlers({ log: (m) => console.warn(`[workflows] ${m}`) }), ...calendarWorker.handlers, ...appsWorker.handlers, ...membershipEventHandlers({ log: (m) => console.warn(`[memberships] ${m}`) }), ...adminEventHandlers()], log: (m) => console.warn(`[worker] ${m}`) });
 await worker.start({ connect });
 // Conversations context shared by the scheduled sender, bulk SMS / WhatsApp and the workflow SMS / WhatsApp steps (same sender rules).
 const conversationsCx = createConversationsContext({ pool, config: loadConfig() });
@@ -63,6 +65,7 @@ const scheduled = createScheduledRunner({ cx: conversationsCx, log: (m) => conso
 const phoneHealth = startPhoneHealth(conversationsCx, { log: (m) => console.warn(m) });
 scheduled.start();
 const leadAds = startLeadAdsSweep(pool, { log: (m) => console.warn(`[lead-ads] ${m}`) });
+const leadAdsImports = startLeadAdsImportSweep(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // past-lead imports nobody waits for (src/leadAds/api.js)
 const messaging = startMessagingWorker(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }); // MSG91 queue, recordings sweep, text recovery, domain checks
 const admin = startAdminWorker(pool, { log: (m) => console.warn(m), config: loadConfig() }); // audit retention, report roll-ups, export cleanup
 const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices (+ the account deletion sweep)
@@ -88,6 +91,7 @@ const shutdown = async () => {
   await email.stop();
   await scheduled.stop();
   leadAds.stop();
+  leadAdsImports.stop();
   phoneHealth.stop();
   calendarWorker.stop();
   billing.stop();

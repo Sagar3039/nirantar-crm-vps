@@ -75,7 +75,10 @@ function fixtures() {
     SmsProviderConfig: [rec("SmsProviderConfig", "S1", { sub_account_id: "S1", provider: "msg91", msg91_auth_key: "fixturemsg91key", webhook_token: "fixture-webhook-token", default_country_code: "91" })],
     DltRegistry: [rec("DltRegistry", "S1", { sub_account_id: "S1", entity_id: "1201160000000000001", headers: ["ACMEIN"] })],
     DltTemplate: [rec("DltTemplate", "S1_1207160000000000001", { sub_account_id: "S1", template_id: "1207160000000000001", name: "OTP", content: "Code {#var#}", category: "transactional", headers: ["ACMEIN"], msg91_template_id: "msgtpl00001", msg91_vars: ["otp"], active: true })],
-    EmailSettings: [rec("EmailSettings", "es1", { sub_account_id: "S1", mode: "platform", provider: "ses", from_email: "hi@acme.example", sender_name: "Acme", api_key: "fixture-sendgrid-key" })],
+    EmailSettings: [
+      rec("EmailSettings", "es1", { sub_account_id: "S1", mode: "platform", provider: "ses", from_email: "hi@acme.example", sender_name: "Acme", api_key: "fixture-sendgrid-key" }),
+      rec("EmailSettings", "es2", { sub_account_id: "agency_default:A1", agency_id: "A1", mode: "own", provider: "ses", from_email: "team@agency.example", ses: { access_key_id: "AKIAFIXTURE000000001", secret_access_key: "fixture-aws-secret-0123456789abcdefghij", region: "ap-south-1" } }),
+    ],
     EmailDomain: [rec("EmailDomain", "acme.example", { domain: "acme.example", owner_key: "S1", sub_account_id: "S1", token: "tok123", verified: true, dkim_status: "SUCCESS" })],
     Automation: [
       rec("Automation", "wf1", { sub_account_id: "S1", name: "Welcome", status: "active", owner_uid: "u1", created_at: T0, updated_at: T0, enrolled_total: 3,
@@ -96,6 +99,12 @@ function fixtures() {
       rec("Deal", "d2", { sub_account_id: "S1", title: "Odd", status: "weird", probability: 400, company_id: "C9", created_at: T0 }),
     ],
     MetaConnection: [rec("MetaConnection", "pg1", { sub_account_id: "S1", page_id: "pg1", page_name: "Acme", page_token: "fixture-page-token", status: "connected" })],
+    LeadAdsForm: [
+      rec("LeadAdsForm", "pg1_lf1", { sub_account_id: "S1", page_id: "pg1", page_name: "Acme", form_id: "lf1", form_name: "Spring form", questions: [{ key: "budget", label: "Budget", type: "CUSTOM" }],
+        mapping: { budget: "custom:cf1", city: "skip" }, tags: ["Spring"], pipeline_id: "S1_cold", stage_id: "st1", enabled: true, configured: true, last_lead_at: T0, updated_at: T0,
+        import: { status: "running", imported: 3 }, import_next_ms: 1 }),
+    ],
+    LeadAdsLead: [rec("LeadAdsLead", "lead1", { sub_account_id: "S1", page_id: "pg1", form_id: "lf1", leadgen_id: "lead1", status: "saved", contact_id: "k1", contact_name: "Asha", received_at: T0, processed_at: T0, next_retry_ms: 5 })],
     Form: [rec("Form", "F1", { sub_account_id: "S1", name: "Contact us", status: "published", steps: [{ id: "st", fields: [] }], settings: { notify_emails: ["o@example.test"] }, submission_count: 2, created_at: T0, updated_at: T0 })],
     CustomField: [rec("CustomField", "cf1", { sub_account_id: "S1", field_name: "Budget", field_type: "number", object_type: "contact" }), rec("CustomField", "cf2", { field_name: "Shared", field_type: "text" })],
     Site: [rec("Site", "site1", { sub_account_id: "S1", type: "funnel", name: "Webinar", slug: "webinar", status: "published", pages: [{ id: "p1", name: "Home", sections: [] }], published_slug: "webinar", created_at: T0, updated_at: T0, template: "webinar" }),
@@ -236,7 +245,7 @@ test("load: every table filled, no outbox events, recycle bin, tags, tenancy", a
   assert.deepEqual(await getLocks(db, "S2"), { users: false, all: true });
   // Firestore updateTime kept per document for the delta pass
   const ver = (await db.query("SELECT collection, count(*)::int n, min(update_time) t FROM import_doc_versions GROUP BY 1 ORDER BY 1")).rows;
-  assert.deepEqual(ver.map((v) => `${v.collection}:${v.n}`), ["Activity:4", "Agency:2", "Automation:1", "AutomationRun:1", "AutomationVersion:1", "CallRecording:1", "Company:1", "Contact:4", "ConversationState:1", "Course:1", "CustomField:2", "Deal:2", "DltRegistry:1", "DltTemplate:1", "EmailDomain:1", "EmailSettings:1", "Form:1", "Lesson:1", "LessonProgress:1", "Member:1", "MemberAccess:1", "MetaConnection:1", "Offer:1", "Pipeline:2", "RecycleBin:2", "ScheduledMessage:1", "Site:1", "SiteDomain:1", "SitePage:1", "SiteSlug:1", "SmsInboundSeen:1", "SmsProviderConfig:1", "SubAccount:2", "SystemSettings:1", "TenantLock:1", "TriggerLink:1", "TwilioCredentials:2", "Users:1"]);
+  assert.deepEqual(ver.map((v) => `${v.collection}:${v.n}`), ["Activity:4", "Agency:2", "Automation:1", "AutomationRun:1", "AutomationVersion:1", "CallRecording:1", "Company:1", "Contact:4", "ConversationState:1", "Course:1", "CustomField:2", "Deal:2", "DltRegistry:1", "DltTemplate:1", "EmailDomain:1", "EmailSettings:2", "Form:1", "LeadAdsForm:1", "LeadAdsLead:1", "Lesson:1", "LessonProgress:1", "Member:1", "MemberAccess:1", "MetaConnection:1", "Offer:1", "Pipeline:2", "RecycleBin:2", "ScheduledMessage:1", "Site:1", "SiteDomain:1", "SitePage:1", "SiteSlug:1", "SmsInboundSeen:1", "SmsProviderConfig:1", "SubAccount:2", "SystemSettings:1", "TenantLock:1", "TriggerLink:1", "TwilioCredentials:2", "Users:1"]);
   assert.equal(ver[0].t.toISOString(), T0);
   const logo = (await db.query("SELECT logo_url FROM sub_accounts WHERE id = 'S1'")).rows[0].logo_url;
   assert.equal(logo, "/api/v1/files/accounts/S1/media/root/pic%201.png");
@@ -375,11 +384,26 @@ test("conversations, workflows, opportunities and intake: secrets sealed, pendin
   assert.match(page.page_token_enc, /^v1\./);
   assert.ok(!JSON.stringify(page).includes("fixture-page-token"), "Page token never stored in clear");
   assert.equal(createSecretBox(process.env.CREDENTIALS_KEY).open(page.page_token_enc), "fixture-page-token");
+  // lead ads form settings: the mapping ingestion reads; Firebase's running import is not copied; the lead log is not queued
+  const lf = (await db.query("SELECT * FROM lead_ads_forms WHERE id = 'pg1_lf1'")).rows[0];
+  assert.deepEqual([lf.mapping, lf.tags, lf.pipeline_id, lf.stage_id, lf.configured, lf.import], [{ budget: "custom:cf1", city: "skip" }, ["Spring"], "S1_cold", "st1", true, null]);
+  const lead = (await db.query("SELECT * FROM lead_ads_leads WHERE leadgen_id = 'lead1'")).rows[0];
+  assert.deepEqual([lead.status, lead.contact_id, lead.next_retry_at], ["saved", "k1", null]);
+  // a newer save on the VPS survives a re-run of the import
+  await db.query("UPDATE lead_ads_forms SET mapping = '{\"budget\": \"tag\"}', updated_at = now() WHERE id = 'pg1_lf1'");
+  // own email keys: sealed with the target's CREDENTIALS_KEY, mode kept
+  const box = createSecretBox(process.env.CREDENTIALS_KEY);
+  assert.equal(box.open(es.sendgrid_key_enc), "fixture-sendgrid-key");
+  assert.equal(es.mode, "platform");
+  const ag = (await db.query("SELECT * FROM email_sender_settings WHERE sub_account_id = 'agency_default:A1'")).rows[0];
+  assert.deepEqual([ag.mode, ag.provider, ag.ses_region, box.open(ag.ses_key_id_enc), box.open(ag.ses_secret_enc)], ["own", "ses", "ap-south-1", "AKIAFIXTURE000000001", "fixture-aws-secret-0123456789abcdefghij"]);
+  assert.ok(!JSON.stringify(ag).includes("fixture-aws-secret"), "AWS secret never stored in clear");
   assert.deepEqual((await db.query("SELECT id, sub_account_id, name FROM custom_field_defs ORDER BY id")).rows, [{ id: "cf1", sub_account_id: "S1", name: "Budget" }, { id: "cf2", sub_account_id: null, name: "Shared" }]);
   // re-run: nothing changes
   const again = await runLoad(base(), quiet);
   assert.equal(again.collections.Activity.inserted + again.collections.Activity.updated, 0);
   assert.equal(again.collections.Automation.updated + again.collections.Deal.updated + again.collections.Pipeline.updated, 0);
+  assert.equal((await db.query("SELECT mapping FROM lead_ads_forms WHERE id = 'pg1_lf1'")).rows[0].mapping.budget, "tag", "the VPS save is kept");
   const v = await runVerify({ ...base(), sample: "10" }, quiet);
   assert.deepEqual(v.problems.filter((p) => !/^search|contact/.test(p)), []);
   assert.equal(v.more.Activity.db, 4);

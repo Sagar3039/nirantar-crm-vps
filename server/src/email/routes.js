@@ -18,6 +18,9 @@
  *   POST   /accounts/:a/email/bulk                        startBulkMessage (channel email): consent, name, schedule, contacts
  *   POST   /accounts/:a/email/bulk/test                   sendBulkTestEmail
  *   POST   /accounts/:a/email/bulk/:id/control            { op: pause | resume | cancel | run_now }
+ *   GET    /accounts/:a/email/bulk/:id/recipients[?status=sent|failed|skipped|pending|cancelled]
+ *                                                          the CampaignRecipient rows of one bulk email (first 500) and
+ *                                                          the counts per status (the Bulk Actions drawer)
  *   GET    /accounts/:a/email/suppressions[?q=]           the suppression list; POST { email, reason? } add; DELETE /:email (admin)
  */
 import { withTx } from "../db/tx.js";
@@ -468,6 +471,44 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
       throw new HttpError(400, "invalid-argument", "op must be pause, resume, run_now or cancel.");
     });
     return { success: true, job: jobDoc(row) };
+  });
+
+  /** One bulk email's recipients (the Firestore CampaignRecipient query of the Bulk Actions drawer, limit 500). */
+  const RECIPIENT_FILTERS = {
+    failed: "AND (r.status = 'failed' OR r.bounced OR r.spam_reported)",
+    sent: "AND r.status = 'sent'",
+    skipped: "AND r.status = 'skipped'",
+    pending: "AND r.status IN ('pending', 'sending')",
+    cancelled: "AND r.status = 'cancelled'",
+  };
+  api.get("/accounts/:accountId/email/bulk/:id/recipients", async (req) => {
+    const ctx = await guard(req, req.params.accountId, VIEW);
+    const job = (await pool.query("SELECT id FROM jobs WHERE sub_account_id = $1 AND id = $2 AND type = 'send_email'", [ctx.accountId, req.params.id])).rows[0];
+    need(job, 404, "not-found", "Bulk action not found.");
+    const status = String(req.query?.status || "");
+    need(!status || RECIPIENT_FILTERS[status], 400, "invalid-argument", "status must be sent, failed, skipped, pending or cancelled.");
+    const only = ctx.onlyAssignedUid ? "AND (r.contact_id IS NULL OR EXISTS (SELECT 1 FROM contacts c WHERE c.id = r.contact_id AND c.sub_account_id = r.sub_account_id AND c.assigned_to = $3))" : "";
+    const values = ctx.onlyAssignedUid ? [ctx.accountId, job.id, ctx.onlyAssignedUid] : [ctx.accountId, job.id];
+    const { rows } = await pool.query(
+      `SELECT r.* FROM campaign_recipients r WHERE r.sub_account_id = $1 AND r.campaign_id = $2 AND r.parent_collection = 'BulkAction' AND r.channel = 'email'
+          ${status ? RECIPIENT_FILTERS[status] : ""} ${only} ORDER BY r.created_at, r.id LIMIT 501`,
+      values,
+    );
+    const { rows: counts } = await pool.query(
+      `SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'sent')::int AS sent, count(*) FILTER (WHERE status = 'failed' OR bounced OR spam_reported)::int AS failed,
+              count(*) FILTER (WHERE status = 'skipped')::int AS skipped, count(*) FILTER (WHERE status IN ('pending', 'sending'))::int AS pending,
+              count(*) FILTER (WHERE opened)::int AS opened, count(*) FILTER (WHERE clicked)::int AS clicked
+         FROM campaign_recipients WHERE sub_account_id = $1 AND campaign_id = $2 AND parent_collection = 'BulkAction' AND channel = 'email'`,
+      [ctx.accountId, job.id],
+    );
+    const list = rows.slice(0, 500).map((r) => ({
+      id: r.id, campaign_id: r.campaign_id, contact_id: r.contact_id, contact_name: r.contact_name, email: r.email, channel: "email", status: r.status,
+      delivery_status: r.bounced ? "bounced" : r.spam_reported ? "spam" : r.delivered ? "delivered" : null, delivered: r.delivered, opened: r.opened, open_count: r.open_count,
+      clicked: r.clicked, click_count: r.click_count, bounced: r.bounced, bounce_type: r.bounce_type, spam_reported: r.spam_reported, unsubscribed: r.unsubscribed,
+      sent_at: iso(r.sent_at), delivered_at: iso(r.delivered_at), opened_at: iso(r.opened_at), clicked_at: iso(r.clicked_at), send_after: iso(r.send_after),
+      error: r.error || r.bounce_reason || null, batch: r.batch, provider_message_id: r.provider_message_id,
+    }));
+    return { recipients: list, has_more: rows.length > 500, counts: counts[0] };
   });
 
   /* ---- suppression list ---- */

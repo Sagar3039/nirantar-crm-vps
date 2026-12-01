@@ -89,7 +89,7 @@ const UNMETERED = UNMETERED_EMAIL;
  * platform's SES account, so it is billed like Firebase's platform-key emails (whoPays "platform_email_key"), unless
  * EMAIL_BILLING_ACCOUNT=customer (metered at 0 for reporting only).
  */
-export function createEmailService({ pool, transport, files = null, env = process.env, now = () => Date.now(), billing = undefined, senders = undefined } = {}) {
+export function createEmailService({ pool, transport, files = null, env = process.env, now = () => Date.now(), billing = undefined, senders = undefined, ownProviders = null } = {}) {
   if (!transport) return null;
   const meter = billing !== undefined ? billing : billingHooksFor(pool, { BILLING_METERING: process.env.BILLING_METERING, ...env });
   const billingAccount = String(env.EMAIL_BILLING_ACCOUNT || "platform").toLowerCase() === "customer" ? "customer" : "platform";
@@ -114,7 +114,8 @@ export function createEmailService({ pool, transport, files = null, env = proces
 
   async function sentLast24h() {
     if (now() - quotaCache.at < 30000) return quotaCache.sent;
-    const { rows } = await pool.query("SELECT count(*)::int AS n FROM email_messages WHERE created_at > now() - interval '24 hours' AND status <> 'failed'");
+    // the platform account's quota: emails a workspace sent through its own SES / SendGrid account do not count
+    const { rows } = await pool.query("SELECT count(*)::int AS n FROM email_messages WHERE created_at > now() - interval '24 hours' AND status <> 'failed' AND carrier IS DISTINCT FROM 'own'");
     quotaCache = { at: now(), sent: rows[0].n };
     return quotaCache.sent;
   }
@@ -145,18 +146,30 @@ export function createEmailService({ pool, transport, files = null, env = proces
     return { from: defaultFrom, replyTo: rt || want, name };
   }
 
+  /** From / Reply-To / name on the workspace's own account: the asked-for From, else the saved one (its provider checks it). */
+  function ownSender(own, from, replyTo) {
+    const want = emailKey(from);
+    return { from: want && isValidEmail(want) ? want : emailKey(own.from) || "", replyTo: replyTo || own.replyTo || null, name: own.name || undefined };
+  }
+  const ownPacers = new Map();
+  const ownPacer = (accountId) => {
+    if (!ownPacers.has(accountId)) ownPacers.set(accountId, createPacer(Number(env.EMAIL_OWN_MAX_RATE) || 5));
+    if (ownPacers.size > 1000) ownPacers.delete(ownPacers.keys().next().value);
+    return ownPacers.get(accountId);
+  };
+
   async function claim(row, key) {
     if (!key) {
       await pool.query(
-        `INSERT INTO email_messages (id, sub_account_id, category, recipient_id, to_email, from_email, subject, tags) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [row.id, row.accountId, row.category, row.recipientId, row.to, row.from, row.subject, row.tags],
+        `INSERT INTO email_messages (id, sub_account_id, category, recipient_id, to_email, from_email, subject, tags, carrier) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [row.id, row.accountId, row.category, row.recipientId, row.to, row.from, row.subject, row.tags, row.carrier],
       );
       return { fresh: true, id: row.id };
     }
     const ins = await pool.query(
-      `INSERT INTO email_messages (id, sub_account_id, category, idempotency_key, recipient_id, to_email, from_email, subject, tags)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
-      [row.id, row.accountId, row.category, key, row.recipientId, row.to, row.from, row.subject, row.tags],
+      `INSERT INTO email_messages (id, sub_account_id, category, idempotency_key, recipient_id, to_email, from_email, subject, tags, carrier)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
+      [row.id, row.accountId, row.category, key, row.recipientId, row.to, row.from, row.subject, row.tags, row.carrier],
     );
     if (ins.rows[0]) return { fresh: true, id: row.id };
     // the key was used before: a retryable failure may go again; a sent one is the answer; a cut-off one is not resent
@@ -177,14 +190,22 @@ export function createEmailService({ pool, transport, files = null, env = proces
       const why = await suppressed(accountId, to);
       if (why) throw Object.assign(new Error(`Not sent: ${to} is on this sub-account's suppression list (${REASON_TEXT[why] || why}).`), { isStepFailure: true, suppressed: why });
     }
-    await checkAccount();
-    if (max24h && (await sentLast24h()) >= max24h) {
-      throw Object.assign(new Error(`Email not sent: the ${max24h.toLocaleString("en-US")} emails per 24 hours allowed by Amazon SES are used up. It is sent later.`), { retryable: true, quota: true });
+    // The workspace's (or its agency's) own SES / SendGrid account carries it when one is chosen (src/email/ownProviders.js).
+    const own = accountId && ownProviders ? await ownProviders.load(accountId) : null;
+    if (own?.problem) throw Object.assign(new Error(`Email not sent: ${own.problem}`), { isStepFailure: true, ownAccount: true });
+    if (!own) {
+      await checkAccount();
+      if (max24h && (await sentLast24h()) >= max24h) {
+        throw Object.assign(new Error(`Email not sent: the ${max24h.toLocaleString("en-US")} emails per 24 hours allowed by Amazon SES are used up. It is sent later.`), { retryable: true, quota: true });
+      }
     }
-    const sender = await senderFor(accountId, msg.from, msg.replyTo && isValidEmail(msg.replyTo) ? msg.replyTo : null);
+    const replyWanted = msg.replyTo && isValidEmail(msg.replyTo) ? msg.replyTo : null;
+    const sender = own ? ownSender(own, msg.from, replyWanted) : await senderFor(accountId, msg.from, replyWanted);
+    if (!sender.from) throw Object.assign(new Error("Email not sent: your own email account has no From address. Set it in Settings > Email Services."), { isStepFailure: true, ownAccount: true });
+    const carrier = own ? own.transport : transport;
     const id = `em_${newId()}`;
     const tags = { ...(msg.tags || {}), category, ...(accountId ? { sub_account_id: accountId } : {}), ...(msg.recipientId ? { recipient_id: msg.recipientId } : {}), message_ref: id };
-    const c = await claim({ id, accountId, category, recipientId: msg.recipientId || null, to, from: sender.from, subject, tags }, msg.idempotencyKey ? String(msg.idempotencyKey).slice(0, 300) : null);
+    const c = await claim({ id, accountId, category, recipientId: msg.recipientId || null, to, from: sender.from, subject, tags, carrier: own ? "own" : "platform" }, msg.idempotencyKey ? String(msg.idempotencyKey).slice(0, 300) : null);
     if (!c.fresh) {
       const e = c.existing;
       if (e?.status === "sent" || e?.status === "delivered") return { id: e.provider_message_id, from: e.from_email, provider: e.provider || "ses", messageRef: e.id, duplicate: true };
@@ -194,20 +215,22 @@ export function createEmailService({ pool, transport, files = null, env = proces
     // Locked / paused accounts send nothing; a platform-paid email is prepaid here (refused when the wallet cannot
     // cover it) and given back when SES refuses it (a retry is a new prepay; the refused one was given back).
     const metered = Boolean(meter && accountId && !UNMETERED.has(category));
+    // the workspace's own account bills it directly: metered at 0 for reporting (whoPays "customer"), never the wallet
+    const account = own ? "customer" : billingAccount;
     let ticket = null;
     if (metered) {
       try {
-        ticket = await meter.checkCanSend(accountId, { service: "email", account: billingAccount, units: 1, originKey: `email:${randomUUID()}` });
+        ticket = await meter.checkCanSend(accountId, { service: "email", account, units: 1, originKey: `email:${randomUUID()}` });
       } catch (err) {
         await pool.query("UPDATE email_messages SET status = 'failed', error = $2, updated_at = now() WHERE id = $1", [c.id, String(err.message || err).slice(0, 500)]).catch(() => {});
         throw Object.assign(new Error(`Email not sent: ${err.message}`), { isStepFailure: true, billing: err.code || true });
       }
     }
-    quotaCache.sent += 1;
-    await pacer.take();
+    if (!own) quotaCache.sent += 1;
+    await (own ? ownPacer(accountId) : pacer).take();
     let result;
     try {
-      result = await transport.send({
+      result = await carrier.send({
         from: sender.from, fromName: msg.fromName || sender.name || msg.fromName, to, replyTo: sender.replyTo, subject, html, text: msg.text || null,
         headers: cleanMailHeaders(msg.headers), tags, attachments: Array.isArray(msg.attachments) ? msg.attachments : [],
       });
@@ -218,13 +241,14 @@ export function createEmailService({ pool, transport, files = null, env = proces
       throw err;
     }
     await pool.query("UPDATE email_messages SET status = 'sent', provider = $2, provider_message_id = $3, from_email = $4, updated_at = now() WHERE id = $1", [c.id, result.provider || "ses", result.id || null, result.from || sender.from]);
-    if (metered) await meter.recordEmail(accountId, 1, result.id || c.id, { account: billingAccount, ticket });
-    return { id: result.id || null, from: result.from || sender.from, provider: result.provider || "ses", messageRef: c.id };
+    if (metered) await meter.recordEmail(accountId, 1, result.id || c.id, { account, ticket });
+    return { id: result.id || null, from: result.from || sender.from, provider: result.provider || "ses", messageRef: c.id, account: own ? "own" : "platform" };
   }
 
   return {
     idempotent: true,
     senders: senderInfo,
+    ownProviders,
     provider: transport.provider || "ses",
     defaultFrom,
     send,

@@ -11,7 +11,7 @@
  *   conversations  TwilioCredentials, ConversationState, SmsInboundSeen, ScheduledMessage, CallRecording (lib/steps.mjs)
  *   workflows   Automation, AutomationVersion, AutomationRun (active runs)  -> 201_workflows.sql tables
  *   opportunities  Pipeline, Deal (+ legacy Opportunity), OpportunityView  -> 301_opportunities.sql tables
- *   intake      Form, CustomField, MetaConnection, LeadAdsForm           -> 302_public_intake.sql tables
+ *   intake      Form, CustomField, MetaConnection, LeadAdsForm, LeadAdsLead -> 302_public_intake.sql tables
  *   sites       Site, SitePage, SiteSlug, SiteDomain, UrlRedirect         -> 701_sites.sql tables (lib/sites.mjs)
  *   memberships Course, CourseModule, Lesson, Offer, Member, MemberAccess, LessonProgress -> 702_memberships.sql tables
  *   calendars   BookingCalendar, CalendarGroup, CalendarSchedule, CalendarPreferences, Appointment (blocked time too),

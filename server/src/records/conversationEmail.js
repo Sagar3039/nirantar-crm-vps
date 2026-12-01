@@ -79,11 +79,13 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email }) 
     if (!email) fail(503, "unavailable", "E-mail sending isn't set up on the server yet.");
     const to = clean(req.body?.to || ctx.token?.email || ctx.profile?.email, 320).trim();
     if (!isValidEmail(to)) fail(400, "invalid-argument", "Enter a valid email address for the test.");
+    let r = null;
     try {
-      await email.send({ accountId: ctx.accountId, to, subject: "Test email from your CRM", text: "This is a test email. Your email settings work.", category: "test", skipSuppression: true });
+      r = await email.send({ accountId: ctx.accountId, to, subject: "Test email from your CRM", text: "This is a test email. Your email settings work.", category: "test", skipSuppression: true });
     } catch (err) {
       fail(400, "failed-precondition", err.message || "The test email could not be sent.");
     }
-    return { success: true, sent: true, to, provider: "ses" };
+    // provider: "ses" (the platform's or the workspace's own AWS account) | "sendgrid" (its own key)
+    return { success: true, sent: true, to, provider: r?.provider || "ses", from: r?.from || null };
   });
 }

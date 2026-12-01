@@ -170,7 +170,7 @@ export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", 
           fromName: parent.fromName || parent.sender?.name || "", from: parent.fromEmail || null, category: parent.category, recipientId: row.id,
           tags: { campaign_id: parent.id }, idempotencyKey: `rcp:${row.id}`, attachments,
         });
-        await done(row, { status: "sent", provider: res.provider, provider_message_id: res.id, sent_at: new Date().toISOString(), links: m.links, subject: m.subject, email: emailKey(contact.email), error: null, email_account: "platform" }, { sent_count: 1 });
+        await done(row, { status: "sent", provider: res.provider, provider_message_id: res.id, sent_at: new Date().toISOString(), links: m.links, subject: m.subject, email: emailKey(contact.email), error: null, email_account: res.account || "platform" }, { sent_count: 1 });
       } catch (err) {
         if (err.suppressed) { await done(row, { status: "skipped", error: "suppressed" }, { skipped_count: 1 }); continue; }
         if (err.missing) { await done(row, { status: "pending", send_after: new Date(Date.now() + 60000).toISOString() }, null); await pause(parent, "attachment", err.message); continue; }

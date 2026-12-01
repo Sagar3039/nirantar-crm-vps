@@ -3,14 +3,15 @@
  * (Node tests load it): src/lib/callable.js routes them, the payloads stay the Firebase ones.
  *   conversations on PostgreSQL (VITE_CONVERSATIONS_BACKEND): recordings page callables, SMS provider / DLT settings,
  *     text recovery  - keyed by payload.accountId
- *   email on PostgreSQL (VITE_MARKETING_BACKEND): sender identities (domain verification, From settings, status)
+ *   email on PostgreSQL (VITE_MARKETING_BACKEND): sender identities (domain verification, From settings, status), the
+ *     workspace's own SES / SendGrid keys (saved sealed, tested by validateSendGridKey / validateSesCredentials)
  *     - keyed by payload.subAccountId
  */
 import { conversationsBackendFor } from "./conversationsApiModel.js";
 import { marketingBackendFor } from "./marketingApiModel.js";
 
 export const CONVERSATION_CALLABLES = Object.freeze(["smsSettings", "saveRecordingSettings", "deleteCallRecording", "setRecordingLegalHold", "recoverMissedTexts"]);
-export const EMAIL_CALLABLES = Object.freeze(["createEmailIdentity", "getEmailIdentityStatus", "getEmailStatus", "saveEmailSettings"]);
+export const EMAIL_CALLABLES = Object.freeze(["createEmailIdentity", "getEmailIdentityStatus", "getEmailStatus", "saveEmailSettings", "validateSendGridKey", "validateSesCredentials"]);
 
 /** -> "/v1/callables/<name>" when this call goes to the VPS, else null (Firebase). */
 export function messagingCallableRoute(name, data = {}, env = {}) {

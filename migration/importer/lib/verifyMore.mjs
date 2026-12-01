@@ -59,6 +59,7 @@ export async function verifyMore({ dir, client, ctx, onlySub, allowPartial, samp
     ["OpportunityView", "opportunity_views", (r) => plain(r, "OpportunityView")],
     ["Form", "forms", (r) => plain(r, "Form")],
     ["LeadAdsForm", "lead_ads_forms", (r) => plain(r, "LeadAdsForm")],
+    ["LeadAdsLead", "lead_ads_leads", (r) => plain(r, "LeadAdsLead")],
   ];
   const perCollection = {};
   for (const [key, table, subOf, where] of checks) {

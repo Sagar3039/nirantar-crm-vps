@@ -102,7 +102,8 @@ export default function ScoringRules({ accountId, canEdit }) {
     setRecomputing(true);
     try {
       const res = await recomputeContactScores(accountId);
-      toast.success(`Scores recomputed for ${Number(res?.updated ?? res?.processed ?? 0).toLocaleString()} contacts`);
+      if (res?.queued) toast.success(`Recomputing scores for ${Number(res.total ?? 0).toLocaleString()} contacts in the background. Progress shows under Bulk Actions.`);
+      else toast.success(`Scores recomputed for ${Number(res?.updated ?? res?.processed ?? 0).toLocaleString()} contacts`);
     } catch (err) {
       toast.error(errorText(err, "Could not recompute scores."));
     } finally {

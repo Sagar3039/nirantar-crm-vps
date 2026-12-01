@@ -92,6 +92,10 @@ FILES = [
     ("conversations/meta/send.js", f"{M}/meta/send.cjs", {}),
     ("conversations/meta.js", f"{M}/meta.cjs", {}),
     ("leadAds/meta.js", f"{M}/leadAdsMeta.cjs", {}),
+    # Lead-ads form settings (the leadAds callable on the VPS, src/leadAds/api.js): question -> field mapping rules
+    ("leadAds/fields.js", "leadAds/vendor/fields.cjs", {}),
+    # Contact scoring rules (src/scoring/index.js: the Contact trigger and "Recompute scores")
+    ("agency/scoring.js", "scoring/vendor/scoring.cjs", {}),
     # WhatsApp Business Platform (Meta Cloud API)
     ("conversations/whatsapp/model.js", f"{M}/whatsapp/model.cjs", {}),
     ("conversations/whatsapp/templates.js", f"{M}/whatsapp/templates.cjs", {}),
