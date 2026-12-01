@@ -39,6 +39,7 @@ const PUBLIC = {
   "GET /metrics": "METRICS_TOKEN bearer; Caddy keeps it off the public site",
   "GET /v1/public/recordings/:sid/audio": "recording audio: 5-minute HMAC-signed link minted for one signed-in person (canAccessRecordings)",
   "GET /v1/hooks/links/:key": "trigger link redirect: public by design (the link is in sent messages); counts clicks only",
+  "GET /v1/public/countdown-timers/:id": "countdown timer embed (iframe on customers' pages): public by design, shows only the title, deadline and expiry link",
   "POST /v1/hooks/msg91": "MSG91 delivery reports: per-sub-account webhook token (constant-time hash check)",
   "GET /v1/hooks/msg91": "MSG91 delivery reports: per-sub-account webhook token (constant-time hash check)",
   "POST /v1/hooks/workflows/:automationId/:secret": "per-workflow secret in the URL (timing-safe), rate limited",
