@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bell, BellOff, ExternalLink, GitMerge, Lightbulb, Link2, Loader2, Pencil, Rocket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -198,7 +199,7 @@ export default function SuggestionDetail({ ideaId, refresh = 0, onBack, onOpen, 
     const url = shareUrl(window.location.origin, ideaId);
     try {
       await navigator.clipboard.writeText(url);
-      toast.success("Link copied. Anyone who uses Nirantar can open it.");
+      toast.success(`Link copied. Anyone who uses ${BRAND.name} can open it.`);
     } catch {
       toast.message("Copy this link", { description: url });
     }
@@ -258,7 +259,7 @@ export default function SuggestionDetail({ ideaId, refresh = 0, onBack, onOpen, 
           {idea.merged_into && <Button type="button" size="sm" variant="outline" onClick={() => onOpen(idea.merged_into.id)}>Open &ldquo;{idea.merged_into.title.slice(0, 60)}&rdquo;</Button>}
         </div>
       )}
-      {idea.hidden && <p role="note" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-5 py-3 text-[13px] text-amber-300">The Nirantar team hid this suggestion. Only you can see it.</p>}
+      {idea.hidden && <p role="note" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-5 py-3 text-[13px] text-amber-300">The {BRAND.name} team hid this suggestion. Only you can see it.</p>}
 
       <Section>
         <div className="flex items-start gap-4">
@@ -301,7 +302,7 @@ export default function SuggestionDetail({ ideaId, refresh = 0, onBack, onOpen, 
       </Section>
 
       {idea.official_reply && (
-        <section aria-label="Reply from the Nirantar team" className="rounded-xl border border-primary/30 bg-primary/[0.06] px-5 py-4">
+        <section aria-label={`Reply from the ${BRAND.name} team`} className="rounded-xl border border-primary/30 bg-primary/[0.06] px-5 py-4">
           <p className="flex flex-wrap items-center gap-2"><TeamBadge /> <span className="text-[12px] text-ink-3">{when(idea.official_reply.at)}</span></p>
           <p className="mt-2 whitespace-pre-line break-words text-[13.5px] leading-6 text-ink">{idea.official_reply.body}</p>
         </section>

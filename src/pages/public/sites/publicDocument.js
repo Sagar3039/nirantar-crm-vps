@@ -7,7 +7,7 @@ import { APP_ORIGIN } from "@/lib/appUrls";
 
 /**
  * Applies title, description, canonical, robots, Open Graph / Twitter tags and JSON-LD (src/lib/seo.js). These pages
- * belong to the business: no Nirantar share image or site name is ever added. The title is set again shortly after,
+ * belong to the business: no Inasuitcase share image or site name is ever added. The title is set again shortly after,
  * because main.jsx re-brands the tab once on boot. Returns the cleanup.
  */
 export function applySeo({ title, description = "", image = "", url = "", siteName = "", noindex = false, jsonLd = [] }) {

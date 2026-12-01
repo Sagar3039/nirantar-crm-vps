@@ -32,6 +32,7 @@
  * cta: { label, url } | { label, path }, after, footer }. A `path` is joined to `origin`. The code is never the preview line
  * or part of the subject (mail providers keep both in their event logs).
  */
+const { BRAND } = require("../../lib/brand.cjs"); // VPS: product name
 const DEFAULT_COLOR = "#4f46e5";
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
@@ -94,7 +95,7 @@ function agencyBrand(agency) {
 }
 
 /** The platform's own brand, for emails that come from the platform itself. */
-const platformBrand = () => ({ name: String(process.env.BILLING_MERCHANT_NAME || "").trim() || "Nirantar CRM" });
+const platformBrand = () => ({ name: String(process.env.BILLING_MERCHANT_NAME || "").trim() || BRAND.name }); // VPS: product name
 
 const P = "margin:0 0 14px;font-size:15px;line-height:1.6;color:#374151;";
 const linkTag = (url, label) => `<a href="${escapeHtml(url)}" style="color:#4338ca;word-break:break-word;">${html(label)}</a>`;

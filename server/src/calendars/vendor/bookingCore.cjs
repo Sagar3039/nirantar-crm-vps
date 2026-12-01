@@ -11,6 +11,7 @@
  *   - signed appointment manage tokens (HMAC; only the SHA-256 hash is stored)
  *   - reminder due logic, message rendering and .ics generation
  */
+const { BRAND } = require("../../lib/brand.cjs"); // VPS: product name
 const crypto = require("crypto");
 const { isValidTimeZone } = require("./availability.cjs"); // VPS: path
 const { renderEmail, subjectLine, plainName } = require("./emailLayout.cjs"); // VPS: path
@@ -394,7 +395,7 @@ function buildIcs({ uid, start, end, title, description, location, url, organize
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Nirantar CRM//Booking//EN",
+    `PRODID:-//${BRAND.name}//Booking//EN`, // VPS: product name
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",

@@ -20,6 +20,7 @@
  *   POST /v1/admin/billing/sweep                       run the daily sweep now (normally the worker, 02:00 IST)
  * Usage metering for other modules: src/billing/hooks.js (recordUsage / authorizeUsage / voidUsage / assertCanSend).
  */
+import { BRAND } from "../lib/brand.js";
 import { checkActiveUser, checkAccountAccess, isAdminOf, isAgencyOwner, isPlatformAdmin } from "../auth/permissions.js";
 import { STATUS_OF, core, gst } from "./core.js";
 import * as svc from "./service.js";
@@ -33,7 +34,7 @@ const AGENCY_ONLY = new Set(["start_trial", "subscribe", "preview_plan_change", 
 const CONFIG_IDS = new Set(["prices", "usage_policy", "trial_policy", "tax_profile"]);
 const KEY_RE = /^(agency|sub)_[A-Za-z0-9_-]{1,128}$/;
 
-export function billingRoutes(api, { pool, identity, HttpError, now = () => Date.now(), brand = "Nirantar CRM", appUrl = "", storePdf = null }) {
+export function billingRoutes(api, { pool, identity, HttpError, now = () => Date.now(), brand = BRAND.name, appUrl = "", storePdf = null }) {
   /** invoicePdf + a stored copy under billing/invoices/<id>.pdf (files module) with a signed link. */
   const pdfOf = async (inv) => {
     const out = invoicePdf(inv, { brand, buyerName: inv.gst?.buyer?.name || "" });

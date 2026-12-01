@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, PlugZap, RefreshCw, Save, Send, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -274,7 +275,7 @@ export default function PlatformEmailSettings() {
             <Input type="email" value={form.from_email} onChange={(e) => set("from_email", e.target.value)} disabled={locked} autoComplete="off" spellCheck={false} placeholder="no-reply@yourdomain.com" />
           </Field>
           <Field id="pe-sender" label="Sender name">
-            <Input value={form.sender_name} onChange={(e) => set("sender_name", e.target.value)} disabled={locked} maxLength={100} autoComplete="off" placeholder="Nirantar CRM" />
+            <Input value={form.sender_name} onChange={(e) => set("sender_name", e.target.value)} disabled={locked} maxLength={100} autoComplete="off" placeholder={BRAND.name} />
           </Field>
           <Field id="pe-reply-to" label="Reply-to" error={errors.reply_to} hint="Optional. Where answers to platform emails go.">
             <Input type="email" value={form.reply_to} onChange={(e) => set("reply_to", e.target.value)} disabled={locked} autoComplete="off" spellCheck={false} placeholder="care@yourdomain.com" />

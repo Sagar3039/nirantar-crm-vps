@@ -7,13 +7,14 @@
  *
  * Kept DOM-free at module level and free of app imports: the Vite config imports it in Node.
  */
+import { BRAND } from "./brand.js";
 import { APP_ORIGIN } from "./appUrls.js";
 
-export const SITE_NAME = "Nirantar";
+export const SITE_NAME = BRAND.name;
 /** The canonical origin (VITE_APP_ORIGIN, default https://nirantarcrm.web.app; see appUrls.js). */
 export const SITE_ORIGIN = APP_ORIGIN;
 export const DEFAULT_OG_IMAGE = "/og/nirantar-og.png";
-export const DEFAULT_OG_IMAGE_ALT = "Nirantar: CRM for marketing agencies and their clients";
+export const DEFAULT_OG_IMAGE_ALT = `${BRAND.name}: CRM for marketing agencies and their clients`;
 export const OG_IMAGE_SIZE = { width: 1200, height: 630 };
 export const NOINDEX = "noindex, nofollow";
 export const INDEX = "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1";
@@ -209,7 +210,7 @@ export function clearManagedHead() {
   document.head.querySelectorAll(`[${MARK}]`).forEach((el) => el.remove());
 }
 
-/** schema.org Organization for Nirantar (publisher of every marketing page). */
+/** schema.org Organization for Inasuitcase (publisher of every marketing page). */
 export function organizationLd(origin = SITE_ORIGIN) {
   return {
     "@type": "Organization",

@@ -67,13 +67,13 @@ export default function ApiDocsPanel() {
   const base = publicApiBaseUrl();
   const [tab, setTab] = useState("list");
   const examples = {
-    list: `curl "${base}/contacts?limit=25" \\\n  -H "Authorization: Bearer $NIRANTAR_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>"`,
-    create: `curl -X POST "${base}/contacts" \\\n  -H "Authorization: Bearer $NIRANTAR_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"first_name":"Ana","email":"ana@example.com","tags":["api"]}'`,
-    update: `curl -X PATCH "${base}/contacts/<contact id>" \\\n  -H "Authorization: Bearer $NIRANTAR_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"phone":"+15551234567"}'`,
-    deal: `curl -X POST "${base}/opportunities" \\\n  -H "Authorization: Bearer $NIRANTAR_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"title":"Website redesign","contact_email":"ana@example.com","pipeline_id":"<pipeline id>","stage_id":"<stage id>","value":2500,"owner_id":"<user id>","source":"Website"}'`,
-    dealUpdate: `curl -X PATCH "${base}/opportunities/<opportunity id>" \\\n  -H "Authorization: Bearer $NIRANTAR_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"status":"lost","lost_reason":"Price too high"}'`,
-    dealList: `curl "${base}/opportunities?pipeline_id=<pipeline id>&status=open&created_after=2026-01-01&limit=50" \\\n  -H "Authorization: Bearer $NIRANTAR_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>"`,
-    pipelines: `curl "${base}/pipelines" \\\n  -H "Authorization: Bearer $NIRANTAR_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>"`,
+    list: `curl "${base}/contacts?limit=25" \\\n  -H "Authorization: Bearer $INASUITCASE_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>"`,
+    create: `curl -X POST "${base}/contacts" \\\n  -H "Authorization: Bearer $INASUITCASE_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"first_name":"Ana","email":"ana@example.com","tags":["api"]}'`,
+    update: `curl -X PATCH "${base}/contacts/<contact id>" \\\n  -H "Authorization: Bearer $INASUITCASE_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"phone":"+15551234567"}'`,
+    deal: `curl -X POST "${base}/opportunities" \\\n  -H "Authorization: Bearer $INASUITCASE_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"title":"Website redesign","contact_email":"ana@example.com","pipeline_id":"<pipeline id>","stage_id":"<stage id>","value":2500,"owner_id":"<user id>","source":"Website"}'`,
+    dealUpdate: `curl -X PATCH "${base}/opportunities/<opportunity id>" \\\n  -H "Authorization: Bearer $INASUITCASE_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"status":"lost","lost_reason":"Price too high"}'`,
+    dealList: `curl "${base}/opportunities?pipeline_id=<pipeline id>&status=open&created_after=2026-01-01&limit=50" \\\n  -H "Authorization: Bearer $INASUITCASE_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>"`,
+    pipelines: `curl "${base}/pipelines" \\\n  -H "Authorization: Bearer $INASUITCASE_API_KEY" \\\n  -H "X-Sub-Account-Id: <sub-account id>"`,
   };
 
   return (

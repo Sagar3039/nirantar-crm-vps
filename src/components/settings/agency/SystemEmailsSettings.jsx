@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { Mail } from "lucide-react";
 import { toast } from "sonner";
 import { Page, PageHeader, Section, Field, PageTabs, EmptyState, fieldClass } from "@/components/app/kit";
@@ -68,7 +69,7 @@ export default function SystemEmailsSettings({ agencyId }) {
 
   return (
     <Page width="narrow">
-      <PageHeader title="System Emails" description="Brand the emails your team and clients receive. When a custom template is off, the default Nirantar wording is used.">
+      <PageHeader title="System Emails" description={`Brand the emails your team and clients receive. When a custom template is off, the default ${BRAND.name} wording is used.`}>
         <PageTabs items={TEMPLATES.map((t) => ({ key: t.key, label: t.label }))} value={tab} onChange={setTab} />
       </PageHeader>
 

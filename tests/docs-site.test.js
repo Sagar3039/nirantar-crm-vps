@@ -44,7 +44,7 @@ describe('docs site: build', () => {
       const html = read(fileOf(p.route));
       assert.match(html, /<html lang="en">/);
       assert.equal((html.match(/<h1[\s>]/g) || []).length, 1, `${p.route}: one h1`);
-      assert.match(html, /<title>[^<]+Nirantar Help Center<\/title>|<title>Nirantar Help Center<\/title>/, p.route);
+      assert.match(html, /<title>[^<]+Inasuitcase Help Center<\/title>|<title>Inasuitcase Help Center<\/title>/, p.route);
       const desc = html.match(/<meta name="description" content="([^"]+)">/);
       assert.ok(desc && desc[1].length >= 50 && desc[1].length <= 170, `${p.route}: description`);
       assert.ok(html.includes(`<link rel="canonical" href="${SITE.url}${p.route}">`), `${p.route}: canonical`);

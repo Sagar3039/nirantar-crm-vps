@@ -7,6 +7,8 @@ import {
   Globe, LogOut, ChevronDown, ArrowRight, Search, Menu, ChevronLeft, CornerUpLeft, Headset, Lightbulb
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BRAND } from "@/lib/brand";
+import { BrandMark } from "@/components/brand/BrandMark";
 import { useAuth } from "@/lib/AuthContext";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -134,8 +136,8 @@ export default function PlatformLayout() {
 
   const brand = (
     <Link to="/platform/dashboard" className="flex min-w-0 items-center gap-2.5 rounded-md">
-      <span className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md bg-primary text-[12px] font-semibold text-white">N</span>
-      <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">Nirantar</span>
+      <BrandMark size={24} />
+      <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">{BRAND.name}</span>
       <span className="rounded-full border border-line-2 px-1.5 text-[10.5px] font-medium leading-4 text-ink-3">Platform</span>
     </Link>
   );

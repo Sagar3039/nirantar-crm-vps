@@ -18,6 +18,8 @@ import { auth, functions } from '@/lib/firebase';
 import { sendVerificationEmail } from '@/lib/accountEmails';
 import ResetPasswordDialog from '@/components/auth/ResetPasswordDialog';
 import { cn } from '@/lib/utils';
+import { BRAND } from '@/lib/brand';
+import { BrandMark } from '@/components/brand/BrandMark';
 
 import { COUNTRIES } from '@/utils/countries';
 import { getCountryFlag } from '@/components/ui/phone-input';
@@ -491,15 +493,19 @@ export default function Login({ defaultMode = 'login' }) {
         <div className="relative flex flex-col justify-between overflow-hidden bg-[#0b0c0d] p-8 md:w-[48%] md:p-10 border-b md:border-b-0 md:border-r border-[#23252a]">
           
           {/* Radial Ambient Glows */}
-          <div className="pointer-events-none absolute -left-20 -top-20 h-72 w-72 rounded-full bg-blue-400/15 blur-[100px]" />
+          <div className="pointer-events-none absolute -left-20 -top-20 h-72 w-72 rounded-full bg-amber-500/15 blur-[100px]" />
           <div className="pointer-events-none absolute bottom-0 right-0 h-80 w-80 rounded-full bg-blue-400/10 blur-[120px]" />
 
           {/* Heading and Subtitle */}
           <div className="relative z-10 pt-4">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#2563eb]/15 border border-[#2563eb]/30 text-[#7aa2ff] text-[11px] font-bold mb-4 tracking-wide uppercase">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Nirantar CRM Cloud</span>
+            <div className="mb-6 flex items-center gap-2.5" data-brand-lockup="">
+              <BrandMark size={30} />
+              <span className="text-[20px] font-semibold tracking-[-0.02em] text-[#f7f8f8]">{BRAND.name}</span>
             </div>
+            <p className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-[#b45309]/40 bg-[#b45309]/15 px-3 py-1 text-[11px] font-bold tracking-wide text-[#f59e0b]">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{BRAND.tagline}</span>
+            </p>
             <p className="text-3xl font-semibold tracking-tight text-[#f7f8f8] md:text-4xl leading-tight">
               {isGoogleLinking ? (
                 <>Link Your<br />Phone Number</>

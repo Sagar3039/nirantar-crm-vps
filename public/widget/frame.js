@@ -1,5 +1,5 @@
 /**
- * Nirantar website chat window. Runs in the iframe /widget/chat.js adds (or opened directly, e.g. to test a widget).
+ * Inasuitcase website chat window. Runs in the iframe /widget/chat.js adds (or opened directly, e.g. to test a widget).
  * Plain JS + the Firebase JS SDK from the official CDN, loaded only once the visitor has a chat. It uses its own
  * named Firebase app ("chat-widget"), so it never shares a sign-in with the CRM when both are open in one browser.
  *

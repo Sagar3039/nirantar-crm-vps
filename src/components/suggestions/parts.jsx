@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { BadgeCheck, ChevronUp, MessageSquare, Pin, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "@/components/app/kit";
@@ -70,7 +71,7 @@ export function TagChip({ tag, count, active = false, onClick, onRemove, classNa
 export function TeamBadge({ className }) {
   return (
     <span className={cn("inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1.5 text-[11px] font-medium leading-[18px] text-blue-300", className)}>
-      <BadgeCheck aria-hidden="true" className="h-3 w-3" /> Nirantar team
+      <BadgeCheck aria-hidden="true" className="h-3 w-3" /> {BRAND.name} team
     </span>
   );
 }
@@ -110,7 +111,7 @@ export function SuggestionRow({ item, onVote, onOpen, onTag, activeTag, compact 
         <SuggestionStatus status={item.status} />
         {!compact && (
           <span className="inline-flex items-center gap-1.5 text-[12px] tabular-nums text-ink-3">
-            {item.answered && <span className="inline-flex items-center text-blue-300" title="The Nirantar team replied"><BadgeCheck aria-hidden="true" className="h-3.5 w-3.5" /><span className="sr-only">The Nirantar team replied</span></span>}
+            {item.answered && <span className="inline-flex items-center text-blue-300" title={`The ${BRAND.name} team replied`}><BadgeCheck aria-hidden="true" className="h-3.5 w-3.5" /><span className="sr-only">The {BRAND.name} team replied</span></span>}
             <MessageSquare aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" /> {item.comment_count}
             <span className="sr-only">comments</span>
           </span>

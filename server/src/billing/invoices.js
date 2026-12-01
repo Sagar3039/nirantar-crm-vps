@@ -10,6 +10,7 @@
  * No payment gateway (DECISIONS.md #10): an invoice is paid by the platform admin recording the payment
  * (bank transfer, UPI, cheque, ...) through payInvoice(), or later by a provider webhook through the same function.
  */
+import { BRAND } from "../lib/brand.js";
 import { createHash } from "node:crypto";
 import { withTx } from "../db/tx.js";
 import { core, gst, taxPdf, bad, precondition, MICROS_PER_MINOR, curOf, isoOrNull } from "./core.js";
@@ -297,7 +298,7 @@ export async function voidInvoice(pool, invoiceId, { reason = "voided", by = nul
 }
 
 /** -> { filename, base64 } (the Firebase invoice_pdf answer). */
-export function invoicePdf(inv, { brand = "Nirantar CRM", buyerName = "" } = {}) {
+export function invoicePdf(inv, { brand = BRAND.name, buyerName = "" } = {}) {
   const buf = taxPdf.billingDocumentPdf("invoice", inv, { brand, buyerName });
   const name = String(inv.tax_number || inv.number || inv.id).replace(/[^A-Za-z0-9._-]+/g, "-");
   return { filename: `${name}.pdf`, base64: Buffer.from(buf).toString("base64") };

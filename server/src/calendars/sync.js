@@ -14,6 +14,7 @@
  * run workflows (automation_skip), disabled_triggers create contacts without workflows. Provider adapters are the
  * vendored Firebase ones (./vendor/providers.cjs), so mapping is identical.
  */
+import { BRAND } from "../lib/brand.js";
 import { createHash, randomBytes } from "node:crypto";
 import { withTx } from "../db/tx.js";
 import { parseContactInput } from "../lib/contactModel.js";
@@ -569,7 +570,7 @@ export function createCalendarSync({ pool, config, fetchImpl = fetch, log = () =
       const existing = await loadConnection(id);
       const same = existing && existing.email === email;
       const refreshToken = tokens.refresh_token || (same && existing.refresh_token_enc ? box.open(existing.refresh_token_enc) : null);
-      if (!refreshToken) throw new Error(`${PROVIDERS[provider].label} did not return a refresh token. Remove Nirantar from the account's connected apps and try again.`);
+      if (!refreshToken) throw new Error(`${PROVIDERS[provider].label} did not return a refresh token. Remove ${BRAND.name} from the account's connected apps and try again.`);
       await pool.query(
         `INSERT INTO calendar_connections (id, sub_account_id, uid, provider, email, display_name, status, last_error, refresh_token_enc, access_token_enc,
            access_token_expires_at, can_list_calendars, sync_tokens, sync_mode, write_calendar_id, read_calendar_ids, all_day_blocks, push_enabled, connected_at, sync_lock_until)
@@ -590,7 +591,7 @@ export function createCalendarSync({ pool, config, fetchImpl = fetch, log = () =
     } catch (err) {
       log(`[calendar] OAuth callback failed: ${err.message}`);
       if (returnUrl) return { status: 200, html: callbackPage(returnUrl, { calendar_error: err.message || "Connection failed", calendar_provider: provider }) };
-      return { status: 400, html: `<!doctype html><meta charset="utf-8"><title>Calendar connection failed</title><body style="font-family:sans-serif;padding:40px"><h2>Calendar connection failed</h2><p>${escapeHtml(err.message)}</p><p>Close this tab and try again from Nirantar.</p></body>` };
+      return { status: 400, html: `<!doctype html><meta charset="utf-8"><title>Calendar connection failed</title><body style="font-family:sans-serif;padding:40px"><h2>Calendar connection failed</h2><p>${escapeHtml(err.message)}</p><p>Close this tab and try again from ${escapeHtml(BRAND.name)}.</p></body>` };
     }
   }
 

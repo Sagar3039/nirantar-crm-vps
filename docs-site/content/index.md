@@ -1,11 +1,11 @@
 ---
-title: Nirantar Help Center
+title: Inasuitcase Help Center
 nav: Home
-description: Guides for the Nirantar CRM - sub-accounts, contacts, conversations, phone system, calendars, workflows, marketing, sites, payments and the public API.
+description: Guides for Inasuitcase - sub-accounts, contacts, conversations, phone system, calendars, workflows, marketing, sites, payments and the public API.
 ---
-# Nirantar Help Center
+# Inasuitcase Help Center
 
-Nirantar is a CRM for marketing agencies: each client gets its own sub-account with contacts, an inbox, a phone system, calendars, pipelines, workflows, sites and payments. These guides explain how each part works, step by step.
+Inasuitcase is a CRM for marketing agencies: each client gets its own sub-account with contacts, an inbox, a phone system, calendars, pipelines, workflows, sites and payments. These guides explain how each part works, step by step.
 
 > [!TIP]
 > Press <kbd>/</kbd> anywhere on this site to search. In the app, the **?** in the top bar opens Customer Support.

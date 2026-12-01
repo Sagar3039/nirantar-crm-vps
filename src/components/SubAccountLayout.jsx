@@ -27,6 +27,8 @@ import {
   MaintenanceBanner, AnnouncementBanner,
 } from "@/components/settings/subaccount/shell";
 import { cn } from "@/lib/utils";
+import { BRAND } from "@/lib/brand";
+import { BrandMark } from "@/components/brand/BrandMark";
 import { useAuth, hasSubAccountAccess } from "@/lib/AuthContext";
 import { getScopedUser, isSubAccountAdminRole } from "@/lib/permissions";
 import SubAccountSwitcher from "./SubAccountSwitcher";
@@ -510,12 +512,14 @@ export default function SubAccountLayout() {
   };
 
   // White-label: the agency's logo for this background and its portal title (Agency.company_settings.white_label).
-  const appName = (branding.portal_title || "").trim() || "Nirantar";
+  const appName = (branding.portal_title || "").trim() || BRAND.name;
   const logoUrl = (theme === "light" ? branding.logo_light_url || branding.logo_dark_url : branding.logo_dark_url || branding.logo_light_url) || "";
   const brand = (
     <div className="flex min-w-0 items-center gap-2.5">
       {logoUrl ? (
         <img src={logoUrl} alt="" className="h-6 max-w-[120px] flex-shrink-0 object-contain" />
+      ) : appName === BRAND.name ? (
+        <BrandMark size={24} />
       ) : (
         <span aria-hidden="true" className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md bg-primary text-[12px] font-semibold text-white">{appName[0].toUpperCase()}</span>
       )}

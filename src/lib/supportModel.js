@@ -3,6 +3,7 @@
  * no Firebase): importable from Node tests. The server decides everything again (functions/src/support/model.js);
  * tests/support-model.test.js fails when the two differ.
  */
+import { BRAND } from "./brand.js";
 import { labelOf } from "./suggestionModel.js";
 
 export const TOPICS = ["question", "bug", "billing", "access", "other"];
@@ -71,7 +72,7 @@ export function cleanHelpUrl(v) {
 }
 
 /**
- * The contact card from the `config` answer: the agency first, then Nirantar, each only with what is set up.
+ * The contact card from the `config` answer: the agency first, then Inasuitcase, each only with what is set up.
  * [{ key, title, hours, items: [{ key, label, value, href, external }] }]; [] means no card.
  */
 export function contactGroups(config) {
@@ -85,7 +86,7 @@ export function contactGroups(config) {
   const phone = cleanPhone(n.phone);
   const whatsapp = cleanWhatsApp(n.whatsapp);
   const help = cleanHelpUrl(n.help_url);
-  add("nirantar", "Nirantar support", oneLine(n.hours).slice(0, LIMITS.hoursMax), [
+  add("nirantar", `${BRAND.name} support`, oneLine(n.hours).slice(0, LIMITS.hoursMax), [
     ...(email ? [mail(email)] : []),
     ...(phone ? [{ key: "phone", label: "Phone", value: phone, href: `tel:${phone.replace(/[^\d+]/g, "")}`, external: false }] : []),
     ...(whatsapp ? [{ key: "whatsapp", label: "WhatsApp", value: `+${whatsapp}`, href: `https://wa.me/${whatsapp}`, external: true }] : []),
@@ -130,10 +131,10 @@ export function supportHome(user, id) {
   return open ? `/account/${open}/support${q}` : null;
 }
 
-/** "Marked as solved by you", "Reopened by Nirantar support". `mine`: the reader is the requester. */
+/** "Marked as solved by you", "Reopened by Inasuitcase support". `mine`: the reader is the requester. */
 export function statusLine(m, { mine = true } = {}) {
   const what = m?.status === "solved" ? "Marked as solved" : m?.status === "answered" ? "Marked as answered" : "Reopened";
-  return `${what} by ${m?.by === "team" ? "Nirantar support" : mine ? "you" : "the requester"}`;
+  return `${what} by ${m?.by === "team" ? `${BRAND.name} support` : mine ? "you" : "the requester"}`;
 }
 
 // ------------------------------------------------------------------ the team's export ----

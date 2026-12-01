@@ -1,4 +1,4 @@
-/* Nirantar help center: theme toggle, search box suggestions and the /search/ page. Everything works without it. */
+/* Inasuitcase help center: theme toggle, search box suggestions and the /search/ page. Everything works without it. */
 (function () {
   "use strict";
   var root = document.documentElement;

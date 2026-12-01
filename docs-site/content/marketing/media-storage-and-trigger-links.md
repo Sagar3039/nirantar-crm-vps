@@ -31,7 +31,7 @@ description: Upload and organise images, videos and documents in Media Storage, 
 
 ## Trigger links
 
-A trigger link is a tracked link. When a contact clicks it, Nirantar records the click on that contact and can start a workflow (trigger **Trigger link clicked**), for example to tag people who clicked "Book a demo".
+A trigger link is a tracked link. When a contact clicks it, Inasuitcase records the click on that contact and can start a workflow (trigger **Trigger link clicked**), for example to tag people who clicked "Book a demo".
 
 ### Create a trigger link
 

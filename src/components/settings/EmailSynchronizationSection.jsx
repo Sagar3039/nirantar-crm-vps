@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CheckCircle2, RefreshCw, Unplug, ShieldCheck, Info } from "lucide-react";
@@ -153,7 +154,7 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
     <Section
       flush
       title="Email Sync"
-      description="Connect a mailbox so emails you send from Nirantar go out from that address instead of your login email."
+      description={`Connect a mailbox so emails you send from ${BRAND.name} go out from that address instead of your login email.`}
       actions={
         <Button type="button" variant="ghost" size="sm" onClick={reload} disabled={loading} title="Refresh connection status">
           <RefreshCw aria-hidden="true" className={loading ? "animate-spin" : ""} />
@@ -262,7 +263,7 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
 
       <p className="flex items-center gap-2 border-t border-line px-5 py-3 text-[12px] text-ink-3">
         <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
-        Tokens are encrypted (AES-256-GCM) on the server. Nirantar never asks for your mailbox password.
+        Tokens are encrypted (AES-256-GCM) on the server. {BRAND.name} never asks for your mailbox password.
       </p>
     </Section>
   );

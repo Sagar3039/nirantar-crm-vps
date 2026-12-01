@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Download, Loader2 } from "lucide-react";
@@ -113,7 +114,7 @@ export default function PlatformTaxProfile() {
               <Input className="font-mono uppercase" maxLength={15} autoComplete="off" spellCheck={false} value={f.gstin} onChange={(e) => set({ gstin: e.target.value.toUpperCase().replace(/\s/g, "") })} />
             </Field>
             <Field label="Legal name" hint="Exactly as on the GST registration."><Input autoComplete="organization" value={f.legal_name} onChange={(e) => set({ legal_name: e.target.value })} /></Field>
-            <Field label="Brand name on invoices"><Input value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Nirantar CRM" /></Field>
+            <Field label="Brand name on invoices"><Input value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder={BRAND.name} /></Field>
             <Field label="Registered address"><Input autoComplete="address-line1" value={f.address.line1} onChange={(e) => setA({ line1: e.target.value })} /></Field>
             <Field label="Address line 2"><Input autoComplete="address-line2" value={f.address.line2} onChange={(e) => setA({ line2: e.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-3">

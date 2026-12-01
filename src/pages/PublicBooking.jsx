@@ -168,7 +168,7 @@ export default function PublicBooking() {
     };
   }, [accountId, slug]);
 
-  // Search and share tags in the business's name (never Nirantar's: this page is the business's own).
+  // Search and share tags in the business's name (never Inasuitcase's: this page is the business's own).
   // One address per calendar: /booking/... and ?embed=true point their canonical at /book/<account>/<slug>.
   const headSpec = cal && !loadError
     ? {

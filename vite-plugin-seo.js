@@ -2,7 +2,7 @@
  * Build step for search engines and link previews (tags come from src/lib/seo.js and src/pages/landing/meta.js).
  *
  *  - dist/app.html: the plain SPA shell. firebase.json sends every app, visitor and custom-domain URL to it, so it
- *    carries no description, canonical or share tags of its own (a customer's site must never inherit Nirantar's).
+ *    carries no description, canonical or share tags of its own (a customer's site must never inherit the product's).
  *  - dist/index.html, dist/pricing.html, dist/product/inbox.html, ...: every marketing page prerendered with its
  *    head tags (title, description, canonical, Open Graph, Twitter, JSON-LD), the Taste kit styles and the page
  *    content inside #root, so crawlers and link previews get the page without running JavaScript.
@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isAppHost } from "./src/lib/publicPaths.js";
 import { headHtml, SITE_ORIGIN } from "./src/lib/seo.js";
+import { BRAND } from "./src/lib/brand.js";
 import { themeBootScript } from "./src/lib/themeModel.js";
 import { appOrigin, ORIGIN_FILES, withOrigin } from "./src/lib/appUrls.js";
 import { MARKETING_META, AUTH_META, marketingHead, authHead } from "./src/pages/landing/meta.js";
@@ -98,7 +99,7 @@ export function render404Page() {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Page not found | Nirantar</title>
+    <title>Page not found | ${BRAND.name}</title>
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <style>

@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { createSubAccountApi } from "@/lib/billingApi";
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -393,7 +394,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         <div className="border-b border-line px-6 py-4 sm:px-8">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <p className="text-[14px] font-semibold text-ink">Set up Nirantar</p>
+              <p className="text-[14px] font-semibold text-ink">Set up {BRAND.name}</p>
               <p className="text-[12.5px] text-ink-3">
                 Step {currentStep} of {totalSteps} · {stepTitles[currentStep - 1]}
               </p>

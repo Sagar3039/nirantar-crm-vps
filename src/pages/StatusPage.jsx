@@ -8,6 +8,8 @@ import { NOINDEX } from "@/lib/seo";
 import { endpointUrl } from "@/lib/errorReporting";
 import { fetchHealth, interpretHealth, RECHECK_EVERY_MS } from "@/lib/statusModel";
 import { cn } from "@/lib/utils";
+import { BRAND } from "@/lib/brand";
+import { BrandMark } from "@/components/brand/BrandMark";
 
 const OVERALL = {
   ok: { Icon: CheckCircle2, tone: "text-emerald-400", ring: "border-emerald-500/25 bg-emerald-500/10" },
@@ -26,7 +28,7 @@ const clock = (date) => date.toLocaleTimeString([], { hour: "numeric", minute: "
 
 /** Public page (no sign-in): is the app up right now? Asks the healthz endpoint and re-checks every minute. */
 export default function StatusPage() {
-  usePageHead({ title: "System status | Nirantar", description: "", path: "/status", robots: NOINDEX, canonical: false, image: "" }, "/status");
+  usePageHead({ title: `System status | ${BRAND.name}`, description: "", path: "/status", robots: NOINDEX, canonical: false, image: "" }, "/status");
 
   const [view, setView] = useState(null);
   const [checkedAt, setCheckedAt] = useState(null);
@@ -67,8 +69,8 @@ export default function StatusPage() {
       <div className="w-full max-w-xl">
         <header className="mb-6 flex items-center justify-between gap-3">
           <Link to="/" className="flex items-center gap-2 rounded-lg text-[14px] font-semibold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
-            <img src="/favicon.svg" alt="" width="22" height="22" className="h-[22px] w-[22px]" />
-            Nirantar
+            <BrandMark size={22} />
+            {BRAND.name}
           </Link>
           <Button variant="outline" size="sm" onClick={check} disabled={checking}>
             {checking ? <Loader2 aria-hidden="true" className="animate-spin" /> : <RefreshCw aria-hidden="true" />}

@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 /**
- * Draws the installable-app icons in public/icons/ from the logo in public/favicon.svg (blue rounded square, white
- * "N"). No image libraries: the shapes are rasterised here with 4x4 supersampling and written as PNG with zlib.
+ * Draws the app icons from the Inasuitcase suitcase mark (public/favicon.svg, src/lib/brand.js BRAND_MARK_PATHS): a
+ * rounded case with a handle and a white "i". No image libraries: the shapes are rasterised here with 4x4 supersampling
+ * and written as PNG (and ICO) with zlib.
  *
  *   node scripts/generate-pwa-icons.mjs
  *
- *   icon-192.png / icon-512.png         "any" icons: the logo as is (rounded corners, transparent outside)
- *   maskable-192.png / maskable-512.png "maskable": full-bleed blue, the "N" inside the 80% safe circle, so Android
- *                                        can crop it to a circle, squircle or square without cutting the letter
- *   badge-96.png                        Android status-bar badge: white "N" on transparent (only the alpha is used)
+ *   icons/icon-192.png / icon-512.png         "any" icons: the mark as is (transparent around it)
+ *   icons/maskable-192.png / maskable-512.png "maskable": full-bleed brand colour, a white case inside the 80% safe
+ *                                             circle, so Android can crop it to a circle, squircle or square
+ *   icons/badge-96.png                        Android status-bar badge: the case in white on transparent (alpha only)
+ *   favicon-48.png, favicon.ico (16/32/48)    browser tabs; apple-touch-icon.png (180, opaque, iOS rounds it)
  *
- * Re-run after changing the logo; the output is committed. src/lib/pwa/manifest.js lists these files.
+ * Re-run after changing the mark; the output is committed. src/lib/pwa/manifest.js lists the PWA files.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -18,30 +20,34 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = path.join(root, "public", "icons");
+const OUT = path.join(root, "public");
 
-// public/favicon.svg, in its own 32 x 32 units.
-const BLUE = [0x25, 0x63, 0xeb];
+// public/favicon.svg, in its own 32 x 32 units. BRAND.colors.mark / markInk (src/lib/brand.js).
+const BRAND_RGB = [0xb4, 0x53, 0x09];
 const WHITE = [0xff, 0xff, 0xff];
-const RADIUS = 7;
-const N_GLYPH = [[9, 23], [9, 9], [12.2, 9], [19.8, 18.4], [19.8, 9], [23, 9], [23, 23], [19.8, 23], [12.2, 13.6], [12.2, 23]];
 
-function insidePolygon(x, y, pts) {
-  let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, yi] = pts[i];
-    const [xj, yj] = pts[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
-function insideRoundedSquare(x, y, size, r) {
-  if (x < 0 || y < 0 || x > size || y > size) return false;
-  const cx = Math.min(Math.max(x, r), size - r);
-  const cy = Math.min(Math.max(y, r), size - r);
+function insideRoundedRect(x, y, x0, y0, x1, y1, r) {
+  if (x < x0 || y < y0 || x > x1 || y > y1) return false;
+  const cx = Math.min(Math.max(x, x0 + r), x1 - r);
+  const cy = Math.min(Math.max(y, y0 + r), y1 - r);
   return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
 }
+
+/** The mark's parts at a point: "i" (the letter), "case" (body or handle) or null (outside). */
+function markPart(x, y) {
+  const body = insideRoundedRect(x, y, 3, 9, 29, 29, 5.5);
+  if (body) {
+    const dot = (x - 16) ** 2 + (y - 14.3) ** 2 <= 2.2 * 2.2;
+    const stem = insideRoundedRect(x, y, 14.2, 18.6, 17.8, 25.4, 1.8);
+    return dot || stem ? "i" : "case";
+  }
+  // handle: a 3-unit stroke along M11.5 10V7.5A3.5 3.5 0 0 1 15 4h2a3.5 3.5 0 0 1 3.5 3.5V10
+  if (insideRoundedRect(x, y, 10, 2.5, 22, 12, 5) && !insideRoundedRect(x, y, 13, 5.5, 19, 14, 2)) return "case";
+  return null;
+}
+
+/** The point (x, y) mapped back into the mark when it is drawn `scale` times as big, centred on the canvas. */
+const around = (x, y, scale) => [16 + (x - 16) / scale, 16 + (y - 16) / scale];
 
 /**
  * paint(x, y) -> [r, g, b, a] | null for a point in 32-unit logo space. Returns RGBA pixels of size x size,
@@ -116,25 +122,52 @@ export function encodePng(size, rgba) {
 }
 
 const anyIcon = (x, y) => {
-  if (!insideRoundedSquare(x, y, 32, RADIUS)) return null;
-  return insidePolygon(x, y, N_GLYPH) ? WHITE : BLUE;
+  const p = markPart(x, y);
+  return p === "i" ? WHITE : p === "case" ? BRAND_RGB : null;
 };
-const maskableIcon = (x, y) => (insidePolygon(x, y, N_GLYPH) ? WHITE : BLUE);
-// Badge: the letter enlarged to fill most of the canvas (scale 1.6 around the centre).
-const badgeIcon = (x, y) => (insidePolygon(16 + (x - 16) / 1.6, 16 + (y - 16) / 1.6, N_GLYPH) ? [...WHITE, 1] : null);
+// Maskable: brand ground, the case in white with the "i" in brand colour, small enough for the 80% safe circle.
+const maskableIcon = (x, y) => (markPart(...around(x, y, 0.78)) === "case" ? WHITE : BRAND_RGB);
+// Apple touch icon: opaque (iOS rounds the corners itself), a little larger than maskable.
+const appleIcon = (x, y) => (markPart(...around(x, y, 0.8)) === "case" ? WHITE : BRAND_RGB);
+// Badge: the case, white with the "i" cut out (only the alpha is used).
+const badgeIcon = (x, y) => (markPart(...around(x, y, 1.1)) === "case" ? [...WHITE, 1] : null);
 
 const ICONS = [
-  ["icon-192.png", 192, anyIcon],
-  ["icon-512.png", 512, anyIcon],
-  ["maskable-192.png", 192, maskableIcon],
-  ["maskable-512.png", 512, maskableIcon],
-  ["badge-96.png", 96, badgeIcon],
+  ["icons/icon-192.png", 192, anyIcon],
+  ["icons/icon-512.png", 512, anyIcon],
+  ["icons/maskable-192.png", 192, maskableIcon],
+  ["icons/maskable-512.png", 512, maskableIcon],
+  ["icons/badge-96.png", 96, badgeIcon],
+  ["favicon-48.png", 48, anyIcon],
+  ["apple-touch-icon.png", 180, appleIcon],
 ];
 
+/** An .ico holding PNG images (every current browser reads PNG-in-ICO). images: [[size, pngBytes], ...]. */
+export function encodeIco(images) {
+  const head = Buffer.alloc(6 + 16 * images.length);
+  head.writeUInt16LE(0, 0);
+  head.writeUInt16LE(1, 2); // type: icon
+  head.writeUInt16LE(images.length, 4);
+  let offset = head.length;
+  images.forEach(([size, png], i) => {
+    const o = 6 + 16 * i;
+    head[o] = size >= 256 ? 0 : size;
+    head[o + 1] = size >= 256 ? 0 : size;
+    head.writeUInt16LE(1, o + 4); // colour planes
+    head.writeUInt16LE(32, o + 6); // bits per pixel
+    head.writeUInt32LE(png.length, o + 8);
+    head.writeUInt32LE(offset, o + 12);
+    offset += png.length;
+  });
+  return Buffer.concat([head, ...images.map(([, png]) => png)]);
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  fs.mkdirSync(OUT, { recursive: true });
+  fs.mkdirSync(path.join(OUT, "icons"), { recursive: true });
   for (const [name, size, paint] of ICONS) {
     fs.writeFileSync(path.join(OUT, name), encodePng(size, render(size, paint)));
-    console.log(`public/icons/${name} (${size}x${size})`);
+    console.log(`public/${name} (${size}x${size})`);
   }
+  fs.writeFileSync(path.join(OUT, "favicon.ico"), encodeIco([16, 32, 48].map((n) => [n, encodePng(n, render(n, anyIcon))])));
+  console.log("public/favicon.ico (16, 32, 48)");
 }

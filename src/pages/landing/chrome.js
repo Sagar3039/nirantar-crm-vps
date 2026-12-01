@@ -4,13 +4,14 @@
  * Every link here must point at a route in MARKETING_PAGES (src/pages/landing/pages.js), /login,
  * /signup or the help site (https://docs.inasuitcase.com) - tests/landing-links.test.js checks that.
  */
+import { BRAND, brandMarkSvg } from "../../lib/brand.js";
 
 const CHEV = '<svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 export const NAV_HTML = `<header class="nav">
   <div class="wrap nav__bar">
     <a class="skip-link" href="#top">Skip to content</a>
-    <a class="nav__logo" href="/">Nirantar</a>
+    <a class="nav__logo" href="/">${brandMarkSvg({ size: 24 })}<span>${BRAND.name}</span></a>
     <nav class="nav__links" aria-label="Main">
       <div class="nav__item">
         <a class="nav__link" href="/features">Product ${CHEV}</a>
@@ -79,7 +80,7 @@ export const FOOTER_HTML = `<footer class="footer closing footer--statement" id=
         <div><h2 id="close-h">Start a free trial</h2><p class="t-lead">14 days on any plan, $0 today.</p></div>
         <a class="btn btn--primary" href="/signup">Start a free trial${ARROW}</a>
       </div>
-      <p class="close__word" aria-hidden="true">Nirantar</p>
+      <p class="close__word" aria-hidden="true">${BRAND.name}</p>
     </div>
     <div class="closing__links">
       <div class="grid">
@@ -92,7 +93,7 @@ export const FOOTER_HTML = `<footer class="footer closing footer--statement" id=
         <div class="span-2 footer__col"><h3>Account</h3><ul><li><a href="/login">Sign in</a></li><li><a href="/signup">Create an account</a></li></ul></div>
       </div>
       <div class="footer__legal">
-        <span>&copy; 2026 Nirantar</span>
+        <span>&copy; 2026 ${BRAND.name}</span>
         <span class="t-small"><a href="/privacy">Privacy policy</a> &middot; <a href="/terms">Terms of service</a></span>
         <span class="t-small">Product names and logos are trademarks of their owners.</span>
       </div>

@@ -34,8 +34,8 @@ The **Theme** button next to **?** offers **Dark**, **Light**, **Dark navigation
 
 ## Install the app on your phone
 
-The **Mobile App** page of a sub-account explains how to install Nirantar on a phone or computer as an app, and how to turn on push notifications. If your agency publishes its own store app, the App Store and Google Play links appear there.
+The **Mobile App** page of a sub-account explains how to install Inasuitcase on a phone or computer as an app, and how to turn on push notifications. If your agency publishes its own store app, the App Store and Google Play links appear there.
 
 ## Suggest an improvement
 
-**? > Suggest an Improvement** opens the suggestions board. Search first: if someone already posted the idea, vote for it. Everyone on Nirantar sees the board with your name, never your email or company.
+**? > Suggest an Improvement** opens the suggestions board. Search first: if someone already posted the idea, vote for it. Everyone on Inasuitcase sees the board with your name, never your email or company.

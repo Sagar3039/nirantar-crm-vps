@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { Inbox, LifeBuoy, Loader2, RotateCcw } from "lucide-react";
@@ -47,7 +48,7 @@ function useRequests(shown) {
 
 function RequestList({ list, onOpen, onNew }) {
   return (
-    <Section title="My requests" description="Only you and the Nirantar support team can read them." flush>
+    <Section title="My requests" description={`Only you and the ${BRAND.name} support team can read them.`} flush>
       <div className="border-t border-line" aria-busy={list.loading}>
         {list.loading && list.items.length === 0 ? (
           <SkeletonRows label="Loading your requests…" />

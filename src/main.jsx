@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import React, { Suspense, lazy, useEffect, useState } from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
@@ -12,12 +13,12 @@ import { loadBackendConfig, startBackendConfigRefresh } from '@/lib/backendEnv'
 // First thing, so a crash while the app is starting is reported too.
 installErrorReporting();
 
-// Force neutral Nirantar branding (overrides platform-injected "Base44" title/favicon)
+// Force neutral Inasuitcase branding (overrides platform-injected "Base44" title/favicon)
 const FAVICON_HREF = "/favicon.svg";
 
 const applyBranding = () => {
   // Only replace a missing or platform-injected title; pages that set their own (e.g. /pricing) keep it.
-  if (!document.title || /base44/i.test(document.title)) document.title = "Nirantar";
+  if (!document.title || /base44/i.test(document.title)) document.title = BRAND.name;
   let icon = document.querySelector("link[rel='icon']");
   if (!icon) {
     icon = document.createElement("link");
@@ -37,7 +38,7 @@ const rootEl = document.getElementById('root');
 const prerenderedRoute = rootEl?.getAttribute('data-prerendered') || null;
 if (prerenderedRoute && onUnknownHost) {
   // A customer's domain that shares a path with a marketing page ("/", "/pricing", ...): that content and its head
-  // tags are Nirantar's, not the customer's (the inline guard already hid it). Drop it before the site renders.
+  // tags are Inasuitcase's, not the customer's (the inline guard already hid it). Drop it before the site renders.
   rootEl.replaceChildren();
   rootEl.removeAttribute('data-prerendered');
   clearManagedHead();

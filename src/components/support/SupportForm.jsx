@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useState } from "react";
 import { Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
@@ -49,7 +50,7 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
   };
 
   return (
-    <Section title="Send us a message" description="Only you and the Nirantar support team can read it.">
+    <Section title="Send us a message" description={`Only you and the ${BRAND.name} support team can read it.`}>
       <form onSubmit={submit} className="space-y-4" noValidate aria-label="Send us a message">
         <Field label="Topic" error={errors.topic}>
           <NativeSelect value={draft.topic} onChange={(e) => set({ topic: e.target.value })}>

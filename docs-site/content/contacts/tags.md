@@ -1,7 +1,7 @@
 ---
 title: Tags
 nav: Tags
-description: Add and remove tags on contacts, use suggestions while typing, and how Nirantar keeps one tag regardless of capital letters and spaces.
+description: Add and remove tags on contacts, use suggestions while typing, and how Inasuitcase keeps one tag regardless of capital letters and spaces.
 ---
 # Tags
 

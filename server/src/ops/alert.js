@@ -5,10 +5,11 @@
  * To: ALERT_EMAIL (default the owner's address; one address only), From: the configured SES sender. Not metered
  * (no sub-account), no configuration set (an alert must not depend on the SNS event path).
  */
+import { BRAND } from "../lib/brand.js";
 import { createSesTransport } from "../email/transport.js";
 
 const to = String(process.env.ALERT_EMAIL || "sagar.nirjaninternational@gmail.com").trim();
-const subject = String(process.argv[2] || "Nirantar VPS alert").slice(0, 200);
+const subject = String(process.argv[2] || `${BRAND.name} VPS alert`).slice(0, 200);
 let body = "";
 for await (const chunk of process.stdin) body += chunk;
 
@@ -18,7 +19,7 @@ if (!transport) {
   process.exit(2);
 }
 try {
-  const r = await transport.send({ to, subject, text: body.slice(0, 20000) || subject, fromName: "Nirantar VPS monitor", tags: { category: "ops_alert" } });
+  const r = await transport.send({ to, subject, text: body.slice(0, 20000) || subject, fromName: `${BRAND.name} VPS monitor`, tags: { category: "ops_alert" } });
   console.log(`alert sent ${r.id || ""}`);
 } catch (err) {
   console.error(`alert not sent: ${err.message}`);

@@ -16,6 +16,8 @@ export const TOKENS = `:root {
   --display-tracking: -0.035em;
   --display-tracking-xl: -0.045em;
   --ly-scale: 0.97;
+  /* brand accent (src/lib/brand.js BRAND.colors.textOnDark, 9.3:1 on --p-bg): logo, hero highlight only */
+  --p-brand: #f59e0b;
 }
 /* page CSS: the app-frame recipe (sections-library.md) and one panel height for the 2x2 */
 .app.ui { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: var(--s-7); background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); }
@@ -39,6 +41,9 @@ export const TOKENS = `:root {
 }
 #features .panel { --p-h: 336px; }
 @media (max-width: 639px) { #features .panel { --p-h: 150px; } }
+/* the Inasuitcase brand: the hero's highlighted words and its kicker dot */
+.hero h1 .brand-em { color: var(--p-brand); }
+.hero__kicker .dot { background: var(--p-brand); }
 /* the close word keeps its whole glyphs (0.86 cut the cap tops); the statement close keeps the one action look */
 .close__word { line-height: 1.08; }
 /* UI windows on a lit frame keep the page's dark product palette (ink and surface together) */

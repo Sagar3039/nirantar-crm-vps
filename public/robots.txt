@@ -1,4 +1,4 @@
-# Nirantar: https://nirantarcrm.web.app
+# Inasuitcase: https://nirantarcrm.web.app
 # Public: the marketing pages, sign-up / sign-in, booking pages and published sites (/s/).
 # Private links (checkout, signing, appointments, portals, invitations) and the signed-in app are
 # kept out of search results with noindex (X-Robots-Tag and <meta name="robots">), not hidden here,

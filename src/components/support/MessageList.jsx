@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { BadgeCheck, CheckCircle2, Loader2, Lock, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -34,7 +35,7 @@ export default function MessageList({ requestId, messages, loadingMore = false, 
           <li key={m.id} className={cn("px-5 py-3.5", m.kind === "team" && "bg-primary/[0.06]", m.kind === "note" && "bg-amber-500/[0.06]")}>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[13px] font-medium text-ink">{team ? m.author || requester || "The requester" : m.mine && !m.team ? "You" : m.author}</span>
-              {m.kind === "team" && <Badge icon={BadgeCheck} tone="team">Nirantar support</Badge>}
+              {m.kind === "team" && <Badge icon={BadgeCheck} tone="team">{BRAND.name} support</Badge>}
               {m.kind === "note" && <Badge icon={Lock} tone="note">Internal note</Badge>}
               <span className="text-[12px] text-ink-3"><When at={m.created_at} /></span>
               {m.kind === "note" && onDeleteNote && (

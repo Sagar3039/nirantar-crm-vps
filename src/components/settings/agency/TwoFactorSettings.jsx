@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useEffect, useState } from "react";
 import { multiFactor, TotpMultiFactorGenerator } from "firebase/auth";
 import { toast } from "sonner";
@@ -44,7 +45,7 @@ export default function TwoFactorSettings({ rowClassName }) {
     try {
       const session = await multiFactor(user).getSession();
       const secret = await TotpMultiFactorGenerator.generateSecret(session);
-      const url = secret.generateQrCodeUrl(user.email || user.uid, document.title || "Nirantar");
+      const url = secret.generateQrCodeUrl(user.email || user.uid, document.title || BRAND.name);
       setCode("");
       setSetup({ secret, url });
     } catch (err) {

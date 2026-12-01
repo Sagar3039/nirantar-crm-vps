@@ -1,3 +1,4 @@
+import { BRAND } from "../../lib/brand.js";
 import {
   Mail,
   Share2,
@@ -298,7 +299,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
     {
       id: "camp-002",
       title: "Customer Onboarding Sequence - Welcome & Setup Guide",
-      subject: "Welcome to Nirantar CRM! Here's how to get started",
+      subject: `Welcome to ${BRAND.name}! Here's how to get started`,
       executionDate: "2026-10-02",
       delivered: 5420,
       opened: 2276,

@@ -13,7 +13,7 @@ Texts from US local (10-digit) numbers must belong to a registered brand and cam
 
 1. In **Settings > Compliance**, choose **US (A2P 10DLC)** and fill in your business, use case and sample messages. This keeps your details in one place for your team.
 2. Click **Open A2P 10DLC in Twilio** and file the brand and campaign in the Twilio Console with the same details.
-3. When Twilio has accepted the filing, click **Mark as Submitted** in Nirantar.
+3. When Twilio has accepted the filing, click **Mark as Submitted** in Inasuitcase.
 4. Add your numbers to the campaign's Messaging Service in Twilio.
 
 > [!WARNING]
@@ -23,7 +23,7 @@ Registration usually takes days to weeks; until it is approved, carriers may fil
 
 ## India: DLT and MSG91
 
-SMS to Indian numbers must use a DLT-registered sender and template. Nirantar sends Indian SMS through MSG91.
+SMS to Indian numbers must use a DLT-registered sender and template. Inasuitcase sends Indian SMS through MSG91.
 
 1. **Settings > SMS Provider** - choose **MSG91**, enter your MSG91 auth key and country code, and follow the steps to add the delivery-report webhook.
 2. **Settings > Compliance > India (DLT)** - enter your Entity (PE) ID and sender headers, and add your approved templates (one by one or with **Import CSV**).

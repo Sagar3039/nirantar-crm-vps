@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -153,7 +154,7 @@ export default function SuggestionFormDialog({ open, onOpenChange, editing = nul
       open={open}
       onOpenChange={onOpenChange}
       title={editing ? "Edit your suggestion" : "Suggest an improvement"}
-      description={editing ? "You can edit it until the team starts working on it." : "Everyone who uses Nirantar can see it, vote and comment. The Nirantar team reads every one."}
+      description={editing ? "You can edit it until the team starts working on it." : `Everyone who uses ${BRAND.name} can see it, vote and comment. The ${BRAND.name} team reads every one.`}
       submitText={editing ? "Save Changes" : "Post Suggestion"}
       submitting={saving}
       submitDisabled={preparing}
@@ -186,7 +187,7 @@ export default function SuggestionFormDialog({ open, onOpenChange, editing = nul
             {CATEGORIES.map((c) => <option key={c} value={c}>{labelOf(c)}</option>)}
           </NativeSelect>
         </Field>
-        <Field label="Description" error={errors.body} hint="Please leave out customer names, phone numbers and e-mail addresses: every company on Nirantar can read this.">
+        <Field label="Description" error={errors.body} hint={`Please leave out customer names, phone numbers and e-mail addresses: every company on ${BRAND.name} can read this.`}>
           <Textarea rows={6} maxLength={LIMITS.bodyMax} value={draft.body} onChange={(e) => set({ body: e.target.value })} placeholder="What are you trying to do, and what gets in the way today?" />
         </Field>
         <Screenshots shots={shots} kept={kept} onKept={setKept} onAdd={addShots} onRemove={removeShot} busy={preparing} editing={Boolean(editing)} />

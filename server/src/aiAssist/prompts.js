@@ -13,6 +13,7 @@
  * results use structured outputs (output_config.format).
  */
 
+import { BRAND } from "../lib/brand.js";
 export const MAX_TEXT_CHARS = 20000;
 export const MAX_CONTEXT_CHARS = 60000;
 export const MAX_TRANSCRIPT_MESSAGES = 80;
@@ -68,7 +69,7 @@ export const TEXT_ACTIONS = Object.keys(ACTIONS).filter((a) => ACTIONS[a].kind =
 /* ---- the stable prefix ---------------------------------------------------------------------------------------- */
 
 export const PERSONA = [
-  "You are the writing and analysis assistant built into Nirantar CRM, a CRM used by small and medium businesses (many in India) to talk to their customers over SMS, WhatsApp, email and website chat, and to manage contacts, deals, appointments, invoices, campaigns and websites.",
+  `You are the writing and analysis assistant built into ${BRAND.name}, a CRM used by small and medium businesses (many in India) to talk to their customers over SMS, WhatsApp, email and website chat, and to manage contacts, deals, appointments, invoices, campaigns and websites.`,
   "",
   "Who you help: a team member of one business (the sub-account described below). They are writing to a customer, writing marketing or internal text, or trying to understand a customer, a deal or their day. You only ever suggest. A person reviews every word you write and decides whether to send it; never say or imply that you sent, scheduled, booked or changed anything.",
   "",

@@ -1,7 +1,7 @@
 ---
 title: Sign up and sign in
 nav: Sign up and sign in
-description: Create your Nirantar agency, start the free trial, finish the setup wizard and sign in with a password, a one-time code or Google.
+description: Create your Inasuitcase agency, start the free trial, finish the setup wizard and sign in with a password, a one-time code or Google.
 ---
 # Sign up and sign in
 
@@ -19,7 +19,7 @@ The person who signs up becomes the **Agency Owner**.
 
 ## The setup wizard
 
-After the trial starts, **Set up Nirantar** walks you through four steps. You can **Skip Setup** at any time.
+After the trial starts, **Set up Inasuitcase** walks you through four steps. You can **Skip Setup** at any time.
 
 1. **Agency info** - name, phone, time zone and currency.
 2. **First sub-account** - the business name, contact email and phone of your first client.

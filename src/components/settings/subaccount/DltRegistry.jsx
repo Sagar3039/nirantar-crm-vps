@@ -78,7 +78,7 @@ function TemplateDialog({ open, onOpenChange, initial, onSaved, accountId }) {
           </NativeSelect>
         </Field>
         <Field label="Approved text" required error={errors.content} className="sm:col-span-2" hint={`${vars} variable${vars === 1 ? "" : "s"}. Each {#var#} can hold up to 30 characters when you send.`}>
-          <Textarea rows={4} value={form.content} onChange={set("content")} placeholder="Dear {#var#}, your appointment on {#var#} is confirmed. - NIRANTAR" />
+          <Textarea rows={4} value={form.content} onChange={set("content")} placeholder="Dear {#var#}, your appointment on {#var#} is confirmed. - INASUITCASE" />
         </Field>
         <Field label="Sender headers" error={errors.headers} hint="The 6-character headers approved for this template, comma separated.">
           <Input value={form.headers} onChange={set("headers")} className="font-mono uppercase" placeholder="NIRNTR" />
@@ -175,7 +175,7 @@ function MessageCheck({ templates }) {
   const timing = r?.ok ? sendTiming(r.template.category, new Date()) : null;
   return (
     <Section title="Check a Message" description="Paste an SMS to see which approved template it matches, exactly as the send check does.">
-      <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message to check" placeholder="Dear Ravi, your appointment on 21 Nov is confirmed. - NIRANTAR" />
+      <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message to check" placeholder="Dear Ravi, your appointment on 21 Nov is confirmed. - INASUITCASE" />
       {r && (
         <div role="status" className="mt-3 text-[12.5px]">
           {r.ok ? (

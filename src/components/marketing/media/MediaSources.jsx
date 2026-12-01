@@ -3,6 +3,7 @@
  * and Canva (designs). Each shows a "not set up" panel when the server has no key for it, a Connect step when the
  * person has not connected their own account yet, and imports into the folder that is open in My Media.
  */
+import { BRAND } from "@/lib/brand";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Check, Info, Loader2, Plus, RefreshCw, Unplug } from "lucide-react";
@@ -219,7 +220,7 @@ export function DrivePanel({ accountId, status, folder, folderLabel, accept, can
   if (!d.configured) return <NotSetUp title="Google Drive is not set up" body="Importing from Google Drive needs the Google sign-in app and a Google Picker key. Ask the platform admin to add them (Platform Settings > Media Storage Apps)." missing={d.missing} />;
   const connect = () => runConnect(accountId, "drive", refreshStatus, setBusy);
   if (!d.connected) {
-    return <ConnectPrompt icon={<DriveMark className="h-8 w-8" />} title="Connect your Google Drive" body="Choose files from your Drive and copy them into Media Storage. Nirantar can only open the files you pick." onConnect={connect} busy={busy} canEdit={canEdit} />;
+    return <ConnectPrompt icon={<DriveMark className="h-8 w-8" />} title="Connect your Google Drive" body={`Choose files from your Drive and copy them into Media Storage. ${BRAND.name} can only open the files you pick.`} onConnect={connect} busy={busy} canEdit={canEdit} />;
   }
   const choose = async () => {
     setBusy(true);

@@ -32,7 +32,7 @@ export default function AccountPhoneSystem() {
       setAllNumbers(allNums);
       setDefaultNumber(defNum);
       setLastSync(new Date().toLocaleTimeString());
-      // Keep Twilio phone number webhooks connected to Nirantar CRM (on the VPS the numbers call above already checks and repairs them)
+      // Keep Twilio phone number webhooks connected to Inasuitcase (on the VPS the numbers call above already checks and repairs them)
       if (!usesPostgresPhone(accountId)) syncTwilioNumberWebhooks(accountId).catch((e) => console.warn("Webhook sync note:", e));
     } catch (err) {
       setError("Failed to fetch numbers. Check if Twilio is configured.");

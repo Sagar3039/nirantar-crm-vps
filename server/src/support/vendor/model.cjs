@@ -9,6 +9,7 @@
  * src/lib/supportModel.js repeats the lists, limits and contact rules for the browser; tests/support-model.test.js fails
  * when the two differ.
  */
+const { BRAND } = require("../../lib/brand.cjs"); // VPS: product name
 const crypto = require("node:crypto");
 const S = require("./suggestionModel.cjs") /* VPS: was ../agency/suggestionModel */;
 
@@ -24,7 +25,7 @@ const LIMITS = Object.freeze({
   screenshotBytes: S.LIMITS.screenshotBytes, hoursMax: 160, urlMax: 300,
 });
 
-const TEAM_NAME = "Nirantar support";
+const TEAM_NAME = BRAND.supportTeam; // VPS: product name
 
 /** { code, message, details }: what the person reads. The board's class, so its text and image checks fit in. */
 const SupportError = S.IdeaError;
