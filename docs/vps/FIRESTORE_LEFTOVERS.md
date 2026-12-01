@@ -63,7 +63,7 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | | AutomationRun cancel | update | fixed (`stopWorkflowEnrollment`) |
 | | timeline | read / live | fixed (`/contacts/:id/activities` + `/activities`, SSE) |
 | | crmListContactPayments | callable | fixed (`GET /contacts/:id/payments`) |
-| | SubAccount `_getDoc` | read | Firebase (tenancy) |
+| | SubAccount `_getDoc` | read | fixed (VPS copy via `firestoreCrud._getDoc` -> `readSubAccount`) |
 | | crmListAssignees | callable | Firebase (Users = tenancy) |
 | pages/account/AccountContacts.jsx | SmartList | CRUD + live | fixed |
 | | Automation, Pipeline, CustomField, latest activities | read | fixed |
@@ -77,7 +77,7 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | | CampaignRecipient of an email bulk send | read | open: no VPS route for one bulk email's recipients yet |
 | lib/bulkActions.js | BulkAction add / update / live, BulkActionBatch, bulkJobs | read / write | fixed |
 | | `useMyRunningBulkActions` (by uid, every sub-account) | read | open: header indicator across sub-accounts |
-| | SubAccount time zone | read | Firebase (tenancy) |
+| | SubAccount time zone | read | fixed (`readSubAccount`) |
 | contacts/ImportWizard.jsx, settings/ImportDataSection.jsx | Automation, Tag, CustomField, import history | read | fixed (history = `pgListJobs`) |
 | utils/csvHelper.js (`src/utils/csvHelper.js`) | Contact writeBatch / setDoc / updateDoc (`batchImportContacts` default writer) | write | Firebase: no page calls it (imports run as VPS jobs); tests inject writers |
 | contacts/BulkSmsModal.jsx | getTwilioNumbers; Snippet, SmsTemplate, TriggerLink, CustomValue | read | fixed |
@@ -85,14 +85,14 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | contacts/BulkTagModal.jsx | SubAccount | read | Firebase (tenancy) |
 | hooks/useAccountTags.js | Tag list | read | fixed (`GET /tags`); SubAccount `tags_meta` = tenancy |
 | settings/TagsManager.jsx | VPS tag list | write | fixed (`/tag-list` mirrored) |
-| | SubAccount `tags_meta`, categories | read / write | Firebase (tenancy) |
+| | SubAccount `tags_meta`, categories | read / write | fixed (`readSubAccount` / `writeSubAccount`: VPS first, Firestore mirror) |
 | lib/scopedContacts.js | single-account loads / search | read | fixed |
 | | cross-account loads | read | open (agency pages) |
 | lib/accountStats.js | timeline, loadOfType, account activities, countTagged, pending tasks | read | fixed |
 | | countContactsWhere / countActivities / contactStatusCounts / newContactTotals | read | open: Firestore `where` counts used by agency pages; account dashboard uses `GET /dashboard` |
 | lib/contactsData.js | contacts / activity readers | read | fixed (`/contacts/by-keys`, `/activity-feed`) |
 | utils/versionHistory.js, settings/VersionHistory.jsx | VersionSnapshot add / list / delete | read / write | fixed (records) |
-| | SubAccount, Users | read / write | Firebase (tenancy) |
+| | SubAccount, Users | read / write | fixed: settings snapshots read the VPS copy; restore = `writeSubAccount` |
 | QuickNotesWidget.jsx (`src/components/QuickNotesWidget.jsx`), Dialer quick note | QuickNote | CRUD | Firebase: a person's own notes (owner_uid), not sub-account data |
 | settings/CustomFieldsManager.jsx, lib/customSchema.js | CustomField / Folder / CustomValue, `customSchema` callable | CRUD | fixed (`/custom-schema`, `/custom-values`, callable on the VPS per sub-account) |
 
@@ -124,7 +124,8 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | settings/subaccount/ChatWidgetSettings.jsx | ChatWidget | CRUD | fixed (list) / already (writes) |
 | settings/subaccount/api.js | recomputeContactScores | callable | open: refused for VPS sub-accounts (contact scoring not on the VPS yet) |
 | | getStorageUsage | callable | open: read-only, Firebase Storage numbers |
-| | SubAccount, getPlatformStatus | read / write | Firebase (tenancy) |
+| | SubAccount (`loadSubAccount` / `saveSubAccountFields`) | read / write | fixed (`readSubAccount` / `writeSubAccount`) |
+| | getPlatformStatus | read | Firebase (platform-wide) |
 | marketing/EmailStatisticsView.jsx | Campaign | read | fixed (`pgListCampaigns`) |
 | marketing/AffiliateManagerView.jsx, AdManagerView.jsx, CountdownTimersView.jsx | Affiliate, AdCampaign, CountdownTimer | CRUD | fixed (records); referral counts `GET /contacts/referrals` |
 | | public countdown timer embed | read | open: the embed Cloud Function reads Firestore, so timers created on the VPS do not render in the embed yet |
@@ -158,22 +159,24 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | settings/subaccount/UrlRedirects.jsx | UrlRedirect | CRUD | fixed (`/url-redirects`) |
 | settings/calendar/CalendarEditorDialog.jsx | CustomField | read | fixed |
 | AccountCalendars, calendarsStore, CalendarSettingsTab | calendars, groups, prefs, appointments | CRUD | already |
-| lib/googleCalendarService.js (`src/lib/googleCalendarService.js`) | SubAccount Google tokens | write | Firebase (tenancy record; the VPS syncs through `calendar_connections`) |
+| lib/googleCalendarService.js | SubAccount `google_calendar_*` flags | write | fixed (`writeSubAccount`; the VPS syncs through `calendar_connections`) |
 | sites/SiteEditor, FormBuilder, FormSubmissions, AccountSites | Site, SitePage, SiteDomain, Form, FormSubmission | CRUD | already |
 | pages/account/Launchpad.jsx | getTwilioNumbers; counts; task create | read / write | fixed (`GET /dashboard`, `/conversations`, `/activities`) |
 | pages/account/AccountDashboard.jsx | dashboard reads | read | already; dead write helpers removed |
 | pages/account/AccountPayments.jsx | legacy Payment | read | fixed (records `Payment`, read-only) |
 | AccountReputation, AccountAIAgents, documentsData, mediaApi, membershipsApi, socialApi | apps / media / memberships / social | CRUD | already; documentsData contact names fixed |
 | notifications bell / page (`NotificationBell.jsx`, `useNotifications.js`, `notificationsApi.js`) | Notification | read / write | fixed: VPS bell (`/v1/notifications`, workflows of VPS sub-accounts) merged with Firestore; read / delete / mark all go to both |
-| notifications/NotificationPreferences.jsx (`src/components/notifications/NotificationPreferences.jsx`) | Users notification prefs | write | Firebase (own profile, tenancy) |
+| notifications/NotificationPreferences.jsx | Users notification prefs | write | fixed (`writeOwnProfile`: `PATCH /v1/me/profile` first once the app runs on the VPS, then Firestore) |
 | theme/ThemeToggle.jsx (`src/components/theme/ThemeToggle.jsx`) | Users theme | write | Firebase (own profile) |
 | settings/subaccount/shell.jsx (`src/components/settings/subaccount/shell.jsx`) | Users dismissed announcements, Agency | read / write | Firebase (own profile / agency) |
-| settings/BasicDetailsTab.jsx (`src/components/settings/BasicDetailsTab.jsx`), FeaturesLimitsTab, AccountSettings, AccountMobileApp, SubAccountLayout | SubAccount, Agency | read / write | Firebase (tenancy). Note: business profile / time zone edits reach the VPS `sub_accounts` copy only through the tenancy export + reload (ROADMAP_STATUS phase 10) |
+| settings/BasicDetailsTab.jsx, FeaturesLimitsTab (`_updateDoc`), SubAccountPhoneSystem voice settings (`_updateDoc` dotted paths), Compliance / External tracking / Pipelines / Scoring (`saveSubAccountFields`), SubAccountLayout | SubAccount | read / write | fixed: see "SubAccount settings" below |
 | snapshots/DeploySnapshotDialog.jsx | SubAccount by agency | read | Firebase (tenancy) |
 | onboarding/OnboardingWizard.jsx (`src/components/onboarding/OnboardingWizard.jsx`) | Agency, Users, SubAccount, pipeline preset of the new sub-account | write | Firebase: first-run agency onboarding (tenancy); a brand-new sub-account starts on Firebase until it is cut over |
-| pages/Settings.jsx | Agency API keys | read / write | fixed (`/v1/agencies/:id/api-keys`); agency / profile settings stay Firebase (tenancy) |
+| pages/Settings.jsx | Agency API keys | read / write | fixed (`/v1/agencies/:id/api-keys`); own profile = `writeOwnProfile` (VPS first, Firestore master until tenancy moves) |
 | pages/Dashboard.jsx (agency) | Contact / Deal / Activity / Pipeline across sub-accounts | read | open: agency-wide counts read Firestore, so VPS sub-accounts show stale numbers there |
-| Layout.jsx, pages/Settings.jsx (`src/pages/Settings.jsx`), pages/SubAccounts.jsx (`src/pages/SubAccounts.jsx`), pages/platform/PlatformSubAccounts.jsx (`src/pages/platform/PlatformSubAccounts.jsx`), settings/AgencyCompanySettings.jsx (`src/components/settings/AgencyCompanySettings.jsx`), settings/AgencyPhoneIntegration.jsx (`src/components/settings/AgencyPhoneIntegration.jsx`), settings/agency/MobileAppSettings.jsx (`src/components/settings/agency/MobileAppSettings.jsx`) | Agency, SubAccount, Users, platform settings | read / write | Firebase (agency / platform pages, tenancy) |
+| pages/SubAccounts.jsx, pages/platform/PlatformSubAccounts.jsx | SubAccount edit from the agency / platform | write | fixed: a VPS sub-account gets only the changed fields, VPS first (`writeSubAccount`); create stays the `createSubAccount` callable (new sub-accounts start on Firebase) |
+| settings/AgencyCompanySettings.jsx, settings/agency/MobileAppSettings.jsx, lib/agencyApi.js `saveAgencyFields` | Agency | write | fixed (`writeAgency`: `PATCH /v1/agencies/:id/settings` first once the app runs on the VPS, then Firestore) |
+| Layout.jsx, settings/AgencyPhoneIntegration.jsx (`src/components/settings/AgencyPhoneIntegration.jsx`) | Agency, SubAccount lists, orphan sub-account linking | read / write | Firebase (agency / platform pages; orphans are never VPS sub-accounts) |
 
 ### Platform-wide pages that follow the VPS once any sub-account runs there
 
@@ -232,14 +235,50 @@ Account deletion on the VPS (done, `server/src/billing/accountDeletion.js`, `pur
   moves to the VPS.
 - Not on Firebase either: a per-contact "data rights" erasure (contacts are deleted through the Recycle Bin).
 
+## SubAccount settings, own profile, agency settings (branch fix-subaccount-settings)
+
+One module, `src/lib/tenancyWrites.js` (rules in `src/lib/tenancyWritesModel.js`, tests `tests/tenancy-writes.test.js`,
+`server/test/subaccount-settings.test.js`, `migration/importer/test/reconcile-tenancy.test.mjs`):
+
+| Document | VPS sub-account / app on the VPS | Sub-account on Firebase |
+| --- | --- | --- |
+| SubAccount/{id} write (`writeSubAccount`, also `_updateDoc("SubAccount")`, `saveSubAccountFields`) | 1. `PATCH /v1/accounts/:a/settings` (master): Firestore `updateDoc` semantics (dotted map paths, `__remove` = deleteField, serverTimestamp = now), firestore.rules checks on the top-level fields that change (server-owned fields, staff field list, viewers, locks, maintenance, call-recording keys), audit entry, `sub_account.updated` outbox event -> SSE. A refusal stops the save, nothing written. 2. the same update on the Firestore document. A failed mirror shows "... saved. Note: the Firebase copy could not be updated" and is found by the reconcile script | `updateDoc` as before |
+| SubAccount/{id} read (`readSubAccount`, `_getDoc("SubAccount")`, settings pages, shell, board currency, bulk time zone) | `GET /v1/accounts/:a`; the shell (`watchSubAccount`) re-reads on the SSE `sub_account` event, so a new name / logo / time zone shows at once | Firestore |
+| Users/{uid} own fields (`writeOwnProfile`: profile page, notification preferences, sign-up / must-change-password patches) | `PATCH /v1/me/profile` first, then Firestore. Firestore stays the master of profiles until `VITE_TENANCY_BACKEND=postgres`: a VPS that cannot be reached / has no profile yet does not block the save (logged); a VPS refusal does | Firestore only |
+| Agency/{id} (`writeAgency`: company settings, mobile app, `saveAgencyFields`) | `PATCH /v1/agencies/:id/settings` first (setDoc-merge sent as dotted leaves, so other sections stay), then Firestore; same failure rules as profiles | Firestore only |
+
+Forms that hold a whole SubAccount row (agency Sub-Accounts page, platform Sub-Accounts) send a VPS sub-account only the
+fields the form changed (`changedFields`), so the Firebase copy shown in the list never overwrites newer VPS values.
+Unchanged server-owned fields in a whole-row write are not "changes" (timestamps compare by instant, e-mails ignore case).
+Whole `settings` maps keep each side's own call-recording keys. The server's 30 s profile / access cache is cleared on
+every write. Browser-only preferences (theme, card layout, dismissed announcements, inbox filters) stay Firestore-only.
+
+Server: `server/src/admin/settingsPatch.js` (body semantics), `accounts.js` `saveSubAccountSettings` /
+`saveAgencySettings`, `team.js` `updateOwnProfile`, migration `999b_sub_account_outbox.sql` (row trigger, ids and field
+names only; the importer's `crm.suppress_outbox` load writes none).
+
+**Reconciliation (the owner runs it; agents never run it against production):**
+
+```
+node migration/firestore/export.mjs --collections SubAccount,Users,Agency --out <dir outside git>
+RECONCILE_DATABASE_URL=<owner-role URL> node migration/importer/reconcile-tenancy.mjs <dir> --allow-production [--json <file outside git>]
+# lists, per live VPS sub-account (backend_config.pg_accounts) and its agency / people, every differing field and which
+# copy is newer; exit 1 when something differs. Read-only transaction.
+RECONCILE_DATABASE_URL=... node migration/importer/reconcile-tenancy.mjs <dir> --allow-production --apply
+# copies the Firestore value onto the VPS only where the Firestore copy is newer (updated_at); --prefer firestore for all.
+# Where the VPS is newer: re-save the setting in the app (the mirror runs) or fix the Firestore document by hand.
+```
+
 ## Still open, in order of impact
 
 1. **Agency-wide pages** (agency Dashboard counts, agency Contacts / Tasks lists, running-bulk-action indicator):
    they query Firestore across sub-accounts, so VPS sub-accounts show stale data there. Next: per-sub-account VPS
    reads merged in the agency views (same pattern as the bell).
-2. **SubAccount settings edits** (business profile, time zone, features) stay on Firebase (tenancy switch off). The
-   VPS copy is refreshed only by the tenancy export + reload; until tenancy writes are switched on, run
-   `migration/importer/to-vps-production.sh <export> --only tenancy` after such edits.
+2. **SubAccount settings edits**: fixed on branch `fix-subaccount-settings` (see "SubAccount settings" above). Left:
+   SubAccount *reads* outside settings (documentsData, mediaApi, AccountReputation, BulkTagModal, Dialer list, search)
+   still read the Firestore copy, which the mirror keeps equal; the agency sub-account list and switcher read Firestore.
+   Before any further `--only tenancy` reload, run `migration/importer/reconcile-tenancy.mjs` first: a reload replaces
+   the VPS rows with the Firestore export, so a failed mirror would undo a VPS-side edit.
 3. **Lead-ads form mapping** (`leadAds` callable), **countdown timer embed**, **contact scoring**
    (`recomputeContactScores`), **own SendGrid / SES keys**, **email bulk recipients list**, **conversation attachments
    to Firebase Storage**, **storage usage** numbers.

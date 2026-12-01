@@ -3,12 +3,15 @@ import { db, auth } from "@/lib/firebase";
 import { listScoped } from "@/lib/tenantScope";
 import { withActorStamp } from "@/lib/auditStamp";
 import { vpsAccountFor, vpsList, vpsAdd, vpsUpdate, vpsDelete, vpsGet } from "@/lib/vpsRecords";
+import { readSubAccount, writeSubAccount, subAccountOnVps } from "@/lib/tenancyWrites";
 
 /*
  * Backend switch: for a sub-account on the VPS (backend_config pg_accounts, src/lib/vpsRecords.js) the collections the
  * VPS serves through these helpers (vpsRecordsModel.js: account records, module lists, browser-written activities)
  * are read and written there, never in Firestore. The sub-account is the document's / filter's sub_account_id, else
  * the page's (/account/:id). Everything else, and every sub-account still on Firestore, works exactly as before.
+ * SubAccount/{id} of a VPS sub-account is read from the VPS and written there first, then mirrored to Firestore
+ * (src/lib/tenancyWrites.js).
  */
 
 /** Audited collections get the "who made this write" stamp (Settings > Audit Logs, src/lib/auditStamp.js). */
@@ -60,6 +63,10 @@ export const _addDoc = async (coll, data) => {
 };
 
 export const _updateDoc = async (coll, id, data) => {
+  if (coll === "SubAccount" && subAccountOnVps(id)) {
+    const { vps } = await writeSubAccount(id, cleanData(data));
+    return { ...(vps || {}), ...cleanData(data), id };
+  }
   const vps = vpsAccountFor(coll, data?.sub_account_id, { write: true });
   if (vps) return { id, ...(await vpsUpdate(vps, coll, id, cleanData(data))) };
   const sanitized = stamped(coll, cleanData(data));
@@ -75,7 +82,12 @@ export const _deleteDoc = async (coll, id) => {
 };
 
 export const _getDoc = async (coll, id) => {
-  const vps = coll === "SubAccount" ? null : vpsAccountFor(coll, null, { filters: {} });
+  if (coll === "SubAccount") {
+    if (subAccountOnVps(id)) return readSubAccount(id);
+    const snap = await getDoc(doc(db, coll, id));
+    return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  }
+  const vps = vpsAccountFor(coll, null, { filters: {} });
   if (vps) return vpsGet(vps, coll, id);
   const snap = await getDoc(doc(db, coll, id));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;

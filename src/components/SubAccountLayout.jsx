@@ -40,8 +40,7 @@ import HelpMenu from "@/components/help/HelpMenu";
 import ThemeToggle from "@/components/theme/ThemeToggle";
 import { useNavTheme } from "@/lib/theme";
 import NavSearchBar from "./search/NavSearchBar";
-import { doc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { watchSubAccount } from "@/lib/tenancyWrites";
 import {
   Tooltip,
   TooltipContent,
@@ -64,11 +63,6 @@ import {
 import { useNoIndex } from "@/hooks/usePageHead";
 import AiAssistProvider from "@/components/ai/AiAssistProvider";
 
-
-const _getDoc = async (coll, id) => {
-  const snap = await getDoc(doc(db, coll, id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-};
 
 /** Plan module per page path. Documents & Contracts is part of Payments (same plan module and permission). */
 const PATH_PLAN_MODULE = SUB_PATH_MODULE; // Documents & Contracts is gated with Payments (planAccess.js)
@@ -250,22 +244,20 @@ export default function SubAccountLayout() {
     setAccount(null);
     setLoadedFor(null);
     if (!accountId || !user?.uid) return undefined;
-    let cancelled = false;
-    _getDoc("SubAccount", accountId)
-      .then((res) => {
-        if (cancelled) return;
+    // A VPS sub-account is read from the VPS and read again when its settings change (SSE), so a new name, logo or
+    // time zone saved in Settings shows in the shell at once; others: the Firestore document once (src/lib/tenancyWrites.js).
+    return watchSubAccount(
+      accountId,
+      (res) => {
         setAccount(res || null);
         setLoadedFor(accountId);
-      })
-      .catch((err) => {
+      },
+      (err) => {
         console.warn("Could not load subaccount doc:", err);
-        if (cancelled) return;
         setAccount(null);
         setLoadedFor(accountId);
-      });
-    return () => {
-      cancelled = true;
-    };
+      },
+    );
   }, [accountId, user?.uid]);
 
   // Must stay above the early returns below: hooks have to run in the same order on every render. Calling this after

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
+import { writeAgency } from "@/lib/tenancyWrites";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { db } from "@/lib/firebase";
@@ -70,11 +71,11 @@ export default function MobileAppSettings({ agencyId }) {
     if (!urls.ok || !icon.ok) return;
     setSaving(true);
     try {
-      await updateDoc(doc(db, "Agency", agencyId), {
+      await writeAgency(agencyId, {
         mobile_app_urls: urls.value,
         mobile_app_icon: icon.value,
         updated_at: new Date().toISOString(),
-      });
+      }, { merge: false, label: "Mobile app settings" });
       const next = { ios: urls.value.ios, android: urls.value.android, icon: icon.value?.url || "" };
       setForm(next);
       setSaved(next);

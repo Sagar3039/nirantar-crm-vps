@@ -3,11 +3,14 @@ import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, g
 import { stripServerContactFields } from "../lib/lastActivity.js";
 import { accountBackend } from "../lib/backendFlagsModel.js";
 import { backendEnv } from "../lib/backendEnv.js";
+import { RECORDING_SETTING_KEYS, keepRecordingSettings } from "../lib/tenancyWritesModel.js";
 
 // A sub-account on the VPS keeps its version snapshots there (account records, server/src/records/routes.js). The VPS
 // client is loaded only for such a sub-account (this file is also loaded by Node tests without the "@/" aliases).
 const snapshotsOnVps = (accountId) => Boolean(accountId) && accountBackend(accountId, backendEnv) === "postgres";
 const vps = () => import("../lib/vpsRecords.js");
+// SubAccount/{id} of a VPS sub-account: read from the VPS, written there first and mirrored (src/lib/tenancyWrites.js).
+const tenancyWrites = () => import("../lib/tenancyWrites.js");
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -156,33 +159,11 @@ const NON_RESTORABLE_ACCOUNT_FIELDS = [
   "previous_lifecycle_status", "stripe_connect", "billing_locked", "billing_locked_at"
 ];
 
-/**
- * SubAccount `settings` keys of the call-recording policy. Only the saveRecordingSettings callable changes them:
- * firestore.rules refuses any browser write whose `settings` map differs from the stored one in these keys.
- */
-export const RECORDING_SETTING_KEYS = Object.freeze([
-  "call_recording_mode", "call_recording_notice", "call_recording_notice_text", "call_recording_retention_days",
-]);
+// The call-recording keys of SubAccount.settings and how a whole-`settings` write keeps them (src/lib/tenancyWritesModel.js).
+export { RECORDING_SETTING_KEYS, keepRecordingSettings };
 
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
-
-/**
- * `nextSettings` with the call-recording keys exactly as they are in `currentSettings` (the stored doc): copied when
- * present there, removed when not. Writing the result as the whole `settings` map leaves the recording policy as is.
- */
-export function keepRecordingSettings(nextSettings, currentSettings) {
-  const current = isPlainObject(currentSettings) ? currentSettings : {};
-  const stored = RECORDING_SETTING_KEYS.filter((key) => hasOwn(current, key));
-  // Not a map and nothing to keep: written as given (a non-map can't hold the recording keys anyway).
-  if (!isPlainObject(nextSettings) && stored.length === 0) return nextSettings;
-  const next = isPlainObject(nextSettings) ? { ...nextSettings } : {};
-  for (const key of RECORDING_SETTING_KEYS) {
-    if (hasOwn(current, key)) next[key] = current[key];
-    else delete next[key];
-  }
-  return next;
-}
 
 /**
  * A SubAccount update whose `settings` map (when it has one) carries the call-recording keys as stored right now,
@@ -205,7 +186,9 @@ export async function restoreSettingsSnapshot(accountId, snapshot) {
   const data = { ...snapshot.payload };
   for (const key of NON_RESTORABLE_ACCOUNT_FIELDS) delete data[key];
   if (Object.keys(data).length === 0) return false;
-  await _updateDoc("SubAccount", accountId, await withCurrentRecordingSettings(accountId, data));
+  // VPS sub-account: writeSubAccount keeps each side's own recording keys itself.
+  if (snapshotsOnVps(accountId)) await (await tenancyWrites()).writeSubAccount(accountId, data, { label: "Restored settings" });
+  else await _updateDoc("SubAccount", accountId, await withCurrentRecordingSettings(accountId, data));
   return true;
 }
 
@@ -282,9 +265,16 @@ export async function captureSettingsSnapshotResult(subAccountId, summary = "Set
   try {
     // Read the doc by id: the SubAccount rule grants reads per document (assigned / owner / agency), and the docs have
     // no `id` field, so a where("id", "==", ...) query was refused or came back empty.
-    const snap = await getDoc(doc(db, "SubAccount", subAccountId));
-    if (!snap.exists()) return { snapshot: null, reason: "not-found" };
-    account = snap.data();
+    if (snapshotsOnVps(subAccountId)) {
+      const found = await (await tenancyWrites()).readSubAccount(subAccountId); // the VPS is the master of its settings
+      if (!found) return { snapshot: null, reason: "not-found" };
+      const { id: _id, ...rest } = found;
+      account = rest;
+    } else {
+      const snap = await getDoc(doc(db, "SubAccount", subAccountId));
+      if (!snap.exists()) return { snapshot: null, reason: "not-found" };
+      account = snap.data();
+    }
   } catch (e) {
     if (isPermissionDenied(e)) {
       console.debug("captureSettingsSnapshot: this user can't read sub-account", subAccountId);

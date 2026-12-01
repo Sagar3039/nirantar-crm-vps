@@ -3,13 +3,14 @@
  * Contracts: integration-proposals/agency.md.
  */
 import { httpsCallable } from "@/lib/callable";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { functions, db } from "@/lib/firebase";
 import { functionsBaseUrl, vpsPublicApiBase } from "@/lib/functionsBaseUrl";
 import { platformOnVps } from "@/lib/backendFlagsModel";
 import { backendEnv } from "@/lib/backendEnv";
 import { vpsRequest } from "@/lib/vpsRecords";
 import { tenancyBackendIsPostgres, getAgencyDoc, patchAgencySettings } from "@/lib/tenancyApi";
+import { writeAgency } from "@/lib/tenancyWrites";
 
 async function invoke(name, payload = {}) {
   try {
@@ -70,7 +71,8 @@ export async function saveAgencyFields(agencyId, fields) {
     await patchAgencySettings(agencyId, fields);
     return;
   }
-  await setDoc(doc(db, "Agency", agencyId), { ...fields, updated_at: new Date().toISOString() }, { merge: true });
+  // Firestore (the agency's master until tenancy moves), with the VPS copy updated first once the app runs there.
+  await writeAgency(agencyId, { ...fields, updated_at: new Date().toISOString() });
 }
 
 /** Cached platform status so every layout does not call the function again. */

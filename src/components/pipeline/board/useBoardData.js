@@ -16,6 +16,7 @@ import { getScopedUser } from "@/lib/permissions";
 import { combineDeals } from "@/lib/crmModel";
 import { listAssignees, migrateOpportunities } from "@/lib/crmApi";
 import { boardCustomFields, sortPipelines } from "./boardModel";
+import { readSubAccount } from "@/lib/tenancyWrites";
 
 /** Plain words for a Firestore error. */
 export function loadErrorMessage(err, what = "this pipeline") {
@@ -131,8 +132,8 @@ export function useBoardData({ accountId, user, activePipelineId }) {
   useEffect(() => {
     if (!accountId) return undefined;
     let alive = true;
-    getDoc(doc(db, "SubAccount", accountId))
-      .then((snap) => { if (alive) setSubAccount(snap.exists() ? { id: snap.id, ...snap.data() } : null); })
+    readSubAccount(accountId) // the VPS copy for a VPS sub-account (src/lib/tenancyWrites.js)
+      .then((sub) => { if (alive) setSubAccount(sub); })
       .catch((err) => console.warn("Could not load the sub-account (currency falls back to USD):", err?.code || err));
     return () => { alive = false; };
   }, [accountId, nonce]);

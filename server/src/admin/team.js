@@ -25,6 +25,7 @@ import { newId } from "../lib/ids.js";
 import { withTx } from "../db/tx.js";
 import * as tenancy from "../repo/tenancy.js";
 import { writeAudit, requestInfo } from "./audit.js";
+import { expandPatch, applyExpanded, PatchError } from "./settingsPatch.js";
 import {
   fail, STAFF_ROLES, VALID_ROLES, BLOCKED_STATUSES, EMAIL_RE, isPlaceholderId, newPlaceholderId, lowerTrim, nowIso, requireString,
   assignedOf, maskEmail, normalizePhoneNumber, activeCaller, requireSubAccountAdmin, isAgencyOwnerOf, isPlatformAdmin, isAgencyOwner,
@@ -970,12 +971,20 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
   async function updateOwnProfile(req, patch = {}) {
     if (!req?.uid) throw fail("unauthenticated", "You must be signed in.");
     if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw fail("invalid-argument", "The profile must be an object.");
-    const bad = Object.keys(patch).filter((k) => PRIVILEGED.has(k));
-    if (bad.length) throw fail("permission-denied", `These fields can only be changed by an admin: ${bad.join(", ")}.`);
-    if (Object.keys(patch).some((k) => !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k))) throw fail("invalid-argument", "A field name is not valid.");
     if (Buffer.byteLength(JSON.stringify(patch)) > 300000) throw fail("invalid-argument", "The profile is too large.");
+    // dotted map paths and __remove (deleteField) as the browser gives Firestore (src/admin/settingsPatch.js)
+    let tops;
+    try {
+      const x = expandPatch({}, patch);
+      tops = [...Object.keys(x.top), ...x.removed];
+    } catch (err) {
+      if (err instanceof PatchError) throw fail("invalid-argument", "A field name is not valid.");
+      throw err;
+    }
+    const bad = tops.filter((k) => PRIVILEGED.has(k));
+    if (bad.length) throw fail("permission-denied", `These fields can only be changed by an admin: ${bad.join(", ")}.`);
     const out = await withTx(pool, { type: "user", id: req.uid, source: "web" }, async (db) => {
-      const doc = await mutateUser(db, req.uid, (u) => (u ? { ...u, ...patch, updated_at: nowIso(now()) } : null));
+      const doc = await mutateUser(db, req.uid, (u) => (u ? { ...applyExpanded(u, expandPatch(u, patch)), updated_at: nowIso(now()) } : null));
       if (!doc) throw fail("not-found", "Your profile has not been created yet.");
       return doc;
     });

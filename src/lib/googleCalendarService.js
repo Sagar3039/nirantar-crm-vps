@@ -1,6 +1,6 @@
 import { GoogleAuthProvider, signInWithPopup, linkWithPopup, reauthenticateWithPopup } from "firebase/auth";
-import { auth, db } from "@/lib/firebase";
-import { doc, updateDoc } from "firebase/firestore";
+import { auth } from "@/lib/firebase";
+import { writeSubAccount } from "@/lib/tenancyWrites";
 import { toast } from "sonner";
 
 const GCAL_TOKEN_KEY = "nirantar_gcal_access_token";
@@ -54,7 +54,7 @@ export async function connectGoogleCalendar(subAccountId) {
 
     if (subAccountId) {
       try {
-        await updateDoc(doc(db, "SubAccount", subAccountId), {
+        await writeSubAccount(subAccountId, {
           google_calendar_connected: true,
           google_calendar_email: email,
           google_calendar_connected_at: new Date().toISOString()
@@ -91,7 +91,7 @@ export async function disconnectGoogleCalendar(subAccountId) {
 
   if (subAccountId) {
     try {
-      await updateDoc(doc(db, "SubAccount", subAccountId), {
+      await writeSubAccount(subAccountId, {
         google_calendar_connected: false,
         google_calendar_disconnected_at: new Date().toISOString()
       });

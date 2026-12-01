@@ -4,7 +4,8 @@ import { Copy, Check, Loader2, ChevronDown, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { COUNTRIES, TIMEZONES, normalizeTimezone } from "@/utils/countries";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
+import { writeAgency } from "@/lib/tenancyWrites";
 import { db } from "@/lib/firebase";
 import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
 import MobileAppSettings from "@/components/settings/agency/MobileAppSettings";
@@ -194,7 +195,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
           country: value.country, timezone: value.timezone, postal_code: value.postal_code,
         });
       }
-      await setDoc(doc(db, "Agency", effectiveAgencyId), patch, { merge: true });
+      await writeAgency(effectiveAgencyId, patch, { label: "Company settings" });
       setSaved((prev) => ({ ...prev, [sectionKey]: value, company_settings: companySettings }));
       toast.success("Changes saved");
     } catch (err) {
