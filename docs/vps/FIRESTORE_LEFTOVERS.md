@@ -70,13 +70,13 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | | SubAccount | read | Firebase (tenancy) |
 | contacts/tabs/SmartListsView.jsx | SmartList | CRUD | fixed |
 | contacts/tasks/GHLTasksView.jsx | Task, Activity tasks, Company | CRUD on account pages | fixed |
-| | agency-wide task list (`listScoped` across sub-accounts) | read | open: agency cross-account page, not account-scoped |
-| contacts/ContactsTab.jsx, CompaniesTab.jsx | SmartList, Contact, Company across sub-accounts | read / write | open: the agency `/contacts` page (cross-account); account pages use AccountContacts |
+| | agency-wide task list (`listScoped` across sub-accounts) | read / write | fixed: task activities `loadScopedTasks` (Firestore half + `/activities?type=task` per VPS sub-account, merged newest first), records `Task` through `listScoped`; edits / deletes go to the task's own sub-account (`_updateDoc` / `_deleteDoc` `{ accountId }`), a new task to the sub-account of its contact / opportunity / company |
+| contacts/ContactsTab.jsx, CompaniesTab.jsx | SmartList, Contact, Company across sub-accounts | read / write | fixed: contacts = Firestore half + each VPS sub-account's contacts API (bounded: a large one gives its newest page, never all), merged newest first; search / status / tag / sub-account filters ask both (`searchScopedContacts`, `newestScopedContacts`, cursor pages per VPS sub-account); SmartList / Company through `listScoped` (records, `pgListCompanies`); smart list edits / deletes go to the list's sub-account; contact writes already per sub-account (contactsWrite) |
 | settings/TasksNotesPanel.jsx | Activity add, tasks / notes lists | read / write | fixed |
 | contacts/tabs/BulkActionsView.jsx | BulkAction delete, recipients | read / write | fixed (SMS / WhatsApp bulk recipients `/messaging/bulk/:id/recipients`) |
 | | CampaignRecipient of an email bulk send | read | fixed (`GET /accounts/:a/email/bulk/:id/recipients`: rows with sent / opened / clicked / bounced, status filter, counts) |
 | lib/bulkActions.js | BulkAction add / update / live, BulkActionBatch, bulkJobs | read / write | fixed |
-| | `useMyRunningBulkActions` (by uid, every sub-account) | read | open: header indicator across sub-accounts |
+| | `useMyRunningBulkActions` (by uid, every sub-account) | read | fixed: Firestore query (stale copies of VPS sub-accounts dropped) + `GET /v1/me/running-bulk-actions` (own running server jobs and browser-run `BulkAction` records in every VPS sub-account the person can open; polled every 15 s) |
 | | SubAccount time zone | read | fixed (`readSubAccount`) |
 | contacts/ImportWizard.jsx, settings/ImportDataSection.jsx | Automation, Tag, CustomField, import history | read | fixed (history = `pgListJobs`) |
 | utils/csvHelper.js (`src/utils/csvHelper.js`) | Contact writeBatch / setDoc / updateDoc (`batchImportContacts` default writer) | write | Firebase: no page calls it (imports run as VPS jobs); tests inject writers |
@@ -87,9 +87,9 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | settings/TagsManager.jsx | VPS tag list | write | fixed (`/tag-list` mirrored) |
 | | SubAccount `tags_meta`, categories | read / write | fixed (`readSubAccount` / `writeSubAccount`: VPS first, Firestore mirror) |
 | lib/scopedContacts.js | single-account loads / search | read | fixed |
-| | cross-account loads | read | open (agency pages) |
+| | cross-account loads | read | fixed: Firestore queries leave VPS sub-accounts out (`tenantScope.scopeAccounts` / `scopeConditions`), their half comes from the VPS per sub-account (`src/lib/agencyVps.js`), merged (`src/lib/agencyScopeModel.js`) |
 | lib/accountStats.js | timeline, loadOfType, account activities, countTagged, pending tasks | read | fixed |
-| | countContactsWhere / countActivities / contactStatusCounts / newContactTotals | read | open: Firestore `where` counts used by agency pages; account dashboard uses `GET /dashboard` |
+| | countContactsWhere / countActivities / contactStatusCounts / newContactTotals | read | fixed: account pages of VPS sub-accounts use `GET /dashboard`; the agency Dashboard counts only Firestore sub-accounts with them (`countScoped` leaves VPS ones out) and adds `GET /v1/agencies/:id/dashboard` |
 | lib/contactsData.js | contacts / activity readers | read | fixed (`/contacts/by-keys`, `/activity-feed`) |
 | utils/versionHistory.js, settings/VersionHistory.jsx | VersionSnapshot add / list / delete | read / write | fixed (records) |
 | | SubAccount, Users | read / write | fixed: settings snapshots read the VPS copy; restore = `writeSubAccount` |
@@ -175,7 +175,7 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | snapshots/DeploySnapshotDialog.jsx | SubAccount by agency | read | Firebase (tenancy) |
 | onboarding/OnboardingWizard.jsx (`src/components/onboarding/OnboardingWizard.jsx`) | Agency, Users, SubAccount, pipeline preset of the new sub-account | write | Firebase: first-run agency onboarding (tenancy); a brand-new sub-account starts on Firebase until it is cut over |
 | pages/Settings.jsx | Agency API keys | read / write | fixed (`/v1/agencies/:id/api-keys`); own profile = `writeOwnProfile` (VPS first, Firestore master until tenancy moves) |
-| pages/Dashboard.jsx (agency) | Contact / Deal / Activity / Pipeline across sub-accounts | read | open: agency-wide counts read Firestore, so VPS sub-accounts show stale numbers there |
+| pages/Dashboard.jsx (agency) | Contact / Deal / Activity / Pipeline across sub-accounts | read | fixed: headline totals = Firestore aggregation of the Firestore sub-accounts + `GET /v1/agencies/:id/dashboard?accounts=` (contacts, statuses, new 30 / prior 30 days, deals by status, pending tasks of the VPS sub-accounts the caller may open, summed in SQL); deals / pipelines through `listScoped` (VPS `pgFetchDeals`, `/pipelines`), recent contacts / activities merged from both |
 | pages/SubAccounts.jsx, pages/platform/PlatformSubAccounts.jsx | SubAccount edit from the agency / platform | write | fixed: a VPS sub-account gets only the changed fields, VPS first (`writeSubAccount`); create stays the `createSubAccount` callable (new sub-accounts start on Firebase) |
 | settings/AgencyCompanySettings.jsx, settings/agency/MobileAppSettings.jsx, lib/agencyApi.js `saveAgencyFields` | Agency | write | fixed (`writeAgency`: `PATCH /v1/agencies/:id/settings` first once the app runs on the VPS, then Firestore) |
 | Layout.jsx, settings/AgencyPhoneIntegration.jsx (`src/components/settings/AgencyPhoneIntegration.jsx`) | Agency, SubAccount lists, orphan sub-account linking | read / write | Firebase (agency / platform pages; orphans are never VPS sub-accounts) |
@@ -273,9 +273,10 @@ RECONCILE_DATABASE_URL=... node migration/importer/reconcile-tenancy.mjs <dir> -
 
 ## Still open, in order of impact
 
-1. **Agency-wide pages** (agency Dashboard counts, agency Contacts / Tasks lists, running-bulk-action indicator):
-   they query Firestore across sub-accounts, so VPS sub-accounts show stale data there. Next: per-sub-account VPS
-   reads merged in the agency views (same pattern as the bell).
+1. ~~**Agency-wide pages**~~ fixed on branch `fix-agency-pages`: agency Dashboard, Contacts / Companies / smart lists,
+   Tasks and the running-bulk-action indicator read Firestore only for Firestore sub-accounts and the VPS for the rest
+   (`src/lib/agencyVps.js`, `src/lib/agencyScopeModel.js`, `GET /v1/agencies/:id/dashboard`,
+   `GET /v1/me/running-bulk-actions`). Other agency pages that call `listScoped` get the same split for free.
 2. **SubAccount settings edits**: fixed on branch `fix-subaccount-settings` (see "SubAccount settings" above). Left:
    SubAccount *reads* outside settings (documentsData, mediaApi, AccountReputation, BulkTagModal, Dialer list, search)
    still read the Firestore copy, which the mirror keeps equal; the agency sub-account list and switcher read Firestore.

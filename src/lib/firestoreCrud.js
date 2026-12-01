@@ -62,20 +62,21 @@ export const _addDoc = async (coll, data) => {
   return { id: ref.id, ...sanitized };
 };
 
-export const _updateDoc = async (coll, id, data) => {
+/** `accountId`: the document's sub-account when `data` does not name it (agency pages, where the page has none). */
+export const _updateDoc = async (coll, id, data, { accountId = null } = {}) => {
   if (coll === "SubAccount" && subAccountOnVps(id)) {
     const { vps } = await writeSubAccount(id, cleanData(data));
     return { ...(vps || {}), ...cleanData(data), id };
   }
-  const vps = vpsAccountFor(coll, data?.sub_account_id, { write: true });
+  const vps = vpsAccountFor(coll, accountId || data?.sub_account_id, { write: true });
   if (vps) return { id, ...(await vpsUpdate(vps, coll, id, cleanData(data))) };
   const sanitized = stamped(coll, cleanData(data));
   await updateDoc(doc(db, coll, id), sanitized);
   return { id, ...sanitized };
 };
 
-export const _deleteDoc = async (coll, id) => {
-  const vps = vpsAccountFor(coll, null, { write: true });
+export const _deleteDoc = async (coll, id, { accountId = null } = {}) => {
+  const vps = vpsAccountFor(coll, accountId, { write: true });
   if (vps) return vpsDelete(vps, coll, id);
   await deleteDoc(doc(db, coll, id));
   return true;

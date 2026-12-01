@@ -27,9 +27,8 @@ import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
-import { where } from "firebase/firestore";
-import { listScoped, newestScoped } from "@/lib/tenantScope";
-import { loadScopedContacts, searchScopedContacts } from "@/lib/scopedContacts";
+import { listScoped } from "@/lib/tenantScope";
+import { loadScopedContacts, newestScopedActivities, newestScopedContacts, searchScopedContacts } from "@/lib/scopedContacts";
 import { totalLabel } from "@/lib/accountStatsModel";
 import { matchesSmartList } from "@/lib/smartListFilter";
 import {
@@ -151,7 +150,7 @@ export default function ContactsTab() {
       const [res, slData, acts] = await Promise.all([
         loadScopedContacts({ preview: LIST_MAX }),
         _listDocs("SmartList", "-created_at", 50),
-        newestScoped("Activity", 1000).catch(() => [])
+        newestScopedActivities(1000).catch(() => [])
       ]);
       const data = [...res.contacts].sort(newestFirst);
       setListInfo({ total: res.total, complete: res.complete, loaded: data.length });
@@ -207,10 +206,10 @@ export default function ContactsTab() {
     let off = false;
     setFinding(true);
     const timer = setTimeout(() => {
-      const conds = spec.tag ? [where("tags", "array-contains", spec.tag)] : spec.status ? [where("status", "==", spec.status)] : [];
+      // Firestore and the sub-accounts on the VPS (src/lib/scopedContacts.js), merged newest first
       const run = spec.term
         ? searchScopedContacts(spec.term, { max: 200, accountId: spec.sub })
-        : newestScoped("Contact", LIST_MAX, conds, { accountId: spec.sub });
+        : newestScopedContacts(LIST_MAX, { status: spec.tag ? null : spec.status, tag: spec.tag, accountId: spec.sub });
       run
         .then((list) => {
           if (off || !list.length) return;
@@ -469,7 +468,7 @@ export default function ContactsTab() {
   const handleSaveSmartList = async (listData) => {
     try {
       if (listData?.id) {
-        await _updateDoc("SmartList", listData.id, listData);
+        await _updateDoc("SmartList", listData.id, listData, { accountId: smartLists.find((s) => s.id === listData.id)?.sub_account_id || null });
         setSmartLists(p => p.map(s => s.id === listData.id ? { ...s, ...listData } : s));
         toast.success(`Smart list '${listData.name}' updated`);
       } else {
@@ -940,7 +939,7 @@ export default function ContactsTab() {
           }}
           onDelete={editingSmartList ? async () => {
             if (!(await confirmAction({ title: `Delete smart list "${editingSmartList.name}"?`, description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
-            await _deleteDoc("SmartList", editingSmartList.id);
+            await _deleteDoc("SmartList", editingSmartList.id, { accountId: editingSmartList.sub_account_id || null });
             setSmartLists(p => p.filter(s => s.id !== editingSmartList.id));
             if (activeSmartList === editingSmartList.name) setActiveSmartList("All");
             setShowAddSmartListModal(false);

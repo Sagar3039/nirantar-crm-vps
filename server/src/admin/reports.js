@@ -11,6 +11,7 @@
  *   reportSummary(req, data)              the reportSummary callable (same answer shape; access as the Firebase one)
  *   dashboard(req, accountId)             the dashboard widgets' numbers in one call (contacts by status, new contacts
  *                                         30 days vs the 30 before, pending tasks, messages / calls, open deals)
+ *   agencyDashboard(req, agencyId, ids)   the same numbers of several PostgreSQL sub-accounts, summed (agency Dashboard)
  */
 import { createRequire } from "node:module";
 import { withTx } from "../db/tx.js";
@@ -22,6 +23,7 @@ import { appointmentDoc, calendarDoc } from "../calendars/model.js";
 import { campaignDoc } from "../email/routes.js";
 import { checkStaffBox, checkAccountAccess, isAdminOf, isPlatformAdmin, isAgencyOwner, isSuspendedInSubAccount } from "../auth/permissions.js";
 import { fail, activeCaller, requireAccountAccess, assignedOf } from "./people.js";
+import { isId } from "../lib/ids.js";
 
 const require = createRequire(import.meta.url);
 export const M = require("./vendor/reportMath.cjs");
@@ -183,6 +185,32 @@ export async function loadAccount(db, accountId, { range, tz, access = {}, wantP
   return { sums: R.addDocs(R.emptySums(), rollups, tz), deals, campaigns, pipelines, calendars, transactions, failed };
 }
 
+const STATUSES = ["lead", "prospect", "customer", "churned", "unqualified"];
+
+/** Several sub-accounts' dashboard numbers summed (contacts, statuses, new contacts, tasks, 30-day activity, deals). */
+export function sumNumbers(parts) {
+  const out = { contacts: { total: 0, byStatus: Object.fromEntries(STATUSES.map((k) => [k, 0])), new30: 0, prev30: 0 }, tasks: { pending: 0 }, activity30: {}, deals: {} };
+  for (const p of parts) {
+    out.contacts.total += p.contacts.total;
+    out.contacts.new30 += p.contacts.new30;
+    out.contacts.prev30 += p.contacts.prev30;
+    for (const k of STATUSES) out.contacts.byStatus[k] += p.contacts.byStatus[k] || 0;
+    out.tasks.pending += p.tasks.pending;
+    for (const [t, ch] of Object.entries(p.activity30)) {
+      const o = (out.activity30[t] ||= { inbound: 0, outbound: 0, total: 0 });
+      o.inbound += ch.inbound;
+      o.outbound += ch.outbound;
+      o.total += ch.total;
+    }
+    for (const [st, d] of Object.entries(p.deals)) {
+      const o = (out.deals[st] ||= { count: 0, value: 0 });
+      o.count += d.count;
+      o.value += d.value;
+    }
+  }
+  return out;
+}
+
 function cleanRange(raw) {
   const v = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
   const from = v(raw?.from);
@@ -266,13 +294,9 @@ export function createReports({ pool, log = () => {} }) {
     };
   }
 
-  /** GET /v1/accounts/:a/dashboard: the AccountDashboard widgets' numbers (same rules as lib/accountStats.js). */
-  async function dashboard(req, accountId, { now = Date.now() } = {}) {
-    const c = await requireAccountAccess(pool, req, accountId);
-    const r = checkAccountAccess({ uid: c.uid, profile: c.profile, accountId, subAccount: c.subAccount });
-    if (!r.ok) throw fail(r.code, r.message);
+  /** One sub-account's dashboard numbers (same rules as lib/accountStats.js); `restricted` = uid limited to own deals. */
+  async function accountNumbers(accountId, restricted, now) {
     const DAY = 86400000;
-    const restricted = c.profile?.restrict_assigned_data === true && !isAdminOf(c.profile, c.uid, accountId, c.subAccount) ? c.uid : null;
     const [status, created, tasks, activity, deals] = await Promise.all([
       pool.query(`SELECT coalesce(lower(status), 'lead') AS s, count(*)::int AS n FROM contacts WHERE sub_account_id = $1 AND deleted_at IS NULL GROUP BY 1`, [accountId]),
       pool.query(`SELECT count(*) FILTER (WHERE created_at > $2)::int AS cur, count(*) FILTER (WHERE created_at > $3 AND created_at <= $2)::int AS prev
@@ -281,27 +305,73 @@ export function createReports({ pool, log = () => {} }) {
       pool.query(`SELECT type, direction, count(*)::int AS n FROM activities WHERE sub_account_id = $1 AND type = ANY($2::text[]) AND created_at > $3 GROUP BY 1, 2`, [accountId, R.ACTIVITY_TYPES, new Date(now - 30 * DAY)]),
       pool.query(`SELECT status, count(*)::int AS n, coalesce(sum(value), 0)::float AS total FROM deals WHERE sub_account_id = $1 ${restricted ? "AND (owner_id = $2 OR $2 = ANY(follower_ids))" : ""} GROUP BY 1`, restricted ? [accountId, restricted] : [accountId]),
     ]);
-    const known = ["lead", "prospect", "customer", "churned", "unqualified"];
-    const byStatus = Object.fromEntries(known.map((k) => [k, 0]));
+    const byStatus = Object.fromEntries(STATUSES.map((k) => [k, 0]));
     let total = 0;
-    for (const x of status.rows) { total += x.n; byStatus[known.includes(x.s) ? x.s : "lead"] += x.n; }
+    for (const x of status.rows) { total += x.n; byStatus[STATUSES.includes(x.s) ? x.s : "lead"] += x.n; }
     const channels = {};
     for (const x of activity.rows) {
       const ch = (channels[x.type] ||= { inbound: 0, outbound: 0, total: 0 });
       ch.total += x.n;
       if (x.direction === "inbound" || x.direction === "outbound") ch[x.direction] += x.n;
     }
-    const dealsBy = Object.fromEntries(deals.rows.map((x) => [x.status || "open", { count: x.n, value: x.total }]));
+    const dealsBy = {};
+    for (const x of deals.rows) {
+      const d = (dealsBy[x.status || "open"] ||= { count: 0, value: 0 });
+      d.count += x.n;
+      d.value += x.total;
+    }
     return {
       contacts: { total, byStatus, new30: created.rows[0].cur, prev30: created.rows[0].prev },
       tasks: { pending: tasks.rows[0].n },
       activity30: channels,
       deals: dealsBy,
-      generatedAt: new Date(now).toISOString(),
     };
   }
 
-  return { reportSummary, dashboard };
+  /** GET /v1/accounts/:a/dashboard: the AccountDashboard widgets' numbers (same rules as lib/accountStats.js). */
+  async function dashboard(req, accountId, { now = Date.now() } = {}) {
+    const c = await requireAccountAccess(pool, req, accountId);
+    const r = checkAccountAccess({ uid: c.uid, profile: c.profile, accountId, subAccount: c.subAccount });
+    if (!r.ok) throw fail(r.code, r.message);
+    const restricted = c.profile?.restrict_assigned_data === true && !isAdminOf(c.profile, c.uid, accountId, c.subAccount) ? c.uid : null;
+    return { ...(await accountNumbers(accountId, restricted, now)), generatedAt: new Date(now).toISOString() };
+  }
+
+  /** The sub-accounts backend_config puts on PostgreSQL, or null = every one ('*'). */
+  async function pgAccountSet() {
+    const { rows } = await pool.query("SELECT pg_accounts FROM backend_config WHERE id = 'default'");
+    const list = (rows[0]?.pg_accounts || []).map(String);
+    return list.includes("*") ? null : new Set(list);
+  }
+
+  /**
+   * GET /v1/agencies/:agencyId/dashboard?accounts=a,b: the agency Dashboard's numbers of the sub-accounts that run on
+   * PostgreSQL (backend_config.pg_accounts), per sub-account and summed; the browser adds the Firestore ones. Only
+   * sub-accounts the caller may open count (checkAccountAccess, like every /v1/accounts route); the others are listed
+   * under `skipped` with the reason ("access" | "not-found" | "firestore"). `agencyId` must be the caller's agency (any
+   * agency for platform admins); a sub-account reached through an invitation / ownership may sit in another agency.
+   */
+  async function agencyDashboard(req, agencyId, accountsParam, { now = Date.now() } = {}) {
+    const c = await activeCaller(pool, req);
+    if (!isPlatformAdmin(c.profile) && c.profile?.agency_id !== agencyId) throw fail("permission-denied", "You do not have access to this agency.");
+    if (!isId(String(agencyId || ""))) throw fail("invalid-argument", "agencyId is required.");
+    const ids = [...new Set(String(accountsParam || "").split(",").map((s) => s.trim()).filter(isId))];
+    if (ids.length > MAX_ACCOUNTS) throw fail("invalid-argument", `The dashboard covers up to ${MAX_ACCOUNTS} sub-accounts at once.`);
+    const onPg = await pgAccountSet();
+    const accounts = [];
+    const skipped = [];
+    for (const id of ids) {
+      if (onPg && !onPg.has(id)) { skipped.push({ id, reason: "firestore" }); continue; }
+      const sub = await tenancy.getSubAccountDoc(pool, id);
+      if (!sub || sub.deleted_at) { skipped.push({ id, reason: "not-found" }); continue; }
+      if (!checkAccountAccess({ uid: c.uid, profile: c.profile, accountId: id, subAccount: sub }).ok) { skipped.push({ id, reason: "access" }); continue; }
+      const restricted = c.profile?.restrict_assigned_data === true && !isAdminOf(c.profile, c.uid, id, sub) ? c.uid : null;
+      accounts.push({ id, restricted: Boolean(restricted), ...(await accountNumbers(id, restricted, now)) });
+    }
+    return { accounts, totals: sumNumbers(accounts), skipped, generatedAt: new Date(now).toISOString() };
+  }
+
+  return { reportSummary, dashboard, agencyDashboard };
 }
 
 /** Worker: rebuilds the roll-ups of sub-accounts with none / an older version (a few per run). */

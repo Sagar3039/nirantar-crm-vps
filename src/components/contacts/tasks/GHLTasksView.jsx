@@ -373,7 +373,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         updated_at: new Date().toISOString()
       };
       const coll = task.collectionSource || "Activity";
-      await _updateDoc(coll, task.id, payload);
+      await _updateDoc(coll, task.id, payload, { accountId: task.sub_account_id || accountId });
       toast.success(newCompleted ? "Task marked completed" : "Task marked pending");
     } catch (err) {
       console.error(err);
@@ -392,7 +392,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
     try {
       const coll = collSource || "Activity";
-      await _deleteDoc(coll, taskId);
+      await _deleteDoc(coll, taskId, { accountId: tasks.find((t) => t.id === taskId)?.sub_account_id || accountId });
       toast.success("Task deleted");
     } catch (err) {
       console.error(err);
@@ -426,19 +426,30 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
     }
   };
 
+  // The sub-account of the contact / opportunity / company a new agency-page task is linked to.
+  const linkedAccountOf = (data) => {
+    const pools = [[data?.contact_id, propContacts], [data?.opportunity_id, opportunitiesList], [data?.company_id, companiesList]];
+    for (const [id, list] of pools) {
+      const hit = id && Array.isArray(list) ? list.find((x) => x?.id === id) : null;
+      if (hit?.sub_account_id) return hit.sub_account_id;
+    }
+    return (data?.associated_objects || []).find((o) => o?.sub_account_id)?.sub_account_id || null;
+  };
+
   // Save task from TaskDrawer
   const handleSaveTask = async (taskData, editingId, _andAddAnother) => {
     const nowIso = new Date().toISOString();
+    const existing = editingId ? tasks.find(t => t.id === editingId) : null;
     const finalData = {
       ...taskData,
       type: "task",
-      sub_account_id: accountId || null,
+      // agency page: the task stays in its own sub-account; a new one goes to the sub-account of what it is linked to
+      sub_account_id: accountId || existing?.sub_account_id || linkedAccountOf(taskData) || null,
       updated_at: nowIso
     };
 
     if (editingId) {
-      // Update existing
-      const existing = tasks.find(t => t.id === editingId);
+      // Update existing (written to the backend of the task's own sub-account: Firestore or the VPS)
       const coll = existing?.collectionSource || "Activity";
       await _updateDoc(coll, editingId, finalData);
       setTasks(prev => prev.map(t => t.id === editingId ? { ...t, ...finalData } : t));
@@ -484,7 +495,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
             status: targetStatus,
             completed: isCompleted,
             updated_at: new Date().toISOString()
-          });
+          }, { accountId: t?.sub_account_id || accountId });
         })
       );
       toast.success(`Marked ${selectedTaskIds.length} tasks as ${targetStatus}`);
@@ -506,7 +517,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         toDelete.map(id => {
           const t = tasks.find(item => item.id === id);
           const coll = t?.collectionSource || "Activity";
-          return _deleteDoc(coll, id);
+          return _deleteDoc(coll, id, { accountId: t?.sub_account_id || accountId });
         })
       );
       toast.success("Tasks deleted");

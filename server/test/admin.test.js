@@ -410,6 +410,41 @@ describe("reports", () => {
     assert.equal(dash.json.contacts.total, 25);
     assert.equal(R.ROLLUP_VERSION, 2);
   });
+
+  test("agency dashboard: PostgreSQL sub-accounts the caller may open, summed; the rest listed as skipped", async () => {
+    await db.pool.query("UPDATE backend_config SET pg_accounts = '{RPT,S1,S2,NOPE}' WHERE id = 'default'");
+    try {
+      await db.pool.query("INSERT INTO deals (id, sub_account_id, agency_id, title, value, status) VALUES ('agd1', 'RPT', 'A1', 'Won', 100, 'won'), ('agd2', 'RPT', 'A1', 'Open', 50, 'open'), ('agd3', 'RPT', 'A1', 'Lost', 20, 'lost')");
+      const one = async (id) => (await api("GET", `/v1/accounts/${id}/dashboard`, as("agencyOwner"))).json;
+      const [rpt, s1] = [await one("RPT"), await one("S1")];
+      const r = await api("GET", "/v1/agencies/A1/dashboard?accounts=RPT,S1,S2,NOPE,FS1,RPT", as("agencyOwner"));
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      assert.deepEqual(r.json.accounts.map((a) => a.id), ["RPT", "S1"]);
+      assert.deepEqual(r.json.skipped, [{ id: "S2", reason: "access" }, { id: "NOPE", reason: "not-found" }, { id: "FS1", reason: "firestore" }]);
+      const t = r.json.totals;
+      assert.equal(t.contacts.total, rpt.contacts.total + s1.contacts.total);
+      assert.equal(t.contacts.new30, rpt.contacts.new30 + s1.contacts.new30);
+      assert.equal(t.contacts.byStatus.customer, rpt.contacts.byStatus.customer + s1.contacts.byStatus.customer);
+      assert.deepEqual(t.deals.won, { count: 1, value: 100 });
+      assert.deepEqual(t.deals.open, { count: 1, value: 50 });
+      assert.equal(t.tasks.pending, rpt.tasks.pending + s1.tasks.pending);
+      // staff of A1 assigned to S1 only: RPT does not count
+      const staff = await api("GET", "/v1/agencies/A1/dashboard?accounts=RPT,S1", as("staff"));
+      assert.deepEqual(staff.json.accounts.map((a) => a.id), ["S1"]);
+      assert.deepEqual(staff.json.skipped, [{ id: "RPT", reason: "access" }]);
+      // another agency's people get nothing; platform admins any agency
+      assert.equal((await api("GET", "/v1/agencies/A1/dashboard?accounts=RPT", as("otherOwner"))).status, 403);
+      const pa = await api("GET", "/v1/agencies/A2/dashboard?accounts=S2,RPT", as("platform"));
+      assert.deepEqual(pa.json.accounts.map((a) => a.id), ["S2", "RPT"]);
+      // '*' = every sub-account on PostgreSQL
+      await db.pool.query("UPDATE backend_config SET pg_accounts = '{*}' WHERE id = 'default'");
+      const all = await api("GET", "/v1/agencies/A1/dashboard?accounts=RPT,FS1", as("agencyOwner"));
+      assert.deepEqual(all.json.skipped, [{ id: "FS1", reason: "not-found" }]);
+    } finally {
+      await db.pool.query("UPDATE backend_config SET pg_accounts = '{}' WHERE id = 'default'");
+      await db.pool.query("DELETE FROM deals WHERE id IN ('agd1', 'agd2', 'agd3')");
+    }
+  });
 });
 
 describe("custom values and the tag list", () => {

@@ -46,6 +46,7 @@ const waveFiles = [
   'vps-storage.test.js',
   'firestore-account-switch.test.js',
   'tenancy-writes.test.js',
+  'agency-scope.test.js',
   'support-backend.test.js',
   'conversations-backend.test.js',
   'phone-system.test.js',

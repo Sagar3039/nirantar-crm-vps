@@ -16,6 +16,7 @@
  *   PATCH /v1/agencies/:id/settings            Agency fields the owner may write
  *   GET, PUT /v1/platform/settings             SystemSettings/platform_config (platform admins)
  *   GET /v1/accounts/:a/dashboard              dashboard widgets
+ *   GET /v1/agencies/:id/dashboard?accounts=   agency Dashboard numbers of the PostgreSQL sub-accounts (summed)
  *   GET, POST /v1/accounts/:a/custom-values, PATCH, DELETE /v1/accounts/:a/custom-values/:id
  *   POST /v1/accounts/:a/tag-list, DELETE /v1/accounts/:a/tag-list/:name
  *   /v1/notifications ...                      the bell (src/admin/notifications.js)
@@ -123,6 +124,7 @@ export function registerAdminApi(api, { pool, HttpError, identity, config }) {
   api.get("/platform/settings", run((req) => accounts.getPlatformSettings(req)));
   api.put("/platform/settings", run((req, b) => accounts.savePlatformSettings(req, b)));
   api.get("/accounts/:accountId/dashboard", run((req) => reports.dashboard(req, acc(req))));
+  api.get("/agencies/:agencyId/dashboard", run((req) => reports.agencyDashboard(req, req.params.agencyId, req.query?.accounts)));
   api.get("/accounts/:accountId/custom-values", run((req) => accounts.listCustomValues(req, acc(req))));
   api.post("/accounts/:accountId/custom-values", run((req, b) => accounts.saveCustomValue(req, acc(req), null, b)));
   api.patch("/accounts/:accountId/custom-values/:id", run((req, b) => accounts.saveCustomValue(req, acc(req), req.params.id, b)));

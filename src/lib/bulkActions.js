@@ -29,6 +29,8 @@ import { usesPgOpportunities, pgStartDealsJob, pgStartPipelineMove } from "@/lib
 import { dealsJobBody, pipelineJobBody } from "@/lib/opportunitiesApiModel";
 import { accountOnVps, routeAccountId, vpsAdd, vpsGet, vpsRequest, vpsUpdate, vpsWatch } from "@/lib/vpsRecords";
 import { readSubAccount } from "@/lib/tenancyWrites";
+import { platformOnVps } from "@/lib/backendFlagsModel";
+import { backendEnv } from "@/lib/backendEnv";
 
 /*
  * Sub-accounts on the VPS (src/lib/vpsRecords.js): server jobs are API jobs (pgJobs.js); the records of operations a
@@ -444,12 +446,40 @@ export function useBulkActionTray(accountId) {
 /**
  * Bulk actions the signed-in person started that are still running, in EVERY sub-account (the header indicator and
  * the "running elsewhere" list on the Bulk Actions tab). firestore.rules lets everyone read their own records.
+ * Sub-accounts on the VPS: their running server jobs and browser-run trackers come from GET /v1/me/running-bulk-actions
+ * (every VPS sub-account the person can open, one request, re-read every 15 s); their
+ * stale Firestore copies are left out.
  */
 export function useMyRunningBulkActions(uid) {
   const live = useLiveQuery(
     () => (uid ? query(collection(db, "BulkAction"), where("created_by_uid", "==", uid), where("status", "in", RUNNING_STATUSES), fsLimit(30)) : null),
     [uid],
   );
-  const items = useMemo(() => live.items.map((r) => ({ ...normalizeAction(r), accountId: r.sub_account_id || null })).sort(byNewest), [live.items]);
-  return { items, loading: live.loading, error: live.error };
+  const vps = useVpsRunningActions(uid);
+  const items = useMemo(() => [...live.items.filter((r) => !accountOnVps(r.sub_account_id)), ...vps.items]
+    .map((r) => ({ ...normalizeAction(r), accountId: r.sub_account_id || null })).sort(byNewest), [live.items, vps.items]);
+  return { items, loading: live.loading || vps.loading, error: live.error };
+}
+
+const VPS_RUNNING_EVERY_MS = 15000;
+
+/** The person's running bulk actions in sub-accounts on the VPS (polled; nothing when no sub-account is there). */
+function useVpsRunningActions(uid) {
+  const enabled = Boolean(uid) && platformOnVps(backendEnv);
+  const [state, setState] = useState({ items: [], loading: enabled });
+  useEffect(() => {
+    if (!enabled) { setState({ items: [], loading: false }); return undefined; }
+    let alive = true;
+    let timer = null;
+    const load = () => {
+      clearTimeout(timer);
+      vpsRequest("GET", "/v1/me/running-bulk-actions")
+        .then((r) => { if (alive) setState({ items: Array.isArray(r.actions) ? r.actions : [], loading: false }); })
+        .catch(() => { if (alive) setState((s) => ({ ...s, loading: false })); })
+        .finally(() => { if (alive) timer = setTimeout(load, VPS_RUNNING_EVERY_MS); });
+    };
+    load();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [uid, enabled]);
+  return state;
 }

@@ -1,6 +1,10 @@
 import { collection, query, where, orderBy, limit, getDocs, doc, getDoc, getCountFromServer } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { vpsAccountFor, vpsList } from "@/lib/vpsRecords";
+import { accountOnVps, vpsAccountFor, vpsList } from "@/lib/vpsRecords";
+import { platformOnVps } from "@/lib/backendFlagsModel";
+import { backendEnv } from "@/lib/backendEnv";
+import { splitAccounts, withoutAccounts } from "@/lib/agencyScopeModel";
+import { vpsAgencyList, vpsServes } from "@/lib/agencyVps";
 
 /**
  * Tenant-scoped reads.
@@ -14,6 +18,11 @@ import { vpsAccountFor, vpsList } from "@/lib/vpsRecords";
  *   agency owner    -> sub-accounts of their own agency
  *   everyone else   -> only the sub-accounts assigned to them
  * On a /account/:id/... route the scope is always that single sub-account.
+ *
+ * Sub-accounts on the VPS (backend_config pg_accounts, src/lib/vpsRecords.js accountOnVps): their Firestore copy is
+ * stale, so the Firestore queries here never cover them (scopeConditions / countScoped / newestScoped / listScopedUpTo
+ * leave them out). listScoped reads their documents from the VPS (src/lib/agencyVps.js) and adds them; the other
+ * readers' callers add the VPS half themselves with scopeAccounts().vps (src/lib/scopedContacts.js, pages/Dashboard.jsx).
  */
 let ctx = { user: null };
 export function setTenantContext(user) {
@@ -112,23 +121,54 @@ export async function listScoped(coll) {
   }
 
   if (user.isPlatformAdmin && !user.activeAgencyId) {
-    return docsOf(await getDocs(query(collection(db, coll), ...bounded(coll))));
+    const all = docsOf(await getDocs(query(collection(db, coll), ...bounded(coll))));
+    if (!anyOnVps() || !vpsServes(coll)) return all;
+    const { vps } = await scopeAccounts();
+    return [...withoutAccounts(all, accountOnVps), ...(await vpsAgencyList(coll, vps, firestoreFallback(coll)))];
   }
-  return bySubAccountIds(coll, await subAccountIdsInScope(user));
+  const { firestore, vps } = splitAccounts(await subAccountIdsInScope(user), accountOnVps);
+  const [fs, onVps] = await Promise.all([bySubAccountIds(coll, firestore), vpsAgencyList(coll, vps, firestoreFallback(coll))]);
+  return [...fs, ...onVps];
+}
+
+/** Collections the VPS does not serve stay on Firestore for every sub-account (their Firestore copy is the live one). */
+const firestoreFallback = (coll) => (ids) => bySubAccountIds(coll, ids);
+const anyOnVps = () => platformOnVps(backendEnv);
+let allIds = null; // every sub-account id (platform admins, nothing selected), re-read after a minute
+
+/**
+ * The sub-accounts this person reaches (same scope as listScoped), split by the backend that holds their data:
+ * { firestore: ids | null (= every sub-account: a platform admin with nothing on the VPS), vps: ids }.
+ * `accountId`: only that sub-account.
+ */
+export async function scopeAccounts(accountId = null) {
+  const user = ctx.user;
+  if (!user) return { firestore: [], vps: [] };
+  const routeMatch = typeof window !== "undefined" ? window.location.pathname.match(/^\/account\/([^/]+)/) : null;
+  const only = accountId || routeMatch?.[1] || null;
+  if (only) return splitAccounts([only], accountOnVps);
+  if (user.isPlatformAdmin && !user.activeAgencyId) {
+    if (!anyOnVps()) return { firestore: null, vps: [] };
+    if (!allIds || Date.now() - allIds.at > 60000) {
+      const ids = getDocs(collection(db, "SubAccount")).then((snap) => snap.docs.map((d) => d.id));
+      allIds = { at: Date.now(), ids };
+      ids.catch(() => { allIds = null; });
+    }
+    return splitAccounts(await allIds.ids, accountOnVps);
+  }
+  return splitAccounts(await subAccountIdsInScope(user), accountOnVps);
 }
 
 /**
- * The queries that together cover everything this person can reach (same scope as listScoped), as lists of where(...)
- * clauses: [[]] = no restriction (platform admin), [] = nothing at all. `accountId`: only that sub-account.
+ * The Firestore queries that together cover everything this person can reach on Firestore (same scope as listScoped,
+ * sub-accounts on the VPS left out), as lists of where(...) clauses: [[]] = no restriction (platform admin, nothing on
+ * the VPS), [] = nothing at all. `accountId`: only that sub-account ([] when it is on the VPS).
  */
 export async function scopeConditions(accountId = null) {
-  const user = ctx.user;
-  if (!user) return [];
-  if (accountId) return [[where("sub_account_id", "==", accountId)]];
-  const routeMatch = typeof window !== "undefined" ? window.location.pathname.match(/^\/account\/([^/]+)/) : null;
-  if (routeMatch) return [[where("sub_account_id", "==", routeMatch[1])]];
-  if (user.isPlatformAdmin && !user.activeAgencyId) return [[]];
-  return chunksOf(await subAccountIdsInScope(user)).map((ids) => [where("sub_account_id", "in", ids)]);
+  const { firestore } = await scopeAccounts(accountId);
+  if (firestore === null) return [[]];
+  if (firestore.length === 1) return [[where("sub_account_id", "==", firestore[0])]];
+  return chunksOf(firestore).map((ids) => [where("sub_account_id", "in", ids)]);
 }
 
 /** How many documents match in this person's scope (aggregation: nothing is downloaded). Throws when it can't count. */
