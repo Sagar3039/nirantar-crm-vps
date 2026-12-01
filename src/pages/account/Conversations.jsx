@@ -18,7 +18,9 @@ import {
   TooltipProvider,
 } from "@/components/ui/tooltip";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { PageTabs } from "@/components/app/kit";
 import InboxList from "@/components/conversations/InboxList";
 import ChatThread from "@/components/conversations/ChatThread";
@@ -354,6 +356,32 @@ const phoneKeyOf = (c) => {
 const emailKeyOf = (c) => normalizeEmailKey(c?.email || (String(c?.id || "").includes("@") ? c.id : ""));
 
 /* ═══════════════════════════════════════════════════
+   PHONE LAYOUT (≤ 768px): one pane at a time
+   ═══════════════════════════════════════════════════ */
+
+/**
+ * Phones and small tablets get one pane at a time: the inbox list, then the open conversation (with a Back button),
+ * and the Details panel as a full-height sheet over it. Each step is a browser history entry, so the phone's own
+ * Back button walks back the same way. Wider screens keep the resizable three-pane layout.
+ */
+export const PHONE_LAYOUT_QUERY = "(max-width: 768px)";
+const phoneLayoutMatches = () => {
+  try { return Boolean(typeof window !== "undefined" && window.matchMedia && window.matchMedia(PHONE_LAYOUT_QUERY).matches); } catch { return false; }
+};
+function usePhoneLayout() {
+  const [phone, setPhone] = useState(phoneLayoutMatches);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return undefined;
+    const mq = window.matchMedia(PHONE_LAYOUT_QUERY);
+    const on = () => setPhone(mq.matches);
+    on();
+    mq.addEventListener?.("change", on);
+    return () => mq.removeEventListener?.("change", on);
+  }, []);
+  return phone;
+}
+
+/* ═══════════════════════════════════════════════════
    MAIN COMPONENT
    ═══════════════════════════════════════════════════ */
 
@@ -405,6 +433,26 @@ export default function Conversations() {
   // Context panel (right side)
   const [showContextPanel, setShowContextPanel] = useState(loadContextPanelVisible);
   const [contextPanelTab, setContextPanelTab] = useState("Contact");
+
+  // Phone layout: which pane is showing ("list" | "thread" | "details"); see usePhoneLayout.
+  const phone = usePhoneLayout();
+  const [phonePane, setPhonePane] = useState("list");
+  const phonePaneRef = useRef("list");
+  phonePaneRef.current = phonePane;
+  const goPhonePane = useCallback((pane) => {
+    if (phonePaneRef.current === pane) return;
+    setPhonePane(pane);
+    try { window.history.pushState({ ...(window.history.state || {}), convPane: pane }, ""); } catch { /* no history (tests) */ }
+  }, []);
+  const phoneBack = useCallback(() => {
+    if (window.history.state?.convPane) window.history.back();
+    else setPhonePane((p) => (p === "details" ? "thread" : "list"));
+  }, []);
+  useEffect(() => {
+    const onPop = (e) => setPhonePane(e.state?.convPane || "list");
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // Bulk action modals
   const [showAssignModal, setShowAssignModal] = useState(false);
@@ -675,6 +723,7 @@ export default function Conversations() {
     if (!match) return;
     deepLinkOpened.current = deepLinkKey;
     setSelected(match);
+    if (phoneLayoutMatches()) setPhonePane("thread"); // a link to one conversation opens it, also on a phone
   }, [deepLinkKey, deepLinkId, contactById, aliasToCanonicalMap]);
   const deepLinkWaiting = Boolean(deepLinkKey) && deepLinkOpened.current !== deepLinkKey && !book.missing(deepLinkId);
 
@@ -1237,6 +1286,10 @@ export default function Conversations() {
     if (!c._unsaved) addContacts([c]); // found by a search or a picker
     setSelected(c);
     if (conversationPrefs.mark_read_on_open && c.id) markConversationAsRead(c.id);
+    if (phone) {
+      if (phonePaneRef.current === "list") goPhonePane("thread");
+      else if (phonePaneRef.current === "details") phoneBack();
+    }
   };
 
   // Files picked for one conversation are never sent to the next one.
@@ -1643,16 +1696,163 @@ export default function Conversations() {
 
   /* ═══ RENDER ═══════════════════════════════════ */
 
+  // The three panes, shared by the desktop layout (side by side, resizable) and the phone layout (one at a time).
+  const inboxListEl = (
+    <InboxList
+      className="w-full lg:w-full flex-1 border-r-0 h-full"
+      search={search}
+      setSearch={setSearch}
+      items={items}
+      selectedId={activeSelected?.id}
+      onSelect={openConversation}
+      tab={inboxTab}
+      setTab={setInboxTab}
+      channelFilter={channelFilter}
+      setChannelFilter={setChannelFilter}
+      sortBy={sortBy}
+      setSortBy={setSortBy}
+      checked={checked}
+      onToggleCheck={(id) =>
+        setChecked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+      }
+      onToggleCheckAll={() =>
+        setChecked((c) => (c.length === items.length ? [] : items.map((i) => i.contact.id)))
+      }
+      starred={starredConversations}
+      onToggleStar={toggleStar}
+      unreadCount={unreadCount}
+      loading={!inbox.loaded}
+      failed={Boolean(inbox.error)}
+      searching={searching}
+      hasOlder={inbox.hasOlder}
+      loadingOlder={inbox.loadingOlder}
+      onLoadOlder={loadOlderConversations}
+      onToggleRead={toggleConversationRead}
+      onBulkMarkRead={handleBulkMarkRead}
+      onBulkMarkUnread={handleBulkMarkUnread}
+      onMarkAllRead={handleMarkAllRead}
+      onBulkSms={() => openBulkChannel(setShowBulkSms, "texting them")}
+      onBulkEmail={() => openBulkChannel(setShowBulkEmail, "emailing them")}
+      onBulkWorkflow={() => openBulkChannel(setShowBulkWorkflow, "adding them to a workflow")}
+      onOpenGroups={() => setShowGroups(true)}
+      groupCount={questionGroups.length}
+      onBulkStar={handleBulkStar}
+      onBulkDelete={handleBulkDelete}
+      onBulkExport={handleBulkExport}
+      onBulkAssign={() => setShowAssignModal(true)}
+      onBulkAddTag={() => setShowTagModal(true)}
+      onClearSelection={() => setChecked([])}
+    />
+  );
+  const chatThreadEl = (
+    <ChatThread
+      contact={activeSelected}
+      messages={shownMessages}
+      loadingMessages={openThread.loading}
+      hasOlder={openThread.hasOlder}
+      onLoadOlder={openThread.loadOlder}
+      message={message}
+      setMessage={setMessage}
+      onSend={sendMessage}
+      onSchedule={scheduleMessage}
+      onRetry={retryMessage}
+      attachments={attachments}
+      setAttachments={setAttachments}
+      focusKey={composerFocusKey}
+      sending={msgSending}
+      error={msgError}
+      starred={activeSelected ? starredConversations.has(activeSelected.id) : false}
+      onToggleStar={() => activeSelected && toggleStar(activeSelected.id)}
+      isUnread={activeIsUnread}
+      onToggleRead={() => activeSelected && toggleConversationRead(activeSelected.id)}
+      onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
+      // The contact page opens on its Activity timeline; a merged duplicate's message opens that contact.
+      onViewActivity={(m) => {
+        const cid = (typeof m?.contact_id === "string" && m.contact_id) || activeSelected?.id;
+        if (cid) navigate(`/account/${accountId}/contacts/${cid}`);
+      }}
+      onCall={() => {
+        if (activeSelected?.phone) {
+          requestDialer(activeSelected.phone, true);
+        } else {
+          toast.error("This contact does not have a phone number");
+        }
+      }}
+      onDelete={deleteConversation}
+      channel={channel}
+      setChannel={setChannel}
+      chatChannels={chatChannels}
+      phoneNumbers={phoneNumbers}
+      selectedNumber={selectedNumber}
+      setSelectedNumber={setSelectedNumber}
+      defaultNumber={defaultNumber}
+      conversationNumber={conversationNumber}
+      emailSubject={emailSubject}
+      setEmailSubject={setEmailSubject}
+      snippets={snippetsList}
+      showContextPanel={showContextPanel}
+      onToggleContextPanel={toggleContextPanel}
+      accountId={accountId}
+      onOpenBusinessTab={() => {
+        if (!showContextPanel) {
+          setShowContextPanel(true);
+          localStorage.setItem("nirantar_context_panel", "true");
+        }
+        setContextPanelTab("Business");
+      }}
+      staffList={staffList}
+      currentUser={user || auth.currentUser}
+      mailboxProvider={mailboxProvider}
+      onMailboxProviderChange={setMailboxProvider}
+    />
+  );
+  const contextPanelEl = activeSelected ? (
+    <ConversationContextPanel
+      contact={activeSelected}
+      accountId={accountId}
+      onContactUpdated={handleContactUpdated}
+      onClose={toggleContextPanel}
+      visible={showContextPanel}
+      allContacts={canonicalContacts}
+      contactsComplete={!largeList}
+      onContactsFound={addContacts}
+      teamMembers={teamMembers}
+      currentUser={user || auth.currentUser}
+      onDelete={deleteConversation}
+      onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
+      onSelectContact={openConversation}
+      activeTab={contextPanelTab}
+      onTabChange={setContextPanelTab}
+      onCall={() => {
+        if (activeSelected?.phone) requestDialer(activeSelected.phone, true);
+        else toast.error("No phone number");
+      }}
+      onEmail={() => {
+        setChannel("Email");
+        setComposerFocusKey((k) => k + 1);
+      }}
+      onSms={() => {
+        setChannel("SMS");
+        setComposerFocusKey((k) => k + 1);
+      }}
+      chatChannels={chatChannels}
+      onReplyOn={(composerChannel) => {
+        setChannel(composerChannel);
+        setComposerFocusKey((k) => k + 1);
+      }}
+    />
+  ) : null;
+
   return (
     <TooltipProvider delayDuration={150}>
       <div className="flex flex-col h-full min-h-0 bg-canvas overflow-hidden">
         {/* Page header: title, section tabs, primary action */}
-        <header className="flex flex-shrink-0 items-end justify-between gap-4 border-b border-line bg-canvas px-5 pt-3 select-none">
-          <div className="flex min-w-0 items-end gap-5">
+        <header className={cn("flex flex-shrink-0 items-end justify-between border-b border-line bg-canvas pt-3 select-none", phone ? "gap-2 px-3" : "gap-4 px-5")}>
+          <div className={cn("flex min-w-0 items-end", phone ? "gap-3" : "gap-5")}>
             <h1 className="flex h-9 items-center text-[15px] font-semibold tracking-[-0.01em] text-ink">Conversations</h1>
             <PageTabs
               size="sm"
-              className="border-b-0"
+              className="min-w-0 border-b-0"
               value={currentView}
               onChange={setCurrentView}
               items={horizontalNavItems.map(({ key }) => ({
@@ -1662,17 +1862,50 @@ export default function Conversations() {
               }))}
             />
           </div>
-          {currentView === "Conversations" && (
+          {currentView === "Conversations" && (phone ? (
+            <Button size="icon" className="mb-1 h-10 w-10 shrink-0" aria-label="New Conversation" title="New Conversation" onClick={() => setShowNew(true)}>
+              <Plus aria-hidden="true" />
+            </Button>
+          ) : (
             <Button size="sm" className="mb-1 shrink-0" onClick={() => setShowNew(true)}>
               <Plus aria-hidden="true" />
               New Conversation
             </Button>
-          )}
+          ))}
         </header>
 
         {/* Main Body View */}
         <div className="flex flex-1 min-h-0 overflow-hidden">
-          {currentView === "Conversations" ? (
+          {currentView === "Conversations" && phone ? (
+            // Phone: the list, or the open conversation (Back returns to the list); Details opens as a sheet below.
+            activeSelected && phonePane !== "list" ? (
+              <div data-phone-pane="thread" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                {React.cloneElement(chatThreadEl, {
+                  compact: true,
+                  onBack: phoneBack,
+                  showContextPanel: false,
+                  onToggleContextPanel: () => goPhonePane("details"),
+                  onOpenBusinessTab: () => { setContextPanelTab("Business"); goPhonePane("details"); },
+                })}
+              </div>
+            ) : (
+              <div data-phone-pane="list" className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+                <ConversationRail
+                  touch
+                  filter={railFilter}
+                  setFilter={setRailFilter}
+                  onNew={() => setShowNew(true)}
+                  onExport={() => {
+                    const targets = items.map((i) => i.contact);
+                    if (targets.length === 0) return toast.error("Nothing to export");
+                    downloadCsvFile(exportContactsToCsv(targets), "conversations.csv");
+                    toast.success(`Exported ${targets.length} conversations`);
+                  }}
+                />
+                {React.cloneElement(inboxListEl, { className: "conv-touch h-full w-full min-w-0 flex-1 border-r-0" })}
+              </div>
+            )
+          ) : currentView === "Conversations" ? (
             <>
               {/* Left Action Rail */}
               <ConversationRail
@@ -1695,117 +1928,14 @@ export default function Conversations() {
               >
                 {/* Center Inbox List */}
                 <ResizablePanel defaultSize={26} minSize={15} maxSize={45} className="h-full min-h-0 flex flex-col overflow-hidden">
-                  <InboxList
-                    className="w-full lg:w-full flex-1 border-r-0 h-full"
-                    search={search}
-                    setSearch={setSearch}
-                    items={items}
-                    selectedId={activeSelected?.id}
-                    onSelect={openConversation}
-                    tab={inboxTab}
-                    setTab={setInboxTab}
-                    channelFilter={channelFilter}
-                    setChannelFilter={setChannelFilter}
-                    sortBy={sortBy}
-                    setSortBy={setSortBy}
-                    checked={checked}
-                    onToggleCheck={(id) =>
-                      setChecked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
-                    }
-                    onToggleCheckAll={() =>
-                      setChecked((c) => (c.length === items.length ? [] : items.map((i) => i.contact.id)))
-                    }
-                    starred={starredConversations}
-                    onToggleStar={toggleStar}
-                    unreadCount={unreadCount}
-                    loading={!inbox.loaded}
-                    failed={Boolean(inbox.error)}
-                    searching={searching}
-                    hasOlder={inbox.hasOlder}
-                    loadingOlder={inbox.loadingOlder}
-                    onLoadOlder={loadOlderConversations}
-                    onToggleRead={toggleConversationRead}
-                    onBulkMarkRead={handleBulkMarkRead}
-                    onBulkMarkUnread={handleBulkMarkUnread}
-                    onMarkAllRead={handleMarkAllRead}
-                    onBulkSms={() => openBulkChannel(setShowBulkSms, "texting them")}
-                    onBulkEmail={() => openBulkChannel(setShowBulkEmail, "emailing them")}
-                    onBulkWorkflow={() => openBulkChannel(setShowBulkWorkflow, "adding them to a workflow")}
-                    onOpenGroups={() => setShowGroups(true)}
-                    groupCount={questionGroups.length}
-                    onBulkStar={handleBulkStar}
-                    onBulkDelete={handleBulkDelete}
-                    onBulkExport={handleBulkExport}
-                    onBulkAssign={() => setShowAssignModal(true)}
-                    onBulkAddTag={() => setShowTagModal(true)}
-                    onClearSelection={() => setChecked([])}
-                  />
+                  {inboxListEl}
                 </ResizablePanel>
 
                 <ResizableHandle withHandle />
 
                 {/* Chat Thread */}
                 <ResizablePanel defaultSize={showContextPanel && activeSelected ? 48 : 74} minSize={25} className="h-full min-h-0 flex flex-col overflow-hidden">
-                  <ChatThread
-                    contact={activeSelected}
-                    messages={shownMessages}
-                    loadingMessages={openThread.loading}
-                    hasOlder={openThread.hasOlder}
-                    onLoadOlder={openThread.loadOlder}
-                    message={message}
-                    setMessage={setMessage}
-                    onSend={sendMessage}
-                    onSchedule={scheduleMessage}
-                    onRetry={retryMessage}
-                    attachments={attachments}
-                    setAttachments={setAttachments}
-                    focusKey={composerFocusKey}
-                    sending={msgSending}
-                    error={msgError}
-                    starred={activeSelected ? starredConversations.has(activeSelected.id) : false}
-                    onToggleStar={() => activeSelected && toggleStar(activeSelected.id)}
-                    isUnread={activeIsUnread}
-                    onToggleRead={() => activeSelected && toggleConversationRead(activeSelected.id)}
-                    onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
-                    // The contact page opens on its Activity timeline; a merged duplicate's message opens that contact.
-                    onViewActivity={(m) => {
-                      const cid = (typeof m?.contact_id === "string" && m.contact_id) || activeSelected?.id;
-                      if (cid) navigate(`/account/${accountId}/contacts/${cid}`);
-                    }}
-                    onCall={() => {
-                      if (activeSelected?.phone) {
-                        requestDialer(activeSelected.phone, true);
-                      } else {
-                        toast.error("This contact does not have a phone number");
-                      }
-                    }}
-                    onDelete={deleteConversation}
-                    channel={channel}
-                    setChannel={setChannel}
-                    chatChannels={chatChannels}
-                    phoneNumbers={phoneNumbers}
-                    selectedNumber={selectedNumber}
-                    setSelectedNumber={setSelectedNumber}
-                    defaultNumber={defaultNumber}
-                    conversationNumber={conversationNumber}
-                    emailSubject={emailSubject}
-                    setEmailSubject={setEmailSubject}
-                    snippets={snippetsList}
-                    showContextPanel={showContextPanel}
-                    onToggleContextPanel={toggleContextPanel}
-                    accountId={accountId}
-                    onOpenBusinessTab={() => {
-                      if (!showContextPanel) {
-                        setShowContextPanel(true);
-                        localStorage.setItem("nirantar_context_panel", "true");
-                      }
-                      setContextPanelTab("Business");
-                    }}
-                    staffList={staffList}
-                    currentUser={user || auth.currentUser}
-                    mailboxProvider={mailboxProvider}
-                    onMailboxProviderChange={setMailboxProvider}
-                  />
+                  {chatThreadEl}
                 </ResizablePanel>
 
                 {/* Right Context Panel (GoHighLevel-style) */}
@@ -1813,40 +1943,7 @@ export default function Conversations() {
                   <>
                     <ResizableHandle withHandle />
                     <ResizablePanel defaultSize={26} minSize={15} maxSize={45} className="h-full min-h-0 flex flex-col overflow-hidden">
-                      <ConversationContextPanel
-                        contact={activeSelected}
-                        accountId={accountId}
-                        onContactUpdated={handleContactUpdated}
-                        onClose={toggleContextPanel}
-                        visible={showContextPanel}
-                        allContacts={canonicalContacts}
-                        contactsComplete={!largeList}
-                        onContactsFound={addContacts}
-                        teamMembers={teamMembers}
-                        currentUser={user || auth.currentUser}
-                        onDelete={deleteConversation}
-                        onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
-                        onSelectContact={openConversation}
-                        activeTab={contextPanelTab}
-                        onTabChange={setContextPanelTab}
-                        onCall={() => {
-                          if (activeSelected?.phone) requestDialer(activeSelected.phone, true);
-                          else toast.error("No phone number");
-                        }}
-                        onEmail={() => {
-                          setChannel("Email");
-                          setComposerFocusKey((k) => k + 1);
-                        }}
-                        onSms={() => {
-                          setChannel("SMS");
-                          setComposerFocusKey((k) => k + 1);
-                        }}
-                        chatChannels={chatChannels}
-                        onReplyOn={(composerChannel) => {
-                          setChannel(composerChannel);
-                          setComposerFocusKey((k) => k + 1);
-                        }}
-                      />
+                      {contextPanelEl}
                     </ResizablePanel>
                   </>
                 )}
@@ -1902,6 +1999,23 @@ export default function Conversations() {
             </div>
           )}
         </div>
+
+        {/* Phone: the Details panel as a full-height sheet over the conversation (Back / swipe-close returns to it) */}
+        {phone && (
+          <Sheet open={currentView === "Conversations" && phonePane === "details" && Boolean(contextPanelEl)} onOpenChange={(open) => { if (!open) phoneBack(); }}>
+            <SheetContent side="right" data-phone-pane="details" className="conv-touch flex w-full flex-col gap-0 border-l-0 bg-canvas p-0 sm:max-w-none [&>button.absolute]:hidden">
+              <SheetTitle className="sr-only">Details</SheetTitle>
+              <SheetDescription className="sr-only">Contact details of this conversation</SheetDescription>
+              {contextPanelEl ? React.cloneElement(contextPanelEl, {
+                onClose: phoneBack,
+                visible: true,
+                onEmail: () => { setChannel("Email"); setComposerFocusKey((k) => k + 1); phoneBack(); },
+                onSms: () => { setChannel("SMS"); setComposerFocusKey((k) => k + 1); phoneBack(); },
+                onReplyOn: (composerChannel) => { setChannel(composerChannel); setComposerFocusKey((k) => k + 1); phoneBack(); },
+              }) : null}
+            </SheetContent>
+          </Sheet>
+        )}
 
         {/* MODAL 1: New Conversation */}
         {showNew && (

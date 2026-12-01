@@ -30,7 +30,24 @@ export function setFieldValue(el, value) {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-const fieldName = (el) => `${el?.getAttribute?.("aria-label") || ""} ${el?.name || ""} ${el?.placeholder || ""}`;
+/** What a text box is called: its aria-label, name, placeholder, id and the text of its <label> / aria-labelledby. */
+const fieldName = (el) => {
+  const labelled = String(el?.getAttribute?.("aria-labelledby") || "").split(/\s+/).filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent || "").join(" ");
+  const labels = Array.from(el?.labels || []).map((l) => l.textContent || "").join(" ");
+  return `${el?.getAttribute?.("aria-label") || ""} ${el?.name || ""} ${el?.placeholder || ""} ${el?.id || ""} ${labels} ${labelled}`;
+};
+
+/**
+ * A rich-text editor (contenteditable, e.g. the documents editor's Quill box) cannot be written like a text box, so it
+ * names its own ✦ button: data-ai-assist-via="<id of an element holding that button>". Ctrl+J in it opens that button.
+ */
+export function viaButtonFor(el) {
+  const host = el?.closest?.("[data-ai-assist-via]");
+  const id = host?.getAttribute("data-ai-assist-via");
+  const btn = id ? document.getElementById(id)?.querySelector("[data-ai-assist-trigger]") : null;
+  return btn && !btn.disabled && btn.getClientRects().length > 0 ? btn : null; // hidden toolbar: no button to open
+}
 
 /** With no text box: a point a third of the way down the middle of the window. */
 const windowPoint = () => ({
@@ -66,6 +83,10 @@ export default function AiAssistProvider({ accountId, children }) {
       if (document.querySelector("[data-ai-assist-dialog]")) return;
       e.preventDefault();
       const active = document.activeElement;
+      // Inside an AI card already (its own instruction box): nothing to do.
+      if (active?.closest?.("[data-ai-card]")) return;
+      const via = viaButtonFor(active);
+      if (via) { via.__aiReturnTo = active; via.click(); return; }
       openFor(isAssistableField(active) ? active : lastField.current);
     };
     document.addEventListener("focusin", onFocus);
@@ -89,6 +110,7 @@ export default function AiAssistProvider({ accountId, children }) {
               align={target.el ? "start" : "center"}
               focusRef={focusRef}
               returnFocus={returnFocus}
+              layerFrom={() => target.el}
               // Modal: a click outside only closes it, so the cursor goes back to the text box all the same.
               outsideFocus="trigger"
               data-ai-assist-dialog=""

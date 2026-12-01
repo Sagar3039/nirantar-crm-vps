@@ -12,6 +12,7 @@ import ReactQuill from "react-quill";
 import "react-quill/dist/quill.snow.css";
 import "../documentEditor.css";
 import { cn } from "@/lib/utils";
+import { applyToRichText, richTextToPlain } from "@/lib/aiAssistModel";
 import { sanitizeHtml } from "../../render/renderModel";
 import MergeTagPicker from "../MergeTagPicker";
 
@@ -56,12 +57,14 @@ export default function TextBlock({ block, selected, readOnly, onChange }) {
     q.root.setAttribute("aria-label", "Text");
     q.root.setAttribute("aria-multiline", "true");
     q.root.setAttribute("role", "textbox");
+    // Ctrl+J in the editor opens this block's ✦ button (AiAssistProvider): Quill's box is not a plain text box.
+    if (!readOnly) q.root.setAttribute("data-ai-assist-via", toolbarId);
     const box = q.theme?.tooltip?.textbox;
     if (box) {
       box.setAttribute("aria-label", "Link address");
       box.setAttribute("data-link", "https://example.com");
     }
-  }, [readOnly]);
+  }, [readOnly, toolbarId]);
 
   const insertTag = (tag) => {
     const q = quillRef.current?.getEditor?.();
@@ -123,7 +126,8 @@ export default function TextBlock({ block, selected, readOnly, onChange }) {
             <MergeTagPicker onPick={insertTag} />
           </span>
           <span className="ql-formats">
-            <AiAssistMenu value={html || ""} onChange={(v) => onChange({ html: sanitizeHtml(v) })} surface="documents" channel="general" />
+            {/* The AI reads and writes plain text; the result goes back as paragraphs ("Add Below" keeps the formatting). */}
+            <AiAssistMenu value={richTextToPlain(html)} onChange={(v) => onChange({ html: sanitizeHtml(applyToRichText(html, v)) })} surface="documents" channel="general" />
           </span>
         </div>
       )}

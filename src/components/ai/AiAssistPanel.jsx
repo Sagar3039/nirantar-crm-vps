@@ -197,7 +197,7 @@ export default function AiAssistPanel({ title = "AI Assist", accountId, value = 
             ))}
             <form
               className="flex items-center gap-1"
-              onSubmit={(e) => { e.preventDefault(); if (otherLang.trim()) start("translate", { language: otherLang.trim() }); }}
+              onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); /* React events bubble through the portal: never submit the form the ✦ button sits in */ if (otherLang.trim()) start("translate", { language: otherLang.trim() }); }}
             >
               <input
                 aria-label="Other language"

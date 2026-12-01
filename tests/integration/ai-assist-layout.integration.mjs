@@ -125,6 +125,11 @@ async function openPage({ width, height, mobile }, { details = true, theme = 'da
   page.on('pageerror', (e) => errors.push(String(e?.message || e).slice(0, 200)));
   await page.route(`${API}/**`, fakeApi);
   await page.goto(`${ORIGIN}/tests/integration/ai-layout/index.html?details=${details ? 1 : 0}&theme=${theme}`);
+  if (mobile) {
+    // Phone layout: the list comes first; open the conversation.
+    await page.waitForSelector('[data-phone-pane="list"] [data-conversation-row]', { timeout: 60000 });
+    await page.locator('[data-conversation-row]').first().click();
+  }
   await page.waitForSelector('[data-testid="ai-conversation-tools"][data-ai-state="ready"]', { timeout: 60000 });
   await page.waitForTimeout(300);
   if (process.env.AI_LAYOUT_SHOTS) await page.screenshot({ path: `${process.env.AI_LAYOUT_SHOTS}/${width}x${height}-${details ? 'details' : 'nodetails'}-${theme}.png` });
@@ -157,8 +162,9 @@ for (const size of SIZES.filter((x) => !process.env.AI_LAYOUT_ONLY || x.name.inc
     try {
       const { context, page, errors } = await openPage(size, { details });
       ctx = context;
-      const panels = await page.evaluate(() => document.querySelectorAll('[data-panel]').length);
-      check(`[${tag}] the page shows ${details ? 3 : 2} panes`, panels === (details ? 3 : 2), String(panels));
+      const panels = await page.evaluate(() => (document.querySelector('[data-phone-pane="thread"]') ? 'phone thread' : document.querySelectorAll('[data-panel]').length));
+      if (size.mobile) check(`[${tag}] the phone shows the open conversation on its own`, panels === 'phone thread', String(panels));
+      else check(`[${tag}] the page shows ${details ? 3 : 2} panes`, panels === (details ? 3 : 2), String(panels));
 
       const before = await page.evaluate(layout);
       await tool(page, 'Suggest Replies').click();

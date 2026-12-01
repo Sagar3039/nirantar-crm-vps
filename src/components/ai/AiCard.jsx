@@ -9,11 +9,11 @@
  *   - only one AI card is open at a time (aiSurfaces): opening one closes the other, which also aborts its request.
  * Shared states: AiLoading, AiError, AiEmpty.
  */
-import React, { useEffect, useId, useRef } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { ArrowLeft, Loader2, RotateCcw, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { AI_CARD_EDGE, AI_CARD_MAX_HEIGHT, AI_LAYER, aiCardWidth, aiSurfaces, keepOpenOnOutside } from "@/lib/aiAssistModel";
+import { AI_CARD_EDGE, AI_CARD_MAX_HEIGHT, AI_LAYER, aiCardWidth, aiLayerFor, aiSurfaces, keepOpenOnOutside } from "@/lib/aiAssistModel";
 
 export const AI_NOTE = "AI suggestions only. Nothing is sent until you click Send.";
 
@@ -45,12 +45,21 @@ export function useAiSurface(open, close) {
  *   returnFocus  () => focus what opened the card (Esc / close / "Use")
  *   isTrigger    (target) => true for the card's own triggers (clicking one switches instead of closing)
  *   outsideFocus after a click outside: "none" (focus stays where the person clicked) | "trigger" (modal cards)
+ *   layerFrom    () => the element the card opens from (its button / text box): when that sits in a layer above the AI
+ *                layer (a z-[60] panel, the dialer), the card goes one above it instead of opening underneath
  */
 export const AiCardContent = React.forwardRef(function AiCardContent(
-  { label, kind = "menu", focusRef, returnFocus, isTrigger, outsideFocus = "none", className, style, side = "top", align = "start", children, onInteractOutside, onOpenAutoFocus, onCloseAutoFocus, ...props },
+  { label, kind = "menu", focusRef, returnFocus, isTrigger, outsideFocus = "none", layerFrom, className, style, side = "top", align = "start", children, onInteractOutside, onOpenAutoFocus, onCloseAutoFocus, ...props },
   ref,
 ) {
   const inner = useRef(null);
+  // Worked out once when the card opens (it is mounted only while open).
+  const [zIndex] = useState(() => {
+    try {
+      const el = layerFrom?.();
+      return el ? aiLayerFor(el) : AI_LAYER.zIndex;
+    } catch { return AI_LAYER.zIndex; }
+  });
   const pressedInside = useRef(false); // a press (e.g. selecting text) started in the card and is not released yet
   useEffect(() => {
     const up = () => { pressedInside.current = false; };
@@ -82,7 +91,7 @@ export const AiCardContent = React.forwardRef(function AiCardContent(
           "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98] data-[side=top]:slide-in-from-bottom-1 data-[side=bottom]:slide-in-from-top-1",
           className,
         )}
-        style={{ width: aiCardWidth(kind), maxHeight: AI_CARD_MAX_HEIGHT, ...style }}
+        style={{ width: aiCardWidth(kind), maxHeight: AI_CARD_MAX_HEIGHT, ...(zIndex !== AI_LAYER.zIndex ? { zIndex } : null), ...style }}
         onPointerDownCapture={() => { pressedInside.current = true; }}
         onOpenAutoFocus={(e) => {
           onOpenAutoFocus?.(e);
