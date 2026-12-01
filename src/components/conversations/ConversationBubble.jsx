@@ -27,11 +27,21 @@ export { deliveryFailureText };
 
 const IMAGE_TYPE = /^image\/(png|jpe?g|gif|webp|bmp|heic|heif)/i;
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp)(\?|$)/i;
+const VPS_FILE = /\/v1\/files\/accounts\//;
 
 /** Message attachments: images as thumbnails (open full size), everything else as a file chip. */
 export function AttachmentList({ attachments = [], mediaUrl = "", tone = "in" }) {
   const list = [...(attachments || [])];
   if (mediaUrl && !list.some((a) => a.url === mediaUrl)) list.push({ url: mediaUrl, name: "Attachment" });
+  // Files on the VPS file store need the file-session cookie in <img> tags: reload the thumbnails once it is set.
+  const vpsFiles = list.some((a) => VPS_FILE.test(a.url || ""));
+  const [session, setSession] = React.useState(0);
+  React.useEffect(() => {
+    if (!vpsFiles) return undefined;
+    let alive = true;
+    import("@/lib/marketingApi").then((m) => m.ensureFilesSession()).then(() => alive && setSession((n) => n + 1)).catch(() => {});
+    return () => { alive = false; };
+  }, [vpsFiles]);
   if (!list.length) return null;
   const border = tone === "out" ? "border-primary/20" : "border-line";
   return (
@@ -50,7 +60,7 @@ export function AttachmentList({ attachments = [], mediaUrl = "", tone = "in" })
         }
         return isImage ? (
           <a key={i} href={a.url} target="_blank" rel="noreferrer" aria-label={`Open ${label}`} className={cn("block overflow-hidden rounded-lg border transition-opacity hover:opacity-90", border)}>
-            <img src={a.url} alt={label} loading="lazy" className="max-h-56 max-w-[240px] object-cover" />
+            <img key={session} src={a.url} alt={label} loading="lazy" className="max-h-56 max-w-[240px] object-cover" />
           </a>
         ) : (
           <a key={i} href={a.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-line bg-surface-1 px-2 py-1 text-[12px] text-ink-2 transition-colors hover:border-line-2 hover:text-ink">

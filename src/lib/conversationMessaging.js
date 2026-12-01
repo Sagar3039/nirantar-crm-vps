@@ -33,12 +33,26 @@ export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export async function uploadConversationAttachment(accountId, contactId, file) {
   if (file.size > MAX_ATTACHMENT_BYTES) throw new Error("File too large (max 10 MB).");
   const safe = String(file.name || "file").replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file";
+  if (accountOnVps(accountId)) return uploadToVps(accountId, contactId, file, safe);
   const path = `accounts/${accountId}/conversations/${contactId || "unknown"}/${Date.now()}_${safe}`;
   const [{ ref, uploadBytes, getDownloadURL }, storage] = await Promise.all([import("firebase/storage"), getStorageInstance()]);
   const storageRef = ref(storage, path);
   await uploadBytes(storageRef, file, { contentType: file.type || "application/octet-stream" });
   const url = await getDownloadURL(storageRef);
   return { path, url, name: file.name || safe, content_type: file.type || "application/octet-stream", size: file.size || 0 };
+}
+
+/**
+ * A sub-account on the VPS: the VPS file store (POST /v1/accounts/:a/uploads, area conversations/<contact>). The
+ * message keeps the stable link (shown in the app with the file-session cookie); the server signs it when Twilio /
+ * Meta must fetch it (server/src/conversations/context.js providerMediaUrl).
+ */
+async function uploadToVps(accountId, contactId, file, safe) {
+  const { pgUploadFile, ensureFilesSession } = await import("@/lib/marketingApi");
+  const folder = /^[A-Za-z0-9_-]{1,64}$/.test(String(contactId || "")) ? String(contactId) : "unknown";
+  const up = await pgUploadFile(accountId, `conversations/${folder}`, file, undefined, { name: file.name || safe, contentType: file.type || "application/octet-stream" });
+  ensureFilesSession().catch(() => {});
+  return { path: up.path, url: up.url, name: file.name || safe, content_type: up.content_type || file.type || "application/octet-stream", size: up.size ?? file.size ?? 0 };
 }
 
 /** Human file size: 1.2 MB / 340 KB. */

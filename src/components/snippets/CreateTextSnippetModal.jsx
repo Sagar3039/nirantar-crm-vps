@@ -145,8 +145,8 @@ export default function CreateTextSnippetModal({
       for (const file of files) {
         const contentType = file.type || "application/octet-stream";
         const path = `accounts/${accountId}/conversations/snippets/${Date.now()}_${safeFileName(file.name)}`;
-        const { url } = await uploadFile(path, file, { contentType, cacheControl: "private, max-age=3600" });
-        setAttachments((prev) => [...prev, { name: file.name, size: file.size, url, path, type: contentType, content_type: contentType }]);
+        const { url, path: storedPath } = await uploadFile(path, file, { contentType, cacheControl: "private, max-age=3600" });
+        setAttachments((prev) => [...prev, { name: file.name, size: file.size, url, path: storedPath || path, type: contentType, content_type: contentType }]);
       }
     } catch (err) {
       console.error("Snippet attachment upload failed:", err);

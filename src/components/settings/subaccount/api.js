@@ -7,7 +7,7 @@ import { httpsCallable } from "@/lib/callable";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { db, functions } from "@/lib/firebase";
 import { tenancyBackendIsPostgres, getSubAccountDoc, patchSubAccountSettings } from "@/lib/tenancyApi";
-import { accountOnVps } from "@/lib/vpsRecords";
+import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
 
 const call = async (name, data = {}) => {
   const res = await httpsCallable(functions, name)(data);
@@ -17,8 +17,10 @@ const call = async (name, data = {}) => {
 /** Public: { maintenanceMode, maintenanceMessage, allowSelfRegistration }. */
 export const getPlatformStatus = () => call("getPlatformStatus", {});
 
-/** { totalBytes, fileCount, byType } for one sub-account. */
-export const getStorageUsage = (accountId) => call("getStorageUsage", { accountId });
+/** { totalBytes, fileCount, byType } for one sub-account (on the VPS: its stored files there, server/src/files/usage.js). */
+export const getStorageUsage = (accountId) => (accountOnVps(accountId)
+  ? vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/storage-usage`)
+  : call("getStorageUsage", { accountId }));
 
 /** Recomputes Contact.score for every contact of the sub-account from SubAccount.scoring_rules. */
 // A sub-account on the VPS: the Cloud Function would write the scores into Firestore contacts, so it is not called

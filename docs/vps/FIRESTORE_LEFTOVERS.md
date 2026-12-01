@@ -123,11 +123,11 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | | SubAccount list | read | Firebase (tenancy) |
 | settings/subaccount/ChatWidgetSettings.jsx | ChatWidget | CRUD | fixed (list) / already (writes) |
 | settings/subaccount/api.js | recomputeContactScores | callable | open: refused for VPS sub-accounts (contact scoring not on the VPS yet) |
-| | getStorageUsage | callable | open: read-only, Firebase Storage numbers |
+| | getStorageUsage | callable | fixed (`GET /v1/accounts/:a/storage-usage`, agency `GET /v1/agencies/:id/storage-usage`: every stored file of the sub-account from `stored_files`, by type and area; agency view merges VPS and Firebase per sub-account, src/lib/storageUsageModel.js) |
 | | SubAccount, getPlatformStatus | read / write | Firebase (tenancy) |
 | marketing/EmailStatisticsView.jsx | Campaign | read | fixed (`pgListCampaigns`) |
 | marketing/AffiliateManagerView.jsx, AdManagerView.jsx, CountdownTimersView.jsx | Affiliate, AdCampaign, CountdownTimer | CRUD | fixed (records); referral counts `GET /contacts/referrals` |
-| | public countdown timer embed | read | open: the embed Cloud Function reads Firestore, so timers created on the VPS do not render in the embed yet |
+| | public countdown timer embed | read | fixed (`GET /v1/public/countdown-timers/:id`, server/src/records/countdownTimer.js; the embed code of a VPS sub-account points there, `countdownTimerEmbedUrl`). Embeds copied before the move still point at the Cloud Function |
 | marketing/CampaignsManagementView.jsx, CampaignEditorDialog.jsx, EmailTemplatesView.jsx | Campaign, EmailTemplate, TriggerLink, Automation | read / write | already / fixed |
 | marketing/MarketingProspectingView.jsx | Contact by source | read | fixed |
 | marketing/BrandBoardsView.jsx | BrandSettings | read / write | fixed |
@@ -136,7 +136,9 @@ Status words: **fixed** (reads and writes the VPS API for VPS sub-accounts; Fire
 | search/NavSearchBar.jsx, GlobalSearchModal.jsx | Contact, Pipeline, legacy Opportunity, Appointment | read | fixed / already |
 | | SubAccount, Users, listSubAccountStaff | read | Firebase (tenancy) |
 | settings/SubAccountPhoneSystem.jsx | SubAccount call settings | read / write | already (VPS uses CallHandlingSection) |
-| conversation attachments | Firebase Storage upload | write | open: attachments upload to Firebase Storage (not Firestore; storage area) |
+| conversation attachments (composer, bulk SMS, snippets, notes) | Firebase Storage upload | write | fixed (`POST /v1/accounts/:a/uploads?area=conversations/<contact>`; the message keeps the stable `/api/v1/files/` link, Twilio / Meta get a 24 h signed link, `providerMediaUrl`; composer e-mail mails the bytes; this server's file links are accepted without FILE_ORIGINS) |
+| logo, staff photos, site images (`storageUpload.uploadFile`, sites `ImageInput`) | Firebase Storage upload | write | fixed (same upload route, areas branding / staff / sites/<site>) |
+| profile photo (`users/<uid>/avatar`), support / suggestion screenshots | Firebase Storage upload | write | Firebase (user profile and support stay with tenancy / support) |
 
 ### Opportunities, calendars, sites, settings, dashboards, notifications, apps
 
@@ -199,9 +201,9 @@ cutover show only if the storage mirror copied `support/` and `suggestions/`.
 2. **SubAccount settings edits** (business profile, time zone, features) stay on Firebase (tenancy switch off). The
    VPS copy is refreshed only by the tenancy export + reload; until tenancy writes are switched on, run
    `migration/importer/to-vps-production.sh <export> --only tenancy` after such edits.
-3. **Lead-ads form mapping** (`leadAds` callable), **countdown timer embed**, **contact scoring**
-   (`recomputeContactScores`), **own SendGrid / SES keys**, **email bulk recipients list**, **conversation attachments
-   to Firebase Storage**, **storage usage** numbers.
+3. **Lead-ads form mapping** (`leadAds` callable), **contact scoring** (`recomputeContactScores`), **own SendGrid /
+   SES keys**, **email bulk recipients list**. (Countdown timer embed, conversation attachments and storage usage
+   now run on the VPS.)
 
 ## Production data for the new tables (owner step)
 

@@ -22,6 +22,15 @@ export function triggerLinkUrl(key, contactId, accountId = null) {
   return `${functionsBaseUrl()}/trackLink/${encodeURIComponent(key)}${c}`;
 }
 
+/**
+ * Address of a countdown timer's embed page (an <iframe>). A sub-account on the VPS gets the VPS page
+ * GET /v1/public/countdown-timers/<id> (server/src/records/countdownTimer.js); the others the Cloud Function.
+ */
+export function countdownTimerEmbedUrl(id, accountId = null) {
+  if (accountId && accountBackend(accountId, backendEnv) === "postgres" && vpsPublicApiBase()) return `${vpsPublicApiBase()}/v1/public/countdown-timers/${encodeURIComponent(id)}`;
+  return `${functionsBaseUrl()}/countdownTimer/${encodeURIComponent(id)}`;
+}
+
 export function newTriggerLinkKey() {
   const bytes = new Uint8Array(6);
   globalThis.crypto.getRandomValues(bytes);

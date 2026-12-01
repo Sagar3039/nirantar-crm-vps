@@ -7,6 +7,9 @@
  *   POST /accounts/:a/messages/email        { activityId, id, from, provider }
  *     body { to, subject, text?, html?, contactId?, from?, replyTo?, senderName?, senderPhoto?, attachments?, idempotencyKey? }
  *   POST /accounts/:a/email/test            { success, to }   body { to? }  (Settings > Email: a test to yourself)
+ * Attachments [{ path, url, name, content_type, size }] (conversation files / Media Storage of this sub-account only,
+ * conversations/model.js cleanAttachments; 10 MB in total) are mailed as real attachments: VPS files are read from the
+ * file store, older Firebase Storage files are downloaded once.
  * Not here yet: sending from a connected Gmail / Outlook mailbox (mailboxProvider): the e-mail goes out on the
  * workspace's SES sender instead (the message records mailbox_skipped).
  */
@@ -15,14 +18,34 @@ import { isId, newId } from "../lib/ids.js";
 import { getContact } from "../repo/contacts.js";
 import { sendRefusal } from "../conversations/access.js";
 import * as repo from "../conversations/repo.js";
-import { activityDoc } from "../conversations/model.js";
+import { activityDoc, cleanAttachments, MAX_ATTACHMENT_BYTES } from "../conversations/model.js";
 import { isValidEmail } from "../email/service.js";
+import { readBuffer } from "../files/store.js";
 
 const MAX_ATTACH = 10;
 const clean = (v, n) => String(v ?? "").slice(0, n);
 
-export function conversationEmailRoutes(api, { pool, guard, HttpError, email }) {
+/** The bytes of the attachments for the mail transport ({ filename, contentType, content }). */
+export async function attachmentBytes(list, { files = null, fetchImpl = fetch } = {}) {
+  const out = [];
+  for (const a of list) {
+    let buf = files?.dir ? await readBuffer(files, a.path, { maxBytes: MAX_ATTACHMENT_BYTES }).catch(() => null) : null;
+    if (!buf && /^https:\/\/(firebasestorage\.googleapis\.com|storage\.googleapis\.com|[^/]+\.firebasestorage\.app)\//i.test(a.url)) {
+      const res = await fetchImpl(a.url).catch(() => null);
+      if (res?.ok) {
+        const ab = await res.arrayBuffer();
+        if (ab.byteLength <= MAX_ATTACHMENT_BYTES) buf = Buffer.from(ab);
+      }
+    }
+    if (!buf) throw Object.assign(new Error(`The attached file "${a.name}" could not be read. Attach it again.`), { missing: true });
+    out.push({ filename: a.name, contentType: a.content_type, content: buf });
+  }
+  return out;
+}
+
+export function conversationEmailRoutes(api, { pool, guard, HttpError, email, files = null, fetchImpl = fetch }) {
   const fail = (status, code, message) => { throw new HttpError(status, code, message); };
+  const fileOrigins = files?.publicApiUrl ? [`${files.publicApiUrl}/v1/files`] : [];
   const VIEW = { module: "conversations", action: "view" };
 
   api.post("/accounts/:accountId/messages/email", async (req, reply) => {
@@ -43,9 +66,18 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email }) 
     const contact = contactId ? await getContact(pool, ctx.accountId, contactId) : null;
     if (contactId && !contact) fail(404, "not-found", "Contact not found.");
     if (contact && (contact.dnd || contact.dnd_settings?.all || contact.dnd_settings?.email)) fail(400, "failed-precondition", "This contact has Do Not Disturb on for email.");
-    const attachments = (Array.isArray(b.attachments) ? b.attachments : []).slice(0, MAX_ATTACH)
-      .filter((a) => a && typeof a.url === "string")
-      .map((a) => ({ path: clean(a.path, 500) || undefined, url: clean(a.url, 2000), name: clean(a.name, 200) || "file", content_type: clean(a.content_type, 120) || "application/octet-stream", size: Number(a.size) || 0 }));
+    let attachments;
+    try {
+      attachments = cleanAttachments((Array.isArray(b.attachments) ? b.attachments : []).slice(0, MAX_ATTACH).filter((a) => a && typeof a.url === "string"), ctx.accountId, { fileOrigins });
+    } catch (err) {
+      fail(400, "invalid-argument", err.message);
+    }
+    let mailed = [];
+    try {
+      mailed = await attachmentBytes(attachments, { files, fetchImpl });
+    } catch (err) {
+      fail(400, "failed-precondition", err.message);
+    }
     const activityId = newId();
     const senderName = clean(b.senderName, 200) || ctx.profile?.display_name || ctx.profile?.full_name || ctx.token?.email || "";
     const senderEmail = ctx.token?.email || ctx.profile?.email || "";
@@ -53,7 +85,7 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email }) 
     try {
       result = await email.send({
         accountId: ctx.accountId, to, subject, text: text || null, html: html || null, from: b.from || null, replyTo: b.replyTo || null, fromName: senderName || undefined,
-        category: "conversation", tags: { message_ref: activityId }, attachments,
+        category: "conversation", tags: { message_ref: activityId }, attachments: mailed,
         idempotencyKey: b.idempotencyKey ? `conv:${ctx.accountId}:${clean(b.idempotencyKey, 200)}` : null,
       });
     } catch (err) {

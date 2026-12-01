@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { scopedList } from "@/lib/accountDocs";
 import { storeAdd, storeDelete } from "@/lib/accountStore";
-import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
+import { countdownTimerEmbedUrl } from "@/lib/functionsBaseUrl";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
@@ -42,7 +42,7 @@ function evergreenEnd(timer, now) {
   return end;
 }
 
-const embedSnippet = (id) => `<iframe src="${functionsBaseUrl()}/countdownTimer/${id}" width="100%" height="90" frameborder="0" scrolling="no" title="Countdown timer"></iframe>`;
+const embedSnippet = (id, accountId) => `<iframe src="${countdownTimerEmbedUrl(id, accountId)}" width="100%" height="90" frameborder="0" scrolling="no" title="Countdown timer"></iframe>`;
 
 export default function CountdownTimersView({ accountId }) {
   const [timers, setTimers] = useState([]);
@@ -159,7 +159,7 @@ export default function CountdownTimersView({ accountId }) {
   };
 
   const handleCopyEmbed = (timer) => {
-    const embedCode = embedSnippet(timer.id);
+    const embedCode = embedSnippet(timer.id, accountId);
     navigator.clipboard.writeText(embedCode);
     setCopiedId(timer.id);
     toast.success("Embed HTML code copied to clipboard");
@@ -431,7 +431,7 @@ export default function CountdownTimersView({ accountId }) {
               Paste this iframe into a web page or landing page. Email apps do not run scripts, so in emails link to a page that shows the timer instead:
             </p>
             <div className="bg-surface-3 p-3 rounded-xl border border-line font-mono text-xs break-all select-all text-ink">
-              {embedSnippet(embedModalTimer.id)}
+              {embedSnippet(embedModalTimer.id, accountId)}
             </div>
             <div className="mt-4 flex justify-end">
               <Button

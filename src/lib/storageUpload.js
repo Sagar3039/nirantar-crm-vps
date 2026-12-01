@@ -1,5 +1,5 @@
 /**
- * Uploads a file to Firebase Storage and returns { path, url }. Images and attachments are stored as files, never
+ * Uploads a file to Firebase Storage (a sub-account on the VPS: the VPS file store) and returns { path, url }. Images and attachments are stored as files, never
  * as base64 text inside Firestore documents: base64 bloats documents toward the 1 MB limit, slows every read of the
  * record, and most email clients refuse data: URLs.
  *
@@ -10,6 +10,9 @@
  *   users/{uid}/...                              your own profile photo (public read)
  */
 import { getStorageInstance } from "@/lib/firebase";
+import { vpsUploadTarget } from "@/lib/storageUsageModel";
+
+export { vpsUploadTarget };
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -27,7 +30,16 @@ export function imageExtension(contentType, fallback = "png") {
   return t === "jpeg" ? "jpg" : t === "svg+xml" ? "svg" : t;
 }
 
+/** -> { path, url }. A sub-account on the VPS stores the file there; `path` is then the path the server chose. */
 export async function uploadFile(path, file, { contentType, cacheControl = "public, max-age=31536000" } = {}) {
+  const { accountOnVps } = await import("@/lib/vpsRecords");
+  const target = vpsUploadTarget(path, accountOnVps);
+  if (target) {
+    const { pgUploadFile, ensureFilesSession } = await import("@/lib/marketingApi");
+    const up = await pgUploadFile(target.accountId, target.area, file, undefined, { name: file.name || target.name, contentType: contentType || file.type || "application/octet-stream" });
+    ensureFilesSession().catch(() => {}); // private areas (conversations, documents) show in <img> with the cookie
+    return { path: up.path, url: up.url };
+  }
   const [{ ref, uploadBytes, getDownloadURL }, storage] = await Promise.all([import("firebase/storage"), getStorageInstance()]);
   const storageRef = ref(storage, path);
   await uploadBytes(storageRef, file, { contentType: contentType || file.type || "application/octet-stream", cacheControl });
