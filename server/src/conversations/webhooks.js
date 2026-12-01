@@ -27,6 +27,7 @@ import * as tenancy from "../repo/tenancy.js";
 import { checkActiveUser, checkAccountAccess, isSuspendedInSubAccount } from "../auth/permissions.js";
 import * as repo from "./repo.js";
 import * as M from "./model.js";
+import { recordSmsOptEvent, recordSmsUnsubscribed, smsOptOutOf } from "./optOut.js";
 import { el, response, twimlMessage, validTwilioSignature } from "./twilio.js";
 import { twilioAccountOf } from "../billing/hooks.js";
 import { callTakers, inboundTwiml, missedCallTextBack, voicemailTwiml } from "../phone/callRouting.js";
@@ -98,7 +99,8 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
         const attachments = M.twilioMediaAttachments(b);
         const messageSid = b.MessageSid || b.SmsSid || null;
         const text = typeof b.Body === "string" ? b.Body : "";
-        const saved = await saveInboundSms(cx, cred, { from: b.From, to: b.To, body: text, messageSid, attachments });
+        const optOutType = typeof b.OptOutType === "string" ? b.OptOutType : null; // Advanced Opt-Out: STOP / START / HELP
+        const saved = await saveInboundSms(cx, cred, { from: b.From, to: b.To, body: text, messageSid, attachments, optOutType });
         if (!saved.duplicate && messageSid && cx.billing) {
           await cx.billing.recordInboundSms(cred.sub_account_id, { sid: messageSid, body: text, isWhatsApp: String(b.From || "").startsWith("whatsapp:"), mediaCount: attachments.length, account: twilioAccountOf(cred) });
         }
@@ -129,6 +131,10 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
           const { data, ...columns } = patch;
           await repo.patchActivity(db, act.sub_account_id, act.id, { columns, data });
           await recordBulkDelivery(db, act, String(b.MessageStatus), b.ErrorCode || null);
+          // 21610: the recipient replied STOP (Twilio / carrier block) - an opt-out, never retried.
+          if (M.isUnsubscribedError(b.ErrorCode) && act.type !== "whatsapp" && act.to_number) {
+            await recordSmsUnsubscribed(db, { accountId: act.sub_account_id, phone: act.to_number, sender: act.from_number || null, messageSid: String(b.MessageSid) });
+          }
           return act.sub_account_id;
         });
         // Twilio reported failed / undelivered: the charge of a platform-paid message goes back (idempotent).
@@ -444,7 +450,7 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
  * conversation number. One transaction; a second delivery of the same MessageSid is a no-op.
  * -> { duplicate: true } | { activityId, contactId, replyText }
  */
-export async function saveInboundSms(cx, cred, { from, to, body = "", messageSid = null, attachments = [], receivedAt = null, recovered = null }) {
+export async function saveInboundSms(cx, cred, { from, to, body = "", messageSid = null, attachments = [], receivedAt = null, recovered = null, optOutType = null }) {
   const accountId = cred.sub_account_id;
   const isWhatsApp = String(from || "").startsWith("whatsapp:");
   const displayFrom = String(from || "").replace("whatsapp:", "").trim();
@@ -473,31 +479,55 @@ export async function saveInboundSms(cx, cred, { from, to, body = "", messageSid
 
     // STOP / START first: Do Not Disturb is on before the inbound message starts "Customer replied" workflows.
     const custom = M.customOptOutWords(sub?.compliance?.a2p?.opt_out_keywords);
-    const keyword = M.parseOptKeyword(body, { stopWords: custom });
+    let keyword = null;
     let replyText = null;
-    if (keyword) {
-      const next = M.applyOptKeyword(contact.dnd_settings, channel, keyword);
-      const stamp = keyword === "stop" ? `${channel}_opted_out_at` : `${channel}_opted_in_at`;
-      await db.query(
-        `UPDATE contacts SET dnd_settings = $3::jsonb, extra = extra || jsonb_build_object($4::text, $5::text), updated_at = now(), version = version + 1,
-                updated_by = 'system', updated_by_source = 'webhook' WHERE sub_account_id = $1 AND id = $2`,
-        [accountId, contact.id, JSON.stringify(next), stamp, nowIso],
-      );
-      // a recovered STOP / START is applied, but no confirmation goes out hours later (confirm: false)
-      replyText = recovered ? null : M.optConfirmationText(keyword, sub?.name || "");
-      await db.query(
-        "INSERT INTO messaging_opt_events (sub_account_id, contact_id, phone_digits, channel, keyword, body, message_sid) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        [accountId, contact.id, M.digitsOf(displayFrom), channel, keyword, String(body).slice(0, 200), messageSid],
-      );
-      await repo.insertActivity(db, {
-        id: newId(), sub_account_id: accountId, agency_id: sub?.agency_id || null, contact_id: contact.id, type: "note", direction: "internal", status: "completed",
-        title: keyword === "stop" ? `${label} opt-out` : `${label} opt-in`,
-        body: keyword === "stop"
-          ? `${name || "The contact"} replied "${String(body).trim()}". Do Not Disturb is now on for ${label}; manual and automated ${label} messages are blocked.${replyText ? ` Confirmation sent: "${replyText}"` : ""}`
-          : `${name || "The contact"} replied "${String(body).trim()}". Do Not Disturb for ${label} is now off.${replyText ? ` Confirmation sent: "${replyText}"` : ""}`,
-        data: { contact_name: name, owner_email: "", sender_name: "System", visibility: "internal", automated: true, dnd_event: keyword },
-        created_at: nowIso,
-      });
+    if (isWhatsApp) {
+      // WhatsApp: no carrier handles STOP, so the CRM confirms it (as before).
+      keyword = M.parseOptKeyword(body, { stopWords: custom });
+      if (keyword) {
+        const next = M.applyOptKeyword(contact.dnd_settings, channel, keyword);
+        const stamp = keyword === "stop" ? `${channel}_opted_out_at` : `${channel}_opted_in_at`;
+        await db.query(
+          `UPDATE contacts SET dnd_settings = $3::jsonb, extra = extra || jsonb_build_object($4::text, $5::text), updated_at = now(), version = version + 1,
+                  updated_by = 'system', updated_by_source = 'webhook' WHERE sub_account_id = $1 AND id = $2`,
+          [accountId, contact.id, JSON.stringify(next), stamp, nowIso],
+        );
+        // a recovered STOP / START is applied, but no confirmation goes out hours later (confirm: false)
+        replyText = recovered ? null : M.optConfirmationText(keyword, sub?.name || "");
+        await db.query(
+          "INSERT INTO messaging_opt_events (sub_account_id, contact_id, phone_digits, channel, keyword, body, message_sid) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+          [accountId, contact.id, M.digitsOf(displayFrom), channel, keyword, String(body).slice(0, 200), messageSid],
+        );
+        await repo.insertActivity(db, {
+          id: newId(), sub_account_id: accountId, agency_id: sub?.agency_id || null, contact_id: contact.id, type: "note", direction: "internal", status: "completed",
+          title: keyword === "stop" ? `${label} opt-out` : `${label} opt-in`,
+          body: keyword === "stop"
+            ? `${name || "The contact"} replied "${String(body).trim()}". Do Not Disturb is now on for ${label}; manual and automated ${label} messages are blocked.${replyText ? ` Confirmation sent: "${replyText}"` : ""}`
+            : `${name || "The contact"} replied "${String(body).trim()}". Do Not Disturb for ${label} is now off.${replyText ? ` Confirmation sent: "${replyText}"` : ""}`,
+          data: { contact_name: name, owner_email: "", sender_name: "System", visibility: "internal", automated: true, dnd_event: keyword },
+          created_at: nowIso,
+        });
+      }
+    } else {
+      // SMS: Twilio / the carrier act on STOP, START, HELP themselves - the sender is blocked for this person at once and
+      // Twilio sends the confirmation, so a reply of ours could only fail (error 21610). We record and stay silent; only
+      // the sub-account's own (non-carrier) opt-out words still get our confirmation. HELP / INFO: Twilio's answer only.
+      const optedOut = Boolean(await smsOptOutOf(db, accountId, displayFrom)); // YES only re-subscribes a STOP, never a manual DND
+      const k = M.classifyOptKeyword(body, { stopWords: custom, optOutType, optedOut });
+      if (k.keyword === "stop" || k.keyword === "start") {
+        keyword = k.keyword;
+        if (!k.carrier && !recovered) replyText = M.optConfirmationText(keyword, sub?.name || "");
+        const said = String(body).trim() || k.word || keyword.toUpperCase();
+        const who = name || "The contact";
+        const note = keyword === "stop"
+          ? `${who} replied ${said.toUpperCase() === "STOP" ? "STOP" : `"${said}"`} — opted out of SMS. Do Not Disturb is now on for SMS; manual, bulk, workflow, AI and scheduled SMS to this number are blocked until they reply START.${
+            k.carrier ? " Twilio / the carrier blocks this sender and sends the opt-out confirmation itself; no reply was sent from the CRM." : ` Confirmation sent: "${replyText || ""}"`}`
+          : `${who} replied "${said}" — opted back in to SMS. Do Not Disturb for SMS is now off.${k.carrier ? " Twilio sends the opt-in confirmation itself; no reply was sent from the CRM." : ""}`;
+        await recordSmsOptEvent(db, {
+          accountId, agencyId: sub?.agency_id || null, contact, phone: displayFrom, keyword, body, messageSid, sender: to || null, nowIso, note,
+          source: optOutType ? "twilio_opt_out_type" : k.carrier ? "carrier_keyword" : "custom_keyword",
+        });
+      }
     }
 
     const act = await repo.insertActivity(db, {

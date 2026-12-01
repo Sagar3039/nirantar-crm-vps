@@ -38,7 +38,7 @@ const CHUNK = 10;
 const INTERRUPTED = "Interrupted (server restart) - not retried to avoid a duplicate message.";
 const CONSENT_STATEMENT = "I confirm everyone in this list has agreed to receive these messages from us.";
 export const SKIP_LABELS = Object.freeze({
-  no_phone: "No phone number", invalid_phone: "Invalid phone number", dnd_sms: "Do Not Disturb (SMS)", dnd_whatsapp: "Do Not Disturb (WhatsApp)",
+  no_phone: "No phone number", invalid_phone: "Invalid phone number", dnd_sms: "Do Not Disturb (SMS)", dnd_whatsapp: "Do Not Disturb (WhatsApp)", opted_out_sms: "Replied STOP (SMS opt-out)",
   duplicate_address: "Same phone number as another contact in the list", contact_not_found: "Contact no longer exists",
 });
 
@@ -167,6 +167,14 @@ export function bulkJobHandlers(cx, { config = {}, log = () => {}, now = () => D
           await tx.query("UPDATE jobs SET status = 'paused', params = params || jsonb_build_object('paused_from', 'in_progress', 'paused_reason', $2::text), last_error = $3, updated_at = now() WHERE id = $1",
             [job.id, /wallet|balance/i.test(err.message) ? "wallet" : "account", String(err.message).slice(0, 300)]);
           return { counts, problems, consumed };
+        }
+        if (err?.details?.opted_out) {
+          // replied STOP (or Twilio answered 21610): skipped like a DND contact, never retried
+          await markRow(row.id, { status: "skipped", error: "opted_out_sms" });
+          await batchBump(job, row, "skipped");
+          counts.skipped += 1; counts.processed += 1;
+          consumed += 1;
+          continue;
         }
         const message = String(err?.message || err).slice(0, 300);
         await markRow(row.id, { status: "failed", error: message });

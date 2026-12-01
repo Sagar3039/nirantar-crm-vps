@@ -19,7 +19,7 @@ The Firebase version (functions `smsWebhooks.js`, `twilioMessaging.js`, `voiceWe
 | `twilio_credentials` | `TwilioCredentials` | One row per key (sub-account id, `agency_default:<agency>`, `agency_default`). `auth_token_enc`, `api_secret_enc`: AES-256-GCM (`src/lib/secretBox.js`) with `CREDENTIALS_KEY` from `/etc/nirantar/api.env`; never returned by the API. Unknown fields named like a secret are dropped, not stored in clear. |
 | `phone_number_assignments` | `assigned_numbers` / `default_number` / `whatsapp_number` | Phone System: (sub-account, number) with flags and `webhook_target` (firebase / vps, informational). Inbound routing = one index lookup on (Twilio account, number). |
 | `call_recordings` | `CallRecording` | Recordings and voicemails; status only moves forward; never moves tenant. |
-| `messaging_opt_events` | (Activity notes) | STOP / START audit trail behind `contacts.dnd_settings`. |
+| `messaging_opt_events` | (Activity notes) | STOP / START audit trail behind `contacts.dnd_settings`; the latest SMS row per number is its opt-out state (section 5b). |
 | contacts | `Contact.conversation_number` | Kept in `contacts.extra.conversation_number` (the importer puts it there as any other Firestore-only field); kept by the webhooks and sends (as in Firebase, the rules do not stop a browser write). |
 
 Outbox events (triggers): `message.created|updated|purged` (entity `message`), `conversation_state.*`,
@@ -117,6 +117,53 @@ platform-paid Twilio (billing is not metered on the VPS yet, see gaps). Start wi
 Rollback: point the numbers (and the TwiML App) back to the addresses `functions/src/lib/twilioWebhooks.js
 numberWebhooks()` sets, take the id out of `VITE_CONVERSATIONS_PG_ACCOUNTS`, release. Messages received on the VPS
 meanwhile stay in PostgreSQL; exporting them back is a deliberate owner step.
+
+## 5b. SMS opt-out (STOP / START / HELP)
+
+Code: `src/conversations/optOut.js` (state + recording), `model.js` `classifyOptKeyword` (rules), `webhooks.js`
+`saveInboundSms` (inbound) and the status callback, `send.js` `deliverSms` / `performSmsSend` (the guard).
+Tests: `server/test/sms-opt-out.test.js`.
+
+- **Carrier keywords get no reply from the CRM.** Twilio and the carriers act on them by themselves: on STOP the
+  sender (the number, or the Messaging Service it belongs to) is blocked for that person at once and Twilio sends the
+  confirmation. A reply of ours could only fail with error 21610, which is what the owner saw. That red row was the
+  old TwiML `<Message>` "You have been unsubscribed ..." (2026-12-01, fixed in branch `fix-stop-optout`).
+  - Opt-out: STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, OPTOUT, REVOKE (Twilio's default list).
+  - Opt-in: START, UNSTOP, and YES (YES only for a number that is opted out; otherwise it is an ordinary reply).
+  - Help: HELP, INFO. Twilio answers these; the CRM sends nothing and records nothing.
+  - Matching ignores case, surrounding spaces and punctuation ("Stop.", " stop ", "STOP!"). "OPT OUT" / "opt-out" count
+    as OPTOUT and "STOP ALL" as STOPALL. A sentence ("please stop texting me") is not a keyword.
+  - With Advanced Opt-Out on, Twilio's `OptOutType` webhook parameter (STOP / START / HELP) wins whatever the words.
+- **The sub-account's own opt-out words** (`SubAccount.compliance.a2p.opt_out_keywords`, A2P settings) are not
+  carrier keywords. The carrier does not block them, so the CRM still answers with its confirmation.
+- **What a STOP records** (one transaction with the inbound message):
+  - `contacts.dnd_settings.sms = true`, plus `extra.sms_opted_out_at` and `extra.sms_opt_source`;
+  - a `messaging_opt_events` row with `source` (`carrier_keyword` | `custom_keyword` | `twilio_opt_out_type` |
+    `twilio_21610`) and `sender` (the number texted);
+  - an internal note "<name> replied STOP — opted out of SMS ...". This is an event, not an outbound message.
+
+  Workflow SMS steps stop as they do for DND. START does the reverse (`sms_opted_in_at`, note "SMS opt-in").
+- **No send path can reach an opted-out number.** `deliverSms` refuses before MSG91 or Twilio is called, with 412
+  "This contact replied STOP and can't receive SMS from this number until they reply START." (`details.opted_out`).
+  `deliverSms` is the one funnel for these paths:
+  - the composer and scheduled messages (also checked first in `performSmsSend`);
+  - bulk SMS (the recipient is skipped as `opted_out_sms`);
+  - workflow steps and missed-call text-back (a step failure, not retried);
+  - AI agents, documents and reputation requests.
+- **Source of truth** is the latest `messaging_opt_events` row (channel `sms`) for the number's last 10 digits in the
+  sub-account, not the DND toggle. Turning DND off by hand does not unblock a number that replied STOP, because Twilio
+  still would. Only START / UNSTOP / YES (or Twilio's OptOutType START) clears it.
+- **Scope: per sub-account, every sender it has.** Twilio's block is per sender (the number, or the whole Messaging
+  Service when the number is in one, as with MG46...). A STOP withdraws consent from that business, and our
+  sub-accounts send from one Messaging Service or their assigned numbers. So the CRM blocks all of the sub-account's
+  senders, a safe superset. Other sub-accounts (other businesses) are not affected, even on a shared Twilio account.
+- **Twilio error 21610** ("Attempt to send to unsubscribed recipient") on any send counts as an opt-out signal. This
+  covers the REST answer (the send is refused with the message above) and the status callback `ErrorCode` (the usual,
+  asynchronous case). The number is recorded once (`source twilio_21610`) and never retried.
+- WhatsApp is unchanged: no carrier handles STOP there, so the CRM still confirms STOP / START.
+- **To check in Twilio** whether Advanced Opt-Out is on: Console → Messaging → Services → (the service, e.g. MG46...)
+  → Opt-out management. If "Enable advanced opt-out" is still a button, it is off and Twilio's default English replies
+  are used. Either way Twilio sends the confirmation, so the CRM does not.
 
 ## 6. Gaps vs the Firebase version (not ported yet)
 

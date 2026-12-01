@@ -110,7 +110,7 @@ have / partial / missing, for the Firebase version and the VPS after this branch
 | CNAM (caller name) | missing | missing | Twilio Trust Hub (owner). |
 | Number porting | missing | missing | Twilio porting request (owner / Twilio support). |
 | A2P 10DLC brand + campaign registration (Trust Center) | partial (data form only) | partial | data form stays as is; registration is done in Twilio by the owner (below). |
-| STOP / START compliance | have | have | custom opt-out words honoured. |
+| STOP / START compliance | have | have | custom opt-out words honoured (and confirmed); carrier keywords get no CRM reply, sends to an opted-out number are refused, 21610 = opt-out (CONVERSATIONS.md 5b). |
 | HELP auto-reply | missing | missing | `compliance.a2p.help_keywords` is stored, never answered. |
 | Usage metering / wallet for calls and texts | partial | partial | metered, charge 0 on own Twilio; platform-paid gated. |
 | Number rental from the wallet | missing | missing | VPS refuses buying on a platform-managed Twilio until it exists. |

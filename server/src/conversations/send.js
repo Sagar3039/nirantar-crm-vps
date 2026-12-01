@@ -25,6 +25,7 @@ import { smsCategory, smsUnits, twilioAccountOf } from "../billing/hooks.js";
 import { loadAccountMergeData, render } from "../lib/mergeData.js";
 import { resolveAssignedUser } from "../workflows/context.js";
 import { writeAudit } from "../admin/audit.js";
+import { assertSmsNotOptedOut, recordSmsUnsubscribed } from "./optOut.js";
 
 /** An InputError subclass so the API's error handler answers { error: { code, message } } with this status / code. */
 export class SendError extends InputError {
@@ -59,6 +60,9 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
   if (!media.length && !body) throw new InputError("message is required.");
   if (!M.isLikelyPhone(rawTo)) throw new InputError(`"${rawTo}" doesn't look like a valid phone number.`);
   if (body.length > 1600) throw new InputError("Message is too long (max 1600 characters).");
+  // A number that replied STOP (or Twilio refused with 21610) gets no SMS from any path until it replies START:
+  // refused here, before any provider is called (src/conversations/optOut.js).
+  if (!rawTo.startsWith("whatsapp:")) await assertSmsNotOptedOut(cx.pool, accountId, rawTo);
   if (rawTo.startsWith("whatsapp:") && whatsappRouter) {
     // Meta WhatsApp meters itself (src/meta billingImpl: lock / wallet check, usage, refunds on failed statuses).
     const viaMeta = await whatsappRouter(accountId, { to: rawTo, message: body, mediaUrls: media, contactId: contact?.id || null });
@@ -130,6 +134,12 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
     });
   } catch (err) {
     if (ticket) await cx.billing.releaseUsage(ticket, "provider_rejected");
+    if (M.isUnsubscribedError(err?.code) && !isWhatsApp) {
+      // 21610: the recipient replied STOP to this sender. Recorded as an opt-out; not retried (412, not 5xx / 429).
+      await withTx(cx.pool, { type: "system", source: "twilio" }, (db) => recordSmsUnsubscribed(db, { accountId, phone: formattedTo, sender: formattedFrom }))
+        .catch(() => {});
+      throw new SendError(412, "failed-precondition", M.SMS_OPTED_OUT_MESSAGE, { status: err?.status ?? null, code: 21610, opted_out: true });
+    }
     throw new SendError(400, "invalid-argument", twilioErrorMessage(err, formattedTo), { status: err?.status ?? null, code: err?.code ?? null });
   }
   // Usage record (charge 0 on the customer's own Twilio; captures the prepaid charge otherwise). Never throws.
@@ -178,6 +188,7 @@ export async function performSmsSend(cx, accountId, sender, data = {}, { subAcco
   }
   const isWhatsAppRequest = String(data.to || "").startsWith("whatsapp:");
   const dndChannel = isWhatsAppRequest ? "whatsapp" : "sms";
+  if (!isWhatsAppRequest) await assertSmsNotOptedOut(cx.pool, accountId, data.to || contact?.phone || "");
   if (contact && M.isChannelDnd(contact, dndChannel)) throw new SendError(412, "failed-precondition", M.dndRefusalMessage(contact, dndChannel));
 
   const profile = sender?.profile || {};

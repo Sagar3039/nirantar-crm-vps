@@ -253,11 +253,11 @@ describe("POST /webhooks/sms-inbound", () => {
     await inbound("+15551230004", S1_MAIN, "dup", { MessageSid: sid });
     assert.equal(await act(`msg_${sid}`), undefined, "the seen marker keeps a deleted text deleted");
   });
-  test("STOP turns DND on for the channel with a confirmation, an internal note and an opt event; START turns it off", async () => {
+  test("STOP turns DND on for the channel with an internal note and an opt event, no reply (Twilio confirms); START turns it off", async () => {
     const c = await makeContact({ first_name: "Opt", phone: "+15551230005" });
     const stopSid = nextSid("SM");
     const r = await inbound("+15551230005", S1_MAIN, "STOP", { MessageSid: stopSid });
-    assert.match(r.body, /<Message>You have been unsubscribed and will not receive more messages from Sub One\. Reply START to subscribe again\.<\/Message>/);
+    assert.equal(r.body, '<?xml version="1.0" encoding="UTF-8"?><Response></Response>', "carrier STOP: Twilio sends the confirmation, we send nothing");
     assert.equal((await contactRow(c.id)).dnd_settings.sms, true);
     assert.equal((await act(`msg_${stopSid}`)).data.opt_keyword, "stop");
     const note = (await db.pool.query("SELECT * FROM activities WHERE contact_id = $1 AND type = 'note'", [c.id])).rows[0];
@@ -266,7 +266,7 @@ describe("POST /webhooks/sms-inbound", () => {
     // A manual send is now refused.
     const send = await call("POST", "/v1/accounts/S1/messages/sms", "agencyOwner", { to: "+15551230005", message: "hi", contactId: c.id });
     assert.equal(send.statusCode, 412);
-    assert.match(send.json().error.message, /Do Not Disturb/);
+    assert.equal(send.json().error.message, M.SMS_OPTED_OUT_MESSAGE);
     await inbound("+15551230005", S1_MAIN, "start");
     assert.equal((await contactRow(c.id)).dnd_settings.sms, false);
   });

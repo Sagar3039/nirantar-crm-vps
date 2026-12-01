@@ -122,23 +122,59 @@ export function dndRefusalMessage(contact, channel) {
   return `${name} has Do Not Disturb turned on for ${CHANNEL_LABEL[channel] || channel}. Turn it off on the contact's DND settings, or use another channel.`;
 }
 
-const STOP_WORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]);
-const START_WORDS = new Set(["START", "UNSTOP"]);
+/*
+ * Opt-out keywords. Twilio (and the US carriers behind it) act on these by themselves: on STOP the sender (number or
+ * Messaging Service) is blocked for that recipient at once and Twilio sends the confirmation; any reply of ours fails
+ * with error 21610. So for these words the CRM records the opt-out and sends NOTHING (Twilio's documented defaults,
+ * docs/messaging/tutorials/advanced-opt-out). Matching: case-insensitive, surrounding whitespace / punctuation ignored,
+ * "OPT OUT" / "opt-out" = OPTOUT, "STOP ALL" = STOPALL; a sentence ("please stop texting me") is not a keyword.
+ */
+export const CARRIER_STOP_WORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "REVOKE"]);
+export const CARRIER_START_WORDS = new Set(["START", "UNSTOP", "YES"]);
+export const CARRIER_HELP_WORDS = new Set(["HELP", "INFO"]);
+const START_WORDS = new Set(["START", "UNSTOP"]); // YES re-subscribes only someone who is opted out (classifyOptKeyword)
+/** The refusal for any SMS to a number that replied STOP (all send paths: composer, bulk, workflows, AI, scheduled). */
+export const SMS_OPTED_OUT_MESSAGE = "This contact replied STOP and can't receive SMS from this number until they reply START.";
 export function optKeywordToken(body) {
-  const w = String(body || "").trim().replace(/[.!?,;:'"\s]+$/g, "").replace(/^[.!?,;:'"\s]+/g, "").toUpperCase();
+  let w = String(body || "").trim().replace(/[.!?,;:'"\s]+$/g, "").replace(/^[.!?,;:'"\s]+/g, "").toUpperCase();
+  const joined = /^(OPT|STOP)[\s_-]*(OUT|ALL)$/.exec(w);
+  if (joined) w = joined[1] + joined[2];
   return !w || /\s/.test(w) ? null : w;
 }
 export function customOptOutWords(value) {
-  return String(value || "").toUpperCase().split(/[\s,;]+/).filter((w) => /^[A-Z0-9]{2,20}$/.test(w) && !START_WORDS.has(w));
+  return String(value || "").toUpperCase().split(/[\s,;]+/).filter((w) => /^[A-Z0-9]{2,20}$/.test(w) && !CARRIER_START_WORDS.has(w));
 }
-/** "stop" | "start" | null: only a message that is JUST the keyword counts. */
+/** "stop" | "start" | null: only a message that is JUST the keyword counts (WhatsApp, and the SMS rules below). */
 export function parseOptKeyword(body, { stopWords = [] } = {}) {
   const w = optKeywordToken(body);
   if (!w) return null;
-  if (STOP_WORDS.has(w) || stopWords.includes(w)) return "stop";
+  if (CARRIER_STOP_WORDS.has(w) || stopWords.includes(w)) return "stop";
   if (START_WORDS.has(w)) return "start";
   return null;
 }
+/**
+ * An inbound SMS against the opt-out rules -> { keyword: "stop" | "start" | "help" | null, carrier, word }.
+ * carrier = Twilio / the carrier handles it and sends its own confirmation (we send none). `optOutType` is Twilio's
+ * OptOutType webhook parameter (STOP / START / HELP, sent when Advanced Opt-Out is on): Twilio treated the message as
+ * that keyword, whatever its words. `optedOut`: YES is an opt-in only for someone who is opted out (else just "yes").
+ * The sub-account's own opt-out words (compliance.a2p.opt_out_keywords) are not carrier keywords: carrier = false,
+ * so the CRM still confirms them.
+ */
+export function classifyOptKeyword(body, { stopWords = [], optOutType = null, optedOut = false } = {}) {
+  const w = optKeywordToken(body);
+  const type = String(optOutType || "").trim().toUpperCase();
+  if (type === "STOP") return { keyword: "stop", carrier: true, word: w };
+  if (type === "START") return { keyword: "start", carrier: true, word: w };
+  if (type === "HELP") return { keyword: "help", carrier: true, word: w };
+  if (!w) return { keyword: null, carrier: false, word: null };
+  if (CARRIER_STOP_WORDS.has(w)) return { keyword: "stop", carrier: true, word: w };
+  if (START_WORDS.has(w) || (w === "YES" && optedOut)) return { keyword: "start", carrier: true, word: w };
+  if (CARRIER_HELP_WORDS.has(w)) return { keyword: "help", carrier: true, word: w };
+  if (stopWords.includes(w)) return { keyword: "stop", carrier: false, word: w };
+  return { keyword: null, carrier: false, word: w };
+}
+/** Twilio error 21610 "Attempt to send to unsubscribed recipient" (REST answer or status callback ErrorCode). */
+export const isUnsubscribedError = (code) => String(code ?? "").trim() === "21610";
 export function applyOptKeyword(dnd, channel, keyword) {
   const next = { ...(dnd || {}) };
   if (keyword === "stop") next[channel] = true;
