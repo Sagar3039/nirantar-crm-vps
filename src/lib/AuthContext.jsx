@@ -1,7 +1,8 @@
 import React, { createContext, useState, useContext, useEffect, useCallback, useMemo, useRef } from 'react';
 import { auth, functions, db } from '@/lib/firebase';
 import { onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signInWithCustomToken } from 'firebase/auth';
-import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, getDoc } from 'firebase/firestore';
+import { writeOwnProfile } from '@/lib/tenancyWrites';
 import { httpsCallable } from "@/lib/callable";
 import { tenancyBackendIsPostgres, readOwnProfile, watchOwnProfile, patchOwnProfile } from "@/lib/tenancyApi";
 import { setTenantContext } from '@/lib/tenantScope';
@@ -64,7 +65,8 @@ async function readProfileDoc(uid) {
 }
 async function writeProfileDoc(uid, patch) {
   if (tenancyBackendIsPostgres()) return patchOwnProfile(patch);
-  return setDoc(doc(db, 'Users', uid), patch, { merge: true });
+  // Firestore, and the VPS copy first once the app runs there (src/lib/tenancyWrites.js).
+  return writeOwnProfile(uid, patch);
 }
 
 const AuthContext = createContext();

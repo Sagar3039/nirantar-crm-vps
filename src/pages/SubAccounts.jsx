@@ -16,6 +16,8 @@ import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, S
 import SubAccountForm from "@/components/subaccounts/SubAccountForm";
 import { assignSubAccountOwnerAfterSave, stripLegacyOwnerEmail } from "@/lib/subAccountOwner";
 import { withCurrentRecordingSettings } from "@/utils/versionHistory";
+import { subAccountOnVps, writeSubAccount } from "@/lib/tenancyWrites";
+import { changedFields } from "@/lib/tenancyWritesModel";
 import { collection, query, where, getDocs, doc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
@@ -242,10 +244,18 @@ export default function SubAccounts() {
         const update = await withCurrentRecordingSettings(editing, {
           ...cleanForm, agency_id: targetAgencyId, email: cleanEmail, owner_email: cleanEmail,
         });
-        await _updateDoc("SubAccount", editing, update);
+        // A VPS sub-account: only what the form changed goes to the VPS (the master) first, then to Firestore; the
+        // row in this list is the Firebase copy and may be older than the VPS (src/lib/tenancyWrites.js).
+        const onVps = subAccountOnVps(editing);
+        const saveEdit = (data) => {
+          if (!onVps) return _updateDoc("SubAccount", editing, data);
+          const changed = changedFields(accounts.find((a) => a.id === editing) || {}, data);
+          return Object.keys(changed).length ? writeSubAccount(editing, changed, { label: "Sub-account" }) : null;
+        };
+        await saveEdit(update);
         const assignResult = await assignSubAccountOwnerAfterSave(editing, cleanForm);
         if (assignResult?.uid) {
-          await _updateDoc("SubAccount", editing, {
+          await saveEdit({
             owner_uid: assignResult.uid,
             owner_email: cleanEmail,
             email: cleanEmail,

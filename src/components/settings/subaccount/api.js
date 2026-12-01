@@ -4,10 +4,9 @@
  * Kept local to this folder so it never collides with the agency-level src/lib/agencyApi.js.
  */
 import { httpsCallable } from "@/lib/callable";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
-import { db, functions } from "@/lib/firebase";
-import { tenancyBackendIsPostgres, getSubAccountDoc, patchSubAccountSettings } from "@/lib/tenancyApi";
+import { functions } from "@/lib/firebase";
 import { accountOnVps } from "@/lib/vpsRecords";
+import { readSubAccount, writeSubAccount } from "@/lib/tenancyWrites";
 
 const call = async (name, data = {}) => {
   const res = await httpsCallable(functions, name)(data);
@@ -28,16 +27,15 @@ export const recomputeContactScores = (accountId) => {
   return call("recomputeContactScores", { accountId });
 };
 
-export async function loadSubAccount(accountId) {
-  if (tenancyBackendIsPostgres()) return getSubAccountDoc(accountId);
-  const snap = await getDoc(doc(db, "SubAccount", accountId));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-}
+/** SubAccount/{id}: the VPS copy for a VPS sub-account (src/lib/tenancyWrites.js), else Firestore. */
+export const loadSubAccount = (accountId) => readSubAccount(accountId);
 
-/** Writes fields on the SubAccount doc (firestore.rules let sub-account admins and the agency owner do this). */
+/**
+ * Writes fields on the SubAccount doc (firestore.rules let sub-account admins and the agency owner do this). A VPS
+ * sub-account: the VPS first (it is the master), then the Firestore copy (src/lib/tenancyWrites.js).
+ */
 export async function saveSubAccountFields(accountId, patch) {
-  if (tenancyBackendIsPostgres()) { await patchSubAccountSettings(accountId, { ...patch, updated_at: new Date().toISOString() }); return; }
-  await updateDoc(doc(db, "SubAccount", accountId), { ...patch, updated_at: new Date().toISOString() });
+  await writeSubAccount(accountId, { ...patch, updated_at: new Date().toISOString() });
 }
 
 /** Human readable byte size. */

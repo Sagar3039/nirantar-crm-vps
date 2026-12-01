@@ -23,17 +23,10 @@ const SWITCH = /\b(accountOnVps|vpsAccountFor|workflowsOn(?:Vps|Postgres)|usesPo
 /** file (from the repo root) -> why it may write Firestore without the per-sub-account switch. */
 const ALLOWED = {
   'src/components/QuickNotesWidget.jsx': 'QuickNote: a person\'s own notes (owner_uid), not sub-account data',
-  'src/components/notifications/NotificationPreferences.jsx': 'Users: the signed-in person\'s own notification settings (tenancy)',
   'src/components/pipeline/card/useCardConfig.js': 'Users: the signed-in person\'s own card layout (tenancy)',
   'src/components/theme/ThemeToggle.jsx': 'Users: the signed-in person\'s own theme (tenancy)',
   'src/components/settings/subaccount/shell.jsx': 'Users: dismissed announcements of the signed-in person (tenancy)',
-  'src/components/settings/BasicDetailsTab.jsx': 'SubAccount business profile (tenancy, platform-wide switch VITE_TENANCY_BACKEND)',
-  'src/lib/googleCalendarService.js': 'SubAccount Google Calendar tokens (tenancy; the VPS syncs through calendar_connections)',
-  'src/components/settings/AgencyCompanySettings.jsx': 'Agency settings (agency page, tenancy)',
   'src/components/settings/AgencyPhoneIntegration.jsx': 'Agency Twilio settings (agency page)',
-  'src/components/settings/agency/MobileAppSettings.jsx': 'Agency mobile app settings (agency page)',
-  'src/pages/SubAccounts.jsx': 'SubAccount create / edit from the agency (tenancy)',
-  'src/pages/platform/PlatformSubAccounts.jsx': 'platform admin: SubAccount records (tenancy)',
   'src/components/onboarding/OnboardingWizard.jsx': 'first-run agency onboarding: Agency / Users / SubAccount (tenancy) and the pipeline preset of a brand-new sub-account (new sub-accounts start on Firebase until they are cut over)',
   'src/utils/csvHelper.js': 'batchImportContacts default writer: no page calls it (imports run as VPS / server jobs; tests inject writers)',
 };

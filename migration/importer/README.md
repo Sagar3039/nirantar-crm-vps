@@ -78,6 +78,11 @@ column by column and as the API document, tenancy counts, contact tags missing f
 spot checks with the API's own queries (email, phone, name: found by the filter, and in the top 20). Exit code 1 on
 any difference.
 
+`reconcile-tenancy.mjs <export-dir>`: compares the Firestore SubAccount / Agency / Users documents of the live VPS
+sub-accounts (backend_config.pg_accounts) with the VPS rows, field by field; dry run by default (read-only transaction),
+`--apply` copies Firestore values onto the VPS where the Firestore copy is newer. Usage and when to run it:
+docs/vps/FIRESTORE_LEFTOVERS.md, "SubAccount settings". Run it before any further `--only tenancy` reload.
+
 Tests (synthetic fixtures, real PostgreSQL): `node --test --test-concurrency=1 migration/importer/test/`.
 
 ## Per-sub-account cutover (delta)

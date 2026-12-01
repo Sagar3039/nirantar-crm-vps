@@ -16,7 +16,8 @@ import EmailServicesSettings from "@/components/settings/EmailServicesSettings";
 import AgencyCompanySettings from "@/components/settings/AgencyCompanySettings";
 import EmailSynchronizationSection from "@/components/settings/EmailSynchronizationSection";
 import { auth, db } from "@/lib/firebase";
-import { doc, setDoc, getDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
+import { writeOwnProfile } from "@/lib/tenancyWrites";
 import { updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { noticeSecurityChange } from "@/lib/accountEmails";
 import ChangeEmailDialog from "@/components/auth/ChangeEmailDialog";
@@ -329,7 +330,8 @@ function MyProfile({ user, refreshUserProfile, logout }) {
           displayName,
           photoURL: formData.photoURL || null
         });
-        await setDoc(doc(db, "Users", auth.currentUser.uid), {
+        // names / photo: the VPS reads them too (staff merge fields, assignee names), so it is written first there
+        await writeOwnProfile(auth.currentUser.uid, {
           first_name: formData.first_name,
           last_name: formData.last_name,
           display_name: displayName,
@@ -338,7 +340,7 @@ function MyProfile({ user, refreshUserProfile, logout }) {
           language: formData.language,
           photoURL: formData.photoURL,
           updated_at: new Date().toISOString()
-        }, { merge: true });
+        }, { label: "Profile" });
       }
       if (refreshUserProfile) {
         await refreshUserProfile();

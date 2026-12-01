@@ -7,8 +7,7 @@ import {
 import { cn } from "@/lib/utils";
 import { PageHeader, PageTabs, Segmented, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
-import { doc, updateDoc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { readSubAccount, writeSubAccount } from "@/lib/tenancyWrites";
 import { loadAccountContacts } from "@/lib/contactsData";
 import { countTags } from "@/lib/accountStats";
 import { tagsOfContacts } from "@/lib/accountStatsModel";
@@ -149,8 +148,7 @@ export default function TagsManager({ accountId }) {
 
       try {
         // 1. Fetch SubAccount document
-        const subSnap = await getDoc(doc(db, "SubAccount", accountId));
-        const subData = subSnap.exists() ? subSnap.data() : null;
+        const subData = await readSubAccount(accountId);
 
         const loadedCategories = subData?.tag_categories || [];
 
@@ -287,11 +285,11 @@ export default function TagsManager({ accountId }) {
         // Update SubAccount
         if (subData) {
           try {
-            await updateDoc(doc(db, "SubAccount", accountId), {
+            await writeSubAccount(accountId, {
               tags_meta: actualTags,
               tag_categories: loadedCategories,
               tags: actualTags.map(t => t.name)
-            });
+            }, { quiet: true });
           } catch (syncErr) {
             // Viewers can't write the SubAccount: expected on every visit, so not worth a warning.
             if (isPermissionDenied(syncErr)) console.debug("Tags sync skipped: read-only access to this sub-account");
@@ -332,11 +330,11 @@ export default function TagsManager({ accountId }) {
         summary: "Tags updated"
       }).catch(() => {});
 
-      await updateDoc(doc(db, "SubAccount", accountId), {
+      await writeSubAccount(accountId, {
         tags_meta: newTags,
         tag_categories: newCategories,
         tags: tagNames
-      });
+      }, { label: "Tags" });
     } catch (err) {
       console.warn("Error updating SubAccount with tags:", err);
     }

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { doc, onSnapshot, updateDoc } from "firebase/firestore";
+import { doc, onSnapshot } from "firebase/firestore";
+import { writeOwnProfile } from "@/lib/tenancyWrites";
 import { Lock } from "lucide-react";
 import { toast } from "sonner";
 import { db } from "@/lib/firebase";
@@ -231,7 +232,8 @@ function AccountAlerts() {
     setPrefs(next);
     setSaving(key);
     try {
-      await updateDoc(doc(db, "Users", uid), { notifications: next });
+      // the VPS (which sends the bell / e-mail alerts of VPS sub-accounts) first once the app runs there, then Firestore
+      await writeOwnProfile(uid, { notifications: next }, { merge: false, label: "Notification settings" });
     } catch (err) {
       console.warn("[notifications] saving notification settings failed:", err?.code || err?.message);
       setPrefs(before);

@@ -16,7 +16,7 @@
  * The record's schema: functions/src/lib/bulkActionRecord.js. Pure helpers: src/lib/bulkActionModel.js.
  */
 import { useEffect, useMemo, useState } from "react";
-import { addDoc, collection, doc, getDoc, updateDoc, onSnapshot, query, where, orderBy, limit as fsLimit } from "firebase/firestore";
+import { addDoc, collection, doc, updateDoc, onSnapshot, query, where, orderBy, limit as fsLimit } from "firebase/firestore";
 import { db, auth, functions } from "@/lib/firebase";
 import { callConversations } from "@/lib/conversationsApi";
 import { httpsCallable } from "@/lib/callable";
@@ -28,6 +28,7 @@ import { followPgJob, isPgJobId, usePgJobs, watchPgJob } from "@/lib/pgJobs";
 import { usesPgOpportunities, pgStartDealsJob, pgStartPipelineMove } from "@/lib/opportunitiesApi";
 import { dealsJobBody, pipelineJobBody } from "@/lib/opportunitiesApiModel";
 import { accountOnVps, routeAccountId, vpsAdd, vpsGet, vpsRequest, vpsUpdate, vpsWatch } from "@/lib/vpsRecords";
+import { readSubAccount } from "@/lib/tenancyWrites";
 
 /*
  * Sub-accounts on the VPS (src/lib/vpsRecords.js): server jobs are API jobs (pgJobs.js); the records of operations a
@@ -161,9 +162,9 @@ export function useSubAccountTimeZone(accountId, known = null) {
     if (!accountId) return undefined;
     if (zoneCache.has(accountId)) { setTz(resolveTimeZone(zoneCache.get(accountId))); return undefined; }
     let alive = true;
-    getDoc(doc(db, "SubAccount", accountId))
+    readSubAccount(accountId) // the VPS copy for a VPS sub-account (the master of its time zone)
       .then((s) => {
-        const d = typeof s.data === "function" ? s.data() || {} : {};
+        const d = s || {};
         const v = d.timezone || d.time_zone || "";
         zoneCache.set(accountId, v);
         if (alive) setTz(resolveTimeZone(v));

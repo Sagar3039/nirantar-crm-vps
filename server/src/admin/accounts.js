@@ -27,6 +27,7 @@ import { ensureAccount, logEvent } from "../billing/accounts.js";
 import { core } from "../billing/core.js";
 import { cleanTags, tagKey } from "../lib/tags.js";
 import { writeAudit, requestInfo } from "./audit.js";
+import { expandPatch, applyExpanded, changedKeys, PatchError } from "./settingsPatch.js";
 import {
   fail, lowerTrim, nowIso, requireString, maskEmail, maskPhone, normalizePhoneNumber, activeCaller, requirePlatformAdmin, requireAgencyOwner,
   requireAccountAccess, requireSubAccountAdmin, isAgencyOwnerOf, isPlatformAdmin, isAdminOf, isAgencyOwner, ROLES, actorOf, mutateUser,
@@ -278,12 +279,26 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
     }
   }
 
-  /** Browser writes of SubAccount fields (src/components/settings/subaccount/api.js saveSubAccountFields). */
+  /**
+   * Browser writes of SubAccount fields (src/lib/tenancyWrites.js writeSubAccount): the update the page gives Firestore
+   * (dotted map paths and `__remove` = deleteField() understood, src/admin/settingsPatch.js), checked like the
+   * firestore.rules update rule on the top-level fields it changes. The sub_accounts row trigger
+   * (999b_sub_account_outbox.sql) tells open pages (SSE `sub_account` change) and the 30 s profile cache is dropped.
+   */
   async function saveSubAccountSettings(req, accountId, raw) {
-    const patch = cleanPatch(raw);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw fail("invalid-argument", "The settings must be an object.");
+    if (Buffer.byteLength(JSON.stringify(raw)) > MAX_DOC_BYTES) throw fail("invalid-argument", "The settings are too large.");
     const c = await requireAccountAccess(pool, req, accountId);
     const sub = c.subAccount;
     const { profile, uid } = c;
+    let expanded;
+    try {
+      expanded = expandPatch(sub, raw);
+    } catch (err) {
+      if (err instanceof PatchError) throw fail("invalid-argument", err.message);
+      throw err;
+    }
+    const patch = expanded.top;
     const isPA = isPlatformAdmin(profile);
     if (!isPA) {
       const { rows } = await pool.query("SELECT data->>'maintenanceMode' AS m FROM platform_settings WHERE id = 'platform_config'");
@@ -291,11 +306,15 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
       const locks = await tenancy.getLocks(pool, accountId);
       if (locks.all || (locks.users && !isAgencyOwnerOf(profile, sub))) throw fail("permission-denied", "This sub-account is locked. Contact your agency.");
     }
-    const keys = Object.keys(patch);
-    if (patch.settings && typeof patch.settings === "object" && RECORDING_KEYS.some((k) => JSON.stringify(patch.settings[k]) !== JSON.stringify(sub.settings?.[k]))) {
-      throw fail("permission-denied", "Call recording settings change in Settings > Call Recording only.");
+    const touchesSettings = Object.prototype.hasOwnProperty.call(patch, "settings") || expanded.removed.includes("settings");
+    if (touchesSettings) {
+      const after = expanded.removed.includes("settings") ? {} : patch.settings;
+      const afterMap = after && typeof after === "object" ? after : {};
+      if (RECORDING_KEYS.some((k) => JSON.stringify(afterMap[k]) !== JSON.stringify(sub.settings?.[k]))) {
+        throw fail("permission-denied", "Call recording settings change in Settings > Call Recording only.");
+      }
     }
-    const changed = keys.filter((k) => JSON.stringify(patch[k]) !== JSON.stringify(sub[k]));
+    const changed = changedKeys(sub, expanded);
     if (!isPA) {
       const forbidden = changed.filter((k) => SERVER_SUB_FIELDS.includes(k));
       if (forbidden.length) throw fail("permission-denied", forbidden.some((k) => ["email", "phone", "owner_email"].includes(k))
@@ -313,7 +332,8 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
     }
     const t = nowIso(now());
     const out = await tx(c, async (db) => {
-      const next = await mutateSubAccount(db, accountId, (x) => ({ ...x, ...patch, updated_at: t }));
+      // merged again on the locked row, so two saves of different keys of one map never undo each other
+      const next = await mutateSubAccount(db, accountId, (x) => ({ ...applyExpanded(x, expandPatch(x, raw)), updated_at: t }));
       if (changed.length) {
         await writeAudit(db, { agencyId: sub.agency_id, subAccountId: accountId, actor: c, action: "subaccount.settings_updated", targetType: "sub_account", targetId: accountId,
           documentName: sub.name || null, summary: `Updated sub-account settings (${changed.slice(0, 8).join(", ")}${changed.length > 8 ? ", ..." : ""})`,
@@ -321,7 +341,7 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
       }
       return next;
     });
-    return done({ subAccount: out });
+    return done({ subAccount: out, changed });
   }
 
   /* ---- agencies -------------------------------------------------------------------------------------------- */
@@ -397,8 +417,20 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
 
   /** Agency settings the owner may write (firestore.rules Agency update): everything but status / billing / referral. */
   async function saveAgencySettings(req, agencyId, raw) {
-    const patch = cleanPatch(raw, "agency settings");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw fail("invalid-argument", "The agency settings must be an object.");
+    if (Buffer.byteLength(JSON.stringify(raw)) > MAX_DOC_BYTES) throw fail("invalid-argument", "The agency settings are too large.");
     const c = await requireAgencyOwner(pool, req, agencyId);
+    const current = await tenancy.getAgencyDoc(pool, agencyId);
+    if (!current) throw fail("not-found", "Agency not found.");
+    let expanded;
+    try {
+      expanded = expandPatch(current, raw); // dotted map paths / __remove, as the browser gives Firestore
+    } catch (err) {
+      if (err instanceof PatchError) throw fail("invalid-argument", err.message);
+      throw err;
+    }
+    const patch = { ...expanded.top };
+    for (const k of expanded.removed) patch[k] = null; // for the field checks below
     const isPA = isPlatformAdmin(c.profile);
     const forbidden = Object.keys(patch).filter((k) => AGENCY_SERVER_FIELDS.includes(k));
     if (forbidden.length && !isPA) throw fail("permission-denied", `These agency fields are managed by the platform: ${forbidden.join(", ")}.`);
@@ -407,8 +439,8 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
     const out = await tx(c, async (db) => {
       const before = await tenancy.getAgencyDoc(db, agencyId);
       if (!before) throw fail("not-found", "Agency not found.");
-      const next = await mutateAgency(db, agencyId, (a) => ({ ...a, ...patch, updated_at: t }));
-      const changed = Object.keys(patch).filter((k) => JSON.stringify(patch[k]) !== JSON.stringify(before[k]));
+      const next = await mutateAgency(db, agencyId, (a) => ({ ...applyExpanded(a, expandPatch(a, raw)), updated_at: t }));
+      const changed = changedKeys(before, expandPatch(before, raw));
       if (changed.length) await writeAudit(db, { agencyId, actor: c, action: "agency.updated", targetType: "agency", targetId: agencyId, documentName: before.name || null,
         summary: `Updated agency settings (${changed.slice(0, 8).join(", ")})`, changes: changed.slice(0, 40).map((k) => ({ field: k, before: before[k] ?? null, after: patch[k] ?? null })), request: requestInfo(req) });
       return next;

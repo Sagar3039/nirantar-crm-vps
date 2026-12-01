@@ -3,7 +3,9 @@ import {
   Building2, Search, Plus, ExternalLink,
   RefreshCw, Trash2, Edit2
 } from "lucide-react";
-import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
+import { collection, getDocs } from "firebase/firestore";
+import { subAccountOnVps, writeSubAccount } from "@/lib/tenancyWrites";
+import { changedFields } from "@/lib/tenancyWritesModel";
 import { createSubAccountApi } from "@/lib/billingApi";
 import { db, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
@@ -90,10 +92,10 @@ export default function PlatformSubAccounts() {
       const preparedData = prepareSubAccountDoc({ ...formData, email: cleanEmail });
 
       if (editingSubAccount) {
-        await updateDoc(doc(db, "SubAccount", editingSubAccount.id), {
-          ...preparedData,
-          updated_date: new Date().toISOString(),
-        });
+        const edit = { ...preparedData, updated_date: new Date().toISOString() };
+        // VPS sub-account: only the changed fields, to the VPS (the master) first, then to Firestore; others: Firestore
+        // as before (src/lib/tenancyWrites.js).
+        await writeSubAccount(editingSubAccount.id, subAccountOnVps(editingSubAccount.id) ? changedFields(editingSubAccount, edit) : edit, { label: "Sub-account" });
         if (cleanEmail) {
           await assignSubAccountOwnerAfterSave(editingSubAccount.id, preparedData);
         }

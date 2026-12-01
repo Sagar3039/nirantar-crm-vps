@@ -17,8 +17,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { readSubAccount, writeSubAccount } from "@/lib/tenancyWrites";
 import { industryOf, isOnboardingIndustryId } from "@/utils/businessTypes";
 import { PageHeader } from "@/components/app/kit";
 
@@ -220,9 +219,9 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
     (async () => {
       try {
         if (!accountId) return;
-        const snap = await getDoc(doc(db, "SubAccount", accountId));
-        if (snap.exists() && mounted) {
-          const data = snap.data();
+        // A VPS sub-account is read from the VPS (the master of its settings), others from Firestore.
+        const data = await readSubAccount(accountId);
+        if (data && mounted) {
           // Defaults (not the previous account's values) fill whatever this account hasn't saved yet.
           const general_settings = { ...defaultForm.general_settings, ...(data.general_settings || {}) };
           const deduplication_settings = { ...defaultForm.deduplication_settings, ...(data.deduplication_settings || {}) };
@@ -335,7 +334,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
     setForm(prev => ({ ...prev, [field]: updated }));
     let ok = false;
     try {
-      await updateDoc(doc(db, "SubAccount", forAccount), { [field]: updated });
+      await writeSubAccount(forAccount, { [field]: updated });
       ok = true;
     } catch (err) {
       console.error(`Failed to save ${field}:`, err);
@@ -381,7 +380,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
         business_niche: form.business_niche || "",
         business_currency: form.business_currency || currencyForAccount(form)
       };
-      await updateDoc(doc(db, "SubAccount", accountId), payload);
+      await writeSubAccount(accountId, payload, { label: "General Information" });
       toast.success("General Information updated successfully");
     } catch (err) {
       console.error("Failed to save general information:", err);
@@ -404,7 +403,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
         is_not_registered: Boolean(form.is_not_registered),
         regions_of_operations: form.regions_of_operations || []
       };
-      await updateDoc(doc(db, "SubAccount", accountId), payload);
+      await writeSubAccount(accountId, payload, { label: "Business Information" });
       toast.success("Business Information updated successfully");
     } catch (err) {
       console.error("Failed to save business information:", err);
@@ -429,7 +428,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
         platform_language: form.platform_language || "English (United States)",
         outbound_language: form.outbound_language || "English (United States)"
       };
-      await updateDoc(doc(db, "SubAccount", accountId), payload);
+      await writeSubAccount(accountId, payload, { label: "Business physical address" });
       toast.success("Business physical address updated successfully");
     } catch (err) {
       console.error("Failed to save address:", err);
@@ -451,7 +450,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
         rep_job_position: form.rep_job_position || "",
         rep_phone: (form.rep_phone || "").trim()
       };
-      await updateDoc(doc(db, "SubAccount", accountId), payload);
+      await writeSubAccount(accountId, payload, { label: "Authorized representative" });
       toast.success("Authorized representative updated successfully");
     } catch (err) {
       console.error("Failed to save authorized representative:", err);
