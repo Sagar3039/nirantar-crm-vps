@@ -2,12 +2,12 @@
  * The <link rel="manifest"> of the app's own pages, and its white-label variant.
  *
  * The static HTML has no manifest link: only the app (PwaHost) adds it, so a customer's published site, a payment
- * page or a booking page is never offered as an installable Nirantar app.
+ * page or a booking page is never offered as an installable Inasuitcase app.
  *
  * White label: the app is served from one address for every agency, so the manifest can't be chosen by domain (an
  * agency has no app domain of its own; custom domains serve published sites). Instead, after sign-in, the agency's
  * name, accent colour and app icon replace the defaults through a blob: manifest (brandedManifest), and the iPhone
- * home-screen title / icon follow. Installing before signing in uses the default Nirantar manifest.
+ * home-screen title / icon follow. Installing before signing in uses the default Inasuitcase manifest.
  */
 import { MANIFEST_PATH, brandedManifest } from "./manifest";
 

@@ -8,6 +8,7 @@
  *
  * Images (and signature images) on other hosts need CORS (GET from the app origin) or they are left out.
  */
+import { BRAND } from "../../../lib/brand.js";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -122,7 +123,7 @@ export async function exportDocumentPdf(doc, { values = {}, events = [], recipie
     await settle(host);
 
     const pdf = new jsPDF({ unit: "mm", format: geo.format, orientation: "portrait", compress: true });
-    pdf.setProperties({ title: String(doc?.name || "Document"), subject: "Signed document", creator: "Nirantar" });
+    pdf.setProperties({ title: String(doc?.name || "Document"), subject: "Signed document", creator: BRAND.name });
     const sheet = docHost.firstElementChild;
     const added = sheet ? await addSection(pdf, html2canvas, sheet, geo, true) : 0;
     const cert = certHost.firstElementChild;

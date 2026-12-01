@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useState, useEffect, useMemo, useRef } from "react";
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import {
@@ -579,7 +580,7 @@ export default function EmailTemplatesView({ accountId }) {
                   value={formData.subject}
                   onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
                   onFocus={() => setActiveField("subject")}
-                  placeholder="e.g. Hello {{first_name}}, welcome to Nirantar CRM!"
+                  placeholder={`e.g. Hello {{first_name}}, welcome to ${BRAND.name}!`}
                   className="rounded-xl text-xs"
                 />
                 {formErrors.subject && <p className="text-[11px] text-destructive mt-1">{formErrors.subject}</p>}

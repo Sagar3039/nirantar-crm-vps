@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Compass } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,7 @@ export default function PageNotFound() {
   const location = useLocation();
   const navigate = useNavigate();
   // A soft 404 (the SPA answers every URL): keep it out of search results and say so in the tab.
-  usePageHead({ title: "Page not found | Nirantar", description: "", path: location.pathname, robots: NOINDEX, canonical: false, image: "" }, location.pathname);
+  usePageHead({ title: `Page not found | ${BRAND.name}`, description: "", path: location.pathname, robots: NOINDEX, canonical: false, image: "" }, location.pathname);
 
   return (
     <main className="min-h-screen bg-canvas flex items-center justify-center p-6">

@@ -16,6 +16,7 @@
  * No mailer configured: rows stay pending (last_error says why) and go out once SES is set up; after 8 failed attempts
  * a row is "failed".
  */
+import { BRAND } from "../lib/brand.js";
 import { core, fmtMoney, curOf } from "./core.js";
 import { getInvoice, invoicePdf } from "./invoices.js";
 
@@ -24,7 +25,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const day = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : "");
 
 /** Subject + text of a notice (pure). `d` carries the numbers the text needs; `brand` the sender name. */
-export function renderNotice(kind, d = {}, { brand = "Nirantar CRM", appUrl = "" } = {}) {
+export function renderNotice(kind, d = {}, { brand = BRAND.name, appUrl = "" } = {}) {
   const billingUrl = appUrl ? `${appUrl.replace(/\/+$/, "")}/settings?tab=billing` : "Settings → Billing";
   const amount = d.amount_minor !== undefined ? fmtMoney(d.amount_minor, d.currency || "usd") : "";
   const T = {
@@ -77,7 +78,7 @@ export async function queueNotice(db, { id, kind, acc, data = {}, brand, appUrl 
 }
 
 /** Sends pending notices through `mailer.send({ to, subject, text, html, idempotencyKey })`. */
-export async function sendPendingNotices(pool, mailer, { limit = 50, log = () => {}, brand = "Nirantar CRM" } = {}) {
+export async function sendPendingNotices(pool, mailer, { limit = 50, log = () => {}, brand = BRAND.name } = {}) {
   const out = { sent: 0, failed: 0, waiting: 0 };
   const { rows } = await pool.query(
     `UPDATE billing_notices SET attempts = attempts + 1 WHERE id IN (

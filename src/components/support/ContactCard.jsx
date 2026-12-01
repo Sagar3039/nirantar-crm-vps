@@ -3,7 +3,7 @@ import { Section } from "@/components/app/kit";
 
 const ICONS = { email: Mail, phone: Phone, whatsapp: MessageCircle, help: BookOpen };
 
-/** Who to contact, only what is set up (supportModel.contactGroups): the agency first, then Nirantar. */
+/** Who to contact, only what is set up (supportModel.contactGroups): the agency first, then Inasuitcase. */
 export default function ContactCard({ groups }) {
   if (!groups.length) return null;
   return (

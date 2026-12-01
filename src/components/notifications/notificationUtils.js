@@ -341,7 +341,7 @@ export function stripUnreadPrefix(title) {
   return String(title || "").replace(UNREAD_PREFIX_RE, "");
 }
 
-/** "(3) Nirantar" for 3 unread, the bare title for none. Replaces any count already there. */
+/** "(3) Inasuitcase" for 3 unread, the bare title for none. Replaces any count already there. */
 export function withUnreadPrefix(title, count) {
   const base = stripUnreadPrefix(title);
   const label = unreadLabel(count);

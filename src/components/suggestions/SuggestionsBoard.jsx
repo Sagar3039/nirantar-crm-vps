@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Lightbulb, Loader2, Plus, RotateCcw, X } from "lucide-react";
@@ -137,7 +138,7 @@ export default function SuggestionsBoard({ title = "Suggestions", actions = null
   const suggestButton = <Button size="sm" onClick={suggest}><Plus aria-hidden="true" /> Suggest an Improvement</Button>;
   const filtered = hasFilters(filters);
   const emptyText = filters.view === "mine" && !filters.search && !filters.tag && !filters.status && !filters.category
-    ? { title: "You have not posted a suggestion yet", body: "Tell the Nirantar team what would make your work easier." }
+    ? { title: "You have not posted a suggestion yet", body: `Tell the ${BRAND.name} team what would make your work easier.` }
     : filters.view === "voted" && !filters.search && !filters.tag && !filters.status && !filters.category
       ? { title: "You have not voted yet", body: "Vote for the suggestions you want to see built." }
       : filtered
@@ -148,7 +149,7 @@ export default function SuggestionsBoard({ title = "Suggestions", actions = null
     <Page>
       <PageHeader
         title={title}
-        description="Post product improvements, see what others asked for, and vote on what the Nirantar team builds next."
+        description={`Post product improvements, see what others asked for, and vote on what the ${BRAND.name} team builds next.`}
         actions={<>{actions}{suggestButton}</>}
       >
         {!openId && <PageTabs items={VIEWS} value={filters.view} onChange={(view) => change({ view })} />}
@@ -242,7 +243,7 @@ export default function SuggestionsBoard({ title = "Suggestions", actions = null
               <ul className="space-y-2 text-[12.5px] leading-5 text-ink-3">
                 <li>Search first: voting for an existing suggestion counts for more than a second copy.</li>
                 <li>You are told when a suggestion you posted or voted for changes status or gets an answer.</li>
-                <li>Everyone on Nirantar sees the board. Your name is shown, never your e-mail or company.</li>
+                <li>Everyone on {BRAND.name} sees the board. Your name is shown, never your e-mail or company.</li>
               </ul>
             </Section>
           </aside>

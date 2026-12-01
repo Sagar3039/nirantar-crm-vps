@@ -1,9 +1,10 @@
+import { BRAND } from "../../../lib/brand.js";
 import { useEffect, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { stripUnreadPrefix } from "@/components/notifications/notificationUtils";
 
-const DEFAULT_TITLE = "Nirantar";
+const DEFAULT_TITLE = BRAND.name;
 
 /** "#2563eb" -> "221 83% 53%" (the format the --primary CSS variable uses). Returns null for invalid input. */
 export function hexToHslTriplet(hex) {

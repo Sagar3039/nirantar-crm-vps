@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { doc, getDoc } from "firebase/firestore";
@@ -137,7 +138,7 @@ export default function AccountMobileApp() {
   }, [accountId]);
 
   const wl = agency?.company_settings?.white_label || {};
-  const appName = String(wl.app_name || wl.portal_title || "").trim() || "Nirantar";
+  const appName = String(wl.app_name || wl.portal_title || "").trim() || BRAND.name;
   const links = storeLinksOf(agency);
   const stores = [
     links.ios && { href: links.ios, eyebrow: "Download on the", name: "App Store" },

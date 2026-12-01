@@ -42,7 +42,7 @@ Each page shows views, opt-ins and the opt-in rate.
 2. At your domain registrar, add the DNS records shown, and remove any other A, AAAA or CNAME record for that name.
 3. Publish the site.
 
-Nirantar checks DNS every 15 minutes. Once the domain points to us it connects by itself and gets its SSL certificate on the first visit; no certificate setup is needed. Click **Check now** to check straight away.
+Inasuitcase checks DNS every 15 minutes. Once the domain points to us it connects by itself and gets its SSL certificate on the first visit; no certificate setup is needed. Click **Check now** to check straight away.
 
 > [!TIP]
 > DNS changes can take a few hours to spread. If a domain still isn't connected after a day, check the records with your registrar. A domain that stops pointing to us for 7 days in a row is disconnected.

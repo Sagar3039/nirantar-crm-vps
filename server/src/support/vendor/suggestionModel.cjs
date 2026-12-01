@@ -9,6 +9,7 @@
  */
 
 /** Shape version of an `Idea` document. Older documents (no schema field) are upgraded by ideas.js. */
+const { BRAND } = require("../../lib/brand.cjs"); // VPS: product name
 const SCHEMA = 2;
 
 const STATUSES = Object.freeze(["new", "under_review", "planned", "in_progress", "released", "not_planned"]);
@@ -41,7 +42,7 @@ const LIMITS = Object.freeze({
 });
 
 const ANONYMOUS = "A user";
-const TEAM_NAME = "Nirantar team";
+const TEAM_NAME = BRAND.productTeam; // VPS: product name
 
 class IdeaError extends Error {
   constructor(code, message, details) {

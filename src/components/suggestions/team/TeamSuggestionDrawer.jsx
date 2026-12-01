@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Eye, EyeOff, ExternalLink, GitMerge, Lightbulb, Loader2, Pin, PinOff, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -201,7 +202,7 @@ export default function TeamSuggestionDrawer({ ideaId, people = [], popular = []
               <Button size="sm" onClick={saveDetails} disabled={Boolean(busy)}>{spin("details")} Save Planning</Button>
             </Block>
 
-            <Block title="Official reply" hint="Shown at the top of the suggestion with the Nirantar team badge. Followers are told.">
+            <Block title="Official reply" hint={`Shown at the top of the suggestion with the ${BRAND.name} team badge. Followers are told.`}>
               <Field label="Reply"><Textarea rows={4} maxLength={LIMITS.replyMax} value={reply} onChange={(e) => setReply(e.target.value)} /></Field>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" onClick={() => saveReply(reply)} disabled={Boolean(busy) || !reply.trim() || reply.trim() === (idea.official_reply?.body || "")}>{spin("reply")} {idea.official_reply ? "Update Reply" : "Post Reply"}</Button>
@@ -242,7 +243,7 @@ export default function TeamSuggestionDrawer({ ideaId, people = [], popular = []
               {data.comments.nextCursor && <p className="text-[12.5px] text-ink-3">The first {data.comments.items.length} are shown. Open it on the board to read them all.</p>}
               {idea.board === "live" && (
                 <>
-                  <Field label="Comment as the Nirantar team"><Textarea rows={2} maxLength={LIMITS.commentMax} value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
+                  <Field label={`Comment as the ${BRAND.name} team`}><Textarea rows={2} maxLength={LIMITS.commentMax} value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
                   <Button size="sm" variant="outline" onClick={postComment} disabled={Boolean(busy) || comment.trim().length < LIMITS.commentMin}>{spin("comment")} Post Comment</Button>
                 </>
               )}

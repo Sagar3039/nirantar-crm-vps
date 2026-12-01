@@ -313,7 +313,7 @@ describe('pwa: offline page and build', () => {
   test('the offline page is self-contained and neutral (works from the cache, no brand)', () => {
     const html = renderOfflinePage();
     assert.ok(!/(src|href)="(https?:)?\/\//.test(html), 'no external files');
-    assert.ok(!/Nirantar/.test(html), 'agencies use the app under their own name');
+    assert.ok(!/Nirantar|Inasuitcase/.test(html), 'agencies use the app under their own name');
     assert.match(html, /noindex/);
     assert.match(html, /location\.reload\(\)/);
   });

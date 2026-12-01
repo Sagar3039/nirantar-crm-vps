@@ -5,6 +5,7 @@
  * Without `canEdit` (viewers) everything is read-only: create / save stay visible but locked (LockedButton) and a note
  * offers "Request edit access". Deleting needs `canDelete` (admins); others see the delete button locked.
  */
+import { BRAND } from "@/lib/brand";
 import { useEffect, useMemo, useState } from "react";
 import { MessageCircle, Plus, Trash2, Copy, ExternalLink, X, SendHorizontal, Eye } from "lucide-react";
 import { collection, query, where, getDocs, doc, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
@@ -162,7 +163,7 @@ function WidgetPreview({ w, mode }) {
               <span className="grid h-8 w-8 place-items-center rounded-lg" style={{ background: brand, color: on }}><SendHorizontal className="h-4 w-4" /></span>
             </div>
           )}
-          {w.show_branding && <p className="pb-1.5 text-center text-[10.5px] text-[#5b6170]">Powered by Nirantar</p>}
+          {w.show_branding && <p className="pb-1.5 text-center text-[10.5px] text-[#5b6170]">Powered by {BRAND.name}</p>}
         </div>
       )}
       <span aria-hidden="true" className={cn("absolute bottom-4 grid h-14 w-14 place-items-center rounded-full shadow-lg", left ? "left-4" : "right-4")} style={{ background: brand, color: on }}>
@@ -410,7 +411,7 @@ export default function ChatWidgetSettings({ accountId, agencyId, canEdit, canDe
               </Field>
             </div>
             <div className="mt-2 border-t border-line">
-              <ToggleRow id="cw-brand" label='Show "Powered by Nirantar"' checked={form.show_branding} onChange={(v) => set({ show_branding: v })} disabled={!canEdit} />
+              <ToggleRow id="cw-brand" label={`Show "Powered by ${BRAND.name}"`} checked={form.show_branding} onChange={(v) => set({ show_branding: v })} disabled={!canEdit} />
             </div>
           </Section>
 

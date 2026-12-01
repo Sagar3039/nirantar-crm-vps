@@ -4,6 +4,7 @@
  * transaction (row lock), and the pure staff helpers of functions/src/auth.js (permissions normalisation, profile
  * sanitising, availability <-> CalendarSchedule).
  */
+import { BRAND } from "../lib/brand.js";
 import * as tenancy from "../repo/tenancy.js";
 import { checkActiveUser, checkAccountAccess, isAdminOf, isAgencyOwner, isPlatformAdmin, isSubAccountAdmin, ROLES } from "../auth/permissions.js";
 import { isId, newId } from "../lib/ids.js";
@@ -328,7 +329,7 @@ export async function schedulesOf(db, accId, uids) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /** { subject, heading, greeting, intro, code, rows: [[k, v]], cta: { label, url }, after: [], footer } -> { subject, html, text } */
-export function renderMail(spec, { brand = "Nirantar CRM" } = {}) {
+export function renderMail(spec, { brand = BRAND.name } = {}) {
   const p = (t) => `<p style="margin:0 0 14px;font:15px/1.5 Arial,sans-serif;color:#1f2937">${esc(t)}</p>`;
   const parts = [];
   const text = [];

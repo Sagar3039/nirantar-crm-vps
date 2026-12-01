@@ -1,7 +1,7 @@
 ---
 title: Frequently asked questions
 nav: FAQ
-description: Short answers to common questions about Nirantar - users and contacts, data separation, phone costs, email, payments, AI, the API and your data.
+description: Short answers to common questions about Inasuitcase - users and contacts, data separation, phone costs, email, payments, AI, the API and your data.
 ---
 # Frequently asked questions
 
@@ -19,7 +19,7 @@ Numbers, SMS and calls run on Twilio. When a sub-account uses its own Twilio acc
 
 ## Can I bring my existing phone numbers?
 
-Numbers already in your Twilio account can be assigned to a sub-account with **Refresh Numbers** and **Assign**. Porting a number from another carrier into Twilio is done in Twilio; porting from inside Nirantar is not available.
+Numbers already in your Twilio account can be assigned to a sub-account with **Refresh Numbers** and **Assign**. Porting a number from another carrier into Twilio is done in Twilio; porting from inside Inasuitcase is not available.
 
 ## Why doesn't opening a conversation mark it as read?
 

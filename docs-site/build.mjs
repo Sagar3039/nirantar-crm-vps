@@ -18,10 +18,12 @@ import { renderMarkdown, frontMatter, escapeHtml } from "./lib/markdown.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
+/** The help site ships alone (rollout.sh tars only docs-site/), so the brand is repeated here; tests/brand.test.js keeps
+ * it equal to src/lib/brand.js. assets/favicon.svg is a copy of public/favicon.svg (the suitcase mark). */
 export const SITE = {
   url: "https://docs.inasuitcase.com",
-  name: "Nirantar Help Center",
-  brand: "Nirantar",
+  name: "Inasuitcase Help Center",
+  brand: "Inasuitcase",
   home: "https://inasuitcase.com",
   app: "https://crm.inasuitcase.com/login",
   status: "https://status.inasuitcase.com",
@@ -112,7 +114,7 @@ ${ld}
 <header class="topbar">
   <div class="topbar__in">
     <a class="menu-btn" href="#nav" aria-label="Open the topics menu"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4.5h14M2 9h14M2 13.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></a>
-    <a class="logo" href="/"><span class="logo__mark" aria-hidden="true">N</span><span>${SITE.brand} <span class="logo__sub">Help</span></span></a>
+    <a class="logo" href="/"><img class="logo__mark" src="/assets/${assets.favicon}" alt="" width="26" height="26"><span>${SITE.brand} <span class="logo__sub">Help</span></span></a>
     <form class="search" role="search" action="/search/" method="get">
       <label class="sr-only" for="q">Search the help center</label>
       <input id="q" name="q" type="search" placeholder="Search help…" autocomplete="off" data-index="/assets/${assets.index}" aria-controls="search-pop" aria-expanded="false">
@@ -225,7 +227,7 @@ export function build({ outDir = path.join(HERE, "dist"), contentDir, today = ne
   // Search page: results need JavaScript; without it the page lists every topic.
   const allTopics = nav.map((s) => `<h2>${escapeHtml(s.title)}</h2><ul>${s.pages.map((slug) => `<li><a href="${pages.get(slug).route}">${escapeHtml(pages.get(slug).title)}</a></li>`).join("")}</ul>`).join("");
   files.set("search/index.html", layout({
-    title: "Search", description: "Search the Nirantar help center.", route: "/search/", nav, pages, current: "", assets, noindex: true,
+    title: "Search", description: `Search the ${SITE.brand} help center.`, route: "/search/", nav, pages, current: "", assets, noindex: true,
     body: `<div class="page"><article class="doc"><h1 id="search">Search</h1>
       <form class="search-page" role="search" action="/search/" method="get"><label class="sr-only" for="q2">Search</label><input id="q2" name="q" type="search" placeholder="Search help…"><button class="btn" type="submit">Search</button></form>
       <div id="results" aria-live="polite"></div>

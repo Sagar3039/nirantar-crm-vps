@@ -1,5 +1,5 @@
 /**
- * Nirantar app kit: the one page system every screen is built from.
+ * Inasuitcase app kit: the one page system every screen is built from.
  * Linear-style dark: canvas ground, surface-1 panels with hairlines, one blue accent, one heading scale.
  * Rules (see DESIGN-SYSTEM.md): one page header per screen, one tab style, stat cards without coloured
  * icon tiles, panels at most two boxes deep, empty states that say what to do next.

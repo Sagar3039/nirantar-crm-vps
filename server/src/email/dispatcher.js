@@ -19,6 +19,7 @@
  *      the only sender of them: src/events/formNotify.js sendFormNotifications)
  * The 24-hour quota used up: nothing is claimed until it frees up.
  */
+import { BRAND } from "../lib/brand.js";
 import { randomBytes } from "node:crypto";
 import { withTx } from "../db/tx.js";
 import { finalStatus } from "../jobs/runner.js";
@@ -245,7 +246,7 @@ export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", 
         if (!isValidEmail(u?.email || "")) status = "no_address";
         else {
           await email.send({
-            accountId: n.sub_account_id, to: u.email, subject: n.title || "Notification", category: "notification", skipSuppression: true, fromName: n.sub_account_name || "Nirantar CRM",
+            accountId: n.sub_account_id, to: u.email, subject: n.title || "Notification", category: "notification", skipSuppression: true, fromName: n.sub_account_name || BRAND.name,
             text: `${n.body || ""}${n.link ? `\n\n${n.link}` : ""}`.trim() || n.title, idempotencyKey: `staff:${n.id}`,
           });
         }

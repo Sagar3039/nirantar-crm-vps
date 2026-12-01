@@ -11,6 +11,7 @@
  * amount in words, a tax summary per HSN/SAC and rate, the notes the law asks for (LUT, composition) and the
  * "for <supplier> / authorised signatory" block.
  */
+const { BRAND } = require("../../lib/brand.cjs"); // VPS: product name
 const gst = require("./gst.cjs");
 
 const W = 612;
@@ -95,7 +96,7 @@ function assemble(pages, title) {
   }
   objects[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
   objects[pagesId - 1] = `<< /Type /Pages /Kids [${pageIds.map((i) => `${i} 0 R`).join(" ")}] /Count ${pageIds.length} >>`;
-  const infoId = add(`<< /Title ${pdfStr(title)} /Producer (Nirantar CRM) >>`);
+  const infoId = add(`<< /Title ${pdfStr(title)} /Producer ${pdfStr(BRAND.name)} >>`);
   let out = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
   const offsets = [];
   objects.forEach((body, i) => { offsets.push(Buffer.byteLength(out, "latin1")); out += `${i + 1} 0 obj\n${body}\nendobj\n`; });

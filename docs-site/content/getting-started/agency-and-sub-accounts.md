@@ -5,7 +5,7 @@ description: How the agency level and client sub-accounts fit together, and how 
 ---
 # Agency and sub-accounts
 
-Nirantar has two levels:
+Inasuitcase has two levels:
 
 - **Agency** - your business. Here you manage sub-accounts, your team, billing, white label and API keys.
 - **Sub-accounts** - one per client business. Each has its own contacts, conversations, phone numbers, calendars, pipelines, workflows, sites and settings. Data in one sub-account is never visible in another.

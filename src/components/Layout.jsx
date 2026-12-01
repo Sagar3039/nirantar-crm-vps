@@ -16,6 +16,8 @@ import {
   LogOut, Shield, Check, Lock, Rocket
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BRAND } from "@/lib/brand";
+import { BrandMark } from "@/components/brand/BrandMark";
 import { useAuth } from "@/lib/AuthContext";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -120,7 +122,7 @@ export default function Layout() {
   // White label (Agency.company_settings.white_label), custom menu links and Labs flags come from the agency doc.
   const { agency, branding } = useAgencyBranding(user?.agency_id || null);
   useApplyBranding(branding);
-  const appName = branding.app_name || branding.portal_title || "Nirantar";
+  const appName = branding.app_name || branding.portal_title || BRAND.name;
   const navTheme = useNavTheme(); // the look of the sidebars and top bar
   const theme = navTheme; // the logo sits on them
   const logoUrl = (theme === "light" ? branding.logo_light_url || branding.logo_dark_url : branding.logo_dark_url || branding.logo_light_url) || "";
@@ -264,6 +266,8 @@ export default function Layout() {
     <Link to="/dashboard" className="flex min-w-0 items-center gap-2.5 rounded-md">
       {logoUrl ? (
         <img src={logoUrl} alt="" className="h-6 max-w-[120px] flex-shrink-0 object-contain" />
+      ) : appName === BRAND.name ? (
+        <BrandMark size={24} />
       ) : (
         <span className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md bg-primary text-[12px] font-semibold text-white">{appName.charAt(0).toUpperCase()}</span>
       )}

@@ -1,7 +1,7 @@
 ---
 title: Contacts API
 nav: Contacts
-description: List, find, read, create and update contacts with the Nirantar API - fields, validation rules, duplicates and examples.
+description: List, find, read, create and update contacts with the Inasuitcase API - fields, validation rules, duplicates and examples.
 ---
 # Contacts API
 
@@ -26,7 +26,7 @@ Deleted contacts are not returned.
 
 ```bash
 curl "https://crm.inasuitcase.com/api/v1/contacts?email=priya@example.com" \
-  -H "Authorization: Bearer $NIRANTAR_KEY" -H "X-Sub-Account-Id: $SUB_ACCOUNT_ID"
+  -H "Authorization: Bearer $INASUITCASE_KEY" -H "X-Sub-Account-Id: $SUB_ACCOUNT_ID"
 ```
 
 ## Get one contact
@@ -61,7 +61,7 @@ If a contact with the same email already exists in the sub-account, you get `409
 
 ```bash
 curl -X POST https://crm.inasuitcase.com/api/v1/contacts \
-  -H "Authorization: Bearer $NIRANTAR_KEY" -H "X-Sub-Account-Id: $SUB_ACCOUNT_ID" \
+  -H "Authorization: Bearer $INASUITCASE_KEY" -H "X-Sub-Account-Id: $SUB_ACCOUNT_ID" \
   -H "Content-Type: application/json" \
   -d '{"first_name":"Priya","last_name":"Sharma","email":"priya@example.com","phone":"+91 98123 45678","tags":["Website lead"]}'
 ```

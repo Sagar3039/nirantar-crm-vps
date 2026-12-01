@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import React, { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { httpsCallable } from "@/lib/callable";
@@ -304,7 +305,7 @@ export default function AcceptInvitation() {
           </div>
           <h1 className="text-xl font-bold tracking-tight">You&apos;re Invited!</h1>
           <p className="text-xs text-blue-100">
-            Join <strong className="text-white font-semibold">{invite.sub_account_name || "Sub-Account"}</strong> on Nirantar CRM
+            Join <strong className="text-white font-semibold">{invite.sub_account_name || "Sub-Account"}</strong> on {BRAND.name}
           </p>
         </div>
 

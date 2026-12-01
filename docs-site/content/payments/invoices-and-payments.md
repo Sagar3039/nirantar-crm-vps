@@ -32,7 +32,7 @@ When a customer pays by cash, cheque, bank transfer or UPI:
 2. Enter the **Amount**, **Description** and **Customer**, choose the **Method** (Cash, Cheque, Bank transfer, Other) and the **Status** (Received or Pending).
 3. Save. Paying an invoice this way marks it paid and can start workflows such as **Payment received** and **Invoice paid**.
 
-Refunding a manual payment marks it refunded in Nirantar; return the money to the customer yourself.
+Refunding a manual payment marks it refunded in Inasuitcase; return the money to the customer yourself.
 
 ## Online payments
 

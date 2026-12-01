@@ -1,5 +1,5 @@
 /*!
- * Nirantar website chat - loader.
+ * Inasuitcase website chat - loader.
  *   <script src="https://<your-app>/widget/chat.js?w=<widgetId>" async></script>
  * Adds a chat bubble (inside a closed shadow root, so it never touches the page's styles) and, when opened, an
  * iframe to /widget/frame.html on the same host as this script. Talks to it only through postMessage, checking

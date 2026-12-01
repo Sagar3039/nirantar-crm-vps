@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { Copy, Check, Loader2, ChevronDown, Building2 } from "lucide-react";
@@ -417,7 +418,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                 </NativeSelect>
               </Field>
 
-              <Field id="co-use" label="Main use of Nirantar">
+              <Field id="co-use" label={`Main use of ${BRAND.name}`}>
                 <NativeSelect
                   id="co-use"
                   value={basicForm.primary_use}
@@ -564,7 +565,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                   placeholder="https://company.example/favicon.ico"
                 />
               </Field>
-              <Field id="wl-app-name" label="App name" hint="Replaces “Nirantar” in the sidebar and the browser tab.">
+              <Field id="wl-app-name" label="App name" hint={`Replaces “${BRAND.name}” in the sidebar and the browser tab.`}>
                 <Input
                   id="wl-app-name"
                   maxLength={40}

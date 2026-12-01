@@ -17,6 +17,7 @@
  * Every call accepts `account` (sub-merchant id) for Partner Auth (X-Razorpay-Account); unused at level 1.
  * Nothing here logs request bodies, customer details or secrets.
  */
+const { BRAND } = require("../../lib/brand.cjs"); // VPS: product name
 const crypto = require("node:crypto");
 const { createRazorpayClient } = require("./razorpayClient.cjs");
 const { ProviderError, INR_MANDATE_AUTH_LIMIT_MINOR } = require("./providerTypes.cjs");
@@ -116,7 +117,7 @@ function createRazorpayProvider({
   client = null,
   fetchImpl,
   clock = () => Date.now(),
-  merchantName = "Nirantar CRM",
+  merchantName = BRAND.name, // VPS: product name
   authLimitMinor = INR_MANDATE_AUTH_LIMIT_MINOR,
 } = {}) {
   const api = client || createRazorpayClient({ keyId, keySecret, fetchImpl });

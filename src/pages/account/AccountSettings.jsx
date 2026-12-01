@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useParams, useSearchParams, useOutletContext } from "react-router-dom";
 import SubAccountBilling from "@/components/billing/SubAccountBilling";
 import UpgradeWall from "@/components/billing/UpgradeWall";
@@ -366,7 +367,7 @@ export default function AccountSettings() {
           {tab === "email-services" && <EmailServicesSettings subAccountId={accountId} canEdit={isAdmin} />}
           {tab === "email-sync" && (
             <>
-              <PageHeader title="Email Synchronization" description="Connect a mailbox so emails you send from Nirantar come from your own address." />
+              <PageHeader title="Email Synchronization" description={`Connect a mailbox so emails you send from ${BRAND.name} come from your own address.`} />
               <EmailSynchronizationSection currentUserEmail={user?.email} />
             </>
           )}

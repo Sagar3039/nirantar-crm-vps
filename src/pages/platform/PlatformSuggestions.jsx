@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Download, ExternalLink, Lightbulb, Loader2, Pin, RotateCcw } from "lucide-react";
@@ -132,7 +133,7 @@ export default function PlatformSuggestions() {
     <Page>
       <PageHeader
         title="Suggestions"
-        description="Product improvements posted by everyone who uses Nirantar. Authors, voters and followers are told when the status changes or you reply."
+        description={`Product improvements posted by everyone who uses ${BRAND.name}. Authors, voters and followers are told when the status changes or you reply.`}
         actions={(
           <>
             <Button asChild size="sm" variant="outline"><Link to="/ideas"><ExternalLink aria-hidden="true" /> Open Board</Link></Button>

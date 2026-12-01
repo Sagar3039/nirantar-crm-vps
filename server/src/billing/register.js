@@ -4,13 +4,14 @@
  *
  * Environment (server/.env.example):
  *   APP_ORIGIN                  web app origin for links in e-mails (/pay/..., Settings -> Billing); default PUBLIC_BASE_URL
- *   BILLING_BRAND               sender / product name in billing e-mails (default "Nirantar CRM")
+ *   BILLING_BRAND               sender / product name in billing e-mails (default BRAND.name, server/src/lib/brand.cjs)
  *   BILLING_PURGE=on            the daily sweep really deletes data after the retention period (default: listed only)
  *   BILLING_SWEEP_HOUR_IST      hour of the daily billing + payments sweep (default 2)
  *   PAYMENTS_RAZORPAY_ENABLED, RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET   (payments/providers.js; off by default)
  * E-mail goes through the workflow SES service (WORKFLOW_EMAIL_FROM + AWS credentials), SMS through the registered
  * workflow "sms" service (conversations module).
  */
+import { BRAND } from "../lib/brand.js";
 import { workflowServices } from "../workflows/services.js";
 import { billingRoutes } from "./routes.js";
 import { billingSweep } from "./lifecycle.js";
@@ -31,7 +32,7 @@ export function billingContext(pool, config = {}, env = process.env) {
   if (byConfig.has(config)) return byConfig.get(config);
   const services = config.workflowServices ? workflowServices(config.workflowServices, env) : workflowServices({}, env);
   const appUrl = String(env.APP_ORIGIN || config.publicBaseUrl || "").replace(/\/+$/, "");
-  const brand = env.BILLING_BRAND || "Nirantar CRM";
+  const brand = env.BILLING_BRAND || BRAND.name;
   // The one SES send path (src/email/service.js: quota, pacing, idempotency, attachments) and the files store
   // (src/files/store.js) for invoice PDFs. Tests pass billingMailer / paymentsNotify.
   const mk = createMarketingContext({ pool, config, env });

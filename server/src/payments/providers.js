@@ -22,6 +22,7 @@
  *      refund.failed) at  https://<site>/api/v1/hooks/payments/razorpay  with the same webhook secret;
  *   3. a sub-account switches Settings -> Payments -> provider to "razorpay" (PaySettings.provider).
  */
+import { BRAND } from "../lib/brand.js";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -67,7 +68,7 @@ export function createRazorpayPaymentsProvider(env = process.env, { fetchImpl, c
     const p = unavailableProvider({ name: "razorpay", problem, keyId: keyId || null });
     return { ...p, createCheckout: p.startOneTimePayment, confirmCheckout: p.confirmOneTimePayment };
   }
-  const rp = razorpay.createRazorpayProvider({ keyId, keySecret, webhookSecret, fetchImpl, client, merchantName: env.RAZORPAY_MERCHANT_NAME || "Nirantar CRM" });
+  const rp = razorpay.createRazorpayProvider({ keyId, keySecret, webhookSecret, fetchImpl, client, merchantName: env.RAZORPAY_MERCHANT_NAME || BRAND.name });
   return {
     ...rp,
     name: "razorpay",

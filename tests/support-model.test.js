@@ -104,7 +104,7 @@ describe('browser model', () => {
     assert.deepEqual(B.contactGroups({ agency: null, nirantar: null }), []);
     assert.deepEqual(B.contactGroups({ agency: null, nirantar: { hours: 'Always' } }), []);
     const g = B.contactGroups({ agency: { name: 'Bright', email: 'help@bright.test' }, nirantar: { email: 'care@n.test', phone: '+91 98765 43210', whatsapp: '919876543210', help_url: 'https://help.n.test/start', hours: 'Mon to Fri' } });
-    assert.deepEqual(g.map((x) => [x.title, x.hours]), [['Bright', ''], ['Nirantar support', 'Mon to Fri']]);
+    assert.deepEqual(g.map((x) => [x.title, x.hours]), [['Bright', ''], ['Inasuitcase support', 'Mon to Fri']]);
     assert.deepEqual(g[1].items.map((i) => [i.key, i.value, i.href, i.external]), [
       ['email', 'care@n.test', 'mailto:care@n.test', false], ['phone', '+91 98765 43210', 'tel:+919876543210', false],
       ['whatsapp', '+919876543210', 'https://wa.me/919876543210', true], ['help', 'help.n.test', 'https://help.n.test/start', true],
@@ -133,7 +133,7 @@ describe('browser model', () => {
   it('status lines and CSV', () => {
     assert.equal(B.statusLine({ status: 'solved', by: 'user' }), 'Marked as solved by you');
     assert.equal(B.statusLine({ status: 'open', by: 'user' }, { mine: false }), 'Reopened by the requester');
-    assert.equal(B.statusLine({ status: 'answered', by: 'team' }), 'Marked as answered by Nirantar support');
+    assert.equal(B.statusLine({ status: 'answered', by: 'team' }), 'Marked as answered by Inasuitcase support');
     const rows = B.supportCsvRows([{ id: 'i1', ref: 'I1', subject: '=HYPERLINK("x")', topic: 'bug', status: 'answered', last_from: 'team', requester: { name: 'Vera', email: 'v@x.test', role: 'sub_account_admin' }, message_count: 2, created_at: 'c', updated_at: 'u' }]);
     assert.equal(rows[0].length, rows[1].length);
     const csv = toCsv(rows);

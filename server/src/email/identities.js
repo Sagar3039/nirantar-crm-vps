@@ -17,6 +17,7 @@
  * AWS_WEB_IDENTITY_TOKEN_FILE), never the send-only key. Without them the endpoints answer "not set up"
  * (docs/vps/MESSAGING_GAPS.md has the IAM policy the owner adds). Sending keeps the send-only key.
  */
+import { BRAND } from "../lib/brand.js";
 import { randomBytes } from "node:crypto";
 import { resolveTxt } from "node:dns/promises";
 import { withTx } from "../db/tx.js";
@@ -28,7 +29,7 @@ import { OwnProviderError, SES_DEFAULT_REGION, checkSendGridKey, checkSesKeys, c
 
 export const DOMAIN_RE = /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const SHARED = /^(gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|mac|aol|proton|protonmail|zoho|gmx|mail|yandex|rediffmail)\.[a-z.]+$/;
-export const DEFAULT_SENDER_NAME = "Nirantar CRM";
+export const DEFAULT_SENDER_NAME = BRAND.name;
 const POLL_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 
 export class IdentityError extends Error {

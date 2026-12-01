@@ -1,3 +1,4 @@
+import { BRAND } from "../../lib/brand.js";
 /** "Add to calendar" helpers shared by the booking confirmation and the appointment page. */
 const stamp = (iso) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 const esc = (s) => String(s ?? "").replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
@@ -20,7 +21,7 @@ export function buildIcs({ uid, title, start, end, details, location, url }) {
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Nirantar CRM//Booking//EN",
+    `PRODID:-//${BRAND.name}//Booking//EN`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",

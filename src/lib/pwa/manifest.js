@@ -1,5 +1,6 @@
+import { BRAND } from "../brand.js";
 /**
- * The web app manifest: what a phone or computer uses when someone installs Nirantar from the browser (name under the
+ * The web app manifest: what a phone or computer uses when someone installs Inasuitcase from the browser (name under the
  * icon, launcher icons, splash and title-bar colours, which page opens first).
  *
  *   buildManifest()                 the default manifest, written to dist/manifest.webmanifest by vite-plugin-pwa.js
@@ -13,8 +14,8 @@
  */
 
 export const PWA_DEFAULTS = Object.freeze({
-  name: "Nirantar",
-  shortName: "Nirantar",
+  name: BRAND.name,
+  shortName: BRAND.name,
   description: "Leads, conversations, bookings and payments for your business, in one place.",
   // Design tokens (src/index.css): canvas #08090a is the app's background; the title bar matches it.
   themeColor: "#08090a",

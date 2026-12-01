@@ -1,7 +1,7 @@
 ---
 title: Public API overview
 nav: Overview and authentication
-description: Use the Nirantar REST API from your own scripts and apps - API keys, the sub-account header, scopes, pagination, rate limits and errors.
+description: Use the Inasuitcase REST API from your own scripts and apps - API keys, the sub-account header, scopes, pagination, rate limits and errors.
 ---
 # Public API overview
 
@@ -39,7 +39,7 @@ The sub-account id is the part after `/account/` in the app's address when the s
 
 ```bash
 curl https://crm.inasuitcase.com/api/v1/contacts?limit=10 \
-  -H "Authorization: Bearer $NIRANTAR_KEY" \
+  -H "Authorization: Bearer $INASUITCASE_KEY" \
   -H "X-Sub-Account-Id: $SUB_ACCOUNT_ID"
 ```
 
@@ -93,4 +93,4 @@ Details: [contacts](/api/contacts/), [opportunities, pipelines and appointments]
 
 Changes made through the API are recorded in the audit log and start workflows, just like changes made in the app.
 
-To send data into Nirantar without an API key, you can also use a workflow's [inbound webhook](/workflows/triggers-and-actions/#inbound-webhooks).
+To send data into Inasuitcase without an API key, you can also use a workflow's [inbound webhook](/workflows/triggers-and-actions/#inbound-webhooks).

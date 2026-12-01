@@ -1,5 +1,5 @@
 /**
- * The "separate tools vs Nirantar" calculator on /compare (markup in pages/compare.html, inside [data-calc]).
+ * The "separate tools vs Inasuitcase" calculator on /compare (markup in pages/compare.html, inside [data-calc]).
  * Plain DOM, no React state: MarketingPage calls initCalculators(host) once the page is in the DOM, and the
  * returned function removes the listeners. The prerendered page already shows the result for the default inputs
  * (calcTotals below is shared with tests/landing-calculator.test.js, which checks the two agree).

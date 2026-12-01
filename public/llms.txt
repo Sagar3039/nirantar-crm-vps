@@ -1,6 +1,6 @@
-# Nirantar
+# Inasuitcase
 
-> Nirantar is a CRM for marketing agencies and their clients. Each client gets its own sub-account with contacts, pipelines, calendars and one inbox for SMS, WhatsApp, email and calls. Plans start at $97 a month, with a 14-day free trial.
+> Inasuitcase is a CRM for marketing agencies and their clients. Each client gets its own sub-account with contacts, pipelines, calendars and one inbox for SMS, WhatsApp, email and calls. Plans start at $97 a month, with a 14-day free trial.
 
 Agencies run every client from one login; clients can be invited into their own sub-account as admins, staff or viewers and never see other clients. Each sub-account connects its own Twilio number and its own Stripe account, so a client's messages and money stay theirs.
 
@@ -25,7 +25,7 @@ Agencies run every client from one login; clients can be invited into their own 
 ## Plans
 
 - [All features](https://nirantarcrm.web.app/features): every feature in one list.
-- [Compare](https://nirantarcrm.web.app/compare): a calculator comparing separate tools per client with one Nirantar plan.
+- [Compare](https://nirantarcrm.web.app/compare): a calculator comparing separate tools per client with one Inasuitcase plan.
 - [Pricing](https://nirantarcrm.web.app/pricing): Starter $97, Unlimited $297 and Agency Pro $497 a month (yearly billing costs ten months), plus add-ons and usage prices for texts, calls and emails paid from an agency wallet.
 - [Questions](https://nirantarcrm.web.app/faq): the free trial, billing, failed payments, pausing, client access and your data.
 

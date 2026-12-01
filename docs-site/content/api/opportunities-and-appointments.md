@@ -1,7 +1,7 @@
 ---
 title: Opportunities, pipelines and appointments API
 nav: Opportunities and appointments
-description: List, create, update and delete opportunities, read pipelines and stages, and list appointments by date with the Nirantar API.
+description: List, create, update and delete opportunities, read pipelines and stages, and list appointments by date with the Inasuitcase API.
 ---
 # Opportunities, pipelines and appointments API
 
@@ -60,7 +60,7 @@ Scope `opportunities.write`. Returns `201`.
 
 ```bash
 curl -X POST https://crm.inasuitcase.com/api/v1/opportunities \
-  -H "Authorization: Bearer $NIRANTAR_KEY" -H "X-Sub-Account-Id: $SUB_ACCOUNT_ID" \
+  -H "Authorization: Bearer $INASUITCASE_KEY" -H "X-Sub-Account-Id: $SUB_ACCOUNT_ID" \
   -H "Content-Type: application/json" \
   -d '{"title":"Website redesign","value":45000,"stage":"Proposal Sent","contact_email":"priya@example.com"}'
 ```

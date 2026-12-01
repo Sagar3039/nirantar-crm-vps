@@ -19,6 +19,7 @@
  * removeSubAccountStaff, assignSubAccountOwner (+ provisionOwner), createSubAccountInvite, getSubAccountInvite,
  * acceptSubAccountInvite, listSubAccountInvites, revokeSubAccountInvite, updateOwnProfile
  */
+import { BRAND } from "../lib/brand.js";
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { newId } from "../lib/ids.js";
@@ -455,7 +456,7 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     let emailSent = false;
     let emailError = null;
     if (res.isNew) {
-      const r = await sendMail(null, email, { subject: "You've been invited to Nirantar CRM", heading: "You've been invited", greeting: `Hello ${fullName},`,
+      const r = await sendMail(null, email, { subject: `You've been invited to ${BRAND.name}`, heading: "You've been invited", greeting: `Hello ${fullName},`,
         intro: `Create your login with this email address (${email}) - or sign in with Google using it - to join the team.`, cta: { label: "Create your login", url: link("/login?signup=1") } }, "team_invite", undefined,
         agencyId ? { agencyId, kind: "invite", vars: { invitee_name: fullName, sub_account_name: (await tenancy.getAgencyDoc(pool, agencyId))?.name || "", role: STAFF_ROLE_LABELS[role] || role, link: link("/login?signup=1"), login_details: loginDetails(email, true) } } : null);
       emailSent = r.sent; emailError = r.error;
