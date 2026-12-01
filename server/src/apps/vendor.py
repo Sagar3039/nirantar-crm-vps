@@ -110,6 +110,9 @@ FILES = [
     ("agency/ideasTeam.js", "support/vendor/ideasTeam.cjs", {}),
     ("support/model.js", "support/vendor/model.cjs", {}),
     ("support/service.js", "support/vendor/service.cjs", {"lib/guard": "support/guardShim.cjs"}),
+    # Data rights: a deleted login leaves support / the board (called by src/billing/accountDeletion.js)
+    ("support/erasure.js", "support/vendor/erasure.cjs", {}),
+    ("agency/ideasErasure.js", "support/vendor/ideasErasure.cjs", {}),
     # Social planner
     *[(f"social/{n}.js", f"{S}/{n}.cjs", {}) for n in SOCIAL],
     *[(f"social/networks/{n}.js", f"{S}/networks/{n}.cjs", {}) for n in NETWORKS],

@@ -338,7 +338,7 @@ describe("lifecycle sweep (manual payments)", () => {
   });
 
   test("purge of a sub-account deletes its tenant rows (any module table), keeps billing records", async () => {
-    await db.pool.query("INSERT INTO sub_accounts (id, agency_id, name, lifecycle_status, data) VALUES ('GONE', 'A1', 'Gone', 'pending_deletion', '{\"purge_at\":\"2026-01-01T00:00:00Z\"}')");
+    await db.pool.query("INSERT INTO sub_accounts (id, agency_id, name, lifecycle_status, data) VALUES ('GONE', 'A1', 'Gone', 'pending_deletion', '{\"purge_at\":\"2026-01-01T00:00:00Z\",\"deletion_requested_at\":\"2025-12-31T00:00:00Z\"}')");
     await db.pool.query("INSERT INTO contacts (id, sub_account_id, first_name) VALUES ('c_gone', 'GONE', 'X')");
     await db.pool.query("INSERT INTO wallet_transactions (id, account_key, sub_account_id, type, amount_micros, balance_after_micros) VALUES ('wt_gone', 'sub_GONE', 'GONE', 'usage', -1, -1)");
     const off = await billingSweep(db.pool, { now: T0, purge: false });

@@ -21,7 +21,7 @@ import { createPaymentsService } from "../payments/service.js";
 import { paymentsRoutes, paymentsPublicRoutes } from "../payments/routes.js";
 import { paymentsSweep } from "../payments/sweeps.js";
 import { createMarketingContext } from "../email/register.js";
-import { writeBuffer, signPath } from "../files/store.js";
+import { writeBuffer, signPath, filesConfig } from "../files/store.js";
 
 const contexts = new WeakMap();
 
@@ -92,7 +92,7 @@ export function startBillingWorker(pool, { config = {}, log = () => {}, env = pr
       try {
         const done = await client.query("SELECT data FROM billing_config WHERE id = 'sweep_state'");
         if (done.rows[0]?.data?.day === day) { lastDay = day; return; }
-        const b = await billingSweep(pool, { purge: env.BILLING_PURGE === "on", brand: c.brand, appUrl: c.appUrl, log });
+        const b = await billingSweep(pool, { purge: env.BILLING_PURGE === "on", brand: c.brand, appUrl: c.appUrl, log, files: { ...filesConfig(env), ...(config.files || {}) } });
         const p = await paymentsSweep(pool, c.payments, { log });
         await client.query("INSERT INTO billing_config (id, data) VALUES ('sweep_state', $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()", [{ day, at: new Date().toISOString(), billing: { ...b, results: b.results.length }, payments: p }]);
         lastDay = day;
