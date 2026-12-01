@@ -35,7 +35,9 @@ The conversation toolbar's results, the ✦ menu and Ctrl+J all open the same fl
 
 - **Layer.** Portalled to `<body>` at `AI_LAYER` (`z-[58]`): above page chrome (headers, the Details panel, floating
   trays at `z-[55]`) and ordinary dialogs (`z-50`, so it also works from a dialog's text box); below confirmations and
-  the incoming-call card (`z-[60]`) and toasts (`z-[100]`).
+  the incoming-call card (`z-[60]`) and toasts (`z-[100]`). When the ✦ button or the Ctrl+J text box itself sits in a
+  higher layer (a `z-[60]` panel, the dialer at 9999), the card goes one above that layer (`aiLayerFor`) instead of
+  opening underneath it.
 - **Position.** Anchored to what opened it (the toolbar results to the top of the composer, the ✦ card to its button,
   Ctrl+J to the text box), flipping side when there is no room, kept 12 px inside the window. Its height never exceeds
   the room on its side (`--radix-popover-content-available-height`, at most 80vh): the header and buttons stay in
@@ -50,13 +52,21 @@ The conversation toolbar's results, the ✦ menu and Ctrl+J all open the same fl
   with a tooltip saying why; Analyse still works.
 - Ctrl+J's card is modal (focus stays in it; the page behind ignores clicks) because its text box may be inside a
   dialog of its own.
+- Rich-text editors (the documents editor's Quill box) give the AI plain text and take the result back as
+  paragraphs (`richTextToPlain` / `applyToRichText`; "Insert Below" keeps the existing formatting). Ctrl+J in such an
+  editor opens that editor's own ✦ card (`data-ai-assist-via`) and returns the cursor to the editor.
+- Inside a dialog's `<form>` the card never submits that form (React events bubble through the portal).
 
 Shared front-end pieces: `src/lib/aiAssistModel.js` (pure, `tests/ai-assist.test.js`), `src/lib/aiAssistApi.js`
 (status cache, streaming reader), `src/components/ai/` (`AiAssistMenu`, `AiAssistPanel`, `AiConversationTools`,
 `AiInsightCard`, `AiAssistProvider` = Ctrl+J, `AiAssistSettingsCard`, `useAiAssist`, `AiCard` = the shared card).
 Page tests: `tests/integration/ai-assist-composer.integration.mjs` (jsdom: behaviour) and
 `tests/integration/ai-assist-layout.integration.mjs` (real Chromium: on top, inside the window, nothing moves, at
-1280x720 / 1480x760 / 1920x1080 / phone, Details panel open and closed, light theme).
+1280x720 / 1480x760 / 1920x1080 / phone, Details panel open and closed, light theme),
+`tests/integration/ai-assist-screens.integration.mjs` (real Chromium, one real screen per container type: page,
+dialog, form dialog, sheet, rich-text editor, email builder in an overlay, a window above the AI layer; at 1280x720
+and 390x844: on top, in the window, Replace writes the right field, focus returns, Ctrl+J) and
+`tests/integration/conversations-phone.integration.mjs` (the Conversations phone layout at 390x844 / 768x1024).
 
 ## API (`server/src/aiAssist/`, signed in)
 

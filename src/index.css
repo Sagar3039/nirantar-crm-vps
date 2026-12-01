@@ -220,3 +220,17 @@
 [data-external-overlay] {
   pointer-events: auto;
 }
+
+/*
+ * Conversations on a phone (Conversations.jsx, phone layout): every control in the list, the thread header, the
+ * composer and the Details sheet is at least 40px tall, and icon buttons (the .grid ones) 40px wide, so a finger can
+ * hit them. Checkboxes keep their size (their label row is the target).
+ */
+.conv-touch :is(button, select, [role="tab"], [role="radio"]),
+.conv-touch input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  min-height: 40px;
+}
+.conv-touch button.grid,
+.conv-touch button[aria-label]:not(:has(> span:not(.sr-only))) {
+  min-width: 40px;
+}

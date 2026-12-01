@@ -162,6 +162,21 @@ export function isAssistableField(el) {
  */
 export const AI_LAYER = Object.freeze({ zIndex: 58, className: "z-[58]" });
 
+/**
+ * The layer of an AI card opened from `el` (its ✦ button, or the text box of Ctrl+J): AI_LAYER, or one step above the
+ * highest layer `el` sits in when that is higher (a z-[60] panel, the dialer at 9999), so the card never opens under
+ * the window it came from. Confirmations and toasts opened later still go over it unless that window was above them.
+ * `zOf(node)` reads a node's z-index (getComputedStyle by default; tests pass their own).
+ */
+export function aiLayerFor(el, zOf = (n) => (typeof window !== "undefined" ? window.getComputedStyle(n).zIndex : "auto")) {
+  let top = -Infinity;
+  for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+    const z = parseInt(zOf(n), 10);
+    if (Number.isFinite(z) && z > top) top = z;
+  }
+  return top >= AI_LAYER.zIndex ? top + 1 : AI_LAYER.zIndex;
+}
+
 /** Space kept between an AI card and the window edge; its height never exceeds the room left on its side. */
 export const AI_CARD_EDGE = 12;
 export const AI_CARD_MAX_HEIGHT = `min(var(--radix-popover-content-available-height, 80vh), 80vh)`;
@@ -224,4 +239,48 @@ export const AI_PANEL_TITLES = Object.freeze({ replies: "Suggested Replies", dra
  */
 export function keepOpenOnOutside({ selecting = false, targetIsTrigger = false } = {}) {
   return Boolean(selecting || targetIsTrigger);
+}
+
+/* ---- rich-text boxes (the documents editor): the AI reads and writes plain text ---------------------------------- */
+
+const ENTITIES = { "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&#x27;": "'" };
+const escapeHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Plain text of rich-text html for the AI: one paragraph / list item per line, a blank line between paragraphs. */
+export function richTextToPlain(html) {
+  return String(html || "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "- ")
+    .replace(/<\/li>/gi, "\n")
+    .replace(/<\/(p|h[1-6]|div|blockquote)>/gi, "\n\n")
+    .replace(/<\/(ol|ul)>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(nbsp|amp|lt|gt|quot|#39|#x27);/gi, (m) => ENTITIES[m.toLowerCase()] ?? m)
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Html paragraphs for plain text: a blank line starts a new <p>, a single line break is a <br>. */
+export function plainToRichText(text) {
+  const paras = String(text || "").replace(/\r\n?/g, "\n").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  return paras.map((p) => `<p>${p.split("\n").map(escapeHtml).join("<br>")}</p>`).join("");
+}
+
+/**
+ * The new html of a rich-text box after the AI result `nextPlain` is used. When the person kept their text and added
+ * to it ("Add Below", "Continue Writing"), their formatting stays and only the new part is added; a rewrite replaces it.
+ */
+export function applyToRichText(originalHtml, nextPlain) {
+  const html = String(originalHtml || "");
+  const before = richTextToPlain(html);
+  const next = String(nextPlain || "");
+  if (before && next.startsWith(before) && next.length > before.length) {
+    const rest = next.slice(before.length);
+    if (/^\s*\n/.test(rest)) return `${html}${plainToRichText(rest)}`;
+    const inline = escapeHtml(rest.replace(/\s+$/, "")).replace(/\n/g, "<br>");
+    const at = html.toLowerCase().lastIndexOf("</p>");
+    return at >= 0 ? `${html.slice(0, at)}${inline}${html.slice(at)}` : `${html}${inline}`;
+  }
+  return plainToRichText(next);
 }

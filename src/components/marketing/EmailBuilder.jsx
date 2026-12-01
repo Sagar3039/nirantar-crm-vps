@@ -51,7 +51,7 @@ function ImageFields({ value, onChange, onPick }) {
   );
 }
 
-function BlockEditor({ block, update, onPickImage }) {
+function BlockEditor({ block, update, onPickImage, accountId }) {
   switch (block.type) {
     case "heading":
       return (
@@ -72,7 +72,7 @@ function BlockEditor({ block, update, onPickImage }) {
     case "text":
       return (
         <div className="space-y-3">
-          <div className="flex justify-end"><AiAssistMenu value={block.text || ""} onChange={(v) => update({ text: v })} surface="campaigns" channel="email" label="AI" /></div>
+          <div className="flex justify-end"><AiAssistMenu accountId={accountId || undefined} value={block.text || ""} onChange={(v) => update({ text: v })} surface="campaigns" channel="email" label="AI" /></div>
           <Field label="Text" hint="Merge tags such as {{first_name}} work here."><textarea className={areaCls} value={block.text} onChange={(e) => update({ text: e.target.value })} /></Field>
           <AlignSelect value={block.align} onChange={(align) => update({ align })} />
         </div>
@@ -229,7 +229,7 @@ export default function EmailBuilder({ accountId, value, onChange }) {
                   </div>
                   {open ? (
                     <div className="border-t border-line px-3 py-3">
-                      <BlockEditor block={b} update={(patch) => updateBlock(b.id, patch)} onPickImage={(blockId, side) => setPicker({ blockId, side })} />
+                      <BlockEditor accountId={accountId} block={b} update={(patch) => updateBlock(b.id, patch)} onPickImage={(blockId, side) => setPicker({ blockId, side })} />
                     </div>
                   ) : null}
                 </li>

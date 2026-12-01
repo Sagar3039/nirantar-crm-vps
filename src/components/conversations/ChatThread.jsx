@@ -31,6 +31,8 @@ import {
   MessagesSquare,
   Facebook,
   Instagram,
+  ArrowLeft,
+  MoreVertical,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -191,6 +193,8 @@ export default function ChatThread({
   mailboxProvider,
   onMailboxProviderChange,
   onViewActivity, // (message) => show the message's contact Activity timeline; no "View in Activity" item without it
+  compact = false, // phone layout (Conversations.jsx): a Back button, fewer header buttons, 40px tap targets
+  onBack, // phone layout: back to the conversation list
 }) {
   const navigate = useNavigate();
   const messagesContainerRef = useRef(null);
@@ -629,8 +633,13 @@ export default function ChatThread({
     <TooltipProvider delayDuration={150}>
       <div className="h-full w-full flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-canvas">
         {/* Thread header: who, how to reach them, actions */}
-        <div className="h-14 px-4 border-b border-line flex items-center justify-between gap-3 flex-shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className={cn("h-14 border-b border-line flex items-center justify-between flex-shrink-0", compact ? "conv-touch gap-1 px-1.5" : "gap-3 px-4")}>
+          <div className={cn("flex items-center min-w-0", compact ? "gap-1.5" : "gap-3")}>
+            {compact && onBack ? (
+              <button type="button" onClick={onBack} aria-label="Back to conversations" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
+                <ArrowLeft aria-hidden="true" className="h-5 w-5" />
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={onOpenContact}
@@ -652,7 +661,7 @@ export default function ChatThread({
                     {name}
                   </button>
                 </h2>
-                {(contact.company || contact.business_name || contact.company_name) ? (
+                {compact ? null : (contact.company || contact.business_name || contact.company_name) ? (
                   <button
                     type="button"
                     onClick={onOpenBusinessTab}
@@ -681,7 +690,55 @@ export default function ChatThread({
             </div>
           </div>
 
-          {/* Header actions */}
+          {/* Header actions (phone: call, star, details and a "more" menu) */}
+          {compact ? (
+            <div className="flex shrink-0 items-center text-ink-3">
+              <button type="button" onClick={onCall} aria-label="Call" className="grid h-10 w-10 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink">
+                <Phone aria-hidden="true" className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onToggleStar}
+                aria-label={starred ? "Unstar conversation" : "Star conversation"}
+                aria-pressed={Boolean(starred)}
+                className="grid h-10 w-10 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink"
+              >
+                <Star aria-hidden="true" className={cn("h-4 w-4", starred && "fill-amber-400 text-amber-400")} />
+              </button>
+              {onToggleContextPanel && (
+                <button type="button" onClick={onToggleContextPanel} aria-label="Show details" className="grid h-10 w-10 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink">
+                  <PanelRightOpen aria-hidden="true" className="h-4 w-4" />
+                </button>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" aria-label="More actions" className="grid h-10 w-10 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink">
+                    <MoreVertical aria-hidden="true" className="h-4 w-4" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  {onToggleRead && (
+                    <DropdownMenuItem className="min-h-10" data-read-toggle={isUnread ? "read" : "unread"} onSelect={onToggleRead}>
+                      {isUnread ? <MailOpen aria-hidden="true" className="mr-2 h-4 w-4" /> : <Mail aria-hidden="true" className="mr-2 h-4 w-4" />}
+                      {isUnread ? "Mark as read" : "Mark as unread"}
+                    </DropdownMenuItem>
+                  )}
+                  {onOpenBusinessTab && (
+                    <DropdownMenuItem className="min-h-10" onSelect={onOpenBusinessTab}>
+                      <Building2 aria-hidden="true" className="mr-2 h-4 w-4" />
+                      {(contact.company || contact.business_name || contact.company_name) ? "Business details" : "Add Business"}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem className="min-h-10" onSelect={onOpenContact}>
+                    <ExternalLink aria-hidden="true" className="mr-2 h-4 w-4" />Open contact record
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="min-h-10 text-red-300 focus:text-red-200" onSelect={onDelete}>
+                    <Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />Delete conversation
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : (
           <div className="flex items-center gap-0.5 text-ink-3">
             {/* Opening a conversation does not read it: while it is unread this is the main action here. */}
             {onToggleRead && isUnread && (
@@ -788,10 +845,11 @@ export default function ChatThread({
               </>
             )}
           </div>
+          )}
         </div>
 
         {/* Message filter toolbar matching HighLevel */}
-        <div className="flex items-center justify-between border-b border-line bg-surface-1 px-4 py-1 text-[12px]">
+        <div className={cn("flex items-center justify-between border-b border-line bg-surface-1 py-1 text-[12px]", compact ? "px-3" : "px-4")}>
           <div className="flex items-center gap-1 overflow-x-auto py-0.5" role="group" aria-label="Filter messages by channel">
             <span className="text-[11.5px] font-medium text-ink-4 mr-1">Filter:</span>
             {[
@@ -831,7 +889,7 @@ export default function ChatThread({
         </div>
 
         {/* Messages */}
-        <div ref={messagesContainerRef} data-chat-messages="" className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">
+        <div ref={messagesContainerRef} data-chat-messages="" className={cn("flex-1 min-h-0 overflow-y-auto space-y-4", compact ? "px-3 py-4" : "px-6 py-5")}>
           {hasOlder && messages.length > 0 && (
             <div className="text-center">
               <button
@@ -900,7 +958,7 @@ export default function ChatThread({
         </div>
 
         {/* Composer */}
-        <div data-chat-composer="" className="flex-shrink-0 border-t border-line bg-canvas px-4 pb-3 pt-3">
+        <div data-chat-composer="" className={cn("flex-shrink-0 border-t border-line bg-canvas", compact ? "conv-touch px-2 pb-2 pt-2" : "px-4 pb-3 pt-3")}>
           {!isMinimized && <AiConversationTools accountId={accountId} contact={contact} messages={messages} channel={channel} message={message} setMessage={setMessage} onUsed={() => textareaRef.current?.focus()} />}
           {error && (
             <div role="alert" className="mb-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
@@ -950,7 +1008,7 @@ export default function ChatThread({
           >
             {/* Channel switch + window controls */}
             <div className="flex items-center justify-between gap-2 border-b border-line px-2 py-1.5 select-none">
-              <div role="radiogroup" aria-label="Send as" className="flex min-w-0 flex-wrap items-center gap-0.5">
+              <div role="radiogroup" aria-label="Send as" className={cn("flex min-w-0 items-center gap-0.5", compact ? "flex-nowrap overflow-x-auto" : "flex-wrap")}>
                 {channelButtons.map(({ key, label, icon: Icon }) => {
                   const active = key === "Note" ? isNoteChannel : !isNoteChannel && channel === key;
                   return (
@@ -1171,8 +1229,8 @@ export default function ChatThread({
             )}
 
             {/* Tools + send */}
-            <div className="flex items-center justify-between gap-2 px-2 pb-2">
-              <div className="flex items-center gap-0.5 text-ink-3">
+            <div className={cn("flex justify-between gap-2 px-2 pb-2", compact ? "items-end" : "items-center")}>
+              <div className={cn("flex items-center gap-0.5 text-ink-3", compact && "min-w-0 flex-wrap")}>
                 <Popover>
                   <PopoverTrigger asChild>
                     <button aria-label="Insert emoji" type="button" className={composerIcon} title="Insert emoji">
@@ -1339,7 +1397,7 @@ export default function ChatThread({
                     {smsCharInfo.len} chars · {smsCharInfo.segments} {smsCharInfo.segments === 1 ? "segment" : "segments"}
                   </span>
                 )}
-                <div className="inline-flex h-8 overflow-hidden rounded-lg bg-primary text-white">
+                <div className={cn("inline-flex shrink-0 overflow-hidden rounded-lg bg-primary text-white", compact ? "h-10" : "h-8")}>
                   <button
                     type="button"
                     onClick={handleSend}
@@ -1361,7 +1419,7 @@ export default function ChatThread({
                         aria-label="More send options"
                         type="button"
                         disabled={missingField || sending || uploading > 0 || isNoteChannel}
-                        className="grid w-7 place-items-center border-l border-white/20 transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
+                        className="grid w-7 min-w-0 place-items-center border-l border-white/20 transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                       >
                         <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
                       </button>

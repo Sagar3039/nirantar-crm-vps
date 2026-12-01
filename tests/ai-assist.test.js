@@ -132,3 +132,24 @@ test("click outside closes an AI card, except mid-selection (press started in th
   assert.equal(keepOpenOnOutside({ selecting: true }), true);
   assert.equal(keepOpenOnOutside({ targetIsTrigger: true }), true);
 });
+
+test("aiLayerFor: the AI layer, or one above the window the card opens from", async () => {
+  const { aiLayerFor, AI_LAYER: L } = await import("../src/lib/aiAssistModel.js");
+  const node = (z, parent = null) => ({ nodeType: 1, z, parentElement: parent });
+  const zOf = (n) => n.z;
+  assert.equal(aiLayerFor(node("auto", node("50", node("auto"))), zOf), L.zIndex); // inside a z-50 dialog
+  assert.equal(aiLayerFor(node("auto", node("60")), zOf), 61); // a z-[60] panel
+  assert.equal(aiLayerFor(node("9999"), zOf), 10000); // the dialer
+  assert.equal(aiLayerFor(null, zOf), L.zIndex);
+});
+
+test("rich text: the AI reads plain text and its result goes back as paragraphs", async () => {
+  const { richTextToPlain, plainToRichText, applyToRichText } = await import("../src/lib/aiAssistModel.js");
+  const html = "<p>Hello <strong>you</strong> &amp; me</p><ul><li>one</li><li>two</li></ul>";
+  assert.equal(richTextToPlain(html), "Hello you & me\n\n- one\n- two");
+  assert.equal(plainToRichText("A <b>\nB\n\nC"), "<p>A &lt;b&gt;<br>B</p><p>C</p>");
+  // A rewrite replaces; "Insert Below" keeps the formatting and adds paragraphs; "Continue" adds to the last paragraph.
+  assert.equal(applyToRichText(html, "New text"), "<p>New text</p>");
+  assert.equal(applyToRichText(html, `${richTextToPlain(html)}\n\nMore`), `${html}<p>More</p>`);
+  assert.equal(applyToRichText("<p>Hi <em>there</em></p>", "Hi there, friend"), "<p>Hi <em>there</em>, friend</p>");
+});

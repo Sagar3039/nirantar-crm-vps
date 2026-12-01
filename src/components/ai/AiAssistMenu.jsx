@@ -21,12 +21,26 @@ export default function AiAssistMenu({ accountId, value, onChange, surface = "ge
   const { flag, accountId: acc, reason } = useAiAssistStatus(accountId);
   const [open, setOpen] = useState(false);
   const triggerRef = useRef(null);
+  // Opened by Ctrl+J from a rich-text editor (AiAssistProvider sets trigger.__aiReturnTo): focus goes back there.
+  const returnTo = useRef(null);
+  const onOpenChange = (next) => {
+    if (next) {
+      returnTo.current = triggerRef.current?.__aiReturnTo || null;
+      if (triggerRef.current) triggerRef.current.__aiReturnTo = null;
+    }
+    setOpen(next);
+  };
+  const returnFocus = () => {
+    const to = returnTo.current;
+    returnTo.current = null;
+    (to?.isConnected ? to : triggerRef.current)?.focus();
+  };
   const focusRef = useAiSurface(open, () => setOpen(false));
   useEffect(() => { setOpen(false); }, [resetKey]);
   if (!flag || !acc) return null;
   const title = reason || "AI Assist: rewrite, fix, shorten, translate (Ctrl+J)";
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           ref={triggerRef}
@@ -48,7 +62,7 @@ export default function AiAssistMenu({ accountId, value, onChange, surface = "ge
         </button>
       </PopoverTrigger>
       {open ? (
-        <AiCardContent label="AI Assist" kind="menu" side={side} align={align} focusRef={focusRef} returnFocus={() => triggerRef.current?.focus()}>
+        <AiCardContent label="AI Assist" kind="menu" side={side} align={align} focusRef={focusRef} returnFocus={returnFocus} layerFrom={() => triggerRef.current}>
           <AiAssistPanel
             accountId={acc}
             value={value}
