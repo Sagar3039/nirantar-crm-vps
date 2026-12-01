@@ -210,7 +210,9 @@ for (const size of SIZES.filter((x) => !process.env.AI_LAYOUT_ONLY || x.name.inc
       check(`[${tag}] selecting text in the card and releasing outside does not close it`, await page.locator(RESULT).count() === 1);
 
       // A click outside (the page title) closes it.
-      await page.locator('h1', { hasText: 'Conversations' }).click();
+      // (on a phone the tall card covers the title: click the page's top-left corner, which the card never covers)
+      if (size.mobile) await page.mouse.click(4, 4);
+      else await page.locator('h1', { hasText: 'Conversations' }).click();
       await page.waitForTimeout(150);
       check(`[${tag}] a click outside closes the card`, await page.locator(RESULT).count() === 0);
 
