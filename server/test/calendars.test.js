@@ -353,7 +353,7 @@ describe("double booking under concurrency", () => {
 
   test("equal distribution: the host with fewer recent bookings gets the next one", async () => {
     const c = await calendar({ name: "Fair", slug: "fair", members: [{ uid: "calStaff2" }, { uid: "calStaff3" }], calendar_type: "round_robin", round_robin_strategy: "equal_distribution" });
-    const day = weekday(11, 1);
+    const day = weekday(20, 1); // [20,26]: never weekday(6)
     const s = (await pub("GET", `/v1/public/booking/S1/fair/slots?from=${day}&to=${day}`)).json().slots;
     const first = (await pub("POST", "/v1/public/booking/S1/fair/book", { start: s[0].start, ...booker("f1") })).json();
     const second = (await pub("POST", "/v1/public/booking/S1/fair/book", { start: s[2].start, ...booker("f2") })).json();
@@ -367,7 +367,7 @@ describe("double booking under concurrency", () => {
 describe("staff appointments, blocked time, reminders, public API", () => {
   test("appointments CRUD; blocked time removes slots; the contact gets a timeline entry", async () => {
     const c = await calendar({ name: "Desk", slug: "desk", members: [{ uid: "calStaff" }] });
-    const day = weekday(12, 2);
+    const day = weekday(16, 2); // [16,22] days: never the weekday(8, 2) booking day
     const k = (await ok("POST", "/v1/accounts/S1/contacts", { first_name: "Asha", email: "asha.cal@example.test" }, "agencyOwner", 201)).contact;
     const a = (await ok("POST", "/v1/accounts/S1/appointments", { title: "Call Asha", contact_id: k.id, start_time: `${day}T03:30:00Z`, type: "call", owner_uid: "calStaff", manage_nonce: "x" }, "staff", 201)).appointment;
     assert.equal(a.end_time, `${day}T04:00:00.000Z`, "30 minutes by default");
@@ -401,7 +401,7 @@ describe("staff appointments, blocked time, reminders, public API", () => {
   });
 
   test("reminders: the closest due offset once, older ones skipped, no double sends; off for other accounts", async () => {
-    const day = weekday(13, 3);
+    const day = weekday(17, 3); // [17,23]: never weekday(9, 3)
     const s = (await pub("GET", `/v1/public/booking/S1/consult/slots?from=${day}&to=${day}`)).json().slots;
     const b = (await pub("POST", "/v1/public/booking/S1/consult/book", { start: s[0].start, consent: true, ...booker("rem", { answers: { q1: "R" } }) })).json();
     const calendars = createCalendars({ pool: db.pool, config });
