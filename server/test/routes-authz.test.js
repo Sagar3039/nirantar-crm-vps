@@ -107,6 +107,7 @@ const PUBLIC = {
 /** Signed in, scoped to the caller (their own profile / agency / mailboxes); a stranger may get 2xx for THEIR data. */
 const SELF = {
   "GET /v1/me": "own profile",
+  "GET /v1/me/running-bulk-actions": "own running bulk actions (created_by_uid = caller), only in sub-accounts the caller can open",
   "GET /v1/mailboxes": "own mailboxes",
   "POST /v1/mailboxes/:provider/connect": "own mailbox",
   "DELETE /v1/mailboxes/:id": "own mailbox (by owner uid)",

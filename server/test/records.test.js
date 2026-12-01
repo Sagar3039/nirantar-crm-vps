@@ -206,3 +206,28 @@ describe("browser-written activities (tasks, notes, timeline entries)", () => {
     assert.equal((await call("PATCH", `/v1/accounts/S1/activities/${sms.rows[0].id}`, "agencyOwner", { patch: { status: "read" } })).statusCode, 404);
   });
 });
+
+describe("running bulk actions across sub-accounts (header indicator)", () => {
+  test("own running server jobs + browser trackers, only in sub-accounts the caller can open", async () => {
+    await db.pool.query(`INSERT INTO jobs (id, sub_account_id, type, title, status, created_by_uid, created_at) VALUES
+      ('job_run_s1', 'S1', 'contacts_delete', 'Delete 5', 'in_progress', 'agencyOwner', now() - interval '1 minute'),
+      ('job_done_s1', 'S1', 'contacts_delete', 'Delete 2', 'completed', 'agencyOwner', now()),
+      ('job_run_s2', 'S2', 'contacts_delete', 'Elsewhere', 'queued', 'agencyOwner', now()),
+      ('job_other', 'S1', 'contacts_delete', 'Not mine', 'queued', 'staff', now())`);
+    await upsertRecordDoc(db.pool, "BulkAction", "ba_run", { sub_account_id: "S1", agency_id: "A1", runner: "browser", status: "in_progress", title: "Import", created_by_uid: "agencyOwner" });
+    await upsertRecordDoc(db.pool, "BulkAction", "ba_done", { sub_account_id: "S1", agency_id: "A1", runner: "browser", status: "completed", title: "Old import", created_by_uid: "agencyOwner" });
+    try {
+      const mine = (await ok("GET", "/v1/me/running-bulk-actions")).actions;
+      assert.deepEqual(mine.map((a) => a.id).sort(), ["ba_run", "job_run_s1"]);
+      assert.ok(mine.every((a) => a.sub_account_id === "S1"));
+      assert.equal(mine.find((a) => a.id === "job_run_s1").runner, "server");
+      assert.equal(mine.find((a) => a.id === "ba_run").runner, "browser");
+      assert.deepEqual((await ok("GET", "/v1/me/running-bulk-actions", undefined, "staff")).actions.map((a) => a.id), ["job_other"]);
+      assert.deepEqual((await ok("GET", "/v1/me/running-bulk-actions", undefined, "outsider")).actions, []);
+      assert.equal((await app.inject({ method: "GET", url: "/v1/me/running-bulk-actions" })).statusCode, 401);
+    } finally {
+      await db.pool.query("DELETE FROM jobs WHERE id IN ('job_run_s1', 'job_done_s1', 'job_run_s2', 'job_other')");
+      await db.pool.query("DELETE FROM account_records WHERE collection = 'BulkAction' AND id IN ('ba_run', 'ba_done')");
+    }
+  });
+});

@@ -24,8 +24,11 @@ import { prepareStages, defaultPipelineOf, dealProbability, dealClosedAt, status
 import { WidgetNote } from "@/components/pipeline/forecast/ForecastWidgets";
 import { DataTable } from "@/components/marketing/reporting/ReportViews";
 import { currencyOf, sharedCurrency } from "@/components/marketing/reporting/reportData";
-import { loadScopedContacts } from "@/lib/scopedContacts";
-import { countScoped, newestScoped } from "@/lib/tenantScope";
+import { loadScopedContacts, newestScopedActivities } from "@/lib/scopedContacts";
+import { countScoped } from "@/lib/tenantScope";
+import { accountOnVps } from "@/lib/vpsRecords";
+import { loadVpsAgencyDashboard } from "@/lib/agencyVps";
+import { addPeriods, dashboardTotals, splitAccounts } from "@/lib/agencyScopeModel";
 import { newContactTotals } from "@/lib/accountStats";
 import { totalLabel } from "@/lib/accountStatsModel";
 
@@ -35,6 +38,8 @@ const MESSAGE_ACTIVITY_TYPES = new Set([...CONVERSATION_ACTIVITY_TYPES.filter((t
 /**
  * The contacts behind this page: every contact in reach while there are few, else only the newest (recent lists) with the
  * "new vs. previous 30 days" trend counted by Firestore. created = { current, previous } or null when not countable.
+ * Sub-accounts on the VPS: their contacts come from the VPS (scopedContacts.js); their part of `created` is added from
+ * the agency dashboard endpoint once it has answered (loadData).
  */
 async function loadContactsForDashboard() {
   const res = await loadScopedContacts({ preview: 20 });
@@ -122,7 +127,7 @@ export default function Dashboard() {
       everyDeal
         ? _listDocs("Deal").then((rows) => ({ rows, error: null, failed: 0 }), (error) => ({ rows: [], error, failed: 1 }))
         : Promise.resolve(null),
-      newestScoped("Activity", 100).catch(() => []),
+      newestScopedActivities(100).catch(() => []),
       _listDocs("Pipeline").catch(() => []),
       _listDocs("SubAccount").catch(() => []),
     ]).then(async ([c, dealRead, a, p, s]) => {
@@ -162,7 +167,20 @@ export default function Dashboard() {
         activitiesList = activitiesList.filter((item) => scopedSubAccountIds.has(item.sub_account_id));
       }
 
-      setContactNumbers({ ...c, contacts: [...contactsList].sort(byNewest(CREATED_FIELDS)), total: c.complete ? contactsList.length : c.total });
+      // Sub-accounts on the VPS: their headline numbers come from the VPS (GET /v1/agencies/:id/dashboard), the
+      // Firestore aggregations below cover only the others; the two are added up (src/lib/agencyScopeModel.js).
+      const { firestore: fsIds, vps: vpsIds } = splitAccounts(subAccsList.map((acc) => acc.id), accountOnVps);
+      const viewedAgency = user?.isPlatformAdmin ? activeAgencyId || "all" : user?.agency_id || activeAgencyId || "all";
+      const vpsDash = vpsIds.length
+        ? await loadVpsAgencyDashboard(viewedAgency, vpsIds).catch((err) => {
+          console.warn("Dashboard: numbers of the sub-accounts on the new servers could not be loaded:", err?.code || err?.message);
+          return null;
+        })
+        : null;
+      const vpsCreated = vpsDash ? { current: vpsDash.totals.contacts.new30, previous: vpsDash.totals.contacts.prev30 } : null;
+      const created = c.complete || !vpsIds.length ? c.created : addPeriods(c.created, vpsCreated);
+
+      setContactNumbers({ ...c, created, contacts: [...contactsList].sort(byNewest(CREATED_FIELDS)), total: c.complete ? contactsList.length : c.total });
       setDeals([...dealsList].sort(byNewest(["updated_at", "updated_date", ...CREATED_FIELDS])));
       setActivities([...activitiesList].sort(byNewest(CREATED_FIELDS)).slice(0, 100));
       setPipelines(pipelinesList);
@@ -172,8 +190,10 @@ export default function Dashboard() {
       const globalScope = Boolean(user?.isPlatformAdmin && !activeAgencyId);
       const scopeIds = subAccsList.map((acc) => acc.id);
       setServerTotals(null);
-      loadServerTotals(globalScope ? null : scopeIds, { withDeals: everyDeal || !anyRestricted(user, scopeIds) })
-        .then(setServerTotals)
+      // A VPS part that could not be loaded leaves the totals to the loaded records (which include the VPS ones).
+      if (vpsIds.length && !vpsDash) return;
+      loadServerTotals(globalScope && !vpsIds.length ? null : fsIds, { withDeals: everyDeal || !anyRestricted(user, scopeIds) })
+        .then((fs) => setServerTotals(dashboardTotals(fs, vpsDash?.totals || null)))
         .catch((err) => console.warn("Dashboard totals aggregation failed; using loaded records:", err?.code || err?.message));
     });
   };

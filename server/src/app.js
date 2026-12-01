@@ -47,7 +47,7 @@ import { genReqId, installHttpSecurity, logSerializers } from "./lib/httpSecurit
 import { createBackendConfig } from "./ops/status.js";
 import { opsAdminRoutes, opsPublicRoutes } from "./ops/routes.js";
 import { cspAdminRoutes, cspPublicRoutes } from "./ops/csp.js";
-import { recordRoutes } from "./records/routes.js";
+import { recordRoutes, recordDoc } from "./records/routes.js";
 import { supportRoutes } from "./support/index.js";
 import { opportunityHistoryRoutes } from "./records/opportunityHistory.js";
 import { activityRoutes } from "./records/activities.js";
@@ -201,6 +201,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   }
 
   const VIEW = { module: "contacts", action: "view" };
+  /** bulkActionModel.RUNNING_STATUSES (src/lib): a browser-run BulkAction record still going. */
+  const BULK_RUNNING = ["queued", "preparing", "scheduled", "in_progress", "paused"];
   const tx = (ctx, fn) => withTx(pool, ctx.actor, fn);
   const expected = (req) => (req.headers["if-match"] ? Number(String(req.headers["if-match"]).replace(/\W/g, "")) : null);
 
@@ -825,6 +827,32 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       if (!accountId) throw new HttpError(404, "not-found", "Bulk action not found.");
       const ctx = await guard(req, accountId, VIEW);
       return { job: jobs.jobDoc(await jobs.getJob(pool, ctx.accountId, req.params.jobId)) };
+    });
+
+    /**
+     * The caller's own bulk actions still running, in EVERY sub-account on PostgreSQL (the header indicator): server
+     * jobs (jobs table) and browser-run trackers (account records `BulkAction`), newest first, at most 30. Only
+     * sub-accounts the caller can still open count (same check as every /v1/accounts route).
+     */
+    api.get("/me/running-bulk-actions", async (req) => {
+      const [jobRows, recordRows] = await Promise.all([
+        pool.query(`SELECT * FROM jobs WHERE created_by_uid = $1 AND status = ANY ($2::text[]) ORDER BY created_at DESC LIMIT 30`, [req.uid, jobs.RUNNING]),
+        pool.query(`SELECT * FROM account_records WHERE collection = 'BulkAction' AND doc->>'created_by_uid' = $1 AND doc->>'status' = ANY ($2::text[]) ORDER BY created_at DESC LIMIT 30`, [req.uid, BULK_RUNNING]),
+      ]);
+      const allowed = new Map();
+      const mayOpen = async (accountId) => {
+        if (!allowed.has(accountId)) {
+          allowed.set(accountId, (async () => {
+            const { profile, subAccount } = await identity.loadAccess(req.uid, String(accountId));
+            return checkActiveUser(req.token, profile).ok && checkAccountAccess({ uid: req.uid, profile, accountId: String(accountId), subAccount }).ok;
+          })().catch(() => false));
+        }
+        return allowed.get(accountId);
+      };
+      const docs = [...jobRows.rows.map(jobs.jobDoc), ...recordRows.rows.map(recordDoc)];
+      const ok = await Promise.all(docs.map((d) => mayOpen(d.sub_account_id)));
+      const actions = docs.filter((_, i) => ok[i]).sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).slice(0, 30);
+      return { actions };
     });
 
     /* live updates */
