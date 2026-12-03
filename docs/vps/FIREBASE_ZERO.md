@@ -1,8 +1,9 @@
-# Firebase-zero: callables, Storage, URLs and webhooks
+# Firebase-zero: callables, Storage, push, inbound e-mail, URLs and webhooks
 
-Goal: Firebase is used for **Authentication only**. No Cloud Functions, no Firebase Storage, no Firestore (Firestore is
-the other Firebase-zero port). This page covers the callables, file storage, hard-coded Firebase URLs and the
-webhooks / OAuth callbacks that third parties call (branch `firebase-zero-callables`).
+Goal: Firebase is used for **Authentication only** (sign-in and ID tokens). No Cloud Functions, no Firebase Storage, no
+Firebase Cloud Messaging, no Firestore. This page covers the callables, file storage, browser push, inbound e-mail,
+hard-coded Firebase URLs and the webhooks / OAuth callbacks that third parties call (branches
+`firebase-zero-callables`, then `firebase-zero-leftovers`).
 
 Assumption: every sub-account is served by the VPS (`/v1/public/backend-config` → `pgAccounts: ["*"]`). The web app no
 longer falls back to a Cloud Function for a sub-account "still on Firebase".
@@ -12,22 +13,32 @@ longer falls back to a Cloud Function for a sub-account "still on Firebase".
 * `src/lib/callable.js` keeps the `httpsCallable(functions, name)` signature, but every call goes to the VPS API:
   tenancy callables through `src/lib/tenancyApi.js`; callables with a REST counterpart to that route; everything else
   `POST <VITE_CRM_API_URL>/v1/callables/<name>` with the Firebase payload (`src/lib/callableRoutesModel.js`).
-* `FIREBASE_LEFTOVERS` (same file) lists the callables the VPS does not answer yet. Only these still reach a Cloud
-  Function, through `src/lib/firebaseLeftovers.js` (loaded on first use; the only file that imports
-  `firebase/functions`). Owners delete their names when their port lands; when the list is empty, delete the file.
-* `src/lib/firebase.js` no longer sets up Functions or Storage (`functions` is a `null` placeholder for the call sites).
-* Guard: `tests/firebase-zero-guard.test.js` fails when a `src/` file (or the chat widget in `public/widget/`) imports
-  `firebase/functions` / `firebase/storage` or names `cloudfunctions.net`. Allowlist: `src/lib/firebaseLeftovers.js`
-  only.
+* `FIREBASE_LEFTOVERS` (same file) lists the callables the VPS does not answer yet: **only the auth admin callables of
+  agent z1** now. Only these still reach a Cloud Function, through `src/lib/firebaseLeftovers.js` (loaded on first use;
+  the only file that imports `firebase/functions`). When z1's port lands the list is empty: delete the file.
+* `src/lib/firebase.js` sets up **Authentication only** (`firebase/auth` on the app of `src/lib/firebaseApp.js`, which
+  also starts App Check when the build has a site key). `functions` is a `null` placeholder for the call sites. `db` is
+  only re-exported from `src/lib/firestoreLegacy.js` for the screens the Firestore port has not moved yet (below).
+* Guard: `tests/firebase-zero-guard.test.js`. Every `src/` file and the chat widget may import `firebase/app` and
+  `firebase/auth`; anything else fails: `firebase/firestore`, `firebase/functions`, `firebase/storage`,
+  `firebase/messaging`, any other Firebase module (static, dynamic or `require`), the Firebase CDN, a `cloudfunctions.net`
+  address, or a `FIREBASE_LEFTOVERS` name that is not one of z1's auth callables. Exceptions, each named in the test:
+  `src/lib/firebaseLeftovers.js` (`firebase/functions`, z1's auth callables only), `src/lib/appCheck.js`
+  (`firebase/app-check`, App Check for Authentication) and `FIRESTORE_PORT`, a frozen list of the files that still
+  import `firebase/firestore`: it may only shrink (a file that stops importing Firestore must be taken off; a new file
+  fails).
 
 ### Still on Firebase
 
 | Callables | Owner | Why |
 | --- | --- | --- |
 | authConfig, authEmail, passwordReset, requestPasswordReset, bootstrapFirstAdmin, sendOtp, verifyOtp, linkPhoneNumber, revokeMySessions, and the `/auth/otp/send`, `/auth/otp/verify` endpoints | auth admin (agent z1) | need Firebase Authentication **admin** on the VPS (custom tokens, user updates, revoking sessions) |
-| pushDevice (+ the push trigger) | not ported | browser push is Firebase Cloud Messaging; replacing it means Web Push (VAPID): a decision for the owner |
-| platformHealth, agencyAffiliate | not ported | Platform Settings > Overview facts and the affiliate program |
-| mediaZip | not ported | "Download as zip" in Media Storage answers "not on the new server yet" |
+| Firestore reads / writes of 97 screens and libraries (`FIRESTORE_PORT` in `tests/firebase-zero-guard.test.js`, through `src/lib/firestoreLegacy.js`) | the Firestore port | most of them only take their Firestore branch for a sub-account not on the VPS (`accountOnVps`); the agency / platform screens among them still read Firestore. Not part of the leftovers port (see "What is left" at the end) |
+
+Ported in `firebase-zero-leftovers` (sections 6 to 8): `pushDevice` + the push trigger (Web Push / VAPID),
+`platformHealth`, `agencyAffiliate`, `mediaZip`, sending through a connected Gmail / Outlook mailbox, the mailbox inbox
+sync and token refresh, `/webhooks/ses-inbound`, `/webhooks/email-inbound`, `/webhooks/sendgrid-events`. The website
+chat window (`public/widget/frame.js`) no longer contains the Firebase SDK either (it always used the VPS chat API).
 
 The bulk messaging and CRM basics callables (bulkJobs, contactsQuery, controlBulkAction, startBulkMessage,
 sendBulkTestEmail, crmListAssignees, mergeContacts, migrateOpportunities, crmListContactPayments) are gone from the
@@ -70,10 +81,13 @@ VPS routes through `tests/integration/store-api.mjs` (a small fake of the VPS re
 | member portal callables | always the VPS (`src/lib/portalFirebase.js`; Firebase Auth only for the member sign-in) |
 | everything else the app calls | was already on the VPS as `/v1/callables/<name>` (tenancy, apps, support, ideas, billing, payments, documents, AI agents, Meta, WhatsApp, Social Planner, lead ads, email identities, recordings, SMS settings) |
 
-Not ported here (documented gaps): sending an e-mail **through** a connected Gmail / Outlook mailbox (the VPS sends from
-the workspace's SES sender and records `mailbox_skipped`; conversations / email send path), and the mailbox background
-sync (skeleton, `MAILBOX_SYNC_ENABLED`). Existing Firestore `MailboxConnection` records are not copied (their tokens
-are sealed with the Functions' key): people reconnect Gmail / Outlook once.
+| pushDevice | **new**: `POST /v1/callables/pushDevice` (`server/src/push`): `config` / `register` / `unregister` / `status` / `test` (section 6) |
+| platformHealth | **new**: `POST /v1/callables/platformHealth` (`server/src/ops/platformHealth.js`), platform admins, same answer shape as `functions/src/agency/health.js` |
+| agencyAffiliate | **new**: `POST /v1/callables/agencyAffiliate` (same file): `{ code, link, signups, total, active }`, agency owner / platform admin |
+| mediaZip | **new**: `POST /v1/callables/mediaZip` (`server/src/files/mediaZip.js`): `{ url, file_name, size_bytes, files, missing }`; the link (`GET /v1/media-zips/:id?exp=&sig=`, 1 hour) streams the zip from the VPS file store, nothing is copied |
+
+Existing Firestore `MailboxConnection` records are not copied (their tokens are sealed with the Functions' key): people
+reconnect Gmail / Outlook once (section 7).
 
 ## 2. Files (Firebase Storage → VPS file store)
 
@@ -125,8 +139,9 @@ Env: `KEY` (ssh key, default `~/.ssh/nirantar_vps_ed25519`), `HOST` (default `de
 ## 4. Webhooks and OAuth callbacks: re-register at the providers
 
 `<host>` = `crm.inasuitcase.com`. Caddy (`deploy/vps/caddy/Caddyfile`, `app_site`, used by the technical host AND the
-brand hosts) now also answers the old Firebase Hosting paths `/oauth/mailbox/callback`, `/oauth/calendar/callback` and
-`/webhooks/ses-events`, so for those only the **host** changes.
+brand hosts) now also answers the old Firebase Hosting paths `/oauth/mailbox/callback`, `/oauth/calendar/callback`,
+`/webhooks/ses-events`, `/webhooks/ses-inbound`, `/webhooks/email-inbound` (query string kept) and
+`/webhooks/sendgrid-events`, so for those only the **host** changes.
 
 | Provider | Where to change it | New URL |
 | --- | --- | --- |
@@ -139,21 +154,119 @@ brand hosts) now also answers the old Firebase Hosting paths `/oauth/mailbox/cal
 | Razorpay | dashboard.razorpay.com → Account & Settings → Webhooks (Test and Live) | `https://<host>/api/v1/hooks/payments/razorpay` (events payment.captured, order.paid, payment.failed, refund.processed). Platform-billing Razorpay charges are not wired on the VPS yet (docs/vps/BILLING.md) |
 | Stripe (legacy) | dashboard.stripe.com → Developers → Webhooks | **delete** the endpoint `https://us-central1-nirantarcrm.cloudfunctions.net/stripeWebhook` (Razorpay replaces Stripe; the VPS has no Stripe webhook) |
 | Amazon SNS (SES events) | AWS console → SNS → the events topic (`nirantar-ses-events`) → Subscriptions → create HTTPS subscription; delete the cloudfunctions / web.app one | `https://<host>/api/hooks/ses-events` (or `https://<host>/webhooks/ses-events`); add the topic ARN to `SES_SNS_TOPIC_ARNS` |
-| Amazon SES receiving (`/webhooks/ses-inbound`) | SES → Email receiving → rule set → the SNS topic subscription | **not on the VPS yet** (inbound e-mail replies → conversations port): leave on Firebase until that port lands |
-| SendGrid inbound parse / event webhook (`/webhooks/email-inbound`, `/webhooks/sendgrid-events`) | app.sendgrid.com → Settings → Inbound Parse / Mail Settings → Event Webhook | **not on the VPS** (SendGrid is not a VPS carrier); switch them off when the workspaces using SendGrid move to SES |
+| Amazon SES receiving (`/webhooks/ses-inbound`) | AWS console → SNS → the inbound topic (the one the SES receipt rule publishes to) → Subscriptions → create HTTPS subscription; delete the cloudfunctions / web.app one | `https://<host>/webhooks/ses-inbound` (Caddy → `/hooks/ses-inbound`); set `SES_INBOUND_TOPIC_ARN` to the topic ARN first, the subscription confirms itself |
+| SendGrid Inbound Parse (`/webhooks/email-inbound`) | app.sendgrid.com → Settings → Inbound Parse → the host of the inbound domain → Destination URL ("POST the raw, full MIME message" OFF) | `https://<host>/webhooks/email-inbound?key=<INBOUND_EMAIL_WEBHOOK_KEY>` (only when the inbound domain's MX points at SendGrid instead of SES) |
+| SendGrid Event Webhook (`/webhooks/sendgrid-events`) | app.sendgrid.com → Settings → Mail Settings → Event Webhook (each SendGrid account a workspace connected) → HTTP Post URL; Signed Event Webhook ON | `https://<host>/webhooks/sendgrid-events`; copy the verification key into `SENDGRID_WEBHOOK_PUBLIC_KEY` (comma separated for several accounts) |
 | Twilio (SMS / voice) | console.twilio.com → Phone Numbers → each number, and the TwiML App | `https://<host>/webhooks/sms-inbound`, `/webhooks/message-status`, `/webhooks/voice-inbound`, TwiML App voice URL `https://<host>/webhooks/voice-outbound` — or the per-sub-account "Repair webhooks" button (`/v1/accounts/:a/phone/webhooks/repair`) |
 | MSG91 | MSG91 panel → delivery report URL | `https://<host>/api/v1/hooks/msg91?...` (unchanged, already VPS) |
 | Public forms / sites / REST API | nothing to re-register: `/api/submitForm`, `/api/sitesPublic/*`, `/s/*`, `/api/v1/contacts...` are served by the VPS on every host | — |
 | Sign-in with phone OTP (`/auth/otp/send`, `/auth/otp/verify`) | — | **still Firebase** until the auth-admin port (z1) lands |
 
-## 5. Server settings (`/etc/nirantar/api.env`)
+## 5. Server settings (`/etc/nirantar/api.env`, also `staging-api.env`)
 
-* Mailboxes: `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `MICROSOFT_OAUTH_CLIENT_ID`,
-  `MICROSOFT_OAUTH_CLIENT_SECRET`, `MICROSOFT_OAUTH_TENANT` (default `common`), `MAILBOX_OAUTH_REDIRECT_URI`
-  (default `PUBLIC_API_URL` + `/hooks/mailbox/callback`), `CREDENTIALS_KEY` (seals the tokens), `CORS_ORIGINS` /
-  `APP_ALLOWED_ORIGINS` (where the callback may send the browser back).
-* Platform email (Platform Settings > Email reads them; changes happen here): `AWS_ROLE_ARN` +
-  `AWS_WEB_IDENTITY_TOKEN_FILE` or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, `SES_REGION`, `EMAIL_FROM`,
-  `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARNS`.
-* Agency default Twilio: browser-calling setup needs `TWILIO_WRITES=on` and an https `PUBLIC_BASE_URL`, as for
-  sub-accounts.
+Every variable the Firebase-zero ports read (restart the api + worker containers after a change). `server/.env.example`
+lists them too. Never commit a value.
+
+| Variable | Needed for | Notes |
+| --- | --- | --- |
+| `PUBLIC_API_URL`, `PUBLIC_BASE_URL`, `CORS_ORIGINS` / `APP_ALLOWED_ORIGINS` / `APP_ORIGIN` | links, OAuth callbacks, return URLs | already set by `init-secrets.sh` |
+| `CREDENTIALS_KEY` (+ `CREDENTIALS_KEY_OLD` while rotating) | mailbox tokens, Twilio / SES / SendGrid keys stored in PostgreSQL | already set; never overwrite |
+| `STREAM_SECRET` or `FILES_SIGNING_SECRET` | signed file links, the Media Storage zip link | already set |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Gmail connect / send / sync | the Web OAuth client of the Google Cloud project |
+| `MICROSOFT_OAUTH_CLIENT_ID`, `MICROSOFT_OAUTH_CLIENT_SECRET`, `MICROSOFT_OAUTH_TENANT` (default `common`) | Outlook connect / send / sync | the Entra app registration |
+| `MAILBOX_OAUTH_REDIRECT_URI` | both mailbox providers | default `PUBLIC_API_URL` + `/hooks/mailbox/callback`; use `https://<host>/oauth/mailbox/callback` if that is what is registered |
+| `MAILBOX_SYNC_ENABLED` | the inbox sync job | on by default when a provider is configured; `false` switches only the sync off |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | browser push | generated by `deploy/vps/init-secrets.sh` (or `cd server && npm run vapid:keys`); subject `mailto:<platform owner>` (`VAPID_CONTACT=` when running the script); keep the pair |
+| `WEB_PUSH_EXTRA_HOSTS` | browser push | optional: extra push-service hosts (comma separated) besides FCM, Mozilla, Apple and Windows |
+| `SES_INBOUND_DOMAIN` (or `INBOUND_EMAIL_DOMAIN`) | reply+ addresses, SES / SendGrid inbound | the domain whose MX points at SES receiving (the value the Firebase platform record had in `ses.inbound_domain`) |
+| `SES_INBOUND_TOPIC_ARN` | `/webhooks/ses-inbound` | the only topic accepted |
+| `SES_INBOUND_BUCKET` | `/webhooks/ses-inbound` (S3 action) | the bucket the receipt rule writes to; the VPS AWS identity needs `s3:GetObject` on it |
+| `SES_REGION` | sending, and the inbound bucket region when the topic ARN has none | default `ap-southeast-2` |
+| `INBOUND_EMAIL_WEBHOOK_KEY` | reply+ route tokens, SendGrid Inbound Parse `?key=` | **the value the Cloud Functions had** (Secret Manager / functions env): with it, replies to mail the Functions sent are routed without importing `EmailReplyRoute` |
+| `SENDGRID_WEBHOOK_PUBLIC_KEY` | `/webhooks/sendgrid-events` | verification key(s) of the Signed Event Webhook, comma separated; without it events are refused |
+| `AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE`, or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | SES sending, platform email, the inbound S3 read | as before |
+| `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARNS` | platform email (Platform Settings > Email reads them) | as before |
+| `TWILIO_WRITES=on`, https `PUBLIC_BASE_URL` | agency default Twilio browser calling | as for sub-accounts |
+| `ANTHROPIC_API_KEY`, `BILLING_PROVIDER`, `RAZORPAY_KEY_ID` | facts shown by Platform Settings > Overview (`platformHealth`) | read only |
+
+## 6. Browser push (Web Push / VAPID instead of Firebase Cloud Messaging)
+
+* Server: `server/src/push/webPush.js` (VAPID JWT ES256 + RFC 8291 aes128gcm encryption on `node:crypto`, no new
+  dependency; only https endpoints of the browsers' push services are accepted), `server/src/push/index.js` (the
+  `pushDevice` callable, table `push_subscriptions`, migration `999zb_firebase_zero_leftovers.sql`).
+* Same triggers as the bell: the worker (`startPushWorker`, every 5 s) takes every `staff_notifications` row of the last
+  hour that was not pushed yet (`pushed_at`), whoever wrote it (workflows, conversations, forms, billing, admin, ...),
+  and sends it to its owner's browsers unless the owner's switches say no (`Users.notifications`: `in_app`, `push`,
+  `push_<group>`; the groups of `functions/src/push/prefs.js`). Browsers the push service reports gone (404 / 410) are
+  removed; browsers unused for 270 days are dropped; at most 10 per person.
+* Browser: `src/lib/push/pushClient.js` fetches the public key from the API, subscribes with `PushManager`, registers
+  the subscription; the service worker (`src/lib/pwa/serviceWorkerSource.js`) already shows `{ data }` messages and
+  handles `notificationclick`. Browsers that had push on with FCM are moved to Web Push at the next app start.
+* Firebase console: nothing to do (Cloud Messaging is no longer used; `VITE_FCM_VAPID_KEY` is not read any more).
+
+## 7. Connected Gmail / Outlook mailboxes
+
+* Send (`server/src/email/mailboxMail.js`): the conversation composer sends through the person's mailbox (the chosen
+  `mailboxProvider`, else their default connected mailbox) unless `transport` is `workspace` / `sendgrid`; workflow email
+  steps send through the workflow owner's mailbox while the owner still has access (unless the step picked a service
+  transport; a chosen mailbox that is gone falls back to the workspace sender). Gmail `users.messages.send` (raw MIME,
+  media upload with attachments), Microsoft Graph `/me/sendMail` (`saveToSentItems`, 3 MB of attachments).
+* Tokens: the sealed access token while it has 5 minutes left, else a refresh (a rotated refresh token is stored);
+  `invalid_grant` / `unauthorized_client` / `interaction_required` marks the mailbox "needs reconnect" (My Profile).
+* Inbox sync (`server/src/email/mailboxSync.js`, worker job in `startEmailWorker`, every minute): one worker per mailbox
+  (`sync_lease_until`), each mailbox every 2 minutes at most. Gmail: cursor = `historyId` (`users.history.list`,
+  `messageAdded` + `INBOX`; first run = the profile's historyId + inbox mail of the last day; an expired cursor starts
+  again). Outlook: cursor = the Graph delta link of the inbox (first run: the last day). Mail from a contact of a
+  sub-account the owner can open becomes an inbound e-mail in that contact's conversation (deduped by Message-ID).
+* Reply-To on workspace e-mail: `reply+<token>@<SES_INBOUND_DOMAIN>` (route in `email_reply_routes`); mailbox e-mail is
+  answered into the mailbox, where the sync picks it up (as on Firebase).
+
+## 8. Inbound e-mail and SendGrid events
+
+* `/webhooks/ses-inbound` (`server/src/email/inbound.js`): SNS signature checked (`verifySnsSignature`, certificate
+  host and region checked), only `SES_INBOUND_TOPIC_ARN`, only mail for the inbound domain; subscription confirmation
+  only towards `sns.<region>.amazonaws.com` of that topic. S3 action (read with SigV4 from `SES_INBOUND_BUCKET`, up to
+  40 MB) or SNS action (content in the notification). Spam / virus verdicts dropped, unverified senders marked, each SES
+  message claimed once (`email_inbound_seen`, pruned after 7 days). Attachments go to
+  `accounts/<a>/conversations/inbound/...` in the VPS file store.
+* `/webhooks/email-inbound`: SendGrid Inbound Parse (multipart), `?key=` when `INBOUND_EMAIL_WEBHOOK_KEY` is set.
+* Reply routes: a `reply+<token>` without a row (mail the Cloud Functions sent) is found from the sender's address (the
+  contact whose HMAC token it is), so the Firestore `EmailReplyRoute` collection does not need importing as long as
+  `INBOUND_EMAIL_WEBHOOK_KEY` keeps its Firebase value.
+* `/webhooks/sendgrid-events` (`server/src/email/sendgridEvents.js`): ECDSA signature over timestamp + body (10 minutes
+  skew), events normalized to the SES event shape and applied by the same `applyEvent` (recipient rows, campaign
+  counters, DND / suppression, receipts).
+
+## 9. Provider console changes (owner checklist)
+
+1. **Google Cloud** (project of the Gmail OAuth client): Gmail API enabled; OAuth consent screen scopes `gmail.send`
+   and `gmail.modify` (sync reads the inbox; restricted scope: Google verification is needed for external users);
+   redirect URI as in section 4.
+2. **Microsoft Entra**: API permissions (delegated) `offline_access`, `openid`, `email`, `Mail.ReadWrite`, `Mail.Send`
+   (admin consent where the tenant requires it); redirect URI as in section 4.
+3. **AWS**: SES receiving rule set (active) for the inbound domain with an S3 action into `SES_INBOUND_BUCKET` and an
+   SNS notification to the inbound topic; HTTPS subscription `https://<host>/webhooks/ses-inbound` on that topic (remove
+   the Firebase one); the VPS AWS identity (role or keys) gets `s3:GetObject` on the bucket. The SES events topic as in
+   section 4.
+4. **SendGrid** (only for workspaces that connected their own SendGrid key): Event Webhook URL + Signed Event Webhook
+   (copy the verification key to `SENDGRID_WEBHOOK_PUBLIC_KEY`); Inbound Parse URL only if a domain receives through
+   SendGrid.
+5. **Firebase**: nothing new. Cloud Messaging, Functions and Storage are no longer used by the web app (z1's auth
+   callables and the Firestore port's screens are the exceptions listed above); Authentication stays.
+
+## 10. What is left, and what only a real provider can verify
+
+Left on Firebase:
+* agent z1 (tenancy, users and auth admin): `authConfig`, `authEmail`, `passwordReset`, `requestPasswordReset`,
+  `bootstrapFirstAdmin`, `sendOtp`, `verifyOtp`, `linkPhoneNumber`, `revokeMySessions`, `/auth/otp/send`,
+  `/auth/otp/verify` (FIREBASE_LEFTOVERS, `src/lib/firebaseLeftovers.js`);
+* the Firestore port: the 97 files of `FIRESTORE_PORT` still import `firebase/firestore` (through
+  `src/lib/firestoreLegacy.js`). Many only use Firestore for a sub-account that is not on the VPS; the agency /
+  platform screens among them (bell, Team, agencies, platform pages, settings) still read Firestore and need VPS routes.
+* Firebase Authentication itself (sign-in, ID tokens, App Check for it when a site key is set).
+
+Tested with fakes only (needs the real provider once deployed): delivery through FCM / Mozilla / Apple / Windows push
+services (the encryption and VAPID JWT are checked against the RFC algorithm, not against a live service; iOS needs the
+Home Screen app); Gmail / Graph send, token refresh and the history / delta sync against real accounts (and Google's
+verification for `gmail.modify`); SES receiving through SNS + S3 (real SNS certificates, the bucket policy, the SigV4 S3
+read); SendGrid Inbound Parse and the Signed Event Webhook with a real key; the Media Storage zip with large real files.
