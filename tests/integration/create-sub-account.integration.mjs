@@ -236,6 +236,56 @@ await click(btn('Next'));
 check('review says the owner is not invited', text().includes('Invite the owner') && text().includes('No') && text().includes('A blank account'));
 await click(btn('Create'));
 check('not invited: main e-mail kept, no owner_email, no snapshot', seen.create.account.email === 'boss@quiet.example' && !('owner_email' in seen.create.account) && seen.create.snapshot === null, JSON.stringify(seen.create));
+
+/* ================================================================ fixes from the live test (2026-12-03) ==== */
+const { deletionBannerText } = await server.ssrLoadModule('/src/lib/dataRightsModel.js');
+seen.open = false; await render();
+let made = null;
+await act(async () => {
+  root.render(h(Wizard, {
+    open: true, onOpenChange: () => {}, snapshots, canUseSnapshots: true, defaultTimezone: 'Asia/Kolkata', agencyId: 'gig',
+    agencies: [{ id: 'gig', name: 'GiG Infotech Pty Ltd' }, { id: 'sagar', name: "Sagar's Agency" }],
+    onCreate: async (x) => { made = x; return { id: 'N2', name: x.account.name }; },
+  }));
+});
+await settle();
+await click(btn('Continue with a blank account'), 'blank');
+check('agency: defaults to the header agency', document.getElementById('cw-agency')?.value === 'gig');
+await setValue(document.getElementById('cw-agency'), 'sagar');
+await setValue(document.getElementById('cw-name'), 'Agency pick');
+// a page re-render (new header agency / profile refresh) while the wizard is open must not reset the pick
+await act(async () => {
+  root.render(h(Wizard, {
+    open: true, onOpenChange: () => {}, snapshots, canUseSnapshots: true, defaultTimezone: 'Asia/Kolkata', agencyId: 'other-header-agency',
+    agencies: [{ id: 'gig', name: 'GiG Infotech Pty Ltd' }, { id: 'sagar', name: "Sagar's Agency" }],
+    onCreate: async (x) => { made = x; return { id: 'N2', name: x.account.name }; },
+  }));
+});
+await settle();
+check('agency: a page re-render keeps the pick', document.getElementById('cw-agency')?.value === 'sagar' && document.getElementById('cw-name')?.value === 'Agency pick');
+await click(btn('Next'), 'to details');
+const flagText = () => document.getElementById('cw-phone')?.parentElement.querySelector('select[aria-label="Country Code"]')?.value || '';
+check('business phone starts in the default country', flagText() === 'IN', flagText());
+await setValue(document.getElementById('cw-country'), 'United States');
+check('business phone follows the chosen country (US +1)', flagText() === 'US', flagText());
+await setValue(document.getElementById('cw-phone'), '2125550100');
+await setValue(document.getElementById('cw-country'), 'Australia');
+check('a typed number moves with the country until a code is picked', flagText() === 'AU', flagText());
+await setValue(document.getElementById('cw-phone').parentElement.querySelector('select[aria-label="Country Code"]'), 'GB');
+await setValue(document.getElementById('cw-country'), 'Canada');
+check('a code the person picked is kept', flagText() === 'GB', flagText());
+await click(btn('Next'), 'to owner');
+await setValue(document.getElementById('cw-email'), 'a@b.example');
+await click(btn('Next'), 'to review');
+check('review shows the chosen agency', text().includes("Agency Sagar's Agency") || (text().includes('Agency') && text().includes("Sagar's Agency")), text().slice(0, 300));
+await click(btn('Create'), 'create');
+check('Create sends the chosen agency', made?.agencyId === 'sagar' && made?.form?.agency_id === 'sagar' && made?.account?.agency_id === 'sagar', JSON.stringify({ a: made?.agencyId, f: made?.form?.agency_id }));
+check('the business phone sent has the picked code', made?.account?.phone === '+442125550100', made?.account?.phone);
+
+const NOW = Date.parse('2026-12-03T10:00:00Z');
+check('delete banner: the real purge date and time left', /will be permanently deleted on 4 Dec 2026, 10:00 am \(in 24 hours\)\./i.test(deletionBannerText('Test - delete me', '2026-12-04T10:00:00Z', { now: NOW, timeZone: 'UTC' })), deletionBannerText('Test - delete me', '2026-12-04T10:00:00Z', { now: NOW, timeZone: 'UTC' }));
+check('delete banner: never "on (now)" without a purge time', !/\(now\)|on \(/.test(deletionBannerText('X', undefined, { now: NOW })) && /24 hours after/.test(deletionBannerText('X', undefined, { requestedAt: '2026-12-03T09:00:00Z', now: NOW, timeZone: 'UTC' })));
+check('delete banner: a passed purge time says it is being deleted', /is being permanently deleted/.test(deletionBannerText('X', '2026-12-03T09:00:00Z', { now: NOW, timeZone: 'UTC' })));
 await act(async () => root.unmount());
 
 const unexpected = errors.filter((e) => !/not wrapped in act|Warning: |useLayoutEffect|React Router Future Flag|Missing `Description`|DialogContent/.test(e));

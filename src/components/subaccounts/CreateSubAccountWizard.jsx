@@ -116,7 +116,10 @@ export default function CreateSubAccountWizard({
     if (!open) return;
     setStage("start"); setSnapshotId(""); setBrowseAll(false); setStep(0); setErrors({}); setCreated(null); setSaving(false);
     setForm(emptyWizard({ timezone: defaultTimezone, agencyId }));
-  }, [open, defaultTimezone, agencyId]);
+    // Only when the dialog opens: a re-render of the page (a new header agency, a profile refresh) must never reset
+    // what the person picked, above all the Agency field.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const groups = useMemo(() => snapshotGroups(snapshots.items), [snapshots.items]);
   const snapshot = (snapshots.items || []).find((s) => s.id === snapshotId) || null;
@@ -135,14 +138,15 @@ export default function CreateSubAccountWizard({
   }, [stage, step]);
 
   const key = WIZARD_STEPS[step].key;
+  const agencyErrors = () => (agencies.length ? stepErrors("agency", form) : {});
   const next = () => {
-    const e = stepErrors(key, form);
+    const e = { ...stepErrors(key, form), ...(key === "name" ? agencyErrors() : {}) };
     setErrors(e);
     if (Object.keys(e).length) return;
     setStep((s) => Math.min(s + 1, WIZARD_STEPS.length - 1));
   };
   const submit = async () => {
-    const e = stepErrors("review", form);
+    const e = { ...stepErrors("review", form), ...agencyErrors() };
     setErrors(e);
     if (Object.keys(e).length) {
       const first = WIZARD_STEPS.findIndex((s) => Object.keys(stepErrors(s.key, form)).length);
@@ -151,7 +155,8 @@ export default function CreateSubAccountWizard({
     }
     setSaving(true);
     try {
-      const res = await onCreate({ form, account: accountPayload(form), snapshot });
+      // The Agency field is the source of truth for where the sub-account goes (platform admins pick it here).
+      const res = await onCreate({ form, agencyId: form.agency_id || "", account: accountPayload(form), snapshot });
       if (res?.id) { setCreated(res); setStage("done"); }
     } catch {
       /* onCreate showed the error */
@@ -255,9 +260,10 @@ export default function CreateSubAccountWizard({
                     </Field>
                   ) : null}
                   {agencies.length > 0 ? (
-                    <Field label="Agency" required>
+                    <Field label="Agency" required error={errors.agency_id}>
                       <NativeSelect id="cw-agency" value={form.agency_id} onChange={set("agency_id")}>
-                        {agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                        {!agencies.some((a) => a.id === form.agency_id) ? <option value="">Select an agency</option> : null}
+                        {agencies.map((a) => <option key={a.id} value={a.id}>{a.name || a.id}</option>)}
                       </NativeSelect>
                     </Field>
                   ) : null}
@@ -320,7 +326,7 @@ export default function CreateSubAccountWizard({
               {key === "review" && (
                 <div className="max-w-2xl space-y-4">
                   <dl className="divide-y divide-line rounded-lg border border-line">
-                    {reviewRows(form).map(([k, v]) => (
+                    {reviewRows(form, { agencyName: agencies.length ? (agencies.find((a) => a.id === form.agency_id)?.name || form.agency_id) : "" }).map(([k, v]) => (
                       <div key={k} className="grid grid-cols-[160px_minmax(0,1fr)] gap-3 px-4 py-2.5 text-[13px]">
                         <dt className="text-ink-3">{k}</dt>
                         <dd className="break-words text-ink">{v}</dd>
