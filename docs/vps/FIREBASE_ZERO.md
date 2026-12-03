@@ -24,8 +24,8 @@ longer falls back to a Cloud Function for a sub-account "still on Firebase".
 
 | Callables | Owner | Why |
 | --- | --- | --- |
-| authConfig, authEmail, passwordReset, requestPasswordReset, bootstrapFirstAdmin, sendOtp, verifyOtp, linkPhoneNumber, revokeMySessions, and the `/auth/otp/send`, `/auth/otp/verify` endpoints | auth admin (agent z1) | need Firebase Authentication **admin** on the VPS (custom tokens, user updates, revoking sessions) |
-| pushDevice (+ the push trigger) | not ported | browser push is Firebase Cloud Messaging; replacing it means Web Push (VAPID): a decision for the owner |
+| (none of the auth callables: authConfig, authEmail, passwordReset, requestPasswordReset, bootstrapFirstAdmin, sendOtp, verifyOtp, linkPhoneNumber, revokeMySessions and pushDevice are on the VPS without an admin key, docs/vps/AUTH_ADMIN.md) | | |
+| push sending | not ported | registrations are on the VPS (pushDevice); sending through FCM needs the optional service-account key, else Web Push (VAPID): a decision for the owner |
 | platformHealth, agencyAffiliate | not ported | Platform Settings > Overview facts and the affiliate program |
 | mediaZip | not ported | "Download as zip" in Media Storage answers "not on the new server yet" |
 
@@ -144,7 +144,7 @@ brand hosts) now also answers the old Firebase Hosting paths `/oauth/mailbox/cal
 | Twilio (SMS / voice) | console.twilio.com → Phone Numbers → each number, and the TwiML App | `https://<host>/webhooks/sms-inbound`, `/webhooks/message-status`, `/webhooks/voice-inbound`, TwiML App voice URL `https://<host>/webhooks/voice-outbound` — or the per-sub-account "Repair webhooks" button (`/v1/accounts/:a/phone/webhooks/repair`) |
 | MSG91 | MSG91 panel → delivery report URL | `https://<host>/api/v1/hooks/msg91?...` (unchanged, already VPS) |
 | Public forms / sites / REST API | nothing to re-register: `/api/submitForm`, `/api/sitesPublic/*`, `/s/*`, `/api/v1/contacts...` are served by the VPS on every host | — |
-| Sign-in with phone OTP (`/auth/otp/send`, `/auth/otp/verify`) | — | **still Firebase** until the auth-admin port (z1) lands |
+| Sign-in with phone / e-mail OTP | — | off without a service-account key (a custom token is needed); password, Google and e-mailed links work (docs/vps/AUTH_ADMIN.md) |
 
 ## 5. Server settings (`/etc/nirantar/api.env`)
 
