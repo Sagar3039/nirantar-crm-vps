@@ -94,6 +94,21 @@
 		rewrite * /hooks/ses-events
 		import api_proxy api:8080
 	}
+	# Inbound e-mail replies: SES receiving via SNS (sesInbound -> POST /hooks/ses-inbound) and SendGrid Inbound Parse
+	# (emailInbound -> POST /hooks/email-inbound, ?key= kept), SendGrid Event Webhook (sendgridEvents ->
+	# POST /hooks/sendgrid-events): server/src/email/inbound.js, server/src/email/sendgridEvents.js
+	handle /webhooks/ses-inbound {
+		rewrite * /hooks/ses-inbound
+		import api_proxy api:8080
+	}
+	handle /webhooks/email-inbound {
+		rewrite * /hooks/email-inbound?{query}
+		import api_proxy api:8080
+	}
+	handle /webhooks/sendgrid-events {
+		rewrite * /hooks/sendgrid-events
+		import api_proxy api:8080
+	}
 
 	handle /webhooks/* {
 		import api_proxy api:8080

@@ -63,6 +63,19 @@ ensure "$DIR/api.env" CREDENTIALS_KEY "$(gen)"
 ensure "$DIR/api.env" PUBLIC_BASE_URL "https://$SITE"
 # Public URL of this API (inbound workflow webhook URLs shown in the builder).
 ensure "$DIR/api.env" PUBLIC_API_URL "https://$SITE/api"
+# Browser push (Web Push / VAPID, server/src/push): one P-256 key pair per environment, made here once and kept (a new
+# public key makes every browser switch push on again). VAPID_SUBJECT: the platform owner's contact for the push services.
+b64u() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
+vapid() {
+  if grep -q '^VAPID_PRIVATE_KEY=' "$1"; then return; fi
+  if grep -q '^VAPID_PUBLIC_KEY=' "$1"; then echo "$1 has VAPID_PUBLIC_KEY without VAPID_PRIVATE_KEY: fix it by hand" >&2; return; fi
+  local pem
+  pem=$(openssl ecparam -name prime256v1 -genkey -noout)
+  ensure "$1" VAPID_PRIVATE_KEY "$(printf '%s\n' "$pem" | openssl ec -outform DER 2>/dev/null | tail -c +8 | head -c 32 | b64u)"
+  ensure "$1" VAPID_PUBLIC_KEY "$(printf '%s\n' "$pem" | openssl ec -pubout -outform DER 2>/dev/null | tail -c 65 | b64u)"
+}
+vapid "$DIR/api.env"
+ensure "$DIR/api.env" VAPID_SUBJECT "mailto:${VAPID_CONTACT:-admin@$SITE}"
 
 [ -f "$DIR/migrate.env" ] || printf '# Production migrations (owner role)\n' > "$DIR/migrate.env"
 ensure "$DIR/migrate.env" DATABASE_URL "postgres://nirantar:$APP_PW@postgres:5432/nirantar"
@@ -85,6 +98,8 @@ ensure "$DIR/staging-api.env" RESTRICT_ASSIGNED_CONTACTS false
 ensure "$DIR/staging-api.env" CREDENTIALS_KEY "$(gen)"
 ensure "$DIR/staging-api.env" PUBLIC_BASE_URL "https://$SITE/staging"
 ensure "$DIR/staging-api.env" PUBLIC_API_URL "https://$SITE/staging/api"
+vapid "$DIR/staging-api.env"
+ensure "$DIR/staging-api.env" VAPID_SUBJECT "mailto:${VAPID_CONTACT:-admin@$SITE}"
 # Staging holds a copy of real customer data and real Twilio / SES credentials: workflows, scheduled messages and
 # form notifications never text or email anyone from here (a person's own send from the staging inbox still works).
 ensure "$DIR/staging-api.env" AUTOMATED_SENDS off
