@@ -279,6 +279,26 @@ describe("bulk SMS: select all N with a filter, skips, merge fields, MMS", () =>
     assert.equal((await call("GET", `/v1/accounts/SB/messaging/bulk/${people.job}/recipients?status=nope`)).statusCode, 400);
   });
 
+  test("Select All on the Contacts page: every id of the filtered list (GET /contacts/ids)", async () => {
+    const r = await ok("GET", "/v1/accounts/SB/contacts/ids?tag=vip");
+    assert.equal(r.total, 8);
+    assert.equal(r.complete, true);
+    assert.equal(r.ids.length, 8);
+    assert.ok(!r.ids.includes(people.notVip.id));
+    assert.equal((await ok("GET", "/v1/accounts/SB/contacts/ids?tag=vip&max=3")).ids.length, 3);
+  });
+
+  test("MMS from Media Storage ({ media_id } from the media picker) goes out with this server's file link", async () => {
+    await db.pool.query("INSERT INTO media_files (id, sub_account_id, name, storage_path, content_type, size) VALUES ('mfbulk1', 'SB', 'flyer.png', 'accounts/SB/media/flyer.png', 'image/png', 2048)");
+    const r = await bulk("SB", { contactIds: [people.ben.id], message: "See the flyer", attachments: [{ media_id: "mfbulk1" }] });
+    assert.deepEqual(r.skippedBy, {});
+    await work();
+    const s = sendsTo("+15551230002").at(-1);
+    assert.equal(s.media.length, 1);
+    assert.match(s.media[0], /\/v1\/files\/accounts\/SB\/media\/flyer\.png/);
+    assert.equal((await call("POST", "/v1/accounts/SB/messaging/bulk", "agencyOwner", { channel: "sms", action_name: "x", consent: true, contactIds: [people.ben.id], message: "x", attachments: [{ media_id: "gone" }] })).statusCode, 400);
+  });
+
   test("recipients page 500 at a time (after = the last id)", async () => {
     const ids = [];
     const values = [];
