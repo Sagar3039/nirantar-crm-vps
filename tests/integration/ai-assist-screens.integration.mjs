@@ -36,7 +36,7 @@ const server = await createServer({
   root: process.cwd(), appType: 'mpa', logLevel: 'error', clearScreen: false,
   server: { host: '127.0.0.1', port, strictPort: true, hmr: false, ws: false, fs: { strict: false } },
   resolve: { alias: [
-    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
+    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })).concat({ find: /^@\/lib\/callable$/, replacement: fileURLToPath(new URL('./callable-mock.js', import.meta.url)) }),
     { find: /^sonner$/, replacement: here('./sonner-mock.js') },
     { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },
   ] },

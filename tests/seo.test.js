@@ -171,7 +171,7 @@ describe('seo: prerendered HTML (vite-plugin-seo.js)', () => {
       vm.runInNewContext(script, { location: { hostname }, document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } } });
       return 'data-site-host' in attrs;
     };
-    for (const h of ['crm.inasuitcase.com', 'nirantarcrm.firebaseapp.com', 'localhost', 'app.example.com']) assert.equal(run(h), false, h);
+    for (const h of ['nirantarcrm.web.app', 'nirantarcrm.firebaseapp.com', 'localhost', 'app.example.com']) assert.equal(run(h), false, h);
     for (const h of ['www.acme.com', 'acme.com']) assert.equal(run(h), true, h);
   });
 

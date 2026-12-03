@@ -30,7 +30,7 @@ const MOCK = fileURLToPath(new URL('./firebase-mock.js', import.meta.url));
 const server = await createServer({
   root: process.cwd(), server: { middlewareMode: true, hmr: false, ws: false, fs: { strict: false } }, appType: 'custom', logLevel: 'error',
   resolve: { alias: [
-    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: MOCK })),
+    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: MOCK })).concat({ find: /^@\/lib\/callable$/, replacement: fileURLToPath(new URL('./callable-mock.js', import.meta.url)) }),
     // Components inside the inbox (e.g. the bulk tag dialog) read the signed-in user, like everywhere in the app.
     { find: /^@\/lib\/AuthContext$/, replacement: fileURLToPath(new URL('./auth-context-mock.jsx', import.meta.url)) },
   ] },

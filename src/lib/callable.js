@@ -1,5 +1,5 @@
 /**
- * Drop-in replacement for `httpsCallable` from "firebase/functions": every callable is answered by the VPS API
+ * Drop-in replacement for the Functions SDK `httpsCallable`: every callable is answered by the VPS API
  * (Firebase-zero, docs/vps/FIREBASE_ZERO.md). Same signature (the Functions instance argument is ignored) and the
  * same result shape ({ data }); errors keep `code`, `status` and `details`.
  *
