@@ -216,3 +216,19 @@ test("Quick Notes: the caller's own notes only", async () => {
   assert.equal((await req("DELETE", `/v1/me/quick-notes/${id}`, "staff")).json().ok, true);
   assert.equal((await req("GET", "/v1/me/quick-notes", "pending")).statusCode, 403);
 });
+
+test("contact neighbours: newest first, ties by id, nothing skipped", async () => {
+  const ids = [];
+  for (const n of ["Ann", "Bea", "Cy"]) {
+    const r = await app.inject({ method: "POST", url: "/v1/accounts/S1/contacts", headers: { ...auth("subAdmin"), "content-type": "application/json" }, payload: JSON.stringify({ first_name: n }) });
+    assert.equal(r.statusCode, 201, r.body);
+    ids.push(r.json().contact.id);
+  }
+  await db.pool.query("UPDATE contacts SET created_at = '2026-11-01T00:00:00Z' WHERE id = ANY($1)", [ids]); // the same instant
+  const nb = async (id) => (await app.inject({ method: "GET", url: `/v1/accounts/S1/contacts/${id}/neighbours`, headers: auth("subAdmin") })).json();
+  const order = [...ids].sort().reverse(); // newest first = id descending within the same instant
+  assert.deepEqual(await nb(order[0]), { prevId: null, nextId: order[1] });
+  assert.deepEqual(await nb(order[1]), { prevId: order[0], nextId: order[2] });
+  assert.deepEqual(await nb(order[2]), { prevId: order[1], nextId: null });
+  assert.equal((await app.inject({ method: "GET", url: `/v1/accounts/S1/contacts/${ids[0]}/neighbours`, headers: auth("outsider") })).statusCode, 403);
+});

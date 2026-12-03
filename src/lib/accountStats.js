@@ -155,19 +155,15 @@ export function watchContactActivities(accountId, contactId, onChange, onError =
 /* ---- one contact ------------------------------------------------------------------------------------------------- */
 
 /**
- * The contacts right above and below this one when the list is newest first. `contact`: the contact (its created_date);
- * a Firestore-style snapshot is accepted too. -> { prevId, nextId }, null = none / unknown.
+ * The contacts right above and below this one when the list is newest first. `contact`: the contact (its id); a
+ * Firestore-style snapshot is accepted too. -> { prevId, nextId }, null = none / unknown.
  */
 export async function contactNeighbours(accountId, contact) {
   const c = typeof contact?.data === "function" ? (contact.exists?.() ? { id: contact.id, ...contact.data() } : null) : contact;
-  if (!accountId || !c?.created_date) return { prevId: null, nextId: null };
-  const one = async (direction) => {
-    const query = { sort: "created_date", direction, limit: 2, ...(direction === "asc" ? { created_after: c.created_date } : { created_before: c.created_date }) };
-    const r = await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts`, { query });
-    return (r.contacts || []).find((x) => x.id !== c.id)?.id || null;
-  };
-  const [prevId, nextId] = await Promise.all([one("asc"), one("desc")]);
-  return { prevId, nextId };
+  if (!accountId || !c?.id) return { prevId: null, nextId: null };
+  // GET /v1/accounts/:a/contacts/:id/neighbours (server/src/records/contactNeighbours.js): created_at, then id
+  const r = await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts/${enc(c.id)}/neighbours`);
+  return { prevId: r.prevId || null, nextId: r.nextId || null };
 }
 
 /**

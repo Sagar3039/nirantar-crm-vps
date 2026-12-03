@@ -214,7 +214,7 @@ for (const size of [{ name: '390x844', width: 390, height: 844, mobile: true }, 
     check(`${tag} no page errors`, errors.length === 0, errors.join(' | '));
   } catch (err) {
     check(`${tag} ran to the end`, false, String(err?.message || err).slice(0, 900));
-    await shot(page, `${size.name}-FAIL`).catch(() => {});
+    await Promise.resolve(shot(page, `${size.name}-FAIL`)).catch(() => {});
   } finally {
     await context.close().catch(() => {});
   }

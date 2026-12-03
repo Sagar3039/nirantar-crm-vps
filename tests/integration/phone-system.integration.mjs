@@ -4,7 +4,7 @@
  *   the server's explanation, buy a number (search by area code, monthly price, confirm), release (typed number),
  *   call handling (ring mode saved), the "Twilio changes are off" note, connect Twilio when not connected (token not
  *   kept in the page).
- *   Firebase sub-account: the callables as before, no VPS request, no buy / release / call handling.
+ *   Any other sub-account: the VPS API too (Firebase-zero; the old Firebase-callable path is gone).
  * Run: node tests/integration/phone-system.integration.mjs   (also part of `npm run test:pages`)
  */
 import { JSDOM } from 'jsdom';
@@ -186,14 +186,13 @@ check('connect posts SID + token', cred?.body?.account_sid === 'AC00000000000000
 check('the token is not left in the page', !document.body.innerHTML.includes('tok-secret-value'));
 await unmount();
 
-/* ---- 3. Firebase sub-account -------------------------------------------------------------------------------------------- */
+/* ---- 3. a sub-account outside the old switch list: Firebase-zero, every sub-account is on the VPS ------------------- */
 const before = requests.length;
 mock.callables.getTwilioStatus = () => ({ connected: true, account_sid_masked: 'ACfb••', voice_configured: false, whatsapp_configured: false, default_number: '+15550001111', default_country_code: '91', assigned_numbers: ['+15550001111'], cached_numbers: [] });
 mock.callables.getTwilioNumbers = () => ({ all: [{ phone_number: '+15550001111' }], receiving: { '+15550001111': 'ok' } });
 await mount('fb1');
 check('the VPS page never called a Firebase phone callable', fbCalls.length === 0, fbCalls.join(','));
-check('Firebase sub-account: no VPS request', requests.length === before, JSON.stringify(requests.slice(before)));
-check('Firebase sub-account: old badge, no buy / release / call handling', /Receiving texts/.test(text()) && !btn('Buy number') && !btn('Save call handling') && Boolean(btn('Save Voice Settings')));
+check('any sub-account: the phone status comes from the VPS, never a Cloud Function', requests.slice(before).some((r) => r.path === '/v1/accounts/fb1/phone/status') && fbCalls.length === 0, JSON.stringify(requests.slice(before)));
 await unmount();
 
 check('no React errors or unhandled rejections', errors.length === 0, errors.join(' | '));

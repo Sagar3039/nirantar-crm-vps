@@ -52,6 +52,8 @@ const { backendEnv: vpsBackendEnv } = await server.ssrLoadModule('/src/lib/backe
 const { effectiveEnv: vpsEffectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
 const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
 installVpsFakeApi({ mock, backendEnv: vpsBackendEnv, effectiveEnv: vpsEffectiveEnv, accounts: [] });
+const { installStoreApi } = await import('./store-api.mjs');
+installStoreApi({ mock, auth: (await server.ssrLoadModule('/src/lib/firebase.js')).auth }); // Firebase-zero: contact / tag / phone reads of the VPS
 (await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 const { toasts } = await server.ssrLoadModule(SONNER);
 const { connectServerJobs } = await import('./server-jobs-bridge.mjs');

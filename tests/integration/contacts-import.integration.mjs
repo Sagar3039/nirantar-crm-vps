@@ -58,6 +58,8 @@ const { backendEnv: vpsBackendEnv } = await server.ssrLoadModule('/src/lib/backe
 const { effectiveEnv: vpsEffectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
 const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
 installVpsFakeApi({ mock, backendEnv: vpsBackendEnv, effectiveEnv: vpsEffectiveEnv, accounts: [] });
+const { installStoreApi } = await import('./store-api.mjs');
+installStoreApi({ mock, auth: (await server.ssrLoadModule('/src/lib/firebase.js')).auth }); // Firebase-zero: contact / tag / phone reads of the VPS
 (await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 // The import runs on the server: its callables answer with the real Cloud Functions code on the same store.
 const { connectServerJobs } = await import('./server-jobs-bridge.mjs');

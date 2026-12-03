@@ -20,16 +20,38 @@ longer falls back to a Cloud Function for a sub-account "still on Firebase".
   `firebase/functions` / `firebase/storage` or names `cloudfunctions.net`. Allowlist: `src/lib/firebaseLeftovers.js`
   only.
 
-### Still on Firebase (owned by other ports)
+### Still on Firebase
 
 | Callables | Owner | Why |
 | --- | --- | --- |
 | authConfig, authEmail, passwordReset, requestPasswordReset, bootstrapFirstAdmin, sendOtp, verifyOtp, linkPhoneNumber, revokeMySessions, and the `/auth/otp/send`, `/auth/otp/verify` endpoints | auth admin (agent z1) | need Firebase Authentication **admin** on the VPS (custom tokens, user updates, revoking sessions) |
-| bulkJobs, contactsQuery, controlBulkAction, startBulkMessage, sendBulkTestEmail | bulk messaging | their own port |
-| crmListAssignees, mergeContacts, migrateOpportunities, crmListContactPayments | CRM basics | their own port |
-| pushDevice (+ the push trigger) | not ported | browser push is Firebase Cloud Messaging; replacing it means Web Push (VAPID) — a decision for the owner |
-| platformHealth, agencyAffiliate | not ported | Platform Settings > Overview facts and the affiliate program; small, next in line |
-| mediaZip | not ported | "Download as zip" in Media Storage answers "not on the new server yet" for VPS sub-accounts already |
+| pushDevice (+ the push trigger) | not ported | browser push is Firebase Cloud Messaging; replacing it means Web Push (VAPID): a decision for the owner |
+| platformHealth, agencyAffiliate | not ported | Platform Settings > Overview facts and the affiliate program |
+| mediaZip | not ported | "Download as zip" in Media Storage answers "not on the new server yet" |
+
+The bulk messaging and CRM basics callables (bulkJobs, contactsQuery, controlBulkAction, startBulkMessage,
+sendBulkTestEmail, crmListAssignees, mergeContacts, migrateOpportunities, crmListContactPayments) are gone from the
+web app: see "Shared libraries" below.
+
+### Shared libraries made VPS-only (leftovers the other ports reported)
+
+| File | Now |
+| --- | --- |
+| `src/lib/contactsWrite.js` | always the VPS writer (`contactsWriteModel.pgWriter`): contacts, companies, tags, merge, jobs, Recycle Bin, imports |
+| `src/lib/contactsData.js` | counts, lists, search, lookups, activity feed from the contacts API only |
+| `src/lib/accountStats.js` | counts with list filters (`countContactsWhere(accountId, filters)`), activities, tasks, timelines (live through the SSE stream), tag counts / paging, and contact Previous / Next through the **new** `GET /v1/accounts/:a/contacts/:id/neighbours` (`server/src/records/contactNeighbours.js`) |
+| `src/lib/crmApi.js` | assignees `GET /v1/accounts/:a/assignees`, contact payments, merge through contactsWrite; `migrateOpportunities` answers "nothing to migrate" (the importer moved deals) |
+| `src/lib/firestoreCrud.js` | VPS records only (`vpsRecordsModel` collections, for the document's or the page's sub-account), SubAccount / Agency through the tenancy API, QuickNote through the **new** `/v1/me/quick-notes` (`server/src/records/quickNotes.js`, migration `999z_quick_notes.sql`); anything else answers "not available" instead of reaching Firestore |
+| `src/lib/backgroundImport.js`, `src/lib/serverImport.js`, `src/lib/recycleBinApi.js` | the VPS job transports only (no bulkJobs / controlBulkAction) |
+| `src/hooks/useAccountTags.js`, `BulkTagModal.jsx` | the sub-account and its tag list from the VPS |
+| `src/hooks/useConversationSender.js`, `src/lib/conversationsApi.js callConversations`, `src/lib/emailService.js sendEmail`, `useTwilioNumbers` | the contact and the conversations / phone routes of the VPS for every sub-account |
+| `src/components/ai/AiInsightCard.jsx` | the server reads the records itself (no page copies sent) |
+| `bulkActions.js`, `appointmentsStore.js`, `SmartListsView`, `DuplicatesView`, `GHLTasksView`, `ImportWizard`, `ContactOpportunities`, `ContactContracts` | had no Firebase use of their own (Auth only); they go through the libraries above |
+
+Known parity gaps of the VPS paths (seen while moving the page tests): the Recycle Bin rows do not show the bulk
+action's title and a single restore says "Restored 1 contact." instead of the name; Affiliates referral counts use the
+VPS answer (`referred_by` is not a contacts-list filter). Page tests that seed the in-memory Firebase mock reach these
+VPS routes through `tests/integration/store-api.mjs` (a small fake of the VPS reads / writes answered from the mock).
 
 ## 1. Callables (status)
 

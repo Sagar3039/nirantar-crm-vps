@@ -47,6 +47,8 @@ const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
+const { installStoreApi } = await import('./store-api.mjs');
+installStoreApi({ mock, auth: (await server.ssrLoadModule('/src/lib/firebase.js')).auth }); // Firebase-zero: contact / tag / phone reads of the VPS
 const { toasts } = await server.ssrLoadModule(SONNER);
 const { authConfig } = await server.ssrLoadModule(AUTH);
 const { auth } = await server.ssrLoadModule('/src/lib/firebase.js');

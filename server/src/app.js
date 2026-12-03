@@ -56,6 +56,7 @@ import { activityRoutes } from "./records/activities.js";
 import { taskRoutes } from "./records/tasks.js";
 import { assigneeRoutes } from "./records/assignees.js";
 import { quickNoteRoutes } from "./records/quickNotes.js";
+import { contactNeighbourRoutes } from "./records/contactNeighbours.js";
 import { conversationStatsRoutes } from "./records/conversationStats.js";
 import { conversationEmailRoutes } from "./records/conversationEmail.js";
 import { countdownTimerPublicRoutes } from "./records/countdownTimer.js";
@@ -313,6 +314,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     phoneRoutes(api, { pool, HttpError, guard, cx: conversationsCx }); // Phone System: Twilio connection, numbers, call handling
     agencyPhoneRoutes(api, { pool, HttpError, cx: conversationsCx }); // agency default Twilio + listTwilioStatuses (src/phone/agencyRoutes.js)
     quickNoteRoutes(api, { pool, HttpError }); // the caller's own Quick Notes (src/records/quickNotes.js)
+    contactNeighbourRoutes(api, { pool, guard, HttpError }); // contact page Previous / Next (src/records/contactNeighbours.js)
     opportunityRoutes(api, { pool, guard, HttpError });
     apiKeyRoutes(api, { pool, identity, HttpError });
     calendarRoutes(api, { calendars, guard, HttpError });

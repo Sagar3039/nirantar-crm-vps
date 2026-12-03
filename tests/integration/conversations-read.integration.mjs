@@ -40,6 +40,8 @@ const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { MemoryRouter, Routes, Route } = await import('react-router-dom');
 const mock = await server.ssrLoadModule(MOCK);
+const { installStoreApi } = await import('./store-api.mjs');
+installStoreApi({ mock, auth: (await server.ssrLoadModule('/src/lib/firebase.js')).auth }); // Firebase-zero: contact / tag / phone reads of the VPS
 const { default: Conversations } = await server.ssrLoadModule('/src/pages/account/Conversations.jsx');
 globalThis.__h = { React, act, createRoot, MemoryRouter, Routes, Route, mock, Conversations, server, w };
 console.log('modules loaded');

@@ -1,5 +1,6 @@
 import { listScoped } from "@/lib/tenantScope";
-import { vpsAccountFor, vpsList, vpsAdd, vpsUpdate, vpsDelete, vpsGet, vpsRequest } from "@/lib/vpsRecords";
+import { vpsList, vpsAdd, vpsUpdate, vpsDelete, vpsGet, vpsRequest, routeAccountId } from "@/lib/vpsRecords";
+import { listRequest, vpsReadable, vpsWritable } from "@/lib/vpsRecordsModel";
 import { writeSubAccount } from "@/lib/tenancyWrites";
 import { getAgencyDoc, getSubAccountDoc } from "@/lib/tenancyApi";
 
@@ -26,6 +27,15 @@ function notOnServer(coll, what) {
 }
 
 const QUICK_NOTES = "/v1/me/quick-notes";
+
+/** The sub-account a read / write of `coll` goes to: `hint` or the page's; null when the VPS has no such path. */
+function vpsAccountFor(coll, hint = null, { write = false, filters = null } = {}) {
+  const accountId = hint || routeAccountId();
+  if (!accountId) return null;
+  if (write) return vpsWritable(coll) ? accountId : null;
+  if (!vpsReadable(coll)) return null;
+  return filters && !listRequest(accountId, coll, filters) ? null : accountId;
+}
 const enc = encodeURIComponent;
 
 export const _getDocs = async (coll, filters) => {
