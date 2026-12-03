@@ -40,6 +40,7 @@ const server = await createServer({
   resolve: { alias: [
     ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
     { find: /^@\/lib\/billingApi$/, replacement: BILLING },
+    { find: /^@\/lib\/vpsCallable$/, replacement: here('./vps-callable-mock.js') },
     { find: /^sonner$/, replacement: SONNER },
     { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },
     { find: /^@\/lib\/EntitlementsContext$/, replacement: here('./entitlements-mock.jsx') },
