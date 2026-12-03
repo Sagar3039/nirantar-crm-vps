@@ -94,3 +94,54 @@ describe('routing and create paths', () => {
     }
   });
 });
+
+import { emptyWizard, withCountry, stepErrors, accountPayload, reviewRows, placeToForm, snapshotGroups, continueLabel, WIZARD_STEPS } from '../src/lib/createWizardModel.js';
+
+describe('create wizard rules', () => {
+  test('four steps; the country sets the time zone until the person picks one', () => {
+    assert.deepEqual(WIZARD_STEPS.map((s) => s.label), ['Name and category', 'Business details', 'Business owner', 'Review']);
+    const zoneOf = (c) => ({ Australia: 'Australia/Sydney' })[c] || '';
+    const f = emptyWizard({ timezone: 'Asia/Kolkata' });
+    assert.equal(withCountry(f, 'Australia', zoneOf).timezone, 'Australia/Sydney');
+    assert.equal(withCountry({ ...f, timezone_touched: true }, 'Australia', zoneOf).timezone, 'Asia/Kolkata');
+    assert.equal(withCountry(f, 'Atlantis', zoneOf).timezone, 'Asia/Kolkata');
+  });
+  test('validation per step', () => {
+    assert.deepEqual(Object.keys(stepErrors('name', {})), ['name']);
+    assert.deepEqual(stepErrors('name', { name: 'A' }), {});
+    assert.deepEqual(Object.keys(stepErrors('details', { timezone: '', business_email: 'x' })).sort(), ['business_email', 'timezone']);
+    assert.deepEqual(stepErrors('details', { timezone: 'UTC', website: 'smile.example' }), {});
+    assert.deepEqual(Object.keys(stepErrors('owner', { email: 'nope' })), ['email']);
+    assert.deepEqual(Object.keys(stepErrors('review', {})).sort(), ['email', 'name', 'timezone']);
+  });
+  test('payload: owner e-mail only when invited; empty fields left out', () => {
+    const f = { ...emptyWizard({ timezone: 'America/Chicago', agencyId: 'ag1' }), name: ' Smile ', email: 'Sam@X.example', labels: ['A', 'A', ' '], owner_phone: '+1 312 555 0100' };
+    const p = accountPayload(f);
+    assert.equal(p.name, 'Smile');
+    assert.equal(p.email, 'sam@x.example');
+    assert.equal(p.owner_email, 'sam@x.example');
+    assert.equal(p.rep_phone, '+1 312 555 0100');
+    assert.deepEqual(p.labels, ['A']);
+    assert.equal(p.agency_id, 'ag1');
+    assert.equal('address' in p, false);
+    assert.equal('owner_email' in accountPayload({ ...f, invite_owner: false }), false);
+    assert.deepEqual(reviewRows({ name: 'Smile', timezone: 'UTC' }), [['Name', 'Smile'], ['Time zone', 'UTC'], ['Invite the owner', 'Yes, as the sub-account admin']]);
+  });
+  test('a Google place fills the form', () => {
+    const p = placeToForm({
+      name: 'Smile Dental', website: 'https://smile.example', international_phone_number: '+61 2 5550 1000', types: ['dentist', 'health', 'point_of_interest'],
+      address_components: [
+        { long_name: '10', types: ['street_number'] }, { long_name: 'George St', types: ['route'] }, { long_name: 'Sydney', types: ['locality'] },
+        { long_name: 'New South Wales', short_name: 'NSW', types: ['administrative_area_level_1'] }, { long_name: '2000', types: ['postal_code'] },
+        { long_name: 'Australia', short_name: 'AU', types: ['country'] },
+      ],
+    });
+    assert.deepEqual(p, { name: 'Smile Dental', address: '10 George St', city: 'Sydney', state: 'New South Wales', postal_code: '2000', country: 'Australia', country_code: 'AU', phone: '+61 2 5550 1000', website: 'https://smile.example', business_niche: 'Dentist' });
+  });
+  test('snapshots: mine, imported, the library by industry', () => {
+    const g = snapshotGroups([{ id: 'a', name: 'Mine' }, { id: 'b', imported_from: 'x' }, { id: 'c', is_prebuilt: true, category: 'Health' }, { name: 'no id' }]);
+    assert.deepEqual([g.mine.map((s) => s.id), g.imported.map((s) => s.id), Object.keys(g.library)], [['a'], ['b'], ['Health']]);
+    assert.equal(continueLabel(null), 'Continue with a blank account');
+    assert.equal(continueLabel({ name: 'Dental' }), 'Continue with Dental');
+  });
+});

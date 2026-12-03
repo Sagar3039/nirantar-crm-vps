@@ -42,7 +42,14 @@ const mirror = {
     return { id, ...firestore[id] };
   },
   async hasDocs(token, coll, id) { return firestoreData.has(`${coll}|${id}`); },
+  async getDoc(token, coll, id) {
+    seen.push(token);
+    const d = (coll === "SubAccount" ? firestore : firestoreOther)[`${coll}/${id}`] || (coll === "SubAccount" ? firestore[id] : null);
+    if (!d) throw new MirrorError("not-found", "missing");
+    return { id, ...d };
+  },
 };
+const firestoreOther = {}; // "<collection>/<id>" -> other Firestore documents (AccountSnapshot)
 
 async function call(name, headers, body = {}) {
   const res = await app.inject({ method: "POST", url: `/v1/callables/${name}`, headers, payload: body });
@@ -242,6 +249,40 @@ describe("safety net", () => {
     await sweepOffVps(db.pool);
     const row = (await db.pool.query("SELECT resolution FROM sub_account_backend_alerts WHERE sub_account_id = 'FBONLY00000000000001'")).rows[0];
     assert.equal(row.resolution, "on_vps");
+  });
+});
+
+describe("create with a snapshot / blank", () => {
+  test("blank: three default pipelines only; with the industry snapshot: its pipelines, tags and fields are on the VPS", async () => {
+    await db.pool.query("UPDATE billing_accounts SET plan_id = 'unlimited' WHERE id = 'agency_N1'"); // snapshots are in this plan
+    const blank = await call("createSubAccount", as("ownerN1"), { account: { name: "Blank Co", owner_email: "ownern1@example.test" } });
+    assert.equal(blank.status, 200, JSON.stringify(blank.json));
+    const count = async (table, id) => (await db.pool.query(`SELECT count(*)::int AS n FROM ${table} WHERE sub_account_id = $1`, [id])).rows[0].n;
+    assert.equal(await count("pipelines", blank.json.id), 3);
+    assert.equal(await count("custom_field_defs", blank.json.id), 0);
+    const withSnap = await call("createSubAccount", as("ownerN1"), { account: { name: "Smile Dental", timezone: "America/Chicago" } });
+    assert.equal(withSnap.status, 200);
+    const id = withSnap.json.id;
+    const d = await call("snapshots", as("ownerN1"), { action: "deploy", agencyId: "N1", snapshotId: "dental-starter", targetSubAccountId: id, onConflict: "skip" });
+    assert.equal(d.status, 200, JSON.stringify(d.json));
+    assert.equal(d.json.ok, true);
+    assert.ok(d.json.totals.created > 0, JSON.stringify(d.json.totals));
+    assert.ok(await count("pipelines", id) > 3, "the snapshot's pipeline joins the defaults");
+    assert.ok((await db.pool.query("SELECT 1 FROM backend_config WHERE $1 = ANY (pg_accounts)", [id])).rows.length, "still on the VPS");
+  });
+
+  test("a custom snapshot saved on Firebase is copied (caller's token, own agency only) when deployed into a VPS sub-account", async () => {
+    const target = (await call("createSubAccount", as("ownerN1"), { account: { name: "From custom" } })).json.id;
+    firestoreOther["AccountSnapshot/FBSNAP00000000000001"] = { name: "Our setup", agency_id: "N1", components: { tags: [{ name: "From Firebase snapshot" }] }, created_date: "2026-11-01T00:00:00.000Z" };
+    firestoreOther["AccountSnapshot/FBSNAP00000000000002"] = { name: "Someone else's", agency_id: "A1", components: { tags: [{ name: "Not ours" }] } };
+    const theirs = await call("snapshots", as("ownerN1"), { action: "deploy", agencyId: "N1", snapshotId: "FBSNAP00000000000002", targetSubAccountId: target });
+    assert.notEqual(theirs.status, 200, "another agency's snapshot is not copied");
+    assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM app_account_snapshots WHERE id = 'FBSNAP00000000000002'")).rows[0].n, 0);
+    const ours = await call("snapshots", as("ownerN1"), { action: "deploy", agencyId: "N1", snapshotId: "FBSNAP00000000000001", targetSubAccountId: target });
+    assert.equal(ours.status, 200, JSON.stringify(ours.json));
+    assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM app_account_snapshots WHERE id = 'FBSNAP00000000000001'")).rows[0].n, 1);
+    const tags = (await db.pool.query("SELECT name FROM account_tags WHERE sub_account_id = $1", [target])).rows.map((r) => r.name);
+    assert.ok(tags.includes("From Firebase snapshot"), JSON.stringify(tags));
   });
 });
 

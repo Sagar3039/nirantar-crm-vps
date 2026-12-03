@@ -313,6 +313,21 @@ Safety net:
   after the switch show on `GET /v1/admin/status` as a problem ("N sub-account(s) not on the VPS: ..."); older ones
   (left on Firebase on purpose) are counted as `offVpsLegacy` only.
 
+Create screen (GoHighLevel's flow, `src/components/subaccounts/CreateSubAccountWizard.jsx`, rules in
+`src/lib/createWizardModel.js`): "Create a sub-account" (start from the agency's own / imported snapshot, the library by
+industry, or blank, with "What your client gets"), then "New sub-account" in 4 steps (Name and category with Google
+business categories and tags (`labels`), Business details with the time zone that follows the country and drives the
+default phone number, Business owner with "invite as sub-account admin", Review). Google Places search shows only when
+the build has `VITE_GOOGLE_PLACES_API_KEY`. After Create: "<name> is ready" with Switch to Sub-Account and "Add a phone
+number" (opens Settings > Phone with the number search defaulted from the time zone, `?tab=phone&buy=1`). The
+Sub-Accounts list shows the count, address, phone, Date Added, Last Login, Switch to Sub-Account and a paused banner.
+
+Phone defaults by location (`src/lib/timezoneRegion.js`): time zone -> country, dial code and preferred area codes (US /
+CA by city or state, AU by state trunk digit). The Buy a number search starts there and falls back to the region's
+other area codes, then to the whole country (`searchAttempts`); both stay editable. Contact phone inputs start in the
+open sub-account's country (`src/lib/accountPhoneCountry.js`, set by SubAccountLayout). No number is bought
+automatically at creation (buying costs money on the agency's Twilio account).
+
 Not covered: the SaaS reselling sign-up (`saas` create_client on the Reselling page) still creates its sub-account on
 Firebase (the whole SaaS module is not on the VPS); the browser safety net adopts such a sub-account when it is empty.
 

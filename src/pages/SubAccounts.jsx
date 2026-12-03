@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill, Toolbar, NativeSelect } from "@/components/app/kit";
 import SubAccountForm from "@/components/subaccounts/SubAccountForm";
+import CreateSubAccountWizard from "@/components/subaccounts/CreateSubAccountWizard";
 import { assignSubAccountOwnerAfterSave, stripLegacyOwnerEmail } from "@/lib/subAccountOwner";
 import { withCurrentRecordingSettings } from "@/utils/versionHistory";
 import { subAccountOnVps, writeSubAccount } from "@/lib/tenancyWrites";
@@ -152,6 +153,7 @@ export default function SubAccounts() {
   const [agencies, setAgencies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [showWizard, setShowWizard] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -209,7 +211,7 @@ export default function SubAccounts() {
     });
     setEditing(null);
     setSnapshotChoice("");
-    setShowForm(true);
+    setShowWizard(true); // GoHighLevel's create flow (CreateSubAccountWizard); editing keeps the form dialog
     const agencyForSnapshots = user?.isPlatformAdmin ? (activeAgencyId || null) : (user?.agency_id || null);
     if (canUseSnapshots && agencyForSnapshots) {
       setSnapshotOptions({ loading: true, items: [], error: "" });
@@ -226,21 +228,22 @@ export default function SubAccounts() {
    * Creates a sub-account (on the VPS: src/lib/subAccountCreate.js), sets up its owner login and loads the chosen
    * snapshot. -> the created sub-account, or null (an error toast was shown). Used by the create wizard too.
    */
-  const createAndSetUp = async ({ form: f, agencyId, snapshotId = "", snapshotName = "Snapshot" }) => {
+  const createAndSetUp = async ({ form: f, agencyId, snapshotId = "", snapshotName = "Snapshot", invite = true }) => {
     const cleanEmail = String(f.email || f.owner_email || "").trim().toLowerCase();
     const cleanForm = stripLegacyOwnerEmail({ ...f, email: cleanEmail, owner_email: cleanEmail });
+    if (!invite) delete cleanForm.owner_email; // no owner login: the e-mail is only the sub-account's main e-mail
     // Created server-side so the plan's sub-account limit cannot be bypassed; live on the VPS at once.
     const created = await createSubAccount({ agencyId, account: cleanForm, isPlatformAdmin: Boolean(user?.isPlatformAdmin) });
     for (const w of created.warnings || []) toast.warning(w);
     let assignResult = null;
-    if (created.mirrored !== false && cleanEmail) {
+    if (invite && created.mirrored !== false && cleanEmail) {
       // The Firebase login of the owner (Firestore copy + Firebase Auth), as before; the VPS set up their access already.
       if (!created.onVps) await _updateDoc("SubAccount", created.id, { owner_email: cleanEmail, email: cleanEmail }).catch(() => {});
-      assignResult = await assignSubAccountOwnerAfterSave(created.id, cleanForm);
+      assignResult = await assignSubAccountOwnerAfterSave(created.id, { ...cleanForm, phone: cleanForm.rep_phone || cleanForm.phone });
       if (assignResult?.uid && !created.onVps) {
         await _updateDoc("SubAccount", created.id, { owner_uid: assignResult.uid, owner_email: cleanEmail, email: cleanEmail }).catch(() => {});
       }
-    } else if (created.owner?.isNew) {
+    } else if (invite && created.owner?.isNew) {
       toast.success(created.owner.emailSent ? `An invitation to sign in was e-mailed to ${cleanEmail}.` : `Owner added; the invitation e-mail could not be sent to ${cleanEmail}.`);
     }
     if (cleanEmail === user?.email?.toLowerCase() && typeof refreshUserProfile === "function") await refreshUserProfile();
@@ -450,7 +453,7 @@ export default function SubAccounts() {
   return (
     <Page>
       <PageHeader
-        title="Sub-Accounts"
+        title={<span className="inline-flex items-center gap-2">Sub-accounts <StatusPill tone="neutral" dot={false}>{scopedAccounts.length} Sub-account{scopedAccounts.length === 1 ? "" : "s"}</StatusPill></span>}
         description="Each client gets its own CRM workspace with contacts, pipelines, inbox and phone."
         actions={
           <>
@@ -475,7 +478,7 @@ export default function SubAccounts() {
               onClick={openNew}
             >
               <Plus aria-hidden="true" />
-              Add Sub-Account
+              Create Sub-Account
             </Button>
           </>
         }
@@ -500,7 +503,7 @@ export default function SubAccounts() {
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search name, city, email or type…"
+              placeholder="Search by Sub-Account"
               aria-label="Search sub-accounts"
               className="h-8 pl-8 pr-8 text-[13px]"
             />
@@ -616,7 +619,7 @@ export default function SubAccounts() {
               body="Create a sub-account for each client. They get their own contacts, pipelines and inbox."
               action={
                 <Button size="sm" onClick={openNew} disabled={atLimit}>
-                  <Plus aria-hidden="true" /> Add Sub-Account
+                  <Plus aria-hidden="true" /> Create Sub-Account
                 </Button>
               }
             />
@@ -626,7 +629,8 @@ export default function SubAccounts() {
             {filteredAccounts.map((a) => {
               const statusCfg = STATUS_CONFIG[statusKey(a)] || STATUS_CONFIG.active;
               const planCfg = PLAN_CONFIG[a.plan] || PLAN_CONFIG.starter;
-              const location = [a.city, a.state].filter(Boolean).join(", ");
+              const location = [a.address, a.city, a.state, a.postal_code].filter(Boolean).join(", ");
+              const day = (v) => { const t = v ? new Date(typeof v === "string" ? v : v?.toDate?.() || v) : null; return t && !Number.isNaN(t.getTime()) ? t.toLocaleDateString() : null; };
               return (
                 <article
                   key={a.id}
@@ -648,11 +652,17 @@ export default function SubAccounts() {
                     {accountMenu(a)}
                   </div>
 
+                  {a.lifecycle_status === "paused" ? (
+                    <p role="status" className="relative z-10 mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[12px] text-amber-300">
+                      Account Paused: Manual Action.{" "}
+                      <button type="button" className="font-medium underline" onClick={() => handlePauseToggle(a)}>Click here</button> to resume.
+                    </p>
+                  ) : null}
                   <dl className="mt-4 space-y-1.5 text-[12.5px] text-ink-3">
                     {[
-                      { icon: Mail, value: a.email, label: "Email" },
+                      { icon: MapPin, value: location, label: "Address" },
                       { icon: Phone, value: a.phone, label: "Phone" },
-                      { icon: MapPin, value: location, label: "Location" },
+                      { icon: Mail, value: a.email, label: "Email" },
                     ].filter((m) => m.value).map((m) => (
                       <div key={m.label} className="flex items-center gap-2">
                         <dt className="sr-only">{m.label}</dt>
@@ -662,12 +672,19 @@ export default function SubAccounts() {
                     ))}
                   </dl>
 
+                  <dl className="mt-3 grid grid-cols-2 gap-2 text-[12px]">
+                    <div><dt className="text-ink-4">Date Added</dt><dd className="text-ink-2">{day(a.created_date || a.created_at) || "—"}</dd></div>
+                    <div><dt className="text-ink-4">Last Login</dt><dd className="text-ink-2">{day(a.last_login_at || a.last_active_at) || "—"}</dd></div>
+                  </dl>
                   <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
                     <StatusPill tone={statusCfg.tone}>{statusCfg.label}</StatusPill>
                     <StatusPill tone="neutral" dot={false}>{planCfg.label}</StatusPill>
                     {user?.isPlatformAdmin && a.agency_id && (
                       <span className="max-w-[140px] truncate text-[12px] text-ink-3">{agencyName(a)}</span>
                     )}
+                    <Button size="sm" variant="outline" className="relative z-10 ml-auto h-7" onClick={() => navigate(`/account/${a.id}/launchpad`)}>
+                      Switch to Sub-Account
+                    </Button>
                   </div>
                 </article>
               );
@@ -731,7 +748,30 @@ export default function SubAccounts() {
         )}
       </Section>
 
-      {/* Add / Edit Sub-Account Modal */}
+      {/* GoHighLevel's create flow: start screen (snapshot or blank) + 4-step wizard; live on the VPS at once */}
+      <CreateSubAccountWizard
+        open={showWizard}
+        onOpenChange={(o) => { setShowWizard(o); if (!o && lastCreated) { setLastCreated(null); load(); } }}
+        snapshots={snapshotOptions}
+        canUseSnapshots={canUseSnapshots}
+        defaultTimezone={browserTimeZone()}
+        agencies={user?.isPlatformAdmin ? agencies : []}
+        agencyId={activeAgencyId || user?.agency_id || (agencies.length > 0 ? agencies[0].id : "")}
+        onCreate={async ({ form: f, account, snapshot }) => {
+          const targetAgencyId = user?.isPlatformAdmin ? (f.agency_id || activeAgencyId || null) : (user?.agency_id || null);
+          if (!targetAgencyId) { toast.error("No agency is linked to your account yet. Please reload or contact support."); return null; }
+          try {
+            return await createAndSetUp({ form: account, agencyId: targetAgencyId, snapshotId: snapshot?.id || "", snapshotName: snapshot?.name || "Snapshot", invite: f.invite_owner !== false });
+          } catch (err) {
+            toast.error("Failed to create the sub-account: " + (err?.message || ""));
+            throw err;
+          }
+        }}
+        onSwitch={(c) => { setShowWizard(false); navigate(`/account/${c.id}/launchpad`); }}
+        onAddPhone={(c) => { setShowWizard(false); navigate(`/account/${c.id}/settings?tab=phone&buy=1`); }}
+      />
+
+      {/* Edit Sub-Account Modal (and the old create form, kept for no-JS-wizard fallbacks) */}
       <Dialog open={showForm} onOpenChange={setShowForm}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           <DialogHeader>

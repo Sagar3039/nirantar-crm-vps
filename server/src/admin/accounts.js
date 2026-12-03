@@ -184,7 +184,7 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
     }
     if (input.owner_uid === c.uid) doc.owner_uid = c.uid; // may only name yourself
     Object.assign(doc, { name, agency_id: agencyId, created_date: t, created_by: c.uid, updated_at: t });
-    const ownerEmail = lowerTrim(input.owner_email || input.email || "");
+    const ownerEmail = lowerTrim(input.owner_email || ""); // only an invited owner gets a login (the wizard can leave it out)
     const out = await tx(c, async (db) => {
       await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`sub_account_create:${agencyId}`]);
       if ((await db.query("SELECT 1 FROM sub_accounts WHERE id = $1", [id])).rows.length) throw fail("already-exists", "A sub-account with this id already exists.");
