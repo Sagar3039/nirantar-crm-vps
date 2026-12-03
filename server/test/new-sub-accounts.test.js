@@ -1,8 +1,8 @@
 /**
- * New sub-accounts are born on the VPS (src/admin/accounts.js createSubAccount / adoptSubAccount,
- * src/admin/subAccountBackend.js): permissions, plan limit, rows created, pg_accounts + born_accounts in the same
- * transaction, the Firestore copy's id adopted only when it is the caller's fresh copy, the rollback switch, the
- * browser safety net (adopt an empty Firebase-created sub-account, alert for one with data) and the worker sweep.
+ * New sub-accounts are born on the VPS (src/admin/accounts.js createSubAccount, src/admin/subAccountBackend.js):
+ * permissions, plan limit, rows created, pg_accounts + born_accounts in the same transaction, ids made by the VPS
+ * (no Firebase copy, no Firestore read), the owner's Firebase login made by the VPS (src/auth/firebaseAdmin.js, a fake
+ * here) and the worker sweep.
  */
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
@@ -11,16 +11,13 @@ import { seedTenancy } from "./helpers/tenancy.js";
 import * as tenancy from "../src/repo/tenancy.js";
 import { createTenancyReader, loadAccessWith } from "../src/auth/firebase.js";
 import { buildApp } from "../src/app.js";
-import { MirrorError, fromFirestoreFields, createFirestoreMirror } from "../src/admin/firestoreMirror.js";
+import { createFakeAuthAdmin } from "../src/auth/firebaseAdmin.js";
 import { sweepOffVps } from "../src/admin/subAccountBackend.js";
 import { queueStatus, problems } from "../src/ops/status.js";
 
 let db;
 let app;
 const mails = [];
-const firestore = {}; // id -> SubAccount copy as the Firestore REST read would give it
-const firestoreData = new Set(); // "<collection>|<sub-account id>" with at least one document
-
 function identity(pool) {
   const read = createTenancyReader(pool, 0);
   return {
@@ -33,23 +30,6 @@ function identity(pool) {
   };
 }
 const as = (uid) => ({ authorization: `Bearer tok:${uid}` });
-const seen = []; // tokens the fake Firestore was called with
-const mirror = {
-  enabled: true,
-  async getSubAccount(token, id) {
-    seen.push(token);
-    if (!firestore[id]) throw new MirrorError("not-found", "The Firebase copy of this sub-account does not exist.");
-    return { id, ...firestore[id] };
-  },
-  async hasDocs(token, coll, id) { return firestoreData.has(`${coll}|${id}`); },
-  async getDoc(token, coll, id) {
-    seen.push(token);
-    const d = (coll === "SubAccount" ? firestore : firestoreOther)[`${coll}/${id}`] || (coll === "SubAccount" ? firestore[id] : null);
-    if (!d) throw new MirrorError("not-found", "missing");
-    return { id, ...d };
-  },
-};
-const firestoreOther = {}; // "<collection>/<id>" -> other Firestore documents (AccountSnapshot)
 
 async function call(name, headers, body = {}) {
   const res = await app.inject({ method: "POST", url: `/v1/callables/${name}`, headers, payload: body });
@@ -73,7 +53,7 @@ before(async () => {
   const config = {
     logger: false, streamSecret: "s", corsOrigins: [], billingMailer: null, paymentsNotify: {}, emailTransport: null, files: { dir: "", secret: "" },
     adminMailer: { async send(m) { mails.push(m); return { id: "m1" }; } }, adminSms: async () => ({ id: "sms1" }),
-    firestoreMirror: mirror,
+    authAdmin: null, // no Firebase Auth admin: the placeholder flow (a separate app below has a fake one)
   };
   app = buildApp({ pool: db.pool, identity: identity(db.pool), hub: null, config });
 });
@@ -87,7 +67,7 @@ describe("createSubAccount on the VPS", () => {
     assert.equal(r.status, 200, JSON.stringify(r.json));
     const id = r.json.id;
     assert.equal(r.json.onVps, true);
-    assert.equal(r.json.mirrored, false);
+    assert.equal(r.json.mirrored, undefined, "no Firebase copy any more");
     const s = await tenancy.getSubAccountDoc(db.pool, id);
     assert.equal(s.name, "Guerrilla Two");
     assert.equal(s.agency_id, "N1");
@@ -111,7 +91,7 @@ describe("createSubAccount on the VPS", () => {
     if (audit.length) assert.ok(audit.includes("subaccount.created"));
   });
 
-  test("a new owner e-mail gets a placeholder and, without a Firebase copy, the VPS invite e-mail", async () => {
+  test("a new owner e-mail gets a placeholder and the VPS invite e-mail (no Firebase Auth admin set up)", async () => {
     const n = mails.length;
     const r = await call("createSubAccount", as("ownerN1"), { account: { name: "Fresh Owner", owner_email: "brand.new@example.test" } });
     assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -152,42 +132,13 @@ describe("createSubAccount on the VPS", () => {
     await db.pool.query("UPDATE sub_accounts SET lifecycle_status = 'pending_deletion' WHERE id = $1", [pa.json.id]);
   });
 
-  test("mirrorId: the caller's fresh Firestore copy gives the id; someone else's or an old copy is refused", async () => {
-    const fresh = new Date().toISOString();
-    firestore.MIRROR0000000000000A = { name: "Mirrored", agency_id: "N1", created_by: "ownerN1", created_date: fresh };
-    firestore.MIRROR0000000000000B = { name: "Other", agency_id: "N1", created_by: "someoneElse", created_date: fresh };
-    firestore.MIRROR0000000000000C = { name: "Old", agency_id: "N1", created_by: "ownerN1", created_date: "2026-01-01T00:00:00.000Z" };
-    firestore.MIRROR0000000000000D = { name: "Other agency", agency_id: "A1", created_by: "ownerN1", created_date: fresh };
-    for (const id of ["MIRROR0000000000000B", "MIRROR0000000000000C", "MIRROR0000000000000D"]) {
-      const r = await call("createSubAccount", as("ownerN1"), { mirrorId: id, account: { name: "x" } });
-      assert.equal(r.status, 403, `${id}: ${JSON.stringify(r.json)}`);
-      assert.equal(await tenancy.getSubAccountDoc(db.pool, id), null);
-    }
-    assert.equal((await call("createSubAccount", as("ownerN1"), { mirrorId: "NOPE0000000000000000", account: { name: "x" } })).status, 404);
-    firestore.S1 = { name: "Looks fresh", agency_id: "N1", created_by: "ownerN1", created_date: fresh };
-    assert.equal((await call("createSubAccount", as("ownerN1"), { mirrorId: "S1", account: { name: "x" } })).status, 409, "an existing sub-account cannot be taken over, whatever its Firebase copy says");
-    assert.equal((await tenancy.getSubAccountDoc(db.pool, "S1")).agency_id, "A1");
-    const ok = await call("createSubAccount", as("ownerN1"), { mirrorId: "MIRROR0000000000000A", account: { name: "Mirrored", owner_email: "someone.else@example.test" } });
-    assert.equal(ok.status, 200, JSON.stringify(ok.json));
-    assert.equal(ok.json.id, "MIRROR0000000000000A");
-    assert.equal(ok.json.mirrored, true);
-    assert.equal(ok.json.owner.emailSent, undefined, "with a Firebase copy the Firebase owner trigger sends the login e-mail, not the VPS");
-    assert.equal(seen.at(-1), "tok:ownerN1", "Firestore is read with the caller's own token");
-    assert.ok((await cfg()).pg_accounts.includes("MIRROR0000000000000A"));
-    const again = await call("createSubAccount", as("ownerN1"), { mirrorId: "MIRROR0000000000000A", account: { name: "Mirrored" } });
-    assert.equal(again.status, 409, "an id is used once");
-  });
-
-  test("rollback switch: default_backend = firestore refuses with the reason the app falls back on", async () => {
-    await db.pool.query("UPDATE backend_config SET default_backend = 'firestore' WHERE id = 'default'");
-    try {
-      const r = await call("createSubAccount", as("platform"), { agencyId: "N1", account: { name: "Nope" } });
-      assert.equal(r.status, 400);
-      assert.equal(r.json.error.code, "failed-precondition");
-      assert.match(r.json.error.message, /created on Firebase right now/);
-    } finally {
-      await db.pool.query("UPDATE backend_config SET default_backend = 'postgres' WHERE id = 'default'");
-    }
+  test("no Firebase copy: a mirrorId is ignored, the id is always made by the VPS", async () => {
+    const r = await call("createSubAccount", as("platform"), { agencyId: "N1", mirrorId: "MIRROR0000000000000A", account: { name: "Own id" } });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.notEqual(r.json.id, "MIRROR0000000000000A");
+    assert.equal(await tenancy.getSubAccountDoc(db.pool, "MIRROR0000000000000A"), null);
+    assert.equal((await call("adoptSubAccount", as("ownerN1"), { accountId: "X" })).status, 404, "the Firestore adoption endpoint is gone");
+    await db.pool.query("UPDATE sub_accounts SET lifecycle_status = 'pending_deletion' WHERE id = $1", [r.json.id]);
   });
 
   test("pg_accounts '*' stays '*' (no id appended)", async () => {
@@ -205,32 +156,8 @@ describe("createSubAccount on the VPS", () => {
 });
 
 describe("safety net", () => {
-  test("adoptSubAccount: an EMPTY sub-account created on Firebase moves onto the VPS; one with data raises an alert", async () => {
-    await db.pool.query("UPDATE sub_accounts SET lifecycle_status = 'pending_deletion' WHERE agency_id = 'N1'"); // free the plan places
-    firestore.LATE000000000000000A = { name: "Late one", agency_id: "N1", created_by: "x", created_date: "2026-12-02T10:00:00.000Z", timezone: "America/Chicago" };
-    firestore.LATE000000000000000B = { name: "Late with data", agency_id: "N1", created_by: "x", created_date: "2026-12-02T10:00:00.000Z" };
-    firestoreData.add("Contact|LATE000000000000000B");
-    assert.equal((await call("adoptSubAccount", as("staffN1"), { accountId: "LATE000000000000000A" })).status, 403);
-    assert.equal((await call("adoptSubAccount", as("otherOwner"), { accountId: "LATE000000000000000A" })).status, 403);
-    const a = await call("adoptSubAccount", as("ownerN1"), { accountId: "LATE000000000000000A" });
-    assert.deepEqual(a.json, { ok: true, adopted: true });
-    const s = await tenancy.getSubAccountDoc(db.pool, "LATE000000000000000A");
-    assert.equal(s.name, "Late one");
-    assert.equal(s.timezone, "America/Chicago");
-    assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM pipelines WHERE sub_account_id = 'LATE000000000000000A'")).rows[0].n, 3);
-    assert.ok((await cfg()).pg_accounts.includes("LATE000000000000000A"));
-    assert.deepEqual((await call("adoptSubAccount", as("ownerN1"), { accountId: "LATE000000000000000A" })).json, { ok: true, already: true });
-    const b = await call("adoptSubAccount", as("ownerN1"), { accountId: "LATE000000000000000B" });
-    assert.deepEqual(b.json, { ok: false, reason: "has_data" });
-    assert.ok(!(await cfg()).pg_accounts.includes("LATE000000000000000B"));
-    const alert = (await db.pool.query("SELECT reason FROM sub_account_backend_alerts WHERE sub_account_id = 'LATE000000000000000B' AND resolved_at IS NULL")).rows[0];
-    assert.equal(alert.reason, "firestore_only_with_data");
-    const st = await queueStatus(db.pool);
-    assert.ok(problems(st).some((p) => /not on the VPS: Late with data/.test(p)), JSON.stringify(st.offVps));
-  });
-
   test("worker sweep: a VPS-born id missing from pg_accounts is put back; other rows off the VPS raise an alert", async () => {
-    const born = (await db.pool.query("SELECT id FROM sub_accounts WHERE id = ANY ($1::text[]) AND lifecycle_status IS DISTINCT FROM 'pending_deletion' AND id <> 'LATE000000000000000A' ORDER BY id LIMIT 1", [(await cfg()).born_accounts])).rows[0]?.id
+    const born = (await db.pool.query("SELECT id FROM sub_accounts WHERE id = ANY ($1::text[]) AND lifecycle_status IS DISTINCT FROM 'pending_deletion' ORDER BY id LIMIT 1", [(await cfg()).born_accounts])).rows[0]?.id
       || (await call("createSubAccount", as("platform"), { agencyId: "N1", account: { name: "Born" } })).json.id;
     await db.pool.query("UPDATE backend_config SET pg_accounts = array_remove(pg_accounts, $1) WHERE id = 'default'", [born]);
     await db.pool.query("UPDATE backend_config SET default_backend_since = '2026-11-01T00:00:00Z' WHERE id = 'default'");
@@ -271,38 +198,36 @@ describe("create with a snapshot / blank", () => {
     assert.ok((await db.pool.query("SELECT 1 FROM backend_config WHERE $1 = ANY (pg_accounts)", [id])).rows.length, "still on the VPS");
   });
 
-  test("a custom snapshot saved on Firebase is copied (caller's token, own agency only) when deployed into a VPS sub-account", async () => {
-    const target = (await call("createSubAccount", as("ownerN1"), { account: { name: "From custom" } })).json.id;
-    firestoreOther["AccountSnapshot/FBSNAP00000000000001"] = { name: "Our setup", agency_id: "N1", components: { tags: [{ name: "From Firebase snapshot" }] }, created_date: "2026-11-01T00:00:00.000Z" };
-    firestoreOther["AccountSnapshot/FBSNAP00000000000002"] = { name: "Someone else's", agency_id: "A1", components: { tags: [{ name: "Not ours" }] } };
-    const theirs = await call("snapshots", as("ownerN1"), { action: "deploy", agencyId: "N1", snapshotId: "FBSNAP00000000000002", targetSubAccountId: target });
-    assert.notEqual(theirs.status, 200, "another agency's snapshot is not copied");
-    assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM app_account_snapshots WHERE id = 'FBSNAP00000000000002'")).rows[0].n, 0);
-    const ours = await call("snapshots", as("ownerN1"), { action: "deploy", agencyId: "N1", snapshotId: "FBSNAP00000000000001", targetSubAccountId: target });
-    assert.equal(ours.status, 200, JSON.stringify(ours.json));
-    assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM app_account_snapshots WHERE id = 'FBSNAP00000000000001'")).rows[0].n, 1);
-    const tags = (await db.pool.query("SELECT name FROM account_tags WHERE sub_account_id = $1", [target])).rows.map((r) => r.name);
-    assert.ok(tags.includes("From Firebase snapshot"), JSON.stringify(tags));
-  });
 });
 
-describe("Firestore REST reads", () => {
-  test("values decode; the read carries the caller's token; 404 / 403 / network map to codes", async () => {
-    assert.deepEqual(fromFirestoreFields({
-      a: { stringValue: "x" }, b: { integerValue: "3" }, c: { booleanValue: true }, d: { nullValue: null }, e: { timestampValue: "2026-12-03T00:00:00Z" },
-      f: { mapValue: { fields: { g: { doubleValue: 1.5 } } } }, h: { arrayValue: { values: [{ stringValue: "y" }] } },
-    }), { a: "x", b: 3, c: true, d: null, e: "2026-12-03T00:00:00Z", f: { g: 1.5 }, h: ["y"] });
-    const calls = [];
-    const fake = (status, body) => async (url, init) => { calls.push({ url, init }); return { status, ok: status < 300, json: async () => body }; };
-    const m = createFirestoreMirror({ projectId: "proj", fetch: fake(200, { fields: { agency_id: { stringValue: "N1" } }, createTime: "2026-12-03T00:00:00Z" }) });
-    assert.deepEqual(await m.getSubAccount("TOKEN", "abc"), { id: "abc", agency_id: "N1", _created_at: "2026-12-03T00:00:00Z" });
-    assert.equal(calls[0].init.headers.authorization, "Bearer TOKEN");
-    assert.match(calls[0].url, /projects\/proj\/databases\/\(default\)\/documents\/SubAccount\/abc$/);
-    await assert.rejects(createFirestoreMirror({ projectId: "p", fetch: fake(404, {}) }).getSubAccount("t", "x"), (e) => e.code === "not-found");
-    await assert.rejects(createFirestoreMirror({ projectId: "p", fetch: fake(403, {}) }).getSubAccount("t", "x"), (e) => e.code === "permission-denied");
-    await assert.rejects(createFirestoreMirror({ projectId: "p", fetch: async () => { throw new Error("down"); } }).getSubAccount("t", "x"), (e) => e.code === "unavailable");
-    const q = createFirestoreMirror({ projectId: "p", fetch: fake(200, [{ document: { name: "x" } }]) });
-    assert.equal(await q.hasDocs("t", "Contact", "abc"), true);
-    assert.equal(await createFirestoreMirror({ projectId: "p", fetch: fake(200, [{ readTime: "x" }]) }).hasDocs("t", "Contact", "abc"), false);
+describe("owner login made by the VPS (Firebase Auth admin)", () => {
+  test("a new owner gets a Firebase login and a set-password link by our mail; the profile is under the login's uid", async () => {
+    await db.pool.query("UPDATE sub_accounts SET lifecycle_status = 'pending_deletion' WHERE agency_id = 'N1'");
+    const fake = createFakeAuthAdmin();
+    const sent = [];
+    const app2 = buildApp({ pool: db.pool, identity: identity(db.pool), hub: null, config: {
+      logger: false, streamSecret: "s", corsOrigins: [], billingMailer: null, paymentsNotify: {}, emailTransport: null, files: { dir: "", secret: "" },
+      adminMailer: { async send(m) { sent.push(m); return { id: "m2" }; } }, adminSms: async () => ({ id: "sms1" }), authAdmin: fake,
+    } });
+    try {
+      const res = await app2.inject({ method: "POST", url: "/v1/callables/createSubAccount", headers: as("ownerN1"), payload: { account: { name: "With login", owner_email: "Login.Owner@example.test", first_name: "Lo" } } });
+      assert.equal(res.statusCode, 200, res.body);
+      const out = res.json();
+      assert.equal(out.owner.isNew, true);
+      assert.equal(out.owner.loginCreated, true);
+      assert.doesNotMatch(out.owner.uid, /^pending_/);
+      assert.ok(fake.users.has(out.owner.uid), "the Firebase login exists");
+      const s = await tenancy.getSubAccountDoc(db.pool, out.id);
+      assert.equal(s.owner_uid, out.owner.uid);
+      const u = await tenancy.getUserDoc(db.pool, out.owner.uid);
+      assert.equal(u.role, "sub_account_admin");
+      assert.equal(u.subaccount_access[out.id].role, "sub_account_admin");
+      assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM users WHERE email = 'login.owner@example.test'")).rows[0].n, 1, "no placeholder left");
+      assert.equal(sent.at(-1).to, "login.owner@example.test");
+      assert.match(sent.at(-1).html, /auth\.test\/reset/, "the set-password link is in the e-mail");
+      assert.ok(fake.calls.some((c) => c.name === "passwordSetLink"));
+    } finally {
+      await app2.close();
+    }
   });
 });

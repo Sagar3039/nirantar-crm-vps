@@ -209,7 +209,7 @@ export async function writeNotification(db, user, entry, dedupeId) {
 
 /* ---- the module ---------------------------------------------------------------------------------------------- */
 
-export function createExtras({ pool, mail = null, appUrl = "", files = null, accounts = null, now = () => Date.now(), exportLimits = {}, mirror = null }) {
+export function createExtras({ pool, mail = null, appUrl = "", files = null, accounts = null, now = () => Date.now(), exportLimits = {}, authAdmin = null }) {
   const tx = (c, fn) => withTx(pool, c ? actorOf(c) : { type: "system" }, fn);
   const limit = async (bucket, key, perMinute) => {
     const r = await hit(pool, bucket, key, perMinute, { now: now() });
@@ -840,10 +840,59 @@ export function createExtras({ pool, mail = null, appUrl = "", files = null, acc
         throw err;
       }
     }
-    if (action === "delete_login") {
-      throw fail("unimplemented", "Deleting a login is not available on this server yet (sign-ins stay with Firebase Authentication). Remove the person from the team instead.");
-    }
+    if (action === "delete_login") return deleteLogin(req, data);
     throw fail("invalid-argument", "Unknown action.");
+  }
+
+  /**
+   * dataRights delete_login on the VPS: the agency owner (or, with accountId, an admin of that workspace for someone
+   * who works only there) deletes a team member's login: the Firebase login (src/auth/firebaseAdmin.js, revoked first),
+   * the profile, and the ownership stamp. Never platform admins, agency owners (unless by a platform admin) or yourself.
+   */
+  async function deleteLogin(req, data = {}) {
+    const targetUid = String(data.uid || "").trim();
+    if (!targetUid) throw fail("invalid-argument", "uid is required.");
+    let caller;
+    let viaAccountId = null;
+    if (data.accountId) {
+      caller = await requireSubAccountAdmin(pool, req, data.accountId);
+      viaAccountId = caller.accountId;
+    } else {
+      caller = await activeCaller(pool, req);
+      if (!isPlatformAdmin(caller.profile) && !isAgencyOwner(caller.profile)) throw fail("permission-denied", "Only the agency owner can delete a login.");
+    }
+    if (targetUid === caller.uid) throw fail("failed-precondition", "You can't delete your own login here.");
+    await limit("login_deletion", caller.profile?.agency_id || caller.uid, 20);
+    const target = await tenancy.getUserDoc(pool, targetUid);
+    if (!target) throw fail("not-found", "That person was not found.");
+    const pa = isPlatformAdmin(caller.profile);
+    if (isPlatformAdmin(target)) throw fail("permission-denied", "Platform admins cannot be deleted from here.");
+    if (isAgencyOwner(target) && !pa) throw fail("permission-denied", "Agency owners can only be removed by a platform admin.");
+    const assigned = [...new Set([...(Array.isArray(target.assigned_subaccounts) ? target.assigned_subaccounts : []), ...Object.keys(target.subaccount_access || {})])];
+    if (viaAccountId) {
+      if (assigned.some((id) => id !== viaAccountId)) throw fail("failed-precondition", "This person also works in other workspaces. Ask the agency owner to delete their login.");
+    } else if (!pa && target.agency_id !== caller.profile.agency_id) {
+      throw fail("permission-denied", "You can only delete logins of your own agency.");
+    }
+    let loginDeleted = false;
+    if (authAdmin?.enabled && !String(targetUid).startsWith("pending_")) {
+      try {
+        await authAdmin.revokeTokens(targetUid);
+        loginDeleted = await authAdmin.deleteUser(targetUid);
+      } catch (err) {
+        throw fail("unavailable", `The login could not be deleted right now (${err?.message || err}). Try again in a minute.`);
+      }
+    } else if (!String(targetUid).startsWith("pending_")) {
+      throw fail("unavailable", "Deleting logins is not set up on this server yet (FIREBASE_SERVICE_ACCOUNT_JSON). Remove the person from the team instead.");
+    }
+    await withTx(pool, actorOf(caller), async (db) => {
+      await db.query("UPDATE sub_accounts SET owner_uid = NULL, updated_at = now() WHERE owner_uid = $1", [targetUid]);
+      await db.query("DELETE FROM users WHERE id = $1", [targetUid]);
+      await writeAudit(db, { agencyId: target.agency_id || caller.profile?.agency_id || "platform", subAccountId: viaAccountId, actor: caller, action: "team.login_deleted",
+        targetType: "user", targetId: targetUid, summary: `Deleted the login of ${target.email || target.display_name || targetUid}`, metadata: { login_deleted: loginDeleted }, request: requestInfo(req) });
+    });
+    accounts?.invalidate?.();
+    return { ok: true, uid: targetUid, login_deleted: loginDeleted };
   }
 
   /* ---- snapshots (snapshots.js, vendored) ---- */
@@ -887,22 +936,7 @@ export function createExtras({ pool, mail = null, appUrl = "", files = null, acc
       if (Object.keys(not).length) res.not_on_vps = not;
       return res;
     };
-    /**
-     * A custom snapshot saved on Firebase (agency Snapshots page) deployed into a VPS sub-account (e.g. right after
-     * creating it): copied once from Firestore, read with the caller's own token, when it is this agency's.
-     */
-    const pullFromFirebase = async (snapshotId) => {
-      if (!snapshotId || !mirror?.enabled || !isId(snapshotId)) return;
-      if ((await pool.query("SELECT 1 FROM app_account_snapshots WHERE id = $1", [snapshotId]).catch(() => ({ rows: [1] }))).rows.length) return;
-      const idToken = String(req?.headers?.authorization || "").replace(/^Bearer\s+/i, "");
-      let copy;
-      try { copy = await mirror.getDoc(idToken, "AccountSnapshot", snapshotId); } catch { return; } // not there: the deploy says "not found"
-      if (copy.agency_id !== agencyId) return;
-      const { id: _id, _created_at: _c, ...rest } = copy;
-      await db.collection("AccountSnapshot").doc(snapshotId).set(rest);
-    };
     try {
-      if (action === "deploy" || action === "deploy_many") await pullFromFirebase(String(data.snapshotId || ""));
       switch (action) {
         case "list": return { snapshots: await svc.listSnapshots(agencyId) };
         case "create": return await svc.createSnapshot(agencyId, data.snapshot || {}, caller.uid, { actor: caller });

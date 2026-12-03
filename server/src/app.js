@@ -256,7 +256,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   registerFileUrlResolver(createFilesUrlResolver(marketingCx.files, filesStore, { origin: (config.sites || sitesConfig()).origin })); // member portal file links
   marketingPublicRoutes(app, { pool, identity, guard, HttpError, cx: marketingCx });
   registerBillingPublic(app, { pool, config, HttpError }); // public pay page + Razorpay webhook (src/billing/register.js)
-  registerAdminPublic(app, { pool, config, HttpError }); // invite preview + platform status (src/admin/register.js)
+  registerAdminPublic(app, { pool, config, HttpError, identity }); // invite preview + platform status (src/admin/register.js)
   registerAppsPublic(app, { pool, config }); // documents signing page, ... (src/apps/register.js, docs/vps/APPS.md)
   registerMessagingPublic(app, { pool, cx: conversationsCx, config }); // recording audio links, MSG91 reports, trigger links
   countdownTimerPublicRoutes(app, { pool, log: (m) => app.log.warn(m) }); // countdown timer embed (src/records/countdownTimer.js)

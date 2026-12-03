@@ -28,8 +28,7 @@ import { core } from "../billing/core.js";
 import { cleanTags, tagKey } from "../lib/tags.js";
 import { writeAudit, requestInfo } from "./audit.js";
 import { hit } from "../lib/rateLimit.js";
-import { MirrorError } from "./firestoreMirror.js";
-import { backendDefaults, putOnVps, openAlert } from "./subAccountBackend.js";
+import { putOnVps } from "./subAccountBackend.js";
 import { expandPatch, applyExpanded, changedKeys, PatchError } from "./settingsPatch.js";
 import {
   fail, lowerTrim, nowIso, requireString, maskEmail, maskPhone, normalizePhoneNumber, activeCaller, requirePlatformAdmin, requireAgencyOwner,
@@ -73,10 +72,7 @@ function cleanPatch(patch, what = "settings") {
   return patch;
 }
 
-/** A Firebase copy older than this is not a fresh mirror of the sub-account being created. */
-const MIRROR_MAX_AGE_MS = 30 * 60 * 1000;
-
-export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () => Date.now(), invalidate = () => {}, log = () => {}, mirror = null, onBackendChange = () => {} }) {
+export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () => Date.now(), invalidate = () => {}, log = () => {}, onBackendChange = () => {} }) {
   const tx = (c, fn) => withTx(pool, c ? actorOf(c) : { type: "system" }, fn);
   const done = (x) => { invalidate(); return x; };
   const subName = (s) => String(s?.name || s?.friendly_business_name || "your sub-account").trim();
@@ -125,18 +121,15 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
 
   /**
    * New sub-accounts are born on the VPS (billing/api.js createSubAccount + billing/service.js, ported, and more):
-   *   data = { agencyId?, account, check?, mirrorId? }
+   *   data = { agencyId?, account, check? }
    *   check: true      validation, rate limit and plan limit only, nothing written -> { ok: true, check: true }
-   *   mirrorId         the id of the Firestore copy the Firebase createSubAccount callable just made for this person
-   *                    (agency owners cannot create SubAccount documents themselves, firestore.rules): read with the
-   *                    caller's own ID token and accepted only when it is theirs (same agency, created by them in the
-   *                    last 30 minutes) and unknown here; the sub-account then gets that id, so both copies agree.
+   * The id is generated here; there is no Firebase copy any more (Firestore is not used for tenancy).
    * One transaction, under the per-agency lock: plan limit (active subscription, live count + 1), the SubAccount row,
    * the three default pipelines, lock markers, billing event, audit entry, the owner's access (owner_email: an agency
    * person is stamped, anyone else gets a placeholder claimed by their first verified sign-in) and the id in
    * backend_config.pg_accounts + born_accounts, so the app serves it from PostgreSQL from its first second.
-   * backend_config.default_backend = 'firestore' (rollback switch) refuses with reason "firestore_default".
-   * -> { id, ...doc, onVps: true, mirrored: Boolean(mirrorId), owner? }
+   * The owner's Firebase login is created here (src/auth/firebaseAdmin.js) and gets a "set your password" e-mail.
+   * -> { id, ...doc, onVps: true, owner? }
    */
   async function createSubAccount(req, data = {}) {
     const c = await activeCaller(pool, req);
@@ -149,8 +142,6 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
     const name = String(input?.name || "").trim();
     if (!name) throw fail("invalid-argument", "Sub-account name is required.");
     cleanPatch(input, "sub-account");
-    const defaults = await backendDefaults(pool);
-    if (defaults.defaultBackend === "firestore") throw fail("failed-precondition", "New sub-accounts are created on Firebase right now.", { reason: "firestore_default" });
     const rate = await hit(pool, "create_subaccount", agencyId, 20, { now: now() });
     if (!rate.ok) throw fail("resource-exhausted", "Too many sub-accounts created in a minute. Please wait a minute and try again.");
     const planCheck = async (db) => {
@@ -165,17 +156,7 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
       await planCheck(pool);
       return { ok: true, check: true };
     }
-    let id = newId();
-    const mirrorId = data.mirrorId ? String(data.mirrorId) : "";
-    if (mirrorId) {
-      if (!isId(mirrorId)) throw fail("invalid-argument", "mirrorId is not a valid id.");
-      const copy = await readMirror(req, mirrorId);
-      const created = Date.parse(copy.created_date || copy._created_at || "");
-      if (copy.agency_id !== agencyId || copy.created_by !== c.uid || !Number.isFinite(created) || Math.abs(now() - created) > MIRROR_MAX_AGE_MS) {
-        throw fail("permission-denied", "That Firebase copy does not belong to this new sub-account.");
-      }
-      id = mirrorId;
-    }
+    const id = newId();
     const t = nowIso(now());
     const doc = {};
     for (const [k, v] of Object.entries(input)) {
@@ -195,7 +176,7 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
       const acc = await ensureAccount(db, `agency_${agencyId}`, now());
       await logEvent(db, "sub_account.created", acc, { sub_account: id });
       await writeAudit(db, { agencyId, subAccountId: id, actor: c, action: "subaccount.created", targetType: "sub_account", targetId: id, documentName: name, summary: `Created sub-account "${name}"`,
-        metadata: { on_vps: true, mirrored: Boolean(mirrorId) }, request: requestInfo(req) });
+        metadata: { on_vps: true }, request: requestInfo(req) });
       let owner = null;
       if (ownerEmail && EMAIL_RE.test(ownerEmail) && team?.provisionOwner) {
         owner = await team.provisionOwner(db, id, ownerEmail, { firstName: input.first_name, lastName: input.last_name, phoneNumber: input.phone, callerProfile: c.profile, agencyId });
@@ -206,77 +187,20 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
       return { result: { id, ...doc }, owner };
     });
     let { owner } = out;
-    // Without a Firebase copy the Firebase owner trigger cannot create the login, so the VPS tells the owner itself.
-    if (owner && !mirrorId && (owner.isNew || owner.pendingSignIn) && team?.accessMail) {
-      const r = await team.accessMail({ accountId: id, subAccount: { ...doc, id }, email: ownerEmail, fullName: [input.first_name, input.last_name].filter(Boolean).join(" ") || ownerEmail.split("@")[0], role: ROLES.SUB_ACCOUNT_ADMIN, kind: owner.isNew ? "new" : "added" }).catch(() => ({ sent: false }));
+    // The owner's login and welcome e-mail (was the Firebase owner trigger): created here, sent through our mail.
+    if (owner && (owner.isNew || owner.pendingSignIn) && team?.accessMail) {
+      const fullName = [input.first_name, input.last_name].filter(Boolean).join(" ") || ownerEmail.split("@")[0];
+      let setPasswordUrl = null;
+      if (owner.isNew && owner.uid && team.provisionLogin) {
+        const lg = await team.provisionLogin(owner.uid, { email: ownerEmail, fullName, phone: input.phone || null });
+        if (lg.uid !== owner.uid) owner = { ...owner, uid: lg.uid, pendingSignIn: false, loginCreated: true };
+        setPasswordUrl = lg.setPasswordUrl;
+      }
+      const r = await team.accessMail({ accountId: id, subAccount: { ...doc, id }, email: ownerEmail, fullName, role: ROLES.SUB_ACCOUNT_ADMIN, kind: owner.isNew ? "new" : "added", setPasswordUrl }).catch(() => ({ sent: false }));
       owner = { ...owner, emailSent: Boolean(r?.sent) };
     }
     onBackendChange();
-    return done({ ...out.result, onVps: true, mirrored: Boolean(mirrorId), ...(owner ? { owner } : {}) });
-  }
-
-  async function readMirror(req, id) {
-    if (!mirror?.enabled) throw fail("failed-precondition", "The Firebase copy cannot be checked on this server.");
-    const idToken = String(req?.headers?.authorization || "").replace(/^Bearer\s+/i, "");
-    try {
-      return await mirror.getSubAccount(idToken, id);
-    } catch (err) {
-      if (err instanceof MirrorError) throw fail(err.code === "unavailable" ? "unavailable" : err.code, err.message);
-      throw err;
-    }
-  }
-
-  /**
-   * The safety net in the browser: a sub-account somebody still created on Firebase (an old page, the SaaS sign-up,
-   * a script) is moved onto the VPS automatically when it has no data yet. The agency's owner (or a platform admin)
-   * sends its id; the server reads its Firestore copy and whether Firestore holds any contact / conversation with
-   * the caller's own token. Empty -> the SubAccount row (from the Firestore copy), default pipelines, pg_accounts.
-   * With data -> an alert (sub_account_backend_alerts, status page): the cutover is deploy/vps/cutover.sh.
-   * -> { ok: true, adopted: true } | { ok: true, already: true } | { ok: false, reason: "has_data" }
-   */
-  async function adoptSubAccount(req, data = {}) {
-    const accountId = String(data.accountId || "");
-    if (!isId(accountId)) throw fail("invalid-argument", "accountId is required.");
-    const c = await activeCaller(pool, req);
-    if (!isPlatformAdmin(c.profile) && !isAgencyOwner(c.profile)) throw fail("permission-denied", "Only the agency can move a sub-account onto the new servers.");
-    const defaults = await backendDefaults(pool);
-    if (defaults.defaultBackend === "firestore") return { ok: false, reason: "firestore_default" };
-    if (defaults.all || defaults.pgAccounts.includes(accountId)) return { ok: true, already: true };
-    const copy = await readMirror(req, accountId);
-    const agencyId = copy.agency_id || null;
-    if (!agencyId) throw fail("failed-precondition", "This sub-account is not linked to an agency.");
-    await requireAgencyOwner(pool, req, agencyId, c);
-    const idToken = String(req?.headers?.authorization || "").replace(/^Bearer\s+/i, "");
-    let hasData = false;
-    try {
-      hasData = (await mirror.hasDocs(idToken, "Contact", accountId)) || (await mirror.hasDocs(idToken, "Conversation", accountId));
-    } catch (err) {
-      if (err instanceof MirrorError) throw fail("unavailable", "Firebase could not be checked for this sub-account's data. Try again later.");
-      throw err;
-    }
-    if (hasData) {
-      await openAlert(pool, { id: accountId, agencyId, name: copy.name || null, reason: "firestore_only_with_data", detail: { created_date: copy.created_date || null } });
-      return { ok: false, reason: "has_data" };
-    }
-    const t = nowIso(now());
-    await tx(c, async (db) => {
-      await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`sub_account_create:${agencyId}`]);
-      const existing = await tenancy.getSubAccountDoc(db, accountId);
-      if (existing && existing.agency_id && existing.agency_id !== agencyId) throw fail("permission-denied", "This sub-account belongs to another agency here.");
-      if (!existing) {
-        const doc = {};
-        for (const [k, v] of Object.entries(copy)) if (k !== "id" && !k.startsWith("_") && v !== undefined) doc[k] = v;
-        Object.assign(doc, { agency_id: agencyId, created_date: copy.created_date || copy._created_at || t, updated_at: t });
-        await tenancy.upsertSubAccountDoc(db, accountId, doc);
-      }
-      await ensureDefaultPipelines(db, accountId, agencyId);
-      await syncSubAccountLocks(db, accountId);
-      await writeAudit(db, { agencyId, subAccountId: accountId, actor: c, action: "subaccount.moved_to_vps", targetType: "sub_account", targetId: accountId, documentName: copy.name || null,
-        summary: `Sub-account "${copy.name || accountId}" was created on Firebase and moved onto the new servers automatically (no data yet)`, request: requestInfo(req) });
-      await putOnVps(db, accountId, { born: true, by: "adoptSubAccount" });
-    });
-    onBackendChange();
-    return done({ ok: true, adopted: true });
+    return done({ ...out.result, onVps: true, ...(owner ? { owner } : {}) });
   }
 
   async function draftWorkflows(db, accountId, reason) {
@@ -888,7 +812,7 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
   }
 
   return {
-    createSubAccount, adoptSubAccount, subAccountLifecycle, saveSubAccountSettings, listAgencies, createAgency, updateAgency, deleteAgency, saveAgencySettings,
+    createSubAccount, subAccountLifecycle, saveSubAccountSettings, listAgencies, createAgency, updateAgency, deleteAgency, saveAgencySettings,
     getPlatformSettings, savePlatformSettings, getPlatformStatus, subAccountContact, scheduleDeletion, undoDeletion, listCustomValues, saveCustomValue, deleteCustomValue, saveTag, removeTagFromList,
     currentContact,
   };
