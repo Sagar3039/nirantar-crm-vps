@@ -1265,6 +1265,7 @@ export default function PipelineBoard({
                 tagOptions={tagOptions}
                 sourceOptions={sourceOptions}
                 customFields={customFields}
+                stages={stages}
                 currency={currency}
               />
               <SortMenu sort={sort} onChange={setSort} />
@@ -1349,7 +1350,7 @@ export default function PipelineBoard({
             </div>
           </Toolbar>
 
-          <ActiveFilterChips filters={filters} onChange={setFilters} assignees={assignees} customFields={customFields} />
+          <ActiveFilterChips filters={filters} onChange={setFilters} assignees={assignees} customFields={customFields} stages={stages} />
 
           {data.restricted && (
             <p className="text-[12px] text-ink-4">You see the opportunities you own or follow.</p>

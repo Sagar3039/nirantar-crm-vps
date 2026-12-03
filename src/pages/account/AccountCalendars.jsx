@@ -165,9 +165,14 @@ const STATUS_CONFIG = {
   completed: { label: "Completed", tone: "green", color: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300" },
   rescheduled: { label: "Rescheduled", tone: "amber", color: "border-amber-500/25 bg-amber-500/10 text-amber-300" },
   cancelled: { label: "Cancelled", tone: "red", color: "border-red-500/25 bg-red-500/10 text-red-300" },
+  // GHL appointment statuses: Showed / No-show / Invalid (Completed stays for older appointments and workflows)
+  showed: { label: "Showed", tone: "green", color: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300" },
   no_show: { label: "No Show", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-2" },
-  blocked: { label: "Blocked", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-3" },
+  invalid: { label: "Invalid", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-3" },
+  // Blocked time is its own kind of entry: shown, never offered as an appointment's status
+  blocked: { label: "Blocked", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-3", pick: false },
 };
+const PICKABLE_STATUSES = Object.entries(STATUS_CONFIG).filter(([, v]) => v.pick !== false);
 
 // Appointment list columns (Customize List). Title is always shown.
 const LIST_COLUMNS = [
@@ -1887,7 +1892,7 @@ export default function AccountCalendars() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {Object.entries(STATUS_CONFIG).map(([k, v]) => (
+                      {PICKABLE_STATUSES.map(([k, v]) => (
                         <SelectItem key={k} value={k}>{v.label}</SelectItem>
                       ))}
                     </SelectContent>
@@ -2072,7 +2077,7 @@ export default function AccountCalendars() {
                 <div>
                   <p className="mb-1.5 text-[12px] font-medium text-ink-3">Status</p>
                   <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Appointment status">
-                    {Object.entries(STATUS_CONFIG).map(([k, v]) => {
+                    {PICKABLE_STATUSES.map(([k, v]) => {
                       const isCurrent = selectedEvent.status === k;
                       return (
                         <button

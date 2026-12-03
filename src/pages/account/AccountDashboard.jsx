@@ -30,6 +30,7 @@ import { pgContactsPage, pgRequest } from "@/lib/contactsApi";
 import { usesPgOpportunities, pgListPipelines } from "@/lib/opportunitiesApi";
 import { usesPgMarketing, pgListCampaigns } from "@/lib/marketingApi";
 import { tenancyBackendIsPostgres, getSubAccountDoc } from "@/lib/tenancyApi";
+import RangeWidgets from "@/components/dashboard/RangeWidgets";
 
 /** Activity types shown under "Calls & SMS" in the activity stream (every messaging channel; "message" is legacy). */
 const MESSAGE_ACTIVITY_TYPES = new Set([...CONVERSATION_ACTIVITY_TYPES.filter((t) => t !== "call"), "message"]);
@@ -551,6 +552,9 @@ export default function AccountDashboard() {
           className="col-span-2 lg:col-span-1"
         />
       </StatGrid>
+
+      {/* VPS sub-accounts: the date-range widgets (opportunities, conversion, funnel, lead sources, tasks, appointments) */}
+      {listsOnVps("dashboard", accountId) && <RangeWidgets accountId={accountId} money={money} />}
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <Section

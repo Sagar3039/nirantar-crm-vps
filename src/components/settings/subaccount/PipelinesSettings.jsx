@@ -74,9 +74,10 @@ export default function PipelinesSettings({ accountId, canEdit }) {
   const savePipeline = async ({ id, name, stages, lost_reasons, moves }) => {
     if (accountOnVps(accountId)) {
       // deleted stages' moves go with the save; the server runs the stage job
-      await pgUpdatePipeline(accountId, id, { name, stages, ...(Array.isArray(lost_reasons) ? { lost_reasons } : {}), ...(Array.isArray(moves) && moves.length ? { moves } : {}) });
+      // -> { pipeline, actionId? }: the modal follows the stage job (moves / renames) with its progress toast
+      const saved = await pgUpdatePipeline(accountId, id, { name, stages, ...(Array.isArray(lost_reasons) ? { lost_reasons } : {}), ...(Array.isArray(moves) && moves.length ? { moves } : {}) });
       await load();
-      return;
+      return saved;
     }
     const patch = { name, stages, updated_at: new Date().toISOString() };
     if (Array.isArray(lost_reasons)) patch.lost_reasons = lost_reasons;

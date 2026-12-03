@@ -34,8 +34,11 @@ async function vpsContactActivities(accountId, contactId, max) {
 }
 /** Activities of one browser-written type on the VPS (tasks, notes, ...): -> { items, total, complete } */
 async function vpsOfType(accountId, type, max) {
-  const rows = (await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/activities`, { query: { type, limit: Math.min(max + 1, 2000) } })).activities || [];
-  return rows.length <= max ? { items: rows, total: rows.length, complete: true } : { items: rows.slice(0, max), total: null, complete: false };
+  const ask = Math.min(max + 1, 2000);
+  const rows = (await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/activities`, { query: { type, limit: ask } })).activities || [];
+  // the server answers at most 2000: a full answer may have more behind it even when max is 2000 or more
+  const more = rows.length > max || rows.length === ask && ask === 2000;
+  return !more ? { items: rows, total: rows.length, complete: true } : { items: rows.slice(0, max), total: null, complete: false };
 }
 
 const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -142,7 +145,7 @@ export async function loadTasks(accountId, { max = TASKS_MAX } = {}) {
 export async function countPendingTasks(accountId, { max = 500 } = {}) {
   if (accountOnVps(accountId)) {
     const r = await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/activities`, { query: { type: "task", limit: 2000 } });
-    return (r.activities || []).filter((t) => t.status === "pending" || !t.status).length;
+    return (r.activities || []).filter((t) => !["completed", "done"].includes(t.status) && t.completed !== true).length;
   }
   const total = await countActivities(accountId, where("type", "==", "task"));
   if (!total) return 0;
