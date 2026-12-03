@@ -184,3 +184,4 @@ size (about 400k contacts in total) that should take tens of seconds. Run the mi
 - **Sorting by a custom field** (GHL's Sort menu) needs the cursor to carry a parameterised expression. Not done.
 - **Duplicates** (`contactsQuery` `duplicates`) for a VPS sub-account still goes to the old server.
 - **Sharing is enforced in the app, not by the API.** Any team member can still read every SmartList record through the records API. GHL shares lists the same way.
+- **Large sub-accounts still on Firestore** use the Firebase `contactsQuery` evaluator (`functions/src/automation/smartListEval.js`). We did not change it because Firebase is being shut down, so it does not know the new operators: an unknown operator matches every contact. Small sub-accounts (browser) and VPS sub-accounts (SQL) know all of them.
