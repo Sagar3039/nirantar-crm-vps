@@ -130,7 +130,7 @@ describe('plain error messages', () => {
 });
 
 describe('agency contacts sort and filters', () => {
-  const ann = { id: 'a', first_name: 'Ann', last_name: 'Zed', status: 'lead', tags: ['VIP'], phone: '1', email: '', sub_account_id: 's1', created_date: '2026-01-02T00:00:00Z', last_contacted: '2026-03-01T00:00:00Z' };
+  const ann = { id: 'a', first_name: 'Ann', last_name: 'Zed', status: 'lead', tags: ['VIP'], phone: '1', email: '', sub_account_id: 's1', created_date: '2026-01-02T00:00:00Z', last_activity_at: '2026-03-01T00:00:00Z' };
   const bob = { id: 'b', first_name: 'bob', status: 'customer', tags: ['vip', 'Dental'], phone: '', email: 'b@x.com', sub_account_id: 's2', created_date: '2026-01-03T00:00:00Z' };
   const cat = { id: 'c', first_name: 'Cat', status: 'lead', tags: [], phone: '2', email: 'c@x.com', sub_account_id: 's1', created_at: '2026-01-01T00:00:00Z', last_activity_at: '2026-04-01T00:00:00Z' };
   const noName = { id: 'n', status: 'lead', created_date: '2025-12-31T00:00:00Z' };
@@ -152,6 +152,7 @@ describe('agency contacts sort and filters', () => {
     assert.deepEqual(C.sortContacts(all, 'last_activity', 'asc').slice(0, 2).map((c) => c.id), ['a', 'c']);
     assert.equal(C.lastActivityOf(ann), '2026-03-01T00:00:00Z');
     assert.equal(C.lastActivityOf(noName), null);
+    assert.equal(C.lastActivityOf({ ...bob, last_contacted: '2026-03-01T00:00:00Z' }), null, 'legacy last_contacted is not activity');
   });
 
   it('has a sort option for each direction', () => {

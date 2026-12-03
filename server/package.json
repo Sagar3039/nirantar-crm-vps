@@ -11,6 +11,7 @@
     "start": "node src/index.js",
     "worker": "node src/worker.js",
     "migrate": "node src/db/migrate.js",
+    "backfill:last-activity": "node src/ops/lastActivityBackfill.js",
     "test": "node --test --test-concurrency=1 --test-timeout=180000 test/"
   },
   "dependencies": {

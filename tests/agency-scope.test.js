@@ -90,7 +90,8 @@ describe('agency pages are wired to both backends', () => {
     assert.doesNotMatch(dash, /newestScoped\("Activity"/);
     const contacts = read('src/components/contacts/ContactsTab.jsx');
     assert.match(contacts, /newestScopedContacts\(LIST_MAX/);
-    assert.match(contacts, /newestScopedActivities\(1000\)/);
+    // Last Activity is the server field only (messages and calls): the agency list no longer reads activity rows.
+    assert.doesNotMatch(contacts, /newestScopedActivities\(/);
     assert.doesNotMatch(contacts, /newestScoped\("Contact"/);
     const tasks = read('src/components/contacts/tasks/GHLTasksView.jsx');
     assert.match(tasks, /_updateDoc\(coll, task\.id, payload, \{ accountId: task\.sub_account_id \|\| accountId \}\)/);

@@ -126,6 +126,8 @@ const waveFiles = [
   'pipelines-sweep.test.js',
   'calendars-sweep.test.js',
   'last-activity.test.js',
+  // Sub-account switcher: the same section in the other sub-account (record ids dropped, fallback to its dashboard).
+  'sub-account-switch-path.test.js',
   // Settings > Audit Logs: filter model, time formatting, before / after rows, record links, the browser write stamp.
   'audit-logs.test.js',
   // Media Storage rebuild (GoHighLevel layout): sorting, filters, folders / breadcrumbs, duplicate names, uploads.

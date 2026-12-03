@@ -60,8 +60,8 @@ import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
 import RecycleBinView from "@/components/contacts/tabs/RecycleBinView";
 import LastActivityCell from "@/components/contacts/LastActivityCell";
-import { stripServerContactFields, toMillis } from "@/lib/lastActivity";
-import { SMALL_ACCOUNT_MAX, countContacts, findContactsByKeys, forgetContactCount, latestActivities, loadAccountContacts } from "@/lib/contactsData";
+import { stripServerContactFields } from "@/lib/lastActivity";
+import { SMALL_ACCOUNT_MAX, countContacts, findContactsByKeys, forgetContactCount, loadAccountContacts } from "@/lib/contactsData";
 import { filterContacts, sortContacts } from "@/lib/contactListLocal";
 import { serverSpec } from "@/lib/contactListQuery";
 import { fetchCompactContacts, fetchFullContacts, queryContactFacets, queryContactIds, warmContacts } from "@/lib/contactsServer";
@@ -166,7 +166,7 @@ const ALL_52_COLUMNS = [
   { key: "email", label: "Email", defaultVisible: true, sortable: true },
   { key: "company", label: "Business", defaultVisible: true, sortable: true },
   { key: "created_date", label: "Created", defaultVisible: true, sortable: true },
-  // Kept by the server (functions/src/lib/lastActivity.js); older contacts fall back to their legacy fields.
+  // Kept by the server (server/src/lib/lastActivityRule.cjs): messages and calls only, blank when there were none.
   { key: "last_activity_at", label: "Last Activity", defaultVisible: true, sortable: true },
   { key: "tags", label: "Tags", defaultVisible: true, sortable: true },
   { key: "status", label: "Contact Type / Status", defaultVisible: false, sortable: true },
@@ -442,10 +442,7 @@ export default function AccountContacts() {
         setListVersion((v) => v + 1);
         return;
       }
-      const [{ contacts: res, complete, total: counted }, acts] = await Promise.all([
-        loadAccountContacts(accountId),
-        latestActivities(accountId, { max: SMALL_ACCOUNT_MAX }).catch(() => [])
-      ]);
+      const { contacts: res, complete, total: counted } = await loadAccountContacts(accountId);
       if (!complete) {
         // More contacts than the count said (an import is running): show them page by page.
         setLarge(true);
@@ -454,24 +451,8 @@ export default function AccountContacts() {
         setListVersion((v) => v + 1);
         return;
       }
-      const actMap = {};
-      for (const a of (acts || [])) {
-        if (!a.contact_id) continue;
-        const at = a.created_date || a.created_at || a.timestamp || a.date;
-        const t = toMillis(at);
-        if (!t) continue;
-        const cur = actMap[a.contact_id];
-        if (!cur || t > cur.ms) {
-          actMap[a.contact_id] = { at, type: a.type || "note", ms: t };
-        }
-      }
-      const enriched = (res || []).map(c => {
-        const act = actMap[c.id];
-        if (act && (!c.last_activity_at || act.ms > (toMillis(c.last_activity_at) || 0))) {
-          return { ...c, last_activity_at: act.at, last_activity_type: act.type };
-        }
-        return c;
-      });
+      // Last Activity is the server's last_activity_at only (messages and calls): never patched from other activity rows.
+      const enriched = res || [];
       setLarge(false);
       setAccountTotal(enriched.length);
       setContacts(enriched);
