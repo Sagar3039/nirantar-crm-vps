@@ -150,7 +150,7 @@ Firestore / Firebase Storage / callable fallbacks were removed from:
 
 - `src/pages/account/AccountContacts.jsx`: list always paged from the API (no Firestore list, no `contactsQuery`
   callable), smart lists (`smartListsApi`, merged from main) / workflows / pipelines / custom fields / sub-account via the VPS with the page's
-  sub-account, Select All via `GET /contacts/ids`, team via `GET /assignees`, tags via `GET /tags`, export always the
+  sub-account, Select All via `POST /contacts/query` action ids (the filter engine), team via `GET /assignees` (main's `server/src/records/assignees.js`), tags via `GET /tags`, export always the
   server job (filters incl. smart-list conditions go to the server filter engine; a hand-picked list by its ids),
   create-opportunities via `/jobs/opportunities`, review requests via `/v1/callables/sendReviewRequest`
   on the VPS, duplicate check via `/contacts/by-keys`.
@@ -159,8 +159,8 @@ Firestore / Firebase Storage / callable fallbacks were removed from:
   companies, team, duplicate check, timeline (`vpsContactActivities` / `watchVpsContactActivities`).
 - `src/components/contacts/useLargeContacts.js`, `ContactAuditLogDialog.jsx`, `MergeContactsDialog.jsx`,
   `tabs/BulkActionsView.jsx` (log removal, recipients).
-- New server routes for what the pages used callables / Firestore for: `GET /accounts/:a/assignees`,
-  `GET /accounts/:a/contacts/ids`.
+- Select All and the owner / followers pickers use main's `POST /contacts/query` (ids) and `GET /assignees`; no
+  duplicate routes are kept in `contactParity.js`.
 
 Fallbacks NOT removed (outside the files changed here, or owned by another agent):
 - shared libs with a Firestore branch chosen by the backend flag: `src/lib/contactsWrite.js`, `contactsData.js`,
