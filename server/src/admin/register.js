@@ -38,6 +38,8 @@ import { auditEntriesHandler, pruneExpired } from "./audit.js";
 import { notificationRoutes } from "./notifications.js";
 import { createExtras } from "./extras.js";
 import { createCustomSchema } from "./customSchema.js";
+import { createFirestoreMirror } from "./firestoreMirror.js";
+import { sweepOffVps } from "./subAccountBackend.js";
 import { filesConfig } from "../files/store.js";
 
 const contexts = new WeakMap();
@@ -64,12 +66,15 @@ export function adminContext(pool, config = {}, { identity = null, env = process
   const now = config.clock || (() => Date.now());
   const invalidate = () => { try { identityRef.current?.clearCache?.(); } catch { /* cache only */ } };
   const team = createTeam({ pool, mail, appUrl, now, invalidate });
-  const accounts = createAccounts({ pool, mail, sms, team, appUrl, now, invalidate });
+  // The caller's own token reads the Firestore copy of a new sub-account (createSubAccount mirrorId, adoptSubAccount).
+  const mirror = config.firestoreMirror !== undefined ? config.firestoreMirror : createFirestoreMirror({ projectId: config.firebaseProjectId || env.FIREBASE_PROJECT_ID || "" });
+  const backendRef = { clear: () => {} }; // the API's backend_config cache (app.js), dropped when a sub-account joins pg_accounts
+  const accounts = createAccounts({ pool, mail, sms, team, appUrl, now, invalidate, mirror, onBackendChange: () => { try { backendRef.clear(); } catch { /* cache only */ } } });
   const reports = createReports({ pool });
   const audit = createAuditLogs({ pool, files: mk.files, now });
-  const extras = createExtras({ pool, mail, appUrl, files: mk.files, accounts, now });
+  const extras = createExtras({ pool, mail, appUrl, files: mk.files, accounts, now, mirror });
   const schema = createCustomSchema({ pool, accounts, now });
-  const ctx = { mail, sms, appUrl, team, accounts, reports, audit, extras, schema, files: mk.files, identityRef };
+  const ctx = { mail, sms, appUrl, team, accounts, reports, audit, extras, schema, files: mk.files, identityRef, backendRef };
   byConfig.set(config, ctx);
   return ctx;
 }
@@ -95,8 +100,9 @@ export function registerAdminPublic(app, { pool, config, HttpError }) {
 }
 
 /** Authenticated routes (inside /v1). */
-export function registerAdminApi(api, { pool, HttpError, identity, config }) {
+export function registerAdminApi(api, { pool, HttpError, identity, config, backendConfig = null }) {
   const c = adminContext(pool, config, { identity });
+  if (backendConfig?.clear) c.backendRef.clear = () => backendConfig.clear();
   const run = runner(HttpError);
   const { team, accounts, reports, audit, extras, schema } = c;
   const callables = {
@@ -105,7 +111,7 @@ export function registerAdminApi(api, { pool, HttpError, identity, config }) {
     updateSubAccountStaff: team.updateSubAccountStaff, assignSubAccountStaff: team.assignSubAccountStaff, removeSubAccountStaff: team.removeSubAccountStaff,
     assignSubAccountOwner: team.assignSubAccountOwner, createSubAccountInvite: team.createSubAccountInvite, acceptSubAccountInvite: team.acceptSubAccountInvite,
     listSubAccountInvites: team.listSubAccountInvites, revokeSubAccountInvite: team.revokeSubAccountInvite,
-    createSubAccount: accounts.createSubAccount, subAccountLifecycle: accounts.subAccountLifecycle, subAccountContact: accounts.subAccountContact,
+    createSubAccount: accounts.createSubAccount, adoptSubAccount: accounts.adoptSubAccount, subAccountLifecycle: accounts.subAccountLifecycle, subAccountContact: accounts.subAccountContact,
     listAgencies: accounts.listAgencies, createAgency: accounts.createAgency, updateAgency: accounts.updateAgency, deleteAgency: accounts.deleteAgency,
     auditLogs: audit.auditLogs, reportSummary: reports.reportSummary,
     requestAccess: extras.requestAccess, resolveAccessRequest: extras.resolveAccessRequest, exportAccountData: extras.exportAccountData,
@@ -159,7 +165,7 @@ export function adminProfileLinker(pool, config, identity) {
 /** Outbox handlers: Firebase-style audit entries and the report roll-ups. */
 export const adminEventHandlers = () => [auditEntriesHandler, rollupHandler];
 
-/** Worker timers: audit retention + expired codes + expired exports hourly; stale report roll-ups every 10 minutes. -> { stop() } */
+/** Worker timers: audit retention + expired codes + expired exports hourly; stale report roll-ups and the off-VPS sub-account sweep every 10 minutes. -> { stop() } */
 export function startAdminWorker(pool, { log = () => {}, config = {}, env = process.env } = {}) {
   let busy = false;
   const files = { ...filesConfig(env, { publicApiUrl: config.publicApiUrl, streamSecret: config.streamSecret }), ...(config.files || {}) };
@@ -180,8 +186,17 @@ export function startAdminWorker(pool, { log = () => {}, config = {}, env = proc
     busy = true;
     try { await rebuildStaleRollups(pool, { max: 3, log }); } catch (err) { log(`[admin] roll-ups: ${err.message}`); } finally { busy = false; }
   };
+  // Safety net: every sub-account on the VPS (src/admin/subAccountBackend.js sweepOffVps).
+  const offVps = async () => {
+    try {
+      const r = await sweepOffVps(pool, { log: (m) => log(`[admin] ${m}`) });
+      if (r.readded.length) log(`[admin] off-vps sweep put back ${r.readded.length}: ${r.readded.join(", ")}`);
+    } catch (err) { log(`[admin] off-vps sweep failed: ${err.message}`); }
+  };
   const t1 = setInterval(hourly, 60 * 60 * 1000);
   const t2 = setInterval(rollups, 10 * 60 * 1000);
+  const t3 = setInterval(offVps, 10 * 60 * 1000);
   setTimeout(rollups, 30000).unref?.();
-  return { stop() { clearInterval(t1); clearInterval(t2); } };
+  setTimeout(offVps, 60000).unref?.();
+  return { stop() { clearInterval(t1); clearInterval(t2); clearInterval(t3); } };
 }

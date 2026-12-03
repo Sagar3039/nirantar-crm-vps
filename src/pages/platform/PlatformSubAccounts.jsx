@@ -6,7 +6,7 @@ import {
 import { collection, getDocs } from "firebase/firestore";
 import { subAccountOnVps, writeSubAccount } from "@/lib/tenancyWrites";
 import { changedFields } from "@/lib/tenancyWritesModel";
-import { createSubAccountApi } from "@/lib/billingApi";
+import { createSubAccount } from "@/lib/subAccountCreate";
 import { db, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { useNavigate } from "react-router-dom";
@@ -105,9 +105,10 @@ export default function PlatformSubAccounts() {
           toast.error("Choose the agency this sub-account belongs to.");
           return;
         }
-        // Created server-side (createSubAccount callable): plan limits, defaults and audit logging apply.
-        const created = await createSubAccountApi({ agencyId: formData.agency_id, account: preparedData });
-        if (cleanEmail && created?.id) {
+        // Created on the VPS (src/lib/subAccountCreate.js): live there at once, plan limits, defaults and audit apply.
+        const created = await createSubAccount({ agencyId: formData.agency_id, account: preparedData, isPlatformAdmin: true });
+        for (const w of created.warnings || []) toast.warning(w);
+        if (cleanEmail && created?.id && created.mirrored !== false) {
           await assignSubAccountOwnerAfterSave(created.id, preparedData);
         }
         toast.success(`Sub-account "${formData.name}" created`);

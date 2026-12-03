@@ -19,6 +19,7 @@ import { isId } from "../lib/ids.js";
 import { isAdminOf } from "../auth/permissions.js";
 import { contactDoc } from "../lib/contactModel.js";
 import { whereFor, SORT_KEYS } from "../repo/contacts.js";
+import { resolveFilters } from "../repo/contactQuery.js";
 import { listEntries } from "../admin/audit.js";
 import { verifyEmailAddress, saveEmailVerification } from "../jobs/contactParityHandlers.js";
 import { withTx } from "../db/tx.js";
@@ -51,7 +52,7 @@ export function contactParityRoutes(api, { pool, guard, HttpError, filtersFromQu
     const sort = SORT_KEYS.includes(q.sort) && SORT_SQL[q.sort] ? q.sort : "created_date";
     const dir = q.direction === "asc" ? "asc" : "desc";
     const expr = SORT_SQL[sort];
-    const filters = filtersFromQuery(q);
+    const filters = await resolveFilters(pool, ctx.accountId, filtersFromQuery(q), { listId: q.list_id || null, tz: q.tz });
     const only = ctx.onlyAssignedUid;
     const me = (await pool.query(`SELECT c.id FROM contacts c WHERE c.sub_account_id = $1 AND c.id = $2 AND c.deleted_at IS NULL${only ? " AND c.assigned_to = $3" : ""}`,
       only ? [ctx.accountId, id, only] : [ctx.accountId, id])).rows[0];
@@ -81,7 +82,8 @@ export function contactParityRoutes(api, { pool, guard, HttpError, filtersFromQu
   // "Select all N": the ids of the whole list (same filters as GET .../contacts), at most MAX_IDS.
   api.get("/accounts/:accountId/contacts/ids", async (req) => {
     const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "view" });
-    const { sql, p } = whereFor(ctx.accountId, filtersFromQuery(req.query || {}), undefined, { onlyAssignedUid: ctx.onlyAssignedUid });
+    const q = req.query || {};
+    const { sql, p } = whereFor(ctx.accountId, await resolveFilters(pool, ctx.accountId, filtersFromQuery(q), { listId: q.list_id || null, tz: q.tz }), undefined, { onlyAssignedUid: ctx.onlyAssignedUid });
     const { rows } = await pool.query(`SELECT c.id FROM contacts c WHERE ${sql} ORDER BY c.created_at DESC, c.id DESC LIMIT ${MAX_IDS + 1}`, p.values);
     return { ids: rows.slice(0, MAX_IDS).map((r) => r.id), total: rows.length, truncated: rows.length > MAX_IDS };
   });

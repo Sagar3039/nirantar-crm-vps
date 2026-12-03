@@ -813,3 +813,83 @@ describe("importer functions, outbox handlers, housekeeping", () => {
     for (const t of ["message", "conversation_state", "scheduled_message", "contact"]) assert.ok(types.includes(t), `${t} in ${types}`);
   });
 });
+
+describe("inbox Filters drawer (?filters=): contact fields and last message, on the server", () => {
+  const ids = {};
+  const msg = (id, contactId, type, direction, at, extra = {}) => repo.upsertActivityDoc(db.pool, id, { sub_account_id: "S3", contact_id: contactId, type, direction, description: `${type} ${direction}`, from_number: "+15550001234", to_number: S3_MAIN, created_date: at, ...extra });
+  const list = async (filters, uid = "agencyOwner") => (await ok("GET", `/v1/accounts/S3/conversations?limit=200&filters=${encodeURIComponent(JSON.stringify(filters))}`, undefined, uid)).conversations.map((c) => c.id);
+  // S3 has other conversations from earlier tests: compare only this block's four.
+  const only = (list_, ...names) => assert.deepEqual(list_.filter((k) => Object.values(ids).includes(k)).sort(), names.map((n) => ids[n]).sort());
+  before(async () => {
+    const mk = async (name, body) => { ids[name] = (await makeContact({ first_name: name, ...body }, "S3")).id; };
+    await mk("Vip", { phone: "+15553330001", tags: ["VIP", "Franchise"], assigned_to: "convStaff", status: "customer", source: "website" });
+    await mk("Cold", { phone: "+15553330002", tags: ["cold"], status: "lead", source: "referral" });
+    await mk("Dnd", { phone: "+15553330003", tags: ["dndtag"], assigned_to: "agencyOwner", status: "lead" });
+    await db.pool.query(`UPDATE contacts SET dnd_settings = '{"sms": true}'::jsonb WHERE id = $1`, [ids.Dnd]);
+    await msg("f_vip_1", ids.Vip, "sms", "inbound", "2026-11-20T10:00:00.000Z");
+    await msg("f_cold_1", ids.Cold, "email", "outbound", "2026-11-10T10:00:00.000Z");
+    await msg("f_dnd_1", ids.Dnd, "whatsapp", "inbound", "2026-11-25T10:00:00.000Z");
+    await msg("f_none_1", null, "sms", "inbound", "2026-11-26T10:00:00.000Z", { from_number: "+15553339999" });
+    ids.None = "n:5553339999";
+  });
+  test("tag is / is not (case-insensitive), AND / OR", async () => {
+    only(await list({ conditions: [{ type: "tag", op: "is", value: "vip" }] }), "Vip");
+    only(await list({ conditions: [{ type: "tag", op: "is_not", value: "VIP" }] }), "Cold", "Dnd", "None");
+    only(await list({ match: "all", conditions: [{ type: "tag", op: "is", value: "VIP" }, { type: "tag", op: "is", value: "cold" }] }));
+    only(await list({ match: "any", conditions: [{ type: "tag", op: "is", value: "VIP" }, { type: "tag", op: "is", value: "cold" }] }), "Vip", "Cold");
+  });
+  test("assigned (a uid, unassigned), contact type, source, DND", async () => {
+    only(await list({ conditions: [{ type: "assigned", op: "is", value: "convStaff" }] }), "Vip");
+    only(await list({ conditions: [{ type: "assigned", op: "is", value: "none" }] }), "Cold", "None");
+    only(await list({ conditions: [{ type: "status", op: "is", value: "lead" }] }), "Cold", "Dnd");
+    only(await list({ conditions: [{ type: "source", op: "is_not", value: "website" }] }), "Cold", "Dnd", "None");
+    only(await list({ conditions: [{ type: "dnd", op: "is", value: "on" }] }), "Dnd");
+    only(await list({ conditions: [{ type: "dnd", op: "is", value: "off" }] }), "Vip", "Cold", "None");
+  });
+  test("last message channel / direction / date and contact created date", async () => {
+    only(await list({ conditions: [{ type: "channel", op: "is", value: "email" }] }), "Cold");
+    only(await list({ conditions: [{ type: "direction", op: "is", value: "inbound" }] }), "Vip", "Dnd", "None");
+    only(await list({ conditions: [{ type: "last_message", op: "after", value: "2026-11-21T00:00:00.000Z" }] }), "Dnd", "None");
+    only(await list({ conditions: [{ type: "last_message", op: "before", value: "2026-11-21T00:00:00.000Z" }] }), "Vip", "Cold");
+    only(await list({ conditions: [{ type: "created", op: "after", value: "2000-01-01T00:00:00.000Z" }, { type: "channel", op: "is", value: "whatsapp" }] }), "Dnd");
+  });
+  test("rows carry the contact fields the browser filters on; paging keeps the filter; bad filters are a 400", async () => {
+    const three = encodeURIComponent(JSON.stringify({ match: "any", conditions: ["VIP", "cold", "dndtag"].map((value) => ({ type: "tag", op: "is", value })) }));
+    const r = await ok("GET", `/v1/accounts/S3/conversations?limit=1&filters=${three}`);
+    assert.equal(r.conversations.length, 1);
+    assert.ok(r.nextCursor);
+    const rest = await ok("GET", `/v1/accounts/S3/conversations?limit=10&cursor=${r.nextCursor}&filters=${three}`);
+    assert.equal(rest.conversations.length, 2);
+    assert.equal(rest.nextCursor, null);
+    const vip = (await ok("GET", "/v1/accounts/S3/conversations?limit=200")).conversations.find((c) => c.id === ids.Vip);
+    assert.equal(vip.contact.status, "customer");
+    assert.equal(vip.contact.source, "website");
+    assert.ok(vip.contact.created_date);
+    for (const bad of ["not json", JSON.stringify({ conditions: [{ type: "nope", op: "is", value: "x" }] }), JSON.stringify({ conditions: [{ type: "tag", op: "after", value: "x" }] }), JSON.stringify({ conditions: [{ type: "channel", op: "is", value: "fax" }] })]) {
+      assert.equal((await call("GET", `/v1/accounts/S3/conversations?filters=${encodeURIComponent(bad)}`)).statusCode, 400, bad);
+    }
+    assert.equal(M.parseConversationFilters(""), null);
+    assert.deepEqual(M.parseConversationFilters({ conditions: [] }), null);
+  });
+});
+
+describe("internal comment @mentions (GHL Mention)", () => {
+  test("the note keeps only teammates who can use the sub-account, rings their bell once, and the Mention filter finds it", async () => {
+    const c = await makeContact({ first_name: "Mina", phone: "+15551237700" });
+    await inbound("+15551237700", S1_MAIN, "hello");
+    const r = await ok("POST", `/v1/accounts/S1/conversations/${c.id}/notes`, { body: "@staff can you call her? cc @outsider", mentions: ["staff", "outsider", "staff", "agencyOwner", "bad id!"] }, "agencyOwner", 201);
+    assert.deepEqual(r.message.mentions, ["staff"], "outsider (other agency) is dropped, the author is not notified about their own note");
+    const bell = (await db.pool.query("SELECT * FROM staff_notifications WHERE type = 'conversation_mention' AND record_id = $1", [r.message.id])).rows;
+    assert.deepEqual(bell.map((b) => b.user_id), ["staff"]);
+    assert.equal(bell[0].link, `/account/S1/conversations?contactId=${c.id}`);
+    assert.equal(bell[0].contact_id, c.id);
+    assert.match(bell[0].title, /mentioned you/);
+    const mine = await ok("GET", `/v1/accounts/S1/conversations?limit=200&filters=${encodeURIComponent(JSON.stringify({ conditions: [{ type: "mention", op: "is", value: "staff" }] }))}`);
+    assert.ok(mine.conversations.some((x) => x.id === c.id));
+    const other = await ok("GET", `/v1/accounts/S1/conversations?limit=200&filters=${encodeURIComponent(JSON.stringify({ conditions: [{ type: "mention", op: "is", value: "viewer" }] }))}`);
+    assert.ok(!other.conversations.some((x) => x.id === c.id));
+    const plain = await ok("POST", `/v1/accounts/S1/conversations/${c.id}/notes`, { body: "no mentions" }, "agencyOwner", 201);
+    assert.equal(plain.message.mentions, undefined);
+    assert.deepEqual(M.cleanMentions(["a", "a", "b c", 5, null]), ["a", "5"]);
+  });
+});

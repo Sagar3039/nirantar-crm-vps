@@ -271,6 +271,66 @@ RECONCILE_DATABASE_URL=... node migration/importer/reconcile-tenancy.mjs <dir> -
 # Where the VPS is newer: re-save the setting in the app (the mirror runs) or fix the Firestore document by hand.
 ```
 
+## New sub-accounts are born on the VPS (branch new-subaccounts-on-vps)
+
+Before: new sub-accounts were made by the Firebase `createSubAccount` callable, lived on Firestore only and needed a
+manual cutover (Guerrilla Franchising, 2026-12-03: bulk SMS failed because the Firebase jobs are paused). Now every
+create path (agency Sub-Accounts page / create wizard, platform admin Sub-Accounts, onboarding wizard, snapshot loaded
+at creation) goes through `src/lib/subAccountCreate.js`:
+
+1. `POST /v1/callables/createSubAccount {check: true}`: validation, rate limit (20 / agency / minute), active plan and
+   the plan's sub-account limit; nothing written.
+2. Agency owners only: the Firebase `createSubAccount` callable makes the Firestore copy (firestore.rules let only
+   platform admins create SubAccount documents from the browser). Its owner trigger still creates the owner's Firebase
+   login and e-mails it, as before. If it fails, the create goes on without a copy (a warning).
+3. `POST /v1/callables/createSubAccount {mirrorId}`: the VPS reads that copy with the caller's own ID token (Firestore
+   REST, `server/src/admin/firestoreMirror.js`; no service account) and takes its id only when it is the caller's fresh
+   copy (same agency, created by them in the last 30 minutes, id unknown on the VPS). One transaction: the
+   `sub_accounts` row, the three default pipelines, lock markers, billing event `sub_account.created`, audit entries
+   (`subaccount.created`, `team.owner_assigned`), the owner's access (agency person stamped, anyone else a placeholder
+   claimed at their first verified sign-in; the VPS e-mails them only when there is no Firebase copy), and the id in
+   `backend_config.pg_accounts` + `born_accounts`. The API's 5 s backend-config cache is dropped.
+4. Platform admins: the VPS picks the id and the browser writes the Firestore copy.
+5. The page reads `/v1/public/backend-config` again. Open pages elsewhere do not reload for a VPS-born id
+   (`needsReload`, `bornAccounts`); a real cutover still reloads them.
+
+Lists: the agency Sub-Accounts page and the switcher add VPS-born sub-accounts without a Firebase copy and show the VPS
+name / status / lifecycle of every VPS sub-account (`withVpsBornSubAccounts`, `GET /v1/me`). Pause / resume / delete /
+undo (`subAccountLifecycle`) and snapshot deploys into a VPS sub-account go to the VPS (`accountCallableTargets`); the
+lifecycle is then repeated on Firebase, best effort, for the Firestore copy. A custom snapshot saved on Firebase is
+copied to the VPS (read with the caller's token) the first time it is deployed into a VPS sub-account.
+
+Switch: `backend_config.default_backend` ('postgres' default; 'firestore' = the old Firebase path, rollback only),
+`default_backend_since` (set when migration 999t ran).
+
+Safety net:
+- browser: the agency Sub-Accounts page asks the VPS to adopt any sub-account created on Firebase after
+  `default_backend_since` that is not in pg_accounts (`POST /v1/callables/adoptSubAccount`): the VPS checks with the
+  caller's token that Firestore holds no Contact / Conversation for it, then creates the row (from the Firestore copy)
+  and adds it to pg_accounts. One with data raises an alert instead (the cutover stays `deploy/vps/cutover.sh`).
+- worker (every 10 minutes, `sweepOffVps`): a VPS-born id missing from pg_accounts is put back; every other
+  `sub_accounts` row outside pg_accounts gets an alert in `sub_account_backend_alerts`. Alerts for sub-accounts created
+  after the switch show on `GET /v1/admin/status` as a problem ("N sub-account(s) not on the VPS: ..."); older ones
+  (left on Firebase on purpose) are counted as `offVpsLegacy` only.
+
+Create screen (GoHighLevel's flow, `src/components/subaccounts/CreateSubAccountWizard.jsx`, rules in
+`src/lib/createWizardModel.js`): "Create a sub-account" (start from the agency's own / imported snapshot, the library by
+industry, or blank, with "What your client gets"), then "New sub-account" in 4 steps (Name and category with Google
+business categories and tags (`labels`), Business details with the time zone that follows the country and drives the
+default phone number, Business owner with "invite as sub-account admin", Review). Google Places search shows only when
+the build has `VITE_GOOGLE_PLACES_API_KEY`. After Create: "<name> is ready" with Switch to Sub-Account and "Add a phone
+number" (opens Settings > Phone with the number search defaulted from the time zone, `?tab=phone&buy=1`). The
+Sub-Accounts list shows the count, address, phone, Date Added, Last Login, Switch to Sub-Account and a paused banner.
+
+Phone defaults by location (`src/lib/timezoneRegion.js`): time zone -> country, dial code and preferred area codes (US /
+CA by city or state, AU by state trunk digit). The Buy a number search starts there and falls back to the region's
+other area codes, then to the whole country (`searchAttempts`); both stay editable. Contact phone inputs start in the
+open sub-account's country (`src/lib/accountPhoneCountry.js`, set by SubAccountLayout). No number is bought
+automatically at creation (buying costs money on the agency's Twilio account).
+
+Not covered: the SaaS reselling sign-up (`saas` create_client on the Reselling page) still creates its sub-account on
+Firebase (the whole SaaS module is not on the VPS); the browser safety net adopts such a sub-account when it is empty.
+
 ## Still open, in order of impact
 
 1. ~~**Agency-wide pages**~~ fixed on branch `fix-agency-pages`: agency Dashboard, Contacts / Companies / smart lists,

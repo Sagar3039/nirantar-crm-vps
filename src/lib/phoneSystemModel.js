@@ -107,3 +107,16 @@ export function searchFilters(f = {}) {
     sms: Boolean(f.sms), voice: Boolean(f.voice), mms: Boolean(f.mms),
   };
 }
+
+/**
+ * The searches to try in order for one "Search" click (time-zone defaults, src/lib/timezoneRegion.js): the form as it
+ * is; when its area code is the suggested one, the other suggested area codes of that region and then any area code of
+ * the country, so a busy area code never ends in "no numbers". A code the person typed is searched as typed only.
+ */
+export function searchAttempts(f = {}, suggested = { country: "", areaCodes: [] }) {
+  const first = searchFilters(f);
+  const codes = Array.isArray(suggested?.areaCodes) ? suggested.areaCodes : [];
+  if (!first.area_code || first.country !== String(suggested?.country || "").toUpperCase() || !codes.includes(first.area_code)) return [first];
+  const rest = codes.filter((c) => c !== first.area_code).map((c) => ({ ...first, area_code: c }));
+  return [first, ...rest, { ...first, area_code: "" }];
+}

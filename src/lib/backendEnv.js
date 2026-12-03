@@ -8,8 +8,9 @@
  *   startBackendConfigRefresh()  re-reads every minute; when a cutover changed the lists the page reloads, so a
  *                              sub-account never keeps writing to the old backend (docs/vps/CUTOVER.md)
  *   frozenAccount(accountId)   true during a cutover write freeze (the app shows a "moving" notice for it)
+ *   refreshBackendConfig()     read the switch again now (after creating a sub-account: it is on the VPS at once)
  */
-import { effectiveEnv, parseRuntimeConfig, sameConfig, isFrozen } from "./backendFlagsModel.js";
+import { effectiveEnv, parseRuntimeConfig, sameConfig, isFrozen, needsReload } from "./backendFlagsModel.js";
 
 const base = import.meta.env || {};
 const CACHE_KEY = "nirantar.backendConfig.v1";
@@ -77,12 +78,15 @@ export function startBackendConfigRefresh({ everyMs = 60000, reload = () => wind
     const cfg = await fetchConfig(5000);
     if (!cfg || sameConfig(before, cfg)) return;
     writeCache(cfg);
-    const onlyFreezeChanged = before && JSON.stringify([...before.pgAccounts].sort()) === JSON.stringify([...cfg.pgAccounts].sort()) && before.platformBilling === cfg.platformBilling;
+    const reloadNeeded = needsReload(before, cfg); // a new (VPS-born) sub-account or a freeze change: no reload
     apply(cfg);
-    if (!onlyFreezeChanged) reload(); // a sub-account changed backend: start again on the right one
+    if (reloadNeeded) reload(); // a sub-account changed backend: start again on the right one
   }, everyMs);
   return () => { clearInterval(timer); timer = null; };
 }
 
 export const frozenAccount = (accountId) => isFrozen(accountId, backendEnv);
+export const refreshBackendConfig = () => loadBackendConfig({ timeoutMs: 5000 });
+/** The switch in use now ({ pgAccounts, bornAccounts, defaultBackend, ... } or null = the build-time list). */
+export const currentBackendConfig = () => current;
 export const onBackendConfig = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };

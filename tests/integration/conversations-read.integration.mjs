@@ -51,6 +51,8 @@ const t0 = Date.now() - 3600_000;
 const iso = (ms) => new Date(ms).toISOString();
 const seed = () => {
   store.clear(); log.length = 0; control.denyUpdates = false; localStorage.clear();
+  // These scenarios start on the Recent tab (the page opens on Unread by default: conversations-ux.integration.mjs).
+  sessionStorage.setItem('inasuitcase_inbox_tab', 'Recent');
   // The signed-in person's profile (the mock's auth user is u1): where the inbox preference is stored.
   store.set('Users/u1', { display_name: 'Agent', email: 'agent@example.com' });
   const contact = (id, first, phone) => store.set(`Contact/${id}`, { sub_account_id: 'acc1', first_name: first, last_name: 'T', phone, email: `${first.toLowerCase()}@x.com`, created_date: iso(t0) });

@@ -13,7 +13,7 @@ export function opsPublicRoutes(app, { backendConfig }) {
   app.get("/v1/public/backend-config", async (req, reply) => {
     const c = await backendConfig.get();
     reply.header("cache-control", "public, max-age=15");
-    return { pgAccounts: c.pgAccounts, frozenAccounts: c.frozenAccounts, platformBilling: c.platformBilling, updatedAt: c.updatedAt };
+    return { pgAccounts: c.pgAccounts, frozenAccounts: c.frozenAccounts, platformBilling: c.platformBilling, bornAccounts: c.bornAccounts || [], defaultBackend: c.defaultBackend || "postgres", defaultBackendSince: c.defaultBackendSince || null, updatedAt: c.updatedAt };
   });
 }
 

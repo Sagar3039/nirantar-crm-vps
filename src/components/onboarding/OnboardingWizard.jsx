@@ -1,5 +1,5 @@
 import { BRAND } from "@/lib/brand";
-import { createSubAccountApi } from "@/lib/billingApi";
+import { createSubAccount } from "@/lib/subAccountCreate";
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -224,7 +224,8 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         setResolvedAgencyId(targetAgencyId);
 
         // 2. Create the first SubAccount
-        const created = await createSubAccountApi({ agencyId: targetAgencyId || undefined, account: {
+        // On the VPS from its first second (src/lib/subAccountCreate.js).
+        const created = await createSubAccount({ isPlatformAdmin: Boolean(user?.isPlatformAdmin), agencyId: targetAgencyId || undefined, account: {
           name: subAccountName.trim(),
           agency_id: targetAgencyId || null,
           owner_uid: user?.uid || null,

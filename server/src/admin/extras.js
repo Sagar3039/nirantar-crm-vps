@@ -209,7 +209,7 @@ export async function writeNotification(db, user, entry, dedupeId) {
 
 /* ---- the module ---------------------------------------------------------------------------------------------- */
 
-export function createExtras({ pool, mail = null, appUrl = "", files = null, accounts = null, now = () => Date.now(), exportLimits = {} }) {
+export function createExtras({ pool, mail = null, appUrl = "", files = null, accounts = null, now = () => Date.now(), exportLimits = {}, mirror = null }) {
   const tx = (c, fn) => withTx(pool, c ? actorOf(c) : { type: "system" }, fn);
   const limit = async (bucket, key, perMinute) => {
     const r = await hit(pool, bucket, key, perMinute, { now: now() });
@@ -887,7 +887,22 @@ export function createExtras({ pool, mail = null, appUrl = "", files = null, acc
       if (Object.keys(not).length) res.not_on_vps = not;
       return res;
     };
+    /**
+     * A custom snapshot saved on Firebase (agency Snapshots page) deployed into a VPS sub-account (e.g. right after
+     * creating it): copied once from Firestore, read with the caller's own token, when it is this agency's.
+     */
+    const pullFromFirebase = async (snapshotId) => {
+      if (!snapshotId || !mirror?.enabled || !isId(snapshotId)) return;
+      if ((await pool.query("SELECT 1 FROM app_account_snapshots WHERE id = $1", [snapshotId]).catch(() => ({ rows: [1] }))).rows.length) return;
+      const idToken = String(req?.headers?.authorization || "").replace(/^Bearer\s+/i, "");
+      let copy;
+      try { copy = await mirror.getDoc(idToken, "AccountSnapshot", snapshotId); } catch { return; } // not there: the deploy says "not found"
+      if (copy.agency_id !== agencyId) return;
+      const { id: _id, _created_at: _c, ...rest } = copy;
+      await db.collection("AccountSnapshot").doc(snapshotId).set(rest);
+    };
     try {
+      if (action === "deploy" || action === "deploy_many") await pullFromFirebase(String(data.snapshotId || ""));
       switch (action) {
         case "list": return { snapshots: await svc.listSnapshots(agencyId) };
         case "create": return await svc.createSnapshot(agencyId, data.snapshot || {}, caller.uid, { actor: caller });

@@ -995,6 +995,6 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
   return {
     ensureProfile, linkOnSignIn, provisionOwner, listUsers, setUserStatus, addTeamMember, listSubAccountStaff, inviteSubAccountStaff, resendStaffInvite,
     updateSubAccountStaff, assignSubAccountStaff, removeSubAccountStaff, assignSubAccountOwner, createSubAccountInvite, getSubAccountInvite,
-    acceptSubAccountInvite, listSubAccountInvites, revokeSubAccountInvite, updateOwnProfile, inviteByToken,
+    acceptSubAccountInvite, listSubAccountInvites, revokeSubAccountInvite, updateOwnProfile, inviteByToken, accessMail,
   };
 }

@@ -3,6 +3,8 @@ import { Field, NativeSelect, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import { customFieldValue, normalizeCustomValue } from "./opportunityForm";
 import { fddHint, fddStatus, isFddDateField } from "./fddWaiting";
+import CustomFieldControl from "@/components/customFields/CustomFieldControl";
+import { controlKindOf } from "@/lib/customFieldTypes";
 
 /**
  * Inputs for the opportunity custom fields (definitions from Settings > Custom Fields, object "Opportunity").
@@ -16,7 +18,7 @@ export default function CustomFieldInputs({ idBase, defs = [], values = {}, onCh
         const value = customFieldValue(values, cf);
         const label = cf.field_name || "Custom field";
         const wide = cf.field_type === "textarea";
-        if (cf.field_type === "checkbox") {
+        if (controlKindOf(cf) === "checkbox") {
           return (
             <div key={cf.id} className="flex items-center gap-2.5 self-end pb-2">
               <input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(cf, normalizeCustomValue(cf, e.target.checked))} className="h-4 w-4 accent-[#2563eb]" />
@@ -25,7 +27,11 @@ export default function CustomFieldInputs({ idBase, defs = [], values = {}, onCh
           );
         }
         let control;
-        if (cf.field_type === "textarea") {
+        const kind = controlKindOf(cf);
+        if (!["text", "textarea", "select", "number", "date", "checkbox"].includes(kind) || (kind === "select" && cf.field_type !== "dropdown")) {
+          // Every other type (multi-select, radio, text box list, monetary, date & time, file, signature, user...).
+          control = <CustomFieldControl id={id} cf={cf} value={value} inputClassName={fieldClass} onCommit={(v) => onChange(cf, normalizeCustomValue(cf, v))} />;
+        } else if (cf.field_type === "textarea") {
           control = <textarea id={id} rows={3} value={value} onChange={(e) => onChange(cf, normalizeCustomValue(cf, e.target.value))} className={cn(fieldClass, "resize-y py-2 leading-5")} />;
         } else if (cf.field_type === "dropdown") {
           const options = Array.isArray(cf.options) ? cf.options.filter(Boolean) : [];

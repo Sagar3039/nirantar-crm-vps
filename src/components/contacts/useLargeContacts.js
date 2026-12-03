@@ -1,12 +1,11 @@
 /**
- * One page of the Contacts list, read from the VPS API (Firebase is used for sign-in only): only the rows on screen
- * are downloaded, with keyset cursors, search and sorts on the server, whatever the size of the sub-account.
+ * One page of the Contacts list: only the rows on screen are downloaded, from the VPS API (server/src/app.js
+ * POST /contacts/list: search, quick filters, smart lists, condition groups and sorts worked out in SQL, keyset cursors).
  *
  * useLargeContacts({ accountId, enabled, spec, page, pageSize, version }) ->
- *   { rows, total (null = not known yet), loading, error, quick, slow, plan, unsupported }
- * `version`: change it to read again (after a bulk action, an import, ...). `unsupported` lists what the API cannot
- * do for this list yet (contactsApiModel.specToQuery). While the server looks for a search, quick prefix matches
- * show at once (`quick: true`).
+ *   { rows, total (null = not known yet), loading, error, quick, slow, plan }
+ * `version`: change it to read again (after a bulk action, an import, ...). While the server looks for a search,
+ * quick prefix matches show at once (`quick: true`).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { pgContactsPage, pgSearchContacts } from "@/lib/contactsApi";
@@ -17,7 +16,7 @@ const EMPTY = { rows: [], total: null, loading: false, error: "", quick: false }
 
 export function useLargeContacts({ accountId, enabled, spec, page, pageSize, version = 0 }) {
   const plan = useMemo(() => (!enabled ? null : { kind: "pg", spec }), [enabled, spec]);
-  const key = useMemo(() => (plan ? JSON.stringify([accountId, pageSize, plan.kind, plan.spec || null]) : ""), [accountId, pageSize, plan]);
+  const key = useMemo(() => (plan ? JSON.stringify([accountId, pageSize, plan.kind, plan.filters || null, plan.direction || null, plan.spec || null, plan.ids ? plan.ids.length : 0]) : ""), [accountId, pageSize, plan]);
   const [state, setState] = useState(EMPTY);
   const [slow, setSlow] = useState(false);
   const cursors = useRef({ key: "", list: [null] }); // cursor that starts page N+1 is list[N]
@@ -47,11 +46,10 @@ export function useLargeContacts({ accountId, enabled, spec, page, pageSize, ver
       setSlow(false);
       setState({ ...EMPTY, ...patch });
     };
-
     const viaApi = async () => {
-      const search = String(plan.spec?.search || "").trim();
-      if (search && page === 1) {
-        pgSearchContacts(accountId, search, { max: pageSize })
+      // Quick prefix matches (the top-bar search) while the full search runs.
+      if (plan.spec?.search && page === 1) {
+        pgSearchContacts(accountId, plan.spec.search, { max: pageSize })
           .then((rows) => { if (current() && rows.length) setState((prev) => (prev.loading ? { ...prev, rows, quick: true } : prev)); })
           .catch(() => {});
       }
@@ -68,14 +66,15 @@ export function useLargeContacts({ accountId, enabled, spec, page, pageSize, ver
       done({ rows: result?.contacts || [], total: totals.current.total, unsupported: result?.unsupported || [] });
     };
 
-    const start = () => viaApi().catch((err) => {
-      console.error("Contacts could not be loaded:", err?.code || err);
-      if (!current()) return;
-      clearTimeout(slowTimer);
-      setSlow(false);
-      // Quick matches already on screen stay; the message says the rest could not be looked up.
-      setState((prev) => ({ ...prev, loading: false, error: err?.message || "The contacts could not be loaded." }));
-    });
+    const start = () => viaApi()
+      .catch((err) => {
+        console.error("Contacts could not be loaded:", err?.code || err);
+        if (!current()) return;
+        clearTimeout(slowTimer);
+        setSlow(false);
+        // Quick matches already on screen stay; the message says the rest could not be looked up.
+        setState((prev) => ({ ...prev, loading: false, error: err?.message || "The contacts could not be loaded." }));
+      });
 
     const delay = plan.spec?.search ? SEARCH_DELAY_MS : 0;
     const timer = setTimeout(start, delay);

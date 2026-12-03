@@ -1,12 +1,13 @@
 /**
- * The contactsQuery callable (functions/src/contacts/query.js): everything about a LARGE sub-account's contacts that
- * needs to look at all of them - search, smart-list conditions, sorting, "select all", duplicates, export - without
- * sending them to the browser. Plain pages come straight from Firestore (contactsData.contactsPage).
+ * Everything about a sub-account's contacts that needs to look at all of them - search, smart-list conditions,
+ * sorting, "select all", duplicates, export, list counts, tag facets - without sending them to the browser. VPS only
+ * (Firebase is used for sign-in only): POST /v1/accounts/:a/contacts/query, worked out in SQL
+ * (server/src/lib/contactFilterSql.js). The same action names and answers as the old contactsQuery callable.
  */
-import { httpsCallable } from "@/lib/callable";
-import { functions } from "@/lib/firebase";
+import { pgContactsQuery } from "@/lib/contactsApi";
 
-const call = (payload) => httpsCallable(functions, "contactsQuery", { timeout: 130000 })(payload).then((r) => r.data || {});
+/** contactsQuery on the VPS (server/src/app.js POST /v1/accounts/:a/contacts/query): every answer is SQL there. */
+const call = (payload) => pgContactsQuery(payload.accountId, payload);
 
 export const queryContactsPage = (accountId, spec, page, pageSize, { fresh = false } = {}) => call({ action: "page", accountId, spec, page, pageSize, fresh });
 export const queryContactIds = (accountId, spec, { fresh = true } = {}) => call({ action: "ids", accountId, spec, fresh });

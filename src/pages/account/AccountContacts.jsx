@@ -1,4 +1,6 @@
 import { auth } from "@/lib/firebase";
+import { createSmartList, deleteSmartList, listSmartLists, updateSmartList } from "@/lib/smartListsApi";
+import { listSchemaRecords } from "@/lib/customSchema";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser, hasSubPermission } from "@/lib/permissions";
 import { useParams, useNavigate, useLocation, useOutletContext, Link } from "react-router-dom";
@@ -51,8 +53,11 @@ import { vpsAdd, vpsDelete, vpsList, vpsRequest, vpsUpdate, vpsWatch } from "@/l
 import { confirmAction } from "@/components/app/confirm";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
-import { buildFieldCatalog, countConditions } from "@/lib/smartListFilter";
-import SmartListConditions from "@/components/contacts/SmartListConditions";
+import { buildFieldCatalog, canSeeSmartList, countConditions, describeCondition, removeCondition } from "@/lib/smartListFilter";
+import FilterDrawer from "@/components/contacts/FilterDrawer";
+import CustomFieldControl from "@/components/customFields/CustomFieldControl";
+import { defaultCustomValues } from "@/lib/customFieldTypes";
+import { customFieldObject } from "@/lib/customFieldValues";
 import { columnsStorageKey, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
@@ -394,6 +399,10 @@ export default function AccountContacts() {
     tags: []
   });
   const [addCustomValues, setAddCustomValues] = useState({});
+  // A new contact starts with the custom fields' default values (Settings > Custom Fields > Set default value).
+  useEffect(() => {
+    if (showAddDrawer) setAddCustomValues(p => (Object.keys(p).length ? p : defaultCustomValues(contactCustomFields)));
+  }, [showAddDrawer, contactCustomFields]);
   const [addFormErrors, setAddFormErrors] = useState({});
   const [addTagInput, setAddTagInput] = useState("");
   const [savingAdd, setSavingAdd] = useState(false);
@@ -440,16 +449,15 @@ export default function AccountContacts() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Load Contacts & Custom Fields. Never every contact (or every activity) of a large sub-account: 78,000 contacts
-  // froze the tab. Over SMALL_ACCOUNT_MAX the list is read page by page (useLargeContacts).
+  // Contacts live on the VPS: the list is always read page by page from the API (useLargeContacts), whatever the size
+  // of the sub-account, with search, filters, smart lists and sorting worked out in SQL there. Only the total is read here.
   const loadData = useCallback(async () => {
     if (!accountId) return;
     setLoading(true);
     try {
-      // Every list is read page by page from the API, whatever its size (useLargeContacts).
       const total = await pgCountContacts(accountId).catch(() => null);
       setLarge(true);
-      setAccountTotal(total);
+      setAccountTotal(total ?? 0);
       setContacts([]);
       setListVersion((v) => v + 1);
     } catch (err) {
@@ -463,12 +471,14 @@ export default function AccountContacts() {
   const loadSmartLists = useCallback(async () => {
     if (!accountId) return;
     try {
-      const res = await vpsList(accountId, "SmartList");
-      setCustomSmartLists(res || []);
+      const res = await listSmartLists(accountId);
+      // Lists kept private or shared with others are shown to their creator and the people they're shared with.
+      const uid = authUser?.uid || auth.currentUser?.uid || null;
+      setCustomSmartLists((res || []).filter(sl => canSeeSmartList(sl, uid, { admin: isAccountAdmin })));
     } catch (err) {
       console.warn("Could not load smart lists:", err);
     }
-  }, [accountId]);
+  }, [accountId, authUser?.uid, isAccountAdmin]);
 
   // Load Workflows for Automation Modal
   useEffect(() => {
@@ -486,11 +496,12 @@ export default function AccountContacts() {
       .finally(() => setLoadingWorkflows(false));
   }, [accountId]);
 
-  // Real-time synchronization of SmartLists
+  // Live smart lists (VPS records API + the account's change stream), only the ones this person may see.
   useEffect(() => {
-    if (!accountId) return;
-    return vpsWatch(accountId, "SmartList", {}, (lists) => setCustomSmartLists(lists), (err) => console.warn("Smart lists could not be loaded:", err?.message));
-  }, [accountId]);
+    if (!accountId) return undefined;
+    const uid = authUser?.uid || auth.currentUser?.uid || null;
+    return vpsWatch(accountId, "SmartList", {}, (lists) => setCustomSmartLists((lists || []).filter(sl => canSeeSmartList(sl, uid, { admin: isAccountAdmin }))), (err) => console.warn("Smart lists could not be loaded:", err?.message));
+  }, [accountId, authUser?.uid, isAccountAdmin]);
 
   // Synchronize URL parameters into active tab and active smart list
   useEffect(() => {
@@ -525,14 +536,15 @@ export default function AccountContacts() {
       .then(res => { if (res?.subAccount) setSubAccountData({ ...res.subAccount, id: accountId }); })
       .catch(() => {});
 
-    vpsList(accountId, "CustomField").catch(() => []).then(res => {
-      const all = res || [];
-      setCustomFields(all.filter(f => !f.sub_account_id || f.sub_account_id === accountId));
-    });
+    // Custom fields: Settings > Custom Fields on the VPS (src/lib/customSchema.js).
+    listSchemaRecords(accountId)
+      .then(({ fields }) => setCustomFields((fields || []).filter(f => !f.sub_account_id || f.sub_account_id === accountId)))
+      .catch(err => console.warn("Custom fields could not be loaded:", err?.message));
 
     return () => window.removeEventListener("crm-contacts-updated", handleUpdate);
   }, [accountId, loadData, loadSmartLists]);
 
+  const companyFieldDefs = useMemo(() => customFields.filter(cf => customFieldObject(cf) === "Business"), [customFields]);
   const contactFieldDefs = useMemo(() => customFields.filter(cf => !cf.object_type || cf.object_type === "Contact"), [customFields]);
   // The team lets "Assigned To" smart-list conditions match uid, email and name owners alike.
   const fieldCatalog = useMemo(() => buildFieldCatalog(contactFieldDefs, { members: teamMembers }), [contactFieldDefs, teamMembers]);
@@ -1052,7 +1064,7 @@ export default function AccountContacts() {
     setSavingList(true);
     try {
       const patch = smartListUpdate(activeCustomList, onScreen);
-      await vpsUpdate(accountId, "SmartList", activeCustomList.id, patch);
+      await updateSmartList(accountId, activeCustomList.id, patch);
       setCustomSmartLists((prev) => prev.map((sl) => (sl.id === activeCustomList.id ? { ...sl, ...patch } : sl)));
       setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false });
       setAdvancedConditions(null);
@@ -1077,7 +1089,7 @@ export default function AccountContacts() {
 
     try {
       if (listData?.id) {
-        await vpsUpdate(accountId, "SmartList", listData.id, {
+        await updateSmartList(accountId, listData.id, {
           name: listName,
           filters: listData.filters || null,
           status: listData.status || "all",
@@ -1087,7 +1099,9 @@ export default function AccountContacts() {
           hasEmail: Boolean(listData.hasEmail),
           sortField: listData.sortField || "created_date",
           sortDirection: listData.sortDirection || "desc",
-          visibleColumns: listData.visibleColumns || null
+          visibleColumns: listData.visibleColumns || null,
+          visibility: listData.visibility || "everyone",
+          shared_with: Array.isArray(listData.shared_with) ? listData.shared_with : []
         });
         setCustomSmartLists(prev => prev.map(sl => sl.id === listData.id ? { ...sl, ...listData, name: listName } : sl));
         setActiveSmartList(listName);
@@ -1112,12 +1126,15 @@ export default function AccountContacts() {
         sortField: listData?.sortField || "created_date",
         sortDirection: listData?.sortDirection || "desc",
         visibleColumns: listData?.visibleColumns || null,
+        visibility: listData?.visibility || "everyone",
+        shared_with: Array.isArray(listData?.shared_with) ? listData.shared_with : [],
+        created_by: authUser?.uid || auth.currentUser?.uid || null,
         sub_account_id: accountId,
         agency_id: subAccountData?.agency_id || null,
         created_at: new Date().toISOString()
       };
 
-      const created = await vpsAdd(accountId, "SmartList", payload);
+      const created = await createSmartList(accountId, payload);
       setCustomSmartLists(prev => [...prev, created]);
       setActiveSmartList(listName);
       setShowAddSmartListModal(false);
@@ -1141,7 +1158,7 @@ export default function AccountContacts() {
         created_at: new Date().toISOString()
       };
       delete payload.id;
-      const created = await vpsAdd(accountId, "SmartList", payload);
+      const created = await createSmartList(accountId, payload);
       setCustomSmartLists(prev => [...prev, created]);
       setActiveSmartList(copyName);
       setShowAddSmartListModal(false);
@@ -1155,7 +1172,7 @@ export default function AccountContacts() {
   const handleDeleteSmartList = async (sl) => {
     if (!(await confirmAction({ title: `Delete smart list "${sl.name}"?`, description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
     try {
-      await vpsDelete(accountId, "SmartList", sl.id);
+      await deleteSmartList(accountId, sl.id);
       setCustomSmartLists(prev => prev.filter(x => x.id !== sl.id));
       if (activeSmartList === sl.name) setActiveSmartList("All");
       setShowAddSmartListModal(false);
@@ -1523,7 +1540,7 @@ export default function AccountContacts() {
           onDeleteList={async (id, name) => {
             if (!(await confirmAction({ title: `Delete smart list "${name}"?`, description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
             try {
-              await vpsDelete(accountId, "SmartList", id);
+              await deleteSmartList(accountId, id);
               setCustomSmartLists(p => p.filter(l => l.id !== id));
               if (activeSmartList === name) setActiveSmartList("All");
               toast.success("Smart list deleted");
@@ -1580,6 +1597,7 @@ export default function AccountContacts() {
 
       {(activeTab === "Business" || activeTab === "Companies") && (
         <CompaniesView
+          companyFields={companyFieldDefs}
           accountId={accountId}
           contacts={large ? [] : contacts}
           large={large}
@@ -1806,146 +1824,68 @@ export default function AccountContacts() {
               </div>
             </Toolbar>
 
-            {/* Filters row */}
-            {showAdvancedFilters && (
-              <>
-                <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/60 px-3 py-2.5">
-                <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
-                  <span className="text-ink-3">Status</span>
-                  <select
-                    value={filters.status}
-                    onChange={e => setFilters(f => ({ ...f, status: e.target.value }))}
-                    className="h-7 rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none"
+            {/* Applied filters as chips (the Filters drawer edits them) */}
+            {activeFiltersCount > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-surface-2/60 px-3 py-2" role="region" aria-label="Applied filters">
+                {[
+                  filters.status !== "all" && { key: "status", text: `Contact Type is ${filters.status}`, clear: () => setFilters(f => ({ ...f, status: "all" })) },
+                  filters.source !== "all" && { key: "source", text: `Contact Source is ${filters.source}`, clear: () => setFilters(f => ({ ...f, source: "all" })) },
+                  filters.tag !== "all" && { key: "tag", text: `Tag is ${filters.tag}`, clear: () => setFilters(f => ({ ...f, tag: "all" })) },
+                  filters.hasPhone && { key: "phone", text: "Phone is not empty", clear: () => setFilters(f => ({ ...f, hasPhone: false })) },
+                  filters.hasEmail && { key: "email", text: "Email is not empty", clear: () => setFilters(f => ({ ...f, hasEmail: false })) },
+                  ...(advancedConditions?.groups || []).flatMap((g, gi) => (g.conditions || []).filter(c => c?.field).map((c, ci) => ({
+                    key: `c-${gi}-${ci}`,
+                    text: `${(advancedConditions.groups.length > 1 && gi > 0 && ci === 0) ? (advancedConditions.match === "all" ? "and " : "or ") : ""}${describeCondition(c, fieldCatalog)}`,
+                    clear: () => setAdvancedConditions(removeCondition(advancedConditions, gi, ci)),
+                  }))),
+                ].filter(Boolean).map(chip => (
+                  <span key={chip.key} className="inline-flex h-7 max-w-[320px] items-center gap-1 rounded-full border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-2">
+                    <button type="button" className="truncate hover:text-ink" onClick={() => setShowAdvancedFilters(true)} title={chip.text}>{chip.text}</button>
+                    <button type="button" aria-label={`Remove filter: ${chip.text}`} onClick={chip.clear} className="grid h-5 w-5 place-items-center rounded-full text-ink-4 hover:bg-surface-3 hover:text-ink">
+                      <X aria-hidden="true" className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+                <div className="ml-auto flex items-center gap-1.5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false });
+                      setAdvancedConditions(null);
+                    }}
                   >
-                    <option value="all">Any</option>
-                    <option value="lead">Lead</option>
-                    <option value="prospect">Prospect</option>
-                    <option value="customer">Customer</option>
-                    <option value="churned">Churned</option>
-                    <option value="unqualified">Unqualified</option>
-                  </select>
-                </label>
-
-                <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
-                  <span className="text-ink-3">Source</span>
-                  <select
-                    value={filters.source}
-                    onChange={e => setFilters(f => ({ ...f, source: e.target.value }))}
-                    className="h-7 rounded-md bg-transparent pr-1 font-medium capitalize text-ink focus-visible:outline-none"
+                    Clear Filters
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEditingSmartList({
+                        name: "",
+                        status: filters.status,
+                        source: filters.source,
+                        tag: filters.tag,
+                        hasPhone: filters.hasPhone,
+                        hasEmail: filters.hasEmail,
+                        filters: advancedConditions
+                      });
+                      setShowAddSmartListModal(true);
+                    }}
                   >
-                    <option value="all">Any</option>
-                    {["website", "referral", "social_media", "cold_outreach", "paid_ads", "event", "other"].map(s => (
-                      <option key={s} value={s}>{s.replace("_", " ")}</option>
-                    ))}
-                  </select>
-                </label>
-
-                {allAvailableTags.length > 0 && (
-                  <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
-                    <span className="text-ink-3">Tag</span>
-                    <select
-                      value={filters.tag}
-                      onChange={e => setFilters(f => ({ ...f, tag: e.target.value }))}
-                      className="h-7 max-w-[130px] truncate rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none"
-                    >
-                      <option value="all">Any</option>
-                      {allAvailableTags.map(t => (
-                        <option key={t} value={t}>{t}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-
-                <label className="inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] text-ink-2">
-                  <input
-                    type="checkbox"
-                    checked={filters.hasPhone}
-                    onChange={e => setFilters(f => ({ ...f, hasPhone: e.target.checked }))}
-                    className={CHECKBOX}
-                  />
-                  Has Phone
-                </label>
-
-                <label className="inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] text-ink-2">
-                  <input
-                    type="checkbox"
-                    checked={filters.hasEmail}
-                    onChange={e => setFilters(f => ({ ...f, hasEmail: e.target.checked }))}
-                    className={CHECKBOX}
-                  />
-                  Has Email
-                </label>
-
-                {activeFiltersCount > 0 && (
-                  <div className="ml-auto flex items-center gap-1.5">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false });
-                        setAdvancedConditions(null);
-                      }}
-                    >
-                      Clear Filters
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setEditingSmartList({
-                          name: "",
-                          status: filters.status,
-                          source: filters.source,
-                          tag: filters.tag,
-                          hasPhone: filters.hasPhone,
-                          hasEmail: filters.hasEmail,
-                          filters: advancedConditions
-                        });
-                        setShowAddSmartListModal(true);
-                      }}
-                    >
-                      <Plus aria-hidden="true" className="!h-3.5 !w-3.5" /> Save as Smart List
-                    </Button>
-                  </div>
-                )}
-              </div>
-              <div className="border-b border-line bg-surface-2/40 px-3 py-2.5">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[12px] font-medium text-ink-3">Advanced Filter Rules (Fields, Operators & Nested Groups)</span>
-                  {!advancedConditions ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 text-xs text-blue-400 hover:text-blue-300"
-                      onClick={() => setAdvancedConditions({ match: "all", groups: [{ match: "all", conditions: [] }] })}
-                    >
-                      <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-1" /> Add Rule Group
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 text-xs text-red-400 hover:text-red-300"
-                      onClick={() => setAdvancedConditions(null)}
-                    >
-                      Remove Rule Groups
-                    </Button>
-                  )}
+                    <Plus aria-hidden="true" className="!h-3.5 !w-3.5" /> Save as Smart List
+                  </Button>
                 </div>
-                {advancedConditions && (
-                  <div className="rounded-lg border border-line bg-surface-1 p-3">
-                    <SmartListConditions
-                      value={advancedConditions}
-                      onChange={setAdvancedConditions}
-                      catalog={fieldCatalog}
-                      tagsList={allAvailableTags}
-                      idPrefix="contacts-main-filter"
-                    />
-                  </div>
-                )}
               </div>
-              </>
             )}
+            <FilterDrawer
+              open={showAdvancedFilters}
+              onOpenChange={setShowAdvancedFilters}
+              value={advancedConditions}
+              onApply={setAdvancedConditions}
+              catalog={fieldCatalog}
+              tagsList={allAvailableTags}
+            />
 
             {/* Selection bar */}
             {selected.length > 0 && (
@@ -2652,14 +2592,16 @@ export default function AccountContacts() {
                   {contactCustomFields.map(cf => (
                     <div key={cf.id}>
                       <label htmlFor={`add-cf-${cf.id}`} className={LABEL}>{cf.field_name || cf.name}</label>
-                      <input
+                      <CustomFieldControl
                         id={`add-cf-${cf.id}`}
-                        type="text"
-                        autoComplete="off"
-                        value={addCustomValues[cf.id] || ""}
-                        onChange={e => setAddCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
-                        className={FIELD}
+                        cf={cf}
+                        value={addCustomValues[cf.id] ?? ""}
+                        members={teamMembers}
+                        inputClassName={FIELD}
+                        onDraft={v => setAddCustomValues(p => ({ ...p, [cf.id]: v }))}
+                        onCommit={v => setAddCustomValues(p => ({ ...p, [cf.id]: v }))}
                       />
+                      {cf.description && <p className="mt-1 text-[12px] text-ink-4">{cf.description}</p>}
                     </div>
                   ))}
                 </fieldset>
