@@ -24,10 +24,6 @@ const SWITCH = /\b(accountOnVps|vpsAccountFor|workflowsOn(?:Vps|Postgres)|usesPo
 const ALLOWED = {
   'src/components/QuickNotesWidget.jsx': 'QuickNote: a person\'s own notes (owner_uid), not sub-account data',
   'src/components/pipeline/card/useCardConfig.js': 'Users: the signed-in person\'s own card layout (tenancy)',
-  'src/components/theme/ThemeToggle.jsx': 'Users: the signed-in person\'s own theme (tenancy)',
-  'src/components/settings/subaccount/shell.jsx': 'Users: dismissed announcements of the signed-in person (tenancy)',
-  'src/components/settings/AgencyPhoneIntegration.jsx': 'Agency Twilio settings (agency page)',
-  'src/components/onboarding/OnboardingWizard.jsx': 'first-run agency onboarding: Agency / Users / SubAccount (tenancy) and the pipeline preset of a brand-new sub-account (new sub-accounts start on Firebase until they are cut over)',
   'src/utils/csvHelper.js': 'batchImportContacts default writer: no page calls it (imports run as VPS / server jobs; tests inject writers)',
 };
 

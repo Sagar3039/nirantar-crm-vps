@@ -36,6 +36,7 @@ const waveFiles = [
   'contact-list-parity.test.js',
   'contacts-backend.test.js',
   'tenancy-backend.test.js',
+  'firebase-zero-guard.test.js',
   'sub-account-create.test.js',
   'timezone-region.test.js',
   'apps-backend.test.js',

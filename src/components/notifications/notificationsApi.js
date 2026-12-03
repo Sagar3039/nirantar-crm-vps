@@ -7,6 +7,8 @@ import { backendEnv } from "@/lib/backendEnv";
 import { vpsRequest } from "@/lib/vpsRecords";
 import { NOTIFICATION_PAGE_SIZE, sortNewestFirst } from "./notificationUtils";
 
+/** The Firebase "index still building" answer; the VPS never gives it, kept for the pages that check. */
+export const isIndexMissing = (err) => err?.code === "failed-precondition";
 export const isPermissionDenied = (err) => err?.code === "permission-denied" || /insufficient permissions/i.test(String(err?.message || ""));
 
 /*
