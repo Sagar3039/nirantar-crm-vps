@@ -43,8 +43,6 @@ const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { MemoryRouter, Routes, Route } = await import('react-router-dom');
 const mock = await server.ssrLoadModule(MOCK);
-const { installStoreApi } = await import('./store-api.mjs');
-installStoreApi({ mock, auth: (await server.ssrLoadModule('/src/lib/firebase.js')).auth }); // Firebase-zero: contact / tag / phone reads of the VPS
 const { default: Conversations } = await server.ssrLoadModule('/src/pages/account/Conversations.jsx');
 const { default: ContactDetail } = await server.ssrLoadModule('/src/pages/account/ContactDetail.jsx');
 console.log('modules loaded');
@@ -68,6 +66,9 @@ globalThis.fetch = async (url) => {
   if (rest === '/activities') { const types = (u.searchParams.get('type') || '').split(',').filter(Boolean); const cid = u.searchParams.get('contact_id'); return json({ activities: docsOf('Activity', (a) => a.sub_account_id === acc && (!cid || a.contact_id === cid) && (!types.length || types.includes(a.type))) }); }
   return json({});
 };
+// Firebase-zero: the inbox's contact / tag / phone reads go to the VPS too; this answers them from the store (then the fake above)
+const { installStoreApi } = await import('./store-api.mjs');
+installStoreApi({ mock, auth: (await server.ssrLoadModule('/src/lib/firebase.js')).auth }); // Firebase-zero: contact / tag / phone reads of the VPS
 
 const t0 = Date.now() - 3600_000;
 const iso = (ms) => new Date(ms).toISOString();
