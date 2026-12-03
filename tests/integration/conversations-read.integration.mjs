@@ -65,7 +65,8 @@ const seed = () => {
   act_('b2', 'c2', 'outbound', 'You are welcome!', t0 + 2500);                 // Bob: we replied last
   act_('c1m', 'c3', 'inbound', 'Opening hours?', t0 + 1000);                   // Carol: unread (oldest)
 };
-const settle = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 15)); }); };
+// 60 ms a tick: new messages reach the page through the live stream, which reloads after a short pause (watchMessages).
+const settle = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 60)); }); };
 const click = async (el) => { await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); }); await settle(3); };
 let root;
 // The page opens the newest conversation by itself; nothing is clicked here (opening never marks anything read anyway).

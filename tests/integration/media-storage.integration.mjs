@@ -196,7 +196,7 @@ check('Move to: lists the folder tree', /Folders \(top level\)/.test(text(moveDi
 const adsOption = [...moveDialog.querySelectorAll('[role="option"] button')].find((b) => b.textContent.trim() === 'Ads');
 if (adsOption) await click(adsOption);
 await click(btn('Move Here', moveDialog));
-await settle(6);
+await settle(30);
 check('Move to: both files moved into "Ads"', store.get('MediaFile/hero').folder === 'ads' && store.get('MediaFile/promo').folder === 'ads', JSON.stringify([store.get('MediaFile/hero').folder, store.get('MediaFile/promo').folder]));
 check('Move to: they left the top level', !tileNames().includes('hero-banner.jpg'), JSON.stringify(tileNames()));
 
@@ -216,7 +216,7 @@ if (loose && brandTile) {
   await fire(loose, 'dragstart', dt);
   await fire(brandTile, 'dragover', dt);
   await fire(brandTile, 'drop', dt);
-  await settle(6);
+  await settle(30); // the move reaches the list through the live stream
 }
 check('drag: dropping a file on a folder moves it there', store.get('MediaFile/loose').folder === 'brand', store.get('MediaFile/loose').folder);
 

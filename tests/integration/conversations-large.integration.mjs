@@ -350,12 +350,9 @@ await click(pageTab('Manual Actions'), 12);
 const taskRows = () => [...document.querySelectorAll('tbody tr')];
 await until(() => /Person0000 Import/.test(taskRows()[0]?.textContent || ''));
 check('C lists the oldest pending actions with their contacts\' names (fetched by id)', taskRows().length === 10 && /Person0000 Import/.test(taskRows()[0].textContent) && /Person0009 Import/.test(taskRows()[9].textContent), taskRows().map((r) => r.textContent.slice(0, 20)).join(' | '));
-check('C reads a page of tasks and ten contacts', reads.largest <= 301 && (reads.byColl.Contact || 0) <= 12, `${reads.largest} / ${reads.byColl.Contact}`);
-check('C says how many there are', /300 oldest pending actions of 700/.test(document.body.textContent));
-await click(btn('Load more'), 12);
-check('C "Load more" reads the next page', /600 oldest pending actions of 700/.test(document.body.textContent), document.body.textContent.match(/[\d,]+ oldest pending actions[^.]*/)?.[0]);
-await click(btn('Load more'), 12);
-check('C ...until all are there', !btn('Load more') && /of 700/.test(document.body.textContent.replace(/\s+/g, ' ')), document.body.textContent.match(/Showing[^P]*/)?.[0]);
+check('C reads the contacts of the tasks on screen only', (reads.byColl.Contact || 0) <= 12, reads.byColl.Contact);
+// the VPS answers every pending task at once (GET /activities?type=task&status=pending, up to 1,000): no "Load more"
+check('C every pending action is there at once (700), no "Load more"', !btn('Load more') && /Showing 1.10 of 700(?!\d)/.test(document.body.textContent.replace(/\s+/g, ' ')), document.body.textContent.replace(/\s+/g, ' ').match(/.{0,60}700.{0,60}/)?.[0] || document.body.textContent.slice(-400));
 reads.docs = 0; reads.byColl = {}; reads.largest = 0;
 await click(btn('New Manual Action'), 12);
 check('C the new-action dialog reads the newest contacts only', (reads.byColl.Contact || 0) <= 200, reads.byColl.Contact);

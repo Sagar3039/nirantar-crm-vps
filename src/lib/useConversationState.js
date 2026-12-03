@@ -92,16 +92,22 @@ export function useConversationStateDoc(accountId, contactId) {
  * The signed-in person's own inbox preferences (their profile's conversation_prefs, stored like its notifications).
  * Everything is off until the profile says otherwise - also while it loads or when it cannot be read.
  */
+/** Screens showing the preferences: a save here reaches them at once (the profile itself is polled). */
+const prefsListeners = new Set();
+
 export function useConversationPrefs(uid) {
   const [prefs, setPrefs] = useState(() => conversationPrefsFrom(null));
   useEffect(() => {
     setPrefs(conversationPrefsFrom(null));
     if (!uid) return undefined;
+    const onSaved = (next) => setPrefs(next);
+    prefsListeners.add(onSaved);
     // only the signed-in person's own profile is readable this way (GET /v1/me, polled)
-    return watchOwnProfile(
+    const stop = watchOwnProfile(
       (profile) => setPrefs(conversationPrefsFrom(profile || null)),
       (err) => console.warn("Inbox preferences:", err?.message || err)
     );
+    return () => { prefsListeners.delete(onSaved); stop(); };
   }, [uid]);
   return prefs;
 }
@@ -109,5 +115,9 @@ export function useConversationPrefs(uid) {
 /** Saves the person's inbox preferences (the whole map, like the notification preferences). Throws when it fails. */
 export function saveConversationPrefs(uid, prefs) {
   if (!uid) return Promise.reject(new Error("Sign in again to change this preference."));
-  return patchOwnProfile({ conversation_prefs: conversationPrefsFrom({ conversation_prefs: prefs }) });
+  const next = conversationPrefsFrom({ conversation_prefs: prefs });
+  return patchOwnProfile({ conversation_prefs: next }).then((r) => {
+    prefsListeners.forEach((fn) => fn(next));
+    return r;
+  });
 }

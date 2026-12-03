@@ -5,7 +5,7 @@
  * goes to the fetch that was installed before (or 404).
  *
  *   GET  /v1/accounts/:a                    { subAccount: SubAccount/:a }
- *   GET  /v1/accounts/:a/contacts           Contact docs of :a (sort created_date, direction, limit, tag, source, status)
+ *   GET  /v1/accounts/:a/contacts           Contact docs of :a (sort created_date, direction, limit, tag, source, status, q)
  *   GET  /v1/accounts/:a/contacts/count     { total } (same filters)
  *   GET / PATCH /v1/accounts/:a/contacts/:id   one contact (PATCH merges into the store)
  *   GET  /v1/accounts/:a/contacts/:id/neighbours   { prevId, nextId } newest first (created_date, then id)
@@ -25,10 +25,11 @@
  *                                           answered by callables.bulkJobs (recycle_bin / recycle_bin_job)
  *   POST /v1/accounts/:a/jobs/imports | /jobs/members-imports, /jobs/:id/rows|commit|cancel   file imports, answered by
  *                                           callables.bulkJobs (<prefix>_start / _rows / _commit) and controlBulkAction
+ *   GET /records/:Coll (?where=), /records/:Coll/:id   account records of the store
  *   conversations: GET /messages, /messages/:id, POST /messages/patch (writes logged in mock.log, mock.control.denyUpdates
  *                                           refuses), GET /conversation-states, POST /conversations/:key/read|unread|star,
  *                                           GET /conversations/:c/messages, POST /conversations/:c/notes, DELETE /notes/:id,
- *                                           GET /scheduled-messages, /message-extras
+ *                                           GET /scheduled-messages, /message-extras, /conversations/stats
  *   GET /social/accounts|posts|categories|feeds   Social* docs -> { items }
  *   Media Storage: GET /media, /media/status (mock.control.mediaStatus), /storage-usage, POST /media/folders,
  *                                           PATCH / DELETE /media/folders|files/:id, GET /media/files/:id/download
@@ -70,25 +71,32 @@ export function installStoreApi({ mock, auth, window: w = globalThis.window }) {
   const filterContacts = (list, q) => list.filter((c) =>
     (!q.get("tag") || q.get("tag").split(",").some((t) => (c.tags || []).map(lower).includes(lower(t))))
     && (!q.get("source") || c.source === q.get("source"))
+    && (!q.get("q") || [c.first_name, c.last_name, `${c.first_name || ""} ${c.last_name || ""}`, c.email, c.phone, c.company, c.business_name].some((v) => lower(v).includes(lower(q.get("q")))))
     && (!q.get("status") || lower(c.status || "lead") === lower(q.get("status")))
     && (!q.get("created_after") || String(c.created_date || "") > q.get("created_after"))
     && (!q.get("created_before") || String(c.created_date || "") < q.get("created_before")));
-  // The live stream (contactsApi.subscribeAccount): unless another fake (vps-fake-api.mjs) provides one, every change to the mock store
-  // reaches the open pages as a "resync" event, like the server's outbox events.
-  let streamSources = null;
-  if (!/^(Fake|Store)EventSource$/.test(globalThis.EventSource?.name || "")) {
-    streamSources = new Set();
-    class StoreEventSource {
-      constructor(url) { this.url = String(url); this.listeners = {}; streamSources.add(this); }
-      addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
-      close() { streamSources.delete(this); }
+  // The live stream (contactsApi.subscribeAccount): every change to the mock store reaches the open pages as a
+  // "resync" event, like the server's outbox events. When vps-fake-api.mjs installed its own stream first, its streams
+  // get these events too (it emits job / record events itself).
+  const streamSources = new Set();
+  const Base = /^FakeEventSource$/.test(globalThis.EventSource?.name || "") ? globalThis.EventSource : null;
+  const ownStream = !Base;
+  if (!/^StoreEventSource$/.test(globalThis.EventSource?.name || "")) {
+    class StoreEventSource extends (Base || Object) {
+      constructor(url) {
+        super(url);
+        if (!Base) { this.url = String(url); this.listeners = {}; }
+        streamSources.add(this);
+      }
+      addEventListener(type, fn) { if (Base) super.addEventListener(type, fn); else (this.listeners[type] ||= []).push(fn); }
+      close() { if (Base) super.close(); streamSources.delete(this); }
     }
     globalThis.EventSource = StoreEventSource;
     if (w) w.EventSource = StoreEventSource;
     let pending = null;
     mock.onSnapshot?.(mock.collection({}, "__store_api_stream__"), () => {
       clearTimeout(pending);
-      pending = setTimeout(() => { for (const s of streamSources) for (const fn of s.listeners.resync || []) fn({}); }, 30);
+      pending = setTimeout(() => { for (const s of streamSources) for (const fn of s.listeners?.resync || []) fn({}); }, 30);
     });
   }
   const fail = (err) => json({ error: { code: String(err?.code || "internal").replace(/^functions\//, ""), message: err?.message || "failed" } }, err?.status || 400);
@@ -109,7 +117,7 @@ export function installStoreApi({ mock, auth, window: w = globalThis.window }) {
       return json({ profile: { id: uid, ...next } });
     }
     if (u.pathname.endsWith("/v1/files/session") && method === "POST") return json({ ok: true });
-    if (u.pathname.endsWith("/v1/stream-tickets") && method === "POST" && streamSources) return json({ ticket: `t-${body?.accountId || ""}` });
+    if (u.pathname.endsWith("/v1/stream-tickets") && method === "POST" && ownStream) return json({ ticket: `t-${body?.accountId || ""}` });
     const m = /^(?:\/[^/]+)*?\/v1\/accounts\/([^/]+)(\/.*)?$/.exec(u.pathname); // any API base (/api, /__fake-vps, ...)
     if (!m) return null;
     const a = decodeURIComponent(m[1]);
@@ -183,6 +191,17 @@ export function installStoreApi({ mock, auth, window: w = globalThis.window }) {
     if (method === "GET" && rest === "/assignees") {
       const users = docs("Users").filter((x) => (x.status || "active") === "active");
       return json({ users: users.map((x) => ({ id: x.id, name: x.full_name || x.display_name || x.email || "Team member", email: x.email || null })) });
+    }
+    // generic records reads (src/lib/vpsRecords.js vpsList / vpsGet): GET /records/:Coll?where={...}, /records/:Coll/:id
+    const recGet = /^\/records\/([A-Za-z]+)(?:\/([^/]+))?$/.exec(rest);
+    if (method === "GET" && recGet) {
+      if (recGet[2]) {
+        const d = mock.store.get(`${recGet[1]}/${decodeURIComponent(recGet[2])}`);
+        return d && d.sub_account_id === a ? json({ record: { id: decodeURIComponent(recGet[2]), ...d } }) : json({ error: { message: "not found" } }, 404);
+      }
+      let where = {};
+      try { where = JSON.parse(u.searchParams.get("where") || "{}"); } catch { /* none */ }
+      return json({ records: docs(recGet[1], a).filter((d) => Object.entries(where).every(([k, v]) => (d[k] ?? null) === v)) });
     }
     // generic records (src/lib/vpsRecords.js): POST /activities | /records/:Coll, PATCH .../:id, DELETE .../:id
     const rec = /^\/(?:records\/([A-Za-z]+)|(activities))(?:\/([^/]+))?$/.exec(rest);
@@ -345,6 +364,16 @@ export function installStoreApi({ mock, auth, window: w = globalThis.window }) {
     if (method === "GET" && rest === "/scheduled-messages") {
       const cid = u.searchParams.get("contact_id");
       return json({ scheduled: docs("ScheduledMessage", a).filter((x) => !cid || x.contact_id === cid) });
+    }
+    if (method === "GET" && rest === "/conversations/stats") {
+      const CUSTOMER = INBOX_TYPES.filter((t) => t !== "note");
+      const all = docs("Activity", a).filter((x) => INBOX_TYPES.includes(x.type));
+      const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
+      return json({
+        sent: all.filter((x) => CUSTOMER.includes(x.type) && x.direction === "outbound").length,
+        received: all.filter((x) => CUSTOMER.includes(x.type) && x.direction === "inbound").length,
+        last7: all.filter((x) => String(x.created_date || "") > weekAgo).length,
+      });
     }
     if (method === "GET" && rest === "/message-extras") return json({ recipient: null, origin: null });
     // Social Planner lists (src/components/marketing/social/socialApi.js): the mock's Social* documents
