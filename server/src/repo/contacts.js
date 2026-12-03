@@ -98,8 +98,8 @@ export function whereFor(accountId, filters = {}, p = params(), { onlyAssignedUi
     if (members.length) conds.push(`(${[...members, ...(listConds ? [listConds] : [])].join(" OR ")})`);
     else if (listConds) conds.push(listConds);
   }
-  if (filters.conditions) {
-    const sql = filtersSql(filters.conditions, p, ctx);
+  for (const set of [filters.conditions, filters.listConditions]) {
+    const sql = set ? filtersSql(set, p, ctx) : null;
     if (sql) conds.push(sql);
   }
   conds.push(...searchConds(filters.q, p));
@@ -124,7 +124,7 @@ export async function loadFilterContext(db, accountId, { tz = "UTC", now = new D
 }
 
 /** Does this filter set need loadFilterContext (custom fields, dates)? */
-export const needsFilterContext = (filters = {}) => countConditions(filters.conditions) > 0 || countConditions(filters.list?.conditions) > 0;
+export const needsFilterContext = (filters = {}) => countConditions(filters.conditions) > 0 || countConditions(filters.listConditions) > 0 || countConditions(filters.list?.conditions) > 0;
 
 /** One page. -> { rows, nextCursor, total? } */
 export async function listContacts(db, accountId, { filters = {}, sort = "created_date", direction = "desc", limit = 50, cursor = null, withTotal = false, onlyAssignedUid = null } = {}) {

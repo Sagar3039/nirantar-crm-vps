@@ -10,7 +10,7 @@
 import { InputError } from "../lib/contactModel.js";
 import { cleanTimeZone, countConditions } from "../lib/contactFilterSql.js";
 import { tagKey } from "../lib/tags.js";
-import { loadFilterContext } from "./contacts.js";
+import { loadFilterContext, needsFilterContext } from "./contacts.js";
 
 const str = (v, max = 200) => (v === undefined || v === null ? "" : String(v).trim().slice(0, max));
 const pick = (v) => (v && v !== "all" ? str(v) : null);
@@ -92,7 +92,7 @@ export function specFilters(raw = {}) {
  */
 export async function resolveFilters(db, accountId, filters, { listId = null, tz = null, now = new Date() } = {}) {
   if (listId) filters.list = smartListSelection(await loadSmartList(db, accountId, listId));
-  if (countConditions(filters.conditions) > 0 || countConditions(filters.list?.conditions) > 0) {
+  if (needsFilterContext(filters)) {
     filters.filterCtx = await loadFilterContext(db, accountId, { tz: cleanTimeZone(tz), now });
   }
   return filters;

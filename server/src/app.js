@@ -107,6 +107,7 @@ export function filtersFromQuery(q = {}) {
     createdBefore: q.created_before || null,
     deleteActionId: q.bulk_action_id || null,
     conditions: parseConditions(q.conditions),
+    listConditions: parseConditions(q.list_conditions),
   };
 }
 

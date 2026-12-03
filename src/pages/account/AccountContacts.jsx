@@ -52,8 +52,10 @@ import { confirmAction } from "@/components/app/confirm";
 import { sendReviewRequest, listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
-import { buildFieldCatalog, countConditions } from "@/lib/smartListFilter";
-import SmartListConditions from "@/components/contacts/SmartListConditions";
+import { buildFieldCatalog, countConditions, describeCondition, removeCondition } from "@/lib/smartListFilter";
+import FilterDrawer from "@/components/contacts/FilterDrawer";
+import CustomFieldControl from "@/components/customFields/CustomFieldControl";
+import { defaultCustomValues } from "@/lib/customFieldTypes";
 import { contactDndLabel, isTrackedContactColumn } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
@@ -381,6 +383,10 @@ export default function AccountContacts() {
     tags: []
   });
   const [addCustomValues, setAddCustomValues] = useState({});
+  // A new contact starts with the custom fields' default values (Settings > Custom Fields > Set default value).
+  useEffect(() => {
+    if (showAddDrawer) setAddCustomValues(p => (Object.keys(p).length ? p : defaultCustomValues(contactCustomFields)));
+  }, [showAddDrawer, contactCustomFields]);
   const [addFormErrors, setAddFormErrors] = useState({});
   const [addTagInput, setAddTagInput] = useState("");
   const [savingAdd, setSavingAdd] = useState(false);
@@ -1803,146 +1809,68 @@ export default function AccountContacts() {
               </div>
             </Toolbar>
 
-            {/* Filters row */}
-            {showAdvancedFilters && (
-              <>
-                <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/60 px-3 py-2.5">
-                <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
-                  <span className="text-ink-3">Status</span>
-                  <select
-                    value={filters.status}
-                    onChange={e => setFilters(f => ({ ...f, status: e.target.value }))}
-                    className="h-7 rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none"
+            {/* Applied filters as chips (the Filters drawer edits them) */}
+            {activeFiltersCount > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-surface-2/60 px-3 py-2" role="region" aria-label="Applied filters">
+                {[
+                  filters.status !== "all" && { key: "status", text: `Contact Type is ${filters.status}`, clear: () => setFilters(f => ({ ...f, status: "all" })) },
+                  filters.source !== "all" && { key: "source", text: `Contact Source is ${filters.source}`, clear: () => setFilters(f => ({ ...f, source: "all" })) },
+                  filters.tag !== "all" && { key: "tag", text: `Tag is ${filters.tag}`, clear: () => setFilters(f => ({ ...f, tag: "all" })) },
+                  filters.hasPhone && { key: "phone", text: "Phone is not empty", clear: () => setFilters(f => ({ ...f, hasPhone: false })) },
+                  filters.hasEmail && { key: "email", text: "Email is not empty", clear: () => setFilters(f => ({ ...f, hasEmail: false })) },
+                  ...(advancedConditions?.groups || []).flatMap((g, gi) => (g.conditions || []).filter(c => c?.field).map((c, ci) => ({
+                    key: `c-${gi}-${ci}`,
+                    text: `${(advancedConditions.groups.length > 1 && gi > 0 && ci === 0) ? (advancedConditions.match === "all" ? "and " : "or ") : ""}${describeCondition(c, fieldCatalog)}`,
+                    clear: () => setAdvancedConditions(removeCondition(advancedConditions, gi, ci)),
+                  }))),
+                ].filter(Boolean).map(chip => (
+                  <span key={chip.key} className="inline-flex h-7 max-w-[320px] items-center gap-1 rounded-full border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-2">
+                    <button type="button" className="truncate hover:text-ink" onClick={() => setShowAdvancedFilters(true)} title={chip.text}>{chip.text}</button>
+                    <button type="button" aria-label={`Remove filter: ${chip.text}`} onClick={chip.clear} className="grid h-5 w-5 place-items-center rounded-full text-ink-4 hover:bg-surface-3 hover:text-ink">
+                      <X aria-hidden="true" className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+                <div className="ml-auto flex items-center gap-1.5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false });
+                      setAdvancedConditions(null);
+                    }}
                   >
-                    <option value="all">Any</option>
-                    <option value="lead">Lead</option>
-                    <option value="prospect">Prospect</option>
-                    <option value="customer">Customer</option>
-                    <option value="churned">Churned</option>
-                    <option value="unqualified">Unqualified</option>
-                  </select>
-                </label>
-
-                <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
-                  <span className="text-ink-3">Source</span>
-                  <select
-                    value={filters.source}
-                    onChange={e => setFilters(f => ({ ...f, source: e.target.value }))}
-                    className="h-7 rounded-md bg-transparent pr-1 font-medium capitalize text-ink focus-visible:outline-none"
+                    Clear Filters
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEditingSmartList({
+                        name: "",
+                        status: filters.status,
+                        source: filters.source,
+                        tag: filters.tag,
+                        hasPhone: filters.hasPhone,
+                        hasEmail: filters.hasEmail,
+                        filters: advancedConditions
+                      });
+                      setShowAddSmartListModal(true);
+                    }}
                   >
-                    <option value="all">Any</option>
-                    {["website", "referral", "social_media", "cold_outreach", "paid_ads", "event", "other"].map(s => (
-                      <option key={s} value={s}>{s.replace("_", " ")}</option>
-                    ))}
-                  </select>
-                </label>
-
-                {allAvailableTags.length > 0 && (
-                  <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
-                    <span className="text-ink-3">Tag</span>
-                    <select
-                      value={filters.tag}
-                      onChange={e => setFilters(f => ({ ...f, tag: e.target.value }))}
-                      className="h-7 max-w-[130px] truncate rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none"
-                    >
-                      <option value="all">Any</option>
-                      {allAvailableTags.map(t => (
-                        <option key={t} value={t}>{t}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-
-                <label className="inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] text-ink-2">
-                  <input
-                    type="checkbox"
-                    checked={filters.hasPhone}
-                    onChange={e => setFilters(f => ({ ...f, hasPhone: e.target.checked }))}
-                    className={CHECKBOX}
-                  />
-                  Has Phone
-                </label>
-
-                <label className="inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] text-ink-2">
-                  <input
-                    type="checkbox"
-                    checked={filters.hasEmail}
-                    onChange={e => setFilters(f => ({ ...f, hasEmail: e.target.checked }))}
-                    className={CHECKBOX}
-                  />
-                  Has Email
-                </label>
-
-                {activeFiltersCount > 0 && (
-                  <div className="ml-auto flex items-center gap-1.5">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false });
-                        setAdvancedConditions(null);
-                      }}
-                    >
-                      Clear Filters
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setEditingSmartList({
-                          name: "",
-                          status: filters.status,
-                          source: filters.source,
-                          tag: filters.tag,
-                          hasPhone: filters.hasPhone,
-                          hasEmail: filters.hasEmail,
-                          filters: advancedConditions
-                        });
-                        setShowAddSmartListModal(true);
-                      }}
-                    >
-                      <Plus aria-hidden="true" className="!h-3.5 !w-3.5" /> Save as Smart List
-                    </Button>
-                  </div>
-                )}
-              </div>
-              <div className="border-b border-line bg-surface-2/40 px-3 py-2.5">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[12px] font-medium text-ink-3">Advanced Filter Rules (Fields, Operators & Nested Groups)</span>
-                  {!advancedConditions ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 text-xs text-blue-400 hover:text-blue-300"
-                      onClick={() => setAdvancedConditions({ match: "all", groups: [{ match: "all", conditions: [] }] })}
-                    >
-                      <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-1" /> Add Rule Group
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 text-xs text-red-400 hover:text-red-300"
-                      onClick={() => setAdvancedConditions(null)}
-                    >
-                      Remove Rule Groups
-                    </Button>
-                  )}
+                    <Plus aria-hidden="true" className="!h-3.5 !w-3.5" /> Save as Smart List
+                  </Button>
                 </div>
-                {advancedConditions && (
-                  <div className="rounded-lg border border-line bg-surface-1 p-3">
-                    <SmartListConditions
-                      value={advancedConditions}
-                      onChange={setAdvancedConditions}
-                      catalog={fieldCatalog}
-                      tagsList={allAvailableTags}
-                      idPrefix="contacts-main-filter"
-                    />
-                  </div>
-                )}
               </div>
-              </>
             )}
+            <FilterDrawer
+              open={showAdvancedFilters}
+              onOpenChange={setShowAdvancedFilters}
+              value={advancedConditions}
+              onApply={setAdvancedConditions}
+              catalog={fieldCatalog}
+              tagsList={allAvailableTags}
+            />
 
             {/* Selection bar */}
             {selected.length > 0 && (
@@ -2648,14 +2576,16 @@ export default function AccountContacts() {
                   {contactCustomFields.map(cf => (
                     <div key={cf.id}>
                       <label htmlFor={`add-cf-${cf.id}`} className={LABEL}>{cf.field_name || cf.name}</label>
-                      <input
+                      <CustomFieldControl
                         id={`add-cf-${cf.id}`}
-                        type="text"
-                        autoComplete="off"
-                        value={addCustomValues[cf.id] || ""}
-                        onChange={e => setAddCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
-                        className={FIELD}
+                        cf={cf}
+                        value={addCustomValues[cf.id] ?? ""}
+                        members={teamMembers}
+                        inputClassName={FIELD}
+                        onDraft={v => setAddCustomValues(p => ({ ...p, [cf.id]: v }))}
+                        onCommit={v => setAddCustomValues(p => ({ ...p, [cf.id]: v }))}
                       />
+                      {cf.description && <p className="mt-1 text-[12px] text-ink-4">{cf.description}</p>}
                     </div>
                   ))}
                 </fieldset>
