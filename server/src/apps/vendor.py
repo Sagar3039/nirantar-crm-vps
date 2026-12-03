@@ -79,6 +79,13 @@ FILES = [
     ("documents/sweep.js", "documents/vendor/sweep.cjs", {}),
     ("documents/public.js", "documents/vendor/public.cjs", {}),
     ("documents/paymentSync.js", "documents/vendor/paymentSync.cjs", {}),
+    # Media Storage "Download as zip" on the VPS (src/files/mediaZip.js)
+    ("media/model.js", "files/vendor/mediaModel.cjs", {}),
+    ("media/zipStream.js", "files/vendor/zipStream.cjs", {}),
+    # Platform Settings > Overview facts (platformHealth on the VPS: src/ops/platformHealth.js)
+    ("agency/health.js", "ops/vendor/health.cjs", {}),
+    # Inbound e-mail MIME parsing (SES receiving, Gmail / Outlook sync on the VPS: src/email/inbound.js)
+    ("lib/inboundMime.js", "email/vendor/inboundMime.cjs", {}),
     ("conversations/helpers.js", "liveChat/vendor/helpers.cjs", {}),
     ("conversations/liveChatHelpers.js", "liveChat/vendor/liveChatHelpers.cjs", {}),
     ("conversations/liveChat.js", "liveChat/vendor/liveChat.cjs", {}),

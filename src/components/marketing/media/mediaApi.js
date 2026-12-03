@@ -4,7 +4,7 @@
  *   Files, folders : the VPS API (src/lib/marketingApi.js, server/src/files): GET /v1/accounts/:a/media, uploads,
  *                    replace (same link), download links, storage usage. Firebase-zero: nothing here reads Firestore.
  *   Not on the VPS : stock images, link import, Google Drive, Canva, AI images, "used in" answer "not available on the
- *                    new server yet"; zips are the mediaZip leftover (src/lib/firebaseLeftovers.js).
+ *                    new server yet"; "Download as zip" is the VPS mediaZip callable (server/src/files/mediaZip.js).
  *
  * Rename and move only change the file's record (display name / folder). The stored object stays where it was
  * uploaded, so its download URL never changes and every email, page or funnel that already uses it keeps working.
@@ -12,7 +12,7 @@
 import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import {
-  usesPgMarketing, pgMediaLibrary, pgMediaStatus, pgCreateFolder, pgUpdateFolder, pgDeleteFolder, pgUpdateFile, pgDeleteFile, pgDownloadLink,
+  pgMediaLibrary, pgMediaStatus, pgCreateFolder, pgUpdateFolder, pgDeleteFolder, pgUpdateFile, pgDeleteFile, pgDownloadLink,
   pgUploadMediaFile, pgReplaceMediaFile, pgStorageUsage,
 } from "@/lib/marketingApi";
 import {
@@ -201,7 +201,8 @@ export const importFromCanva = (accountId, designIds, format, folder) => mediaCa
 export const disconnectSource = (accountId, provider) => mediaCall(accountId, `${provider}_disconnect`);
 /** Platform Settings > Media Storage apps (platform admin): "platform_apps" | "platform_apps_save". No sub-account. */
 export const mediaPlatformApps = (action, data = {}) => call("mediaLibrary", { action, ...data });
-export const zipMedia = (accountId, { fileIds = [], folderIds = [] }) => (usesPgMarketing(accountId) ? Promise.resolve().then(notOnVps) : call("mediaZip", { accountId, fileIds, folderIds }));
+/** "Download as zip": the VPS streams the chosen files (server/src/files/mediaZip.js) -> { url, file_name, size_bytes, files, missing }. */
+export const zipMedia = (accountId, { fileIds = [], folderIds = [] }) => call("mediaZip", { accountId, fileIds, folderIds });
 
 /** Replace: the new file is copied over the original on the server, keeping its link (emails, pages, funnels). */
 export async function replaceMediaFile({ accountId, target, file, onProgress }) {

@@ -7,17 +7,11 @@
  *     everything else is POST /v1/callables/<name> with the callable's own payload (tenancy, apps, mailboxes, agency
  *     phone settings, platformEmail, support, ideas, ...). No per-sub-account backend switch: every sub-account is on
  *     the VPS (backend-config pgAccounts = "*"), so a Firebase branch is never taken.
- *   FIREBASE_LEFTOVERS: callables the VPS does not answer yet, by the work that owns them. Only these still reach a
- *     Cloud Function (src/lib/firebaseLeftovers.js); each owner deletes its names once its VPS port is in.
+ *   No callable reaches a Cloud Function any more: the Firebase leftovers list and src/lib/firebaseLeftovers.js are
+ *     gone (the auth callables and pushDevice, platformHealth, agencyAffiliate, mediaZip are on the VPS).
  */
 import { callableRoute as conversationsRoute } from "./conversationsApiModel.js";
 import { membershipCallRequest } from "./sitesApiModel.js";
-
-export const FIREBASE_LEFTOVERS = Object.freeze({
-  // (the auth callables and pushDevice are on the VPS: server/src/admin/signIn.js, push.js; docs/vps/AUTH_ADMIN.md)
-  // not ported (docs/vps/FIREBASE_ZERO.md): platform health / affiliate / media zip
-  platformHealth: "platform", agencyAffiliate: "platform", mediaZip: "media",
-});
 
 /** Answered without a sign-in (the token is sent when there is one). */
 export const PUBLIC_VPS_CALLABLES = new Set(["getSubAccountInvite", "getPlatformStatus", "socialInvite", "paymentsPublic"]);
@@ -65,4 +59,3 @@ export function vpsCallableRoute(name, data = {}) {
   return { method: "POST", path: `/v1/callables/${enc(name)}`, body: d, auth: !PUBLIC_VPS_CALLABLES.has(name) };
 }
 
-export const isFirebaseLeftover = (name) => Object.hasOwn(FIREBASE_LEFTOVERS, name);

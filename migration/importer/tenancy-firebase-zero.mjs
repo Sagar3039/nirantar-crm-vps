@@ -6,14 +6,14 @@
  *   Steps run (load.mjs, idempotent upserts by Firestore id, outbox suppressed):
  *     tenancy        Users, Agency, SubAccount, TenantLock, SystemSettings (platform settings + announcements)
  *     admin          Notification (bell), SubAccountInvitations (invites), AuditLog, CustomValue  (no roll-up rebuild)
- *     tenancyextras  AccessRequest, AccountSnapshot, BrandSettings, SaasPlan, SaasSubscription, SaasSignup, PushDevice,
+ *     tenancyextras  AccessRequest, AccountSnapshot, BrandSettings, SaasPlan, SaasSubscription, SaasSignup,
  *                    System/bootstrap
  *
  * DRY RUN BY DEFAULT: reads and validates the export, prints the counts, writes nothing. --apply writes.
  * Refuses an export that lacks Users, Agency or SubAccount or has unfinished collections (pass --allow-partial to load
  * what is finished). Production needs --allow-production (connectChecked in lib/db.mjs).
  *
- *   node migration/firestore/export.mjs --collections Users,Agency,SubAccount,TenantLock,SystemSettings,System,Notification,SubAccountInvitations,AuditLog,CustomValue,AccessRequest,AccountSnapshot,BrandSettings,SaasPlan,SaasSubscription,SaasSignup,PushDevice --out <dir outside git>
+ *   node migration/firestore/export.mjs --collections Users,Agency,SubAccount,TenantLock,SystemSettings,System,Notification,SubAccountInvitations,AuditLog,CustomValue,AccessRequest,AccountSnapshot,BrandSettings,SaasPlan,SaasSubscription,SaasSignup --out <dir outside git>
  *   node migration/importer/tenancy-firebase-zero.mjs <dir>                                    (dry run)
  *   IMPORT_DATABASE_URL=<owner-role URL> node migration/importer/tenancy-firebase-zero.mjs <dir> --apply --allow-production [--report <file>]
  * Then on the VPS: pg_accounts = '{*}' (every sub-account served from PostgreSQL), see docs/vps/AUTH_ADMIN.md.

@@ -138,10 +138,12 @@ test('app check: never started against the emulators', () => {
 });
 
 test('app check: both Firebase apps start it, before anything else uses them', () => {
-  const main = read('src/lib/firebase.js');
+  // the default app is made in src/lib/firebaseApp.js; src/lib/firebase.js (Auth) only gets it from there
+  const main = read('src/lib/firebaseApp.js');
   const portal = read('src/lib/portalFirebase.js');
   assert.match(main, /const app = initializeApp\(firebaseConfig\);\s*\nstartAppCheck\(app\);/);
-  assert.ok(main.indexOf('startAppCheck(app)') < main.indexOf('getAuth(app)'));
+  assert.match(read('src/lib/firebase.js'), /import app, \{[^}]*\} from '\.\/firebaseApp\.js';/);
+  assert.ok(!/getAuth\(/.test(main), 'nothing uses the app before App Check starts');
   assert.match(portal, /startAppCheck\(app\);/);
   assert.ok(portal.indexOf('startAppCheck(app)') < portal.indexOf('getAuth(app)'));
 });

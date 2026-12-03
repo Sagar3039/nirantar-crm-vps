@@ -10,8 +10,11 @@
  * Attachments [{ path, url, name, content_type, size }] (conversation files / Media Storage of this sub-account only,
  * conversations/model.js cleanAttachments; 10 MB in total) are mailed as real attachments: VPS files are read from the
  * file store, older Firebase Storage files are downloaded once.
- * Not here yet: sending from a connected Gmail / Outlook mailbox (mailboxProvider): the e-mail goes out on the
- * workspace's SES sender instead (the message records mailbox_skipped).
+ * Sender (functions/src/email.js): the person's connected Gmail / Outlook mailbox (src/email/mailboxMail.js) - the
+ * chosen `mailboxProvider`, else their default mailbox - unless `transport` is "workspace" / "sendgrid"; without one,
+ * the workspace's sender. Workspace e-mail to a contact carries Reply-To reply+<token>@<inbound domain> when inbound
+ * e-mail is set up (src/email/inbound.js), so the answer comes back into this conversation; mailbox e-mail is answered
+ * into the mailbox, where the inbox sync picks it up.
  */
 import { withTx } from "../db/tx.js";
 import { isId, newId } from "../lib/ids.js";
@@ -21,6 +24,7 @@ import * as repo from "../conversations/repo.js";
 import { activityDoc, cleanAttachments, MAX_ATTACHMENT_BYTES } from "../conversations/model.js";
 import { isValidEmail } from "../email/service.js";
 import { readBuffer } from "../files/store.js";
+import { replyToForContact } from "../email/inbound.js";
 
 const MAX_ATTACH = 10;
 const clean = (v, n) => String(v ?? "").slice(0, n);
@@ -43,7 +47,7 @@ export async function attachmentBytes(list, { files = null, fetchImpl = fetch } 
   return out;
 }
 
-export function conversationEmailRoutes(api, { pool, guard, HttpError, email, files = null, fetchImpl = fetch }) {
+export function conversationEmailRoutes(api, { pool, guard, HttpError, email, files = null, fetchImpl = fetch, mailbox = null, inbound = null }) {
   const fail = (status, code, message) => { throw new HttpError(status, code, message); };
   const fileOrigins = files?.publicApiUrl ? [`${files.publicApiUrl}/v1/files`] : [];
   const VIEW = { module: "conversations", action: "view" };
@@ -54,7 +58,15 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email, fi
     const why = sendRefusal(ctx.profile, ctx.uid, ctx.accountId, "email", ctx.subAccount);
     if (why) fail(403, "permission-denied", why);
     if (ctx.profile?.role === "viewer") fail(403, "permission-denied", "Viewers can't send messages.");
-    if (!email) fail(503, "unavailable", "E-mail sending isn't set up on the server yet.");
+    let box = null;
+    if (mailbox && b.transport !== "workspace" && b.transport !== "sendgrid") {
+      try {
+        box = await mailbox.resolve(ctx.uid, b.mailboxProvider ? clean(b.mailboxProvider, 20) : null);
+      } catch (err) {
+        fail(err.status || 412, err.code || "failed-precondition", err.message);
+      }
+    }
+    if (!box && !email) fail(503, "unavailable", "E-mail sending isn't set up on the server yet.");
     const to = clean(Array.isArray(b.to) ? b.to[0] : b.to, 320).trim();
     if (!isValidEmail(to)) fail(400, "invalid-argument", "Enter a valid email address.");
     const subject = clean(b.subject, 998).replace(/[\r\n]+/g, " ").trim();
@@ -81,14 +93,20 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email, fi
     const activityId = newId();
     const senderName = clean(b.senderName, 200) || ctx.profile?.display_name || ctx.profile?.full_name || ctx.token?.email || "";
     const senderEmail = ctx.token?.email || ctx.profile?.email || "";
+    let replyTo = b.replyTo ? clean(b.replyTo, 320) : null;
+    if (!box && !replyTo && contact && inbound?.domain) replyTo = await replyToForContact(pool, inbound, ctx.accountId, contact.id).catch(() => null);
     let result;
     try {
-      result = await email.send({
-        accountId: ctx.accountId, to, subject, text: text || null, html: html || null, from: b.from || null, replyTo: b.replyTo || null, fromName: senderName || undefined,
-        category: "conversation", tags: { message_ref: activityId }, attachments: mailed,
-        idempotencyKey: b.idempotencyKey ? `conv:${ctx.accountId}:${clean(b.idempotencyKey, 200)}` : null,
-      });
+      result = box
+        ? await mailbox.send(box, { to: [to], subject, text: text || null, html: html || null, replyTo, fromName: senderName || undefined,
+          attachments: mailed.map((a) => ({ filename: a.filename, content_type: a.contentType, data: a.content })) })
+        : await email.send({
+          accountId: ctx.accountId, to, subject, text: text || null, html: html || null, from: b.from || null, replyTo, fromName: senderName || undefined,
+          category: "conversation", tags: { message_ref: activityId }, attachments: mailed,
+          idempotencyKey: b.idempotencyKey ? `conv:${ctx.accountId}:${clean(b.idempotencyKey, 200)}` : null,
+        });
     } catch (err) {
+      if (box) fail(err.status || 503, err.code || "unavailable", err.message || "The email could not be sent.");
       fail(400, err.quota ? "resource-exhausted" : "failed-precondition", err.message || "The email could not be sent.");
     }
     const name = contact ? `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.email || to : to;
@@ -98,8 +116,8 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email, fi
       data: {
         contact_name: name, contact_email: to, owner_email: senderEmail, owner_name: senderName, sender_name: senderName, sender_email: senderEmail,
         sender_photo: clean(b.senderPhoto, 500), from_email: result?.from || null, email_provider: result?.provider || "ses",
-        ...(result?.id ? { provider_message_id: String(result.id) } : {}), ...(b.replyTo ? { reply_to: clean(b.replyTo, 320) } : {}),
-        ...(attachments.length ? { attachments } : {}), ...(b.mailboxProvider ? { mailbox_skipped: clean(b.mailboxProvider, 20) } : {}),
+        ...(result?.id ? { provider_message_id: String(result.id) } : {}), ...(replyTo ? { reply_to: replyTo } : {}),
+        ...(attachments.length ? { attachments } : {}), ...(box ? { mailbox_id: box.id } : b.mailboxProvider ? { mailbox_skipped: clean(b.mailboxProvider, 20) } : {}),
       },
     }));
     reply.code(201);

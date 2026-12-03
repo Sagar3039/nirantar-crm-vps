@@ -2,7 +2,8 @@
  * Connected Gmail / Outlook mailboxes on the VPS. Connecting, listing, the default mailbox and disconnecting are the
  * Firebase callables of functions/src/mailbox.js (startMailboxOAuth, listMailboxConnections, setDefaultMailbox,
  * disconnectMailbox + mailboxOAuthCallback), on when the OAuth client ids / secrets, CREDENTIALS_KEY and the redirect
- * URI are set in /etc/nirantar/api.env. The background sync loop is a SKELETON, off by default (MAILBOX_SYNC_ENABLED).
+ * URI are set in /etc/nirantar/api.env. Sending through a mailbox and its tokens: src/email/mailboxMail.js; the inbox
+ * sync worker job: src/email/mailboxSync.js (on by default, MAILBOX_SYNC_ENABLED=false switches it off).
  *
  * Design
  *   connect     POST /v1/mailboxes/:provider/connect  -> { url }: OAuth 2.0 authorization code + PKCE (S256); the state
@@ -11,17 +12,15 @@
  *               that path, registered in Google Cloud / Entra): code -> tokens, the address from the provider's profile
  *               endpoint, the refresh token sealed with CREDENTIALS_KEY (src/lib/secretBox.js) into email_mailboxes, then
  *               back to the app with ?mailbox_connected= / ?mailbox_error= like the Firebase callback.
- *   send        Gmail users.messages.send (raw MIME, transport.buildMime) / Graph /me/sendMail; campaigns and the
- *               conversation composer pick it like the Firebase version (resolveSendingMailbox: the chosen provider,
- *               else the person's default mailbox, else the workspace's SES sender).
- *   sync        worker loop, one mailbox at a time (FOR UPDATE SKIP LOCKED on email_mailboxes, lease by updated_at):
- *               Gmail users.history.list from sync_cursor (historyId) / Graph messages delta link; new messages ->
- *               the conversations module's inbound email (Activity type email, direction inbound, matched to the
- *               contact by address), our own sent ones -> outbound; cursor saved in the same transaction.
+ *   send        Gmail users.messages.send (raw MIME) / Graph /me/sendMail (src/email/mailboxMail.js); the conversation
+ *               composer and workflow email steps pick it like the Firebase version (resolveSendingMailbox: the chosen
+ *               provider, else the person's default mailbox, else the workspace's SES sender).
+ *   sync        worker job, one mailbox at a time (FOR UPDATE SKIP LOCKED, sync_lease_until): Gmail users.history.list
+ *               from sync_cursor (historyId) / Graph inbox messages delta link; mail from a contact -> an inbound email
+ *               activity in that contact's conversation (src/email/mailboxSync.js).
  *   tokens      refreshed 5 minutes before expiry; invalid_grant -> status 'error' with a "reconnect" message.
  * Settings: MAILBOX_OAUTH_REDIRECT_URI, MAILBOX_SYNC_ENABLED, GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET, MICROSOFT_OAUTH_CLIENT_ID /
  *   MICROSOFT_OAUTH_CLIENT_SECRET / MICROSOFT_OAUTH_TENANT (default "common"), CREDENTIALS_KEY.
- * Not built yet (skeleton): the message mapping into conversations and sending through a mailbox.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { createSecretBox } from "../lib/secretBox.js";
@@ -49,7 +48,7 @@ export const PROVIDERS = {
 };
 
 export function mailboxConfig(env = process.env) {
-  const enabled = env.MAILBOX_SYNC_ENABLED === "true";
+  const enabled = env.MAILBOX_SYNC_ENABLED !== "false"; // the inbox sync job (needs a configured provider as well)
   const tenant = env.MICROSOFT_OAUTH_TENANT || "common";
   const apiUrl = String(env.PUBLIC_API_URL || "").replace(/\/+$/, "");
   // ONE redirect URI for both providers (the provider is in the state row), like the Firebase mailboxOAuthCallback:
@@ -63,7 +62,7 @@ export function mailboxConfig(env = process.env) {
     const clientSecret = env[p.secretEnv] || "";
     providers[name] = {
       // Connecting (and sending through the mailbox) needs the OAuth client, the redirect and the key that seals the
-      // tokens; MAILBOX_SYNC_ENABLED only switches the background sync loop on.
+      // tokens; MAILBOX_SYNC_ENABLED=false only switches the background inbox sync off.
       configured: Boolean(clientId && clientSecret && redirectUri && env.CREDENTIALS_KEY),
       clientId, clientSecret,
       authUrl: typeof p.authUrl === "function" ? p.authUrl(tenant) : p.authUrl,
@@ -302,27 +301,4 @@ export function mailboxCallbackRoutes(app, { pool, cfg = mailboxConfig(), fetchI
   };
   app.get("/hooks/mailbox/callback", handle(null));
   app.get("/hooks/mailbox/:provider/callback", (req, reply) => handle(PROVIDERS[req.params.provider] ? req.params.provider : "_unknown")(req, reply));
-}
-
-/**
- * The sync loop (skeleton). runOnce() takes one connected mailbox whose turn it is and would pull its changes; until
- * the conversations mapping exists it only records that sync is pending, so nothing is lost when it is switched on.
- */
-export function createMailboxSync({ pool, cfg = mailboxConfig(), log = () => {} }) {
-  return {
-    enabled: cfg.enabled,
-    async runOnce() {
-      if (!cfg.enabled) return 0;
-      const { rows } = await pool.query(
-        `UPDATE email_mailboxes m SET updated_at = now() FROM (
-           SELECT id FROM email_mailboxes WHERE status = 'connected' AND (last_synced_at IS NULL OR last_synced_at < now() - interval '2 minutes')
-            ORDER BY last_synced_at NULLS FIRST LIMIT 1 FOR UPDATE SKIP LOCKED) x WHERE m.id = x.id RETURNING m.*`,
-      );
-      for (const m of rows) {
-        log(`mailbox ${m.id} (${m.provider}): sync not implemented yet`);
-        await pool.query("UPDATE email_mailboxes SET last_error = 'Sync is not implemented on the VPS yet.', updated_at = now() WHERE id = $1", [m.id]);
-      }
-      return rows.length;
-    },
-  };
 }

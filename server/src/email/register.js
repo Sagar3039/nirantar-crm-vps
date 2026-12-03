@@ -2,14 +2,16 @@
  * Wiring of the files + email modules (src/files, src/email) into the API (app.js) and the worker (worker.js), so
  * those shared files only carry registration lines.
  *
- *   createMarketingContext({ pool, config, env })  -> { files, email, apiUrl, ses, mailbox }
+ *   createMarketingContext({ pool, config, env })  -> { files, email, apiUrl, ses, mailbox, mailboxMail, inbound }
  *     config.files / config.emailTransport / config.ses / config.mailbox override the environment (tests: a temp files
  *     dir, the fake transport, a test SNS topic); config.emailFetch: the fetch of a workspace's own SES / SendGrid
- *     account (src/email/ownProviders.js, keys sealed with CREDENTIALS_KEY)
- *   marketingPublicRoutes(app, ...)   GET /v1/files/*, /t/o, /t/c, /unsubscribe, POST /hooks/ses-events, mailbox callback
- *   marketingApiRoutes(api, ...)      /v1 files + media + email + mailboxes (+ their callables) + platformEmail (signed in)
+ *     account (src/email/ownProviders.js, keys sealed with CREDENTIALS_KEY); config.inbound: the inbound e-mail settings
+ *     (src/email/inbound.js inboundConfig)
+ *   marketingPublicRoutes(app, ...)   GET /v1/files/*, /t/o, /t/c, /unsubscribe, POST /hooks/ses-events, mailbox callback,
+ *                                    POST /hooks/ses-inbound, /hooks/email-inbound, /hooks/sendgrid-events, GET /v1/media-zips/:id
+ *   marketingApiRoutes(api, ...)      /v1 files + media (+ mediaZip) + email + mailboxes (+ their callables) + platformEmail
  *   startEmailWorker({ pool, connect, log })   the dispatcher (campaigns, bulk email, staff notification emails), the
- *                                    workflow "email" + "templates" services, the mailbox sync skeleton when enabled
+ *                                    workflow "email" (+ the owner's mailbox) and "templates" services, the mailbox inbox sync
  */
 import { filesConfig } from "../files/store.js";
 import { fileApiRoutes, fileRoutes } from "../files/routes.js";
@@ -20,7 +22,12 @@ import { createSecretBox } from "../lib/secretBox.js";
 import { emailPublicRoutes, sesEventsConfig } from "./publicRoutes.js";
 import { emailRoutes } from "./routes.js";
 import { createEmailDispatcher } from "./dispatcher.js";
-import { createMailboxSync, mailboxCallbackRoutes, mailboxConfig, mailboxRoutes } from "./mailbox.js";
+import { mailboxCallbackRoutes, mailboxConfig, mailboxRoutes } from "./mailbox.js";
+import { createMailboxMail, withMailboxSender } from "./mailboxMail.js";
+import { createMailboxSync } from "./mailboxSync.js";
+import { inboundConfig, inboundEmailRoutes, pruneInboundSeen } from "./inbound.js";
+import { sendgridEventRoutes } from "./sendgridEvents.js";
+import { mediaZipPublicRoutes, mediaZipRoutes } from "../files/mediaZip.js";
 import { registerWorkflowService } from "../workflows/services.js";
 import { snsDeps } from "./events.js";
 import { activeCaller } from "../admin/people.js";
@@ -32,7 +39,11 @@ export function createMarketingContext({ pool, config = {}, env = process.env })
   const box = createSecretBox(config.credentialsKey || env.CREDENTIALS_KEY || "", { oldKeys: [config.credentialsKeyOld || env.CREDENTIALS_KEY_OLD].filter(Boolean) });
   const ownProviders = createOwnProviders(pool, { box, fetchImpl: config.emailFetch || fetch });
   const email = createEmailService({ pool, transport, files, env: { ...env, ...(config.emailEnv || {}) }, ownProviders });
-  return { files, email, transport, env, ownProviders, apiUrl: files.publicApiUrl, ses: config.ses || sesEventsConfig(env), snsDeps: config.snsDeps || snsDeps, mailbox: config.mailbox || mailboxConfig(env), mailboxFetch: config.mailboxFetch || fetch };
+  const mailbox = config.mailbox || mailboxConfig(env);
+  const mailboxFetch = config.mailboxFetch || fetch;
+  const mailboxMail = createMailboxMail({ pool, cfg: mailbox, fetchImpl: mailboxFetch });
+  const inbound = { ...inboundConfig(env, { files }), ...(config.inbound || {}), files };
+  return { files, email, transport, env, ownProviders, apiUrl: files.publicApiUrl, ses: config.ses || sesEventsConfig(env), snsDeps: config.snsDeps || snsDeps, mailbox, mailboxFetch, mailboxMail, inbound, inboundDeps: config.inboundDeps || {}, emailEnv: config.emailEnv || {} };
 }
 
 /** Email templates for workflow email steps (services.templates). Other kinds (SMS) are not on this module. */
@@ -48,7 +59,7 @@ export function templatesService(pool) {
 }
 
 export function registerWorkflowEmail(pool, cx) {
-  if (cx.email) registerWorkflowService("email", cx.email);
+  if (cx.email) registerWorkflowService("email", withMailboxSender(cx.email, cx.mailboxMail));
   registerWorkflowService("templates", templatesService(pool));
 }
 
@@ -56,10 +67,14 @@ export function marketingPublicRoutes(app, { pool, identity, guard, HttpError, c
   fileRoutes(app, { pool, identity, guard, HttpError, cfg: cx.files });
   emailPublicRoutes(app, { pool, ses: cx.ses, deps: cx.snsDeps, log: (m) => app.log.warn(m) });
   mailboxCallbackRoutes(app, { pool, cfg: cx.mailbox, fetchImpl: cx.mailboxFetch });
+  inboundEmailRoutes(app, { pool, cfg: cx.inbound, deps: cx.inboundDeps, log: (m) => app.log.warn(m) }); // SES receiving + SendGrid Inbound Parse
+  sendgridEventRoutes(app, { pool, env: { ...(cx.env || process.env), ...cx.emailEnv }, log: (m) => app.log.warn(m) });
+  mediaZipPublicRoutes(app, { pool, cfg: cx.files, log: (m) => app.log.warn(m) });
 }
 
 export function marketingApiRoutes(api, { pool, guard, HttpError, cx }) {
   fileApiRoutes(api, { pool, guard, HttpError, cfg: cx.files });
+  mediaZipRoutes(api, { pool, guard, HttpError, cfg: cx.files }); // Media Storage "Download as zip"
   emailRoutes(api, { pool, guard, HttpError, email: cx.email, apiUrl: cx.apiUrl, files: cx.files });
   // the mailbox callables need an approved, active person (Firebase guard.requireActiveUser)
   const activeUser = async (req) => {
@@ -78,12 +93,20 @@ export async function startEmailWorker({ pool, connect, config = {}, log = () =>
   if (!cx.email) log("email: Amazon SES is not set up (AWS keys + EMAIL_FROM / WORKFLOW_EMAIL_FROM): campaigns and bulk email wait");
   const dispatcher = createEmailDispatcher({ pool, email: cx.email, files: cx.files, apiUrl: cx.apiUrl, log });
   await dispatcher.start({ connect });
-  const sync = createMailboxSync({ pool, cfg: cx.mailbox, log });
-  const syncTimer = sync.enabled ? setInterval(() => sync.runOnce().catch((e) => log(`mailbox sync: ${e.message}`)), 60000) : null;
+  const sync = createMailboxSync({ pool, cfg: cx.mailbox, fetchImpl: cx.mailboxFetch, mail: cx.mailboxMail, log });
+  let syncing = false;
+  const syncTick = async () => {
+    if (syncing) return;
+    syncing = true;
+    try { await sync.runDue(); } catch (e) { log(`mailbox sync: ${e.message}`); } finally { syncing = false; }
+  };
+  const syncTimer = sync.enabled ? setInterval(syncTick, 60000) : null;
+  const pruneTimer = setInterval(() => pruneInboundSeen(pool).catch(() => {}), 6 * 3600 * 1000);
   return {
     dispatcher,
     async stop() {
       if (syncTimer) clearInterval(syncTimer);
+      clearInterval(pruneTimer);
       await dispatcher.stop();
     },
   };

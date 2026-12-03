@@ -68,10 +68,10 @@ test("tenancy + tenancyextras load every tenancy collection; a re-run changes no
   assert.equal((await one("SELECT agency_id, doc->>'name' AS n FROM saas_plans WHERE id = 'p1'")).n, "Starter");
   assert.deepEqual(await one("SELECT sub_account_id, saas_plan_id, status FROM saas_subscriptions WHERE id = 'saas_ss1'"), { sub_account_id: "S1", saas_plan_id: "p1", status: "active" });
   assert.equal((await one("SELECT doc->>'status' AS s FROM saas_signups WHERE id = 'ss1'")).s, "completed");
-  assert.equal((await one("SELECT user_id FROM push_devices WHERE id = 'd1'")).user_id, "u1");
+  assert.equal((await one("SELECT to_regclass('push_devices') AS t")).t, null, "PushDevice (FCM tokens) is not loaded: browsers re-register for Web Push");
   assert.equal((await one("SELECT data->>'uid' AS u FROM platform_settings WHERE id = 'bootstrap'")).u, "u0");
   assert.equal((await one("SELECT data->'announcements'->0->>'text' AS t FROM platform_settings WHERE id = 'platform_config'")).t, "Hello");
-  const count = async () => (await one("SELECT (SELECT count(*) FROM access_requests) + (SELECT count(*) FROM saas_plans) + (SELECT count(*) FROM push_devices) AS n")).n;
+  const count = async () => (await one("SELECT (SELECT count(*) FROM access_requests) + (SELECT count(*) FROM saas_plans) AS n")).n;
   const before = await count();
   await run();
   assert.equal(await count(), before);

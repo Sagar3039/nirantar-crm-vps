@@ -18,7 +18,7 @@ The VPS has **no** Firebase service-account key. It manages logins with the publ
 | Revoke sessions | `auth_sessions.valid_after` per uid (`server/src/auth/sessions.js`): ID tokens whose `auth_time` is before it get 401 (whole seconds, as firebase-admin). Used by "sign out everywhere" (`revokeMySessions`), suspension, `delete_login` and purge. Cached 30 s per person. |
 | E-mail verified | the token's `email_verified` claim. To send the verification (or change-of-address) mail, the VPS calls `accounts:sendOobCode` `VERIFY_EMAIL` / `VERIFY_AND_CHANGE_EMAIL` with the person's **own** ID token from the request. |
 | Delete on purge / `delete_login` | the VPS rows go and the sessions are revoked. **The Firebase Auth record stays**: it reaches no data (no profile; a later sign-in is treated like a brand-new sign-up). Purge reports them as `auth_logins_left`. |
-| Web push (`pushDevice`) | browsers register on the VPS (`push_devices`); sending through FCM needs the optional key, without it nothing is pushed (the bell still shows everything). |
+| Web push (`pushDevice`) | standard Web Push with VAPID keys of the VPS (`server/src/push`, `push_subscriptions`, docs/vps/FIREBASE_ZERO.md section 6): no Firebase key involved. The earlier FCM version (`push_devices`, `src/admin/push.js`) is gone. |
 | Code sign-in (`verifyOtp`) | needs a custom token, so it is off without a credential: `authConfig` answers `sms_enabled: false`, `email_code_enabled: false`, `password_reset: "link"`. Texted codes still verify a phone number (`linkPhoneNumber`). |
 
 Env (API and worker): `FIREBASE_WEB_API_KEY` (optional; default the web app's public key), `TWILIO_ACCOUNT_SID`,
@@ -28,21 +28,20 @@ Env (API and worker): `FIREBASE_WEB_API_KEY` (optional; default the web app's pu
 
 If `FIREBASE_SERVICE_ACCOUNT_JSON` (JSON or base64) or `GOOGLE_APPLICATION_CREDENTIALS` is ever set, firebase-admin
 (`server/src/auth/firebaseAdmin.js`) is used on top: logins created at invitation with a "set your password" link sent
-by SES, the login disabled / deleted with the profile, code sign-in (custom tokens), code-based password reset, web push
-through FCM. Roles that key would need: Firebase Authentication Admin, Service Account Token Creator (custom tokens
-without a private key), Firebase Cloud Messaging API Admin (push). Nothing requires it; tests cover both set-ups
+by SES, the login disabled / deleted with the profile, code sign-in (custom tokens), code-based password reset. Roles that key would need: Firebase Authentication Admin, Service Account Token Creator (custom tokens
+without a private key). Nothing requires it; tests cover both set-ups
 (`server/test/firebase-zero-noadmin.test.js`, `server/test/firebase-zero-tenancy.test.js`).
 
 ## New endpoints
 
 * Public: `POST /v1/callables/{authConfig, sendOtp, verifyOtp, passwordReset, requestPasswordReset}`
 * Signed in: `POST /v1/callables/{bootstrapFirstAdmin, linkPhoneNumber, authEmail, revokeMySessions, pushDevice, saas}`,
-  `GET /v1/me/push-devices/:id`, `GET /v1/tenancy/sub-accounts?agency_id=&ids=`, `GET /v1/tenancy/agencies?ids=`,
+  `GET /v1/tenancy/sub-accounts?agency_id=&ids=`, `GET /v1/tenancy/agencies?ids=`,
   `GET /v1/tenancy/users?agency_id=`
 * Removed: `POST /v1/callables/adoptSubAccount`, the `mirrorId` of `createSubAccount`, the Firestore REST reads
   (`server/src/admin/firestoreMirror.js`), the snapshot pull from Firestore.
 
-Migration `server/migrations/999z1_firebase_zero_tenancy.sql`: `push_devices`, `saas_plans`, `saas_subscriptions`, `saas_signups`, `auth_sessions`.
+Migration `server/migrations/999z1_firebase_zero_tenancy.sql`: `saas_plans`, `saas_subscriptions`, `saas_signups`, `auth_sessions`.
 
 ## Loading the data (owner, once, against production)
 

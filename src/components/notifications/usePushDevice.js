@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
-import { currentPushSupport, disablePush, enablePush, pushDeviceStillRegistered, pushOnHere, sendTestPush } from "@/lib/push/pushClient";
+import { currentPushSupport, disablePush, enablePush, loadPushConfig, pushDeviceStillRegistered, pushOnHere, sendTestPush } from "@/lib/push/pushClient";
 
 export default function usePushDevice() {
   const { user } = useAuth();
@@ -14,7 +14,19 @@ export default function usePushDevice() {
   const [on, setOn] = useState(() => pushOnHere(uid));
   const [busy, setBusy] = useState(false);
 
-  // The server drops registrations FCM reports as dead: the switch follows.
+  // The server's web push key (VAPID): until it is loaded the switch is not judged.
+  useEffect(() => {
+    if (!uid) return undefined;
+    let alive = true;
+    loadPushConfig().then(() => {
+      if (alive) setSupport(currentPushSupport());
+    });
+    return () => {
+      alive = false;
+    };
+  }, [uid]);
+
+  // The server drops registrations the push service reports as dead: the switch follows.
   useEffect(() => {
     setOn(pushOnHere(uid));
     if (!uid) return undefined;
@@ -68,7 +80,7 @@ export default function usePushDevice() {
       toast.success("Test sent. It arrives in a few seconds (switch to another app or tab to see it).");
     } catch (err) {
       console.warn("[push] test failed:", err?.code || err?.message);
-      if (err?.code === "functions/failed-precondition" || err?.code === "failed-precondition") {
+      if (err?.code === "failed-precondition" || err?.code === "functions/failed-precondition") {
         // The server no longer has this browser (expired): show it as off so it can be switched on again.
         await disablePush();
         setOn(false);

@@ -1,27 +1,26 @@
 /**
  * Firebase-zero guard (docs/vps/FIREBASE_ZERO.md, docs/vps/AUTH_ADMIN.md): Firebase is used for Authentication only.
  *
- *   1. No file under src/ (or the public chat widget) imports the Cloud Functions or Cloud Storage SDK or names a
- *      cloudfunctions.net address, except src/lib/firebaseLeftovers.js (the FIREBASE_LEFTOVERS callables of ports that
- *      have not landed yet).
- *   2. No file under src/ uses Firestore (imports firebase/firestore, or `db` from @/lib/firebase); src/lib/firebase.js
- *      sets up Authentication only.
- *   3. The tenancy / users / admin / sign-in files (OWNED) are completely clean, and no auth, tenancy or push callable
- *      is a Firebase leftover.
+ *   1. Every file under src/ (and the public chat widget) may import firebase/app and firebase/auth. Any other Firebase
+ *      SDK module (firebase/firestore, firebase/functions, firebase/storage, firebase/messaging, ..., static, dynamic or
+ *      require), the Firebase CDN or a cloudfunctions.net address fails. Exceptions: src/lib/appCheck.js
+ *      (firebase/app-check, App Check for Authentication).
+ *   2. No callable reaches Cloud Functions: there is no Firebase leftovers list and no src/lib/firebaseLeftovers.js.
+ *   3. src/lib/firebase.js sets up Authentication only (the app itself: src/lib/firebaseApp.js).
+ *   4. No Firestore anywhere in src/ (firebase/firestore, or `db` from @/lib/firebase): FIRESTORE_PORT is empty and
+ *      must stay empty, src/lib/firestoreLegacy.js is gone.
+ *   5. The tenancy / users / admin / sign-in / push files (OWNED, agent z1) never use Firestore, and the callables they
+ *      call exist on the VPS.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FIREBASE_LEFTOVERS } from "../src/lib/callableRoutesModel.js";
+import * as routesModel from "../src/lib/callableRoutesModel.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-/** path (posix, from the repo root) -> why it may still use the Functions SDK. */
-const ALLOWLIST = {
-  "src/lib/firebaseLeftovers.js": "the one place left that calls Cloud Functions: the FIREBASE_LEFTOVERS callables (platform health / affiliate, media zip)",
-};
 /** Tenancy, users, admin, sign-in, push, onboarding, platform pages: never Firestore, never a Firebase callable. */
 const OWNED = [
   "src/components/Layout.jsx",
@@ -78,13 +77,21 @@ const OWNED = [
   "src/pages/platform/PlatformSubAccounts.jsx",
   "src/pages/platform/PlatformUsers.jsx"
 ];
-/** Files that still use Firestore: none (Firebase-zero is complete). Keep it empty. */
-const OTHERS = new Set([]);
 
-const SDK_IMPORT = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']firebase\/(functions|storage)["']/;
+/** Files that still use Firestore: none (the Firestore port is done). Must stay empty. */
+const FIRESTORE_PORT = new Set([]);
+
+/** path -> the Firebase modules (besides app / auth) it may import. */
+const ALLOWLIST = {
+  "src/lib/appCheck.js": ["app-check"],
+  ...Object.fromEntries([...FIRESTORE_PORT].map((f) => [f, ["firestore"]])),
+};
+
+const SDK_IMPORT = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']firebase\/([a-z-]+)(?:\/[a-z-]+)?["']/g;
 const FUNCTIONS_HOST = /cloudfunctions\.net/;
+const AUTH_ONLY = new Set(["app", "auth"]);
 const FIRESTORE_IMPORT = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']firebase\/firestore["']/;
-const DB_IMPORT = /import\s*\{[^}]*\bdb\b[^}]*\}\s*from\s*["']@\/lib\/firebase["']/;
+const DB_IMPORT = /import\s*\{[^}]*\bdb\b[^}]*\}\s*from\s*["'](?:@\/lib\/firebase|(?:\.\.?\/)+(?:lib\/)?firebase(?:\.js)?)["']/;
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 
 function files(dir) {
@@ -97,48 +104,50 @@ function files(dir) {
   return out;
 }
 const rel = (f) => relative(ROOT, f).split(sep).join("/");
+const sources = () => [...files(join(ROOT, "src")), ...files(join(ROOT, "public", "widget"))].map((f) => ({ rel: rel(f), text: readFileSync(f, "utf8") }));
+const firebaseModules = (text) => [...text.matchAll(SDK_IMPORT)].map((m) => m[1]);
 const usesFirestore = (text) => { const s = stripComments(text); return FIRESTORE_IMPORT.test(s) || DB_IMPORT.test(s); };
 
-test("no src/ file uses Cloud Functions, Cloud Storage or a cloudfunctions.net address", () => {
+test("Firebase is Authentication only: no other Firebase SDK, no Cloud Functions address, no Firebase CDN", () => {
   const bad = [];
-  for (const f of [...files(join(ROOT, "src")), ...files(join(ROOT, "public", "widget"))]) {
-    const r = rel(f);
-    if (ALLOWLIST[r]) continue;
-    const text = readFileSync(f, "utf8");
-    const m = SDK_IMPORT.exec(text);
-    if (m) bad.push(`${r}: imports firebase/${m[1]}`);
+  for (const { rel: r, text } of sources()) {
+    const allowed = new Set(ALLOWLIST[r] || []);
+    for (const m of firebaseModules(text)) if (!AUTH_ONLY.has(m) && !allowed.has(m)) bad.push(`${r}: imports firebase/${m}`);
     if (FUNCTIONS_HOST.test(text)) bad.push(`${r}: names a cloudfunctions.net address`);
+    if (/gstatic\.com\/firebasejs/.test(text)) bad.push(`${r}: loads the Firebase SDK from the CDN`);
   }
   assert.deepEqual(bad, [], `Firebase is for sign-in only; serve these from the VPS API:\n${bad.join("\n")}`);
 });
 
-test("the allowlist names files that exist and still need it", () => {
-  for (const r of Object.keys(ALLOWLIST)) {
-    const text = readFileSync(join(ROOT, r), "utf8");
-    assert.ok(SDK_IMPORT.test(text) || FUNCTIONS_HOST.test(text), `${r} no longer needs its allowlist entry: remove it`);
+test("no callable reaches Cloud Functions: no leftovers list, no firebaseLeftovers.js, no functions / storage / messaging SDK", () => {
+  assert.equal(existsSync(join(ROOT, "src/lib/firebaseLeftovers.js")), false);
+  assert.equal("FIREBASE_LEFTOVERS" in routesModel, false);
+  const users = (mod) => sources().filter(({ text }) => firebaseModules(text).includes(mod)).map((s) => s.rel);
+  for (const mod of ["functions", "storage", "messaging"]) assert.deepEqual(users(mod), [], `firebase/${mod}`);
+  for (const { rel: r, text } of sources()) assert.doesNotMatch(text, /callFirebaseLeftover|httpsCallable\s*\(\s*getFunctions/, r);
+  for (const name of ["authConfig", "authEmail", "passwordReset", "requestPasswordReset", "bootstrapFirstAdmin", "sendOtp", "verifyOtp", "linkPhoneNumber",
+    "revokeMySessions", "pushDevice", "platformHealth", "agencyAffiliate", "mediaZip"]) {
+    assert.equal(routesModel.vpsCallableRoute(name, {}).path, `/v1/callables/${name}`, name);
   }
-  if (!Object.keys(FIREBASE_LEFTOVERS).length) assert.fail("FIREBASE_LEFTOVERS is empty: delete src/lib/firebaseLeftovers.js and its allowlist entry");
 });
 
-test("the callables of the Firebase-zero ports are never Firebase leftovers", () => {
-  const ported = [
-    "dispatchCampaign", "getCampaignStats", "sendCampaignTest", "sendTemplateTest", "sendTestEmail",
-    "startMailboxOAuth", "disconnectMailbox", "listMailboxConnections", "setDefaultMailbox", "socialInvite", "publishSite", "unpublishSite",
-    "getTwilioNumbers", "listTwilioStatuses", "platformEmail", "getStorageUsage", "recomputeContactScores",
-    "bulkJobs", "contactsQuery", "controlBulkAction", "startBulkMessage", "sendBulkTestEmail",
-    "crmListAssignees", "mergeContacts", "migrateOpportunities", "crmListContactPayments", "sendEmail",
-    // tenancy / sign-in / push (server/src/admin)
-    "authConfig", "authEmail", "passwordReset", "requestPasswordReset", "bootstrapFirstAdmin", "sendOtp", "verifyOtp", "linkPhoneNumber",
-    "revokeMySessions", "pushDevice", "saas", "snapshots", "createSubAccount", "ensureUserProfile", "listUsers", "setUserStatus",
-  ];
-  for (const name of ported) assert.equal(Object.hasOwn(FIREBASE_LEFTOVERS, name), false, name);
-  const owners = new Set(Object.values(FIREBASE_LEFTOVERS));
-  for (const o of owners) assert.ok(["platform", "media", "push"].includes(o), `unknown owner ${o}`);
-});
-
-test("Firebase Storage and Functions are gone from the web app's Firebase setup", () => {
+test("src/lib/firebase.js sets up Authentication only", () => {
   const fb = readFileSync(join(ROOT, "src/lib/firebase.js"), "utf8");
-  assert.equal(/storageBucket|getStorageInstance|getFunctions/.test(fb), false);
+  assert.deepEqual(firebaseModules(fb), ["auth"]);
+  assert.equal(/storageBucket|getStorage|getFunctions|getFirestore|getMessaging|initializeFirestore/.test(fb), false);
+  assert.deepEqual(firebaseModules(readFileSync(join(ROOT, "src/lib/firebaseApp.js"), "utf8")), ["app"]);
+});
+
+test("nothing under src/ uses Firestore: FIRESTORE_PORT is empty, no firebase/firestore import, no db export", () => {
+  assert.equal(FIRESTORE_PORT.size, 0, "FIRESTORE_PORT must stay empty (the Firestore port is done)");
+  assert.equal(existsSync(join(ROOT, "src/lib/firestoreLegacy.js")), false, "src/lib/firestoreLegacy.js is gone");
+  const bad = [];
+  for (const f of files(join(ROOT, "src"))) {
+    const text = readFileSync(f, "utf8");
+    if (usesFirestore(text) || /["']firebase\/firestore["']/.test(stripComments(text))) bad.push(rel(f));
+  }
+  assert.deepEqual(bad, [], `Firestore is used here; use the VPS API:\n${bad.join("\n")}`);
+  assert.doesNotMatch(stripComments(readFileSync(join(ROOT, "src/lib/firebase.js"), "utf8")), /\bdb\b/, "src/lib/firebase.js exports no db");
 });
 
 test("tenancy / users / admin files never use Firestore", () => {
@@ -150,21 +159,8 @@ test("tenancy / users / admin files never use Firestore", () => {
   assert.deepEqual(bad, [], bad.join("\n"));
 });
 
-test("no file under src/ uses Firestore, and src/lib/firebase.js sets up Auth only", () => {
-  assert.equal(OTHERS.size, 0, "OTHERS must stay empty");
-  const bad = [];
-  for (const f of files(join(ROOT, "src"))) {
-    const text = readFileSync(f, "utf8");
-    if (usesFirestore(text) || /["']firebase\/firestore["']/.test(stripComments(text))) bad.push(rel(f));
-  }
-  assert.deepEqual(bad, [], `Firestore is used here; use the VPS API:\n${bad.join("\n")}`);
-  const fb = stripComments(readFileSync(join(ROOT, "src/lib/firebase.js"), "utf8"));
-  assert.doesNotMatch(fb, /getFirestore|connectFirestoreEmulator|export const db\b/);
-  assert.match(fb, /export const auth = getAuth\(app\)/);
-});
-
 test("the tenancy callables of the browser all exist on the VPS", () => {
-  const server = readFileSync(join(ROOT, "server/src/admin/register.js"), "utf8");
+  const server = ["server/src/admin/register.js", "server/src/push/index.js"].map((f) => readFileSync(join(ROOT, f), "utf8")).join("\n");
   const names = new Set();
   for (const f of OWNED) for (const m of readFileSync(join(ROOT, f), "utf8").matchAll(/(?:vpsCallable|callVps)\(\s*["'](\w+)["']/g)) names.add(m[1]);
   const missing = [...names].filter((n) => !server.includes(n) && !["support", "ideas"].includes(n));

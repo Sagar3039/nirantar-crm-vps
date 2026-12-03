@@ -9,7 +9,7 @@
  *   subAccountLifecycle, subAccountContact, listAgencies, createAgency, updateAgency, deleteAgency, auditLogs,
  *   reportSummary, customSchema (save_field / save_folder / seed_defaults / save_value: src/admin/customSchema.js), requestAccess, resolveAccessRequest, exportAccountData, accountDeletion
  *   (workspace actions), snapshots (src/admin/extras.js)
- *   bootstrapFirstAdmin, linkPhoneNumber, authEmail, revokeMySessions (src/admin/signIn.js), pushDevice (src/admin/push.js),
+ *   bootstrapFirstAdmin, linkPhoneNumber, authEmail, revokeMySessions (src/admin/signIn.js) (pushDevice: src/push, Web Push),
  *   saas (src/admin/saas.js)
  *   public (no sign-in): getSubAccountInvite, getPlatformStatus, authConfig, sendOtp, verifyOtp, passwordReset (sign-in
  *   optional), requestPasswordReset
@@ -44,7 +44,6 @@ import { createCustomSchema } from "./customSchema.js";
 import { sharedAuthAdmin } from "../auth/firebaseAdmin.js";
 import { createAuthRest } from "../auth/firebaseAuthRest.js";
 import { createSignIn } from "./signIn.js";
-import { createPush, messagingFromEnv } from "./push.js";
 import { createSaas } from "./saas.js";
 import { tenancyListRoutes } from "./tenancyLists.js";
 import { sweepOffVps } from "./subAccountBackend.js";
@@ -87,9 +86,8 @@ export function adminContext(pool, config = {}, { identity = null, env = process
   const extras = createExtras({ pool, mail, appUrl, files: mk.files, accounts, now, authAdmin });
   const schema = createCustomSchema({ pool, accounts, now });
   const signIn = createSignIn({ pool, mail, authAdmin, authRest, appUrl, now, env, platformSms: config.platformSms || null, log });
-  const push = createPush({ pool, messaging: config.pushMessaging !== undefined ? config.pushMessaging : messagingFromEnv(env), now, log });
   const saas = createSaas({ pool, accounts, now });
-  const ctx = { mail, sms, appUrl, team, accounts, reports, audit, extras, schema, signIn, push, saas, authAdmin, files: mk.files, identityRef, backendRef };
+  const ctx = { mail, sms, appUrl, team, accounts, reports, audit, extras, schema, signIn, saas, authAdmin, files: mk.files, identityRef, backendRef };
   byConfig.set(config, ctx);
   return ctx;
 }
@@ -133,7 +131,7 @@ export function registerAdminApi(api, { pool, HttpError, identity, config, backe
   const c = adminContext(pool, config, { identity });
   if (backendConfig?.clear) c.backendRef.clear = () => backendConfig.clear();
   const run = runner(HttpError);
-  const { team, accounts, reports, audit, extras, schema, signIn, push, saas } = c;
+  const { team, accounts, reports, audit, extras, schema, signIn, saas } = c;
   const callables = {
     ensureUserProfile: team.ensureProfile, listUsers: team.listUsers, setUserStatus: team.setUserStatus, addTeamMember: team.addTeamMember,
     listSubAccountStaff: team.listSubAccountStaff, inviteSubAccountStaff: team.inviteSubAccountStaff, resendStaffInvite: team.resendStaffInvite,
@@ -146,9 +144,9 @@ export function registerAdminApi(api, { pool, HttpError, identity, config, backe
     requestAccess: extras.requestAccess, resolveAccessRequest: extras.resolveAccessRequest, exportAccountData: extras.exportAccountData,
     accountDeletion: extras.accountDeletion, snapshots: extras.snapshots,
     customSchema: schema.customSchema,
-    // were Cloud Functions: first admin, sign-in helpers, web push, SaaS reselling
+    // were Cloud Functions: first admin, sign-in helpers, SaaS reselling
     bootstrapFirstAdmin: team.bootstrapFirstAdmin, linkPhoneNumber: signIn.linkPhoneNumber, authEmail: signIn.authEmail, revokeMySessions: signIn.revokeMySessions,
-    pushDevice: push.pushDevice, saas: saas.saas,
+    saas: saas.saas,
   };
   for (const [name, fn] of Object.entries(callables)) api.post(`/callables/${name}`, run(fn));
 
@@ -177,7 +175,6 @@ export function registerAdminApi(api, { pool, HttpError, identity, config, backe
   api.patch("/accounts/:accountId/custom-schema/folders/:id", run((req, b) => schema.updateFolder(req, acc(req), req.params.id, b)));
   api.delete("/accounts/:accountId/custom-schema/folders/:id", run((req) => schema.deleteFolder(req, acc(req), req.params.id)));
   api.get("/access-requests", run((req) => extras.listAccessRequests(req, req.query || {})));
-  api.get("/me/push-devices/:id", run((req) => push.deviceRegistered(req, req.params.id)));
   tenancyListRoutes(api, { pool, run }); // agency / platform lists (src/admin/tenancyLists.js)
   notificationRoutes(api, { pool, HttpError });
 }
@@ -227,20 +224,10 @@ export function startAdminWorker(pool, { log = () => {}, config = {}, env = proc
       if (r.readded.length) log(`[admin] off-vps sweep put back ${r.readded.length}: ${r.readded.join(", ")}`);
     } catch (err) { log(`[admin] off-vps sweep failed: ${err.message}`); }
   };
-  // Web push of new bell entries (src/admin/push.js): every 15 s, only with the FCM credential.
-  const messaging = config.pushMessaging !== undefined ? config.pushMessaging : messagingFromEnv(env);
-  const pusher = messaging ? createPush({ pool, messaging, log: (m) => log(`[admin] ${m}`) }) : null;
-  let pushing = false;
-  const pushTick = async () => {
-    if (!pusher || pushing) return;
-    pushing = true;
-    try { await pusher.pushNewNotifications(); } catch (err) { log(`[admin] push: ${err.message}`); } finally { pushing = false; }
-  };
-  const t4 = pusher ? setInterval(pushTick, 15000) : null;
   const t1 = setInterval(hourly, 60 * 60 * 1000);
   const t2 = setInterval(rollups, 10 * 60 * 1000);
   const t3 = setInterval(offVps, 10 * 60 * 1000);
   setTimeout(rollups, 30000).unref?.();
   setTimeout(offVps, 60000).unref?.();
-  return { stop() { clearInterval(t1); clearInterval(t2); clearInterval(t3); if (t4) clearInterval(t4); } };
+  return { stop() { clearInterval(t1); clearInterval(t2); clearInterval(t3); } };
 }

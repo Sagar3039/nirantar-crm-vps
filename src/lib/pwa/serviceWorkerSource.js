@@ -9,7 +9,7 @@
  *     instant. Nothing from Firestore, Cloud Functions, /api or any other site is ever cached.
  *   - Updates: a new version waits until the person clicks "Reload" (src/lib/pwa/serviceWorker.js posts SKIP_WAITING),
  *     or until every tab is closed. A tab that already runs the new build skips the prompt (GET_VERSION).
- *   - Push (Firebase Cloud Messaging data messages, functions/src/push): shows the notification unless the app is
+ *   - Push (Web Push from the VPS, server/src/push: an encrypted { data } message): shows the notification unless the app is
  *     open and focused (the bell announces it there); a click opens the notification's page in an open tab, or a
  *     new window.
  */

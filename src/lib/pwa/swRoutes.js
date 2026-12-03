@@ -5,7 +5,7 @@
  *
  *   swRoute(req)                      what to do with a request: "navigate" | "asset" | "static" | "bypass"
  *   safePushPath(link)                an in-app path from a push payload, or "" (never another site)
- *   pushNotificationFrom(payload)     the notification to show for a push message (FCM data message)
+ *   pushNotificationFrom(payload)     the notification to show for a push message ({ data } from server/src/push)
  */
 
 /**

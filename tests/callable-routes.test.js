@@ -1,7 +1,8 @@
 /** src/lib/callableRoutesModel.js: every callable is answered by the VPS API (Firebase-zero). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { vpsCallableRoute, isFirebaseLeftover, PUBLIC_VPS_CALLABLES } from "../src/lib/callableRoutesModel.js";
+import * as model from "../src/lib/callableRoutesModel.js";
+import { vpsCallableRoute, PUBLIC_VPS_CALLABLES } from "../src/lib/callableRoutesModel.js";
 
 test("callables with a REST counterpart map to it", () => {
   assert.deepEqual(vpsCallableRoute("publishSite", { accountId: "S1", siteId: "x" }), { method: "POST", path: "/v1/accounts/S1/sites/x/publish", body: {}, auth: true });
@@ -22,11 +23,10 @@ test("agency-level phone keys and everything else: POST /v1/callables/<name> wit
   assert.ok(PUBLIC_VPS_CALLABLES.has("getSubAccountInvite"));
 });
 
-test("only the named leftovers still reach Firebase", () => {
-  assert.equal(isFirebaseLeftover("bulkJobs"), false);
-  assert.equal(isFirebaseLeftover("platformHealth"), true);
-  for (const n of ["sendOtp", "verifyOtp", "authConfig", "passwordReset", "requestPasswordReset", "authEmail", "linkPhoneNumber", "revokeMySessions", "bootstrapFirstAdmin", "pushDevice"]) assert.equal(isFirebaseLeftover(n), false, `${n} is on the VPS`);
-  assert.equal(isFirebaseLeftover("listMailboxConnections"), false);
-  assert.equal(isFirebaseLeftover("dispatchCampaign"), false);
-  assert.equal(isFirebaseLeftover("toString"), false);
+test("no callable reaches Firebase: every name is a VPS route", () => {
+  assert.equal("FIREBASE_LEFTOVERS" in model, false);
+  assert.equal("isFirebaseLeftover" in model, false);
+  for (const n of ["sendOtp", "verifyOtp", "authConfig", "passwordReset", "requestPasswordReset", "authEmail", "linkPhoneNumber", "revokeMySessions", "bootstrapFirstAdmin", "pushDevice", "platformHealth", "agencyAffiliate", "mediaZip"]) {
+    assert.equal(vpsCallableRoute(n, {}).path, `/v1/callables/${n}`, n);
+  }
 });

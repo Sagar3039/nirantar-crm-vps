@@ -23,7 +23,7 @@
  *               Affiliate, VersionSnapshot -> account_records (lib/records.mjs, server/migrations/998_account_records.sql)
  *   support     SupportRequest, SupportMessage, Idea, IdeaVote, IdeaTag, IdeaComment, IdeaNote (platform-wide, always whole;
  *               lib/support.mjs, server/migrations/999_support_ideas.sql)
- *   tenancyextras  AccessRequest, AccountSnapshot, BrandSettings, SaasPlan, SaasSubscription, SaasSignup, PushDevice,
+ *   tenancyextras  AccessRequest, AccountSnapshot, BrandSettings, SaasPlan, SaasSubscription, SaasSignup,
  *               System/bootstrap (lib/tenancyExtras.mjs; Firebase-zero: nothing of tenancy stays in Firestore)
  *
  * Idempotent: every row is upserted by its Firestore id and only rewritten when something changed, so a re-run with

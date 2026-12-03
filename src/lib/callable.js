@@ -5,14 +5,13 @@
  *
  * Routing (src/lib/callableRoutesModel.js): tenancy callables through src/lib/tenancyApi.js; callables with a REST
  * counterpart to that route; everything else POST <VITE_CRM_API_URL>/v1/callables/<name> with the callable's payload.
- * The few callables the VPS does not answer yet (FIREBASE_LEFTOVERS, owned by other ports) go through
- * src/lib/firebaseLeftovers.js, loaded on first use.
+ * No callable reaches Cloud Functions any more (tests/firebase-zero-guard.test.js).
  */
 import { auth } from "@/lib/firebase";
 import { tenancyCallable } from "@/lib/tenancyApi";
 import { apiError, apiUrl } from "@/lib/contactsApiModel";
 import { backendEnv } from "@/lib/backendEnv";
-import { isFirebaseLeftover, vpsCallableRoute } from "@/lib/callableRoutesModel";
+import { vpsCallableRoute } from "@/lib/callableRoutesModel";
 
 /** One VPS request; the ID token goes with it whenever someone is signed in (required unless `auth` is false). */
 export async function vpsCall(route) {
@@ -33,14 +32,8 @@ export async function vpsCall(route) {
   return body;
 }
 
-export function httpsCallable(_functions, name, options) {
+export function httpsCallable(_functions, name) {
   const tenancy = tenancyCallable(name);
   if (tenancy) return tenancy;
-  return async (data) => {
-    if (isFirebaseLeftover(name)) {
-      const { callFirebaseLeftover } = await import("@/lib/firebaseLeftovers");
-      return callFirebaseLeftover(name, data, options);
-    }
-    return { data: await vpsCall(vpsCallableRoute(name, data || {})) };
-  };
+  return async (data) => ({ data: await vpsCall(vpsCallableRoute(name, data || {})) });
 }

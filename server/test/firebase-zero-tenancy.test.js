@@ -4,7 +4,7 @@
  * Firebase Auth admin (a fake here, src/auth/firebaseAdmin.js createFakeAuthAdmin):
  *   team logins (addTeamMember, inviteSubAccountStaff), suspend = login disabled + revoked, delete_login, purge,
  *   bootstrapFirstAdmin, authConfig, e-mailed sign-in codes -> custom token, texted codes, passwordReset (codes),
- *   requestPasswordReset (link by our mail), authEmail, pushDevice + push of bell entries, saas create_client,
+ *   requestPasswordReset (link by our mail), authEmail, pushDevice (one implementation: Web Push in src/push, tested in firebase-zero-leftovers.test.js), saas create_client,
  *   the tenancy lists (/v1/tenancy/*), credentials from env.
  */
 import { test, before, after, describe } from "node:test";
@@ -16,15 +16,12 @@ import { createTenancyReader, loadAccessWith } from "../src/auth/firebase.js";
 import { buildApp } from "../src/app.js";
 import { createFakeAuthAdmin, authAdminCredentials } from "../src/auth/firebaseAdmin.js";
 import { purgeAgency } from "../src/billing/purge.js";
-import { createPush, deviceIdFor } from "../src/admin/push.js";
 
 let db;
 let app;
 const mails = [];
 const texts = [];
-const pushes = [];
 const fake = createFakeAuthAdmin();
-const messaging = { async sendEachForMulticast(msg) { pushes.push(msg); return { responses: msg.tokens.map(() => ({ success: true })) }; } };
 
 function identity(pool) {
   const read = createTenancyReader(pool, 0);
@@ -58,7 +55,7 @@ before(async () => {
   const config = {
     logger: false, streamSecret: "s", corsOrigins: [], billingMailer: null, paymentsNotify: {}, emailTransport: null, files: { dir: "", secret: "" },
     adminMailer: { async send(m) { mails.push(m); return { id: "m1" }; } }, adminSms: async () => ({ id: "sms1" }),
-    authAdmin: fake, authRest: null, platformSms: async (to, message) => { texts.push({ to, message }); }, pushMessaging: messaging, adminLog: () => {},
+    authAdmin: fake, authRest: null, platformSms: async (to, message) => { texts.push({ to, message }); }, adminLog: () => {},
   };
   app = buildApp({ pool: db.pool, identity: identity(db.pool), hub: null, config });
 });
@@ -209,29 +206,14 @@ describe("sign-in helpers", () => {
 });
 
 describe("push", () => {
-  const token = `tok_${"a".repeat(60)}`;
-  test("pushDevice register / test / still registered / unregister", async () => {
-    const r = await call("pushDevice", as("staff"), { action: "register", token, label: "Chrome", platform: "desktop" });
-    assert.equal(r.status, 200, JSON.stringify(r.json));
-    assert.equal(r.json.id, deviceIdFor(token));
-    assert.deepEqual((await get(`/v1/me/push-devices/${r.json.id}`, as("staff"))).json, { registered: true });
-    assert.deepEqual((await get(`/v1/me/push-devices/${r.json.id}`, as("viewer"))).json, { registered: false });
-    const t = await call("pushDevice", as("staff"), { action: "test", token });
-    assert.equal(t.status, 200, JSON.stringify(t.json));
-    assert.equal(pushes.at(-1).tokens[0], token);
-  });
-
-  test("a new bell entry is pushed to its owner's devices (worker sweep), unless push is switched off", async () => {
-    const push = createPush({ pool: db.pool, messaging });
-    await push.pushNewNotifications(); // sets the cursor
-    const n = pushes.length;
-    await db.pool.query("INSERT INTO staff_notifications (id, user_id, sub_account_id, type, title, body, created_at) VALUES ('N1', 'staff', 'S1', 'new_lead', 'New lead', 'Ann', now() + interval '1 second')");
-    const r = await push.pushNewNotifications();
-    assert.equal(r.checked, 1);
-    assert.equal(pushes.length, n + 1);
-    assert.equal(pushes.at(-1).data.title, "New lead");
-    assert.equal(pushes.at(-1).data.link, "/account/S1/dashboard");
-    assert.equal((await call("pushDevice", as("staff"), { action: "unregister", token })).json.removed, true);
+  test("pushDevice is the one Web Push implementation (src/push); the FCM devices table and route are gone", async () => {
+    const c = await call("pushDevice", as("staff"), { action: "config" });
+    assert.equal(c.status, 200, JSON.stringify(c.json));
+    assert.deepEqual(c.json, { configured: false, publicKey: "" }, "no VAPID keys in this test app");
+    // an FCM token is not a Web Push subscription
+    assert.equal((await call("pushDevice", as("staff"), { action: "register", token: `tok_${"a".repeat(60)}` })).status, 412);
+    assert.equal((await get("/v1/me/push-devices/x", as("staff"))).status, 404);
+    assert.equal((await db.pool.query("SELECT to_regclass('push_devices') AS t")).rows[0].t, null);
   });
 });
 

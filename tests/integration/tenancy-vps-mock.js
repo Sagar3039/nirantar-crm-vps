@@ -48,8 +48,6 @@ export const patchAgencySettings = (id, patch) => writeAgency(id, patch);
 export const getPlatformSettings = async () => get('SystemSettings/platform_config') || {};
 export const savePlatformSettings = async (patch) => write('SystemSettings/platform_config', { ...patch, updated_by: UID() });
 export async function tenancyRequest(method, path) {
-  const push = /^\/v1\/me\/push-devices\/(.+)$/.exec(path);
-  if (push) return { registered: store.has(`PushDevice/${decodeURIComponent(push[1])}`) };
   if (path.startsWith('/v1/access-requests')) return { requests: list('AccessRequest', (r) => r.status === 'pending' && (r.recipients || []).includes(UID())) };
   return {};
 }

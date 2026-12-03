@@ -9,7 +9,8 @@
  *   SaasPlan          -> saas_plans               (999z1_firebase_zero_tenancy.sql)
  *   SaasSubscription  -> saas_subscriptions
  *   SaasSignup        -> saas_signups
- *   PushDevice        -> push_devices
+ *   PushDevice        not loaded: Firebase Cloud Messaging tokens do not work with the VPS Web Push (server/src/push);
+ *                     browsers register again by themselves at the next app start
  *   System/bootstrap  -> platform_settings "bootstrap" (the first-admin lock)
  *
  * Idempotent (upsert by the Firestore id). A collection missing from the export is reported and skipped. With
@@ -75,16 +76,7 @@ export const PLAN = {
       SELECT x.id, x.agency_id, x.doc, x.created_at, x.updated_at FROM jsonb_to_recordset($1::jsonb) AS x(id text, agency_id text, doc jsonb, created_at timestamptz, updated_at timestamptz)
       ON CONFLICT (id) DO UPDATE SET doc = EXCLUDED.doc, updated_at = EXCLUDED.updated_at`,
   },
-  PushDevice: {
-    sub: () => null,
-    row: (id, d) => (str(d.user_id) && str(d.token) ? {
-      id, user_id: String(d.user_id), token: String(d.token), label: String(d.label || "Browser"), platform: String(d.platform || "other"), created_at: created(d), updated_at: updated(d),
-    } : null),
-    sql: `INSERT INTO push_devices (id, user_id, token, label, platform, created_at, updated_at)
-      SELECT x.id, x.user_id, x.token, x.label, x.platform, x.created_at, x.updated_at
-        FROM jsonb_to_recordset($1::jsonb) AS x(id text, user_id text, token text, label text, platform text, created_at timestamptz, updated_at timestamptz)
-      ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, token = EXCLUDED.token, label = EXCLUDED.label, platform = EXCLUDED.platform, updated_at = EXCLUDED.updated_at`,
-  },
+
 };
 
 export async function loadTenancyExtras({ dir, client, readCollection, usable, report, log = () => {}, onlySub = null, cleanValue, ctx, allowPartial = false, batchSize = 500 }) {
