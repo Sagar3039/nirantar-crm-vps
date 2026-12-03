@@ -221,7 +221,7 @@ await until(() => /Zebras.*?8/.test(text()), 60);
 check('Smart Lists: counted by the server', /Zebras.*?8/.test(text()) && queries('counts').some((r) => (r.body.lists || []).includes('sl1')), text().slice(0, 300));
 
 check('nothing went to Firebase: no Contact reads, no callables', !(mock.reads?.byColl?.Contact) && firebaseCalls.length === 0, `${JSON.stringify(mock.reads?.byColl || {})} ${firebaseCalls.join()}`);
-check('no React errors', errors.length === 0, errors.slice(0, 5).join(' | '));
+check('no React errors', errors.length === 0, errors.slice(0, 5).map((e) => e.replace(/\s+/g, ' ')).join(' | '));
 await act(async () => root.unmount());
 await vps.stop();
 await server.close();
