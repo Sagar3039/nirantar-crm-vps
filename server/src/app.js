@@ -51,6 +51,7 @@ import { recordRoutes, recordDoc } from "./records/routes.js";
 import { supportRoutes } from "./support/index.js";
 import { opportunityHistoryRoutes } from "./records/opportunityHistory.js";
 import { activityRoutes } from "./records/activities.js";
+import { taskRoutes } from "./records/tasks.js";
 import { conversationStatsRoutes } from "./records/conversationStats.js";
 import { conversationEmailRoutes } from "./records/conversationEmail.js";
 import { countdownTimerPublicRoutes } from "./records/countdownTimer.js";
@@ -317,6 +318,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     storageUsageRoutes(api, { pool, guard, HttpError }); // storage usage numbers (src/files/usage.js)
     marketingExtrasRoutes(api, { pool, guard, HttpError }); // affiliates: referral counts (src/records/marketingExtras.js)
     activityRoutes(api, { pool, guard, HttpError }); // tasks / notes / timeline entries the browser writes (src/records/activities.js)
+    taskRoutes(api, { pool, guard, HttpError }); // the Tasks tab: server filters / paging, bulk complete / delete (src/records/tasks.js)
     contactExtraRoutes(api, { pool, guard, HttpError }); // contact Payments tab, activity feed, contact lookup by keys (src/records/contactExtras.js)
     opportunityHistoryRoutes(api, { pool, guard, HttpError }); // Forecast tab stage history (src/records/opportunityHistory.js)
     scoringRoutes(api, { pool, guard, HttpError }); // "Recompute scores" job (src/scoring/index.js)

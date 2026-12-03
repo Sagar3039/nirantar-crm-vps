@@ -424,6 +424,48 @@ describe("staff appointments, blocked time, reminders, public API", () => {
     assert.equal((await runReminderSweep(off.cc, { now: start - 59 * 60000 })).checked, 0);
   });
 
+  test("staff move (drag) and staff cancel: the contact is told, the reschedule count moves, reminders are sent again for the new time", async () => {
+    const day = weekday(24, 2);
+    const s = (await pub("GET", `/v1/public/booking/S1/consult/slots?from=${day}&to=${day}`)).json().slots;
+    const b = (await pub("POST", "/v1/public/booking/S1/consult/book", { start: s[0].start, consent: true, ...booker("mv", { answers: { q1: "R" } }) })).json();
+    const calendars = createCalendars({ pool: db.pool, config });
+    const start = Date.parse(s[0].start);
+    await runReminderSweep(calendars.cc, { now: start - 59 * 60000 });
+    assert.equal(sent.email.filter((m) => /^Reminder: Consult in 1 hour/.test(m.subject)).length, 1);
+    sent.email.length = 0;
+    sent.sms.length = 0;
+    // the Calendars page drag: new start / end + reminders_sent {} (calendarModel.movedFields)
+    const newStart = new Date(start + 2 * 3600000).toISOString();
+    const moved = (await ok("PATCH", `/v1/accounts/S1/appointments/${b.appointment_id}`, { start_time: newStart, end_time: new Date(start + 2.5 * 3600000).toISOString(), reminders_sent: {} })).appointment;
+    assert.equal(moved.reschedule_count, 1);
+    assert.equal(moved.previous_start_time, new Date(start).toISOString());
+    const toContact = (re) => sent.email.filter((m) => re.test(m.subject) && !/ with Guest/.test(m.subject)); // host copies say "with <contact>"
+    const notice = toContact(/rescheduled/i);
+    assert.equal(notice.length, 1, sent.email.map((m) => m.subject).join(" | "));
+    assert.ok(notice[0].html.includes("/appointment/"), "with a fresh manage link");
+    // the reminder before the NEW time goes out again (new key: the count is part of it)
+    sent.email.length = 0;
+    await runReminderSweep(calendars.cc, { now: Date.parse(newStart) - 59 * 60000 });
+    assert.equal(sent.email.filter((m) => /^Reminder: Consult in 1 hour/.test(m.subject)).length, 1);
+    // an edit that does not move it says nothing
+    sent.email.length = 0;
+    await ok("PATCH", `/v1/accounts/S1/appointments/${b.appointment_id}`, { notes: "Bring documents", status: "confirmed" });
+    assert.equal(sent.email.length, 0);
+    // "showed" / "no_show" / "invalid" are kept as written
+    for (const st of ["showed", "no_show", "invalid"]) assert.equal((await ok("PATCH", `/v1/accounts/S1/appointments/${b.appointment_id}`, { status: st })).appointment.status, st);
+    // the status menu's Cancelled: the contact gets the cancellation notice, once
+    await ok("PATCH", `/v1/accounts/S1/appointments/${b.appointment_id}`, { status: "cancelled", cancel_reason: "Host is ill" });
+    await ok("PATCH", `/v1/accounts/S1/appointments/${b.appointment_id}`, { status: "cancelled" });
+    const cancels = toContact(/cancel/i);
+    assert.ok(sent.email.some((m) => / with Guest/.test(m.subject) && /cancel/i.test(m.subject)), "the host is told too");
+    assert.equal(cancels.length, 1, sent.email.map((m) => m.subject).join(" | "));
+    // notify: false (the dialog's "don't tell the contact") is quiet
+    const b2 = (await pub("POST", "/v1/public/booking/S1/consult/book", { start: s[1].start, consent: true, ...booker("mv2", { answers: { q1: "R" } }) })).json();
+    sent.email.length = 0;
+    await ok("PATCH", `/v1/accounts/S1/appointments/${b2.appointment_id}`, { start_time: new Date(Date.parse(s[1].start) + 3600000).toISOString(), notify: false });
+    assert.equal(sent.email.length, 0);
+  });
+
   test("public REST API: GET /v1/appointments by id cursor and by date range", async () => {
     const key = (await ok("POST", "/v1/agencies/A1/api-keys", { name: "Cal" }, "agencyOwner", 201)).key.key;
     const api = (url) => app.inject({ method: "GET", url, headers: { authorization: `Bearer ${key}`, "x-sub-account-id": "S1" } });
