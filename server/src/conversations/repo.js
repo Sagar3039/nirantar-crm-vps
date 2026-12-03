@@ -7,6 +7,7 @@
  */
 import { decodeCursor, encodeCursor } from "../lib/cursor.js";
 import { InputError } from "../lib/contactModel.js";
+import { tagKey } from "../lib/tags.js";
 import { newId } from "../lib/ids.js";
 import { activityDoc, activityRowFromDoc, digitsOf, INBOX_MESSAGE_TYPES, nextRecordingStatus, tailOf } from "./model.js";
 
@@ -363,8 +364,40 @@ const UNREAD = (uidParam) => `(
   OR (coalesce(s.manual_unread_at, 0) > greatest(coalesce(s.last_read_at, 0), coalesce((s.read_by ->> ${uidParam})::bigint, 0)))
 )`;
 
-/** filter: all | unread | starred | inbound ("customer wrote last") | unassigned (no contact). */
-export async function listConversations(db, accountId, { uid, filter = "all", cursor = null, limit = 50, contactIds = null } = {}) {
+/**
+ * The inbox filters (model.js parseConversationFilters) as one SQL condition. A conversation without a contact row has
+ * empty contact fields, exactly like the browser's matchesContactFilters (src/lib/conversationContactFilters.js).
+ * `add(value)` -> "$n".
+ */
+export function filterConditionSql(filters, add) {
+  if (!filters?.conditions?.length) return null;
+  const DND_ON = "(coalesce(ct.dnd, false) OR EXISTS (SELECT 1 FROM jsonb_each(coalesce(ct.dnd_settings, '{}'::jsonb)) e WHERE e.value = 'true'::jsonb))";
+  const parts = filters.conditions.map((c) => {
+    let expr;
+    switch (c.type) {
+      case "tag": expr = `ct.tag_keys @> ARRAY[${add(tagKey(c.value))}]::text[]`; break;
+      case "assigned": expr = c.value === "none" ? "nullif(ct.assigned_to, '') IS NULL" : `ct.assigned_to = ${add(c.value)}`; break;
+      case "status": expr = `coalesce(ct.status, '') = ${add(c.value)}`; break;
+      case "source": expr = `coalesce(ct.source, '') = ${add(c.value)}`; break;
+      case "dnd": return c.value === "on" ? DND_ON : `NOT ${DND_ON}`;
+      // An internal comment of this conversation @mentions the person (activities_thread index).
+      case "mention": return `EXISTS (SELECT 1 FROM activities a WHERE a.sub_account_id = c.sub_account_id AND a.conv_key = c.conv_key AND a.type = 'note' AND coalesce(a.data -> 'mentions', '[]'::jsonb) ? ${add(c.value)})`;
+      case "channel": expr = `coalesce(c.last_type, 'sms') = ${add(c.value)}`; break;
+      case "direction": expr = `c.last_direction = ${add(c.value)}`; break;
+      case "last_message": return `coalesce(c.last_message_at ${c.op === "after" ? ">=" : "<"} ${add(c.value)}::timestamptz, false)`;
+      case "created": return `coalesce(ct.created_at ${c.op === "after" ? ">=" : "<"} ${add(c.value)}::timestamptz, false)`;
+      default: throw new InputError("Unknown filter type.");
+    }
+    return c.op === "is_not" ? `NOT coalesce(${expr}, false)` : `coalesce(${expr}, false)`;
+  });
+  return `(${parts.join(filters.match === "any" ? " OR " : " AND ")})`;
+}
+
+/**
+ * filter: all | unread | starred | inbound ("customer wrote last") | unassigned (no contact).
+ * filters: the inbox's Filters drawer (contact fields, last message), see filterConditionSql.
+ */
+export async function listConversations(db, accountId, { uid, filter = "all", cursor = null, limit = 50, contactIds = null, filters = null } = {}) {
   const n = Math.min(Math.max(Number(limit) || 50, 1), MAX_CONVERSATIONS_PAGE);
   const p = [accountId, uid || ""];
   const where = ["c.sub_account_id = $1"];
@@ -377,6 +410,8 @@ export async function listConversations(db, accountId, { uid, filter = "all", cu
     p.push(contactIds);
     where.push(`c.conv_key = ANY ($${p.length}::text[])`);
   }
+  const fsql = filterConditionSql(filters, (v) => { p.push(v); return `$${p.length}`; });
+  if (fsql) where.push(fsql);
   const cur = decodeCursor(cursor, "conversations", "desc");
   if (cur?.error) throw new InputError(cur.error);
   if (cur) {
@@ -385,7 +420,8 @@ export async function listConversations(db, accountId, { uid, filter = "all", cu
   }
   const { rows } = await db.query(
     `SELECT c.*, s.read_by, s.last_read_at, s.last_read_by, s.manual_unread_at, s.starred_by, ${UNREAD("$2")} AS unread,
-            ct.first_name, ct.last_name, ct.phone, ct.email, ct.company_name, ct.assigned_to, ct.tags, ct.dnd_settings
+            ct.first_name, ct.last_name, ct.phone, ct.email, ct.company_name, ct.job_title, ct.assigned_to, ct.tags, ct.dnd, ct.dnd_settings,
+            ct.status, ct.source, ct.created_at AS contact_created_at
        FROM conversations c
        LEFT JOIN conversation_states s ON s.sub_account_id = c.sub_account_id AND s.contact_id = c.conv_key
        LEFT JOIN contacts ct ON ct.sub_account_id = c.sub_account_id AND ct.id = c.contact_id
@@ -417,7 +453,7 @@ export function conversationDoc(r) {
     id: r.conv_key,
     contact_id: r.contact_id,
     party_digits: r.party_digits || null,
-    contact: r.contact_id ? { id: r.contact_id, name: name || r.phone || r.email || "", first_name: r.first_name, last_name: r.last_name, phone: r.phone, email: r.email, company: r.company_name, assigned_to: r.assigned_to, tags: r.tags || [], dnd_settings: r.dnd_settings || {} } : null,
+    contact: r.contact_id ? { id: r.contact_id, name: name || r.phone || r.email || "", first_name: r.first_name, last_name: r.last_name, phone: r.phone, email: r.email, company: r.company_name, job_title: r.job_title || null, assigned_to: r.assigned_to, tags: r.tags || [], dnd: Boolean(r.dnd), dnd_settings: r.dnd_settings || {}, status: r.status || null, source: r.source || null, created_date: iso(r.contact_created_at) } : null,
     last_message: { id: r.last_message_id, type: r.last_type, direction: r.last_direction, status: r.last_status, preview: r.last_preview, created_date: iso(r.last_message_at) },
     last_message_at: iso(r.last_message_at),
     last_inbound_at: iso(r.last_inbound_at),

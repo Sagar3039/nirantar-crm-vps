@@ -127,8 +127,10 @@ test("every Conversations / Dialer data path goes through the router", () => {
     assert.ok(!/httpsCallable\(functions, "(sendSms|invoke|getTwilioVoiceToken|scheduleMessage)"\)/.test(src), `${file} calls a conversations callable directly`);
   }
   const page = read("src/pages/account/Conversations.jsx");
-  assert.match(page, /async function writeActivityPatches\(accountId, writes\) \{\s*if \(usesPostgresConversations\(accountId\)\) return pgPatchMessages\(accountId, writes\);/);
-  assert.match(page, /if \(usesPostgresConversations\(accountId\)\) \{\s*await pgAddNote\(accountId, targetContact\.id, text\);/);
+  // The read flags' shared write lives in lib/conversationReadStore.js (the inbox and the contact page both use it).
+  assert.match(page, /from "@\/lib\/conversationReadStore"/);
+  assert.match(read("src/lib/conversationReadStore.js"), /async function writeActivityPatches\(accountId, writes\) \{\s*(if \(!writes\.length\) return \[\];\s*)?if \(usesPostgresConversations\(accountId\)\) return pgPatchMessages\(accountId, writes\);/);
+  assert.match(page, /if \(usesPostgresConversations\(accountId\)\) \{\s*await pgAddNote\(accountId, targetContact\.id, text(, \{ mentions: [^}]*\})?\);/);
   assert.match(read("src/components/conversations/ScheduledMessages.jsx"), /if \(usesPostgresConversations\(accountId\)\) return watchScheduled\(accountId, contactId, setItems\);/);
   const panel = read("src/components/conversations/ConversationContextPanel.jsx");
   for (const n of ["pgListNotes(accountId, contact.id)", "pgAddNote(accountId, contact.id", "pgDeleteNote(accountId, noteId)"]) assert.ok(panel.includes(n), n);

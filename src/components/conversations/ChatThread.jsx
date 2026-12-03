@@ -35,6 +35,8 @@ import {
   MoreVertical,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { contactHeaderSubline } from "@/lib/contactHeaderModel";
+import { insertMention, memberName, mentionQuery, mentionSuggestions, mentionedUids } from "@/lib/noteMentions";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
@@ -219,6 +221,9 @@ export default function ChatThread({
   }, [contact?.id, newestId, oldestId, messages.length]);
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
+  // Internal comment @mentions (lib/noteMentions.js): where the caret is, and an "@" whose list was closed with Esc.
+  const [caret, setCaret] = useState(0);
+  const [mentionClosedAt, setMentionClosedAt] = useState(-1);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [showSnippetModal, setShowSnippetModal] = useState(false);
@@ -256,6 +261,8 @@ export default function ChatThread({
   const handleSend = () => {
     if (channel === "Email") {
       onSend({ cc: emailCc.trim(), bcc: emailBcc.trim() });
+    } else if (channel === "Note") {
+      onSend({ mentions: mentionedUids(message, staffList) });
     } else {
       onSend();
     }
@@ -270,6 +277,17 @@ export default function ChatThread({
 
   const activeChannel = CHANNELS.find((c) => c.id === channel) || CHANNELS[0];
   const isNoteChannel = channel === "Note";
+  const mention = isNoteChannel ? mentionQuery(message, caret) : null;
+  const mentionList = mention && mention.start !== mentionClosedAt ? mentionSuggestions(staffList, mention.query) : [];
+  const pickMention = (member) => {
+    const next = insertMention(message, mention.start, caret, member);
+    setMessage(next.text);
+    setCaret(next.caret);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) { el.focus(); try { el.setSelectionRange(next.caret, next.caret); } catch { /* jsdom */ } }
+    });
+  };
   const isChatChannel = isChatComposerChannel(channel);
 
   // Real-time synchronization of Snippets from Firestore
@@ -609,6 +627,7 @@ export default function ChatThread({
 
   const name = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.name || contact.phone || "Unnamed Contact";
   const initials = name.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
+  const headerSub = contactHeaderSubline(contact);
   const missingField = activeChannel.needs === "email" ? !contact.email
     : activeChannel.needs === "phone" ? !contact.phone
       : activeChannel.needs === "chat" ? !chatChannels.includes(COMPOSER_CHANNEL_TYPE[channel])
@@ -634,7 +653,7 @@ export default function ChatThread({
       <div className="h-full w-full flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-canvas">
         {/* Thread header: who, how to reach them, actions */}
         <div className={cn("h-14 border-b border-line flex items-center justify-between flex-shrink-0", compact ? "conv-touch gap-1 px-1.5" : "gap-3 px-4")}>
-          <div className={cn("flex items-center min-w-0", compact ? "gap-1.5" : "gap-3")}>
+          <div className={cn("flex min-w-0 flex-1 items-center", compact ? "gap-1.5" : "gap-3")}>
             {compact && onBack ? (
               <button type="button" onClick={onBack} aria-label="Back to conversations" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
                 <ArrowLeft aria-hidden="true" className="h-5 w-5" />
@@ -654,40 +673,50 @@ export default function ChatThread({
               />
             </button>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <h2 className="min-w-0 truncate text-[14px] font-semibold text-ink">
-                  <button type="button" onClick={onOpenContact} className="truncate hover:text-blue-300 transition-colors">
-                    {name}
+            {/* Who: the full name, and under it the company (and job title). No phone / email here - they are in the
+                contact panel; two lines that each truncate never overlap, at any width (src/lib/contactHeaderModel.js). */}
+            {compact ? (
+              // Phone: one 40px tap target (opens the contact) holding both lines, so the second line never pushes
+              // the first out of the 56px header.
+              <div className="min-w-0 flex-1" data-contact-header="">
+                <h2 className="min-w-0 text-[14px] font-semibold leading-5 text-ink">
+                  <button type="button" onClick={onOpenContact} className="block w-full min-w-0 text-left" title={headerSub ? `${name} - ${headerSub}` : name}>
+                    <span className="block truncate">{name}</span>
+                    {headerSub && <span data-contact-company="" className="block truncate text-[12px] font-normal leading-4 text-ink-3">{headerSub}</span>}
                   </button>
                 </h2>
-                {compact ? null : (contact.company || contact.business_name || contact.company_name) ? (
-                  <button
-                    type="button"
-                    onClick={onOpenBusinessTab}
-                    className="inline-flex max-w-[180px] shrink-0 items-center gap-1 rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11.5px] text-ink-2 transition-colors hover:border-line-2 hover:text-ink"
-                    title="View and edit business details"
-                  >
-                    <Building2 aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-4" />
-                    <span className="truncate">{contact.company || contact.business_name || contact.company_name}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onOpenBusinessTab}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-dashed border-line-2 px-1.5 py-0.5 text-[11.5px] text-ink-3 transition-colors hover:text-ink"
-                    title="Add a business to this contact"
-                  >
-                    <Plus aria-hidden="true" className="h-3 w-3" />
-                    Add Business
-                  </button>
-                )}
               </div>
-              <p className="truncate text-[12px] text-ink-3 tabular-nums">
-                {[contact.email, contact.phone && name !== contact.phone ? contact.phone : null].filter(Boolean).join(" · ") ||
-                  (contact.phone || "No email or phone on file")}
-              </p>
+            ) : (
+            <div className="min-w-0 flex-1" data-contact-header="">
+              <h2 className="min-w-0 truncate text-[14px] font-semibold leading-5 text-ink">
+                <button type="button" onClick={onOpenContact} className="block max-w-full truncate text-left hover:text-blue-300 transition-colors" title={name}>
+                  {name}
+                </button>
+              </h2>
+              {headerSub ? (
+                <button
+                  type="button"
+                  onClick={onOpenBusinessTab}
+                  data-contact-company=""
+                  className="flex max-w-full items-center gap-1 text-left text-[12px] leading-4 text-ink-3 transition-colors hover:text-ink"
+                  title={onOpenBusinessTab ? `${headerSub} - view and edit business details` : headerSub}
+                >
+                  <Building2 aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-4" />
+                  <span className="truncate">{headerSub}</span>
+                </button>
+              ) : !compact && onOpenBusinessTab ? (
+                <button
+                  type="button"
+                  onClick={onOpenBusinessTab}
+                  className="inline-flex items-center gap-1 text-[12px] leading-4 text-ink-4 transition-colors hover:text-ink"
+                  title="Add a business to this contact"
+                >
+                  <Plus aria-hidden="true" className="h-3 w-3" />
+                  Add Business
+                </button>
+              ) : null}
             </div>
+            )}
           </div>
 
           {/* Header actions (phone: call, star, details and a "more" menu) */}
@@ -739,7 +768,7 @@ export default function ChatThread({
               </DropdownMenu>
             </div>
           ) : (
-          <div className="flex items-center gap-0.5 text-ink-3">
+          <div className="flex shrink-0 items-center gap-0.5 text-ink-3">
             {/* Opening a conversation does not read it: while it is unread this is the main action here. */}
             {onToggleRead && isUnread && (
               <Button
@@ -1199,13 +1228,42 @@ export default function ChatThread({
 
             {/* Message */}
             {!isMinimized && (
-              <div className="px-3 py-2.5">
+              <div className="relative px-3 py-2.5">
+                {mentionList.length > 0 && (
+                  <div role="listbox" aria-label="Mention a teammate" data-mention-list="" className="absolute bottom-full left-3 z-20 mb-1 w-64 overflow-hidden rounded-lg border border-line-2 bg-surface-1 py-1 shadow-xl">
+                    {mentionList.map((m, i) => (
+                      <button
+                        key={m.uid || m.id}
+                        type="button"
+                        role="option"
+                        aria-selected={i === 0}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => pickMention(m)}
+                        className={cn("flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px] text-ink hover:bg-surface-3", i === 0 && "bg-surface-2")}
+                      >
+                        <span className="truncate font-medium">{memberName(m)}</span>
+                        {m.email && memberName(m) !== m.email && <span className="truncate text-ink-4">{m.email}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <textarea
                   ref={textareaRef}
                   aria-label={isNoteChannel ? "Internal note" : "Message"}
                   value={message}
-                  onChange={(e) => setMessage(e.target.value)}
+                  onChange={(e) => { setMessage(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); }}
+                  onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? message.length)}
                   onKeyDown={(e) => {
+                    if (mentionList.length && (e.key === "Enter" || e.key === "Tab")) {
+                      e.preventDefault();
+                      pickMention(mentionList[0]);
+                      return;
+                    }
+                    if (mentionList.length && e.key === "Escape") {
+                      e.preventDefault();
+                      setMentionClosedAt(mention.start);
+                      return;
+                    }
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
                       if (!uploading) handleSend();
@@ -1217,7 +1275,7 @@ export default function ChatThread({
                     missingField
                       ? missingHint
                       : isNoteChannel
-                        ? "Write a note only your team can see…"
+                        ? "Write a note only your team can see… Type @ to mention a teammate"
                         : `Message ${name}…`
                   }
                   className="w-full resize-none bg-transparent p-0 text-[13.5px] leading-relaxed text-ink placeholder:text-ink-4 focus-visible:outline-none disabled:cursor-not-allowed"

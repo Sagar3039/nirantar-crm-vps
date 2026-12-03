@@ -138,7 +138,7 @@ export const setStar = (accountId, contactId, starred) => stateCall(accountId, c
 
 /* ---- notes, scheduled messages, calls ------------------------------------------------------------------------- */
 
-export const addNote = async (accountId, contactId, body) => (await pgRequest("POST", `${acc(accountId)}/conversations/${enc(contactId)}/notes`, { body: { body } })).message;
+export const addNote = async (accountId, contactId, body, { mentions = [] } = {}) => (await pgRequest("POST", `${acc(accountId)}/conversations/${enc(contactId)}/notes`, { body: { body, ...(mentions.length ? { mentions } : {}) } })).message;
 export const deleteNote = (accountId, noteId) => pgRequest("DELETE", `${acc(accountId)}/notes/${enc(noteId)}`);
 export const listNotes = async (accountId, contactId) =>
   ((await pgRequest("GET", `${acc(accountId)}/conversations/${enc(contactId)}/messages`, { query: { limit: 200 } })).messages || []).filter((m) => m.type === "note");
@@ -157,3 +157,11 @@ export function watchScheduled(accountId, contactId, onDocs) {
 
 /** The dialer's after-call notes: patches the server's call record, or creates one (`activity`) when it has none. */
 export const logCall = (accountId, { callSid, patch, activity }) => pgRequest("POST", `${acc(accountId)}/calls/log`, { body: callLogBody({ callSid, patch, activity }) });
+
+/* ---- inbox list with the Filters drawer (server/src/conversations/repo.js listConversations) --------------------- */
+
+/** One page of the conversations that match `query` (contactFilterQuery). -> { conversations, nextCursor } */
+export async function listConversationsPage(accountId, query = {}, { cursor = null, limit = 200 } = {}) {
+  const r = await pgRequest("GET", `${acc(accountId)}/conversations`, { query: { ...query, limit, ...(cursor ? { cursor } : {}) } });
+  return { conversations: r.conversations || [], nextCursor: r.nextCursor || null };
+}

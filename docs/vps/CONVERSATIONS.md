@@ -31,11 +31,11 @@ engine can see "customer replied" / "contact created" exactly like the other mod
 
 | Method and path | What | Permission (Firebase) |
 | --- | --- | --- |
-| `GET /accounts/:a/conversations?filter=all\|unread\|starred\|inbound\|unassigned&cursor&limit&keys` | inbox list, keyset on (last message, key); contact, last message, unread, stars, state | access |
+| `GET /accounts/:a/conversations?filter=all\|unread\|starred\|inbound\|unassigned&filters=<json>&cursor&limit&keys` | inbox list, keyset on (last message, key); contact (incl. status, source, DND, job title, created), last message, unread, stars, state; `filters` = the Filters drawer (section 2b) | access |
 | `GET /accounts/:a/conversations/unread-count` | `{ unread }` for this person | access |
 | `GET /accounts/:a/conversations/:key/messages` | thread, newest first; contact-page notes are Activity rows of the same table (migration 102) | access |
 | `POST /accounts/:a/conversations/:key/read {seenUpTo}`, `/unread`, `/star {starred}` | ConversationState (receipts only move forward; unread also flags the last message) | edit (star: access) |
-| `POST /accounts/:a/conversations/:key/notes`, `PATCH, DELETE /accounts/:a/notes/:id` | internal notes; edit = author or admin; delete = author or "Delete messages" | edit / delete_messages |
+| `POST /accounts/:a/conversations/:key/notes {body, mentions?}`, `PATCH, DELETE /accounts/:a/notes/:id` | internal notes; `mentions` = @mentioned uids (kept only for people who can use the sub-account; each gets a bell entry `conversation_mention`); edit = author or admin; delete = author or "Delete messages" | edit / delete_messages |
 | `GET /accounts/:a/conversation-states?keys=` | the docs useConversationStates reads | access |
 | `GET /accounts/:a/messages?contact_id&direction&numbers&unassigned&since&cursor&limit<=1500` | message feed (the inbox window queries) | access |
 | `GET /accounts/:a/messages/:id` | one message + Message info (`sent_at`, `delivered_at`, `read_at`, `failed_at`, `error_code`, sender, provider) | access |
@@ -52,6 +52,34 @@ engine can see "customer replied" / "contact created" exactly like the other mod
 Sender rules (unchanged): only numbers assigned to the sub-account or its default; a picked number that is not one of
 them is refused; without a pick, the contact's conversation number while still assigned, else the default; WhatsApp
 uses the configured WhatsApp sender. The status callback of every VPS send is `PUBLIC_BASE_URL/webhooks/sms-status`.
+
+## 2b. Inbox UX (branch `conversations-ux`, owner requests 5-8; GHL parity checklist: PARITY_CONVERSATIONS.md)
+
+- **Opens on Unread** (`src/lib/conversationInboxTab.js`): tabs Unread, All, Recent, Starred (GHL order). `?tab=` in a
+  link wins; `?contactId=` without a tab opens All (the linked conversation is listed even when read); otherwise the tab
+  picked last in this browser session (sessionStorage `inasuitcase_inbox_tab`), else Unread. Links never change the
+  remembered tab.
+- **Filters drawer** (`ConversationFiltersDrawer.jsx`, rules `src/lib/conversationContactFilters.js`): rows of Filter
+  Type / Is, Is not (dates: After, Before) / Value joined by AND or OR; Clear, Cancel, Apply; chips under the search
+  box with their own x and "Clear all". Types: Assigned (Me, Unassigned, a member), Mention, Tag, Last Message Channel,
+  Last Message Direction, Contact Type (status), Source, DND (any channel), Last Message Date, Contact Created. Session
+  only, like GHL. `?filters={"match":"all|any","conditions":[{type,op,value}]}` is checked by
+  `model.parseConversationFilters` (400 on anything unknown, at most 12 conditions) and compiled by
+  `repo.filterConditionSql`; a conversation without a contact row has empty contact fields (browser rules identical).
+  The page asks the server (`useFilteredConversations`, pages of 200, "Load more matching conversations"), adds the
+  contacts it returns and their last messages to the inbox, and applies the same rules to what it already holds, so
+  live messages are filtered at once. Firestore sub-accounts (no server query) filter what is loaded.
+  Indexes: migration `999u_conversation_filters.sql` (conversations by last type / last direction, contacts by source);
+  tags use `contacts_tags` (GIN), owners `contacts_assigned`, Mention `activities_thread`. Note: the summary's last
+  message may be an internal note (channel "note"), the browser's never is.
+- **Read / unread on the contact page** (`src/hooks/useContactConversationRead.js`): the same "Mark as read" / "Mark as
+  unread" header control, rules (`conversationReadModel`), shared writes (Activity flags + ConversationState) and device
+  storage (`src/lib/conversationReadStore.js`, the keys the inbox reads, `storage` events across tabs) as the inbox.
+  Opening the conversation there does not read it unless "mark read when I open them" is on.
+- **Headers** (`src/lib/contactHeaderModel.js`): conversation header and contact page header show the full name, then
+  "Company · Job title"; no phone or email. Each line truncates on its own; on a phone both lines are one 40px target.
+  Inbox rows show the name only (GHL).
+- **@mentions** (`src/lib/noteMentions.js`): "@" in an internal comment lists the team; the note stores `mentions`.
 
 ## 3. Webhooks (public, signature-checked)
 
