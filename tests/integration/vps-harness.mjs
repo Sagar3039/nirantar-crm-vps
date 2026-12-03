@@ -48,6 +48,7 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
   const tenancy = await imp('src/repo/tenancy.js');
   const { buildApp } = await imp('src/app.js');
   const { calendarsConfig } = await imp('src/calendars/config.js');
+  const { createJobRunner } = await imp('src/jobs/runner.js');
   const db = await startPg({ utf8: true });
   const profile = { status: 'active', role: 'agency_owner', agency_id: 'ag1', email: 'owner@example.com', full_name: 'Test Owner' };
   USERS[UID] = profile;
@@ -67,6 +68,9 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
   const calendars = calendarsConfig({ APPOINTMENT_LINK_SECRET: 'test-link-secret-0123456789', APP_ORIGIN: 'http://localhost', CALENDAR_REMINDERS_ACCOUNTS: '*', CREDENTIALS_KEY: 'ab'.repeat(32), PUBLIC_API_URL: API });
   const app = buildApp({ pool: db.pool, identity: fakeIdentity({ locks: {}, maintenance: false }), hub: null, config: { logger: false, streamSecret: 'page-test', corsOrigins: [], calendarServices, calendars } });
   await app.ready();
+  // server jobs (bulk actions, imports, stage moves): drained when the test says so, as the worker would
+  const runner = createJobRunner({ pool: db.pool, chunkSize: 50, leaseMs: 30000 });
+  const jobs = { async drain() { let n = 0; for (let k; (k = await runner.runOnce()) > 0;) n += k; return n; } };
   const requests = [];
   globalThis.fetch = w.fetch = async (input, init = {}) => {
     const url = String(input?.url || input);
@@ -129,7 +133,9 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
   const check = (name, ok, detail = '') => results.push([ok ? 'PASS' : 'FAIL', name, ok ? '' : String(detail).slice(0, 600)]);
   const settle = async (n = 10) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
   const text = (el = document.body) => (el?.textContent || '').replace(/\s+/g, ' ');
-  const click = async (el) => { await act(async () => { el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); }); await settle(); };
+  const openMenu = async (el) => { await act(async () => { el.dispatchEvent(new w.MouseEvent('pointerdown', { bubbles: true, button: 0 })); }); await settle(4); };
+  const menuItem = (label) => [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.trim() === label);
+  const click = async (el) => { if (!el) { results.push(['FAIL', 'click: element not found', String(new Error().stack).split(/\n/)[2]]); return; } await act(async () => { el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); }); await settle(); };
   const btn = (label, root = document.body) => [...root.querySelectorAll('button')].find((b) => b.textContent.replace(/\s+/g, ' ').trim() === label || b.getAttribute('aria-label') === label);
   const typeInto = async (el, value) => {
     await act(async () => {
@@ -158,5 +164,5 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
     await db.stop();
     process.exit(bad || errors.length ? 1 : 0);
   };
-  return { w, React, h: React.createElement, act, server, mock, toasts, db, app, api, sent, requests, stream, check, settle, text, click, btn, typeInto, waitFor, mount, finish, errors, ACCOUNT, UID };
+  return { w, React, h: React.createElement, act, server, mock, toasts, db, app, api, sent, requests, stream, jobs, openMenu, menuItem, check, settle, text, click, btn, typeInto, waitFor, mount, finish, errors, ACCOUNT, UID };
 }
