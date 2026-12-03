@@ -7,14 +7,14 @@
  *   which the server's SQL builder accepts; Cancel keeps what was applied; Clear all filters empties the drawer.
  *   Every custom field type has a working input (CustomFieldControl) that stores the right shape.
  *   Settings > Custom Fields: GoHighLevel's types; options and text box labels; description, default value,
- *   required, placeholder; a live preview; everything saved.
+ *   required, placeholder; a live preview; everything saved - on the REAL VPS API and PostgreSQL
+ *   (tests/integration/vps-server-bridge.mjs; Firebase is sign-in only).
  * Run: node tests/integration/contact-filters.integration.mjs   (also part of `npm run test:pages`)
  */
 import { JSDOM } from 'jsdom';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/account/acc1/contacts', pretendToBeVisual: true });
+const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/account/S1/contacts', pretendToBeVisual: true });
 const w = dom.window;
 for (const k of Object.getOwnPropertyNames(w)) { if (!(k in globalThis)) { try { Object.defineProperty(globalThis, k, { get: () => w[k], set() {}, configurable: true }); } catch { /* ignore */ } } }
 globalThis.localStorage = w.localStorage;
@@ -60,42 +60,13 @@ const { MemoryRouter, Routes, Route } = await server.ssrLoadModule('react-router
 const h = React.createElement;
 setTenantContext({ uid: 'u1', isAgencyOwner: true, agency_id: 'ag1', assigned_subaccounts: [] });
 
-// ---- the callable: the real server service on the page's own records ----
-const { store } = mock;
-const { createCustomSchemaService } = createRequire(import.meta.url)('../../functions/src/customSchema/service.js');
-let auto = 0;
-const clone = (x) => JSON.parse(JSON.stringify(x));
-const docRef = (coll, id = `srv${++auto}`) => ({
-  id,
-  get: async () => ({ id, exists: store.has(`${coll}/${id}`), data: () => clone(store.get(`${coll}/${id}`)) }),
-  set: (d, o) => store.set(`${coll}/${id}`, clone(o?.merge ? { ...store.get(`${coll}/${id}`), ...d } : d)),
-  update: (d) => store.set(`${coll}/${id}`, clone({ ...store.get(`${coll}/${id}`), ...d })),
-});
-const db = {
-  collection: (coll) => ({
-    doc: (id) => docRef(coll, id),
-    where: (f, _op, v) => ({ get: async () => ({ docs: [...store].filter(([k, d]) => k.startsWith(`${coll}/`) && d[f] === v).map(([k, d]) => ({ id: k.slice(coll.length + 1), data: () => clone(d) })) }) }),
-  }),
-  // one at a time, like the lock document does
-  runTransaction: (() => {
-    let queue = Promise.resolve();
-    return (fn) => { const run = queue.then(() => fn({ get: (r) => r.get(), set: (r, d, o) => r.set(d, o), update: (r, d) => r.update(d) })); queue = run.catch(() => {}); return run; };
-  })(),
-};
-const svc = createCustomSchemaService({ db });
-const calls = [];
-mock.callables.customSchema = async ({ action, accountId, id, data }) => {
-  calls.push({ action, id, data });
-  try {
-    if (action === 'save_field') return { record: await svc.saveField({ accountId, id, input: data }) };
-    if (action === 'save_value') return { record: await svc.saveValue({ accountId, id, input: data }) };
-    if (action === 'save_folder') return { record: await svc.saveFolder({ accountId, id, input: data }) };
-    return await svc.seedDefaults({ accountId });
-  } catch (err) {
-    throw Object.assign(new Error(err.message), { code: `functions/${err.code}`, details: err.details });
-  }
-};
-
+// ---- the VPS: the real API and database (custom fields are VPS only); signed in as the agency owner of S1 ----
+const fb = await server.ssrLoadModule('/src/lib/firebase.js');
+fb.auth.currentUser.getIdToken = async () => 'tok:agencyOwner';
+const { startVpsServer } = await import('./vps-server-bridge.mjs');
+const vps = await startVpsServer({ uid: 'agencyOwner' });
+const q = (sql, args = []) => vps.pool.query(sql, args);
+const own = async () => (await q("SELECT * FROM custom_field_defs WHERE sub_account_id = 'S1'")).rows.map((r) => ({ ...(r.data || {}), id: r.id }));
 
 const results = [];
 const check = (name, ok, detail = '') => results.push([ok ? 'PASS' : 'FAIL', name, ok ? '' : detail]);
@@ -107,7 +78,6 @@ const setValue = async (el, value, proto, type) => { await act(async () => { Obj
 const typeInto = (input, value) => setValue(input, value, input instanceof w.HTMLTextAreaElement ? w.HTMLTextAreaElement.prototype : w.HTMLInputElement.prototype, 'input');
 const choose = (select, value) => setValue(select, value, w.HTMLSelectElement.prototype, 'change');
 const byLabel = (label) => document.querySelector(`[aria-label="${label}"]`);
-const own = (coll) => [...store].filter(([k, v]) => k.startsWith(`${coll}/`) && v.sub_account_id === 'acc1').map(([k, v]) => ({ id: k.slice(coll.length + 1), ...v }));
 
 const container = document.getElementById('root');
 let root;
@@ -228,10 +198,9 @@ await settle(2);
 check('a file link is kept as [{ name, url }]', JSON.stringify(shapes.file) === '[{"name":"cv.pdf","url":"https://files.example/cv.pdf"}]', JSON.stringify(shapes.file));
 
 // ================================================================ Settings > Custom Fields: types and settings =====
-store.clear();
-store.set('Folder/f1', { name: 'General Info', object_type: 'Contact', sub_account_id: 'acc1' });
-store.set('CustomField/seed', { field_name: 'Seeded', field_type: 'text', object_type: 'Contact', sub_account_id: 'acc1', created_date: '2026-11-01T00:00:00.000Z' });
-await render(h(MemoryRouter, { initialEntries: ['/account/acc1/settings'] }, h(Routes, null, h(Route, { path: '/account/:accountId/*', element: h(CustomFieldsManager) }))));
+await q("INSERT INTO custom_field_folders (id, sub_account_id, name, object_type) VALUES ('f1', 'S1', 'General Info', 'Contact')");
+await q("INSERT INTO custom_field_defs (id, sub_account_id, object_type, name, field_type, data) VALUES ('seed', 'S1', 'Contact', 'Seeded', 'text', $1)", [{ field_name: 'Seeded', field_type: 'text', object_type: 'Contact', sub_account_id: 'S1', created_date: '2026-11-01T00:00:00.000Z' }]);
+await render(h(MemoryRouter, { initialEntries: ['/account/S1/settings'] }, h(Routes, null, h(Route, { path: '/account/:accountId/*', element: h(CustomFieldsManager) }))));
 await click(btn('Create Field'), 'Create Field');
 const modal = () => document.querySelector('.max-w-md');
 const typeSelect = () => [...modal().querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'textbox_list'));
@@ -256,7 +225,7 @@ const preview = modal().querySelector('aside[aria-label="Live preview"]');
 check('the live preview shows the field as it will look', text(preview).includes('Plan Level *') && text(preview).includes('Enterprise') && text(preview).includes('Which plan they are on') && text(preview).includes('{{contact.plan_level}}'), text(preview));
 await click(btn('Create field'), 'Create field');
 await settle(5);
-const saved = own('CustomField').find((f) => f.field_name === 'Plan Level');
+const saved = (await own()).find((f) => f.field_name === 'Plan Level');
 check('saved with its type, options and settings', saved && saved.field_type === 'multiselect' && saved.options.join() === 'Basic,Pro,Enterprise' && saved.required === true
   && saved.description === 'Which plan they are on' && JSON.stringify(saved.default_value) === '["Pro"]', JSON.stringify(saved));
 
@@ -269,13 +238,14 @@ await typeInto(modal().querySelector('#cf-placeholder'), 'Type an address');
 check('the preview has one box per label', modal().querySelectorAll('aside input').length === 2, String(modal().querySelectorAll('aside input').length));
 await click(btn('Create field'), 'Create field');
 await settle(5);
-const tbl = own('CustomField').find((f) => f.field_name === 'Addresses');
+const tbl = (await own()).find((f) => f.field_name === 'Addresses');
 check('text box list saved with its labels and placeholder', tbl && tbl.options.join() === 'Home,Office' && tbl.placeholder === 'Type an address', JSON.stringify(tbl));
 check('the list shows the new types by their names', text().includes('Dropdown (multiple)') && text().includes('Text box list'), text().slice(0, 600));
 
 check('no React errors', errors.length === 0, errors.join(' | '));
 
 await act(async () => root.unmount());
+await vps.stop();
 await server.close();
 for (const [s, label, detail] of results) console.log(`${s}  ${label}${detail ? `\n      ${detail}` : ''}`);
 const failed = results.filter(([s]) => s === 'FAIL').length;

@@ -1,4 +1,7 @@
-import { db, auth } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
+import { createSmartList, deleteSmartList, listSmartLists, updateSmartList } from "@/lib/smartListsApi";
+import { listSchemaRecords } from "@/lib/customSchema";
+import { pgCountContacts } from "@/lib/contactsApi";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser, hasSubPermission } from "@/lib/permissions";
 import { useParams, useNavigate, useLocation, useOutletContext, Link } from "react-router-dom";
@@ -45,9 +48,8 @@ import { startDealsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
 import { createContact, startContactsJob } from "@/lib/contactsWrite";
 import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
-import { collection, query, where, onSnapshot } from "firebase/firestore";
-import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
-import { accountOnVps, vpsWatch } from "@/lib/vpsRecords";
+import { _getDocs, _getDoc } from "@/lib/firestoreCrud";
+import { vpsWatch } from "@/lib/vpsRecords";
 import { confirmAction } from "@/components/app/confirm";
 import { sendReviewRequest, listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
@@ -63,14 +65,13 @@ import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
 import RecycleBinView from "@/components/contacts/tabs/RecycleBinView";
 import LastActivityCell from "@/components/contacts/LastActivityCell";
-import { stripServerContactFields, toMillis } from "@/lib/lastActivity";
-import { SMALL_ACCOUNT_MAX, countContacts, findContactsByKeys, forgetContactCount, latestActivities, loadAccountContacts } from "@/lib/contactsData";
+import { stripServerContactFields } from "@/lib/lastActivity";
+import { findContactsByKeys, forgetContactCount } from "@/lib/contactsData";
 import { filterContacts, sortContacts } from "@/lib/contactListLocal";
 import { serverSpec } from "@/lib/contactListQuery";
 import { fetchCompactContacts, fetchFullContacts, queryContactFacets, queryContactIds, warmContacts } from "@/lib/contactsServer";
 import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
-import { usesPostgres } from "@/lib/contactsApi";
 
 // _getDocs / _addDoc / ... from src/lib/firestoreCrud.js: Firestore as before (with the audit stamp), and the VPS API for
 // the collections it serves when the sub-account is on the VPS (smart lists, workflows, pipelines, custom fields, ...).
@@ -434,54 +435,17 @@ export default function AccountContacts() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Load Contacts & Custom Fields. Never every contact (or every activity) of a large sub-account: 78,000 contacts
-  // froze the tab. Over SMALL_ACCOUNT_MAX the list is read page by page (useLargeContacts).
+  // Contacts live on the VPS: the list is always read page by page from the API (useLargeContacts), whatever the size
+  // of the sub-account, with search, filters, smart lists and sorting worked out in SQL there. Only the total is read here.
   const loadData = useCallback(async () => {
     if (!accountId) return;
     setLoading(true);
     try {
-      const total = await countContacts(accountId, { fresh: true });
-      // On PostgreSQL (contactsApiModel.js flag) every list is read page by page from the API, whatever its size.
-      if ((total !== null && total > SMALL_ACCOUNT_MAX) || usesPostgres(accountId)) {
-        setLarge(true);
-        setAccountTotal(total);
-        setContacts([]);
-        setListVersion((v) => v + 1);
-        return;
-      }
-      const [{ contacts: res, complete, total: counted }, acts] = await Promise.all([
-        loadAccountContacts(accountId),
-        latestActivities(accountId, { max: SMALL_ACCOUNT_MAX }).catch(() => [])
-      ]);
-      if (!complete) {
-        // More contacts than the count said (an import is running): show them page by page.
-        setLarge(true);
-        setAccountTotal(counted);
-        setContacts([]);
-        setListVersion((v) => v + 1);
-        return;
-      }
-      const actMap = {};
-      for (const a of (acts || [])) {
-        if (!a.contact_id) continue;
-        const at = a.created_date || a.created_at || a.timestamp || a.date;
-        const t = toMillis(at);
-        if (!t) continue;
-        const cur = actMap[a.contact_id];
-        if (!cur || t > cur.ms) {
-          actMap[a.contact_id] = { at, type: a.type || "note", ms: t };
-        }
-      }
-      const enriched = (res || []).map(c => {
-        const act = actMap[c.id];
-        if (act && (!c.last_activity_at || act.ms > (toMillis(c.last_activity_at) || 0))) {
-          return { ...c, last_activity_at: act.at, last_activity_type: act.type };
-        }
-        return c;
-      });
-      setLarge(false);
-      setAccountTotal(enriched.length);
-      setContacts(enriched);
+      const total = await pgCountContacts(accountId).catch(() => null);
+      setLarge(true);
+      setAccountTotal(total ?? 0);
+      setContacts([]);
+      setListVersion((v) => v + 1);
     } catch (err) {
       console.error("Failed to load contacts:", err);
       toast.error("Failed to load contacts");
@@ -493,7 +457,7 @@ export default function AccountContacts() {
   const loadSmartLists = useCallback(async () => {
     if (!accountId) return;
     try {
-      const res = await _getDocs("SmartList", { sub_account_id: accountId });
+      const res = await listSmartLists(accountId);
       // Lists kept private or shared with others are shown to their creator and the people they're shared with.
       const uid = authUser?.uid || auth.currentUser?.uid || null;
       setCustomSmartLists((res || []).filter(sl => canSeeSmartList(sl, uid, { admin: isAccountAdmin })));
@@ -518,19 +482,12 @@ export default function AccountContacts() {
       .finally(() => setLoadingWorkflows(false));
   }, [accountId]);
 
-  // Real-time synchronization of SmartLists
+  // Live smart lists (VPS records API + the account's change stream), only the ones this person may see.
   useEffect(() => {
-    if (!accountId) return;
-    if (accountOnVps(accountId)) return vpsWatch(accountId, "SmartList", {}, (lists) => setCustomSmartLists(lists), (err) => console.warn("Smart lists could not be loaded:", err?.message));
-    const q = query(collection(db, "SmartList"), where("sub_account_id", "==", accountId));
-    const unsubscribe = onSnapshot(q, (snap) => {
-      const lists = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      setCustomSmartLists(lists);
-    }, (err) => {
-      console.warn("SmartList onSnapshot listener warning:", err);
-    });
-    return () => unsubscribe();
-  }, [accountId]);
+    if (!accountId) return undefined;
+    const uid = authUser?.uid || auth.currentUser?.uid || null;
+    return vpsWatch(accountId, "SmartList", {}, (lists) => setCustomSmartLists((lists || []).filter(sl => canSeeSmartList(sl, uid, { admin: isAccountAdmin }))), (err) => console.warn("Smart lists could not be loaded:", err?.message));
+  }, [accountId, authUser?.uid, isAccountAdmin]);
 
   // Synchronize URL parameters into active tab and active smart list
   useEffect(() => {
@@ -565,10 +522,10 @@ export default function AccountContacts() {
       .then(res => { if (res) setSubAccountData(res); })
       .catch(() => {});
 
-    _listDocs("CustomField").then(res => {
-      const all = res || [];
-      setCustomFields(all.filter(f => !f.sub_account_id || f.sub_account_id === accountId));
-    });
+    // Custom fields: Settings > Custom Fields on the VPS (src/lib/customSchema.js).
+    listSchemaRecords(accountId)
+      .then(({ fields }) => setCustomFields((fields || []).filter(f => !f.sub_account_id || f.sub_account_id === accountId)))
+      .catch(err => console.warn("Custom fields could not be loaded:", err?.message));
 
     return () => window.removeEventListener("crm-contacts-updated", handleUpdate);
   }, [accountId, loadData, loadSmartLists]);
@@ -1087,7 +1044,7 @@ export default function AccountContacts() {
 
     try {
       if (listData?.id) {
-        await _updateDoc("SmartList", listData.id, {
+        await updateSmartList(accountId, listData.id, {
           name: listName,
           filters: listData.filters || null,
           status: listData.status || "all",
@@ -1132,7 +1089,7 @@ export default function AccountContacts() {
         created_at: new Date().toISOString()
       };
 
-      const created = await _addDoc("SmartList", payload);
+      const created = await createSmartList(accountId, payload);
       setCustomSmartLists(prev => [...prev, created]);
       setActiveSmartList(listName);
       setShowAddSmartListModal(false);
@@ -1156,7 +1113,7 @@ export default function AccountContacts() {
         created_at: new Date().toISOString()
       };
       delete payload.id;
-      const created = await _addDoc("SmartList", payload);
+      const created = await createSmartList(accountId, payload);
       setCustomSmartLists(prev => [...prev, created]);
       setActiveSmartList(copyName);
       setShowAddSmartListModal(false);
@@ -1170,7 +1127,7 @@ export default function AccountContacts() {
   const handleDeleteSmartList = async (sl) => {
     if (!(await confirmAction({ title: `Delete smart list "${sl.name}"?`, description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
     try {
-      await _deleteDoc("SmartList", sl.id);
+      await deleteSmartList(accountId, sl.id);
       setCustomSmartLists(prev => prev.filter(x => x.id !== sl.id));
       if (activeSmartList === sl.name) setActiveSmartList("All");
       setShowAddSmartListModal(false);
@@ -1542,7 +1499,7 @@ export default function AccountContacts() {
           onDeleteList={async (id, name) => {
             if (!(await confirmAction({ title: `Delete smart list "${name}"?`, description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
             try {
-              await _deleteDoc("SmartList", id);
+              await deleteSmartList(accountId, id);
               setCustomSmartLists(p => p.filter(l => l.id !== id));
               if (activeSmartList === name) setActiveSmartList("All");
               toast.success("Smart list deleted");

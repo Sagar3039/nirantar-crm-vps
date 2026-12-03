@@ -337,6 +337,16 @@ describe("filters on PostgreSQL", () => {
     assert.equal((await call("POST", "/v1/accounts/S1/contacts/query", "outsider", { action: "ids", spec })).statusCode, 403);
   });
 
+  test("duplicates: same email or same phone, joined into groups", async () => {
+    await db.pool.query("INSERT INTO contacts (id, sub_account_id, first_name, email, phone, created_at) VALUES ('d1', 'S1', 'Ann2', 'ANN@x.test', null, '2026-06-16'), ('d2', 'S1', 'Bob2', null, '5550002222', '2026-06-16'), ('d3', 'S1', 'Zed', 'z@x.test', '+91 9800011111', '2026-06-17')");
+    const r = await ok("POST", "/v1/accounts/S1/contacts/query", { action: "duplicates", limit: 10 });
+    const sets = r.groups.map((g) => g.contacts.map((c) => c.id).sort().join(","));
+    assert.ok(sets.includes("d1,d3,k1"), JSON.stringify(sets)); // k1-d1 by email, k1-d3 by phone
+    assert.ok(sets.includes("d2,k2"), JSON.stringify(sets));
+    assert.equal(r.groups.find((g) => g.contacts.some((c) => c.id === "d3")).reason, "Same email and phone");
+    await db.pool.query("UPDATE contacts SET deleted_at = now() WHERE id IN ('d1', 'd2', 'd3')");
+  });
+
   test("bulk jobs take a filtered selection (conditions, smart list)", async () => {
     const conditions = { match: "any", groups: [{ match: "all", conditions: [{ field: "custom.tier", operator: "is_any_of", value: ["Gold", "Bronze"] }] }] };
     const job = await ok("POST", "/v1/accounts/S1/jobs/contacts", { op: "add_tags", filters: { conditions }, params: { tags: ["picked"] } }, "agencyOwner", 201);

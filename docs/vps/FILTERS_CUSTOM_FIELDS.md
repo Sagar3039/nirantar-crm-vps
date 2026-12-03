@@ -116,6 +116,26 @@ App (`src/`)
 - `lib/customFieldValues.js` (import): text box list and file values; type labels.
 - `lib/mergeFieldCatalog.js`: labels for the new types.
 
+### VPS only (Firebase = sign-in)
+
+The owner's rule: every account runs on the VPS, and Firebase is used for Authentication only. In this area:
+
+- **Contacts list.** `useLargeContacts` and `AccountContacts.loadData` always read from the VPS. The count comes from `GET /contacts/count` and pages from `POST /contacts/list`, with search, filters, smart lists and sorts done in SQL. The browser-side list for small sub-accounts and the Firestore pages are gone.
+- **`contactsQuery`.** `src/lib/contactsServer.js` always calls `POST /contacts/query` (ids, rows, full, page, counts, facets, warm, and now **duplicates**, also done in SQL). The Firebase callable is no longer used.
+- **Smart lists.** `src/lib/smartListsApi.js` (list / create / update / delete) uses the VPS records API, and the live list uses `vpsWatch`. `AccountContacts` and `SmartListsView` no longer touch Firestore for smart lists.
+- **Custom fields and values.** `src/lib/customSchema.js` uses `POST /v1/callables/customSchema` and `/custom-schema`, and `/custom-values` on the VPS. The Firestore reads and writes and the Cloud Functions callable are removed. `AccountContacts` loads custom fields with `listSchemaRecords`.
+- **Page tests.** These run against the real server and PostgreSQL (`tests/integration/vps-server-bridge.mjs`): `custom-fields`, `contact-filters` and `contacts-large`.
+
+Firestore fallbacks still in files this branch touched. All are outside filters, smart lists and custom fields:
+
+- `AccountContacts.jsx`:
+  - contact creates and bulk jobs (`contactsWrite.js`: `createContact`, `startContactsJob`);
+  - `findContactsByKeys` / `forgetContactCount` (`contactsData.js`);
+  - `_getDocs("Automation")`, `_getDocs("Pipeline")` and `_getDoc("SubAccount")` through `firestoreCrud.js`.
+  - `firestoreCrud.js` goes to the VPS when the backend flag lists the account, otherwise to Firestore.
+- `CompaniesView.jsx`: company writes through `contactsWrite.js` (`writesToPostgres`).
+- `functions/src/automation/smartListEval.js` and `functions/src/contacts/*`: the old Firebase code, which is no longer called from this area.
+
 ## 3. Performance approach (170,000 contacts per sub-account)
 
 **Choice: keep custom field values in `contacts.custom_fields` (jsonb, keyed by field id) and index that column with
@@ -152,7 +172,7 @@ size (about 400k contacts in total) that should take tens of seconds. Run the mi
 
 ## 4. Tests
 
-- `server/test/contact-filters.test.js` (20 tests):
+- `server/test/contact-filters.test.js` (21 tests, including duplicates in SQL):
   - the SQL builder: injection, unknown fields and operators, incomplete conditions, every operator of every type;
   - on PostgreSQL: every operator against seeded contacts, AND/OR groups, saved smart lists, the list and query routes, bulk jobs on a filtered set;
   - large data: 20,000 contacts keyset-paged exactly once, select-all of a large filtered set, and the GIN index in the plan.
@@ -161,8 +181,9 @@ size (about 400k contacts in total) that should take tens of seconds. Run the mi
   - the new operators in the browser, the drawer model (sections, search, chips) and smart list sharing;
   - custom field settings cleaning, and form answer shapes.
 - `tests/contacts-backend.test.js`: `specToQuery` sends conditions, list ids and the time zone (rewritten).
-- `tests/integration/contact-filters.integration.mjs` (32 checks): the drawer end to end, every type's input, and Settings > Custom Fields with the new types, settings and live preview.
-- `tests/integration/contacts-large.integration.mjs` (+3 checks): the Filters drawer on the real Contacts page.
+- `tests/integration/contact-filters.integration.mjs` (32 checks): the drawer end to end, every type's input, and Settings > Custom Fields with the new types, settings and live preview, on the real VPS API.
+- `tests/integration/contacts-large.integration.mjs` (24 checks, rewritten for the VPS): 8,000 contacts in PostgreSQL. It covers pages, views, a smart list by id, search, sort, the Filters drawer (standard OR custom field), chips, select all, bulk delete as a server job, duplicates and list counts. It also checks that nothing reaches Firebase.
+- `tests/integration/custom-fields.integration.mjs` (38 checks, moved to the VPS): no duplicate names, on the real `customSchema` and `/custom-schema` routes.
 
 ## 5. Left for later
 
@@ -182,6 +203,4 @@ size (about 400k contacts in total) that should take tens of seconds. Run the mi
   - File upload on the contact page stores links; there is no upload button yet (Media Storage has the upload flow).
   - Date & time imports keep the date only.
 - **Sorting by a custom field** (GHL's Sort menu) needs the cursor to carry a parameterised expression. Not done.
-- **Duplicates** (`contactsQuery` `duplicates`) for a VPS sub-account still goes to the old server.
 - **Sharing is enforced in the app, not by the API.** Any team member can still read every SmartList record through the records API. GHL shares lists the same way.
-- **Large sub-accounts still on Firestore** use the Firebase `contactsQuery` evaluator (`functions/src/automation/smartListEval.js`). We did not change it because Firebase is being shut down, so it does not know the new operators: an unknown operator matches every contact. Small sub-accounts (browser) and VPS sub-accounts (SQL) know all of them.

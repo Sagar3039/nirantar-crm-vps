@@ -374,6 +374,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
      *   page   { spec, page, pageSize }       -> { total, page, contacts }
      *   counts { lists: [id], specs: [spec] } -> { total, lists, specs }
      *   facets                                -> { total, tags, sources }
+ *   duplicates { limit }                  -> { total, groups: [{ key, reason, size, contacts }] }
      *   warm                                  -> { ready, total }
      */
     const COMPACT = ["first_name", "last_name", "name", "full_name", "email", "phone", "company", "business_name", "job_title", "status", "source", "tags", "dnd", "dnd_settings", "assigned_to", "website", "city", "state", "country", "created_date", "sub_account_id"];
@@ -437,6 +438,41 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
           const specs = [];
           for (const s of (Array.isArray(d.specs) ? d.specs : []).slice(0, 20)) specs.push(await count(await resolved(s)));
           return { total: await contacts.countContacts(pool, ctx.accountId, {}, { onlyAssignedUid: only }), lists, specs };
+        }
+        case "duplicates": {
+          // Contacts sharing an email or a phone (last 10 digits), joined into groups; the largest first.
+          const onlySql = only ? " AND assigned_to = $2" : "";
+          const args = only ? [ctx.accountId, only] : [ctx.accountId];
+          const [byEmail, byPhone] = await Promise.all([
+            pool.query(`SELECT array_agg(id ORDER BY created_at, id) AS ids FROM contacts WHERE sub_account_id = $1 AND deleted_at IS NULL AND coalesce(email_key, '') <> ''${onlySql} GROUP BY email_key HAVING count(*) > 1 LIMIT 20000`, args),
+            pool.query(`SELECT array_agg(id ORDER BY created_at, id) AS ids FROM contacts WHERE sub_account_id = $1 AND deleted_at IS NULL AND length(coalesce(phone_tail, '')) >= 7${onlySql} GROUP BY phone_tail HAVING count(*) > 1 LIMIT 20000`, args),
+          ]);
+          const parent = new Map();
+          const reasons = new Map();
+          const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+          const join = (rows, kind) => {
+            for (const { ids } of rows) {
+              for (const id of ids) { if (!parent.has(id)) parent.set(id, id); if (!reasons.has(id)) reasons.set(id, new Set()); reasons.get(id).add(kind); }
+              for (const id of ids.slice(1)) { const a = find(ids[0]); const b = find(id); if (a !== b) parent.set(b, a); }
+            }
+          };
+          join(byEmail.rows, "email");
+          join(byPhone.rows, "phone");
+          const groups = new Map();
+          for (const id of parent.keys()) { const r = find(id); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(id); }
+          const all = [...groups.entries()].filter(([, ids]) => ids.length > 1).sort((x, y) => y[1].length - x[1].length);
+          const shown = all.slice(0, intIn(d.limit, 1, 200, 100));
+          const wanted = shown.flatMap(([, ids]) => ids.slice(0, 20));
+          const docs = new Map((wanted.length ? await contacts.queryContacts(pool, ctx.accountId, { filters: { ids: wanted }, sort: "created_date", direction: "asc", limit: wanted.length, onlyAssignedUid: only }) : []).map((r) => [r.id, contactDoc(r)]));
+          return {
+            total: all.length,
+            groups: shown.map(([key, ids]) => {
+              const kinds = new Set(ids.flatMap((id) => [...(reasons.get(id) || [])]));
+              const reason = kinds.has("email") && kinds.has("phone") ? "Same email and phone" : kinds.has("email") ? "Same email" : "Same phone";
+              const list = ids.map((id) => docs.get(id)).filter(Boolean).sort((x, y) => String(x.created_date || "").localeCompare(String(y.created_date || "")));
+              return { key, reason, size: ids.length, contacts: list };
+            }).filter((g) => g.contacts.length > 1),
+          };
         }
         case "facets": {
           const [total, f] = await Promise.all([contacts.countContacts(pool, ctx.accountId, {}, { onlyAssignedUid: only }), contacts.contactFacets(pool, ctx.accountId, { onlyAssignedUid: only })]);
