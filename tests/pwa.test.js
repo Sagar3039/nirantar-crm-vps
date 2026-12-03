@@ -20,7 +20,7 @@ import { renderServiceWorker } from '../src/lib/pwa/serviceWorkerSource.js';
 import { renderOfflinePage } from '../src/lib/pwa/offlinePage.js';
 import { checkStoreUrl, checkStoreUrls, storeLinksOf, checkAppIcon, detectDevice, installMethod } from '../src/lib/pwa/mobileApp.js';
 import {
-  checkVapidKey, pushSupport, parsePushState, needsRefresh, pushOnFor, deviceLabel, PUSH_GROUPS, PUSH_OTHER, REFRESH_AFTER_MS,
+  checkVapidKey, pushSupport, parsePushState, urlBase64ToUint8Array, needsRefresh, pushOnFor, deviceLabel, PUSH_GROUPS, PUSH_OTHER, REFRESH_AFTER_MS,
 } from '../src/lib/push/pushModel.js';
 import { shellAssets } from '../vite-plugin-pwa.js';
 
@@ -342,8 +342,8 @@ describe('pwa: offline page and build', () => {
     assert.ok(!/rel="manifest"/.test(read('index.html')), 'customers\' sites and visitor pages must not be installable as Nirantar');
     assert.match(read('src/App.jsx'), /<PwaHost \/>/);
     assert.match(read('vite.config.js'), /pwaPlugin\(\)/);
-    assert.match(read('vite.config.js'), /@firebase\\\/\(messaging\|installations\)/, 'messaging stays out of the vendor chunk');
-    assert.ok(!/from ["']firebase\/messaging["']/.test(read('src/lib/push/pushClient.js')), 'firebase/messaging is imported dynamically');
+    assert.ok(!/firebase\/messaging/.test(read('src/lib/push/pushClient.js')), 'push is Web Push from the VPS, not Firebase Cloud Messaging');
+    assert.match(read('src/components/pwa/PwaHost.jsx'), /import\("@\/lib\/push\/pushClient"\)/, 'push code loads only on demand');
     assert.match(read('src/lib/AuthContext.jsx'), /await forgetPushOnSignOut\(\);/, 'signing out stops push on this browser');
   });
 });
@@ -441,7 +441,8 @@ describe('push: browser side', () => {
     assert.equal(pushSupport(ok).state, 'ok');
     const missing = pushSupport({ ...ok, vapidKey: '' });
     assert.equal(missing.state, 'not-configured');
-    assert.match(missing.message, /VITE_FCM_VAPID_KEY/);
+    assert.match(missing.message, /VAPID_PUBLIC_KEY/);
+    assert.equal(pushSupport({ ...ok, vapidKey: undefined }).state, 'ok', 'not loaded from the server yet: not judged');
     assert.equal(pushSupport({ ...ok, vapidKey: 'bad' }).state, 'not-configured');
     assert.equal(pushSupport({ ...ok, hostAllowed: false }).state, 'host');
     assert.equal(pushSupport({ ...ok, secure: false }).state, 'insecure');
@@ -454,7 +455,9 @@ describe('push: browser side', () => {
 
   test('device state: parsed defensively, tied to one person, refreshed every few days', () => {
     const s = parsePushState(JSON.stringify({ uid: 'u1', token: 't', id: 'd1', at: 1000 }));
-    assert.deepEqual(s, { uid: 'u1', token: 't', id: 'd1', at: 1000 });
+    assert.deepEqual(s, { uid: 'u1', token: 't', id: 'd1', at: 1000, kind: 'fcm' }, 'a state written before Web Push is a Firebase Cloud Messaging token');
+    assert.equal(parsePushState(JSON.stringify({ uid: 'u1', token: 'https://fcm.googleapis.com/fcm/send/x', at: 1, kind: 'webpush' })).kind, 'webpush');
+    assert.deepEqual([...urlBase64ToUint8Array('BAEC_w')], [4, 1, 2, 255]);
     for (const raw of ['', 'not json', '[]', '{"uid":"u1"}', '{"token":"t"}', 'null']) assert.equal(parsePushState(raw), null, raw);
     assert.equal(pushOnFor(s, 'u1'), true);
     assert.equal(pushOnFor(s, 'u2'), false, 'someone else signed in on this browser');

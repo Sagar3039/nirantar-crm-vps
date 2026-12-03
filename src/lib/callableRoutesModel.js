@@ -8,7 +8,8 @@
  *     phone settings, platformEmail, support, ideas, ...). No per-sub-account backend switch: every sub-account is on
  *     the VPS (backend-config pgAccounts = "*"), so a Firebase branch is never taken.
  *   FIREBASE_LEFTOVERS: callables the VPS does not answer yet, by the work that owns them. Only these still reach a
- *     Cloud Function (src/lib/firebaseLeftovers.js); each owner deletes its names once its VPS port is in.
+ *     Cloud Function (src/lib/firebaseLeftovers.js); each owner deletes its names once its VPS port is in. Only the auth
+ *     admin callables of agent z1 are left (push, platformHealth, agencyAffiliate, mediaZip are on the VPS).
  */
 import { callableRoute as conversationsRoute } from "./conversationsApiModel.js";
 import { membershipCallRequest } from "./sitesApiModel.js";
@@ -17,8 +18,6 @@ export const FIREBASE_LEFTOVERS = Object.freeze({
   // auth admin (agent z1): need Firebase Authentication admin (custom tokens, user updates) on the VPS
   authConfig: "auth", authEmail: "auth", passwordReset: "auth", requestPasswordReset: "auth", bootstrapFirstAdmin: "auth",
   sendOtp: "auth", verifyOtp: "auth", linkPhoneNumber: "auth", revokeMySessions: "auth",
-  // not ported (docs/vps/FIREBASE_ZERO.md): browser push is Firebase Cloud Messaging; platform health / affiliate / media zip
-  pushDevice: "push", platformHealth: "platform", agencyAffiliate: "platform", mediaZip: "media",
 });
 
 /** Answered without a sign-in (the token is sent when there is one). */

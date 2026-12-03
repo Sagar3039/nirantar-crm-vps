@@ -1,28 +1,26 @@
 /**
- * Push notifications on this browser (Firebase Cloud Messaging, web push). The person switches it on with a click
- * (Notifications > Alerts on this device > Push on this device): only then is the notification permission asked.
+ * Push notifications on this browser: standard Web Push (VAPID) from the VPS (server/src/push), no Firebase. The
+ * person switches it on with a click (Notifications > Alerts on this device > Push on this device): only then is the
+ * notification permission asked.
  *
- *   enablePush(uid)        permission -> FCM token for our service worker -> pushDevice({ action: "register" })
- *   disablePush()          pushDevice({ action: "unregister" }) + the browser's push subscription is cancelled,
- *                          which also kills the token at FCM
+ *   loadPushConfig()       the server's VAPID public key (pushDevice { action: "config" }), fetched once
+ *   enablePush(uid)        permission -> PushManager.subscribe(server key) on our service worker -> pushDevice register
+ *   disablePush()          pushDevice unregister + the browser's push subscription is cancelled
  *   sendTestPush(link)     a test notification to this browser only
- *   syncPushDevice(uid)    on every app start: re-registers every few days (or when FCM rotated the token); when
- *                          someone else signs in on this browser, the previous person's registration is dropped
+ *   syncPushDevice(uid)    on every app start: re-registers every few days (or when the browser changed the
+ *                          subscription, or it was a Firebase Cloud Messaging one); when someone else signs in on this
+ *                          browser, the previous person's registration is dropped
  *   pushDeviceStillRegistered(uid)  the server removes dead registrations; the settings switch follows
  *
- * Server side: functions/src/push (PushDevice docs, the pushDevice callable, pushes for new bell entries).
- * firebase/messaging is loaded only here, on demand.
+ * The push state of this browser (pushModel.js) keeps the subscription endpoint as `token`.
  */
-import { doc, getDoc } from "firebase/firestore";
-import app, { db, functions } from "@/lib/firebase";
+import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { serviceWorkerRegistration, serviceWorkerSupported, pwaHostAllowed } from "@/lib/pwa/serviceWorker";
 import { currentDevice } from "@/lib/pwa/installPrompt";
 import {
-  checkVapidKey, clearPushState, deviceLabel, needsRefresh, pushOnFor, pushSupport, readPushState, writePushState,
+  checkVapidKey, clearPushState, deviceLabel, needsRefresh, pushOnFor, pushSupport, readPushState, writePushState, urlBase64ToUint8Array,
 } from "./pushModel";
-
-const VAPID_KEY = import.meta.env?.VITE_FCM_VAPID_KEY || "";
 
 const callPushDevice = (data) => httpsCallable(functions, "pushDevice")(data).then((r) => r.data || {});
 
@@ -33,11 +31,25 @@ export class PushError extends Error {
   }
 }
 
-/** What this browser can do right now ({ state, message }, see pushSupport). */
+let config = null; // { configured, publicKey } once loaded
+let loading = null;
+/** The server's VAPID public key (cached; null when it could not be read). */
+export function loadPushConfig() {
+  if (config) return Promise.resolve(config);
+  if (!loading) {
+    loading = callPushDevice({ action: "config" })
+      .then((c) => { config = { configured: c.configured === true, publicKey: String(c.publicKey || "") }; return config; })
+      .catch((err) => { console.debug("[push] config not loaded:", err?.message); return null; })
+      .finally(() => { loading = null; });
+  }
+  return loading;
+}
+
+/** What this browser can do right now ({ state, message }, see pushSupport). Before the key is loaded it is not judged. */
 export function currentPushSupport() {
   const device = currentDevice();
   return pushSupport({
-    vapidKey: VAPID_KEY,
+    vapidKey: config ? (config.configured ? config.publicKey : "") : undefined,
     hostAllowed: pwaHostAllowed(),
     secure: typeof window !== "undefined" && window.isSecureContext === true,
     serviceWorker: serviceWorkerSupported(),
@@ -73,28 +85,45 @@ async function readyRegistration() {
   return reg;
 }
 
-async function fcmToken(reg) {
-  const { getMessaging, getToken, isSupported } = await import("firebase/messaging");
-  if (!(await isSupported().catch(() => false))) throw new PushError("unsupported", "This browser can't receive push notifications.");
-  const vapid = checkVapidKey(VAPID_KEY);
-  if (!vapid.ok) throw new PushError("not-configured", currentPushSupport().message);
-  const token = await getToken(getMessaging(app), { vapidKey: vapid.key, serviceWorkerRegistration: reg });
-  if (!token) throw new PushError("no-token", "This browser didn't give us a push address. Try again.");
-  return token;
+const sameKey = (sub, key) => {
+  try {
+    const a = new Uint8Array(sub.options?.applicationServerKey || []);
+    const b = urlBase64ToUint8Array(key);
+    return a.length === b.length && a.every((x, i) => x === b[i]);
+  } catch {
+    return false;
+  }
+};
+
+/** This browser's push subscription for the server's key (a subscription made for another key is replaced). */
+async function subscription(reg) {
+  const cfg = await loadPushConfig();
+  const vapid = checkVapidKey(cfg?.configured ? cfg.publicKey : "");
+  if (!vapid.ok) throw new PushError("not-configured", currentPushSupport().message || "Push notifications aren't set up on the server yet.");
+  if (!reg.pushManager) throw new PushError("unsupported", "This browser can't receive push notifications.");
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && !sameKey(sub, vapid.key)) {
+    await sub.unsubscribe().catch(() => null); // made for Firebase Cloud Messaging or an older key
+    sub = null;
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(vapid.key) });
+  const json = sub.toJSON ? sub.toJSON() : sub;
+  if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) throw new PushError("no-token", "This browser didn't give us a push address. Try again.");
+  return { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } };
 }
 
-async function register(uid, token) {
+async function register(uid, sub) {
   const res = await callPushDevice({
     action: "register",
-    token,
+    subscription: sub,
     label: deviceLabel(navigator.userAgent, navigator.maxTouchPoints),
     platform: currentDevice().os,
   });
-  writePushState({ uid, token, id: res.id || "", at: Date.now() });
+  writePushState({ uid, token: sub.endpoint, id: res.id || "", at: Date.now(), kind: "webpush" });
   return res;
 }
 
-/** Cancels this browser's push subscription: FCM then refuses the old token, so nothing more arrives here. */
+/** Cancels this browser's push subscription: the push service then refuses it, so nothing more arrives here. */
 async function unsubscribeHere() {
   try {
     const reg = serviceWorkerSupported() ? await navigator.serviceWorker.getRegistration("/") : null;
@@ -108,6 +137,7 @@ async function unsubscribeHere() {
 /** Switch push on for this browser (call from a click). Throws PushError with a message to show. */
 export async function enablePush(uid) {
   if (!uid) throw new PushError("signed-out", "Sign in first.");
+  await loadPushConfig();
   const support = currentPushSupport();
   if (support.state !== "ok") throw new PushError(support.state, support.message);
   const permission = await askPermission();
@@ -117,38 +147,39 @@ export async function enablePush(uid) {
       : "Notifications weren't allowed, so push stays off.");
   }
   const reg = await readyRegistration();
-  let token;
+  let sub;
   try {
-    token = await fcmToken(reg);
+    sub = await subscription(reg);
   } catch (err) {
     if (err instanceof PushError) throw err;
-    console.warn("[push] token request failed:", err?.code || err?.message);
+    console.warn("[push] subscription failed:", err?.name || err?.message);
     throw new PushError("no-token", "Couldn't set up push for this browser. Check your connection and try again.");
   }
-  return register(uid, token);
+  return register(uid, sub);
 }
 
 /** Switch push off for this browser. Never throws. */
 export async function disablePush() {
   const state = readPushState();
   clearPushState();
-  if (state?.token) await callPushDevice({ action: "unregister", token: state.token }).catch((err) => console.debug("[push] unregister failed:", err?.message));
+  if (state?.token && state.kind === "webpush") await callPushDevice({ action: "unregister", endpoint: state.token }).catch((err) => console.debug("[push] unregister failed:", err?.message));
   await unsubscribeHere();
 }
 
 export async function sendTestPush(link) {
   const state = readPushState();
   if (!state?.token) throw new PushError("off", "Push is off for this browser.");
-  return callPushDevice({ action: "test", token: state.token, link });
+  return callPushDevice({ action: "test", endpoint: state.token, link });
 }
 
-/** Is this browser still registered on the server? (It removes registrations FCM reports as dead.) */
+/** Is this browser still registered on the server? (It removes registrations the push service reports as dead.) */
 export async function pushDeviceStillRegistered(uid) {
   const state = readPushState();
-  if (!pushOnFor(state, uid) || !state.id) return pushOnFor(state, uid);
+  if (!pushOnFor(state, uid)) return false;
+  if (state.kind !== "webpush") return true; // a Firebase Cloud Messaging registration: syncPushDevice moves it
   try {
-    const snap = await getDoc(doc(db, "PushDevice", state.id));
-    if (snap.exists()) return true;
+    const { registered } = await callPushDevice({ action: "status", endpoint: state.token });
+    if (registered) return true;
     clearPushState();
     return false;
   } catch {
@@ -167,7 +198,7 @@ export async function syncPushDevice(uid) {
   if (state.uid !== uid) {
     // Someone else used push on this browser: their alerts must not keep arriving here.
     clearPushState();
-    await callPushDevice({ action: "unregister", token: state.token }).catch(() => null);
+    if (state.kind === "webpush") await callPushDevice({ action: "unregister", endpoint: state.token }).catch(() => null);
     await unsubscribeHere();
     return "other-user";
   }
@@ -175,10 +206,10 @@ export async function syncPushDevice(uid) {
     await disablePush();
     return "permission-lost";
   }
-  if (!needsRefresh(state)) return "fresh";
+  if (state.kind === "webpush" && !needsRefresh(state)) return "fresh";
   const reg = await readyRegistration();
-  const token = await fcmToken(reg);
-  if (token !== state.token) await callPushDevice({ action: "unregister", token: state.token }).catch(() => null);
-  await register(uid, token);
+  const sub = await subscription(reg);
+  if (state.kind === "webpush" && sub.endpoint !== state.token) await callPushDevice({ action: "unregister", endpoint: state.token }).catch(() => null);
+  await register(uid, sub);
   return "refreshed";
 }

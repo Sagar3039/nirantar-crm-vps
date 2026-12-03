@@ -142,25 +142,13 @@ test("loader: closed shadow root, postMessage checked by window and origin, noth
   assert.ok(!/document\.(head|documentElement)\.style|document\.body\.style/.test(js), "must not touch the page's styles");
 });
 
-test("chat window: own named Firebase app, pinned CDN version on the app's major, strict parent messaging, no innerHTML", () => {
+test("chat window: no Firebase (the VPS chat API and its visitor token), strict parent messaging, no innerHTML", () => {
   const js = read("public/widget/frame.js");
-  const pkg = JSON.parse(read("package.json"));
-  const major = String(pkg.dependencies.firebase).replace(/^\D*/, "").split(".")[0];
-  const pinned = /FIREBASE_VERSION = "(\d+)\.(\d+)\.(\d+)"/.exec(js);
-  assert.ok(pinned, "pin an exact Firebase version");
-  assert.equal(pinned[1], major, "CDN Firebase major must match package.json");
-  assert.match(js, /https:\/\/www\.gstatic\.com\/firebasejs\/\$\{FIREBASE_VERSION\}/);
-  assert.match(js, /initializeApp\(\{ \.\.\.FIREBASE_CONFIG, projectId: PROJECT \}, "chat-widget"\)/);
+  assert.ok(!/gstatic\.com\/firebasejs|initializeApp|getFirestore|onSnapshot|firebase-firestore/.test(js), "Firebase-zero: no Firebase SDK in the chat window");
+  assert.match(js, /const API = `\$\{location\.origin\}\/api\/v1\/public\/chat`;/);
   assert.match(js, /e\.source !== window\.parent/);
   assert.match(js, /e\.origin !== state\.parentOrigin/);
   assert.ok(!/innerHTML/.test(js), "messages are rendered with text nodes only");
-  assert.match(js, /connectAuthEmulator/);
-  assert.match(js, /connectFirestoreEmulator/);
-  const cfg = read("src/lib/firebase.js");
-  for (const k of ["apiKey", "appId", "messagingSenderId"]) {
-    const v = new RegExp(`${k}: "([^"]+)"`).exec(cfg)[1];
-    assert.ok(js.includes(v), `frame.js ${k} differs from src/lib/firebase.js`);
-  }
   const html = read("public/widget/frame.html");
   assert.match(html, /<html lang="en">/);
   assert.match(html, /role="log" aria-live="polite"/);

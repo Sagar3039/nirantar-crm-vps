@@ -1,33 +1,15 @@
 /**
  * Inasuitcase website chat window. Runs in the iframe /widget/chat.js adds (or opened directly, e.g. to test a widget).
- * Plain JS + the Firebase JS SDK from the official CDN, loaded only once the visitor has a chat. It uses its own
- * named Firebase app ("chat-widget"), so it never shares a sign-in with the CRM when both are open in one browser.
+ * Plain JS, no Firebase (Firebase-zero): the chat API on the VPS (/api/v1/public/chat, docs/vps/APPS.md) signs its
+ * own visitor tokens and is polled for new messages.
  *
- * Flow: GET /config -> (pre-chat form) -> POST /start (custom token, uid "chat_<sessionId>") -> sign in ->
- * live messages from ChatSession/{id}/messages (Firestore rules let only this visitor read them) -> POST /message.
- * The chat (session id + resume key, last read time) is remembered per widget in localStorage.
- * ?emu=1 talks to the local emulators (auth 9099, firestore 8080, functions 5001); ?project= overrides the project.
+ * Flow: GET /config -> (pre-chat form) -> POST /start (visitor token, uid "chat_<sessionId>") -> GET /messages
+ * (polled) -> POST /message. The chat (session id + resume key, token, last read time) is remembered per widget in
+ * localStorage.
  */
-const FIREBASE_VERSION = "12.18.0"; // same major as "firebase" in package.json
-const CDN = `https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}`;
-// The public web config from src/lib/firebase.js (not secret: it only identifies the project).
-const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyBmFgASt1Oiv1MIRoja3FTrH6tSZBqW2Uo",
-  authDomain: "nirantarcrm.firebaseapp.com",
-  projectId: "nirantarcrm",
-  storageBucket: "nirantarcrm.firebasestorage.app",
-  messagingSenderId: "845224610581",
-  appId: "1:845224610581:web:1a63d45388bafa57db371c",
-};
 const NS = "nirantar-chat";
 const params = new URLSearchParams(location.search);
 const WIDGET_ID = /^[A-Za-z0-9_-]{1,128}$/.test(params.get("w") || "") ? params.get("w") : "";
-const EMU = params.get("emu") === "1";
-const PROJECT = (params.get("project") || (EMU ? "demo-nirantar" : FIREBASE_CONFIG.projectId)).replace(/[^a-z0-9-]/gi, "");
-// backend=vps: the chat API on the VPS, which signs its own visitor tokens (no Firebase sign-in) and is polled for
-// new messages (docs/vps/APPS.md).
-// Firebase-zero: always (old snippets without backend=vps too).
-const VPS = true;
 const API = `${location.origin}/api/v1/public/chat`;
 const POLL_MS = 3000;
 const EMBEDDED = window.parent !== window;
@@ -175,7 +157,7 @@ async function api(path, body, withAuth = false, retried = false) {
   return data || {};
 }
 
-/** VPS mode: the same small surface the chat uses from the Firebase SDK, backed by the VPS visitor token. */
+/** The small sign-in surface the chat uses, backed by the VPS visitor token. */
 function vpsClient() {
   const key = `${STORE_KEY}:token`;
   let token = null;
@@ -197,39 +179,8 @@ function vpsClient() {
 }
 
 async function firebase() {
-  if (state.fb) return state.fb;
-  if (VPS) {
-    state.fb = vpsClient();
-    return state.fb;
-  }
-  if (!state.fbLoading) {
-    state.fbLoading = (async () => {
-      const [appMod, authMod, fsMod] = await Promise.all([
-        import(`${CDN}/firebase-app.js`),
-        import(`${CDN}/firebase-auth.js`),
-        import(`${CDN}/firebase-firestore.js`),
-      ]);
-      const app = appMod.getApps().find((a) => a.name === "chat-widget") || appMod.initializeApp({ ...FIREBASE_CONFIG, projectId: PROJECT }, "chat-widget");
-      let auth;
-      try {
-        auth = authMod.initializeAuth(app, { persistence: [authMod.indexedDBLocalPersistence, authMod.browserLocalPersistence, authMod.inMemoryPersistence] });
-      } catch {
-        auth = authMod.getAuth(app);
-      }
-      const db = fsMod.getFirestore(app);
-      if (EMU) {
-        authMod.connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
-        fsMod.connectFirestoreEmulator(db, "127.0.0.1", 8080);
-      }
-      state.fb = { auth, db, authMod, fsMod };
-      return state.fb;
-    })().catch((err) => {
-      state.fbLoading = null;
-      console.warn("[chat] could not load Firebase:", err);
-      throw Object.assign(new Error("The chat couldn't load. Check your connection and try again."), { status: 0 });
-    });
-  }
-  return state.fbLoading;
+  if (!state.fb) state.fb = vpsClient();
+  return state.fb;
 }
 
 /** Signs back in to the remembered chat. Returns false when that chat is gone (it is then forgotten). */
@@ -298,23 +249,7 @@ function subscribeVps() {
 
 function subscribe() {
   if (state.unsub) state.unsub();
-  if (VPS) return subscribeVps();
-  const { db, fsMod } = state.fb;
-  const q = fsMod.query(fsMod.collection(db, "ChatSession", state.saved.id, "messages"), fsMod.orderBy("created_at"), fsMod.limitToLast(100));
-  state.unsub = fsMod.onSnapshot(
-    q,
-    (snap) => {
-      for (const ch of snap.docChanges()) {
-        if (ch.type !== "removed") state.messages.set(ch.doc.id, { id: ch.doc.id, ...ch.doc.data() });
-      }
-      renderMessages();
-      updateUnread();
-    },
-    (err) => {
-      console.warn("[chat] listener stopped:", err?.code || err);
-      showNotice("We lost the connection to this chat. Reload the page to reconnect.", true);
-    }
-  );
+  return subscribeVps();
 }
 
 function seenSoon(force = false) {

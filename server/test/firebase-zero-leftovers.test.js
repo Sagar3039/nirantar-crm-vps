@@ -619,3 +619,13 @@ test("Outlook inbox sync: Graph delta link as the cursor", async () => {
   assert.equal(await sync.runOnce(), 1);
   assert.match(mailCalls.filter((c) => c.url.includes("/messages/delta")).at(-1).url, /deltatoken=abc/);
 });
+
+test("push switches: the same groups and rules as functions/src/push/prefs.js", async () => {
+  const fb = require("../../functions/src/push/prefs.js");
+  const { PUSH_GROUPS, pushBlockedReason, pushGroupOf } = await import("../src/push/index.js");
+  assert.deepEqual(PUSH_GROUPS, fb.PUSH_GROUPS);
+  for (const t of ["new_lead", "invoice_paid", "deal_won", "sms_in", "something_else", "task_due"]) assert.equal(pushGroupOf(t), fb.pushGroupOf(t), t);
+  for (const u of [null, { status: "pending" }, { status: "active", notifications: { in_app: false } }, { status: "active", notifications: { push: false } }, { status: "active" }]) {
+    assert.equal(pushBlockedReason(u, "new_lead"), fb.pushBlockedReason(u, "new_lead"));
+  }
+});

@@ -55,7 +55,6 @@ const me = () => ({ uid: auth.currentUser?.uid || null, name: auth.currentUser?.
 // Sub-accounts on the VPS (VITE_MARKETING_BACKEND=postgres, src/lib/marketingApi.js): rows and files live there; ids
 // read from it are remembered (pgOwnerOf), so the by-id helpers below know where to send a change.
 const onPg = (id, doc = null) => doc?.backend === "postgres" || Boolean(pgOwnerOf(id));
-const notOnVps = () => { throw new Error("This Media Storage option isn't available on the new server yet."); };
 
 export async function listMediaFiles(accountId) {
   if (usesPgMarketing(accountId)) return (await pgMediaLibrary(accountId)).files;
@@ -305,7 +304,8 @@ export const importFromCanva = (accountId, designIds, format, folder) => mediaCa
 export const disconnectSource = (accountId, provider) => mediaCall(accountId, `${provider}_disconnect`);
 /** Platform Settings > Media Storage apps (platform admin): "platform_apps" | "platform_apps_save". No sub-account. */
 export const mediaPlatformApps = (action, data = {}) => call("mediaLibrary", { action, ...data });
-export const zipMedia = (accountId, { fileIds = [], folderIds = [] }) => (usesPgMarketing(accountId) ? Promise.resolve().then(notOnVps) : call("mediaZip", { accountId, fileIds, folderIds }));
+/** "Download as zip": the VPS streams the chosen files (server/src/files/mediaZip.js) -> { url, file_name, size_bytes, files, missing }. */
+export const zipMedia = (accountId, { fileIds = [], folderIds = [] }) => call("mediaZip", { accountId, fileIds, folderIds });
 
 /**
  * Replace: the new file is uploaded to media/_replace/, then the server copies it over the original object, keeping

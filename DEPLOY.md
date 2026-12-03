@@ -1003,27 +1003,24 @@ visitor pages (checkout, booking, forms, portal) and never on a host that is not
 People install from **Mobile App** in a sub-account (Android / computer: an Install button; iPhone: Share > Add to Home
 Screen steps).
 
-Functions: `pushDevice` (callable, us-west1: registers / removes a browser, sends a test) and `pushOnNotificationWrite`
-(Firestore trigger on `Notification`, us-central1: every new bell entry is pushed to its owner's devices, following
-their switches in Notifications > preferences). Collection `PushDevice` (server-only, the owner may read their own).
-Without the web push key below, everything else works and the "Push on this device" switch stays off with a clear
+Push is standard Web Push (VAPID) from the VPS (`server/src/push`, docs/vps/FIREBASE_ZERO.md): the
+`pushDevice` callable (`POST /v1/callables/pushDevice`: config / register / unregister / status / test) keeps the
+browsers in `push_subscriptions`, and the worker pushes every new bell entry (`staff_notifications`) to its owner's
+browsers, following their switches in Notifications > preferences. Firebase Cloud Messaging is not used any more.
+Without the VAPID keys below, everything else works and the "Push on this device" switch stays off with a clear
 message (fail closed).
 
 ### Switching push on (owner)
 
-1. **FCM API.** Firebase console -> Project settings -> Cloud Messaging: "Firebase Cloud Messaging API (V1)" must say
-   Enabled (if not, follow its link to Google Cloud console and enable it).
-2. **Web push key.** Same page -> Web configuration -> Web Push certificates -> **Generate key pair**. Copy the
-   **Key pair** value (the public key: 87 characters, starts with `B`). The private key is never needed here.
-3. **Build** with `VITE_FCM_VAPID_KEY=<key pair>` (in `.env.production` or the deploy shell) and deploy hosting. It is
-   a public key: it is meant to be in the bundle.
-4. **Deploy** the rules (`firebase deploy --only firestore:rules`: `PushDevice`, agency mobile-app fields) and the
-   functions `pushDevice`, `pushOnNotificationWrite` and `accountDeletion` (a deleted login's push devices are removed),
-   in batches as usual (`scripts/deploy.sh --project-id nirantarcrm --functions pushDevice,pushOnNotificationWrite,accountDeletion`).
-5. **Browser API key restrictions.** If the web API key is restricted (Google Cloud console -> APIs & Services ->
-   Credentials), allow **Firebase Installations API** and **FCM Registration API**, or switching push on fails with
-   "Couldn't set up push for this browser".
-6. **Check:** open the app -> Notifications -> Alerts on this device -> **Push on this device** -> allow -> **Send a test
+1. **Keys.** `deploy/vps/init-secrets.sh` adds `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (a P-256 pair, made once per
+   environment) and `VAPID_SUBJECT` (`mailto:` of the platform owner; set `VAPID_CONTACT=you@domain` before running it,
+   or edit the line) to `/etc/nirantar/api.env` and `staging-api.env`. By hand: `cd server && npm run vapid:keys`.
+   Never commit them; keep them (a new public key makes every browser switch push on again).
+2. **Restart** the api + worker containers so they read the keys. The browser fetches the public key from the API; no
+   build setting is needed (`VITE_FCM_VAPID_KEY` is not used any more).
+3. Browsers that had push on with Firebase Cloud Messaging are moved to Web Push by themselves the next time the app
+   starts (same permission, no click).
+4. **Check:** open the app -> Notifications -> Alerts on this device -> **Push on this device** -> allow -> **Send a test
    notification**.
 
 Notes:

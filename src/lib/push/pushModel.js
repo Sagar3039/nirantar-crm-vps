@@ -1,19 +1,29 @@
 /**
  * Push notifications in the browser, the pure parts (tests import this file; no Firebase, no React).
  *
- *   checkVapidKey(key)      is VITE_FCM_VAPID_KEY a web push public key? (fail closed: no key, no push)
+ *   checkVapidKey(key)      is the server's VAPID key (VAPID_PUBLIC_KEY, server/src/push) a web push public key?
+ *                           (fail closed: no key, no push)
+ *   urlBase64ToUint8Array   the key as PushManager.subscribe wants it
  *   pushSupport(env)        can this browser get push right now, and if not, what to tell the person
- *   push state (localStorage "nirantar_push_device"): { uid, token, id, at } - the FCM token this browser registered,
+ *   push state (localStorage "nirantar_push_device"): { uid, token, id, at, kind } - the push subscription endpoint
+ *                           this browser registered (kind "webpush"; older states are Firebase Cloud Messaging tokens),
  *                           for whom, and when (re-registered every few days so the server can drop dead devices)
  *   PUSH_GROUPS             which bell types each per-event switch covers. Must match functions/src/push/prefs.js
- *                           (tests/pwa.test.js compares them).
+ *                           and server/src/push/index.js (tests/pwa.test.js compares them).
  */
+
+/** base64url -> Uint8Array (PushManager.subscribe applicationServerKey). */
+export function urlBase64ToUint8Array(value) {
+  const s = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(s + "=".repeat((4 - (s.length % 4)) % 4));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
 
 export const PUSH_STATE_KEY = "nirantar_push_device";
 export const REFRESH_AFTER_MS = 3 * 24 * 3600 * 1000;
 
 /**
- * The VAPID public key from Firebase console > Project settings > Cloud Messaging > Web Push certificates: an
+ * The VAPID public key the server hands out (pushDevice { action: "config" }; VAPID_PUBLIC_KEY on the VPS): an
  * uncompressed P-256 point, 65 bytes, base64url (87 characters, starting with "B").
  */
 export function checkVapidKey(key) {
@@ -25,6 +35,7 @@ export function checkVapidKey(key) {
 
 /**
  * env: { vapidKey, secure, serviceWorker, pushManager, notification, os, installed, permission, hostAllowed }
+ *   vapidKey undefined = not loaded from the server yet (not judged; enablePush checks it once loaded)
  * Returns { state, message }:
  *   ok                 push can be switched on
  *   not-configured     no (valid) web push key in this build
@@ -35,13 +46,13 @@ export function checkVapidKey(key) {
  *   denied             the person blocked notifications for this site
  */
 export function pushSupport(env = {}) {
-  const vapid = checkVapidKey(env.vapidKey);
+  const vapid = env.vapidKey === undefined ? { ok: true } : checkVapidKey(env.vapidKey);
   if (!vapid.ok) {
     return {
       state: "not-configured",
       message: vapid.reason === "missing"
-        ? "Push notifications aren't set up for this app yet: the web push key (VITE_FCM_VAPID_KEY) is missing. Ask your platform admin to add it."
-        : "Push notifications aren't set up correctly: the web push key (VITE_FCM_VAPID_KEY) isn't valid. Ask your platform admin to check it.",
+        ? "Push notifications aren't set up on the server yet: the web push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY) are missing. Ask your platform admin to add them."
+        : "Push notifications aren't set up correctly: the server's web push key (VAPID_PUBLIC_KEY) isn't valid. Ask your platform admin to check it.",
     };
   }
   if (env.hostAllowed === false) return { state: "host", message: "Push notifications only work on the app's main address, not on this domain." };
@@ -67,7 +78,7 @@ export function parsePushState(raw) {
   }
   if (!o || typeof o !== "object") return null;
   if (typeof o.uid !== "string" || !o.uid || typeof o.token !== "string" || !o.token) return null;
-  return { uid: o.uid, token: o.token, id: typeof o.id === "string" ? o.id : "", at: Number(o.at) || 0 };
+  return { uid: o.uid, token: o.token, id: typeof o.id === "string" ? o.id : "", at: Number(o.at) || 0, kind: o.kind === "webpush" ? "webpush" : "fcm" };
 }
 
 function storage() {

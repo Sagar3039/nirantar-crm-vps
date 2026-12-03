@@ -1,38 +1,25 @@
-import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
-import { startAppCheck } from './appCheck.js';
+import app, { firebaseConfig, useEmulator } from './firebaseApp.js';
 
-const useEmulator = typeof import.meta !== 'undefined' && import.meta.env?.VITE_USE_FIREBASE_EMULATOR === 'true';
-
-// Exported so the member portal can start its own, separately signed-in app (src/lib/portalFirebase.js).
-export const firebaseConfig = {
-  apiKey: "AIzaSyBmFgASt1Oiv1MIRoja3FTrH6tSZBqW2Uo",
-  authDomain: "nirantarcrm.firebaseapp.com",
-  // Emulator runs can use a "demo-" project id so nothing can ever reach the live project.
-  projectId: (useEmulator && import.meta.env?.VITE_FIREBASE_PROJECT_ID) || "nirantarcrm",
-  messagingSenderId: "845224610581",
-  appId: "1:845224610581:web:1a63d45388bafa57db371c",
-  measurementId: "G-J9LMF5MLVZ"
-};
-
-const app = initializeApp(firebaseConfig);
-startAppCheck(app); // does nothing unless the build has VITE_APPCHECK_SITE_KEY
-
+/*
+ * Firebase-zero (docs/vps/FIREBASE_ZERO.md): Firebase is used for Authentication only (sign-in and ID tokens).
+ * Callables go to the VPS (src/lib/callable.js ignores `functions`), files to the VPS file store
+ * (src/lib/storageUpload.js), browser push is Web Push from the VPS (src/lib/push/pushClient.js).
+ */
+export { firebaseConfig };
 export const auth = getAuth(app);
-export const db = getFirestore(app);
-// Firebase-zero (docs/vps/FIREBASE_ZERO.md): Firebase is used for Authentication only. Callables go to the VPS
-// (src/lib/callable.js ignores this argument), files to the VPS file store (src/lib/storageUpload.js). `functions` stays
-// exported as a placeholder so the many `httpsCallable(functions, name)` call sites keep their shape.
+// `functions` stays exported as a placeholder so the `httpsCallable(functions, name)` call sites keep their shape.
 export const functions = null;
+// Not set up here: the screens the Firestore port has not moved yet read `db` through this re-export
+// (src/lib/firestoreLegacy.js, tests/firebase-zero-guard.test.js).
+export { db } from './firestoreLegacy.js';
 
-// Only connect to emulators if explicitly requested via environment variable
+// Only connect to the emulator if explicitly requested via environment variable
 if (useEmulator) {
   try {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-    connectFirestoreEmulator(db, '127.0.0.1', 8080);
   } catch (err) {
-    console.warn("Could not connect to Firebase emulators:", err);
+    console.warn("Could not connect to the Auth emulator:", err);
   }
 }
 

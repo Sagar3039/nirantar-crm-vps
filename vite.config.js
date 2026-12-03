@@ -53,15 +53,12 @@ export default defineConfig(({ command, mode }) => {
       rollupOptions: {
         output: {
           // Only group what every page needs (React + core Firebase). Everything else - charts, lodash,
-          // date-fns, editors, resizable panels, Firebase Storage - is left to Rollup so it lands in the
+          // date-fns, editors, resizable panels - is left to Rollup so it lands in the
           // chunk of the page that uses it and is never downloaded up front.
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
             const n = id.replace(/\\/g, '/');
             if (/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|@remix-run\/router)\//.test(n)) return 'vendor-react';
-            if (/node_modules\/(@firebase\/storage|firebase\/storage)\//.test(n)) return undefined;
-            // Push (Cloud Messaging + Installations) loads only when someone switches push on for a device.
-            if (/node_modules\/(@firebase\/(messaging|installations)|firebase\/(messaging|installations))\//.test(n)) return undefined;
             if (/node_modules\/(@firebase|firebase|re2js|idb)\//.test(n)) return 'vendor-firebase';
             return undefined;
           },
