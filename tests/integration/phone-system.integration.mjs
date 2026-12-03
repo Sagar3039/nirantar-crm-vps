@@ -192,7 +192,9 @@ mock.callables.getTwilioStatus = () => ({ connected: true, account_sid_masked: '
 mock.callables.getTwilioNumbers = () => ({ all: [{ phone_number: '+15550001111' }], receiving: { '+15550001111': 'ok' } });
 await mount('fb1');
 check('the VPS page never called a Firebase phone callable', fbCalls.length === 0, fbCalls.join(','));
-check('Firebase sub-account: no VPS request', requests.length === before, JSON.stringify(requests.slice(before)));
+// Tenancy is VPS-only (firebase-zero-tenancy): the sub-account document itself is read there; nothing phone-related is.
+const phoneRequests = requests.slice(before).filter((r) => !(r.method === 'GET' && r.path === '/v1/accounts/fb1'));
+check('Firebase sub-account: no VPS phone request', phoneRequests.length === 0, JSON.stringify(phoneRequests));
 check('Firebase sub-account: old badge, no buy / release / call handling', /Receiving texts/.test(text()) && !btn('Buy number') && !btn('Save call handling') && Boolean(btn('Save Voice Settings')));
 await unmount();
 

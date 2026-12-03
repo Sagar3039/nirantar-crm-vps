@@ -18,6 +18,7 @@
  *   POST /v1/accounts/:a/jobs/contacts | /jobs/tags | /jobs/:id/cancel   callables.bulkJobs / controlBulkAction
  *   GET  /v1/me/running-bulk-actions                   { actions: [] }
  *   GET  /v1/accounts/:a (sub-account)                 store SubAccount/:a
+ *   PATCH /v1/accounts/:a/settings                     merged into store SubAccount/:a (__remove deletes)
  * Anything else: 404 (recorded in `unknown`).
  */
 export function installVpsFakeApi({ mock, backendEnv, effectiveEnv, accounts = ["acc1"] }) {
@@ -57,6 +58,15 @@ export function installVpsFakeApi({ mock, backendEnv, effectiveEnv, accounts = [
       const a = decodeURIComponent(m[1]);
       const rest = m[2] || "";
       if (rest === "" && method === "GET") return json({ subAccount: { id: a, ...(mock.store.get(`SubAccount/${a}`) || {}) }, ...(mock.store.get(`SubAccount/${a}`) || {}) });
+      if (rest === "/settings" && method === "PATCH") { // writeSubAccount (tenancy on the VPS): the fields, __remove deletes
+        const key = `SubAccount/${a}`;
+        const next = { ...(mock.store.get(key) || {}) };
+        for (const [k, v] of Object.entries(body || {})) if (k !== "__remove") next[k] = v;
+        for (const k of body?.__remove || []) delete next[k];
+        mock.store.set(key, next);
+        mock.notifyListeners?.();
+        return json({ subAccount: { id: a, ...next } });
+      }
       if (rest === "/contacts/ids") {
         // "Select All N": every live contact of the sub-account, newest first (the list filter is not applied here)
         const ids = docsOf("Contact", a).filter((c) => !c.deleted_at).sort((x, y) => String(y.created_date || y.created_at || "").localeCompare(String(x.created_date || x.created_at || ""))).map((c) => c.id);
