@@ -47,9 +47,11 @@ import { pgStartDealsJob } from "@/lib/opportunitiesApi";
 import { dealsJobBody } from "@/lib/opportunitiesApiModel";
 import * as contactsApi from "@/lib/contactsApi";
 import { pgWriter } from "@/lib/contactsWriteModel";
+import { queryContactIds } from "@/lib/contactsServer";
+import { serverSpec } from "@/lib/contactListQuery";
 import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
-import { vpsAdd, vpsDelete, vpsList, vpsRequest, vpsUpdate, vpsWatch } from "@/lib/vpsRecords";
+import { vpsList, vpsRequest, vpsWatch } from "@/lib/vpsRecords";
 import { confirmAction } from "@/components/app/confirm";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
@@ -69,7 +71,7 @@ import { forgetContactCount } from "@/lib/contactsData";
 import { filterContacts, sortContacts } from "@/lib/contactListLocal";
 import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
-import { jobFiltersFor, pgAccountTags, pgContactIds, pgContactsByIds, pgContactsByKeys, pgCountContacts, pgDownloadExport, pgListAssignees, pgStartContactsJob } from "@/lib/contactsApi";
+import { jobFiltersFor, pgAccountTags, pgContactsByIds, pgContactsByKeys, pgCountContacts, pgDownloadExport, pgListAssignees, pgStartContactsJob } from "@/lib/contactsApi";
 
 // Every read and write of this page goes to the VPS API (Firebase is used for sign-in only): contacts through
 // contactsApi (keyset pages, jobs), smart lists / workflows / pipelines / custom fields through vpsRecords with the
@@ -720,7 +722,7 @@ export default function AccountContacts() {
     if (selectingAll) return;
     setSelectingAll(true);
     try {
-      const { ids = [], total = 0 } = await pgContactIds(accountId, listSpec);
+      const { ids = [], total = 0 } = await queryContactIds(accountId, serverSpec(listSpec));
       setSelected(ids);
       setSelectAllAcrossPages(true);
       if (ids.length < total) toast.warning(`The first ${ids.length.toLocaleString()} of ${total.toLocaleString()} contacts are selected.`);
@@ -807,12 +809,13 @@ export default function AccountContacts() {
   const exportOnServer = async () => {
     if (exportingRef.current) return;
     const filters = selected.length > 0 ? null : jobFiltersFor(listSpec);
-    if (selected.length === 0 && !filters) return toast.error("This list's filter conditions can't be exported on the server yet. Select the contacts (Select All) and export them.");
+    // A hand-picked list (saved contact ids) is exported by its ids.
+    const listIds = selected.length === 0 && !filters ? (await queryContactIds(accountId, serverSpec(listSpec))).ids || [] : null;
     if (filters?.none) return toast.error("No contacts to export");
     exportingRef.current = true;
     const id = toast.loading("Starting the export…");
     try {
-      const res = await pgStartContactsJob(accountId, selected.length > 0 ? { op: "export", ids: selected } : { op: "export", filters });
+      const res = await pgStartContactsJob(accountId, selected.length > 0 ? { op: "export", ids: selected } : listIds ? { op: "export", ids: listIds } : { op: "export", filters });
       if (!res.total) {
         toast.error("No contacts to export", { id });
         return;

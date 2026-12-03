@@ -16,7 +16,7 @@ WhatsApp sending (`bulk-messaging`) and the companies redesign; those rows say s
 | **S-conv** | `server/test/conversations.test.js` | sends, DND, voice webhooks (incl. the new calls DND test) |
 | **S-*name*** | `server/test/<name>.test.js` | other existing server suites |
 | **P-parity** | `tests/integration/contacts-parity.integration.mjs` | the real pages in jsdom **against the real API + PostgreSQL** (44 checks, every one reads the database back, and no Firestore read / callable is allowed); part of `npm run test:pages` |
-| **P-large** | `tests/integration/contacts-large.integration.mjs` | the Contacts list and contact page of an 8,000-contact sub-account against the real API + PostgreSQL (19 checks: paging, views, search, sort, Select All, export and bulk delete jobs, "5,500 / 8,000" prev / next, no Firebase use) |
+| **P-large** | `tests/integration/contacts-large.integration.mjs` | (from main, filters agent) the Contacts list of an 8,000-contact sub-account against the real API + PostgreSQL |
 | **P-*name*** | `tests/integration/<name>.integration.mjs` | other page tests (mocked backends) |
 | **U-parity** | `tests/contacts-parity-model.test.js` | pure helpers (columns, "Unsaved changes", export filters); part of `npm test` |
 
@@ -149,9 +149,10 @@ Every account is treated as a VPS account. The pages and files of this area now 
 Firestore / Firebase Storage / callable fallbacks were removed from:
 
 - `src/pages/account/AccountContacts.jsx`: list always paged from the API (no Firestore list, no `contactsQuery`
-  callable), smart lists / workflows / pipelines / custom fields / sub-account via `vpsRecords` with the page's
+  callable), smart lists (`smartListsApi`, merged from main) / workflows / pipelines / custom fields / sub-account via the VPS with the page's
   sub-account, Select All via `GET /contacts/ids`, team via `GET /assignees`, tags via `GET /tags`, export always the
-  server job, create-opportunities via `/jobs/opportunities`, review requests via `/v1/callables/sendReviewRequest`
+  server job (filters incl. smart-list conditions go to the server filter engine; a hand-picked list by its ids),
+  create-opportunities via `/jobs/opportunities`, review requests via `/v1/callables/sendReviewRequest`
   on the VPS, duplicate check via `/contacts/by-keys`.
 - `src/pages/account/ContactDetail.jsx`: contact, live updates, neighbours, notes, tasks, documents (VPS file store,
   no Firebase Storage), payments, snippets, appointments (`calendarsApi`), workflows (enroll / stop / retry routes),
@@ -165,9 +166,8 @@ Fallbacks NOT removed (outside the files changed here, or owned by another agent
 - shared libs with a Firestore branch chosen by the backend flag: `src/lib/contactsWrite.js`, `contactsData.js`,
   `contactsServer.js` (contactsQuery callable), `accountStats.js` (non-VPS branches), `crmApi.js`,
   `bulkActions.js`, `backgroundImport.js`, `firestoreCrud.js`, `hooks/useAccountTags.js`, `appointmentsStore.js`;
-- child components: `BulkTagModal.jsx` (reads SubAccount from Firestore for tag colours), `tabs/SmartListsView.jsx`
-  (firestoreCrud + `contactsQuery` counts + `crmListAssignees`), `tabs/DuplicatesView.jsx` (`contactsQuery`
-  duplicates), `tabs/RecycleBinView.jsx` (via contactsWrite), `tasks/GHLTasksView.jsx`, `ImportWizard.jsx`,
+- child components (check their current state on main, the filters agent moved some): `BulkTagModal.jsx` (reads
+  SubAccount from Firestore for tag colours), `tabs/SmartListsView.jsx`, `tabs/DuplicatesView.jsx`, `tabs/RecycleBinView.jsx` (via contactsWrite), `tasks/GHLTasksView.jsx`, `ImportWizard.jsx`,
   `CompaniesView.jsx` (companies redesign);
 - the conversation panel / composer (`sendSmsMessage`, `sendEmail`, `useTwilioNumbers`, `useConversationSender`:
   agent conversations-ux), `ContactOpportunities.jsx`, `ContactContracts.jsx`, `AiInsightCard.jsx`.

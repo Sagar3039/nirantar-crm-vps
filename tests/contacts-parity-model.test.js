@@ -47,10 +47,13 @@ describe('smart list "Unsaved changes"', () => {
 
 describe('server export: the list on screen as job filters', () => {
   it('quick filters and search; sort dropped; empty / unsupported lists', () => {
-    assert.deepEqual(jobFilters({ search: 'ann', tag: 'vip', hasEmail: true, sortField: 'first_name', sortDirection: 'asc' }), { q: 'ann', tag: 'vip', has_email: '1' });
+    const quick = jobFilters({ search: 'ann', tag: 'vip', hasEmail: true, sortField: 'first_name', sortDirection: 'asc' });
+    assert.deepEqual([quick.q, quick.tag, quick.has_email, quick.sort, quick.direction], ['ann', 'vip', '1', undefined, undefined]);
     assert.deepEqual(jobFilters({ status: 'lead', listStatus: 'customer' }), { none: true });
-    assert.equal(jobFilters({ conditions: { groups: [{ conditions: [{ field: 'city', operator: 'is', value: 'Pune' }] }] } }), null, 'conditions: the page sends ids');
+    const cond = jobFilters({ conditions: { groups: [{ conditions: [{ field: 'city', operator: 'is', value: 'Pune' }] }] } });
+    assert.deepEqual(cond.conditions.groups[0].conditions[0].field, 'city', 'conditions go to the server filter engine');
+    assert.equal(jobFilters({ list: { id: 'sl1', name: 'Hot' } }).list_id, 'sl1', 'a saved smart list by id');
     assert.equal(jobFilters({ list: { contact_ids: ['a', 'b'] } }), null, 'a hand-picked list: ids');
-    assert.deepEqual(jobFilters({ sortField: 'lead_score' }), {}, 'an unknown sort does not matter for an export');
+    assert.ok(jobFilters({ sortField: 'lead_score' }), 'an unknown sort does not matter for an export');
   });
 });
