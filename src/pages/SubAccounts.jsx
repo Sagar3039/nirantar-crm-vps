@@ -1,4 +1,4 @@
-import { createSubAccountApi } from "@/lib/billingApi";
+import { createSubAccount, adoptLateSubAccounts, withVpsBornSubAccounts } from "@/lib/subAccountCreate";
 import { listSnapshots, deploySnapshot, describeDeploy } from "@/lib/snapshotsApi";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { useState, useEffect } from "react";
@@ -156,6 +156,7 @@ export default function SubAccounts() {
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [createdCredentials, setCreatedCredentials] = useState(null);
+  const [lastCreated, setLastCreated] = useState(null); // the "add a phone number" nudge after a create
   const [copiedPassword, setCopiedPassword] = useState(false);
   // Optional snapshot loaded into a new sub-account right after it is created.
   const [snapshotOptions, setSnapshotOptions] = useState({ loading: false, items: [], error: "" });
@@ -180,8 +181,16 @@ export default function SubAccounts() {
         const agSnap = await getDocs(collection(db, "Agency")).catch(() => ({ docs: [] }));
         setAgencies((agSnap.docs || []).map((d) => ({ id: d.id, ...d.data() })));
       }
-      const data = await _listDocs("SubAccount", "-created_date", 150, user);
+      const fsList = await _listDocs("SubAccount", "-created_date", 150, user);
+      // sub-accounts on the VPS show their VPS state; ones created there without a Firebase copy are added
+      const data = await withVpsBornSubAccounts(fsList, { agencyId: user?.isPlatformAdmin ? (activeAgencyId || null) : null });
       setAccounts(data);
+      // safety net: one somebody still created on Firebase moves onto the VPS when it is empty
+      if (user?.isPlatformAdmin || user?.isAgencyOwner) {
+        adoptLateSubAccounts(fsList).then((r) => {
+          if (r.adopted.length) toast.success(`${r.adopted.length} new sub-account${r.adopted.length === 1 ? " was" : "s were"} moved onto the new servers.`);
+        });
+      }
     } catch (err) {
       console.error("Failed to load subaccounts:", err);
     } finally {
@@ -212,6 +221,45 @@ export default function SubAccounts() {
     }
   };
   const openEdit = (a) => { setForm({...a}); setEditing(a.id); setShowForm(true); };
+
+  /**
+   * Creates a sub-account (on the VPS: src/lib/subAccountCreate.js), sets up its owner login and loads the chosen
+   * snapshot. -> the created sub-account, or null (an error toast was shown). Used by the create wizard too.
+   */
+  const createAndSetUp = async ({ form: f, agencyId, snapshotId = "", snapshotName = "Snapshot" }) => {
+    const cleanEmail = String(f.email || f.owner_email || "").trim().toLowerCase();
+    const cleanForm = stripLegacyOwnerEmail({ ...f, email: cleanEmail, owner_email: cleanEmail });
+    // Created server-side so the plan's sub-account limit cannot be bypassed; live on the VPS at once.
+    const created = await createSubAccount({ agencyId, account: cleanForm, isPlatformAdmin: Boolean(user?.isPlatformAdmin) });
+    for (const w of created.warnings || []) toast.warning(w);
+    let assignResult = null;
+    if (created.mirrored !== false && cleanEmail) {
+      // The Firebase login of the owner (Firestore copy + Firebase Auth), as before; the VPS set up their access already.
+      if (!created.onVps) await _updateDoc("SubAccount", created.id, { owner_email: cleanEmail, email: cleanEmail }).catch(() => {});
+      assignResult = await assignSubAccountOwnerAfterSave(created.id, cleanForm);
+      if (assignResult?.uid && !created.onVps) {
+        await _updateDoc("SubAccount", created.id, { owner_uid: assignResult.uid, owner_email: cleanEmail, email: cleanEmail }).catch(() => {});
+      }
+    } else if (created.owner?.isNew) {
+      toast.success(created.owner.emailSent ? `An invitation to sign in was e-mailed to ${cleanEmail}.` : `Owner added; the invitation e-mail could not be sent to ${cleanEmail}.`);
+    }
+    if (cleanEmail === user?.email?.toLowerCase() && typeof refreshUserProfile === "function") await refreshUserProfile();
+    if (assignResult?.isNew && assignResult?.tempPassword) {
+      setCreatedCredentials({ accountName: cleanForm.name, email: cleanEmail, tempPassword: assignResult.tempPassword, emailSent: assignResult.emailSent });
+    }
+    toast.success("Sub-account created successfully");
+    if (snapshotId) {
+      try {
+        const res = await deploySnapshot(agencyId, snapshotId, created.id, "skip");
+        toast.success(`Loaded "${snapshotName}" into ${cleanForm.name}: ${describeDeploy(res)}.`);
+      } catch (deployErr) {
+        // The sub-account exists either way; say so, and how to retry.
+        toast.error(`${cleanForm.name} was created, but "${snapshotName}" could not be loaded: ${deployErr?.message || "unknown error"}. Deploy it again from Account Snapshots.`);
+      }
+    }
+    setLastCreated(created);
+    return created;
+  };
 
   const handleSave = async () => {
     if (!form.name?.trim()) {
@@ -266,40 +314,8 @@ export default function SubAccounts() {
         }
         toast.success("Sub-account updated successfully");
       } else {
-        const cleanForm = stripLegacyOwnerEmail({ ...form, email: cleanEmail, owner_email: cleanEmail });
-        // Created server-side so the plan's sub-account limit cannot be bypassed.
-        const created = await createSubAccountApi({ agencyId: targetAgencyId, account: cleanForm });
-        await _updateDoc("SubAccount", created.id, { owner_email: cleanEmail, email: cleanEmail }).catch(() => {});
-        const assignResult = await assignSubAccountOwnerAfterSave(created.id, cleanForm);
-        if (assignResult?.uid) {
-          await _updateDoc("SubAccount", created.id, {
-            owner_uid: assignResult.uid,
-            owner_email: cleanEmail,
-            email: cleanEmail,
-          }).catch(() => {});
-        }
-        if (cleanEmail === user?.email?.toLowerCase() && typeof refreshUserProfile === "function") {
-          await refreshUserProfile();
-        }
-        if (assignResult?.isNew && assignResult?.tempPassword) {
-          setCreatedCredentials({
-            accountName: form.name,
-            email: cleanEmail,
-            tempPassword: assignResult.tempPassword,
-            emailSent: assignResult.emailSent,
-          });
-        }
-        toast.success("Sub-account created successfully");
-        if (snapshotChoice) {
-          const snapName = snapshotOptions.items.find((x) => x.id === snapshotChoice)?.name || "Snapshot";
-          try {
-            const res = await deploySnapshot(targetAgencyId, snapshotChoice, created.id, "skip");
-            toast.success(`Loaded "${snapName}" into ${form.name}: ${describeDeploy(res)}.`);
-          } catch (deployErr) {
-            // The sub-account exists either way; say so, and how to retry.
-            toast.error(`${form.name} was created, but "${snapName}" could not be loaded: ${deployErr?.message || "unknown error"}. Deploy it again from Account Snapshots.`);
-          }
-        }
+        await createAndSetUp({ form: { ...form, email: cleanEmail, owner_email: cleanEmail }, agencyId: targetAgencyId, snapshotId: snapshotChoice,
+          snapshotName: snapshotOptions.items.find((x) => x.id === snapshotChoice)?.name || "Snapshot" });
       }
       setShowForm(false);
       load();

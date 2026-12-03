@@ -25,6 +25,22 @@ export const TENANCY_CALLABLES = new Set([
  */
 export const ACCOUNT_TENANCY_CALLABLES = new Set(["customSchema"]);
 /**
+ * Callables about ONE sub-account whose master is the VPS once that sub-account is there: pause / resume / delete /
+ * undo (subAccountLifecycle, data.accountId) and snapshot deploys into it (snapshots deploy: targetSubAccountId,
+ * deploy_many: every targetSubAccountIds entry). -> the sub-account ids the call is about, or null (not such a call).
+ * `mirror`: the Firebase callable is also called afterwards, best effort, so the Firestore copy that the
+ * Firebase-side lists still read shows the same lifecycle (firestore.rules keep those fields server-only).
+ */
+export function accountCallableTargets(name, data = {}) {
+  if (name === "subAccountLifecycle") return data?.accountId ? { ids: [String(data.accountId)], mirror: true } : null;
+  if (name === "snapshots" && data?.action === "deploy") return data?.targetSubAccountId ? { ids: [String(data.targetSubAccountId)], mirror: false } : null;
+  if (name === "snapshots" && data?.action === "deploy_many") {
+    const ids = Array.isArray(data?.targetSubAccountIds) ? data.targetSubAccountIds.map(String).filter(Boolean) : [];
+    return ids.length ? { ids, mirror: false } : null;
+  }
+  return null;
+}
+/**
  * Platform-wide callables the VPS serves for everyone once the app runs against the VPS (at least one sub-account on
  * PostgreSQL): customer support and the suggestions board (server/src/support). Their data was moved by the importer
  * step `support`, so they no longer go to Firebase at all then.

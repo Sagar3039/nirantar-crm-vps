@@ -36,6 +36,7 @@ const waveFiles = [
   'contact-list-parity.test.js',
   'contacts-backend.test.js',
   'tenancy-backend.test.js',
+  'sub-account-create.test.js',
   'apps-backend.test.js',
   'apps-lists.test.js',
   'live-updates.test.js',

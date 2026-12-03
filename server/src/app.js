@@ -309,7 +309,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     registerBillingApi(api, { pool, guard, HttpError, identity, config }); // platform billing + sub-account payments
     sitesRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.dnsResolver ? { resolver: config.dnsResolver } : {}) });
     membershipsRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.membershipEmail !== undefined ? { email: config.membershipEmail } : {}) });
-    registerAdminApi(api, { pool, HttpError, identity, config }); // tenancy writes, audit log, bell, reports (src/admin)
+    registerAdminApi(api, { pool, HttpError, identity, config, backendConfig }); // tenancy writes, audit log, bell, reports (src/admin)
     supportRoutes(api, { pool, HttpError, config }); // customer support + suggestions board callables (src/support)
     registerAppsApi(api, { pool, guard, HttpError, config }); // documents & contracts, ... (src/apps/register.js)
     conversationStatsRoutes(api, { pool, guard }); // Conversations analytics totals + message info extras (src/records/conversationStats.js)

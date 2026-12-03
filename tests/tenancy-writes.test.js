@@ -121,6 +121,7 @@ function walk(dir, out = []) {
 /** file -> why it may still write SubAccount / Users / Agency directly in Firestore. */
 const DIRECT_OK = {
   'src/lib/tenancyWrites.js': 'the switch itself',
+  'src/lib/subAccountCreate.js': 'creates the Firestore COPY of a sub-account the VPS just created (platform admins; firestore.rules create rule)',
   'src/components/onboarding/OnboardingWizard.jsx': 'first-run onboarding: a brand-new sub-account / agency starts on Firebase',
   'src/components/settings/AgencyPhoneIntegration.jsx': 'links orphan sub-accounts (no agency_id) to the agency: never a VPS sub-account',
   'src/components/pipeline/card/useCardConfig.js': 'Users card layout: a browser-only preference the VPS never reads',

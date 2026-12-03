@@ -35,6 +35,11 @@ export function parseRuntimeConfig(body) {
     pgAccounts: cleanAccounts(body.pgAccounts),
     frozenAccounts: cleanAccounts(body.frozenAccounts || []),
     platformBilling: body.platformBilling === true,
+    // created on the VPS (server/src/admin/accounts.js createSubAccount): never had Firestore data
+    bornAccounts: cleanAccounts(body.bornAccounts || []).filter((s) => s !== "*"),
+    // "postgres": new sub-accounts are created on the VPS; "firestore" = the rollback switch (old Firebase callable)
+    defaultBackend: body.defaultBackend === "firestore" ? "firestore" : "postgres",
+    defaultBackendSince: typeof body.defaultBackendSince === "string" ? body.defaultBackendSince : null,
     updatedAt: typeof body.updatedAt === "string" ? body.updatedAt : null,
   };
 }
@@ -45,6 +50,9 @@ export function buildTimeConfig(base = {}) {
     pgAccounts: cleanAccounts(base.VITE_PG_ACCOUNTS || ""),
     frozenAccounts: [],
     platformBilling: String(base.VITE_PLATFORM_BILLING_BACKEND || "").trim().toLowerCase() === "postgres",
+    bornAccounts: [],
+    defaultBackend: "postgres",
+    defaultBackendSince: null,
     updatedAt: null,
   };
 }
@@ -68,7 +76,29 @@ export function effectiveEnv(base = {}, runtime = null) {
   out.VITE_APPS_PG_ACCOUNTS = on && !all ? ids.join(",") : "";
   out.VITE_BILLING_PLATFORM_BACKEND = api && cfg.platformBilling ? "postgres" : "firestore";
   out.VITE_FROZEN_ACCOUNTS = cfg.frozenAccounts.join(",");
+  out.VITE_NEW_ACCOUNTS_BACKEND = api && cfg.defaultBackend !== "firestore" ? "postgres" : "firestore";
+  out.VITE_NEW_ACCOUNTS_SINCE = cfg.defaultBackendSince || "";
   return out;
+}
+
+/** Are new sub-accounts created on the VPS? (the API is there and backend_config.default_backend is not "firestore") */
+export const newAccountsOnVps = (env = {}) => Boolean(env.VITE_CRM_API_URL) && String(env.VITE_NEW_ACCOUNTS_BACKEND || "postgres") === "postgres";
+
+/**
+ * Must an open page reload after the backend switch changed (startBackendConfigRefresh)? A sub-account that changed
+ * backend must not keep writing to the old one, so any change does - except ids that were BORN on the VPS joining
+ * pgAccounts (a new sub-account: no page can hold Firestore state for it) and freeze-list changes.
+ */
+export function needsReload(before, after) {
+  if (!before || !after) return Boolean(before) !== Boolean(after);
+  if (before.platformBilling !== after.platformBilling) return true;
+  const was = new Set(before.pgAccounts);
+  const now = new Set(after.pgAccounts);
+  if (was.has("*") !== now.has("*")) return true;
+  for (const id of was) if (!now.has(id)) return true;
+  const born = new Set(after.bornAccounts || []);
+  for (const id of now) if (!was.has(id) && !born.has(id)) return true;
+  return false;
 }
 
 /** "postgres" | "firestore" for a sub-account under the effective env (what every module answers for it). */
