@@ -31,6 +31,7 @@ export function createSessionGuard(pool, { ttlMs = 30000, now = () => Date.now()
     }
     return loading;
   }
+  table().catch(() => null); // loaded at start-up, so the first request does not wait for it
   return {
     async check(token) {
       const uid = token?.uid;
