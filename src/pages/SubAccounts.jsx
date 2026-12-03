@@ -26,7 +26,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/app/confirm";
-import { deletionConfirmWord, formatDeletionDate, timeLeftLabel } from "@/lib/dataRightsModel";
+import { deletionConfirmWord, deletionBannerText } from "@/lib/dataRightsModel";
 import { scopeSubAccounts, subAccountScopeHint } from "@/lib/subAccountScope";
 import { browserTimeZone } from "@/lib/localeDefaults";
 
@@ -235,6 +235,9 @@ export default function SubAccounts() {
     // Created server-side so the plan's sub-account limit cannot be bypassed; live on the VPS at once.
     const created = await createSubAccount({ agencyId, account: cleanForm, isPlatformAdmin: Boolean(user?.isPlatformAdmin) });
     for (const w of created.warnings || []) toast.warning(w);
+    if (created.agency_id && agencyId && created.agency_id !== agencyId) {
+      toast.error(`The sub-account was created under another agency (${created.agency_id}) than the one chosen. Move it or delete it and try again.`);
+    }
     let assignResult = null;
     if (invite && created.mirrored !== false && cleanEmail) {
       // The Firebase login of the owner (Firestore copy + Firebase Auth), as before; the VPS set up their access already.
@@ -338,7 +341,9 @@ export default function SubAccounts() {
       + (named ? "" : "\n\nThis sub-account has no name: type its ID to confirm.");
     if (!(await confirmAction({ title: `Delete "${named ? String(name).trim() : word}"?`, description, confirmText: "Delete Sub-Account", typeToConfirm: word }))) return;
     try {
-      await lifecycleAction(id, "delete");
+      const r = await lifecycleAction(id, "delete");
+      // the server's purge time shows at once (the list row may be a Firebase copy that has not caught up)
+      if (r?.purge_at) setAccounts((list) => list.map((a) => (a.id === id ? { ...a, lifecycle_status: "pending_deletion", purge_at: r.purge_at } : a)));
       toast.success("Sub-account scheduled for deletion", {
         description: "You have 24 hours to undo this.",
         action: { label: "Undo", onClick: () => handleUndoDelete(id) },
@@ -584,7 +589,7 @@ export default function SubAccounts() {
               <li key={a.id} className="flex items-center gap-3 px-5 py-2.5 text-[13px] text-red-300">
                 <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="flex-1">
-                  <span className="font-medium">{a.name || "Sub-account"}</span> will be permanently deleted on {formatDeletionDate(a.purge_at)} ({timeLeftLabel(a.purge_at)}).
+                  {deletionBannerText(a.name, a.purge_at, { requestedAt: a.deletion_requested_at })}
                 </span>
                 <Button size="sm" variant="outline" className="h-7" onClick={() => handleUndoDelete(a.id)}>
                   <Undo2 aria-hidden="true" /> Undo Delete
@@ -757,11 +762,12 @@ export default function SubAccounts() {
         defaultTimezone={browserTimeZone()}
         agencies={user?.isPlatformAdmin ? agencies : []}
         agencyId={activeAgencyId || user?.agency_id || (agencies.length > 0 ? agencies[0].id : "")}
-        onCreate={async ({ form: f, account, snapshot }) => {
-          const targetAgencyId = user?.isPlatformAdmin ? (f.agency_id || activeAgencyId || null) : (user?.agency_id || null);
+        onCreate={async ({ form: f, agencyId: picked, account, snapshot }) => {
+          // Platform admins: the wizard's Agency field decides (never the header filter); agency owners: their agency.
+          const targetAgencyId = user?.isPlatformAdmin ? (picked || f.agency_id || null) : (user?.agency_id || null);
           if (!targetAgencyId) { toast.error("No agency is linked to your account yet. Please reload or contact support."); return null; }
           try {
-            return await createAndSetUp({ form: account, agencyId: targetAgencyId, snapshotId: snapshot?.id || "", snapshotName: snapshot?.name || "Snapshot", invite: f.invite_owner !== false });
+            return await createAndSetUp({ form: { ...account, agency_id: targetAgencyId }, agencyId: targetAgencyId, snapshotId: snapshot?.id || "", snapshotName: snapshot?.name || "Snapshot", invite: f.invite_owner !== false });
           } catch (err) {
             toast.error("Failed to create the sub-account: " + (err?.message || ""));
             throw err;
