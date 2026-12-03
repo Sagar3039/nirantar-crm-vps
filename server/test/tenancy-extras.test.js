@@ -204,7 +204,7 @@ describe("workspace deletion from inside the sub-account", () => {
     assert.equal(a.json.grace_hours, 24);
     assert.equal((await call("accountDeletion", as("subAdmin"), { action: "undo_workspace", accountId: "S1" })).status, 403);
     assert.equal((await call("accountDeletion", as("agencyOwner"), { action: "undo_workspace", accountId: "S1" })).status, 200);
-    assert.equal((await call("accountDeletion", as("agencyOwner"), { action: "delete_login", uid: "staff" })).json.error?.code || "unimplemented", "unimplemented");
+    assert.equal((await call("accountDeletion", as("agencyOwner"), { action: "delete_login", uid: "staff" })).json.error?.code, "unavailable", "without the Firebase Auth admin key the login cannot be deleted");
   });
 });
 
