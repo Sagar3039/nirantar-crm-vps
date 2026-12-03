@@ -116,8 +116,11 @@ export async function upsertLeadAdsLeadDoc(db, id, doc) {
 /** Ids among `ids` that are custom fields of this sub-account (or shared ones). */
 export async function ownCustomFieldIds(db, accountId, ids) {
   if (!ids.length) return new Set();
-  const { rows } = await db.query("SELECT id FROM custom_field_defs WHERE id = ANY ($1::text[]) AND (sub_account_id IS NULL OR sub_account_id = '' OR sub_account_id = $2)", [ids, accountId]);
-  return new Set(rows.map((r) => r.id));
+  const { rows } = await db.query("SELECT id, field_type, data->'options' AS options FROM custom_field_defs WHERE id = ANY ($1::text[]) AND (sub_account_id IS NULL OR sub_account_id = '' OR sub_account_id = $2)", [ids, accountId]);
+  // A Set of ids; `.types` tells formModel.contactPatch how to store each answer (a list for multi-select fields).
+  const out = new Set(rows.map((r) => r.id));
+  out.types = new Map(rows.map((r) => [r.id, { field_type: r.field_type || "", options: Array.isArray(r.options) ? r.options : [] }]));
+  return out;
 }
 
 export async function findIntakeContact(db, accountId, { email, phone, contactId = null } = {}) {

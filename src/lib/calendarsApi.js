@@ -11,13 +11,14 @@
  */
 import { pgRequest as request, subscribeAccount } from "@/lib/contactsApi";
 import { apiError, apiUrl } from "@/lib/contactsApiModel";
-import { APPOINTMENT_ENTITIES, COLLECTION_ROUTES, calendarsBackendFor, publicAppointmentPath, publicBookingPath, tokenBackend, writeBody } from "@/lib/calendarsApiModel";
+import { APPOINTMENT_ENTITIES, COLLECTION_ROUTES, publicAppointmentPath, publicBookingPath, tokenBackend, writeBody } from "@/lib/calendarsApiModel";
 import { backendEnv } from "./backendEnv.js";
 
 // One backend switch for every module (src/lib/backendEnv.js): the runtime list served by the API.
 const env = backendEnv;
 const BASE = env.VITE_CRM_API_URL || "";
-export const usesPgCalendars = (accountId) => calendarsBackendFor(accountId, env) === "postgres";
+// Every sub-account is on the VPS (Firebase is sign-in only): calendars and appointments always use this API.
+export const usesPgCalendars = (accountId) => Boolean(accountId);
 export const pgTokenBackend = () => tokenBackend(env);
 
 const enc = encodeURIComponent;

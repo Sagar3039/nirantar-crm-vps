@@ -2,7 +2,6 @@
  * Integration test: a sub-account with 5,000 contacts and 5,000 "Contact created" activities (an import), mounted for real
  * in jsdom against the in-memory Firebase fake. Every list read is counted (`reads` in firebase-mock.js): no screen may
  * download the lists, and the numbers must still be right.
- *   Dashboard       exact total, status chart and trend counted by Firestore; calls not hidden by the import's activities
  *   Contact page    shows the one contact, previous / next by date (contacts created in the same instant are not skipped),
  *                   duplicate phone / email found by lookup
  *   Settings > Tags exact counts; a tag is renamed page by page
@@ -55,11 +54,9 @@ setTenantContext(useAuth().user);
 const contactsData = await server.ssrLoadModule('/src/lib/contactsData.js');
 const { MemoryRouter, Routes, Route, useLocation } = await server.ssrLoadModule('react-router-dom');
 const load = async (p) => (await server.ssrLoadModule(p)).default;
-const AccountDashboard = await load('/src/pages/account/AccountDashboard.jsx');
 const ContactDetail = await load('/src/pages/account/ContactDetail.jsx');
 const TagsManager = await load('/src/components/settings/TagsManager.jsx');
 const NavSearchBar = await load('/src/components/search/NavSearchBar.jsx');
-const GHLTasksView = await load('/src/components/contacts/tasks/GHLTasksView.jsx');
 const AsyncContactPicker = await load('/src/components/marketing/AsyncContactPicker.jsx');
 const Dashboard = await load('/src/pages/Dashboard.jsx');
 const AgencyContacts = await load('/src/components/contacts/ContactsTab.jsx');
@@ -126,23 +123,8 @@ const mount = async (path, pattern, el, state) => {
 const unmount = async () => { await act(async () => { root.unmount(); }); };
 const BOUND = 1000; // documents one screen of a 5,000-contact sub-account may download
 
-// ---- Dashboard -------------------------------------------------------------------------------------------------------
-await mount('/account/acc1/dashboard', '/account/:accountId/dashboard', h(AccountDashboard));
-check('dashboard: reads a bounded number of documents', reads.docs < BOUND && reads.largest <= 300 && (reads.byColl.Contact || 0) <= 20, readNote());
-check('dashboard: the exact number of contacts', text().includes('5,000 contacts in this account'), text().slice(0, 900));
-check('dashboard: status chart counted exactly', text().includes('Leads4,500 90%') && text().includes('Customers500 10%'), text().slice(0, 1500));
-const recent = Array.from({ length: N }, (_, i) => store.get(`Contact/c${pad(i)}`).created_date);
-const cut = (d) => new Date(now - d * 24 * 60 * MIN).toISOString();
-const cur = recent.filter((x) => x > cut(30)).length;
-const prev = recent.filter((x) => x > cut(60) && x <= cut(30)).length;
-const pct = Math.round(((cur - prev) / prev) * 100);
-check('dashboard: new contacts vs the prior 30 days', text().includes(`${pct > 0 ? '+' : ''}${pct}%`), `${cur} ${prev} ${pct} ${text().slice(0, 600)}`);
-check('dashboard: open tasks counted', text().includes('5 pending tasks'), text().slice(0, 2500));
-await click(btn('Calls & SMS'));
-check('dashboard: old calls are not hidden by the import', text().includes('Outbound Call 0'), text().slice(-900));
-await click(btn('Tasks'));
-check('dashboard: the Tasks filter still has entries', text().includes('Contact created') || text().includes('Call back'), text().slice(-900));
-await unmount();
+// The sub-account Dashboard and the Tasks tab are VPS-only now (Firebase is sign-in only): their large-account checks
+// run against the real API in tests/integration/crm-large-vps.integration.mjs.
 
 // ---- Contact page ----------------------------------------------------------------------------------------------------
 await mount('/account/acc1/contacts/c2500', '/account/:accountId/contacts/:contactId', h(ContactDetail));
@@ -198,11 +180,7 @@ check('search: by email', text().includes('Person0077 Import'), text().slice(0, 
 check('search: reads a bounded number of documents', reads.docs < BOUND && reads.largest <= 300, readNote());
 await unmount();
 
-// ---- Tasks and a picker ------------------------------------------------------------------------------------------------
-await mount('/account/acc1/tasks', '/account/:accountId/tasks', h(GHLTasksView, { accountId: 'acc1' }));
-check('tasks: task activities only', (reads.byColl.Activity || 0) <= 7 && !(reads.byColl.Contact > 0), readNote());
-check('tasks: all of them', text().includes('7 tasks'), text().slice(-300));
-await unmount();
+// ---- A picker ------------------------------------------------------------------------------------------------
 let picked = null;
 await mount('/x', '/x', h(AsyncContactPicker, { accountId: 'acc1', selected: [], onChange: (l) => { picked = l; } }));
 await typeInto(document.querySelector('input[aria-label="Search contacts"]'), 'Person0003');
@@ -237,9 +215,6 @@ await unmount();
 w.history.pushState({}, '', '/account/acc1/dashboard');
 
 // ---- A small sub-account is unchanged --------------------------------------------------------------------------------------
-await mount('/account/acc2/dashboard', '/account/:accountId/dashboard', h(AccountDashboard));
-check('small account: numbers from its list', text().includes('30 contacts in this account') && text().includes('Customers4 13%') && text().includes('1 pending task'), text().slice(0, 1500));
-await unmount();
 await mount('/account/acc2/contacts/s3', '/account/:accountId/contacts/:contactId', h(ContactDetail));
 await click(btn('Next contact'));
 check('small account: previous / next by date', here_.endsWith('/s4'), here_);

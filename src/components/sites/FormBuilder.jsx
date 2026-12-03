@@ -102,7 +102,17 @@ function FieldInspector({ form, field, customFields, onChange, onRemove }) {
       )}
       {field.type !== "consent" && (
         <Field label="Save answer to contact field" hint="Email and phone answers also find or create the contact.">
-          <NativeSelect id={`${fid}-map`} value={field.map_to || ""} onChange={(e) => set({ map_to: e.target.value })}>
+          <NativeSelect id={`${fid}-map`} value={field.map_to || ""} onChange={(e) => {
+            // A custom field brings its settings: required, placeholder, its options (Settings > Custom Fields).
+            const cf = e.target.value.startsWith("cf:") ? customFields.find((c) => `cf:${c.id}` === e.target.value) : null;
+            const opts = cf && Array.isArray(cf.options) ? cf.options.map((o) => (o && typeof o === "object" ? String(o.value ?? o.label ?? "") : String(o))).filter(Boolean) : [];
+            set({
+              map_to: e.target.value,
+              ...(cf?.required ? { required: true } : {}),
+              ...(cf?.placeholder && !field.placeholder ? { placeholder: cf.placeholder } : {}),
+              ...(opts.length && !(field.options || []).some((o) => String(o).trim()) ? { options: opts } : {}),
+            });
+          }}>
             <option value="">Don't save to the contact</option>
             <optgroup label="Standard fields">
               {STANDARD_MAP.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}

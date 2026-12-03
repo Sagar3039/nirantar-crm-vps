@@ -25,7 +25,7 @@ import {
 } from "@/lib/bulkActionModel";
 import { resolveTimeZone } from "@/lib/localeDefaults";
 import { followPgJob, isPgJobId, usePgJobs, watchPgJob } from "@/lib/pgJobs";
-import { usesPgOpportunities, pgStartDealsJob, pgStartPipelineMove } from "@/lib/opportunitiesApi";
+import { pgStartDealsJob, pgStartPipelineMove } from "@/lib/opportunitiesApi";
 import { dealsJobBody, pipelineJobBody } from "@/lib/opportunitiesApiModel";
 import { accountOnVps, routeAccountId, vpsAdd, vpsGet, vpsRequest, vpsUpdate, vpsWatch } from "@/lib/vpsRecords";
 import { readSubAccount } from "@/lib/tenancyWrites";
@@ -75,10 +75,8 @@ export const startConversationDeleteJob = async ({ accountId, conversations }) =
  *   { op: "move_pipeline", pipelineId, toPipelineId, toStageId, deletePipeline }
  * -> { actionId, total, title }.
  */
-export const startPipelineJob = ({ accountId, ...job }) => (usesPgOpportunities(accountId)
-  // PostgreSQL: moving a whole pipeline is POST .../jobs/pipelines; stage changes are saved with the pipeline (PATCH moves).
-  ? pgStartPipelineMove(accountId, pipelineJobBody(job))
-  : call("bulkJobs", { action: "pipeline_job", accountId, ...job }));
+// On the VPS: moving a whole pipeline is POST .../jobs/pipelines; stage changes are saved with the pipeline (PATCH moves).
+export const startPipelineJob = ({ accountId, ...job }) => pgStartPipelineMove(accountId, pipelineJobBody(job));
 
 /**
  * Follows one BulkAction record while this page is open: onChange(normalized view) on every change. Returns the
@@ -101,9 +99,7 @@ export function watchBulkAction(actionId, onChange) {
  * pipeline | owner | tags) or deals_delete over deal ids, create_opportunities over contact ids. Resolves
  * { actionId, total, title } at once; closing the tab never stops it.
  */
-export const startDealsJob = ({ accountId, op, ids, params = null }) => (usesPgOpportunities(accountId)
-  ? pgStartDealsJob(accountId, dealsJobBody({ op, ids, params })) // same { actionId, total, title } answer
-  : call("bulkJobs", { action: "start", accountId, op, [op === "create_opportunities" ? "contactIds" : "dealIds"]: ids, params }));
+export const startDealsJob = ({ accountId, op, ids, params = null }) => pgStartDealsJob(accountId, dealsJobBody({ op, ids, params })); // { actionId, total, title }
 
 /**
  * Follows a BulkAction record while this tab is open: onUpdate(record) on every change. Resolves with the final record

@@ -13,14 +13,12 @@
  * Other pipelines' deals are read with forecast/dealReads (owner / follower queries for restricted staff).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { collection, getDocs, query, where } from "firebase/firestore";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import {
   TrendingUp, DollarSign, Trophy, Sparkles, Hash, Calendar, XCircle, Timer, AlertTriangle, Users, GitBranch, Filter, BarChart3,
 } from "lucide-react";
-import { db } from "@/lib/firebase";
-import { scopedList } from "@/lib/accountDocs";
-import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { vpsRequest } from "@/lib/vpsRecords";
+import { pgListPipelines } from "@/lib/opportunitiesApi";
 import { useAuth } from "@/lib/AuthContext";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
 import { StatCard, StatGrid, Section, EmptyState, StatusPill, NativeSelect, Toolbar, Segmented, fieldClass } from "@/components/app/kit";
@@ -62,8 +60,7 @@ export default function ForecastTab({
   useEffect(() => {
     if (pipelinesProp || !accountId) return undefined;
     let alive = true;
-    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
-    scopedList("Pipeline", accountId)
+    pgListPipelines(accountId)
       .then((list) => { if (alive) setLoadedPipelines(list); })
       .catch((err) => console.warn("Forecast: pipelines could not be loaded (only the open pipeline is offered):", err?.code || err));
     return () => { alive = false; };
@@ -126,14 +123,7 @@ export default function ForecastTab({
     const chunks = [];
     for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
     // VPS: one request for all of them (POST .../deals/stage-history)
-    (accountOnVps(accountId)
-      ? vpsRequest("POST", `/v1/accounts/${encodeURIComponent(accountId)}/deals/stage-history`, { body: { deal_ids: ids } }).then((r) => [r.activities || []])
-      : Promise.all(
-      chunks.map((chunk) =>
-        getDocs(query(collection(db, "Activity"), where("sub_account_id", "==", accountId), where("deal_id", "in", chunk)))
-          .then((snap) => snap.docs.map((d) => d.data()))
-      )
-    ))
+    vpsRequest("POST", `/v1/accounts/${encodeURIComponent(accountId)}/deals/stage-history`, { body: { deal_ids: ids } }).then((r) => [r.activities || []])
       .then((parts) => { if (alive) setHistory({ key: historyKey, moves: stageMovesByDeal(parts.flat()), failed: false }); })
       .catch((err) => {
         console.warn("Forecast: stage history could not be loaded; time in stage uses the current stage only:", err?.code || err);

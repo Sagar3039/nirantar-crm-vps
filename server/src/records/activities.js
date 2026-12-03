@@ -15,6 +15,9 @@ import { withTx } from "../db/tx.js";
 import { isId, newId } from "../lib/ids.js";
 import * as repo from "../conversations/repo.js";
 import { activityDoc } from "../conversations/model.js";
+import { createNextOccurrence } from "./tasks.js";
+
+const validZone = (tz) => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return tz; } catch { return "UTC"; } };
 
 export const BROWSER_TYPES = new Set(["task", "note", "appointment", "document", "opportunity"]);
 /** firestore.rules serverCallFields(): written by the call webhooks only. */
@@ -108,12 +111,18 @@ export function activityRoutes(api, { pool, guard, HttpError }) {
     const { columns, data } = clean(req.body?.patch || {});
     for (const k of Array.isArray(req.body?.remove) ? req.body.remove : []) if (KEY_RE.test(String(k)) && !FIXED.has(String(k))) data[String(k)] = null;
     const row = await withTx(pool, ctx.actor, async (db) => {
-      await ownRow(db, ctx.accountId, req.params.id, { forUpdate: true });
+      const before = await ownRow(db, ctx.accountId, req.params.id, { forUpdate: true });
       if (columns.contact_id) {
         const c = (await db.query("SELECT 1 FROM contacts WHERE sub_account_id = $1 AND id = $2", [ctx.accountId, columns.contact_id])).rows[0];
         if (!c) fail(404, "not-found", "Contact not found.");
       }
-      return repo.patchActivity(db, ctx.accountId, req.params.id, { columns, data: { ...data, updated_by: ctx.uid } });
+      const after = await repo.patchActivity(db, ctx.accountId, req.params.id, { columns, data: { ...data, updated_by: ctx.uid } });
+      // completing a repeating task creates its next occurrence (src/records/tasks.js)
+      if (after?.type === "task") {
+        const tz = (await db.query("SELECT timezone FROM sub_accounts WHERE id = $1", [ctx.accountId])).rows[0]?.timezone || "UTC";
+        await createNextOccurrence(db, ctx.accountId, before, after, { uid: ctx.uid, agencyId: ctx.subAccount?.agency_id, tz: validZone(tz) });
+      }
+      return after;
     });
     return { activity: activityDoc(row) };
   });

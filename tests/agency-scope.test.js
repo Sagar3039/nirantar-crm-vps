@@ -94,8 +94,8 @@ describe('agency pages are wired to both backends', () => {
     assert.doesNotMatch(contacts, /newestScopedActivities\(/);
     assert.doesNotMatch(contacts, /newestScoped\("Contact"/);
     const tasks = read('src/components/contacts/tasks/GHLTasksView.jsx');
-    assert.match(tasks, /_updateDoc\(coll, task\.id, payload, \{ accountId: task\.sub_account_id \|\| accountId \}\)/);
-    assert.match(tasks, /_deleteDoc\(coll, id, \{ accountId: t\?\.sub_account_id \|\| accountId \}\)/);
+    assert.match(tasks, /taskUpdate\(coll, task\.id, payload, \{ accountId: task\.sub_account_id \|\| accountId \}\)/);
+    assert.match(tasks, /taskDelete\(coll, id, \{ accountId: t\?\.sub_account_id \|\| accountId \}\)/);
     assert.doesNotMatch(tasks, /sub_account_id: accountId \|\| null,/, 'an agency-page edit keeps the task in its sub-account');
     const bulk = read('src/lib/bulkActions.js');
     assert.match(bulk, /\/v1\/me\/running-bulk-actions/);

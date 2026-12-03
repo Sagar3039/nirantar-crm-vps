@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { createSmartList, deleteSmartList, listSmartLists, updateSmartList } from "@/lib/smartListsApi";
 import {
   Trash2, ListFilter, Plus, Search, Edit2, Copy, ExternalLink
 } from "lucide-react";
@@ -9,7 +10,6 @@ import { confirmAction } from "@/components/app/confirm";
 
 const ICON_BTN = "grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink";
 import { toast } from "sonner";
-import { _getDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
 import { queryListCounts } from "@/lib/contactsServer";
 import { buildFieldCatalog, fieldDef, filtersOf, matchesSmartList, operatorsFor } from "@/lib/smartListFilter";
@@ -71,7 +71,7 @@ export default function SmartListsView({
     if (propLists !== undefined) return;
     setInternalLoading(true);
     try {
-      const data = await _getDocs("SmartList", accountId ? { sub_account_id: accountId } : undefined);
+      const data = await listSmartLists(accountId);
       setInternalLists(data || []);
     } catch (e) {
       console.warn("Could not load smart lists:", e);
@@ -121,7 +121,7 @@ export default function SmartListsView({
   const handleSavePanel = async (listData) => {
     try {
       if (listData.id) {
-        await _updateDoc("SmartList", listData.id, listData);
+        await updateSmartList(accountId, listData.id, listData);
         toast.success(`Smart list '${listData.name}' updated`);
       } else {
         const payload = {
@@ -129,7 +129,7 @@ export default function SmartListsView({
           sub_account_id: accountId || null,
           created_at: new Date().toISOString()
         };
-        await _addDoc("SmartList", payload);
+        await createSmartList(accountId, payload);
         toast.success(`Smart list '${listData.name}' created`);
       }
       setPanelOpen(false);
@@ -151,7 +151,7 @@ export default function SmartListsView({
         created_at: new Date().toISOString()
       };
       delete payload.id;
-      await _addDoc("SmartList", payload);
+      await createSmartList(accountId, payload);
       toast.success(`Smart list '${copyName}' created`);
       setPanelOpen(false);
       await load();
@@ -167,7 +167,7 @@ export default function SmartListsView({
     }
     if (!(await confirmAction({ title: name ? `Delete smart list "${name}"?` : "Delete this smart list?", description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
     try {
-      await _deleteDoc("SmartList", id);
+      await deleteSmartList(accountId, id);
       setInternalLists(p => p.filter(l => l.id !== id));
       toast.success("Smart list deleted");
     } catch (e) {

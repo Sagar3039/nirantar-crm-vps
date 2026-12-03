@@ -47,6 +47,7 @@ export function filtersToQuery(f = {}) {
     if (f[from] !== undefined && f[from] !== null && f[from] !== "") q[to] = String(f[from]);
   }
   if (f.staleOnly) q.stale = "1";
+  q.stage_id = list(f.stages);
   if (f.custom && typeof f.custom === "object") {
     const simple = Object.fromEntries(Object.entries(f.custom).filter(([, v]) => v !== "" && v !== null && v !== undefined && typeof v !== "object"));
     if (Object.keys(simple).length) q.custom = JSON.stringify(simple);
