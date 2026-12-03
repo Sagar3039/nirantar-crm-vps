@@ -35,6 +35,8 @@ const waveFiles = [
   'merge-field-picker.test.js',
   'contact-list-parity.test.js',
   'contacts-backend.test.js',
+  // Contact filters (GoHighLevel drawer) and custom field types: browser model in step with the server's SQL builder.
+  'contact-filters.test.js',
   'tenancy-backend.test.js',
   'sub-account-create.test.js',
   'timezone-region.test.js',

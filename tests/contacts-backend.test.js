@@ -36,14 +36,28 @@ test("contradicting status and default list -> nothing can match", () => {
   assert.equal(specToQuery({ status: "lead", listStatus: "customer" }).none, true);
 });
 
-test("saved lists: import list key, given contacts, conditions not supported yet", () => {
-  assert.equal(specToQuery({ list: { id: "L", import_list: "imp_1" } }, { importListKey }).query.import_list, "imp_1");
-  assert.deepEqual(specToQuery({ list: { id: "L", contact_ids: ["a", "", "b"] } }, { importListKey }).ids, ["a", "b"]);
-  const cond = specToQuery({ conditions: { groups: [{ conditions: [{ field: "city", operator: "is", value: "Pune" }] }] } });
-  assert.deepEqual(cond.unsupported, ["smart-list conditions"]);
+test("saved lists go by id; condition groups are sent to the server (no 'unsupported' path)", () => {
+  // A saved list: the server reads its import list, chosen contacts and conditions itself.
+  const saved = specToQuery({ list: { id: "L", import_list: "imp_1", contact_ids: ["a"] } }, { importListKey, tz: "Asia/Kolkata" });
+  assert.equal(saved.query.list_id, "L");
+  assert.equal(saved.query.tz, "Asia/Kolkata");
+  assert.equal(saved.ids, null);
+  assert.deepEqual(saved.unsupported, []);
+  // A list without an id (older import lists known on the page only).
+  assert.equal(specToQuery({ list: { import_list: "imp_1" } }, { importListKey }).query.import_list, "imp_1");
+  assert.deepEqual(specToQuery({ list: { contact_ids: ["a", "", "b"] } }, { importListKey }).ids, ["a", "b"]);
+  const groups = { match: "any", groups: [{ match: "all", conditions: [{ field: "city", operator: "is", value: "Pune" }] }] };
+  const cond = specToQuery({ conditions: groups }, { tz: "UTC" });
+  assert.deepEqual(cond.unsupported, []);
+  assert.deepEqual(cond.query.conditions, groups);
+  assert.equal(cond.query.tz, "UTC");
+  const both = specToQuery({ conditions: groups, list: { filters: groups } });
+  assert.deepEqual(both.query.list_conditions, groups);
+  assert.equal(specToQuery({ conditions: { match: "all", groups: [{ conditions: [] }] } }).query.conditions, undefined);
   const sort = specToQuery({ sortField: "dnd" });
   assert.equal(sort.query.sort, "created_date");
   assert.deepEqual(sort.unsupported, ["sorting by dnd"]);
+  assert.equal(specToQuery({ sortField: "phone" }).query.sort, "phone");
 });
 
 test("apiUrl leaves empty values out; apiError keeps the server's code", () => {
