@@ -9,7 +9,6 @@
  *   GET  /accounts/:a/contacts/:id/audit-logs     { items, nextCursor }        the contact's audit log entries (who
  *        created / changed / deleted it, from the audit_entries the outbox writes). Sub-account admins, as the
  *        sub-account Audit Logs screen.
- *   GET  /accounts/:a/assignees                   { users: [{ id, name, email }] }   owner / followers pickers.
  *   GET  /accounts/:a/jobs/:jobId/export.csv      the CSV a finished "Export" job built (text/csv, streamed).
  *        Contacts view + the export permission; only contacts_export jobs of this sub-account.
  */
@@ -74,22 +73,6 @@ export function contactParityRoutes(api, { pool, guard, HttpError, filtersFromQu
     // The contact may not match the list's filters any more (edited since): then it has no place in it.
     const inList = (await pool.query(`SELECT 1 FROM contacts c WHERE ${sql} AND c.id = $${p.values.length + 1}`, [...p.values, id])).rows.length > 0;
     return { prevId: before.next, nextId: after.next, position: inList ? ahead + 1 : null, total };
-  });
-
-  // Owner / followers pickers: the active team members with access to this sub-account (any team member may read it).
-  api.get("/accounts/:accountId/assignees", async (req) => {
-    const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "view" });
-    const { rows } = await pool.query(
-      `SELECT u.id, u.email::text AS email, u.display_name, u.full_name, u.first_name, u.last_name FROM users u
-        WHERE coalesce(u.status, 'active') = 'active'
-          AND (EXISTS (SELECT 1 FROM user_subaccount_access a WHERE a.user_id = u.id AND a.sub_account_id = $1 AND coalesce(a.status, '') <> 'suspended')
-               OR $1 = ANY (u.assigned_subaccounts)
-               OR ($2::text IS NOT NULL AND u.agency_id = $2 AND u.role IN ('agency_owner', 'agency_admin')))
-        ORDER BY lower(coalesce(u.full_name, u.display_name, u.email::text, u.id)) LIMIT 500`,
-      [ctx.accountId, ctx.subAccount?.agency_id || null],
-    );
-    const nameOf = (u) => u.full_name || u.display_name || [u.first_name, u.last_name].filter(Boolean).join(" ") || u.email || "Team member";
-    return { users: rows.map((u) => ({ id: u.id, name: nameOf(u), email: u.email || null })) };
   });
 
   api.post("/accounts/:accountId/contacts/:id/verify-email", async (req) => {

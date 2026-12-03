@@ -97,7 +97,7 @@ describe("contact detail fields", () => {
 });
 
 describe("owner / follower pickers", () => {
-  test("assignees: active people with access to the sub-account, any team member may read", async () => {
+  test("assignees (server/src/records/assignees.js): the people the owner / followers pickers offer", async () => {
     await db.pool.query("UPDATE users SET full_name = 'Sam Staff', email = 'sam@example.test' WHERE id = 'staff'");
     const r = await ok("GET", "/v1/accounts/S1/assignees", undefined, "staff");
     const ids = r.users.map((u) => u.id);
