@@ -44,6 +44,7 @@ Object.assign(SUBS, {
   SNEW: { id: "SNEW", agency_id: "A1" },
   SNONUM: { id: "SNONUM", agency_id: "A1" },
   SW: { id: "SW", agency_id: "A1", timezone: "Asia/Kolkata" },
+  SBIG: { id: "SBIG", agency_id: "A1", timezone: "Asia/Kolkata" },
 });
 
 /* ---- fake Twilio: per-number answers ------------------------------------------------------------------------------ */
@@ -485,6 +486,45 @@ describe("schedule, drip, windows and controls", () => {
     await runner().drain();
     assert.equal((await jobOf(r.actionId)).status, "cancelled");
     assert.equal((await rowsOf(r.actionId)).filter((x) => x.status === "cancelled").length, 1);
+  });
+});
+
+describe("a large sub-account (170,000 contacts)", () => {
+  test("Select all by filter: ids, preview and start are worked out in PostgreSQL; the worker sends in chunks", async () => {
+    await repo.upsertTwilioCredDoc(db.pool, box, "tcgBIG", { sub_account_id: "SBIG", agency_id: "A1", account_sid: AC, auth_token: TOKEN, default_number: "+15557778888", assigned_numbers: ["+15557778888"], default_country_code: "1" });
+    // 170,000 contacts: every 10th tagged "big", every 50th without a phone, every 97th with SMS DND
+    await db.pool.query(
+      `INSERT INTO contacts (id, sub_account_id, agency_id, first_name, phone, dnd_settings, tags, created_at)
+       SELECT 'big' || g, 'SBIG', 'A1', 'Big' || g, CASE WHEN g % 50 = 0 THEN NULL ELSE '+1666' || lpad(g::text, 7, '0') END,
+              CASE WHEN g % 97 = 0 THEN '{"sms": true}'::jsonb ELSE '{}'::jsonb END,
+              CASE WHEN g % 10 = 0 THEN ARRAY['big'] ELSE ARRAY[]::text[] END,
+              now() - g * interval '1 second'
+         FROM generate_series(1, 170000) AS g`,
+    );
+    let t = Date.now();
+    const ids = await ok("GET", "/v1/accounts/SBIG/contacts/ids");
+    assert.equal(ids.ids.length, 170000);
+    assert.equal(ids.ids[0], "big1", "newest first");
+    const idsMs = Date.now() - t;
+    t = Date.now();
+    const p = await ok("POST", "/v1/accounts/SBIG/messaging/bulk/preview", { channel: "sms", filters: {} });
+    const n = async (where) => (await db.pool.query(`SELECT count(*)::int AS n FROM generate_series(1, 170000) g WHERE ${where}`)).rows[0].n;
+    assert.deepEqual([p.total, p.skippedBy.no_phone, p.skippedBy.dnd_sms], [170000, 3400, await n("g % 97 = 0 AND g % 50 <> 0")]);
+    const previewMs = Date.now() - t;
+    t = Date.now();
+    const r = await bulk("SBIG", { filters: { tag: "big" }, message: "Hi {{contact.first_name}}" });
+    const startMs = Date.now() - t;
+    assert.equal(r.total, 17000);
+    assert.equal(r.eligible, 17000 - (await n("g % 10 = 0 AND (g % 50 = 0 OR g % 97 = 0)")));
+    assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM job_items WHERE job_id = $1", [r.actionId])).rows[0].n, r.eligible);
+    // one worker pass sends at most the per-minute budget, in chunks of 10, then waits (resumable from its cursor)
+    await work();
+    const job = await jobOf(r.actionId);
+    assert.equal(job.stats.sent, 45);
+    assert.equal(job.cursor, 44);
+    assert.ok(new Date(job.run_after).getTime() > Date.now());
+    console.log(`170k: ids ${idsMs} ms, preview ${previewMs} ms, start (17k recipients) ${startMs} ms`);
+    await control("SBIG", r.actionId, "cancel");
   });
 });
 

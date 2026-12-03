@@ -90,22 +90,23 @@ function classifiedSql(accountId, selection, channel, { onlyAssignedUid = null }
         END AS reason
         FROM k),`;
   } else {
-    const optOut = channel === "sms"
-      ? `WHEN length(k.digits) >= 7 AND (SELECT o.keyword FROM messaging_opt_events o
-              WHERE o.sub_account_id = ${acc} AND o.channel = 'sms' AND right(o.phone_digits, 10) = right(k.digits, 10)
-              ORDER BY o.created_at DESC, o.id DESC LIMIT 1) = 'stop' THEN 'opted_out_sms'`
-      : "";
+    // the latest SMS opt event per number of this sub-account, read ONCE and hash-joined (not one lookup per contact)
+    const sms = channel === "sms";
     sql = `src AS (${src.sql}),
       k AS (SELECT s.*, regexp_replace(coalesce(s.phone, ''), '[^0-9]', '', 'g') AS digits FROM src s),
+      opt AS (${sms
+        ? `SELECT DISTINCT ON (right(o.phone_digits, 10)) right(o.phone_digits, 10) AS tail, o.keyword FROM messaging_opt_events o
+             WHERE o.sub_account_id = ${acc} AND o.channel = 'sms' ORDER BY right(o.phone_digits, 10), o.created_at DESC, o.id DESC`
+        : "SELECT NULL::text AS tail, NULL::text AS keyword WHERE false"}),
       r1 AS (
         SELECT k.*, right(k.digits, 10) AS addr, CASE
           WHEN k.cid IS NULL THEN 'contact_not_found'
           WHEN btrim(coalesce(k.phone, '')) = '' THEN 'no_phone'
           WHEN length(k.digits) < 7 OR length(k.digits) > 15 THEN 'invalid_phone'
-          ${optOut}
+          WHEN opt.keyword = 'stop' THEN 'opted_out_sms'
           WHEN ${dndSql(channel)} THEN 'dnd_${channel}'
         END AS reason
-        FROM k),`;
+        FROM k LEFT JOIN opt ON opt.tail = right(k.digits, 10) AND length(k.digits) >= 7),`;
   }
   sql += `
       r2 AS (SELECT r1.*, CASE WHEN r1.reason IS NULL AND row_number() OVER (PARTITION BY r1.reason IS NULL, r1.addr ORDER BY r1.ord) > 1 THEN 'duplicate_address' ELSE r1.reason END AS why FROM r1),
