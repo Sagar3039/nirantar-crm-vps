@@ -190,6 +190,9 @@ describe("task reminders and assignment notifications", () => {
   test("a task falls due: the assignee gets one 'Task due' bell entry + e-mail; done / late / unassigned get none", async () => {
     const now = Date.now();
     const at = (ms) => new Date(now + ms).toISOString();
+    // tasks of the earlier tests that may already be due (they depend on the time of day): settled first
+    await runTaskDueSweep(db.pool, { now });
+    await db.pool.query("DELETE FROM staff_notifications WHERE type = 'task_due'");
     const due = await task({ title: "Send proposal", due_date: at(-60000), assignee_id: "staff" });
     const future = await task({ title: "Later", due_date: at(3600000), assignee_id: "staff" });
     const done = await task({ title: "Already done", due_date: at(-60000), assignee_id: "staff", status: "completed", completed: true });
