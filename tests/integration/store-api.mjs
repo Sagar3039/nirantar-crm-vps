@@ -33,6 +33,7 @@
  *   GET /social/accounts|posts|categories|feeds   Social* docs -> { items }
  *   Media Storage: GET /media, /media/status (mock.control.mediaStatus), /storage-usage, POST /media/folders,
  *                                           PATCH / DELETE /media/folders|files/:id, GET /media/files/:id/download
+ *   /v1/me/quick-notes (GET, POST, PATCH / DELETE :id)   QuickNote docs of the signed-in person
  *   GET /v1/me, PATCH /v1/me/profile         the Users/<uid> doc of the signed-in person
  *   POST /v1/stream-tickets + EventSource   the live stream: every mock store change is a "resync" event (unless
  *                                           vps-fake-api.mjs installed its own stream)
@@ -104,6 +105,33 @@ export function installStoreApi({ mock, auth, window: w = globalThis.window }) {
     const u = new URL(typeof input === "string" ? input : input.url, "http://localhost");
     const method = (init.method || "GET").toUpperCase();
     const body = init.body ? JSON.parse(init.body) : {};
+    // the person's own Quick Notes (src/lib/firestoreCrud.js QuickNote -> /v1/me/quick-notes): QuickNote docs of the store
+    const qn = /\/v1\/me\/quick-notes(?:\/([^/]+))?$/.exec(u.pathname);
+    if (qn) {
+      const uid = auth?.currentUser?.uid || "u1";
+      const id = qn[1] ? decodeURIComponent(qn[1]) : null;
+      if (method === "GET" && !id) {
+        const notes = [...mock.store.entries()].filter(([k, v]) => k.startsWith("QuickNote/") && v?.owner_uid === uid).map(([k, v]) => ({ id: k.slice(10), ...v }));
+        return json({ notes: notes.sort((x, y) => String(y.created_date || "").localeCompare(String(x.created_date || ""))) });
+      }
+      if (method === "POST" && !id) {
+        const nid = `auto${++auto}`;
+        const now = new Date().toISOString();
+        const doc = { text: body.text || "", owner_uid: uid, created_date: now, updated_date: now };
+        mock.store.set(`QuickNote/${nid}`, doc);
+        mock.notifyListeners?.();
+        return json({ id: nid, ...doc });
+      }
+      const key = `QuickNote/${id}`;
+      if (!mock.store.has(key) || mock.store.get(key).owner_uid !== uid) return json({ error: { message: "not found" } }, 404);
+      if (method === "DELETE") { mock.store.delete(key); mock.notifyListeners?.(); return json({ ok: true }); }
+      if (method === "PATCH") {
+        const next = { ...mock.store.get(key), text: body.text ?? mock.store.get(key).text, updated_date: new Date().toISOString() };
+        mock.store.set(key, next);
+        mock.notifyListeners?.();
+        return json({ id, ...next });
+      }
+    }
     // the signed-in person's own profile (tenancyApi getMe / patchOwnProfile): the mock's Users/<uid> document
     if (u.pathname.endsWith("/v1/me") && method === "GET") {
       const uid = auth?.currentUser?.uid || "u1";
