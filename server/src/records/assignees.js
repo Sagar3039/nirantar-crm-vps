@@ -1,0 +1,22 @@
+/**
+ * GET /accounts/:a/assignees -> { users: [{ id, name, email }] }: the people who can own / follow records of the
+ * sub-account (the VPS replacement of the crmListAssignees callable): active users assigned to it or given access to
+ * it, and the agency owners of its agency. Anyone who can open the sub-account may read the list.
+ */
+export function assigneeRoutes(api, { pool, guard }) {
+  api.get("/accounts/:accountId/assignees", async (req) => {
+    const ctx = await guard(req, req.params.accountId, { module: "general", action: "view" });
+    const agencyId = ctx.subAccount?.agency_id || null;
+    const { rows } = await pool.query(
+      `SELECT u.id, u.email, u.display_name, u.full_name, u.first_name, u.last_name FROM users u
+        WHERE coalesce(u.status, 'active') = 'active'
+          AND ($1 = ANY(u.assigned_subaccounts)
+               OR EXISTS (SELECT 1 FROM user_subaccount_access a WHERE a.user_id = u.id AND a.sub_account_id = $1 AND coalesce(a.status, '') <> 'suspended')
+               OR ($2::text IS NOT NULL AND u.agency_id = $2 AND u.role = 'agency_owner'))
+        ORDER BY lower(coalesce(u.full_name, u.display_name, u.email::text, u.id)), u.id LIMIT 1000`,
+      [ctx.accountId, agencyId],
+    );
+    const name = (u) => u.full_name || u.display_name || [u.first_name, u.last_name].filter(Boolean).join(" ").trim() || u.email || "Team member";
+    return { users: rows.map((u) => ({ id: u.id, name: name(u), email: u.email ? String(u.email) : null })) };
+  });
+}

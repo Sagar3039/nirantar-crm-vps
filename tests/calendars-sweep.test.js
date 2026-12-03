@@ -127,7 +127,7 @@ describe('C5/C6: appointments list, staff moves and drag to reschedule', () => {
 
   it('the Calendars page is wired: live updates, drag and drop, honest upcoming list, moves reset reminders', () => {
     const page = src('src/pages/account/AccountCalendars.jsx');
-    assert.match(page, /onSnapshot\(/, 'appointments update live');
+    assert.match(page, /calWatchAppointments\(/, 'appointments update live (VPS stream)');
     assert.match(page, /upcomingAppointments\(/);
     assert.match(page, /onDrop: /);
     assert.match(page, /draggable: true/);

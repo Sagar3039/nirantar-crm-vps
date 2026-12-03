@@ -55,6 +55,7 @@ const waveFiles = [
   'conversations-backend.test.js',
   'phone-system.test.js',
   'opportunities-backend.test.js',
+  'crm-basics-models.test.js',
   'calendars-backend.test.js',
   'sites-backend.test.js',
   'marketing-backend.test.js',

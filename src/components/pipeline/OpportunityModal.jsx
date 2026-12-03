@@ -10,10 +10,9 @@ import LockedButton from "@/components/access/LockedButton";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { Field, NativeSelect, StatusPill } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
-import { listAssignees } from "@/lib/crmApi";
+import { vpsListAssignees, vpsReadSubAccount } from "@/lib/crmVpsApi";
 import { lostReasonsFor } from "@/lib/crmModel";
-import { _getDoc } from "@/lib/firestoreCrud";
-import { usesPostgres, pgGetContact } from "@/lib/contactsApi";
+import { pgGetContact } from "@/lib/contactsApi";
 import { currencyFor, dealProbability, formatMoney } from "@/lib/pipelineOps";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
@@ -235,7 +234,7 @@ export default function OpportunityModal({
     let cancelled = false;
     const id = contact.id;
     setContactLoading(true);
-    (usesPostgres(accountId) ? pgGetContact(accountId, id) : _getDoc("Contact", id))
+    pgGetContact(accountId, id)
       .then((docData) => { if (!cancelled && docData) setContact((c) => (c?.id === id ? docData : c)); })
       .catch(() => null)
       .finally(() => { if (!cancelled) setContactLoading(false); });
@@ -246,7 +245,7 @@ export default function OpportunityModal({
   useEffect(() => {
     if (!open || subAccountProp || !accountId || loadedSubAccount?.id === accountId) return undefined;
     let cancelled = false;
-    _getDoc("SubAccount", accountId).then((s) => { if (!cancelled && s) setLoadedSubAccount(s); }).catch(() => null);
+    vpsReadSubAccount(accountId).then((s) => { if (!cancelled && s) setLoadedSubAccount(s); }).catch(() => null);
     return () => { cancelled = true; };
   }, [open, accountId, subAccountProp]);
 
@@ -261,7 +260,7 @@ export default function OpportunityModal({
   useEffect(() => {
     if (!open || assignees.length || team.length || !accountId) return undefined;
     let cancelled = false;
-    listAssignees(accountId).then((list) => { if (!cancelled) setTeam(list || []); }).catch(() => null);
+    vpsListAssignees(accountId).then((list) => { if (!cancelled) setTeam(list || []); }).catch(() => null);
     return () => { cancelled = true; };
   }, [open, accountId, assignees.length]);
 

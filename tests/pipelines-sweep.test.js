@@ -9,6 +9,7 @@
  *   - pipeline order, CSV export of deals without a pipeline, plain-words errors
  */
 import { describe, it, beforeEach } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { firebase } from './helpers/src-loader.js';
@@ -161,14 +162,12 @@ describe('contact-page stage moves are logged the way Forecast reads them', () =
     const withIds = parseStageMove({ deal_id: 'd1', created_date: at, description: F.stageMoveText('', 'Proposal'), from_stage_id: null, to_stage_id: 's2' });
     assert.equal(withIds.toId, 's2');
   });
-  it('logDealActivity keeps the stage ids', async () => {
+  it('logDealActivity writes nothing in the browser: the server records the move with its stage ids (VPS only)', async () => {
+    const before = [...store.keys()].length;
     await records.logDealActivity({ deal: { id: 'd1', contact_id: 'c1' }, accountId: 'acc1', title: 'Opportunity Moved: X', description: F.stageMoveText('New Lead', 'Proposal'), extra: { from_stage_id: 's1', to_stage_id: 's2', pipeline_id: 'p1' } });
-    const entry = [...store.entries()].find(([k]) => k.startsWith('Activity/'))[1];
-    assert.equal(entry.type, 'opportunity');
-    assert.equal(entry.deal_id, 'd1');
-    assert.equal(entry.from_stage_id, 's1');
-    assert.equal(entry.to_stage_id, 's2');
-    assert.equal(entry.pipeline_id, 'p1');
+    assert.equal([...store.keys()].length, before, 'no Firestore write');
+    // server/src/lib/dealActivityModel.js builds the entry (from_stage_id / to_stage_id), see server/test/opportunities.test.js
+    assert.match(readFileSync(new URL('../server/src/lib/dealActivityModel.js', import.meta.url), 'utf8'), /from_stage_id/);
   });
 });
 
@@ -183,11 +182,11 @@ describe('contact lookups find Indian numbers typed without +91', () => {
     assert.deepEqual(F.phoneLookupVariants('12'), ['12']);
     assert.ok(F.phoneLookupVariants('98765 43210').length <= 10);
   });
-  it('findExistingContact: "98765 43210" finds the contact saved as +919876543210 (no duplicate contact)', async () => {
-    store.set('Contact/c1', { sub_account_id: 'acc1', first_name: 'Ravi', phone: '+919876543210' });
-    store.set('Contact/c2', { sub_account_id: 'other', first_name: 'Elsewhere', phone: '+919876543210' });
-    const found = await records.findExistingContact('acc1', { phone: '98765 43210' });
-    assert.equal(found?.id, 'c1');
+  it('findExistingContact looks the phone up on the VPS contacts search with every stored form (no duplicate contact)', () => {
+    const code = readFileSync(new URL('../src/components/pipeline/modal/records.js', import.meta.url), 'utf8');
+    assert.match(code, /pgSearchContacts\(accountId, p,/);
+    assert.match(code, /phoneLookupVariants\(p, dialCodes\(\)\)/);
+    assert.doesNotMatch(code, /firebase\/firestore/);
   });
 });
 

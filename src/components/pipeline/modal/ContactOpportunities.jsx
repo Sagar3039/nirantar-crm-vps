@@ -2,20 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Briefcase, Plus, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
-import { collection, addDoc, doc, updateDoc, setDoc, deleteDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import LockedButton from "@/components/access/LockedButton";
 import { EmptyState, StatusPill } from "@/components/app/kit";
-import { cleanData } from "@/lib/firestoreCrud";
-import { dealFromLegacy } from "@/lib/crmModel";
+import { cleanData } from "@/lib/cleanData";
 import { currencyFor, dealWriteFields, findStage, formatMoney } from "@/lib/pipelineOps";
 import { canPerform, getScopedUser } from "@/lib/permissions";
 import { dealStageName } from "../pipelineConstants";
 import OpportunityModal from "../OpportunityModal";
 import { DEAL_STATUS_LABEL, DEAL_STATUS_TONE, dealStatusOf, sortNewestFirst, stageMoveText } from "./opportunityForm";
-import { fetchContactDeals, listWhere, logDealActivity, useDealAccess } from "./records";
-import { usesPgOpportunities, pgCreateDeal, pgUpdateDeal, pgListPipelines, pgDeleteDeal } from "@/lib/opportunitiesApi";
+import { fetchContactDeals, logDealActivity, useDealAccess } from "./records";
+import { pgCreateDeal, pgUpdateDeal, pgListPipelines, pgDeleteDeal } from "@/lib/opportunitiesApi";
 import { TabLoading, TabError, errorText } from "./shared";
 
 const stagesOf = (pipeline) => (Array.isArray(pipeline?.stages) ? pipeline.stages : []);
@@ -46,7 +43,7 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
     if (!accountId || !contactId || !access.ready) return;
     setError("");
     try {
-      const pipes = await (usesPgOpportunities(accountId) ? pgListPipelines(accountId) : listWhere("Pipeline", { sub_account_id: accountId })).catch(() => []);
+      const pipes = await pgListPipelines(accountId).catch(() => []);
       setPipelines(pipes);
       const list = await fetchContactDeals({ accountId, contactId, uid: access.uid, restricted: access.restricted, includeLegacy: true, pipelines: pipes });
       setDeals(sortNewestFirst(list));
@@ -77,21 +74,8 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
       if (id) {
         const prev = (deals || []).find((d) => d.id === id) || { id };
         const patch = dealWriteFields(prev, fields, pipeline, { currency: accountCurrency });
-        let saved;
-        if (usesPgOpportunities(accountId)) {
-          // PostgreSQL: the API applies the same deal rules (stage id + name, dates) and writes the timeline entries.
-          saved = await pgUpdateDeal(accountId, id, fields);
-        } else if (prev._legacy) {
-          // Older Opportunity doc: written to Deal under the same id, then the old doc is removed.
-          const data = cleanData({ ...dealFromLegacy(prev, patch), sub_account_id: accountId, agency_id: prev.agency_id || agencyId });
-          await setDoc(doc(db, "Deal", id), data);
-          await deleteDoc(doc(db, "Opportunity", id)).catch(() => null);
-          saved = { id, ...data };
-        } else {
-          const clean = cleanData(patch);
-          await updateDoc(doc(db, "Deal", id), clean);
-          saved = { ...prev, ...clean };
-        }
+        // The API applies the same deal rules (stage id + name, dates) and writes the timeline entries.
+        const saved = await pgUpdateDeal(accountId, id, fields);
         setDeals((list) => (list || []).map((d) => (d.id === id ? saved : d)));
         // Same entries as the board: a stage move (with stage ids, which the Forecast tab's time in stage and stage
         // conversion read; 'Stage updated to "X"' without ids was invisible to them) and / or a status change.
@@ -134,13 +118,7 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
           pipeline,
           { currency: accountCurrency }
         ));
-        let created;
-        if (usesPgOpportunities(accountId)) {
-          created = await pgCreateDeal(accountId, data); // owner / creator / restriction checks on the server too
-        } else {
-          const ref = await addDoc(collection(db, "Deal"), data);
-          created = { id: ref.id, ...data };
-        }
+        const created = await pgCreateDeal(accountId, data); // owner / creator / restriction checks on the server too
         setDeals((list) => [created, ...(list || [])]);
         logDealActivity({
           deal: created,
@@ -162,8 +140,7 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
   const handleDelete = async (dealId) => {
     const d = (deals || []).find((x) => x.id === dealId);
     try {
-      if (usesPgOpportunities(accountId)) await pgDeleteDeal(accountId, dealId);
-      else await deleteDoc(doc(db, d?._legacy ? "Opportunity" : "Deal", dealId));
+      await pgDeleteDeal(accountId, dealId);
       setDeals((list) => (list || []).filter((x) => x.id !== dealId));
       toast.success("Opportunity deleted");
     } catch (err) {

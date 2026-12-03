@@ -3,7 +3,7 @@
  * server (src/lib/bulkActions.js startDealsJob -> functions/src/opportunities/dealJobs.js), so closing the tab never
  * stops one half-way.
  */
-import { cleanData } from "@/lib/firestoreCrud";
+import { cleanData } from "@/lib/cleanData";
 
 /** Tenant keys and UI-only flags never go into an update (the rules reject tenant changes). */
 export function updatableFields(fields) {
