@@ -26,6 +26,7 @@ import { registerMessagingApi, registerMessagingPublic } from "./conversations/m
 import { webhookRoutes } from "./conversations/webhooks.js";
 import { phoneWebhookRoutes } from "./phone/voiceWebhooks.js";
 import { phoneRoutes } from "./phone/routes.js";
+import { agencyPhoneRoutes } from "./phone/agencyRoutes.js";
 import { createWorkflowSmsService } from "./conversations/workflowSms.js";
 import { workflowServices } from "./workflows/services.js";
 import { activityDoc } from "./conversations/model.js";
@@ -302,6 +303,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     // recordings page, SMS provider, bulk SMS / WhatsApp, trigger links, text recovery, email identities
     registerMessagingApi(api, { pool, HttpError, guard, cx: conversationsCx, email: marketingCx.email, config });
     phoneRoutes(api, { pool, HttpError, guard, cx: conversationsCx }); // Phone System: Twilio connection, numbers, call handling
+    agencyPhoneRoutes(api, { pool, HttpError, cx: conversationsCx }); // agency default Twilio + listTwilioStatuses (src/phone/agencyRoutes.js)
     opportunityRoutes(api, { pool, guard, HttpError });
     apiKeyRoutes(api, { pool, identity, HttpError });
     calendarRoutes(api, { calendars, guard, HttpError });
