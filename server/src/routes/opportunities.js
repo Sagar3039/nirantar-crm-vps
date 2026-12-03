@@ -291,6 +291,10 @@ export function opportunityRoutes(api, { pool, guard, HttpError }) {
       if (restrict && "owner_id" in input.patch && input.patch.owner_id !== ctx.uid && cur.owner_id === ctx.uid && !(cur.follower_ids || []).includes(ctx.uid)) {
         throw new HttpError(403, "permission-denied", "You can only see opportunities assigned to you, so you cannot give this one to someone else.");
       }
+      // a follower (not the owner) with "only assigned data" cannot take or hand over someone else's opportunity
+      if (restrict && "owner_id" in input.patch && (input.patch.owner_id || null) !== (cur.owner_id || null) && cur.owner_id !== ctx.uid) {
+        throw new HttpError(403, "permission-denied", "Only the owner of this opportunity (or an admin) can change who owns it.");
+      }
       const pipelineId = "pipeline_id" in input.patch ? input.patch.pipeline_id : cur.pipeline_id;
       const pipeline = pipelineId ? await deals.getPipeline(db, ctx.accountId, pipelineId) : null;
       if (pipelineId && !pipeline && "pipeline_id" in input.patch) throw new InputError("That pipeline is not in this sub-account.");
