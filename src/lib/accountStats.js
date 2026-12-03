@@ -20,7 +20,7 @@ import { BROWSER_ACTIVITY_TYPES } from "@/lib/vpsRecordsModel";
 
 const enc = encodeURIComponent;
 /** The contact's timeline on the VPS: the newest `max` entries plus every task and note (up to 500 each). */
-async function vpsContactActivities(accountId, contactId, max) {
+export async function vpsContactActivities(accountId, contactId, max = CONTACT_ACTIVITY_MAX) {
   const [timeline, kept] = await Promise.all([
     vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts/${enc(contactId)}/activities`, { query: { limit: Math.min(max, 1000) } }).then((r) => r.activities || []),
     vpsRequest("GET", `/v1/accounts/${enc(accountId)}/activities`, { query: { type: "task,note", contact_id: contactId, limit: 1000 } }).then((r) => r.activities || []).catch(() => []),
@@ -138,6 +138,20 @@ export async function contactActivities(accountId, contactId, max = CONTACT_ACTI
 /**
  * Live version of contactActivities: onChange(activities) now and on every change. Returns the function that stops it.
  */
+/** The contact's timeline on the VPS, read now and again after activity changes (SSE stream), once per burst. */
+export function watchVpsContactActivities(accountId, contactId, onChange, onError = () => {}, max = CONTACT_ACTIVITY_MAX) {
+  let live = true;
+  let t = null;
+  const load = () => vpsContactActivities(accountId, contactId, max).then((a) => { if (live) onChange(a); }).catch((err) => { if (live) onError(err); });
+  load();
+  const off = subscribeAccount(accountId, (ev) => {
+    if (ev.type !== "resync" && !["activity", "message"].includes(ev.entity_type)) return;
+    clearTimeout(t);
+    t = setTimeout(load, 300);
+  });
+  return () => { live = false; clearTimeout(t); off(); };
+}
+
 export function watchContactActivities(accountId, contactId, onChange, onError = () => {}, max = CONTACT_ACTIVITY_MAX) {
   // read now and again after activity changes in the sub-account (SSE stream), once per burst
   let live = true;
@@ -161,7 +175,7 @@ export function watchContactActivities(accountId, contactId, onChange, onError =
 export async function contactNeighbours(accountId, contact) {
   const c = typeof contact?.data === "function" ? (contact.exists?.() ? { id: contact.id, ...contact.data() } : null) : contact;
   if (!accountId || !c?.id) return { prevId: null, nextId: null };
-  // GET /v1/accounts/:a/contacts/:id/neighbours (server/src/records/contactNeighbours.js): created_at, then id
+  // GET /v1/accounts/:a/contacts/:id/neighbours (server/src/records/contactParity.js): newest first
   const r = await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts/${enc(c.id)}/neighbours`);
   return { prevId: r.prevId || null, nextId: r.nextId || null };
 }

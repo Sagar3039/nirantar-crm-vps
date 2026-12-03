@@ -56,7 +56,6 @@ import { activityRoutes } from "./records/activities.js";
 import { taskRoutes } from "./records/tasks.js";
 import { assigneeRoutes } from "./records/assignees.js";
 import { quickNoteRoutes } from "./records/quickNotes.js";
-import { contactNeighbourRoutes } from "./records/contactNeighbours.js";
 import { conversationStatsRoutes } from "./records/conversationStats.js";
 import { conversationEmailRoutes } from "./records/conversationEmail.js";
 import { countdownTimerPublicRoutes } from "./records/countdownTimer.js";
@@ -64,6 +63,9 @@ import { clientHealthRoutes } from "./ops/clientHealth.js";
 import { storageUsageRoutes } from "./files/usage.js";
 import { marketingExtrasRoutes } from "./records/marketingExtras.js";
 import { contactExtraRoutes } from "./records/contactExtras.js";
+import { contactParityRoutes } from "./records/contactParity.js";
+import { contactCustomFields, exportHeader } from "./jobs/contactParityHandlers.js";
+import { automationDoc } from "./workflows/model.js";
 import { scoringRoutes } from "./scoring/index.js";
 import { leadAdsApiRoutes } from "./leadAds/api.js";
 
@@ -314,7 +316,6 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     phoneRoutes(api, { pool, HttpError, guard, cx: conversationsCx }); // Phone System: Twilio connection, numbers, call handling
     agencyPhoneRoutes(api, { pool, HttpError, cx: conversationsCx }); // agency default Twilio + listTwilioStatuses (src/phone/agencyRoutes.js)
     quickNoteRoutes(api, { pool, HttpError }); // the caller's own Quick Notes (src/records/quickNotes.js)
-    contactNeighbourRoutes(api, { pool, guard, HttpError }); // contact page Previous / Next (src/records/contactNeighbours.js)
     opportunityRoutes(api, { pool, guard, HttpError });
     apiKeyRoutes(api, { pool, identity, HttpError });
     calendarRoutes(api, { calendars, guard, HttpError });
@@ -333,6 +334,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     assigneeRoutes(api, { pool, guard }); // who can own / follow records (crmListAssignees on the VPS)
     taskRoutes(api, { pool, guard, HttpError }); // the Tasks tab: server filters / paging, bulk complete / delete (src/records/tasks.js)
     contactExtraRoutes(api, { pool, guard, HttpError }); // contact Payments tab, activity feed, contact lookup by keys (src/records/contactExtras.js)
+    contactParityRoutes(api, { pool, guard, HttpError, filtersFromQuery }); // neighbours, email verification, contact audit log, export download (src/records/contactParity.js)
     opportunityHistoryRoutes(api, { pool, guard, HttpError }); // Forecast tab stage history (src/records/opportunityHistory.js)
     scoringRoutes(api, { pool, guard, HttpError }); // "Recompute scores" job (src/scoring/index.js)
     leadAdsApiRoutes(api, { pool, guard, HttpError, config }); // leadAds callable: lead form settings / mapping, import, retry (src/leadAds/api.js)
@@ -788,17 +790,44 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     /** Contacts > bulk actions (bulkJobs "start"): op delete | add_tags | remove_tags | set_field, ids or filters. */
     api.post("/accounts/:accountId/jobs/contacts", { bodyLimit: JOB_BODY_LIMIT }, async (req, reply) => {
       const b = req.body || {};
-      const OPS = { delete: ["contacts_delete", "delete"], add_tags: ["contacts_add_tags", "edit"], remove_tags: ["contacts_remove_tags", "edit"], set_field: ["contacts_update_field", "edit"] };
+      const OPS = {
+        delete: ["contacts_delete", "delete"], add_tags: ["contacts_add_tags", "edit"], remove_tags: ["contacts_remove_tags", "edit"], set_field: ["contacts_update_field", "edit"],
+        // HighLevel parity (src/jobs/contactParityHandlers.js): Export, Trigger automation, Remove from workflow, Verify emails
+        export: ["contacts_export", "view"], add_to_workflow: ["contacts_add_to_workflow", "edit"], remove_from_workflow: ["contacts_remove_from_workflow", "edit"], verify_email: ["contacts_verify_email", "edit"],
+      };
       const def = OPS[b.op];
       if (!def) throw new InputError(`op must be one of: ${Object.keys(OPS).join(", ")}.`);
       if (!b.ids && !b.filters) throw new InputError("Give ids or filters.");
-      const ctx = await guard(req, req.params.accountId, { module: "contacts", action: def[1], boxes: [["contacts", "bulk_actions", "run bulk actions"]] });
+      const boxes = b.op === "export" ? [["contacts", "export_contacts", "export contacts"]]
+        : b.op === "add_to_workflow" || b.op === "remove_from_workflow" ? [["contacts", "bulk_actions", "run bulk actions"], ["automation", "edit_workflows", "add contacts to workflows"]]
+          : [["contacts", "bulk_actions", "run bulk actions"]];
+      const ctx = await guard(req, req.params.accountId, { module: "contacts", action: def[1], boxes });
       const runAfter = runAfterOf(b.schedule);
       let params = {};
       let title;
       const count = Array.isArray(b.ids) ? new Set(b.ids).size : null;
       const who = count === null ? "contacts" : plural(count, "contact", "contacts");
+      let header = null;
       if (b.op === "delete") title = `Delete ${who}`;
+      else if (b.op === "export") {
+        const fields = await contactCustomFields(pool, ctx.accountId);
+        params = { fields, file_name: `contacts-${new Date().toISOString().slice(0, 10)}.csv` };
+        header = exportHeader(fields);
+        title = `Export ${who} to CSV`;
+      } else if (b.op === "add_to_workflow" || b.op === "remove_from_workflow") {
+        const wfId = String(b.params?.automationId || b.params?.automation_id || "");
+        const all = b.op === "remove_from_workflow" && wfId === "all";
+        if (!all && !isId(wfId)) throw new InputError("Pick a workflow.");
+        let name = "all workflows";
+        if (!all) {
+          const wf = automationDoc((await pool.query("SELECT * FROM automations WHERE sub_account_id = $1 AND id = $2", [ctx.accountId, wfId])).rows[0]);
+          if (!wf) throw new HttpError(404, "not-found", "Workflow not found.");
+          if (b.op === "add_to_workflow" && (wf.deleted_at || wf.status !== "active")) throw new HttpError(400, "failed-precondition", "Publish the workflow before adding contacts to it.");
+          name = `"${String(wf.name || wf.title || "workflow").slice(0, 80)}"`;
+        }
+        params = { automation_id: wfId, source: ["contacts", "pipeline", "import", "conversations"].includes(b.params?.source) ? b.params.source : "contacts" };
+        title = `${b.op === "add_to_workflow" ? "Add to" : "Remove from"} ${name} (${who})`;
+      } else if (b.op === "verify_email") title = `Verify email addresses (${who})`;
       else if (b.op === "add_tags" || b.op === "remove_tags") {
         const tags = cleanTags(b.params?.tags);
         if (!tags.length) throw new InputError("Pick at least one tag.");
@@ -819,6 +848,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       const items = await selectionItems(ctx, b);
       const job = await jobTx(ctx, async (db) => {
         const j = await jobs.createJob(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, type: def[0], title, params, createdBy: creator(ctx), items, runAfter });
+        if (header !== null) await db.query("INSERT INTO job_export_parts (job_id, seq, body) VALUES ($1, 0, $2)", [j.id, header]);
         return runAfter && j.status === "queued" ? (await db.query("UPDATE jobs SET status = 'scheduled' WHERE id = $1 RETURNING *", [j.id])).rows[0] : j;
       });
       return created(reply, job);

@@ -39,7 +39,7 @@ web app: see "Shared libraries" below.
 | --- | --- |
 | `src/lib/contactsWrite.js` | always the VPS writer (`contactsWriteModel.pgWriter`): contacts, companies, tags, merge, jobs, Recycle Bin, imports |
 | `src/lib/contactsData.js` | counts, lists, search, lookups, activity feed from the contacts API only |
-| `src/lib/accountStats.js` | counts with list filters (`countContactsWhere(accountId, filters)`), activities, tasks, timelines (live through the SSE stream), tag counts / paging, and contact Previous / Next through the **new** `GET /v1/accounts/:a/contacts/:id/neighbours` (`server/src/records/contactNeighbours.js`) |
+| `src/lib/accountStats.js` | counts with list filters (`countContactsWhere(accountId, filters)`), activities, tasks, timelines (live through the SSE stream), tag counts / paging, and contact Previous / Next through `GET /v1/accounts/:a/contacts/:id/neighbours` (`server/src/records/contactParity.js`) |
 | `src/lib/crmApi.js` | assignees `GET /v1/accounts/:a/assignees`, contact payments, merge through contactsWrite; `migrateOpportunities` answers "nothing to migrate" (the importer moved deals) |
 | `src/lib/firestoreCrud.js` | VPS records only (`vpsRecordsModel` collections, for the document's or the page's sub-account), SubAccount / Agency through the tenancy API, QuickNote through the **new** `/v1/me/quick-notes` (`server/src/records/quickNotes.js`, migration `999z_quick_notes.sql`); anything else answers "not available" instead of reaching Firestore |
 | `src/lib/backgroundImport.js`, `src/lib/serverImport.js`, `src/lib/recycleBinApi.js` | the VPS job transports only (no bulkJobs / controlBulkAction) |

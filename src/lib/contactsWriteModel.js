@@ -197,7 +197,7 @@ export function pgWriter(api, { now = () => Date.now() } = {}) {
     mergeContacts: ({ accountId, primaryId, duplicateIds, fieldChoices }) => api.pgMergeContacts(accountId, { primaryId, duplicateIds, fieldChoices }),
 
     async startContactsJob({ accountId, op, contactIds, params = null, origin = "contacts", schedule = null }) {
-      if (op === "add_to_workflow") throw new Error("Workflows run on the old server: adding contacts of this sub-account to a workflow is not available yet.");
+      // add_to_workflow / remove_from_workflow / export / verify_email run as server jobs too (server/src/jobs/contactParityHandlers.js).
       const s = apiSchedule(schedule);
       return jobAnswer(await api.pgStartContactsJob(accountId, { op, ids: contactIds, params, origin, ...(s ? { schedule: s } : {}) }));
     },

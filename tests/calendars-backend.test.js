@@ -59,11 +59,12 @@ test("appointment / calendar readers outside the calendars page go through appoi
   assert.match(store, /calList\(/);
   assert.doesNotMatch(store, /firestore\(\)/, "the Firestore callbacks are never called");
   const contact = src("src/pages/account/ContactDetail.jsx");
-  assert.match(contact, /contactAppointments\(accountId, contactId,/);
-  assert.match(contact, /addAppointment\(accountId,/);
-  assert.match(contact, /updateAppointment\(accountId, apptId,/);
-  assert.match(contact, /deleteAppointment\(accountId, apptId,/);
-  assert.doesNotMatch(contact, /await _(getDocs|addDoc|updateDoc|deleteDoc)\("Appointment"/, "no direct Firestore appointment calls");
+  // The contact page is VPS-only (Firebase for sign-in only): appointments go straight to the calendars API.
+  assert.match(contact, /calList\(accountId, "Appointment", \{ contact_id: contactId \}\)/);
+  assert.match(contact, /calAdd\(accountId, "Appointment",/);
+  assert.match(contact, /calUpdate\(accountId, "Appointment", apptId,/);
+  assert.match(contact, /calDelete\(accountId, "Appointment", apptId\)/);
+  assert.doesNotMatch(contact, /_(getDocs|addDoc|updateDoc|deleteDoc)\("Appointment"/, "no Firestore appointment calls");
   assert.match(src("src/components/pipeline/modal/AppointmentsTab.jsx"), /contactAppointments\(accountId, contactId\)/);
   for (const f of ["src/components/search/GlobalSearchModal.jsx", "src/components/search/NavSearchBar.jsx"]) assert.match(src(f), /accountAppointments\(accountId,/, f);
   for (const f of ["src/components/automation/useWorkflowLookups.js", "src/components/automation/catalog/useScopedLookups.js", "src/components/sites/SiteEditor.jsx"]) assert.match(src(f), /bookingCalendars\(accountId,/, f);

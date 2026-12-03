@@ -33,6 +33,7 @@ import { startHeartbeat } from "./ops/status.js";
 import { messagingJobHandlers, startMessagingWorker } from "./conversations/messagingRegister.js";
 import { startPhoneHealth } from "./phone/health.js";
 import { startSupportMailWorker } from "./support/index.js";
+import { pruneExports } from "./jobs/contactParityHandlers.js";
 import { startLastActivityBackfill } from "./ops/lastActivityBackfill.js";
 
 const url = process.env.DATABASE_URL;
@@ -83,7 +84,7 @@ startLastActivityBackfill(pool, { log: (m) => console.warn(m) });
 const stopHeartbeat = startHeartbeat(pool, process.env.WORKER_NAME || "worker", { log: (m) => console.warn(`[worker] ${m}`) });
 
 const HOUR = 60 * 60 * 1000;
-const tidy = () => Promise.all([housekeeping(pool), conversationsHousekeeping(pool), pruneSiteVisits(pool).then((n) => ({ siteVisitsPruned: n }))])
+const tidy = () => Promise.all([housekeeping(pool), conversationsHousekeeping(pool), pruneSiteVisits(pool).then((n) => ({ siteVisitsPruned: n })), pruneExports(pool).then((n) => ({ contactExportPartsPruned: n }))])
   .then((r) => console.log("[worker] housekeeping", Object.assign({}, ...r))).catch((e) => console.warn("[worker] housekeeping failed", e.message));
 const tidyTimer = setInterval(tidy, HOUR);
 tidy();
