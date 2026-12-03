@@ -632,7 +632,8 @@ export function newWebhookSecret() {
 }
 
 export function buildWebhookUrl(baseUrl, workflowId, secret) {
-  return `${String(baseUrl).replace(/\/$/, "")}/automationWebhook/${workflowId}/${secret}`;
+  // POST /v1/hooks/workflows/:automationId/:secret on the VPS API (server/src/workflows/routes.js workflowHookRoutes)
+  return `${String(baseUrl).replace(/\/$/, "")}/v1/hooks/workflows/${workflowId}/${secret}`;
 }
 
 // ---- Creating things ------------------------------------------------------

@@ -321,10 +321,10 @@ describe('error reporting: where it runs', () => {
     assert.equal(shouldReport({ hostname: 'nirantarcrm.web.app', emulator: true }), false);
   });
 
-  it('sends to the us-central1 endpoint (the emulator when one is in use)', () => {
-    assert.equal(endpointUrl('reportClientError', {}), 'https://us-central1-nirantarcrm.cloudfunctions.net/reportClientError');
-    assert.equal(endpointUrl('healthz', {}), 'https://us-central1-nirantarcrm.cloudfunctions.net/healthz');
-    assert.equal(endpointUrl('healthz', { VITE_USE_FIREBASE_EMULATOR: 'true', VITE_FIREBASE_PROJECT_ID: 'demo-x' }), 'http://127.0.0.1:5001/demo-x/us-central1/healthz');
+  it('sends to the VPS API (Firebase-zero)', () => {
+    assert.equal(endpointUrl('reportClientError', {}), '/api/v1/public/client-errors');
+    assert.equal(endpointUrl('systemHealth', { VITE_APP_ORIGIN: 'https://crm.example.com' }), 'https://crm.example.com/api/v1/public/system-health');
+    assert.equal(endpointUrl('healthz', { VITE_CRM_API_URL: 'https://srv.example.com/api' }), 'https://srv.example.com/api/v1/public/system-health');
     assert.equal(BUILD_ID, 'dev', 'outside a build there is no build id');
   });
 });

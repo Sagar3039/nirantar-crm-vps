@@ -1,4 +1,4 @@
-import { db, auth, getStorageInstance, functions } from "@/lib/firebase";
+import { db, auth, functions } from "@/lib/firebase";
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import AiInsightCard from "@/components/ai/AiInsightCard";
 import { workflowCallable } from "@/lib/workflowsApi";
@@ -1511,25 +1511,11 @@ export default function ContactDetail() {
     setDocProgress(0);
     try {
       let fileMeta = {};
-      if (docMode === "file" && accountOnVps(accountId)) {
-        // the VPS file store (server/src/files): accounts/<id>/contacts/<contact>/...
+      if (docMode === "file") {
+        // the VPS file store (server/src/files): accounts/<id>/contacts/<contact>/... (Firebase Storage is no longer used)
         const up = await pgUploadFile(accountId, `contacts/${contactId}`, docFile, setDocProgress);
         link = up.signed_url || up.url;
         fileMeta = { storage_path: up.path, vps_file: true, file_name: docFile.name, size_bytes: up.size ?? docFile.size, content_type: up.content_type || docFile.type || null };
-      } else if (docMode === "file") {
-        const storage = await getStorageInstance();
-        const { ref, uploadBytesResumable, getDownloadURL } = await import("firebase/storage");
-        const safeName = docFile.name.replace(/[^\w.-]+/g, "_").slice(-120);
-        const path = `accounts/${accountId}/contacts/${contactId}/${Date.now()}_${safeName}`;
-        const task = uploadBytesResumable(ref(storage, path), docFile, {
-          contentType: docFile.type || "application/octet-stream",
-          customMetadata: { sub_account_id: accountId, contact_id: contactId }
-        });
-        await new Promise((resolve, reject) => {
-          task.on("state_changed", (snap) => setDocProgress(Math.round((snap.bytesTransferred / Math.max(1, snap.totalBytes)) * 100)), reject, resolve);
-        });
-        link = await getDownloadURL(task.snapshot.ref);
-        fileMeta = { storage_path: path, file_name: docFile.name, size_bytes: docFile.size, content_type: docFile.type || null };
       }
       const payload = {
         title,
@@ -1580,18 +1566,8 @@ export default function ContactDetail() {
   const handleDeleteDoc = async (docId) => {
     if (!(await confirmAction({ title: "Delete this document?", description: "The document is removed from this contact.", confirmText: "Delete Document" }))) return;
     try {
-      const target = documents.find(d => d.id === docId);
       if (accountOnVps(accountId)) await vpsDelete(accountId, "ContactFile", docId);
       else await _deleteDoc("Document", docId);
-      if (target?.storage_path && !accountOnVps(accountId)) { // VPS files stay (no delete route yet); Firebase Storage is never touched for a VPS sub-account
-        try {
-          const storage = await getStorageInstance();
-          const { ref, deleteObject } = await import("firebase/storage");
-          await deleteObject(ref(storage, target.storage_path));
-        } catch (sErr) {
-          console.warn("Stored file could not be removed:", sErr?.code || sErr);
-        }
-      }
       setDocuments(prev => prev.filter(d => d.id !== docId));
       toast.success("Document deleted");
     } catch (err) {

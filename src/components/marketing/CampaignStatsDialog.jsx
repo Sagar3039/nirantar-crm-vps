@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
-import { httpsCallable } from "@/lib/callable";
 import { Loader2, AlertCircle } from "lucide-react";
-import { functions } from "@/lib/firebase";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { buildCampaignStats } from "@/lib/campaignStatsModel";
-import { pgCampaignStats, usesPgMarketing } from "@/lib/marketingApi";
+import { pgCampaignStats } from "@/lib/marketingApi";
 
-/** Per-campaign results (the data comes from the getCampaignStats Cloud Function, which checks the caller's access). */
+/** Per-campaign results (the data comes from the VPS API, which checks the caller's access). */
 export default function CampaignStatsDialog({ campaign, accountId, onClose }) {
   const [state, setState] = useState({ loading: true, error: null, view: null, raw: null });
 
@@ -15,9 +13,8 @@ export default function CampaignStatsDialog({ campaign, accountId, onClose }) {
     if (!campaign) return undefined;
     let alive = true;
     setState({ loading: true, error: null, view: null, raw: null });
-    const load = usesPgMarketing(accountId)
-      ? pgCampaignStats(accountId, campaign.id).then((data) => ({ data }))
-      : httpsCallable(functions, "getCampaignStats")({ accountId, campaignId: campaign.id });
+    // GET /v1/accounts/:a/campaigns/:id/stats on the VPS (Firebase-zero: no getCampaignStats function)
+    const load = pgCampaignStats(accountId, campaign.id).then((data) => ({ data }));
     load
       .then((res) => { if (alive) setState({ loading: false, error: null, view: buildCampaignStats(res.data), raw: res.data }); })
       .catch((err) => { if (alive) setState({ loading: false, error: err?.message || "Could not load statistics.", view: null, raw: null }); });

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { addDoc, collection, deleteDoc, doc, getDocs, query, updateDoc, where } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
+import { unpublishSite as unpublishSiteOnVps } from "@/lib/sitesApi";
 import { BarChart3, Copy, Edit2, ExternalLink, FileText, Globe, Inbox, Layers, Link2, MousePointerClick, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { auth, db, functions } from "@/lib/firebase";
@@ -188,7 +189,7 @@ export default function AccountSites() {
     try {
       if (sitesPg.usesPgSites(accountId)) await sitesPg.deleteSite(accountId, site.id); // also takes it offline
       else {
-        if (!external && site.status === "published") await httpsCallable(functions, "unpublishSite")({ accountId, siteId: site.id });
+        if (!external && site.status === "published") await unpublishSiteOnVps(accountId, site.id); // the VPS (no unpublishSite function)
         await deleteDoc(doc(db, "Site", site.id));
       }
       setSites((s) => s.filter((x) => x.id !== site.id));

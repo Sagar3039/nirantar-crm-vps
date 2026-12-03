@@ -26,8 +26,9 @@ const EMU = params.get("emu") === "1";
 const PROJECT = (params.get("project") || (EMU ? "demo-nirantar" : FIREBASE_CONFIG.projectId)).replace(/[^a-z0-9-]/gi, "");
 // backend=vps: the chat API on the VPS, which signs its own visitor tokens (no Firebase sign-in) and is polled for
 // new messages (docs/vps/APPS.md).
-const VPS = params.get("backend") === "vps";
-const API = VPS ? `${location.origin}/api/v1/public/chat` : EMU ? `http://127.0.0.1:5001/${PROJECT}/us-east1/chatWidgetApi` : `https://us-east1-${PROJECT}.cloudfunctions.net/chatWidgetApi`;
+// Firebase-zero: always (old snippets without backend=vps too).
+const VPS = true;
+const API = `${location.origin}/api/v1/public/chat`;
 const POLL_MS = 3000;
 const EMBEDDED = window.parent !== window;
 const STORE_KEY = `nchat:${WIDGET_ID}`;

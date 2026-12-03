@@ -55,6 +55,7 @@ import { activityRoutes } from "./records/activities.js";
 import { conversationStatsRoutes } from "./records/conversationStats.js";
 import { conversationEmailRoutes } from "./records/conversationEmail.js";
 import { countdownTimerPublicRoutes } from "./records/countdownTimer.js";
+import { clientHealthRoutes } from "./ops/clientHealth.js";
 import { storageUsageRoutes } from "./files/usage.js";
 import { marketingExtrasRoutes } from "./records/marketingExtras.js";
 import { contactExtraRoutes } from "./records/contactExtras.js";
@@ -261,6 +262,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   registerAppsPublic(app, { pool, config }); // documents signing page, ... (src/apps/register.js, docs/vps/APPS.md)
   registerMessagingPublic(app, { pool, cx: conversationsCx, config }); // recording audio links, MSG91 reports, trigger links
   countdownTimerPublicRoutes(app, { pool, log: (m) => app.log.warn(m) }); // countdown timer embed (src/records/countdownTimer.js)
+  clientHealthRoutes(app, { pool, log: (m) => app.log.warn(m) }); // /status page check + browser error reports (src/ops/clientHealth.js)
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 

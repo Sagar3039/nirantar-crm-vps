@@ -257,24 +257,26 @@ export function contrastText(hex) {
 const DEFAULT_PROJECT = "nirantarcrm";
 const viteEnv = () => (typeof import.meta !== "undefined" && import.meta.env) || {};
 
-/** { emulator, projectId } from the Vite env (emulator runs use the demo project). */
+/** { emulator, projectId, apiUrl? } from the Vite env (emulator runs use the demo project). */
 export function chatEnv(env = viteEnv()) {
   const emulator = env.VITE_USE_FIREBASE_EMULATOR === "true";
-  const vps = String(env.VITE_LIVECHAT_BACKEND || "").toLowerCase() === "postgres" && Boolean(env.VITE_CRM_API_URL);
-  return { emulator, projectId: (emulator && env.VITE_FIREBASE_PROJECT_ID) || DEFAULT_PROJECT, ...(vps ? { vps, apiUrl: env.VITE_CRM_API_URL } : {}) };
+  return { emulator, projectId: (emulator && env.VITE_FIREBASE_PROJECT_ID) || DEFAULT_PROJECT, ...(env.VITE_CRM_API_URL ? { apiUrl: env.VITE_CRM_API_URL } : {}) };
 }
 
-/** The chatWidgetApi function (us-east1). */
-export function chatApiBase({ emulator = false, projectId = DEFAULT_PROJECT, vps = false, apiUrl = "" } = {}) {
-  if (vps && apiUrl) return `${String(apiUrl).replace(/\/+$/, "")}/v1/public/chat`;
-  return emulator
-    ? `http://127.0.0.1:5001/${projectId}/us-east1/chatWidgetApi`
-    : `https://us-east1-${projectId}.cloudfunctions.net/chatWidgetApi`;
+/**
+ * The website chat API on the VPS (server/src/liveChat, /v1/public/chat). Firebase-zero: there is no chatWidgetApi
+ * function any more. `apiUrl` is VITE_CRM_API_URL ("/api" in production); a relative one is put on `appOrigin` (a
+ * published site on a customer's domain must call the CRM's own host).
+ */
+export function chatApiBase({ apiUrl = "", appOrigin = "" } = {}) {
+  const api = String(apiUrl || "/api").replace(/\/+$/, "");
+  const base = /^https?:\/\//i.test(api) ? api : `${String(appOrigin || "").replace(/\/+$/, "")}${api.startsWith("/") ? "" : "/"}${api}`;
+  return `${base}/v1/public/chat`;
 }
 
-// vps: the chat runs on the VPS API (VITE_LIVECHAT_BACKEND=postgres, src/lib/appsApiModel.js; the loader adds backend=vps).
-function extraQuery({ emulator = false, projectId = DEFAULT_PROJECT, vps = false } = {}) {
-  return `${emulator ? "&emu=1" : ""}${projectId !== DEFAULT_PROJECT || emulator ? `&project=${encodeURIComponent(projectId)}` : ""}${vps ? "&backend=vps" : ""}`;
+// The loader and the chat window always talk to the VPS (public/widget/chat.js); only local-emulator flags are added.
+function extraQuery({ emulator = false, projectId = DEFAULT_PROJECT } = {}) {
+  return `${emulator ? "&emu=1" : ""}${projectId !== DEFAULT_PROJECT || emulator ? `&project=${encodeURIComponent(projectId)}` : ""}`;
 }
 
 /** https://<app>/widget/chat.js?w=<id> (+ emulator / project flags when they differ from production). */
@@ -303,7 +305,7 @@ export async function injectChatWidget(accountId, { appOrigin, env = viteEnv(), 
   injectedFor = accountId;
   try {
     const opts = chatEnv(env);
-    const res = await fetchImpl(`${chatApiBase(opts)}/site?account=${encodeURIComponent(accountId)}`, { credentials: "omit" });
+    const res = await fetchImpl(`${chatApiBase({ ...opts, appOrigin })}/site?account=${encodeURIComponent(accountId)}`, { credentials: "omit" });
     if (!res.ok) return null;
     const { widget_id: widgetId } = (await res.json()) || {};
     if (!widgetId || !/^[A-Za-z0-9_-]{1,128}$/.test(widgetId)) return null;

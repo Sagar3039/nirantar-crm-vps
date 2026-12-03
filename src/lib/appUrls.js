@@ -3,7 +3,7 @@
  * robots.txt and llms.txt (rewritten by vite-plugin-seo.js at build time), canonical links of published /s/ sites and
  * the chat window's origin on customers' own domains.
  *
- *   VITE_APP_ORIGIN  e.g. https://app.example.com (shell or .env.production.local). Default: today's production origin.
+ *   VITE_APP_ORIGIN  e.g. https://app.example.com (shell or .env.production.local). Default: the VPS production origin (crm.inasuitcase.com; Firebase Hosting is retired).
  *                    The functions counterpart is APP_ORIGIN (functions/src/lib/appUrls.js); set both to the same value.
  *
  * Links to the page the user is already on use window.location.origin instead (preview channels, the firebaseapp.com
@@ -13,7 +13,7 @@
  * not exist, so the default env is process.env there.
  */
 
-export const DEFAULT_APP_ORIGIN = "https://nirantarcrm.web.app";
+export const DEFAULT_APP_ORIGIN = "https://crm.inasuitcase.com";
 
 /** "app.example.com" / "https://app.example.com/" -> "https://app.example.com"; "" when the value is not a web origin. */
 export function normalizeOrigin(value) {

@@ -5,11 +5,10 @@
 import { httpsCallable } from "@/lib/callable";
 import { doc, getDoc } from "firebase/firestore";
 import { functions, db } from "@/lib/firebase";
-import { functionsBaseUrl, vpsPublicApiBase } from "@/lib/functionsBaseUrl";
+import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
 import { platformOnVps } from "@/lib/backendFlagsModel";
 import { backendEnv } from "@/lib/backendEnv";
-import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
-import { mergeAgencyUsage } from "@/lib/storageUsageModel";
+import { vpsRequest } from "@/lib/vpsRecords";
 import { tenancyBackendIsPostgres, getAgencyDoc, patchAgencySettings } from "@/lib/tenancyApi";
 import { writeAgency } from "@/lib/tenancyWrites";
 
@@ -36,16 +35,10 @@ export const getPlatformHealth = () => invoke("platformHealth");
  * VPS: the VPS numbers for those, the callable's for the rest (src/lib/storageUsageModel.js).
  */
 export async function getStorageUsage(params = {}) {
-  if (params.accountId) {
-    if (accountOnVps(params.accountId)) return vpsRequest("GET", `/v1/accounts/${encodeURIComponent(params.accountId)}/storage-usage`);
-    return invoke("getStorageUsage", params);
-  }
-  if (!params.agencyId || !platformOnVps(backendEnv)) return invoke("getStorageUsage", params);
-  const [firebase, vps] = await Promise.all([
-    invoke("getStorageUsage", params).catch(() => null),
-    vpsRequest("GET", `/v1/agencies/${encodeURIComponent(params.agencyId)}/storage-usage`),
-  ]);
-  return mergeAgencyUsage(firebase, vps, accountOnVps);
+  // the VPS file store (server/src/files/usage.js); every sub-account's files are there (Firebase-zero)
+  if (params.accountId) return vpsRequest("GET", `/v1/accounts/${encodeURIComponent(params.accountId)}/storage-usage`);
+  if (!params.agencyId) throw Object.assign(new Error("agencyId is required."), { code: "invalid-argument" });
+  return vpsRequest("GET", `/v1/agencies/${encodeURIComponent(params.agencyId)}/storage-usage`);
 }
 /** Suggestions board; use src/lib/suggestionsApi.js. */
 export const ideasApi = (action, data = {}) => invoke("ideas", { action, ...data });
@@ -57,7 +50,7 @@ export const agencyAffiliate = (action = "get", data = {}) => invoke("agencyAffi
  * Base URL of the public REST API, version included (".../v1"): the VPS (https://<app host>/api/v1) when sub-accounts run
  * there, else the `api` HTTP function.
  */
-export const publicApiBaseUrl = () => (platformOnVps(backendEnv) && vpsPublicApiBase() ? `${vpsPublicApiBase()}/v1` : `${functionsBaseUrl()}/api/v1`);
+export const publicApiBaseUrl = () => `${functionsBaseUrl()}/v1`; // the VPS API (src/lib/functionsBaseUrl.js)
 
 /* Agency API keys: the VPS keys (/v1/agencies/:id/api-keys, server/src/routes/apiKeys.js) when sub-accounts run there. */
 export const apiKeysOnVps = () => platformOnVps(backendEnv);

@@ -1,4 +1,4 @@
-import app, { auth, db, functions } from "@/lib/firebase";
+import { db, functions } from "@/lib/firebase";
 import {
   collection, query, where, orderBy, limit, startAfter, onSnapshot, doc, getDoc, getDocs,
   getAggregateFromServer, count, sum, average,
@@ -73,15 +73,6 @@ export async function controlRecording(action, accountId, callSid) {
 
 // ---- Audio ----
 
-function functionsBaseUrl() {
-  const projectId = app.options.projectId;
-  if (import.meta.env?.VITE_USE_FIREBASE_EMULATOR === "true") {
-    return `http://127.0.0.1:5001/${projectId}/us-central1`;
-  }
-  const region = import.meta.env?.VITE_FUNCTIONS_REGION || "us-central1";
-  return `https://${region}-${projectId}.cloudfunctions.net`;
-}
-
 const blobCache = new Map(); // recordingSid -> Blob (small LRU so replays are instant)
 const BLOB_CACHE_MAX = 6;
 
@@ -95,7 +86,7 @@ const isAbortSignal = (v) => Boolean(v) && typeof v.aborted === "boolean" && typ
  */
 export async function fetchRecordingBlob(recordingSid, options) {
   const opts = isAbortSignal(options) ? { signal: options } : options || {};
-  const { download = false, signal } = opts;
+  const { download = false, signal, accountId = null } = opts;
   if (!recordingSid) throw new Error("This recording has no audio.");
   if (!download && blobCache.has(recordingSid)) {
     const cached = blobCache.get(recordingSid);
@@ -103,38 +94,18 @@ export async function fetchRecordingBlob(recordingSid, options) {
     blobCache.set(recordingSid, cached);
     return cached;
   }
-  const pgAccount = pgOwner.get(recordingSid);
-  if (pgAccount) {
-    // VPS: a short-lived signed link (GET /v1/accounts/:a/recordings/:sid/link), then the audio itself without a token
-    const link = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(pgAccount)}/recordings/${encodeURIComponent(recordingSid)}/link`, { query: download ? { dl: "1" } : {} });
-    const base = String(backendEnvUrl()).replace(/\/+$/, "");
-    const res = await fetch(`${base}${link.url}`, { signal });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body?.error?.message || `Could not load the recording (${res.status}).`);
-    }
-    const blob = new Blob([await res.arrayBuffer()], { type: res.headers.get("content-type") || "audio/mpeg" });
-    blobCache.delete(recordingSid);
-    blobCache.set(recordingSid, blob);
-    while (blobCache.size > BLOB_CACHE_MAX) blobCache.delete(blobCache.keys().next().value);
-    return blob;
-  }
-  const token = await auth.currentUser?.getIdToken();
-  if (!token) throw new Error("Please sign in again to play recordings.");
-
-  const url = `${functionsBaseUrl()}/recordingAudio?recording=${encodeURIComponent(recordingSid)}${download ? "&dl=1" : ""}`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal });
+  // The audio is on the VPS (Firebase-zero): the recording's sub-account comes from the list it was loaded with.
+  const pgAccount = pgOwner.get(recordingSid) || accountId;
+  if (!pgAccount) throw new Error("This recording could not be found. Open it again from the Recordings page.");
+  // VPS: a short-lived signed link (GET /v1/accounts/:a/recordings/:sid/link), then the audio itself without a token
+  const link = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(pgAccount)}/recordings/${encodeURIComponent(recordingSid)}/link`, { query: download ? { dl: "1" } : {} });
+  const base = String(backendEnvUrl()).replace(/\/+$/, "");
+  const res = await fetch(`${base}${link.url}`, { signal });
   if (!res.ok) {
-    let message = "";
-    try {
-      message = (await res.json())?.error || "";
-    } catch (e) {
-      console.debug("recordingAudio response was not JSON:", e);
-    }
-    throw new Error(message || `Could not load the recording (${res.status}).`);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error?.message || `Could not load the recording (${res.status}).`);
   }
-  const buffer = await res.arrayBuffer();
-  const blob = new Blob([buffer], { type: res.headers.get("content-type") || "audio/mpeg" });
+  const blob = new Blob([await res.arrayBuffer()], { type: res.headers.get("content-type") || "audio/mpeg" });
   blobCache.delete(recordingSid);
   blobCache.set(recordingSid, blob);
   while (blobCache.size > BLOB_CACHE_MAX) blobCache.delete(blobCache.keys().next().value);

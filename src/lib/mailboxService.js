@@ -2,11 +2,11 @@ import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 
 /**
- * Per-user mailbox synchronization (Gmail / Outlook). All OAuth and token
- * handling happens in Cloud Functions (functions/src/mailbox.js); the
- * browser only receives the provider consent URL and non-secret metadata
- * (provider, connected address, status). Refresh/access tokens and client
- * secrets never reach the frontend.
+ * Per-user mailbox synchronization (Gmail / Outlook). All OAuth and token handling happens on the VPS
+ * (server/src/email/mailbox.js: POST /v1/callables/startMailboxOAuth, listMailboxConnections, setDefaultMailbox,
+ * disconnectMailbox, and the callback GET /hooks/mailbox/callback); the browser only receives the provider consent
+ * URL and non-secret metadata (provider, connected address, status). Refresh / access tokens and client secrets never
+ * reach the frontend.
  */
 
 export const MAILBOX_PROVIDERS = {

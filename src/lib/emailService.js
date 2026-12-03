@@ -7,7 +7,7 @@ import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
 const vpsPath = (subAccountId, rest) => `/v1/accounts/${encodeURIComponent(subAccountId)}${rest}`;
 
 /**
- * Email lives entirely in Cloud Functions (functions/src/email.js, platformEmail.js). Keys are write-only: they are sent
+ * Email runs on the VPS API (server/src/email, /v1/callables/* and /v1/accounts/:a/email/*). Keys are write-only: they are sent
  * once to be saved and never come back.
  */
 
@@ -28,9 +28,8 @@ export async function saveEmailSettings(subAccountId, fields = {}) {
 
 /** A test email from the workspace, to the caller or to `to`. Returns { sent, id, to, provider, from }. */
 export async function sendTestEmail(subAccountId, to = "") {
-  if (accountOnVps(subAccountId)) return vpsRequest("POST", vpsPath(subAccountId, "/email/test"), { body: to ? { to } : {} });
-  const res = await httpsCallable(functions, "sendTestEmail")({ subAccountId, ...(to ? { to } : {}) });
-  return res.data;
+  // POST /v1/accounts/:a/email/test on the VPS (server/src/records/conversationEmail.js; no sendTestEmail function)
+  return vpsRequest("POST", vpsPath(subAccountId, "/email/test"), { body: to ? { to } : {} });
 }
 
 /** The platform's own AWS SES account (platform admins): get, save, check, verify_domain, setup_events, setup_inbound, send_test, disconnect. */

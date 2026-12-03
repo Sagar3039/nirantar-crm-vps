@@ -11,7 +11,7 @@
  * uploaded, so its download URL never changes and every email, page or funnel that already uses it keeps working.
  */
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { auth, db, functions, getStorageInstance } from "@/lib/firebase";
+import { auth, db, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import {
   usesPgMarketing, pgOwnerOf, pgMediaLibrary, pgMediaStatus, pgCreateFolder, pgUpdateFolder, pgDeleteFolder, pgUpdateFile, pgDeleteFile, pgDownloadLink,
@@ -129,15 +129,10 @@ export async function setMediaTags(fileId, tags) {
   return clean;
 }
 
-async function deleteObjectIfAny(path) {
-  if (!path) return;
-  const [{ ref, deleteObject }, storage] = await Promise.all([import("firebase/storage"), getStorageInstance()]);
-  try {
-    await deleteObject(ref(storage, path));
-  } catch (err) {
-    if (err?.code !== "storage/object-not-found") throw err;
-  }
-}
+// Firebase-zero: files live in the VPS file store only. A Media Storage record that still lives in Firestore points at
+// an object the storage migration copied (migration/storage/firebase-zero-files.sh); it is not deleted from the old
+// bucket from the browser any more.
+async function deleteObjectIfAny() {}
 
 /** Deletes the Storage object (and its video still), then the MediaFile doc. A missing object is not an error. */
 export async function deleteMediaFile(file) {
@@ -207,19 +202,9 @@ export function readMediaInfo(file, { poster = true } = {}) {
   });
 }
 
-function putObject(path, blob, contentType, onProgress) {
-  return Promise.all([import("firebase/storage"), getStorageInstance()]).then(([{ ref, uploadBytesResumable, getDownloadURL }, storage]) => {
-    const storageRef = ref(storage, path);
-    return new Promise((resolve, reject) => {
-      const task = uploadBytesResumable(storageRef, blob, { contentType });
-      task.on(
-        "state_changed",
-        (s) => onProgress?.(s.totalBytes ? Math.round((s.bytesTransferred / s.totalBytes) * 100) : 0),
-        (err) => reject(new Error(err?.code === "storage/unauthorized" ? "You don't have permission to upload this file to Media Storage (or it is too large or of a type that isn't allowed)." : err?.message || "Upload failed.")),
-        resolve
-      );
-    }).then(() => getDownloadURL(storageRef));
-  });
+// Uploads go to the VPS file store (pgUploadMediaFile / pgReplaceMediaFile); Firebase Storage is no longer used.
+function putObject() {
+  return Promise.reject(new Error("Media Storage now runs on the new server only. Reload the page and try again."));
 }
 
 async function uploadPoster(accountId, blob, baseName) {

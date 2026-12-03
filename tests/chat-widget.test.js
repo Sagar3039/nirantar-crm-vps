@@ -75,8 +75,8 @@ test("embed snippet and URLs: production is clean, the emulator adds its flags",
   assert.equal(embedSnippet("https://nirantarcrm.web.app/", "w1"), '<script src="https://nirantarcrm.web.app/widget/chat.js?w=w1" async></script>');
   assert.equal(loaderUrl("http://localhost:5173", "w1", { emulator: true, projectId: "demo-nirantar" }), "http://localhost:5173/widget/chat.js?w=w1&emu=1&project=demo-nirantar");
   assert.equal(frameUrl("https://app.x.com", "w 1", { projectId: "staging-crm" }), "https://app.x.com/widget/frame.html?w=w%201&project=staging-crm");
-  assert.equal(chatApiBase(), "https://us-east1-nirantarcrm.cloudfunctions.net/chatWidgetApi");
-  assert.equal(chatApiBase({ emulator: true, projectId: "demo-nirantar" }), "http://127.0.0.1:5001/demo-nirantar/us-east1/chatWidgetApi");
+  assert.equal(chatApiBase({ appOrigin: "https://crm.example.com" }), "https://crm.example.com/api/v1/public/chat");
+  assert.equal(chatApiBase({ apiUrl: "https://api.example.com/", appOrigin: "https://x.y" }), "https://api.example.com/v1/public/chat");
   assert.deepEqual(chatEnv({ VITE_USE_FIREBASE_EMULATOR: "true", VITE_FIREBASE_PROJECT_ID: "demo-nirantar" }), { emulator: true, projectId: "demo-nirantar" });
   assert.deepEqual(chatEnv({}), { emulator: false, projectId: "nirantarcrm" });
 });
@@ -93,7 +93,7 @@ test("published sites: the loader is added once, only when the sub-account shows
   assert.equal(appended.length, 1);
   assert.equal(appended[0].src, "https://nirantarcrm.web.app/widget/chat.js?w=w1");
   assert.equal(appended[0].async, true);
-  assert.equal(calls[0], "https://us-east1-nirantarcrm.cloudfunctions.net/chatWidgetApi/site?account=s1");
+  assert.equal(calls[0], "https://nirantarcrm.web.app/api/v1/public/chat/site?account=s1");
   assert.equal(await injectChatWidget("s1", { appOrigin: "https://nirantarcrm.web.app", env: {}, fetchImpl, doc }), null, "once per page");
   assert.equal(await injectChatWidget("s9", { appOrigin: "https://nirantarcrm.web.app", env: {}, fetchImpl, doc }), null);
   assert.equal(appended.length, 1);

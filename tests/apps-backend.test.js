@@ -35,7 +35,7 @@ test("public signing page, chat loader and server-kept document fields", () => {
   assert.equal(documentsPublicBase(PG), "https://srv.example.test/api/v1/public/documents");
   assert.equal(documentsPublicBase({}), null);
   assert.equal(documentsApiBase(PG, "app.example.test"), "https://srv.example.test/api/v1/public/documents");
-  assert.equal(documentsApiBase({}, "app.example.test"), "https://us-west1-nirantarcrm.cloudfunctions.net/documentsPublic");
+  assert.equal(documentsApiBase({}, "app.example.test"), "/api/v1/public/documents");
   assert.equal(chatWidgetScript("https://app.example.test/", "w1", PG), "https://app.example.test/widget/chat.js?w=w1&backend=vps");
   assert.equal(chatWidgetScript("https://app.example.test", "w1", {}), "https://app.example.test/widget/chat.js?w=w1");
   const env = chatEnv(PG);

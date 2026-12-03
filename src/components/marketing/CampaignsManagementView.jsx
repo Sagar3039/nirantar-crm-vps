@@ -180,9 +180,8 @@ export default function CampaignsManagementView({
     setDispatchProgress({ phase: "preparing", sent: 0, failed: 0, total: 0 });
 
     try {
-      const result = usesPgMarketing(accountId)
-        ? { data: await pgDispatchCampaign(accountId, selectedCampaign.id) }
-        : await httpsCallable(functions, "dispatchCampaign")({ campaignId: selectedCampaign.id, accountId });
+      // POST /v1/accounts/:a/campaigns/:id/send on the VPS (Firebase-zero: no dispatchCampaign function)
+      const result = { data: await pgDispatchCampaign(accountId, selectedCampaign.id) };
 
       const data = result.data;
       setDispatchProgress({
@@ -227,7 +226,7 @@ export default function CampaignsManagementView({
 
   const handleSendTest = async (camp) => {
     try {
-      const res = usesPgMarketing(accountId) ? { data: await pgSendCampaignTest(accountId, camp.id) } : await httpsCallable(functions, "sendCampaignTest")({ campaignId: camp.id, accountId });
+      const res = { data: await pgSendCampaignTest(accountId, camp.id) }; // the VPS (no sendCampaignTest function)
       toast.success(`Test email sent to ${res.data?.to}`);
     } catch (err) {
       toast.error(err?.message || "Could not send the test email.");

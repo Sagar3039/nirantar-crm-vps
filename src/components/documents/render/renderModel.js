@@ -677,26 +677,16 @@ export function certificateHtml(model, { width = 794 } = {}) {
 
 /* ------------------------------------------------------------------------------------------------ public api */
 
-const DEFAULT_PROJECT = "nirantarcrm";
 const viteEnv = () => (typeof import.meta !== "undefined" && import.meta.env) || {};
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
 /**
- * Base URL of the documentsPublic function (us-west1). The emulator is used when the app runs on localhost with
- * VITE_USE_FIREBASE_EMULATOR=true (the flag src/lib/firebase.js uses) or VITE_USE_EMULATOR=true.
- * VITE_DOCUMENTS_API_BASE overrides everything (e.g. a Hosting rewrite).
+ * Base URL of the public signing endpoint: the VPS API (server/src/documents, /v1/public/documents; Firebase-zero,
+ * there is no documentsPublic function any more). VITE_DOCUMENTS_API_BASE overrides it; otherwise VITE_CRM_API_URL
+ * ("/api" in production, the app's own host).
  */
-export function documentsApiBase(env = viteEnv(), hostname = globalThis.location?.hostname || "") {
+export function documentsApiBase(env = viteEnv(), _hostname = "") {
   if (env.VITE_DOCUMENTS_API_BASE) return String(env.VITE_DOCUMENTS_API_BASE).replace(/\/+$/, "");
-  // VITE_DOCUMENTS_BACKEND=postgres: the signing endpoint on the VPS (src/lib/appsApiModel.js documentsPublicBase).
-  if (String(env.VITE_DOCUMENTS_BACKEND || "").toLowerCase() === "postgres" && env.VITE_CRM_API_URL) return `${String(env.VITE_CRM_API_URL).replace(/\/+$/, "")}/v1/public/documents`;
-  const host = String(hostname || "").toLowerCase();
-  const local = LOCAL_HOSTS.has(host) || host.endsWith(".localhost");
-  const emulator = local && (env.VITE_USE_FIREBASE_EMULATOR === "true" || env.VITE_USE_EMULATOR === "true");
-  const projectId = (emulator && env.VITE_FIREBASE_PROJECT_ID) || DEFAULT_PROJECT;
-  return emulator
-    ? `http://127.0.0.1:5001/${projectId}/us-west1/documentsPublic`
-    : `https://us-west1-${projectId}.cloudfunctions.net/documentsPublic`;
+  return `${String(env.VITE_CRM_API_URL || "/api").replace(/\/+$/, "")}/v1/public/documents`;
 }
 
 /** Which screen a failed request leads to: "invalid" | "expired" | "voided" | "declined" | "network" | "error". */

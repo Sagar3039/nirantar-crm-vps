@@ -1,15 +1,16 @@
 /**
- * Uploads a file to Firebase Storage (a sub-account on the VPS: the VPS file store) and returns { path, url }. Images and attachments are stored as files, never
- * as base64 text inside Firestore documents: base64 bloats documents toward the 1 MB limit, slows every read of the
- * record, and most email clients refuse data: URLs.
+ * Uploads a file to the VPS file store (server/src/files/routes.js; Firebase Storage is no longer used) and returns
+ * { path, url }. Images and attachments are stored as files, never as base64 text inside records.
  *
- * Paths must match storage.rules:
- *   accounts/{accountId}/branding/...            sub-account logo (public read)
- *   accounts/{accountId}/staff/...               staff photos (public read)
- *   accounts/{accountId}/conversations/...       message and snippet attachments (team read)
- *   users/{uid}/...                              your own profile photo (public read)
+ * Paths (the area decides who may read the file):
+ *   accounts/{accountId}/branding/...            sub-account logo (public link)
+ *   accounts/{accountId}/staff/...               staff photos (public link)
+ *   accounts/{accountId}/sites/[folder/]...      site images (public link)
+ *   accounts/{accountId}/conversations/...       message and snippet attachments (team only)
+ *   accounts/{accountId}/documents/...           documents (team only)
+ *   users/{uid}/...                              your own profile photo (public link)
+ * The server picks the final object name; `path` in the answer is where it is.
  */
-import { getStorageInstance } from "@/lib/firebase";
 import { vpsUploadTarget } from "@/lib/storageUsageModel";
 
 export { vpsUploadTarget };
@@ -30,21 +31,19 @@ export function imageExtension(contentType, fallback = "png") {
   return t === "jpeg" ? "jpg" : t === "svg+xml" ? "svg" : t;
 }
 
-/** -> { path, url }. A sub-account on the VPS stores the file there; `path` is then the path the server chose. */
-export async function uploadFile(path, file, { contentType, cacheControl = "public, max-age=31536000" } = {}) {
-  const { accountOnVps } = await import("@/lib/vpsRecords");
-  const target = vpsUploadTarget(path, accountOnVps);
-  if (target) {
-    const { pgUploadFile, ensureFilesSession } = await import("@/lib/marketingApi");
-    const up = await pgUploadFile(target.accountId, target.area, file, undefined, { name: file.name || target.name, contentType: contentType || file.type || "application/octet-stream" });
-    ensureFilesSession().catch(() => {}); // private areas (conversations, documents) show in <img> with the cookie
+/** -> { path, url } of the stored file (the path the server chose). */
+export async function uploadFile(path, file, { contentType } = {}) {
+  const type = contentType || file.type || "application/octet-stream";
+  const { pgUploadFile, pgUploadOwnFile, ensureFilesSession } = await import("@/lib/marketingApi");
+  if (String(path || "").startsWith("users/")) {
+    const up = await pgUploadOwnFile(file, { name: file.name || String(path).split("/").pop(), contentType: type });
     return { path: up.path, url: up.url };
   }
-  const [{ ref, uploadBytes, getDownloadURL }, storage] = await Promise.all([import("firebase/storage"), getStorageInstance()]);
-  const storageRef = ref(storage, path);
-  await uploadBytes(storageRef, file, { contentType: contentType || file.type || "application/octet-stream", cacheControl });
-  const url = await getDownloadURL(storageRef);
-  return { path, url };
+  const target = vpsUploadTarget(path, () => true);
+  if (!target) throw new Error("This file can't be stored here.");
+  const up = await pgUploadFile(target.accountId, target.area, file, undefined, { name: file.name || target.name, contentType: type });
+  ensureFilesSession().catch(() => {}); // private areas (conversations, documents) show in <img> with the cookie
+  return { path: up.path, url: up.url };
 }
 
 /** Crops a picked photo to a centred square and scales it down to a small JPEG (avatars). */

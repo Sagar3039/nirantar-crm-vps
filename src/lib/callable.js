@@ -1,61 +1,46 @@
 /**
- * Drop-in replacement for `httpsCallable` from "firebase/functions" that routes each callable to the region it is
- * deployed in. functions/src/functionRegions.json lists, per region, the callables that run there (each region has
- * its own Cloud Run CPU quota); anything not listed is us-central1. Same signature as the SDK function - the first
- * argument (the Functions instance) is ignored in favour of the right regional instance.
+ * Drop-in replacement for `httpsCallable` from "firebase/functions": every callable is answered by the VPS API
+ * (Firebase-zero, docs/vps/FIREBASE_ZERO.md). Same signature (the Functions instance argument is ignored) and the
+ * same result shape ({ data }); errors keep `code`, `status` and `details`.
  *
- * Errors keep their `code` and `details`, but their message loses the HTTP status the SDK appends
- * ("... not included in this account's plan. [403]"), so pages can show `err.message` as is.
+ * Routing (src/lib/callableRoutesModel.js): tenancy callables through src/lib/tenancyApi.js; callables with a REST
+ * counterpart to that route; everything else POST <VITE_CRM_API_URL>/v1/callables/<name> with the callable's payload.
+ * The few callables the VPS does not answer yet (FIREBASE_LEFTOVERS, owned by other ports) go through
+ * src/lib/firebaseLeftovers.js, loaded on first use.
  */
-import { httpsCallable as sdkHttpsCallable } from "firebase/functions";
-import { functionsInRegion } from "@/lib/firebase";
-import { tidyCallableError } from "@/lib/errorMessage";
-import regions from "../../functions/src/functionRegions.json";
-import { tenancyCallable, callTenancyOnVps } from "@/lib/tenancyApi";
-import { ACCOUNT_TENANCY_CALLABLES, accountCallableTargets, platformCallableOnVps } from "@/lib/tenancyApiModel";
-import { accountOnVps } from "@/lib/vpsRecords";
-import { appsCallableRoute } from "@/lib/appsApiModel";
-import { callVpsCallable } from "@/lib/appsApi";
+import { auth } from "@/lib/firebase";
+import { tenancyCallable } from "@/lib/tenancyApi";
+import { apiError, apiUrl } from "@/lib/contactsApiModel";
 import { backendEnv } from "@/lib/backendEnv";
-import { messagingCallableRoute } from "@/lib/messagingApiModel";
+import { isFirebaseLeftover, vpsCallableRoute } from "@/lib/callableRoutesModel";
 
-const REGION_OF = new Map();
-for (const [region, names] of Object.entries(regions)) {
-  if (region.startsWith("_") || !Array.isArray(names)) continue;
-  for (const name of names) REGION_OF.set(name, region);
-}
-
-export function regionFor(name) {
-  return REGION_OF.get(name) || "us-central1";
-}
-
-export function functionsFor(name) {
-  return functionsInRegion(regionFor(name));
+/** One VPS request; the ID token goes with it whenever someone is signed in (required unless `auth` is false). */
+export async function vpsCall(route) {
+  const headers = {};
+  const user = auth.currentUser;
+  if (user) headers.authorization = `Bearer ${await user.getIdToken()}`;
+  else if (route.auth) throw apiError(401, { error: { message: "You must be signed in." } });
+  const hasBody = route.method !== "GET" && route.method !== "DELETE" && route.body !== undefined;
+  if (hasBody) headers["content-type"] = "application/json";
+  let res;
+  try {
+    res = await fetch(apiUrl(backendEnv.VITE_CRM_API_URL || "", route.path, route.query), { method: route.method, headers, ...(hasBody ? { body: JSON.stringify(route.body) } : {}) });
+  } catch {
+    throw Object.assign(new Error("Could not reach the server. Check your connection and try again."), { code: "unavailable" });
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw apiError(res.status, body);
+  return body;
 }
 
 export function httpsCallable(_functions, name, options) {
-  // Tenancy, audit log and reports on the VPS (VITE_TENANCY_BACKEND=postgres, src/lib/tenancyApiModel.js).
-  const vps = tenancyCallable(name);
-  if (vps) return vps;
-  const fn = sdkHttpsCallable(functionsFor(name), name, options);
-  // Apps modules moved to the VPS (documents, reputation, AI agents: src/lib/appsApiModel.js flags) answer there.
-  const call = (data) => {
-    // per-sub-account tenancy callables (customSchema) of a sub-account on the VPS
-    if (ACCOUNT_TENANCY_CALLABLES.has(name) && accountOnVps(data?.accountId)) return callTenancyOnVps(name, data);
-    // lifecycle / snapshot deploys of sub-accounts on the VPS: the VPS is their master (src/lib/tenancyApiModel.js)
-    const targets = accountCallableTargets(name, data);
-    if (targets && targets.ids.every((id) => accountOnVps(id))) {
-      return callTenancyOnVps(name, data).then((res) => {
-        if (targets.mirror) fn(data).catch((err) => console.warn(`${name}: the Firebase copy was not updated:`, err?.message || err));
-        return res;
-      });
+  const tenancy = tenancyCallable(name);
+  if (tenancy) return tenancy;
+  return async (data) => {
+    if (isFirebaseLeftover(name)) {
+      const { callFirebaseLeftover } = await import("@/lib/firebaseLeftovers");
+      return callFirebaseLeftover(name, data, options);
     }
-    // customer support + suggestions board: platform-wide, on the VPS once the app runs against it (server/src/support)
-    if (platformCallableOnVps(name, backendEnv)) return callVpsCallable(`/v1/callables/${name}`, data);
-    const vps = appsCallableRoute(name, data, backendEnv) || messagingCallableRoute(name, data, backendEnv);
-    if (vps) return callVpsCallable(vps, data);
-    return fn(data).catch((err) => { throw tidyCallableError(err); });
+    return { data: await vpsCall(vpsCallableRoute(name, data || {})) };
   };
-  if (typeof fn.stream === "function") call.stream = (...args) => fn.stream(...args);
-  return call;
 }
