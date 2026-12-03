@@ -83,11 +83,11 @@ export function summarizeRecipients(channel, contacts) {
 /**
  * The dialog's "who gets it" line: from the contacts it holds, or - when the server knows better (a VPS selection the
  * browser does not hold, e.g. "Select all N") - from the server's preview { eligible, skippedBy }.
- *   local: summarizeRecipients(...); preview: previewBulkMessage's answer or null; selection: { contactIds, filters, total }
+ *   local: summarizeRecipients(...); preview: previewBulkMessage's answer or null; selection: { contactIds, spec, total }
  */
 export function recipientSummary(local, preview, selection) {
   const held = (local?.eligible.length || 0) + (local?.skipped.length || 0);
-  const useServer = Boolean(preview && selection && (selection.filters || (selection.total || 0) > held));
+  const useServer = Boolean(preview && selection && (selection.spec || (selection.total || 0) > held));
   if (!useServer) return { eligible: local.eligible.length, skipped: local.skipped.length, counts: local.counts, server: false };
   return { eligible: Number(preview.eligible) || 0, skipped: Number(preview.skipped ?? (preview.total - preview.eligible)) || 0, counts: preview.skippedBy || {}, server: true };
 }
@@ -99,7 +99,7 @@ export function skipSummary(counts) {
 
 // ---- the dialog --------------------------------------------------------------------
 export const MAX_RECIPIENTS = 5000;
-/** A bulk action on the VPS: the server works the recipients out (filters or ids), so a whole filtered list can go. */
+/** A bulk action on the VPS: the server works the recipients out (the list spec or ids), so a whole filtered list can go. */
 export const MAX_SERVER_RECIPIENTS = 250000;
 export const MAX_ACTION_NAME = 256;
 export const MAX_SMS_LENGTH = 1600;
@@ -188,8 +188,8 @@ const attachmentsPayload = (list) => ((list || []).length
 
 /** What startBulkMessage gets. */
 export function buildBulkMessagePayload(d) {
-  // "Select all N" on the VPS: the list's filter instead of the ids (the server works the recipients out)
-  const who = d.filters && typeof d.filters === "object" ? { filters: d.filters } : { contactIds: (d.contactIds || []).map(String) };
+  // "Select all N" on the VPS: the list's filter spec (POST /contacts/query shape) instead of the ids (the server works the recipients out)
+  const who = d.spec && typeof d.spec === "object" ? { spec: d.spec } : { contactIds: (d.contactIds || []).map(String) };
   const base = {
     accountId: d.accountId, channel: d.channel, action_name: String(d.actionName || "").trim(),
     ...who, consent: d.consent === true,

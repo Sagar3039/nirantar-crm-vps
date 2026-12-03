@@ -3,6 +3,7 @@ import { COUNTRIES, getDialCodeForCountry } from "@/utils/countries";
 import { cn } from "@/lib/utils";
 import { ChevronDown, Search } from "lucide-react";
 import { guessCountryCode, phoneExample } from "@/lib/localeDefaults";
+import { accountPhoneCountry } from "@/lib/accountPhoneCountry";
 
 // New numbers start in the viewer's country (India for Indian agencies, not the US); a pasted "+..." number still
 // picks its own country.
@@ -57,7 +58,8 @@ const SORTED_COUNTRIES = (() => {
  * Props:
  * - value: string (e.g. "+91 9876543210", "+1 (555) 000-0000", or "9876543210")
  * - onChange: (e: { target: { value: string, name: string } }, rawValue: string) => void
- * - defaultCountry: string (e.g. "US" or "IN"; default: the viewer's country, see localeDefaults.guessCountryCode)
+ * - defaultCountry: string (e.g. "US" or "IN"; default: the open sub-account's country (its time zone,
+ *   src/lib/accountPhoneCountry.js), else the viewer's country, see localeDefaults.guessCountryCode)
  * - placeholder: string (default: an example number for the selected country, e.g. "98765 43210" for India)
  * - disabled: boolean
  * - required: boolean
@@ -70,7 +72,7 @@ const SORTED_COUNTRIES = (() => {
 export default function PhoneInput({
   value = "",
   onChange,
-  defaultCountry = DEFAULT_COUNTRY,
+  defaultCountry: defaultCountryProp,
   placeholder,
   disabled = false,
   required = false,
@@ -81,6 +83,7 @@ export default function PhoneInput({
   size = "md",
   autoFocus = false,
 }) {
+  const defaultCountry = defaultCountryProp || accountPhoneCountry() || DEFAULT_COUNTRY;
   // Parse initial country and national number from value
   const parseValue = (val) => {
     if (!val || typeof val !== "string") {
@@ -107,6 +110,16 @@ export default function PhoneInput({
   const initial = useMemo(() => parseValue(value), []);
   const [selectedCountry, setSelectedCountry] = useState(initial.countryCode);
   const [nationalNumber, setNationalNumber] = useState(initial.nationalNumber);
+  // The country follows `defaultCountry` (e.g. the country picked a step earlier) until the person picks one here or
+  // types / pastes a "+" number; a value that came with its own "+code" counts as picked.
+  const picked = useRef(Boolean(value && String(value).trim().startsWith("+")));
+  useEffect(() => {
+    if (picked.current || !defaultCountryProp || defaultCountryProp === selectedCountry) return;
+    if (!SORTED_COUNTRIES.all.some((c) => c.code === defaultCountryProp)) return;
+    setSelectedCountry(defaultCountryProp);
+    if (nationalNumber) emitChange(defaultCountryProp, nationalNumber);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultCountryProp]);
 
   // Sync if value prop changes externally
   useEffect(() => {
@@ -154,6 +167,7 @@ export default function PhoneInput({
 
   const handleCountryChange = (e) => {
     const newCode = e.target.value;
+    picked.current = true;
     setSelectedCountry(newCode);
     emitChange(newCode, nationalNumber);
   };
@@ -163,6 +177,7 @@ export default function PhoneInput({
     // If user types or pastes a +country code directly into the input
     if (raw.trim().startsWith("+")) {
       const parsed = parseValue(raw);
+      picked.current = true;
       setSelectedCountry(parsed.countryCode);
       setNationalNumber(parsed.nationalNumber);
       emitChange(parsed.countryCode, parsed.nationalNumber);

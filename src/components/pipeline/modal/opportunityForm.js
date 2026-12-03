@@ -4,6 +4,8 @@
  * helpers. Tested in tests/opportunity-form.test.js.
  */
 
+import { controlKindOf } from "../../../lib/customFieldTypes.js";
+
 export const OPPORTUNITY_TABS = ["details", "notes", "tasks", "appointments", "activity"];
 
 const STATUSES = ["open", "won", "lost", "abandoned"];
@@ -236,18 +238,21 @@ export function mergeCustomValues(original, edited, defs = []) {
 /** The value of a custom field in a values map (by id, then by its name for older data). */
 export function customFieldValue(values, cf) {
   const v = values?.[cf.id] ?? values?.[cf.field_name];
-  if (cf.field_type === "checkbox") return Boolean(v);
+  if (controlKindOf(cf) === "checkbox") return Boolean(v);
   return v === undefined || v === null ? "" : v;
 }
 
-/** A raw input value stored in the shape of its field type. */
+/** A raw input value stored in the shape of its field type (src/lib/customFieldTypes.js). */
 export function normalizeCustomValue(cf, raw) {
-  if (cf.field_type === "checkbox") return Boolean(raw);
-  if (cf.field_type === "number") {
+  const kind = controlKindOf(cf);
+  if (kind === "checkbox") return Boolean(raw);
+  if (kind === "number" || kind === "monetary") {
     if (raw === "" || raw === null || raw === undefined) return null;
     const n = Number(raw);
     return Number.isFinite(n) ? n : null;
   }
+  if (kind === "multi") return Array.isArray(raw) ? raw.map(String) : String(raw ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  if ((kind === "textbox_list" && raw && typeof raw === "object") || (kind === "file" && Array.isArray(raw))) return raw;
   return raw === null || raw === undefined ? "" : String(raw);
 }
 

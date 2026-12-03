@@ -123,7 +123,7 @@ function CustomFieldInput({ field, value, onChange }) {
 }
 
 /**
- * "Filters" button + panel: owner, followers, tags, source, value, created, last stage change, stale, custom fields.
+ * "Filters" button + panel: stage, owner, followers, tags, source, value, created, last stage change, stale, custom fields.
  * Changes apply immediately. `filters` is the full filter object; onChange receives the next one.
  */
 export default function FilterBar({
@@ -134,6 +134,7 @@ export default function FilterBar({
   tagOptions = [],
   sourceOptions = [],
   customFields = [],
+  stages = [],
   currency = "USD"
 }) {
   const f = normalizeFilters(filters);
@@ -174,6 +175,11 @@ export default function FilterBar({
           </button>
         </div>
         <div className="max-h-[min(70vh,560px)] overflow-y-auto">
+          {stages.length > 0 && (
+            <Group title="Stage">
+              <CheckList options={stages.map((st) => ({ value: st.id, label: st.name || "Stage" }))} selected={f.stages} onToggle={(v) => set({ stages: toggle(f.stages, v) })} />
+            </Group>
+          )}
           <Group title="Owner">
             <CheckList options={ownerOptions} selected={f.owners} onToggle={(v) => set({ owners: toggle(f.owners, v) })} />
           </Group>
@@ -226,9 +232,9 @@ export default function FilterBar({
 }
 
 /** Removable chips for every active filter, plus "Clear all". Renders nothing when no filter is on. */
-export function ActiveFilterChips({ filters, onChange, assignees = [], customFields = [], extra = null }) {
+export function ActiveFilterChips({ filters, onChange, assignees = [], customFields = [], stages = [], extra = null }) {
   const assigneesById = useMemo(() => new Map(assignees.map((a) => [a.id, a])), [assignees]);
-  const chips = filterChips(filters, { assigneesById, customFields });
+  const chips = filterChips(filters, { assigneesById, customFields, stages });
   if (!chips.length && !extra) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5" aria-label="Active filters">

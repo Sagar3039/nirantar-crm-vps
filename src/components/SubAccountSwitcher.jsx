@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { withVpsBornSubAccounts } from "@/lib/subAccountCreate";
 import { useNavigate, useParams } from "react-router-dom";
 import { ChevronDown, ChevronUp, Building2, Check, Search, CornerUpLeft, Home, X, Plus, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -148,8 +149,10 @@ export default function SubAccountSwitcher({ collapsed }) {
             }
           }
         }
+        // Sub-accounts created on the VPS without a Firebase copy, and the VPS state of the ones there.
+        const merged = await withVpsBornSubAccounts(Array.from(fetchedMap.values()), { agencyId: isPlatformAdmin ? user?.activeAgencyId || null : null });
         if (isMounted) {
-          setAccounts(Array.from(fetchedMap.values()));
+          setAccounts(merged);
         }
       } catch (err) {
         console.warn("Error fetching accounts in switcher:", err);

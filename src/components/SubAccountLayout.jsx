@@ -43,6 +43,7 @@ import ThemeToggle from "@/components/theme/ThemeToggle";
 import { useNavTheme } from "@/lib/theme";
 import NavSearchBar from "./search/NavSearchBar";
 import { watchSubAccount } from "@/lib/tenancyWrites";
+import { setAccountPhoneCountry } from "@/lib/accountPhoneCountry";
 import {
   Tooltip,
   TooltipContent,
@@ -253,6 +254,7 @@ export default function SubAccountLayout() {
       (res) => {
         setAccount(res || null);
         setLoadedFor(accountId);
+        setAccountPhoneCountry(res); // contact phone inputs start in this sub-account's country (its time zone)
       },
       (err) => {
         console.warn("Could not load subaccount doc:", err);

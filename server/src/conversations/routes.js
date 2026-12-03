@@ -2,7 +2,7 @@
  * Conversations API (signed-in, under /v1 of src/app.js; `guard` is the app's sub-account check). The browser uses it
  * for sub-accounts whose conversations the feature flag moved to PostgreSQL (src/lib/conversationsApiModel.js).
  *
- *   GET    /accounts/:a/conversations?filter=all|unread|starred|inbound|unassigned&cursor&limit    inbox list (keyset)
+ *   GET    /accounts/:a/conversations?filter=all|unread|starred|inbound|unassigned&filters=<json>&cursor&limit   inbox list (keyset)
  *   GET    /accounts/:a/conversations/unread-count                                               { unread }
  *   GET    /accounts/:a/conversations/:key/messages?cursor&limit        thread (key = contact id or n:<digits>)
  *   POST   /accounts/:a/conversations/:key/read { seenUpTo } | /unread | /star { starred } | /notes { body }
@@ -31,6 +31,8 @@ import * as M from "./model.js";
 import { performSmsSend, SendError } from "./send.js";
 import { callControl, voiceToken } from "./voice.js";
 import { auditPlayback } from "../recordings/index.js";
+import { canUseSubAccount, writeNotification } from "../admin/extras.js";
+import * as tenancy from "../repo/tenancy.js";
 
 const VIEW = { module: "conversations", action: "view" };
 const WRITE = { module: "conversations", action: "edit" };
@@ -53,7 +55,7 @@ export function conversationsRoutes(api, { pool, HttpError, guard, cx }) {
   api.get("/accounts/:accountId/conversations", async (req) => {
     const ctx = await guard(req, req.params.accountId, VIEW);
     const q = req.query || {};
-    const r = await repo.listConversations(pool, ctx.accountId, { uid: ctx.uid, filter: q.filter || "all", cursor: q.cursor || null, limit: q.limit, contactIds: q.keys ? arr(q.keys).slice(0, 500) : null });
+    const r = await repo.listConversations(pool, ctx.accountId, { uid: ctx.uid, filter: q.filter || "all", cursor: q.cursor || null, limit: q.limit, contactIds: q.keys ? arr(q.keys).slice(0, 500) : null, filters: M.parseConversationFilters(q.filters) });
     return { conversations: r.rows.map(repo.conversationDoc), nextCursor: r.nextCursor };
   });
 
@@ -165,16 +167,34 @@ export function conversationsRoutes(api, { pool, HttpError, guard, cx }) {
     const ctx = await guard(req, req.params.accountId, WRITE);
     const k = keyOf(req);
     if (!k.contactId) throw new InputError("Notes need a contact: save this number as a contact first.");
+    // @mentions (GHL "Mention"): uids picked in the composer; only people who can use this sub-account are kept.
+    const asked = M.cleanMentions(req.body?.mentions).filter((uid) => uid !== ctx.uid);
     const row = await tx(ctx, async (db) => {
       const c = await getContact(db, ctx.accountId, k.contactId);
       if (!c) throw new HttpError(404, "not-found", "Contact not found.");
       const name = ctx.actor.name || ctx.token?.email || "Team member";
-      return repo.insertActivity(db, {
+      const people = [];
+      for (const uid of asked) {
+        const u = await tenancy.getUserDoc(db, uid);
+        if (u && canUseSubAccount(u, uid, ctx.subAccount, ctx.accountId)) people.push({ ...u, uid });
+      }
+      const contactName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "";
+      const note = await repo.insertActivity(db, {
         id: newId(), sub_account_id: ctx.accountId, agency_id: ctx.subAccount?.agency_id || null, contact_id: c.id, type: "note", direction: "internal",
         status: "completed", title: "Internal Note", body, sender_id: ctx.uid,
-        data: { contact_name: `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "", owner_email: ctx.token?.email || "", owner_name: name, sender_name: name,
-          sender_email: ctx.token?.email || "", sender_photo: String(req.body?.senderPhoto || "").slice(0, 500), visibility: "internal" },
+        data: { contact_name: contactName, owner_email: ctx.token?.email || "", owner_name: name, sender_name: name,
+          sender_email: ctx.token?.email || "", sender_photo: String(req.body?.senderPhoto || "").slice(0, 500), visibility: "internal",
+          ...(people.length ? { mentions: people.map((u) => u.uid) } : {}) },
       });
+      // The bell of each person mentioned, linking to the conversation (one entry per note and person).
+      for (const u of people) {
+        await writeNotification(db, u, {
+          type: "conversation_mention", sub_account_id: ctx.accountId, sub_account_name: ctx.subAccount?.name || "", agency_id: ctx.subAccount?.agency_id || null,
+          title: `${name} mentioned you in a conversation${contactName ? ` with ${contactName}` : ""}`, body,
+          link: `/account/${ctx.accountId}/conversations?contactId=${encodeURIComponent(c.id)}`, record_id: note.id, contact_id: c.id,
+        }, `mention_${note.id}_${u.uid}`);
+      }
+      return note;
     });
     return reply.code(201).send({ message: repo.activityDoc(row) });
   });

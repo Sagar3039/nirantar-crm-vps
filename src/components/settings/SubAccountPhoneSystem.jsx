@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { Section, EmptyState, StatusPill } from "@/components/app/kit";
 import { Phone, Plus, Trash2, Loader2, Star, RefreshCw, Lock, MessageSquare, History } from "lucide-react";
@@ -100,9 +100,14 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
   const [receiving, setReceiving] = useState({});
   const [warnings, setWarnings] = useState({});
   const [buyOpen, setBuyOpen] = useState(false);
+  // "Add a phone number" after creating a sub-account links here with ?buy=1: the search opens at once, defaulted to
+  // the sub-account's time zone (BuyNumberDialog).
+  const [searchParams] = useSearchParams();
+  const wantsBuy = searchParams.get("buy") === "1";
   const [releasing, setReleasing] = useState(null);
   // Sub-accounts served by the VPS: buy / release numbers, call handling, connect Twilio here (server/src/phone).
   const vps = usesPostgresPhone(accountId);
+  useEffect(() => { if (wantsBuy && vps && canEdit) setBuyOpen(true); }, [wantsBuy, vps, canEdit]);
   const [recovering, setRecovering] = useState(false);
   const [recoverOpen, setRecoverOpen] = useState(false);
   const [recoverFrom, setRecoverFrom] = useState(() => dayString(new Date(Date.now() - 30 * 86400000)));

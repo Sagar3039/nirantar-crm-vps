@@ -30,7 +30,7 @@ const FOLLOWED = new Set(["client_reply", "missed_call", "appointment_booked", "
 const MAX_FOLLOWERS = 10;
 const HOUR_MS = 3600000;
 /** Kinds whose email copy follows the person's switch of the same name (lib/notifyEmail wantsEmail). */
-const EMAIL_SWITCH = { new_lead: "new_lead", contact_assigned: "new_lead", new_deal: "new_deal", deal_assigned: "new_deal", appointment_booked: "appointment_booked", appointment_cancelled: "appointment_booked", task_assigned: "email_tasks", client_reply: "email_messages", missed_call: "email_messages" };
+const EMAIL_SWITCH = { new_lead: "new_lead", contact_assigned: "new_lead", new_deal: "new_deal", deal_assigned: "new_deal", appointment_booked: "appointment_booked", appointment_cancelled: "appointment_booked", task_assigned: "email_tasks", task_due: "email_tasks", client_reply: "email_messages", missed_call: "email_messages" };
 
 const contactName = (r) => `${r?.first_name || ""} ${r?.last_name || ""}`.trim() || r?.name || r?.email || r?.phone || "a contact";
 const dealAssignee = (r) => r.owner_id || r.assigned_to || r.owner_uid || r.assigned_user_id;
@@ -82,9 +82,11 @@ function inAppEntry(kind, record, contact, accountId, contactId, { unassigned = 
     const from = contact ? contactName(contact) : record.contact_name || record.from_number || "an unknown caller";
     return { title: `Missed call from ${from}`, body: [record.from_number && record.from_number !== from ? record.from_number : "", whenText(record.created_date || record.created_at)].filter(Boolean).join(" · ") || "Nobody answered this call.", link: contactId ? `${base}/contacts/${contactId}` : `${base}/conversations` };
   }
-  if (kind === "task_assigned") {
-    const due = whenText(record.due_date || record.due_at);
-    return { title: `Task assigned: ${record.title || "Untitled task"}`, body: [who, due && `Due ${due}`].filter(Boolean).join(" · ") || "A task was assigned to you.", link: `${base}/contacts/${contactId}` };
+  if (kind === "task_assigned" || kind === "task_due") {
+    const due = whenText(record.due_at || record.due_date);
+    const link = contactId ? `${base}/contacts/${contactId}` : `${base}/contacts?tab=Tasks`;
+    if (kind === "task_due") return { title: `Task due: ${record.title || "Untitled task"}`, body: [who, due && `Due ${due}`].filter(Boolean).join(" · ") || "A task assigned to you is due.", link };
+    return { title: `Task assigned: ${record.title || "Untitled task"}`, body: [who, due && `Due ${due}`].filter(Boolean).join(" · ") || "A task was assigned to you.", link };
   }
   return { title: `New ${CHANNEL_NAME[record.type] || "SMS"} from ${contactName(contact)}`, body: String(record.description || record.body || record.subject || "").slice(0, 200), link: `${base}/conversations?contactId=${encodeURIComponent(contactId || "")}` };
 }
@@ -143,7 +145,6 @@ async function notifyOne(db, event) {
   if (kind === "contact_assigned" && ["bulk_action", "import", "bulk"].includes(record.updated_by_source)) return "skipped";
   if (kind === "new_deal" && record.skip_automation === true) return "skipped";
   if (kind === "appointment_cancelled" && String(record.status || "").toLowerCase() !== "cancelled") return "ignored";
-  if (kind === "task_assigned" && !event.contactId) return "ignored";
   if (kind === "missed_call" && record.direction !== "inbound") return "ignored";
 
   const subAccount = await loadSubAccount(db, event.subAccountId);
@@ -177,6 +178,36 @@ async function notifyOne(db, event) {
   if (actor && (actor === user.id || actor === user.email)) return "self";
   const wrote = await write(db, user, kind, event, record, contact, subAccount, idBase);
   return wrote ? "in_app" : "duplicate";
+}
+
+const taskAssigneeOf = (d) => String(d?.assignee_id || d?.assigned_to || d?.owner_email || "").trim();
+
+/**
+ * A task edit handed the task to someone else (the engine only raises task_added on create): the new assignee's bell
+ * and e-mail, once per (task, assignee). Not for whoever made the change.
+ */
+export async function notifyTaskReassigned(db, accountId, before, after, { actor = null } = {}) {
+  if (!before || !after || after.type !== "task") return "ignored";
+  const to = taskAssigneeOf(after);
+  if (!to || to.toLowerCase() === taskAssigneeOf(before).toLowerCase()) return "ignored";
+  const subAccount = await loadSubAccount(db, accountId);
+  const user = await assignee(db, to, accountId, subAccount);
+  if (!user) return "no_assignee";
+  if (actor && (actor === user.id || actor === user.email)) return "self";
+  const contact = after.contact_id ? await loadContact(db, accountId, after.contact_id) : null;
+  const event = { subAccountId: accountId, contactId: after.contact_id || null };
+  return (await write(db, user, "task_assigned", event, after, contact, subAccount, `task_assigned_${after.id}_${safeId(to)}`)) ? "in_app" : "duplicate";
+}
+
+/** The reminder sweep: a task fell due -> its assignee (bell + e-mail), once per (task, due time). */
+export async function notifyTaskDue(db, accountId, task) {
+  if (!task || task.type !== "task") return "ignored";
+  const subAccount = await loadSubAccount(db, accountId);
+  const user = await assignee(db, taskAssigneeOf(task), accountId, subAccount);
+  if (!user) return "no_assignee";
+  const contact = task.contact_id ? await loadContact(db, accountId, task.contact_id) : null;
+  const event = { subAccountId: accountId, contactId: task.contact_id || null };
+  return (await write(db, user, "task_due", event, task, contact, subAccount, `task_due_${task.id}_${safeId(task.due_at || "")}`)) ? "in_app" : "duplicate";
 }
 
 /** For the outbox handler: the engine events of one record write. */

@@ -13,7 +13,7 @@ const OPS = ["pause", "resume", "run_now", "cancel", "retry_failed", "update_sch
 
 /**
  * Creates a bulk SMS / WhatsApp / email job (payload: buildBulkMessagePayload in src/lib/bulkMessagingModel.js). The
- * server checks the consent, the action name, the schedule and every contact (ids, or the list's `filters` for
+ * server checks the consent, the action name, the schedule and every contact (ids, or the list's filter `spec` for
  * "Select all N"), then runs it now, at a time or in drip mode.
  */
 export const startBulkMessage = (payload) => (payload?.channel === "email"
@@ -52,8 +52,8 @@ export const bulkOnVps = (accountId) => Boolean(accountId);
  * Who would get it and what the sub-account is missing, worked out on the server: { total, eligible, skipped,
  * skippedBy, problem, max, too_many }.
  */
-export function previewBulkMessage({ accountId, channel, contactIds = null, filters = null }) {
-  const body = filters ? { channel, filters } : { channel, contactIds };
+export function previewBulkMessage({ accountId, channel, contactIds = null, spec = null }) {
+  const body = spec ? { channel, spec } : { channel, contactIds };
   return appsRequest("POST", `${acc(accountId)}/${channel === "email" ? "email" : "messaging"}/bulk/preview`, body);
 }
 

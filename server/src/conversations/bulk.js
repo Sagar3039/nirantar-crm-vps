@@ -337,9 +337,9 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
   const bulkNeed = { module: "contacts", action: "edit", boxes: [["contacts", "bulk_actions", "run bulk actions"]] };
   const channelOf = (d) => (d.channel === "whatsapp" ? "whatsapp" : d.channel === "sms" ? "sms" : null);
 
-  async function selectionOf(d) {
+  async function selectionOf(d, ctx) {
     try {
-      return await readSelection(d);
+      return await readSelection(d, { db: pool, accountId: ctx.accountId });
     } catch (err) {
       if (err instanceof SelectionError) throw new HttpError(400, "invalid-argument", err.message);
       throw err;
@@ -438,7 +438,7 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
     need(name, 400, "invalid-argument", "Give the action a name (it is shown in Bulk Actions and the tracking report).");
     need(name.length <= MAX_ACTION_NAME, 400, "invalid-argument", `The action name is too long (max ${MAX_ACTION_NAME} characters).`);
     need(d.consent === true, 412, "failed-precondition", "Confirm that everyone in this list has consented to hear from you before sending.");
-    const selection = await selectionOf(d);
+    const selection = await selectionOf(d, ctx);
     const content = await contentFor(ctx, channel, d);
     let sched = scheduleOf(ctx, d);
     if (content.dlt && content.dlt.category === "promotional") sched = { ...sched, dlt_window: { ...schedule.DLT_WINDOW } };
@@ -458,7 +458,7 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
         channel, mode: sched.mode, schedule: schedule.describeSchedule(sched), schedule_raw: sched, content, action_name: name,
         consent: { confirmed: true, statement: CONSENT_STATEMENT, by: actor, at: new Date().toISOString() }, skip_reasons: counted.skippedBy,
         batch_progress: { current: 0, total: plan.batches, size: sched.batch_size || null },
-        selection: selection.kind === "filters" ? { kind: "filters", filters: selection.filters } : { kind: "ids", count: selection.ids.length },
+        selection: selection.kind === "filters" ? { kind: "filters", ...(d.spec ? { spec: d.spec } : { filters: d.filters }) } : { kind: "ids", count: selection.ids.length },
       };
       const stats = { total: counted.total, eligible: counted.eligible, processed: skipped, succeeded: 0, sent: 0, delivered: 0, failed: 0, skipped, undelivered: 0, opened: 0, clicked: 0, replied: 0, unsubscribed: 0 };
       const { rows } = await db.query(
@@ -485,7 +485,7 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
     const channel = channelOf(d);
     need(channel, 400, "invalid-argument", "channel must be sms or whatsapp.");
     const ctx = await senderGuard(req, channel);
-    const selection = await selectionOf(d);
+    const selection = await selectionOf(d, ctx);
     let problem = null;
     try {
       await contentFor(ctx, channel, { ...d, message: d.message || "", attachments: undefined }, { forTest: "setup" });

@@ -87,6 +87,8 @@ const sms = (id, i, dir, text, sec, extra = {}) => store.set(`Activity/${id}`, {
 });
 const imported = (n) => {
   store.clear(); log.length = 0; localStorage.clear(); forgetContactCount();
+  // These scenarios start on the Recent tab (the page opens on Unread by default: conversations-ux.integration.mjs).
+  sessionStorage.setItem('inasuitcase_inbox_tab', 'Recent');
   store.set('Users/u1', { display_name: 'Agent', email: 'agent@example.com' });
   for (let i = 0; i < n; i++) {
     contact(i);

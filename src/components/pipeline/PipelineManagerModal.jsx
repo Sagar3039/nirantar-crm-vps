@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Trash2, Layers, Loader2, FolderPlus } from "lucide-react";
-import { doc, getDoc } from "firebase/firestore";
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -16,8 +14,8 @@ import {
   defaultStageProbability,
   countDeals
 } from "@/lib/pipelineOps";
-import { followBulkAction, startPipelineJob } from "@/lib/bulkActions";
-import { usesPgOpportunities } from "@/lib/opportunitiesApi";
+import { followBulkAction } from "@/lib/bulkActions";
+import { vpsReadSubAccount } from "@/lib/crmVpsApi";
 import StageEditor from "./manage/StageEditor";
 import LostReasonsEditor from "./manage/LostReasonsEditor";
 import MoveStageDealsDialog from "./manage/MoveStageDealsDialog";
@@ -28,7 +26,6 @@ import {
   colorForIndex,
   stagesForEditing,
   stagesForSave,
-  stageChanges,
   addStageMove,
   isMoveTarget
 } from "./manage/stageModel";
@@ -120,8 +117,8 @@ export default function PipelineManagerModal({
   useEffect(() => {
     if (!open || subAccount || !acc) return undefined;
     let cancelled = false;
-    getDoc(doc(db, "SubAccount", acc))
-      .then((snap) => { if (!cancelled && snap.exists()) setLoadedAccount({ id: snap.id, ...snap.data() }); })
+    vpsReadSubAccount(acc)
+      .then((sub) => { if (!cancelled && sub) setLoadedAccount(sub); })
       .catch(() => null);
     return () => { cancelled = true; };
   }, [open, subAccount, acc]);
@@ -213,26 +210,15 @@ export default function PipelineManagerModal({
 
     setSaving(true);
     try {
-      // 1. The opportunities of deleted stages, and the name of renamed stages on opportunities: one SERVER job
-      //    (functions/src/opportunities/stageJob.js), started before the pipeline is saved so a refusal saves nothing.
-      //    It runs on its own (Bulk Actions tray): closing this window or the tab doesn't stop it.
-      const { renamed } = stageChanges(draft.saved, stages);
+      // The opportunities of deleted stages, and the name of renamed stages on opportunities: one SERVER job that the
+      // save itself starts (PATCH .../pipelines/:id { moves }, same transaction) and answers with its actionId. It runs
+      // on its own (Bulk Actions tray): closing this window or the tab doesn't stop it.
       const moves = draft.moves.map((m) => {
         const to = stages.find((s) => s.id === m.toId) || stages[0];
         return { from: { id: m.from.id, name: m.from.name }, to: { id: to.id, name: to.name } };
       });
       let job = null;
-      // PostgreSQL: the save itself carries the moves (PATCH .../pipelines/:id { moves }); the server starts the job in
-      // the same transaction and answers its actionId.
-      if ((moves.length || renamed.length) && acc && pipeline?.id && !usesPgOpportunities(acc)) {
-        job = await startPipelineJob({
-          accountId: acc, op: "stage_changes", pipelineId: pipeline.id, moves,
-          renamed: renamed.map((r) => ({ before: { id: r.before.id, name: r.before.name }, after: { id: r.after.id, name: r.after.name } })),
-          savedIds: draft.saved.map((s) => s.id),
-        });
-      }
-      // 2. Save the pipeline.
-      const saved = await onSavePipeline?.({ id: pipeline.id, name, stages, lost_reasons: lostReasonsToSave(), ...(usesPgOpportunities(acc) ? { moves } : {}) });
+      const saved = await onSavePipeline?.({ id: pipeline.id, name, stages, lost_reasons: lostReasonsToSave(), moves });
       if (!job && saved?.actionId) job = { actionId: saved.actionId };
       if (job?.actionId) {
         toast.success(moves.length ? "Pipeline saved. Moving the opportunities of deleted stages on the server." : "Pipeline saved. Updating the stage name on its opportunities on the server.", {

@@ -5,7 +5,7 @@
  * sends ids only and the listeners read the records again through the API.
  */
 import { auth } from "@/lib/firebase";
-import { apiError, apiUrl, contactsBackendFor, specToQuery } from "@/lib/contactsApiModel";
+import { apiError, apiUrl, browserTimeZoneName, contactsBackendFor, specToQuery } from "@/lib/contactsApiModel";
 import { importListKey } from "@/lib/smartListFilter";
 import { backendEnv } from "./backendEnv.js";
 
@@ -31,7 +31,7 @@ async function request(method, path, { query, body } = {}) {
 
 const acc = (accountId) => `/v1/accounts/${encodeURIComponent(accountId)}`;
 
-/** One page of the Contacts list. -> { contacts, nextCursor, total?, unsupported } */
+/** One page of the Contacts list (search, quick filters, smart list, condition groups: all on the server). -> { contacts, nextCursor, total?, unsupported } */
 export async function pgContactsPage(accountId, spec, { cursor = null, pageSize = 20, withTotal = false } = {}) {
   const plan = specToQuery(spec, { importListKey });
   if (plan.none) return { contacts: [], nextCursor: null, total: 0, unsupported: [] };
@@ -42,23 +42,14 @@ export async function pgContactsPage(accountId, spec, { cursor = null, pageSize 
     const found = await pgContactsByIds(accountId, part);
     return { contacts: part.map((id) => found.get(id)).filter(Boolean), nextCursor: start + pageSize < all.length ? String(start + pageSize) : null, total: all.length, unsupported: plan.unsupported };
   }
-  const r = await request("GET", `${acc(accountId)}/contacts`, { query: { ...plan.query, limit: pageSize, cursor, total: withTotal ? "1" : "" } });
+  // POST: condition groups can be larger than a query string.
+  const { sort, direction, ...filters } = plan.query;
+  const r = await request("POST", `${acc(accountId)}/contacts/list`, { body: { filters, sort, direction, limit: pageSize, cursor, total: withTotal } });
   return { ...r, unsupported: plan.unsupported };
 }
 
-/**
- * "Select all N" of the list as it is filtered now (the same spec as pgContactsPage): every matching id (at most
- * 250,000) and `filters`, the list's query, which bulk SMS / email send instead of the ids (the server works the
- * recipients out itself). -> { ids, total, filters (null for a saved list of fixed ids) }
- */
-export async function pgSelectAll(accountId, spec) {
-  const plan = specToQuery(spec, { importListKey });
-  if (plan.none) return { ids: [], total: 0, filters: null };
-  if (plan.ids) return { ids: plan.ids, total: plan.ids.length, filters: null };
-  const { sort: _s, direction: _d, ...filters } = plan.query || {};
-  const r = await request("GET", `${acc(accountId)}/contacts/ids`, { query: filters });
-  return { ids: r.ids || [], total: r.total ?? (r.ids || []).length, filters };
-}
+/** contactsQuery on the VPS (server/src/app.js POST .../contacts/query): select all, export, list counts, tag facets. */
+export const pgContactsQuery = (accountId, payload) => request("POST", `${acc(accountId)}/contacts/query`, { body: { ...payload, tz: browserTimeZoneName() } });
 
 export async function pgCountContacts(accountId, query = {}) {
   return (await request("GET", `${acc(accountId)}/contacts/count`, { query })).total;

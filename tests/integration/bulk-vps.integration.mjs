@@ -134,13 +134,13 @@ const onScreen = [
   { id: 'c1', first_name: 'Asha', last_name: 'Rao', phone: '+15550000001', email: 'asha@example.test', sub_account_id: 'acc1' },
   { id: 'c2', first_name: 'Ben', phone: '+15550000002', email: 'ben@example.test', sub_account_id: 'acc1' },
 ];
-const filters = { tag: 'vip', status: 'lead' };
+const spec = { tag: 'vip', status: 'lead' }; // the list's filter spec, as POST /contacts/query takes it
 const allIds = Array.from({ length: 170000 }, (_, i) => `c${i + 1}`);
-const selection = { contactIds: allIds, filters, total: 170000 };
+const selection = { contactIds: allIds, spec, total: 170000 };
 
 /* ---- 1. Bulk SMS: Select all 170,000 by filter ------------------------------------------------------------------- */
 await mount(h(BulkSmsModal, { open: true, onClose: () => {}, selectedContacts: onScreen, selection, accountId: 'acc1', timeZone: 'Asia/Kolkata' }));
-check('the dialog asks the server who can receive it (preview by filter)', reqs('/messaging/bulk/preview', 'POST').some((r) => r.body.channel === 'sms' && r.body.filters?.tag === 'vip' && !r.body.contactIds), JSON.stringify(reqs('/messaging/bulk/preview').map((r) => r.body && Object.keys(r.body))));
+check('the dialog asks the server who can receive it (preview by filter)', reqs('/messaging/bulk/preview', 'POST').some((r) => r.body.channel === 'sms' && r.body.spec?.tag === 'vip' && !r.body.contactIds), JSON.stringify(reqs('/messaging/bulk/preview').map((r) => r.body && Object.keys(r.body))));
 check('the whole selection is counted (+169,998 next to the avatars)', text().includes('+169998') || text().includes('+169,998'), text().slice(0, 300));
 check('server counts and reasons are shown', text().includes('168,500 will receive it') && text().includes('Replied STOP (SMS opt-out)'), text().slice(0, 500));
 check('more than 5,000 is allowed on the VPS', !text().includes('Select at most 5,000'));
@@ -157,14 +157,14 @@ check('test SMS toast', toasts.list.some((x) => x.message.includes('Test SMS sen
 await tick(document.getElementById('bulk-sms-consent'));
 await click(btn('Send SMS'), 'Send SMS');
 const start = reqs('/messaging/bulk', 'POST').at(-1);
-check('Send SMS sends the list filter, not 170,000 ids', start?.body?.filters?.tag === 'vip' && start?.body?.contactIds === undefined && start?.body?.channel === 'sms', JSON.stringify(start?.body && Object.keys(start.body)));
+check('Send SMS sends the list filter, not 170,000 ids', start?.body?.spec?.tag === 'vip' && start?.body?.contactIds === undefined && start?.body?.channel === 'sms', JSON.stringify(start?.body && Object.keys(start.body)));
 check('...with the default number and the consent', start?.body?.from_number === MAIN && start?.body?.consent === true);
 await unmount();
 
 /* ---- 2. A brand-new sub-account: the server says exactly what is missing ----------------------------------------- */
 setupProblem = 'No SMS number assigned to this sub-account — add one in Settings → Phone System.';
 const before = reqs('/messaging/bulk', 'POST').length;
-await mount(h(BulkSmsModal, { open: true, onClose: () => {}, selectedContacts: onScreen, selection: { contactIds: ['c1', 'c2'], filters: null, total: 2 }, accountId: 'acc1', timeZone: 'Asia/Kolkata' }));
+await mount(h(BulkSmsModal, { open: true, onClose: () => {}, selectedContacts: onScreen, selection: { contactIds: ['c1', 'c2'], spec: null, total: 2 }, accountId: 'acc1', timeZone: 'Asia/Kolkata' }));
 check('new sub-account: the exact setup message is shown', text().includes('No SMS number assigned to this sub-account — add one in Settings → Phone System.'), text().slice(0, 600));
 await setValue(document.getElementById('bulk-sms-name'), 'Hello');
 await setValue(document.getElementById('bulk-sms-message'), 'Hi');
@@ -176,11 +176,11 @@ setupProblem = null;
 
 /* ---- 3. Bulk email and WhatsApp by filter ------------------------------------------------------------------------- */
 await mount(h(BulkEmailModal, { open: true, onClose: () => {}, selectedContacts: onScreen, selection, accountId: 'acc1', timeZone: 'Asia/Kolkata' }));
-check('bulk email: preview by filter', reqs('/email/bulk/preview', 'POST').some((r) => r.body.filters?.tag === 'vip'));
+check('bulk email: preview by filter', reqs('/email/bulk/preview', 'POST').some((r) => r.body.spec?.tag === 'vip'));
 check('bulk email: 168,500 will receive it', text().includes('168,500 will receive it'), text().slice(0, 400));
 await unmount();
 await mount(h(BulkWhatsAppModal, { accountId: 'acc1', contactIds: allIds, contacts: onScreen, selection, onClose: () => {}, onStarted: () => {}, timeZone: 'Asia/Kolkata' }));
-check('bulk WhatsApp: preview by filter and the whole count in the title', reqs('/messaging/bulk/preview', 'POST').some((r) => r.body.channel === 'whatsapp' && r.body.filters) && text().includes('170000 selected contacts'), text().slice(0, 300));
+check('bulk WhatsApp: preview by filter and the whole count in the title', reqs('/messaging/bulk/preview', 'POST').some((r) => r.body.channel === 'whatsapp' && r.body.spec) && text().includes('170000 selected contacts'), text().slice(0, 300));
 await unmount();
 
 /* ---- 4. Bulk Actions drawer: retry failed, recipients from the server --------------------------------------------- */

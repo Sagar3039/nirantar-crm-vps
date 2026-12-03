@@ -72,7 +72,7 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
 
   const local = useMemo(() => summarizeRecipients("email", selectedContacts), [selectedContacts]);
   // VPS: "Select all N" (and any selection the dialog does not hold) is counted by the server (useBulkPreview)
-  const selection = useMemo(() => given || { contactIds: selectedContacts.map((c) => c.id), filters: null, total: selectedContacts.length }, [given, selectedContacts]);
+  const selection = useMemo(() => given || { contactIds: selectedContacts.map((c) => c.id), spec: null, total: selectedContacts.length }, [given, selectedContacts]);
   const { preview: serverView, loading: checking } = useBulkPreview({ open, accountId, channel: "email", selection });
   const summary = recipientSummary(local, serverView, selection);
   const selectedCount = selection.total;
@@ -115,7 +115,7 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
   const payload = () => buildBulkMessagePayload({
     accountId, channel: "email", actionName, subject, body, format, previewText: previewLine, fromName, templateId, consent, schedule, tz, attachments,
     mailboxProvider: hasMailbox ? mailboxes.selectedProvider : null,
-    contactIds: selection.contactIds, filters: selection.filters || null,
+    contactIds: selection.contactIds, spec: selection.spec || null,
   });
 
   /** Puts text in the email where the cursor was (the picker took the focus, the textarea kept its selection). */

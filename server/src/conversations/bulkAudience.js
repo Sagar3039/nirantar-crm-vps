@@ -2,10 +2,12 @@
  * Who a bulk SMS / WhatsApp / email goes to, worked out INSIDE PostgreSQL so a sub-account of 170,000 contacts is
  * never read into memory (GoHighLevel "Select all: N" on a filtered list, then Send SMS / Send email).
  *
- *   readSelection(body, { onlyAssignedUid }) -> { kind: "ids", ids } | { kind: "filters", filters }
- *       body.contactIds (the rows ticked by hand, at most MAX_BULK_RECIPIENTS), or body.filters: the Contacts list's
- *       current filter in the shape GET /accounts/:a/contacts takes (src/lib/contactsApiModel.js specToQuery ->
- *       app.js filtersFromQuery -> repo/contacts.js whereFor), so "Select all N" sends to exactly the list shown.
+ *   readSelection(body, { db, accountId }) -> { kind: "ids", ids } | { kind: "filters", filters }
+ *       body.contactIds (the rows ticked by hand, at most MAX_BULK_RECIPIENTS); or body.spec: the Contacts list's
+ *       filter spec, exactly what POST /contacts/query { action: "ids", spec } takes ("Select all N": search, quick
+ *       filters, smart list, every condition-group operator); or body.filters: the query shape of GET / POST
+ *       /contacts. Both are resolved by the contacts filter engine (repo/contactQuery.js specFilters / resolveFilters ->
+ *       repo/contacts.js whereFor), so a bulk send goes to exactly the list shown.
  *   audienceCounts(db, accountId, selection, channel, opts) -> { total, eligible, skippedBy }
  *   insertSmsAudience(db, { jobId, accountId, selection, channel, plan, sched })   recipient rows + job items
  *   insertEmailAudience(db, { jobId, accountId, selection, plan, sched })           recipient rows
@@ -19,6 +21,7 @@
  * unsubscribed_or_dnd_email, suppressed (email_suppressions).
  */
 import { whereFor } from "../repo/contacts.js";
+import { resolveFilters, specFilters } from "../repo/contactQuery.js";
 
 export const MAX_BULK_RECIPIENTS = 250000;
 
@@ -27,13 +30,22 @@ export class SelectionError extends Error {}
 const isIdish = (v) => typeof v === "string" && v.length > 0 && v.length <= 200;
 
 /** The selection of a start / preview request. Throws SelectionError (400) when there is none or it is too big. */
-export async function readSelection(body = {}) {
-  if (body.filters && typeof body.filters === "object" && !Array.isArray(body.filters)) {
-    // the list's filter, read exactly like the Contacts list itself reads it (app.js is loaded by then: no cycle)
+export async function readSelection(body = {}, { db, accountId } = {}) {
+  const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
+  if (plain(body.spec)) {
+    // the list's filter spec, resolved like POST /contacts/query resolves it
+    const s = specFilters(body.spec);
+    if (s.none) throw new SelectionError("No contacts match this list.");
+    const filters = await resolveFilters(db, accountId, s.filters, { listId: s.listId, tz: s.tz ?? body.tz });
+    return { kind: "filters", filters };
+  }
+  if (plain(body.filters)) {
+    // the query shape of the Contacts list (app.js is loaded by then: no cycle)
     const { filtersFromQuery } = await import("../app.js");
     const filters = filtersFromQuery(body.filters);
     delete filters.deleted;
     delete filters.ids;
+    await resolveFilters(db, accountId, filters, { listId: body.filters.list_id || null, tz: body.filters.tz ?? body.tz });
     return { kind: "filters", filters };
   }
   const raw = Array.isArray(body.contactIds) ? body.contactIds : [];

@@ -12,9 +12,7 @@
 import { fetchDeals } from "@/lib/pipelineOps";
 import { followBulkAction } from "@/lib/bulkActions";
 import { sendImportToServer } from "@/lib/serverImport";
-import { functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
-import { usesPgOpportunities, pgGetAccountJob } from "@/lib/opportunitiesApi";
+import { pgGetAccountJob } from "@/lib/opportunitiesApi";
 import { importResultsFromJob } from "@/lib/opportunitiesApiModel";
 import { findContactsByKeys, forgetContactCount } from "@/lib/contactsData";
 import { chunk as parts, duplicatePhoneForms } from "@/lib/accountStatsModel";
@@ -143,10 +141,8 @@ export async function runOpportunityImport(plan, meta, onProgress, { onStarted =
   // The per-row report: the server's result for every row it was sent, the plan's for the rows it settled.
   let serverRows = [];
   try {
-    serverRows = usesPgOpportunities(meta.accountId)
-      // PostgreSQL: the job keeps the failed rows; the rest were written (importResultsFromJob).
-      ? importResultsFromJob(await pgGetAccountJob(meta.accountId, actionId).catch(() => final), items)
-      : (await httpsCallable(functions, "bulkJobs")({ action: "opp_import_results", accountId: meta.accountId, actionId })).data?.results || [];
+    // The job keeps the failed rows; the rest were written (importResultsFromJob).
+    serverRows = importResultsFromJob(await pgGetAccountJob(meta.accountId, actionId).catch(() => final), items);
   } catch (err) {
     console.warn("Import report not loaded:", err?.message || err);
   }

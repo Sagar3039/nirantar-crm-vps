@@ -1,4 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from "react";
+import CustomFieldControl from "@/components/customFields/CustomFieldControl";
+import { defaultCustomValues } from "@/lib/customFieldTypes";
 import {
   Building2,
   Search,
@@ -67,6 +69,8 @@ export default function CompaniesView({
   // The sub-account has too many contacts to load in full: their names and companies come compact from the server.
   large = false,
   version = 0,
+  // Settings > Custom Fields of object Company ("Business"): shown in the Add / Edit Business window.
+  companyFields = [],
 }) {
   const navigate = useNavigate();
   const [compact, setCompact] = useState({ rows: [], loading: large, done: 0, total: 0, error: "" });
@@ -288,6 +292,7 @@ export default function CompaniesView({
       state: "",
       postal_code: "",
       country: "",
+      custom_fields: defaultCustomValues(companyFields),
       selectedContactIds: [],
     });
     setEditingBusiness(null);
@@ -308,6 +313,7 @@ export default function CompaniesView({
       state: b.state || "",
       postal_code: b.postal_code || "",
       country: b.country || "",
+      custom_fields: { ...(b.custom_fields || {}) },
       selectedContactIds: b.contacts.map((c) => c.id),
     });
     setShowAddModal(true);
@@ -348,12 +354,14 @@ export default function CompaniesView({
             name: bName,
             sub_account_id: accountId,
             ...updates,
+            ...(companyFields.length ? { custom_fields: bForm.custom_fields || {} } : {}),
           });
         } else {
           const created = await createCompany(accountId, {
             name: bName,
             sub_account_id: accountId,
             ...updates,
+            ...(companyFields.length ? { custom_fields: bForm.custom_fields || {} } : {}),
             created_at: now,
           });
           companyId = created.id;
@@ -1376,6 +1384,25 @@ export default function CompaniesView({
                   />
                 </div>
               </div>
+
+              {companyFields.length > 0 && (
+                <fieldset className="space-y-3">
+                  <legend className="text-xs font-semibold text-ink mb-1.5">Custom Fields</legend>
+                  {companyFields.map((cf) => (
+                    <div key={cf.id}>
+                      <label htmlFor={`biz-cf-${cf.id}`} className="text-xs font-semibold text-ink mb-1 block">{cf.field_name || cf.name}</label>
+                      <CustomFieldControl
+                        id={`biz-cf-${cf.id}`}
+                        cf={cf}
+                        value={bForm.custom_fields?.[cf.id] ?? ""}
+                        inputClassName="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
+                        onDraft={(v) => setBForm((prev) => ({ ...prev, custom_fields: { ...(prev.custom_fields || {}), [cf.id]: v } }))}
+                        onCommit={(v) => setBForm((prev) => ({ ...prev, custom_fields: { ...(prev.custom_fields || {}), [cf.id]: v } }))}
+                      />
+                    </div>
+                  ))}
+                </fieldset>
+              )}
 
               {/* Assign Contacts */}
               <div>

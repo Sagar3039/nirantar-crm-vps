@@ -33,7 +33,7 @@ const LABEL = "block text-[12.5px] font-medium text-ink-2";
  * links, files (max 5 MB each), a preview for the first contact, the mode (all at once, scheduled, drip - in the
  * sub-account's time zone) and the consent confirmation. The SERVER runs the job (closing this window is safe) and
  * skips Do Not Disturb, STOP opt-outs, invalid and duplicate numbers.
- *   selection: { contactIds, filters, total } (default: the selected contacts) - "Select all N" sends the list's filter and the server
+ *   selection: { contactIds, spec, total } (default: the selected contacts) - "Select all N" sends the list's filter and the server
  *   counts who can receive it (selectedContacts is then only what is on screen, for the preview); also a Test SMS.
  */
 export default function BulkSmsModal({ open, onClose, selectedContacts = [], selection: given = null, accountId: propAccountId, onComplete, onViewActions, timeZone: knownTz = null }) {
@@ -66,7 +66,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
 
   const local = useMemo(() => summarizeRecipients("sms", selectedContacts), [selectedContacts]);
   // VPS only: the server counts who can receive it and names what the sub-account is missing
-  const selection = useMemo(() => given || { contactIds: selectedContacts.map((c) => c.id), filters: null, total: selectedContacts.length }, [given, selectedContacts]);
+  const selection = useMemo(() => given || { contactIds: selectedContacts.map((c) => c.id), spec: null, total: selectedContacts.length }, [given, selectedContacts]);
   const { preview: serverView, loading: checking } = useBulkPreview({ open, accountId, channel: "sms", selection });
   const summary = recipientSummary(local, serverView, selection);
   const selectedCount = selection.total;
@@ -167,7 +167,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
       const res = await startBulkMessage(buildBulkMessagePayload({
         accountId, channel: "sms", actionName, message, consent, schedule, tz, templateId, attachments,
         fromNumber: !sms.isMsg91 ? senderNumber : "", senderHeader: sms.isMsg91 ? senderHeader : "",
-        contactIds: selection.contactIds, filters: selection.filters || null,
+        contactIds: selection.contactIds, spec: selection.spec || null,
       }));
       toast.success(startedMessage(res, "SMS"), { duration: 8000, ...(onViewActions ? { action: { label: "View", onClick: onViewActions } } : {}) });
       onComplete?.(res);

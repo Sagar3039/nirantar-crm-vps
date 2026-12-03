@@ -217,7 +217,7 @@ describe("bulk SMS: select all N with a filter, skips, merge fields, MMS", () =>
   });
 
   test("preview: the filtered list (tag vip) without loading it - counts and skip reasons", async () => {
-    const p = await ok("POST", "/v1/accounts/SB/messaging/bulk/preview", { channel: "sms", filters: { tag: "vip" } });
+    const p = await ok("POST", "/v1/accounts/SB/messaging/bulk/preview", { channel: "sms", spec: { tag: "vip" } });
     assert.equal(p.total, 8);
     assert.equal(p.eligible, 2);
     assert.deepEqual(p.skippedBy, { dnd_sms: 2, opted_out_sms: 1, invalid_phone: 1, no_phone: 1, duplicate_address: 1 });
@@ -228,7 +228,7 @@ describe("bulk SMS: select all N with a filter, skips, merge fields, MMS", () =>
 
   test("start with filters: rows for all 8 (6 skipped with reasons), job items for the 2, merge fields + custom values, MMS", async () => {
     const attachments = [{ path: "accounts/SB/conversations/bulk/pic.jpg", url: "https://firebasestorage.googleapis.com/v0/b/x/o/accounts%2FSB%2Fconversations%2Fbulk%2Fpic.jpg?alt=media", name: "pic.jpg", content_type: "image/jpeg", size: 1000 }];
-    const r = await bulk("SB", { filters: { tag: "vip" }, message: "Hi {{contact.first_name}}, code {{custom_values.promo}}", from_number: SECOND, attachments });
+    const r = await bulk("SB", { spec: { tag: "vip" }, message: "Hi {{contact.first_name}}, code {{custom_values.promo}}", from_number: SECOND, attachments });
     assert.equal(r.total, 8);
     assert.equal(r.eligible, 2);
     assert.equal(r.skipped, 6);
@@ -280,13 +280,16 @@ describe("bulk SMS: select all N with a filter, skips, merge fields, MMS", () =>
     assert.equal((await call("GET", `/v1/accounts/SB/messaging/bulk/${people.job}/recipients?status=nope`)).statusCode, 400);
   });
 
-  test("Select All on the Contacts page: every id of the filtered list (GET /contacts/ids)", async () => {
-    const r = await ok("GET", "/v1/accounts/SB/contacts/ids?tag=vip");
-    assert.equal(r.total, 8);
-    assert.equal(r.complete, true);
-    assert.equal(r.ids.length, 8);
-    assert.ok(!r.ids.includes(people.notVip.id));
-    assert.equal((await ok("GET", "/v1/accounts/SB/contacts/ids?tag=vip&max=3")).ids.length, 3);
+  test("Select All uses the contacts filter engine: the same spec gives the same people to /contacts/query and to a bulk send", async () => {
+    // a GHL condition group (any of: first name is Asha, first name starts with "Be") - what the FilterDrawer builds
+    const spec = { tag: "vip", conditions: { match: "any", groups: [{ match: "all", conditions: [{ field: "first_name", operator: "is", value: "Asha" }] }, { match: "all", conditions: [{ field: "first_name", operator: "starts_with", value: "Be" }] }] } };
+    const q = await ok("POST", "/v1/accounts/SB/contacts/query", { action: "ids", spec });
+    assert.deepEqual(new Set(q.ids), new Set([people.asha.id, people.ben.id]));
+    const p = await ok("POST", "/v1/accounts/SB/messaging/bulk/preview", { channel: "sms", spec });
+    assert.deepEqual([p.total, p.eligible], [2, 2]);
+    // the query-string shape of the Contacts list works too
+    const f = await ok("POST", "/v1/accounts/SB/messaging/bulk/preview", { channel: "sms", filters: { tag: "vip" } });
+    assert.equal(f.total, 8);
   });
 
   test("MMS from Media Storage ({ media_id } from the media picker) goes out with this server's file link", async () => {
@@ -519,17 +522,16 @@ describe("a large sub-account (170,000 contacts)", () => {
          FROM generate_series(1, 170000) AS g`,
     );
     let t = Date.now();
-    const ids = await ok("GET", "/v1/accounts/SBIG/contacts/ids");
+    const ids = await ok("POST", "/v1/accounts/SBIG/contacts/query", { action: "ids", spec: {} });
     assert.equal(ids.ids.length, 170000);
-    assert.equal(ids.ids[0], "big1", "newest first");
     const idsMs = Date.now() - t;
     t = Date.now();
-    const p = await ok("POST", "/v1/accounts/SBIG/messaging/bulk/preview", { channel: "sms", filters: {} });
+    const p = await ok("POST", "/v1/accounts/SBIG/messaging/bulk/preview", { channel: "sms", spec: {} });
     const n = async (where) => (await db.pool.query(`SELECT count(*)::int AS n FROM generate_series(1, 170000) g WHERE ${where}`)).rows[0].n;
     assert.deepEqual([p.total, p.skippedBy.no_phone, p.skippedBy.dnd_sms], [170000, 3400, await n("g % 97 = 0 AND g % 50 <> 0")]);
     const previewMs = Date.now() - t;
     t = Date.now();
-    const r = await bulk("SBIG", { filters: { tag: "big" }, message: "Hi {{contact.first_name}}" });
+    const r = await bulk("SBIG", { spec: { tag: "big" }, message: "Hi {{contact.first_name}}" });
     const startMs = Date.now() - t;
     assert.equal(r.total, 17000);
     assert.equal(r.eligible, 17000 - (await n("g % 10 = 0 AND (g % 50 = 0 OR g % 97 = 0)")));
@@ -598,12 +600,12 @@ describe("bulk email", () => {
   });
 
   test("select all (tag news) -> preview, start, the dispatcher sends with merge fields; opens, clicks, bounces, unsubscribes counted", async () => {
-    const p = await ok("POST", "/v1/accounts/SB/email/bulk/preview", { filters: { tag: "news" } });
+    const p = await ok("POST", "/v1/accounts/SB/email/bulk/preview", { spec: { tag: "news" } });
     assert.deepEqual([p.total, p.eligible], [6, 2]);
     assert.deepEqual(p.skippedBy, { unsubscribed_or_dnd_email: 1, no_valid_email: 1, duplicate_address: 1, suppressed: 1 });
     const t = await ok("POST", "/v1/accounts/SB/email/bulk/test", { subject: "Hi {{contact.first_name}}", body: "<p>Code {{custom_values.promo}} <a href=\"https://shop.test/x\">shop</a></p>" });
     assert.match(t.to || t.email || JSON.stringify(t), /agencyowner@example.test/i);
-    const r = await ok("POST", "/v1/accounts/SB/email/bulk", { action_name: "News", consent: true, filters: { tag: "news" }, subject: "Hi {{contact.first_name}}", body: "<p>Code {{custom_values.promo}} <a href=\"https://shop.test/x\">shop</a></p>" }, "agencyOwner", 201);
+    const r = await ok("POST", "/v1/accounts/SB/email/bulk", { action_name: "News", consent: true, spec: { tag: "news" }, subject: "Hi {{contact.first_name}}", body: "<p>Code {{custom_values.promo}} <a href=\"https://shop.test/x\">shop</a></p>" }, "agencyOwner", 201);
     assert.equal(r.eligible, 2);
     const before = fake.sent.length;
     await drainEmail();

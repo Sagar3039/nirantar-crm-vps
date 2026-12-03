@@ -350,9 +350,9 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
     return { subject, body, format: b.format === "plain" ? "plain" : "html", preview_text: String(b.preview_text || "").trim().slice(0, 200), from_name: String(b.from_name || "").trim().slice(0, 100) || R.displayName(ctx.profile) || "", ...(b.template_id ? { template_id: String(b.template_id).slice(0, 128) } : {}) };
   }
 
-  async function selectionOf(d) {
+  async function selectionOf(d, ctx) {
     try {
-      return await readSelection(d);
+      return await readSelection(d, { db: pool, accountId: ctx.accountId });
     } catch (err) {
       if (err instanceof SelectionError) throw new HttpError(400, "invalid-argument", err.message);
       throw err;
@@ -370,7 +370,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
     need(name, 400, "invalid-argument", "Give the action a name (it is shown in Bulk Actions and the tracking report).");
     need(name.length <= 256, 400, "invalid-argument", "The action name is too long (max 256 characters).");
     need(d.consent === true, 412, "failed-precondition", "Confirm that everyone in this list has consented to hear from you before sending.");
-    const selection = await selectionOf(d);
+    const selection = await selectionOf(d, ctx);
     const content = bulkContent(d, ctx);
     let sched;
     try {
@@ -404,7 +404,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
         channel: "email", mode: sched.mode, schedule: schedule.describeSchedule(sched), schedule_raw: sched, content, action_name: name,
         consent: { confirmed: true, statement: CONSENT_STATEMENT, by: actor, at: new Date().toISOString() }, skip_reasons: skipCounts,
         batch_progress: { current: 0, total: plan.batches, size: sched.batch_size || null },
-        selection: selection.kind === "filters" ? { kind: "filters", filters: selection.filters } : { kind: "ids", count: selection.ids.length },
+        selection: selection.kind === "filters" ? { kind: "filters", ...(d.spec ? { spec: d.spec } : { filters: d.filters }) } : { kind: "ids", count: selection.ids.length },
       };
       const stats = { total: counted.total, eligible, processed: skipped, succeeded: 0, sent: 0, delivered: 0, failed: 0, skipped, undelivered: 0, opened: 0, clicked: 0, replied: 0, unsubscribed: 0 };
       const { rows } = await db.query(
@@ -428,7 +428,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
     const d = req.body || {};
     const ctx = await guard(req, req.params.accountId, bulkNeed);
     canSendEmail(ctx);
-    const selection = await selectionOf(d);
+    const selection = await selectionOf(d, ctx);
     const counted = await audienceCounts(pool, ctx.accountId, selection, "email", { onlyAssignedUid: ctx.onlyAssignedUid });
     const problem = !email ? "Email isn't set up on this server yet (Amazon SES keys and EMAIL_FROM)." : !apiUrl ? "PUBLIC_API_URL is not set on this server: unsubscribe links cannot be built." : null;
     return { ...counted, skipped: counted.total - counted.eligible, max: BULK_MAX_RECIPIENTS, too_many: counted.total > BULK_MAX_RECIPIENTS, problem, labels: SKIP_LABELS };

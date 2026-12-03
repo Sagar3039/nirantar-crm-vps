@@ -3,27 +3,19 @@
  * pipeline, linking older name-only deals of a renamed stage and writing the new name) is a server job:
  * functions/src/opportunities/stageJob.js, started with src/lib/bulkActions.js startPipelineJob.
  */
-import { doc, updateDoc, deleteDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { accountOnVps, routeAccountId } from "@/lib/vpsRecords";
+import { routeAccountId } from "@/lib/vpsRecords";
 import { pgDeletePipeline, pgSetDefaultPipeline } from "@/lib/opportunitiesApi";
 
 /** Marks one pipeline as the sub-account's default (used when the screen has no handler of its own). */
 export async function setDefaultPipelineDirect(pipelines = [], pipelineId, accountId = null) {
   // a sub-account on the VPS: one server call (it clears the other defaults itself)
   const acc = accountId || pipelines.find((p) => p.id === pipelineId)?.sub_account_id || routeAccountId();
-  if (accountOnVps(acc)) { await pgSetDefaultPipeline(acc, pipelineId); return; }
-  await Promise.all(
-    pipelines
-      .filter((p) => p.id && (p.id === pipelineId || p.is_default))
-      .map((p) => updateDoc(doc(db, "Pipeline", p.id), { is_default: p.id === pipelineId }))
-  );
+  await pgSetDefaultPipeline(acc, pipelineId);
 }
 
 export async function deletePipelineDirect(pipelineId, accountId = null) {
   const acc = accountId || routeAccountId();
-  if (accountOnVps(acc)) { await pgDeletePipeline(acc, pipelineId); return; }
-  await deleteDoc(doc(db, "Pipeline", pipelineId));
+  await pgDeletePipeline(acc, pipelineId);
 }
 
 /**

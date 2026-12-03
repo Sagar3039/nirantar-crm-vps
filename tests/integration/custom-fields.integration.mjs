@@ -1,7 +1,7 @@
 /**
  * Integration test: Settings > Custom Fields and Custom Values refuse duplicates, mounted for real in jsdom against the
- * in-memory Firebase fake (firebase-mock.js). The customSchema callable runs the real server service
- * (functions/src/customSchema/service.js) on the same records. What a person sees:
+ * REAL VPS API (server/src/app.js on an embedded PostgreSQL: tests/integration/vps-server-bridge.mjs). Firebase is
+ * sign-in only; the records live in custom_field_defs / custom_field_folders / custom_values. What a person sees:
  *   typing a name that exists shows the error under the name and disables Save; another object or name clears it
  *   a standard field's name is refused; editing a field without renaming it never is; renaming it to another one's is
  *   a record a teammate added after the page loaded is refused by the server: error under the name, focus on it, the
@@ -10,10 +10,9 @@
  * Run: node tests/integration/custom-fields.integration.mjs   (also part of `npm run test:pages`)
  */
 import { JSDOM } from 'jsdom';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/account/acc1/settings-account?tab=custom-fields', pretendToBeVisual: true });
+const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/account/S1/settings-account?tab=custom-fields', pretendToBeVisual: true });
 const w = dom.window;
 for (const k of Object.getOwnPropertyNames(w)) { if (!(k in globalThis)) { try { Object.defineProperty(globalThis, k, { get: () => w[k], set() {}, configurable: true }); } catch { /* ignore */ } } }
 globalThis.localStorage = w.localStorage;
@@ -56,40 +55,27 @@ const { MemoryRouter, Routes, Route } = await server.ssrLoadModule('react-router
 const h = React.createElement;
 setTenantContext({ uid: 'u1', isAgencyOwner: true, agency_id: 'ag1', assigned_subaccounts: [] });
 
-// ---- the callable: the real server service on the page's own records ----
-const { store } = mock;
-const { createCustomSchemaService } = createRequire(import.meta.url)('../../functions/src/customSchema/service.js');
-let auto = 0;
-const clone = (x) => JSON.parse(JSON.stringify(x));
-const docRef = (coll, id = `srv${++auto}`) => ({
-  id,
-  get: async () => ({ id, exists: store.has(`${coll}/${id}`), data: () => clone(store.get(`${coll}/${id}`)) }),
-  set: (d, o) => store.set(`${coll}/${id}`, clone(o?.merge ? { ...store.get(`${coll}/${id}`), ...d } : d)),
-  update: (d) => store.set(`${coll}/${id}`, clone({ ...store.get(`${coll}/${id}`), ...d })),
-});
-const db = {
-  collection: (coll) => ({
-    doc: (id) => docRef(coll, id),
-    where: (f, _op, v) => ({ get: async () => ({ docs: [...store].filter(([k, d]) => k.startsWith(`${coll}/`) && d[f] === v).map(([k, d]) => ({ id: k.slice(coll.length + 1), data: () => clone(d) })) }) }),
-  }),
-  // one at a time, like the lock document does
-  runTransaction: (() => {
-    let queue = Promise.resolve();
-    return (fn) => { const run = queue.then(() => fn({ get: (r) => r.get(), set: (r, d, o) => r.set(d, o), update: (r, d) => r.update(d) })); queue = run.catch(() => {}); return run; };
-  })(),
+// ---- the VPS: the real API and database; the page is signed in as the agency owner of S1 ----
+const fb = await server.ssrLoadModule('/src/lib/firebase.js');
+fb.auth.currentUser.getIdToken = async () => 'tok:agencyOwner';
+const { startVpsServer } = await import('./vps-server-bridge.mjs');
+const vps = await startVpsServer({ uid: 'agencyOwner' });
+const q = (sql, args = []) => vps.pool.query(sql, args);
+const calls = { some: (fn) => vps.requests.filter((r) => r.path === '/v1/callables/customSchema').map((r) => r.body).some(fn), toJSON: () => vps.requests.filter((r) => r.path === '/v1/callables/customSchema').map((r) => r.body) };
+const clearSchema = () => q("DELETE FROM custom_field_defs; DELETE FROM custom_field_folders; DELETE FROM custom_values; DELETE FROM account_records WHERE collection = 'Folder'");
+const fieldRow = (r) => ({ ...(r.data || {}), id: r.id, sub_account_id: r.sub_account_id });
+const cf = (id, field_name, extra = {}) => {
+  const doc = { field_name, field_type: 'text', object_type: 'Contact', folder: '', unique_key: `{{contact.${field_name.toLowerCase().replace(/\s+/g, '_')}}}`, sub_account_id: 'S1', created_date: '2026-11-01T00:00:00.000Z', ...extra };
+  return q('INSERT INTO custom_field_defs (id, sub_account_id, object_type, name, field_type, data) VALUES ($1, $2, $3, $4, $5, $6)', [id, doc.sub_account_id, doc.object_type, doc.field_name, doc.field_type, doc]);
 };
-const svc = createCustomSchemaService({ db });
-const calls = [];
-mock.callables.customSchema = async ({ action, accountId, id, data }) => {
-  calls.push({ action, id, data });
-  try {
-    if (action === 'save_field') return { record: await svc.saveField({ accountId, id, input: data }) };
-    if (action === 'save_value') return { record: await svc.saveValue({ accountId, id, input: data }) };
-    if (action === 'save_folder') return { record: await svc.saveFolder({ accountId, id, input: data }) };
-    return await svc.seedDefaults({ accountId });
-  } catch (err) {
-    throw Object.assign(new Error(err.message), { code: `functions/${err.code}`, details: err.details });
-  }
+const addFolder = (id, d) => q('INSERT INTO custom_field_folders (id, sub_account_id, name, object_type, doc) VALUES ($1, $2, $3, $4, $5)', [id, d.sub_account_id || 'S1', d.name, d.object_type, {}]);
+const addValue = (id, d) => q('INSERT INTO custom_values (id, sub_account_id, name, value, folder, data) VALUES ($1, $2, $3, $4, $5, $6)', [id, d.sub_account_id || 'S1', d.name, d.value || '', d.folder || null, {}]);
+const getField = async (id) => fieldRow((await q('SELECT * FROM custom_field_defs WHERE id = $1', [id])).rows[0] || { id });
+const getValue = async (id) => (await q('SELECT * FROM custom_values WHERE id = $1', [id])).rows[0] || {};
+const own = async (coll) => {
+  if (coll === 'CustomField') return (await q("SELECT * FROM custom_field_defs WHERE sub_account_id = 'S1'")).rows.map(fieldRow);
+  if (coll === 'Folder') return (await q("SELECT * FROM custom_field_folders WHERE sub_account_id = 'S1'")).rows.map((r) => ({ ...(r.doc || {}), id: r.id, name: r.name, object_type: r.object_type }));
+  return (await q("SELECT * FROM custom_values WHERE sub_account_id = 'S1'")).rows;
 };
 
 const results = [];
@@ -105,7 +91,6 @@ const inputFor = (label) => { const l = [...document.querySelectorAll('label')].
 const errorOf = (input) => { const id = input?.getAttribute('aria-describedby'); return id ? text(document.getElementById(id)) : ''; };
 const selectWith = (option) => [...document.querySelectorAll('.max-w-md select, .max-w-sm select')].find((s) => [...s.options].some((o) => o.value === option));
 const rowOf = (name) => [...document.querySelectorAll('tbody tr')].find((tr) => [...tr.querySelectorAll('td')].some((td) => td.textContent.trim() === name));
-const own = (coll) => [...store].filter(([k, v]) => k.startsWith(`${coll}/`) && v.sub_account_id === 'acc1').map(([k, v]) => ({ id: k.slice(coll.length + 1), ...v }));
 const toast = (re) => toasts.list.some((t) => re.test(t.message));
 
 const container = document.getElementById('root');
@@ -114,31 +99,33 @@ const mount = async (Comp) => {
   if (root) await act(async () => root.unmount());
   root = createRoot(container);
   await act(async () => {
-    root.render(h(MemoryRouter, { initialEntries: ['/account/acc1/settings'] }, h(Routes, null, h(Route, { path: '/account/:accountId/*', element: h(Comp) }))));
+    root.render(h(MemoryRouter, { initialEntries: ['/account/S1/settings'] }, h(Routes, null, h(Route, { path: '/account/:accountId/*', element: h(Comp) }))));
   });
   await settle();
 };
 
 // ================================================================ first visit: defaults once ================
-store.clear();
-store.set('Folder/wf', { name: 'Welcome flows', folder_type: 'workflow', sub_account_id: 'acc1' });
-await Promise.all([mount(CustomFieldsManager), svc.seedDefaults({ accountId: 'acc1' })]); // a second tab at the same time
+await clearSchema();
+await q("INSERT INTO account_records (collection, id, sub_account_id, doc) VALUES ('Folder', 'wf', 'S1', $1)", [{ name: 'Welcome flows', folder_type: 'workflow' }]);
+const otherTab = () => vps.app.inject({ method: 'POST', url: '/v1/callables/customSchema', headers: { authorization: 'Bearer tok:agencyOwner' }, payload: { accountId: 'S1', action: 'seed_defaults' } });
+await Promise.all([mount(CustomFieldsManager), otherTab()]); // a second tab at the same time
 await settle(10);
-check('first visit: the 43 default fields and 5 folders, once', own('CustomField').length === 43 && own('Folder').filter((f) => !f.folder_type).length === 5, `${own('CustomField').length} fields, ${own('Folder').length} folders`);
+const firstFields = (await (await own('CustomField'))).length;
+const firstFolders = (await (await own('Folder'))).length;
+check('first visit: the 43 default fields and 5 folders, once', firstFields === 43 && firstFolders === 5, `${firstFields} fields, ${firstFolders} folders`);
 check('the list shows them', text().includes('1 - 20 of 43'), text().slice(0, 400));
 check('workflow folders are not listed as field folders', !text().includes('Welcome flows') && text().includes('Folders 5'), text().slice(0, 300));
 
 // ================================================================ custom fields ==============================
-store.clear();
-const cf = (id, field_name, extra = {}) => store.set(`CustomField/${id}`, { field_name, field_type: 'text', object_type: 'Contact', folder: '', unique_key: `{{contact.${field_name.toLowerCase().replace(/\s+/g, '_')}}}`, sub_account_id: 'acc1', created_date: '2026-11-01T00:00:00.000Z', ...extra });
-cf('budget', 'Budget', { folder: 'Additional Info' });
-cf('timeline', 'Timeline');
-cf('seeded', 'Email', { folder: 'Contact' });
-cf('twin1', 'Lead Score');
-cf('twin2', 'lead score'); // an old duplicate
-cf('elsewhere', 'Territory', { sub_account_id: 'acc2' });
-store.set('Folder/f1', { name: 'Additional Info', object_type: 'Contact', sub_account_id: 'acc1' });
-store.set('Folder/f2', { name: 'Deals', object_type: 'Opportunity', sub_account_id: 'acc1' });
+await clearSchema();
+await cf('budget', 'Budget', { folder: 'Additional Info' });
+await cf('timeline', 'Timeline');
+await cf('seeded', 'Email', { folder: 'Contact' });
+await cf('twin1', 'Lead Score');
+await cf('twin2', 'lead score'); // an old duplicate
+await cf('elsewhere', 'Territory', { sub_account_id: 'S2' });
+await addFolder('f1', { name: 'Additional Info', object_type: 'Contact', sub_account_id: 'S1' });
+await addFolder('f2', { name: 'Deals', object_type: 'Opportunity', sub_account_id: 'S1' });
 await mount(CustomFieldsManager);
 check('existing duplicates are listed', Boolean(rowOf('Lead Score') && rowOf('lead score')), text().slice(0, 300));
 
@@ -162,17 +149,17 @@ check('a standard field\'s name is refused', errorOf(name) === '“e-mail” is 
 await typeInto(name, 'Territory');
 check('another sub-account\'s field is not a duplicate', !errorOf(name), errorOf(name));
 await click(btn('Create field'));
-check('a new name is saved and listed', own('CustomField').some((f) => f.field_name === 'Territory' && f.unique_key === '{{contact.territory}}') && Boolean(rowOf('Territory')) && toast(/Field created/), text().slice(0, 200));
+check('a new name is saved and listed', (await own('CustomField')).some((f) => f.field_name === 'Territory' && f.unique_key === '{{contact.territory}}') && Boolean(rowOf('Territory')) && toast(/Field created/), text().slice(0, 200));
 
 // a teammate adds "Region" while the dialog is open
 await click(btn('Create Field'));
 name = inputFor('Field name');
 await typeInto(name, 'Region');
-cf('mate', 'region', { folder: 'General Info' });
+await cf('mate', 'region', { folder: 'General Info' });
 check('not known to this tab yet', !errorOf(name), errorOf(name));
 await click(btn('Create field'));
 check('the server refuses it: the error is under the name, which has the focus', errorOf(name) === 'A custom field named “region” already exists in Contact › General Info.' && document.activeElement === name, `${errorOf(name)} ${document.activeElement?.outerHTML?.slice(0, 80)}`);
-check('Save is disabled, the dialog stays open, nothing is duplicated', btn('Create field').disabled && own('CustomField').filter((f) => /^region$/i.test(f.field_name)).length === 1, '');
+check('Save is disabled, the dialog stays open, nothing is duplicated', btn('Create field').disabled && (await own('CustomField')).filter((f) => /^region$/i.test(f.field_name)).length === 1, '');
 check('the list now shows the teammate\'s field', Boolean(rowOf('region')), text().slice(0, 300));
 await click(btn('Cancel'));
 
@@ -184,18 +171,18 @@ await typeInto(name, 'Lead-Score');
 check('renaming to a duplicate is refused', /“Lead Score” already exists/i.test(errorOf(name)) && btn('Save changes').disabled, errorOf(name));
 await typeInto(name, 'TIMELINE');
 await click(btn('Save changes'));
-check('a change of case is saved and the key kept', store.get('CustomField/timeline').field_name === 'TIMELINE' && store.get('CustomField/timeline').unique_key === '{{contact.timeline}}' && Boolean(rowOf('TIMELINE')), JSON.stringify(store.get('CustomField/timeline')));
+check('a change of case is saved and the key kept', (await getField('timeline')).field_name === 'TIMELINE' && (await getField('timeline')).unique_key === '{{contact.timeline}}' && Boolean(rowOf('TIMELINE')), JSON.stringify((await getField('timeline'))));
 await click(btn('Edit', rowOf('lead score')));
 name = inputFor('Field name');
 check('an old duplicate can be edited', !errorOf(name) && !btn('Save changes').disabled, errorOf(name));
 await choose(selectWith('number'), 'number');
 await click(btn('Save changes'));
-check('its other properties are saved', store.get('CustomField/twin2').field_type === 'number' && store.get('CustomField/twin2').field_name === 'lead score', JSON.stringify(store.get('CustomField/twin2')));
+check('its other properties are saved', (await getField('twin2')).field_type === 'number' && (await getField('twin2')).field_name === 'lead score', JSON.stringify((await getField('twin2'))));
 await click(btn('Edit', rowOf('Email')));
 name = inputFor('Field name');
 check('the seeded copy of a standard field stays editable', !errorOf(name) && !btn('Save changes').disabled, errorOf(name));
 await click(btn('Save changes'));
-check('and keeps its key', store.get('CustomField/seeded').unique_key === '{{contact.email}}', '');
+check('and keeps its key', (await getField('seeded')).unique_key === '{{contact.email}}', '');
 
 // folders
 await click(btn('Create Folder'));
@@ -206,16 +193,16 @@ await choose(selectWith('Opportunity'), 'Opportunity');
 check('the same folder name for another object is fine', !errorOf(folder), errorOf(folder));
 await choose(selectWith('Opportunity'), 'Contact');
 await typeInto(folder, 'Money');
-store.set('Folder/mate', { name: 'MONEY', object_type: 'Contact', sub_account_id: 'acc1' });
+await addFolder('mate', { name: 'MONEY', object_type: 'Contact', sub_account_id: 'S1' });
 await click(btn('Create folder'));
-check('a folder a teammate just made is refused by the server', errorOf(folder) === 'A folder named “MONEY” already exists in Contact.' && document.activeElement === folder && own('Folder').length === 3, errorOf(folder));
+check('a folder a teammate just made is refused by the server', errorOf(folder) === 'A folder named “MONEY” already exists in Contact.' && document.activeElement === folder && (await own('Folder')).length === 3, errorOf(folder));
 await typeInto(folder, 'Money 2');
 await click(btn('Create folder'));
-check('another name is saved', own('Folder').some((f) => f.name === 'Money 2' && f.object_type === 'Contact') && toast(/Folder created/), '');
+check('another name is saved', (await own('Folder')).some((f) => f.name === 'Money 2' && f.object_type === 'Contact') && toast(/Folder created/), '');
 
 // ================================================================ custom values ==============================
-store.set('CustomValue/v1', { name: 'Support email', value: 'a@x.com', folder: 'Company info', sub_account_id: 'acc1' });
-store.set('CustomValue/v2', { name: 'Hours', value: '9-5', sub_account_id: 'acc1' });
+await addValue('v1', { name: 'Support email', value: 'a@x.com', folder: 'Company info', sub_account_id: 'S1' });
+await addValue('v2', { name: 'Hours', value: '9-5', sub_account_id: 'S1' });
 await mount(CustomValuesManager);
 await click(btn('Add Custom Value'));
 name = inputFor('Name');
@@ -224,9 +211,9 @@ check('custom value: a name that exists', errorOf(name) === 'A custom value name
 await typeInto(name, 'Support email!');
 check('custom value: a key that exists', errorOf(name) === 'The key {{custom_values.support_email}} is already used by the custom value “Support email” in Company info.', errorOf(name));
 await typeInto(name, 'Offer');
-store.set('CustomValue/mate', { name: 'offer', value: '10%', sub_account_id: 'acc1' });
+await addValue('mate', { name: 'offer', value: '10%', sub_account_id: 'S1' });
 await click(btn('Add value'));
-check('custom value: the server has the last word', errorOf(name) === 'A custom value named “offer” already exists.' && document.activeElement === name && own('CustomValue').length === 3, errorOf(name));
+check('custom value: the server has the last word', errorOf(name) === 'A custom value named “offer” already exists.' && document.activeElement === name && (await own('CustomValue')).length === 3, errorOf(name));
 await typeInto(name, 'Booking link');
 await click(btn('Add value'));
 check('custom value: a new name is saved and listed with its key', Boolean(rowOf('Booking link')) && text(rowOf('Booking link')).includes('{{custom_values.booking_link}}'), text().slice(0, 300));
@@ -237,7 +224,7 @@ await typeInto(name, 'booking-link');
 check('custom value: renaming to a duplicate is refused', /“Booking link” already exists/.test(errorOf(name)) && btn('Save changes').disabled, errorOf(name));
 await typeInto(name, 'Hours');
 await click(btn('Save changes'));
-check('custom value: saved, still one of each', own('CustomValue').length === 4 && store.get('CustomValue/v2').name === 'Hours', '');
+check('custom value: saved, still one of each', (await own('CustomValue')).length === 4 && (await getValue('v2')).name === 'Hours', '');
 await click(btn('Add Folder'));
 folder = inputFor('Folder name');
 await typeInto(folder, 'company-info');
@@ -246,6 +233,7 @@ check('custom value folder: same name refused', errorOf(folder) === 'A folder na
 check('no React errors', errors.length === 0, errors.join(' | '));
 
 await act(async () => root.unmount());
+await vps.stop();
 await server.close();
 for (const [s, label, detail] of results) console.log(`${s}  ${label}${detail ? `\n      ${detail}` : ''}`);
 const failed = results.filter(([s]) => s === 'FAIL').length;

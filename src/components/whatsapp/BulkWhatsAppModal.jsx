@@ -39,7 +39,7 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
   const selected = templates.find((t) => t.id === value.template_id);
   const list = useMemo(() => (Array.isArray(contacts) && contacts.length ? contacts : contactIds.map((id) => ({ id }))), [contacts, contactIds]);
   const known = Array.isArray(contacts) && contacts.length > 0;
-  const selection = useMemo(() => given || { contactIds, filters: null, total: contactIds.length }, [given, contactIds]);
+  const selection = useMemo(() => given || { contactIds, spec: null, total: contactIds.length }, [given, contactIds]);
   const localSummary = useMemo(() => (known ? summarizeRecipients("whatsapp", list) : null), [known, list]);
   // VPS: the server counts a selection the dialog does not hold ("Select all N") and names a missing WhatsApp sender
   const { preview: serverView, loading: checking } = useBulkPreview({ accountId, channel: "whatsapp", selection });
@@ -69,7 +69,7 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
     setBusy(true);
     try {
       const res = await startBulkMessage(buildBulkMessagePayload({
-        accountId, channel: "whatsapp", actionName, message: text, consent, schedule, tz, contactIds: selection.contactIds, filters: selection.filters || null,
+        accountId, channel: "whatsapp", actionName, message: text, consent, schedule, tz, contactIds: selection.contactIds, spec: selection.spec || null,
         ...(meta ? { waTemplate: { template_id: value.template_id, values: value.values, header_media_url: value.header_media_url } } : {}),
       }));
       onStarted?.(res);

@@ -291,6 +291,10 @@ export function opportunityRoutes(api, { pool, guard, HttpError }) {
       if (restrict && "owner_id" in input.patch && input.patch.owner_id !== ctx.uid && cur.owner_id === ctx.uid && !(cur.follower_ids || []).includes(ctx.uid)) {
         throw new HttpError(403, "permission-denied", "You can only see opportunities assigned to you, so you cannot give this one to someone else.");
       }
+      // a follower (not the owner) with "only assigned data" cannot take or hand over someone else's opportunity
+      if (restrict && "owner_id" in input.patch && (input.patch.owner_id || null) !== (cur.owner_id || null) && cur.owner_id !== ctx.uid) {
+        throw new HttpError(403, "permission-denied", "Only the owner of this opportunity (or an admin) can change who owns it.");
+      }
       const pipelineId = "pipeline_id" in input.patch ? input.patch.pipeline_id : cur.pipeline_id;
       const pipeline = pipelineId ? await deals.getPipeline(db, ctx.accountId, pipelineId) : null;
       if (pipelineId && !pipeline && "pipeline_id" in input.patch) throw new InputError("That pipeline is not in this sub-account.");
@@ -518,7 +522,7 @@ export function opportunityRoutes(api, { pool, guard, HttpError }) {
     if (b.op === "create_from_contacts") {
       const ids = idList(b.contactIds || b.ids, "contactIds", MAX_JOB_IDS);
       items = { ids };
-      params = { ...params, pipeline_id: p.pipeline_id ? String(p.pipeline_id) : null, stage_id: p.stage_id ? String(p.stage_id) : null, value: Number(p.value) || 0, owner_id: p.owner_id ? String(p.owner_id) : null, owner_name: p.owner_name ? String(p.owner_name).slice(0, 200) : null, source: p.source ? String(p.source).slice(0, 200) : null };
+      params = { ...params, pipeline_id: p.pipeline_id ? String(p.pipeline_id) : null, stage_id: p.stage_id ? String(p.stage_id) : null, stage: p.stage ? String(p.stage).slice(0, 200) : null, value: Number(p.value) || 0, owner_id: p.owner_id ? String(p.owner_id) : null, owner_name: p.owner_name ? String(p.owner_name).slice(0, 200) : null, source: p.source ? String(p.source).slice(0, 200) : null };
       title = `Create opportunities for ${plural(ids.length, "contact", "contacts")}`;
     } else {
       if (b.ids) items = { ids: idList(b.ids, "ids", MAX_JOB_IDS) };
