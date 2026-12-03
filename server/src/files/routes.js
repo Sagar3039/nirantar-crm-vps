@@ -16,7 +16,7 @@
  *                                                (branding / staff / sites are public links; the others need sign-in or a signature)
  *   Media Storage (MediaFile / MediaFolder documents, same fields as Firestore):
  *   GET    /v1/accounts/:a/media                 -> { files, folders, usedBytes }
- *   GET    /v1/accounts/:a/media/status          -> what is set up on this server (stock / AI / Drive / Canva: not yet)
+ *   GET    /v1/accounts/:a/media/status          -> what is set up (stock / AI / Drive / Canva): src/files/mediaLibrary.js
  *   POST   /v1/accounts/:a/media/folders         { name, parent }
  *   PATCH  /v1/accounts/:a/media/folders/:id     { name?, parent? }
  *   DELETE /v1/accounts/:a/media/folders/:id
@@ -229,11 +229,7 @@ export function fileApiRoutes(api, { pool, guard, HttpError, cfg }) {
     return { files: files.map((r) => mediaDoc(cfg, r)), folders: fl.map(folderDoc), usedBytes: files.reduce((n, f) => n + (Number(f.size) || 0), 0) };
   });
 
-  api.get("/accounts/:accountId/media/status", async (req) => {
-    await guard(req, req.params.accountId, VIEW);
-    const off = { configured: false, missing: ["not on the VPS yet"], connected: false };
-    return { limitBytes: null, stock: off, ai: off, drive: off, canva: off, backend: "postgres" };
-  });
+  // GET /accounts/:a/media/status: src/files/mediaLibrary.js (what is set up, the caller's connections, the plan limit)
 
   api.post("/accounts/:accountId/media/folders", async (req, reply) => {
     const ctx = await guard(req, req.params.accountId, WRITE("create"));

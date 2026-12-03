@@ -163,6 +163,10 @@ export function createBillingHooks(pool, { log = (m) => console.warn(m), now = (
     recordAiMessage: (accountId, ref) => record(accountId, "ai_agent", 1, ref ? `ai:${ref}` : null, { account: "platform" }),
     authorizeAi: (accountId, ref, meta = {}) => checkCanSend(accountId, { service: "ai_agent", units: 1, originKey: `ai:${ref}`, account: "platform", meta }),
     releaseAi: (_accountId, ref, reason = "no_reply") => releaseUsage({ ref: `ai:${ref}` }, reason),
+    // Media Storage AI images (src/files/mediaLibrary.js): prepay ai_image, capture when the image is stored, else release
+    authorizeAiImage: (accountId, ref, meta = {}) => checkCanSend(accountId, { service: "ai_image", units: 1, originKey: ref, account: "platform", meta }),
+    recordAiImage: (accountId, ref) => record(accountId, "ai_image", 1, ref, { account: "platform" }),
+    releaseAiImage: (_accountId, ref, reason = "no_image") => releaseUsage({ ref }, reason),
     async refundFailedMessage(accountId, sid, status = "failed") {
       if (!accountId || !sid) return;
       try {

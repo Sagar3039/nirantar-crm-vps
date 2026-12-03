@@ -3,8 +3,9 @@
  *
  *   Files, folders : the VPS API (src/lib/marketingApi.js, server/src/files): GET /v1/accounts/:a/media, uploads,
  *                    replace (same link), download links, storage usage. Firebase-zero: nothing here reads Firestore.
- *   Not on the VPS : stock images, link import, Google Drive, Canva, AI images, "used in" answer "not available on the
- *                    new server yet"; "Download as zip" is the VPS mediaZip callable (server/src/files/mediaZip.js).
+ *   Outside sources: stock images (Pexels), import by URL, Google Drive, Canva, AI images and "used in" are the VPS
+ *                    mediaLibrary callable (server/src/files/mediaLibrary.js, POST /v1/callables/mediaLibrary); what is
+ *                    set up comes from GET /media/status. "Download as zip" is the mediaZip callable (server/src/files/mediaZip.js).
  *
  * Rename and move only change the file's record (display name / folder). The stored object stays where it was
  * uploaded, so its download URL never changes and every email, page or funnel that already uses it keeps working.
@@ -30,8 +31,6 @@ export function kindOf(contentType = "") {
 }
 
 export const matchesAccept = (file, accept = "any") => modelMatchesAccept(file, accept);
-
-const notOnVps = () => { throw new Error("This Media Storage option isn't available on the new server yet."); };
 
 // --------------------------------------------------------------------------------------------- reads --
 
@@ -183,7 +182,8 @@ export const mediaCall = (accountId, action, data = {}) => {
     return Promise.all([pgStorageUsage(accountId), pgMediaStatus(accountId).catch(() => null)])
       .then(([usage, status]) => ({ ...usage, limitBytes: usage?.limitBytes ?? status?.limitBytes ?? null }));
   }
-  return Promise.resolve().then(notOnVps);
+  // stock_search / stock_import / import_url / ai_generate / used_in / drive_* / canva_*: the server keeps every key
+  return call("mediaLibrary", { accountId, action, ...data });
 };
 
 /** Integrations + the plan's storage limit: { limitBytes, stock, ai, drive, canva } each { configured, missing, connected? }. */

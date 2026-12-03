@@ -2,9 +2,10 @@
  * Platform Settings > "Media Storage apps": what Media Storage's "Connect Drive" and "Connect Canva" need.
  *   Google Drive  the Google sign-in app of Gmail / calendar sync (already set) + a Google Picker browser key
  *   Canva         a Canva Connect integration: Client ID + Client secret
- * Saved by the mediaLibrary callable (platform_apps_save) into the server-only PlatformSecret/media document; the
- * Canva secret is encrypted there, and neither the secret nor the key is ever sent back (only "saved" / "not saved").
- * A value set as a server env var / secret wins and is shown as "set on the server". DEPLOY.md "Media Storage".
+ * Saved by the VPS mediaLibrary callable (platform_apps_save, server/src/files/mediaLibrary.js) into the server-only
+ * app_platform_secrets row "media"; the Canva secret is sealed there with CREDENTIALS_KEY, and neither the secret nor
+ * the key is ever sent back (only "saved" / "not saved"). A value set as a server env var wins and is shown as "set on
+ * the server". docs/vps/FIREBASE_ZERO.md "Media Storage".
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -213,7 +214,7 @@ export default function MediaAppsSettings() {
         <>
           <div className="space-y-4 border-t border-line p-5">
             {!view.token_key && (
-              <Notice tone="amber"><p>The token encryption key (MAILBOX_TOKEN_ENCRYPTION_KEY) isn&apos;t set, so Drive and Canva sign-ins can&apos;t be stored. Set the secret and redeploy the functions (DEPLOY.md).</p></Notice>
+              <Notice tone="amber"><p>The token encryption key (CREDENTIALS_KEY) isn&apos;t set on the server, so Drive and Canva sign-ins can&apos;t be stored. Set it in /etc/nirantar/api.env and restart the API (docs/vps/FIREBASE_ZERO.md).</p></Notice>
             )}
             <CopyRow label="Redirect URI (register it in the Google OAuth client and in the Canva integration)" value={view.redirect_uri} />
           </div>

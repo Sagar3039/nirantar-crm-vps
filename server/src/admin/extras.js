@@ -480,7 +480,7 @@ export function createExtras({ pool, mail = null, appUrl = "", files = null, acc
     "email_oauth_states", "app_platform_secrets", "app_social_credentials", "app_social_oauth_states", "tenant_locks", "account_exports", "audit_exports", "api_keys",
     "sub_accounts", "users", "user_subaccount_access", "automation_step_sends", "automation_state", "app_meta_seen", "app_meta_pending", "app_social_pending",
     "report_rollups", "report_rollup_meta", "schema_migrations", "stored_files", "app_whatsapp_connections", "email_mailboxes", "calendar_connections", "staff_notifications",
-    "email_reply_routes", "media_zips"]);
+    "email_reply_routes", "media_zips", "media_connections"]);
 
   async function exportTables(db) {
     const { rows } = await db.query(

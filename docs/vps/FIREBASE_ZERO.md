@@ -90,6 +90,7 @@ VPS routes through `tests/integration/store-api.mjs` (a small fake of the VPS re
 | platformHealth | **new**: `POST /v1/callables/platformHealth` (`server/src/ops/platformHealth.js`), platform admins, same answer shape as `functions/src/agency/health.js` |
 | agencyAffiliate | **new**: `POST /v1/callables/agencyAffiliate` (same file): `{ code, link, signups, total, active }`, agency owner / platform admin |
 | mediaZip | **new**: `POST /v1/callables/mediaZip` (`server/src/files/mediaZip.js`): `{ url, file_name, size_bytes, files, missing }`; the link (`GET /v1/media-zips/:id?exp=&sig=`, 1 hour) streams the zip from the VPS file store, nothing is copied |
+| mediaLibrary | **new**: `POST /v1/callables/mediaLibrary` (`server/src/files/mediaLibrary.js`): every action of `functions/src/media/api.js` (stock search / import, import by URL, Google Drive, Canva, AI images, "used in", download link, usage, Platform Settings apps) with the same permissions; `GET /v1/accounts/:a/media/status` reports what is set up; OAuth callback `GET /hooks/media/callback` (section 12) |
 
 Existing Firestore `MailboxConnection` records are not copied (their tokens are sealed with the Functions' key): people
 reconnect Gmail / Outlook once (section 7).
@@ -154,6 +155,8 @@ brand hosts) now also answers the old Firebase Hosting paths `/oauth/mailbox/cal
 | Microsoft Entra (Outlook mailbox) | entra.microsoft.com → App registrations → the app → Authentication → Web → Redirect URIs | `https://<host>/oauth/mailbox/callback` |
 | Google Cloud (Google Calendar) | same OAuth client (or the calendar one) → Authorized redirect URIs | `https://<host>/oauth/calendar/callback` (or `https://<host>/api/v1/calendar-oauth/callback`); set `CALENDAR_OAUTH_REDIRECT_URI` to it |
 | Microsoft Entra (Outlook calendar) | the calendar app registration → Authentication → Redirect URIs | `https://<host>/oauth/calendar/callback` |
+| Google Cloud (Media Storage "Connect Drive") | the same Web OAuth client → Authorized redirect URIs (add); APIs & Services → enable the Google Drive API and the Google Picker API | `https://<host>/api/hooks/media/callback` (`MEDIA_OAUTH_REDIRECT_URI`, default `PUBLIC_API_URL` + `/hooks/media/callback`); remove the old `.../mediaOAuthCallback` Cloud Functions URL |
+| Canva developer portal (Media Storage "Connect Canva") | canva.com/developers → Your integrations → the integration → Authentication → Authorized redirects | `https://<host>/api/hooks/media/callback` |
 | Meta (Messenger / Instagram / WhatsApp / lead ads) | developers.facebook.com → the app → Webhooks (Page, Instagram, WhatsApp Business Account) → Callback URL | `https://<host>/api/hooks/meta` (Page + Instagram + leadgen field), `https://<host>/api/hooks/whatsapp` (WhatsApp); lead ads only app: `https://<host>/api/hooks/meta/leadgen` |
 | Meta (Facebook Login for Page connect / Social Planner) | the app → Facebook Login → Settings → Valid OAuth Redirect URIs | `https://<host>/api/hooks/meta/oauth`, `https://<host>/api/hooks/social/oauth` |
 | Razorpay | dashboard.razorpay.com → Account & Settings → Webhooks (Test and Live) | `https://<host>/api/v1/hooks/payments/razorpay` (events payment.captured, order.paid, payment.failed, refund.processed). Platform-billing Razorpay charges are not wired on the VPS yet (docs/vps/BILLING.md) |
@@ -193,6 +196,10 @@ lists them too. Never commit a value.
 | `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARNS` | platform email (Platform Settings > Email reads them) | as before |
 | `TWILIO_WRITES=on`, https `PUBLIC_BASE_URL` | agency default Twilio browser calling | as for sub-accounts |
 | `ANTHROPIC_API_KEY`, `BILLING_PROVIDER`, `RAZORPAY_KEY_ID` | facts shown by Platform Settings > Overview (`platformHealth`) | read only |
+| `PEXELS_API_KEY` | Media Storage stock images (search + import) | Pexels API key (pexels.com/api); without it the Stock tab shows "not set up" |
+| `OPENAI_API_KEY`, `MEDIA_AI_IMAGE_MODEL` (default `gpt-image-1`) | Media Storage AI images | OpenAI Images API; every image is metered as `ai_image` (rate card) |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_PICKER_API_KEY`, `CREDENTIALS_KEY`, `MEDIA_OAUTH_REDIRECT_URI` | Media Storage Google Drive import | the Gmail OAuth client; the Picker browser key (`AIza...`, restricted to the Picker API and the app's hosts) may instead be saved in Platform Settings > Media Storage apps |
+| `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET`, `CREDENTIALS_KEY`, `MEDIA_OAUTH_REDIRECT_URI` | Media Storage Canva import | Canva Connect integration (scopes `design:meta:read`, `design:content:read`, `profile:read`); may instead be saved in Platform Settings > Media Storage apps (secret sealed with `CREDENTIALS_KEY`); an env pair wins |
 
 ## 6. Browser push (Web Push / VAPID instead of Firebase Cloud Messaging)
 
@@ -287,10 +294,52 @@ callers that read it.
 | shared libraries | `vpsRecords.js` (field sentinels from the new `src/lib/fieldValues.js`: deleteField, serverTimestamp, arrayUnion, arrayRemove, increment), `accountDocs.js`, `accountStore.js` VPS only; `tenantScope.js` reads the sub-accounts in reach from `GET /v1/tenancy/sub-accounts` and their documents per sub-account (`agencyVps.js`, Contact / Activity bounded); `scopedContacts.js` merges per sub-account; agency Dashboard totals from `GET /v1/agencies/:id/dashboard` only |
 | conversations | inbox messages, read / unread / star, states, notes, scheduled messages, analytics, trigger links, AI suggestions, chat sessions, message extras: the conversations API (`conversationsApi.js`); inbox preferences on the person's profile (`PATCH /v1/me/profile`); live through the SSE stream |
 | automation, sites, documents | `workflowsStore.js` / builder through the workflow API (edit conflicts: the server's 409); runs and stats `listRunsPage` / `runStats`; version history through the VPS clients; forms, submissions, site editor, sites list through `sitesApi`; documents through the documents API |
-| marketing, reputation, AI agents | campaigns, templates, statistics, prospecting, affiliates, brand boards, media library (list / folders / files / status / download), memberships, social planner, reviews, AI agents: their VPS modules. Media actions the server does not offer (stock images, import by URL, Drive / Canva, AI images, "used in") answer "not available on the new server yet" |
+| marketing, reputation, AI agents | campaigns, templates, statistics, prospecting, affiliates, brand boards, media library (list / folders / files / status / download, and since `media-library-vps` stock images, import by URL, Drive / Canva, AI images and "used in" through the VPS `mediaLibrary` callable, section 12), memberships, social planner, reviews, AI agents: their VPS modules |
 | dialer, search, settings | calls and after-call notes `conversationsApi` (`/calls/log`, `/messages?types=call`), quick notes `/v1/me/quick-notes`, companies `pgListCompanies`, search through contacts / deals / appointments / tenancy lists, import history `pgListJobs`, chat widgets, URL redirects, recordings (`/recordings*`), Launchpad and Account Settings through the tenancy / dashboard routes; `csvHelper.batchImportContacts` needs the caller's writer (imports run on the server) |
 
 No new server routes were needed: every read / write above already had a VPS route. Page tests seed the in-memory
 Firebase mock and reach these routes through `tests/integration/store-api.mjs` (now also: conversations messages /
 states / notes / scheduled messages, `/v1/me` profile, and a live stream that turns every mock change into a
 `resync` event).
+
+## 12. Media Storage outside sources (branch `media-library-vps`)
+
+The `mediaLibrary` callable of `functions/src/media` is ported to `server/src/files/mediaLibrary.js`
+(`POST /v1/callables/mediaLibrary`, `GET /v1/accounts/:a/media/status`, `GET /hooks/media/callback`). The provider code
+is the Firebase code, vendored unchanged (`server/src/files/vendor/mediaProviders.cjs`, `mediaRemote.cjs`, re-copied
+with `python server/src/apps/vendor.py <functions/src>`). Imported files go to the VPS file store
+(`accounts/<a>/media/<folder>/...`), `stored_files` and `media_files` like an upload (source `stock`, `url`, `drive`,
+`canva`, `ai`; attribution / `imported_from` / `drive_file_id` / `canva_design_id` / `ai` in `extra`).
+
+Env vars per provider (`/etc/nirantar/api.env`; restart the api container after a change). A source with a missing
+value reports `configured: false` and the missing names in `status`, so the page shows the same "not set up"
+explanation as before, and every call of that source answers 412 `failed-precondition`.
+
+| Source | Provider | Env vars |
+| --- | --- | --- |
+| Stock images | Pexels | `PEXELS_API_KEY` |
+| AI images | OpenAI Images API | `OPENAI_API_KEY`; optional `MEDIA_AI_IMAGE_MODEL` (default `gpt-image-1`, `dall-e-3` works too). Metered as `ai_image` (prepaid from the wallet, released when no image is stored; `BILLING_METERING=off` switches metering off) |
+| Google Drive | Google OAuth + Picker | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (the Gmail client), `GOOGLE_PICKER_API_KEY` (or saved in Platform Settings), `CREDENTIALS_KEY` (tokens sealed), `MEDIA_OAUTH_REDIRECT_URI` (default `PUBLIC_API_URL` + `/hooks/media/callback`) |
+| Canva | Canva Connect | `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET` (or both saved in Platform Settings), `CREDENTIALS_KEY`, `MEDIA_OAUTH_REDIRECT_URI` |
+| Import by URL, "used in" | none | nothing to set |
+
+* Permissions as on Firebase: reads (`status`, `usage`, `stock_search`, `download_link`, `used_in`) for members of the
+  sub-account; imports, AI images and connecting need Media write (`general` create), the Media Storage module in the
+  plan and an account that is not paused; `*_disconnect` only touches the caller's own connection; `platform_apps` /
+  `platform_apps_save` are for platform admins. Rate limits per sub-account and minute as on Firebase (search 60,
+  imports 30, Canva list 60, AI 10, "used in" 20).
+* Import by URL: only public http(s) addresses. Every address the name resolves to must be public (private, loopback,
+  link-local, CGNAT, metadata `169.254.169.254` / `metadata.google.internal`, IPv4-mapped / NAT64 / 6to4 forms are
+  refused), the connection is pinned to the checked address (no DNS rebinding), each redirect is checked again (at most
+  3), 100 MB cap from `Content-Length` and while downloading, 45 s timeout. HTML pages, types Media Storage does not
+  keep and contents that do not match their type are refused; the per-type limit and the plan's storage limit apply.
+* Google Drive / Canva: one connection per person and sub-account (`media_connections`, tokens sealed with
+  `CREDENTIALS_KEY`; migration `999zc_media_library.sql`); the consent popup reports back with `postMessage` to the
+  app's own origin. Firestore `MediaConnection` records are not copied: people connect Drive / Canva once again.
+* "Used in" searches every column of the sub-account's e-mail templates, campaigns, sites and site pages, forms,
+  courses / modules / lessons, offers, workflows, document templates, documents, WhatsApp templates, chat widgets and
+  social posts for the file's object path (any link form, also old Firebase links), its stored link or its id.
+* Replacing a file keeps `POST /v1/accounts/:a/media/files/:id/replace` (the callable's `replace` answers 400 with
+  that route).
+* Tests: `server/test/media-library.test.js` (fake Pexels / OpenAI / Google / Canva, SSRF refusals, size and type
+  limits), `tests/integration/media-storage.integration.mjs` (stock search and import on the page).

@@ -7,7 +7,7 @@
  *   search across every folder; type filter; list view columns (dimensions, uploaded by)
  *   multi-select + "Move to…" dialog; drag a file onto a folder; delete a non-empty folder asks first
  *   outside services not set up: Connect Canva / Connect Drive / AI open the "not set up" explanation
- *   stock images: not on the new server yet (the mediaLibrary callable is never used)
+ *   stock images (configured): search through the VPS mediaLibrary callable, "Add to My Media" imports into the open folder
  *   ⋮ menu: Storage Usage with the plan limit
  * Run: node tests/integration/media-storage.integration.mjs   (also part of `npm run test:pages`)
  */
@@ -247,8 +247,24 @@ check('Storage usage: shows the plan limit and a bar', /Your plan includes 1\.00
 await click(btn('Close', dialog()));
 await unmount();
 
-// ---------- the old mediaLibrary callable is never used: every read and write above went to the VPS routes ----------
-check('no mediaLibrary callable calls (stock / Drive / Canva / AI are not on the new server yet)', calls.length === 0, JSON.stringify(calls.map((c) => c.action)));
+check('library pages use the VPS media routes: no mediaLibrary callable call so far', calls.length === 0, JSON.stringify(calls.map((c) => c.action)));
+
+// ---------- stock images (configured): through the server, "Add to My Media" ----------
+status = { ...status, stock: { configured: true, missing: [] } };
+mock.control.mediaStatus = status;
+seed(true);
+await mount();
+await setValue(document.querySelector('select[aria-label="Media source"]'), 'stock');
+await setValue(document.querySelector('input[type="search"]'), 'bicycle');
+await settle(40);
+check('stock: searched through the mediaLibrary callable', calls.some((c) => c.action === 'stock_search' && c.query === 'bicycle' && c.accountId === 'acc1'), JSON.stringify(calls.map((c) => c.action)));
+check('stock: photographer credited', text().includes('Photo by Ana Lens on Pexels'));
+const add = btn('Add to My Media');
+if (add) await click(add);
+await settle(6);
+check('stock: "Add to My Media" imports into the open folder', calls.some((c) => c.action === 'stock_import' && c.ids?.[0] === '77' && c.folder === 'root' && c.accountId === 'acc1') && store.has('MediaFile/stock1'), JSON.stringify(calls.map((c) => [c.action, c.ids, c.folder])));
+check('stock: no "not available on the new server" message', !/not available on the new server/i.test(text()) && !toasts.list.some((t) => /new server/i.test(JSON.stringify(t))), JSON.stringify(toasts.list).slice(0, 300));
+await unmount();
 
 check('no React errors or unhandled rejections', errors.length === 0, errors.join(' | '));
 const fails = results.filter((r) => r[0] === 'FAIL');

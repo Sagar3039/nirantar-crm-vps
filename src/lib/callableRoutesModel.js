@@ -8,7 +8,7 @@
  *     phone settings, platformEmail, support, ideas, ...). No per-sub-account backend switch: every sub-account is on
  *     the VPS (backend-config pgAccounts = "*"), so a Firebase branch is never taken.
  *   No callable reaches a Cloud Function any more: the Firebase leftovers list and src/lib/firebaseLeftovers.js are
- *     gone (the auth callables and pushDevice, platformHealth, agencyAffiliate, mediaZip are on the VPS).
+ *     gone (the auth callables and pushDevice, platformHealth, agencyAffiliate, mediaZip, mediaLibrary are on the VPS).
  */
 import { callableRoute as conversationsRoute } from "./conversationsApiModel.js";
 import { membershipCallRequest } from "./sitesApiModel.js";

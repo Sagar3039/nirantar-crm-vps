@@ -126,7 +126,7 @@ test("no callable reaches Cloud Functions: no leftovers list, no firebaseLeftove
   for (const mod of ["functions", "storage", "messaging"]) assert.deepEqual(users(mod), [], `firebase/${mod}`);
   for (const { rel: r, text } of sources()) assert.doesNotMatch(text, /callFirebaseLeftover|httpsCallable\s*\(\s*getFunctions/, r);
   for (const name of ["authConfig", "authEmail", "passwordReset", "requestPasswordReset", "bootstrapFirstAdmin", "sendOtp", "verifyOtp", "linkPhoneNumber",
-    "revokeMySessions", "pushDevice", "platformHealth", "agencyAffiliate", "mediaZip"]) {
+    "revokeMySessions", "pushDevice", "platformHealth", "agencyAffiliate", "mediaZip", "mediaLibrary"]) {
     assert.equal(routesModel.vpsCallableRoute(name, {}).path, `/v1/callables/${name}`, name);
   }
 });

@@ -26,7 +26,7 @@ test("agency-level phone keys and everything else: POST /v1/callables/<name> wit
 test("no callable reaches Firebase: every name is a VPS route", () => {
   assert.equal("FIREBASE_LEFTOVERS" in model, false);
   assert.equal("isFirebaseLeftover" in model, false);
-  for (const n of ["sendOtp", "verifyOtp", "authConfig", "passwordReset", "requestPasswordReset", "authEmail", "linkPhoneNumber", "revokeMySessions", "bootstrapFirstAdmin", "pushDevice", "platformHealth", "agencyAffiliate", "mediaZip"]) {
+  for (const n of ["sendOtp", "verifyOtp", "authConfig", "passwordReset", "requestPasswordReset", "authEmail", "linkPhoneNumber", "revokeMySessions", "bootstrapFirstAdmin", "pushDevice", "platformHealth", "agencyAffiliate", "mediaZip", "mediaLibrary"]) {
     assert.equal(vpsCallableRoute(n, {}).path, `/v1/callables/${n}`, n);
   }
 });

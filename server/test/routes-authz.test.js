@@ -66,6 +66,7 @@ const PUBLIC = {
   "GET /v1/media-zips/:id": "Media Storage zip: 1-hour HMAC-signed link minted for one signed-in member of the sub-account",
   "GET /hooks/mailbox/:provider/callback": "OAuth state signed by the API",
   "GET /hooks/mailbox/callback": "OAuth state signed by the API (one redirect URI; provider from the state row)",
+  "GET /hooks/media/callback": "Media Storage Drive / Canva consent: single-use random OAuth state row (10 min), PKCE",
   "GET /v1/public/system-health": "status page: database up / down only",
   "POST /v1/public/client-errors": "browser error reports: logged only, 30/min per IP, 32 kB",
   "POST /v1/public/payments": "pay-page token",
@@ -184,7 +185,7 @@ after(async () => {
 
 // Callables take the sub-account / agency in the body (the Firebase callable data): name this agency's.
 // Action dispatchers check the action name first (not a permission question): give each a real one.
-const ACTION = { subAccountContact: "options", customSchema: "save_value", accountDeletion: "workspace_status", exportAccountData: "status", snapshots: "list" };
+const ACTION = { subAccountContact: "options", customSchema: "save_value", accountDeletion: "workspace_status", exportAccountData: "status", snapshots: "list", mediaLibrary: "status" };
 const OP = { socialPlanner: "status" };
 const bodyFor = (url) => {
   if (!url.startsWith("/v1/callables/")) return "{}";

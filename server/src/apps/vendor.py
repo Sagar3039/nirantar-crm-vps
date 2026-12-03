@@ -82,6 +82,10 @@ FILES = [
     # Media Storage "Download as zip" on the VPS (src/files/mediaZip.js)
     ("media/model.js", "files/vendor/mediaModel.cjs", {}),
     ("media/zipStream.js", "files/vendor/zipStream.cjs", {}),
+    # Media Storage outside sources on the VPS (src/files/mediaLibrary.js): link import (SSRF-checked), Pexels, OpenAI,
+    # Google Drive, Canva
+    ("media/remote.js", "files/vendor/mediaRemote.cjs", {"automation/netGuard": "workflows/vendor/netGuard.cjs"}),
+    ("media/providers.js", "files/vendor/mediaProviders.cjs", {}),
     # Platform Settings > Overview facts (platformHealth on the VPS: src/ops/platformHealth.js)
     ("agency/health.js", "ops/vendor/health.cjs", {}),
     # Inbound e-mail MIME parsing (SES receiving, Gmail / Outlook sync on the VPS: src/email/inbound.js)

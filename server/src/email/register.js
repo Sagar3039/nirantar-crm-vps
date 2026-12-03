@@ -8,8 +8,9 @@
  *     account (src/email/ownProviders.js, keys sealed with CREDENTIALS_KEY); config.inbound: the inbound e-mail settings
  *     (src/email/inbound.js inboundConfig)
  *   marketingPublicRoutes(app, ...)   GET /v1/files/*, /t/o, /t/c, /unsubscribe, POST /hooks/ses-events, mailbox callback,
- *                                    POST /hooks/ses-inbound, /hooks/email-inbound, /hooks/sendgrid-events, GET /v1/media-zips/:id
- *   marketingApiRoutes(api, ...)      /v1 files + media (+ mediaZip) + email + mailboxes (+ their callables) + platformEmail
+ *                                    POST /hooks/ses-inbound, /hooks/email-inbound, /hooks/sendgrid-events, GET /v1/media-zips/:id,
+ *                                    GET /hooks/media/callback
+ *   marketingApiRoutes(api, ...)      /v1 files + media (+ mediaZip, mediaLibrary) + email + mailboxes (+ their callables) + platformEmail
  *   startEmailWorker({ pool, connect, log })   the dispatcher (campaigns, bulk email, staff notification emails), the
  *                                    workflow "email" (+ the owner's mailbox) and "templates" services, the mailbox inbox sync
  */
@@ -28,6 +29,7 @@ import { createMailboxSync } from "./mailboxSync.js";
 import { inboundConfig, inboundEmailRoutes, pruneInboundSeen } from "./inbound.js";
 import { sendgridEventRoutes } from "./sendgridEvents.js";
 import { mediaZipPublicRoutes, mediaZipRoutes } from "../files/mediaZip.js";
+import { mediaLibraryCallbackRoutes, mediaLibraryFor, mediaLibraryRoutes } from "../files/mediaLibrary.js";
 import { registerWorkflowService } from "../workflows/services.js";
 import { snsDeps } from "./events.js";
 import { activeCaller } from "../admin/people.js";
@@ -43,7 +45,9 @@ export function createMarketingContext({ pool, config = {}, env = process.env })
   const mailboxFetch = config.mailboxFetch || fetch;
   const mailboxMail = createMailboxMail({ pool, cfg: mailbox, fetchImpl: mailboxFetch });
   const inbound = { ...inboundConfig(env, { files }), ...(config.inbound || {}), files };
-  return { files, email, transport, env, ownProviders, apiUrl: files.publicApiUrl, ses: config.ses || sesEventsConfig(env), snsDeps: config.snsDeps || snsDeps, mailbox, mailboxFetch, mailboxMail, inbound, inboundDeps: config.inboundDeps || {}, emailEnv: config.emailEnv || {} };
+  // Media Storage outside sources (stock, link import, Drive, Canva, AI images, "used in"); config.mediaLibrary: test fakes
+  const media = mediaLibraryFor(pool, files, { env, ...(config.mediaLibrary || {}) });
+  return { files, media, mediaCheckModule: config.mediaLibrary?.checkModule || null, email, transport, env, ownProviders, apiUrl: files.publicApiUrl, ses: config.ses || sesEventsConfig(env), snsDeps: config.snsDeps || snsDeps, mailbox, mailboxFetch, mailboxMail, inbound, inboundDeps: config.inboundDeps || {}, emailEnv: config.emailEnv || {} };
 }
 
 /** Email templates for workflow email steps (services.templates). Other kinds (SMS) are not on this module. */
@@ -70,11 +74,13 @@ export function marketingPublicRoutes(app, { pool, identity, guard, HttpError, c
   inboundEmailRoutes(app, { pool, cfg: cx.inbound, deps: cx.inboundDeps, log: (m) => app.log.warn(m) }); // SES receiving + SendGrid Inbound Parse
   sendgridEventRoutes(app, { pool, env: { ...(cx.env || process.env), ...cx.emailEnv }, log: (m) => app.log.warn(m) });
   mediaZipPublicRoutes(app, { pool, cfg: cx.files, log: (m) => app.log.warn(m) });
+  if (cx.media) mediaLibraryCallbackRoutes(app, { svc: cx.media, log: (m) => app.log.warn(m) }); // GET /hooks/media/callback (Drive / Canva consent)
 }
 
 export function marketingApiRoutes(api, { pool, guard, HttpError, cx }) {
   fileApiRoutes(api, { pool, guard, HttpError, cfg: cx.files });
   mediaZipRoutes(api, { pool, guard, HttpError, cfg: cx.files }); // Media Storage "Download as zip"
+  if (cx.media) mediaLibraryRoutes(api, { pool, guard, HttpError, svc: cx.media, ...(cx.mediaCheckModule ? { checkModule: cx.mediaCheckModule } : {}), log: (m) => api.log.warn(m) }); // mediaLibrary callable + media status
   emailRoutes(api, { pool, guard, HttpError, email: cx.email, apiUrl: cx.apiUrl, files: cx.files });
   // the mailbox callables need an approved, active person (Firebase guard.requireActiveUser)
   const activeUser = async (req) => {
