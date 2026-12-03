@@ -50,7 +50,7 @@ test("every Media Storage / bulk email / campaign data path goes through the rou
   const view = read("src/components/marketing/CampaignsManagementView.jsx");
   for (const call of ["pgListCampaigns", "pgListEmailTemplates", "pgCreateCampaign", "pgDispatchCampaign", "pgUpdateCampaign", "pgSendCampaignTest", "pgDeleteCampaign"]) assert.ok(view.includes(`${call}(accountId`), call);
   assert.match(read("src/components/marketing/CampaignEditorDialog.jsx"), /if \(usesPgMarketing\(accountId\)\) \{/);
-  assert.match(read("src/components/marketing/CampaignStatsDialog.jsx"), /usesPgMarketing\(accountId\)\s+\? pgCampaignStats/);
+  assert.match(read("src/components/marketing/CampaignStatsDialog.jsx"), /const load = pgCampaignStats\(accountId, campaign\.id\)/);
   const tpl = read("src/components/marketing/EmailTemplatesView.jsx");
   for (const call of ["pgListEmailTemplates", "pgSendTemplateTest", "pgCreateEmailTemplate", "pgDeleteEmailTemplate", "pgUpdateEmailTemplate"]) assert.ok(tpl.includes(`${call}(accountId`), call);
   const modal = read("src/components/contacts/BulkEmailModal.jsx");

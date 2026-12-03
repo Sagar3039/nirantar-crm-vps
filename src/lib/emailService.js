@@ -1,6 +1,6 @@
 import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
-import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { vpsRequest } from "@/lib/vpsRecords";
 
 // A sub-account on the VPS sends its e-mails through the VPS API (server/src/records/conversationEmail.js), never the
 // Cloud Function (which would write the message into Firestore). Settings / identities route in src/lib/callable.js.
@@ -71,24 +71,10 @@ export async function sendEmail({
   mailboxProvider = null,
   transport = null,
 }) {
-  if (accountOnVps(subAccountId)) {
-    return vpsRequest("POST", vpsPath(subAccountId, "/messages/email"), { body: { to, subject, text, html, contactId, from, replyTo, senderName, senderPhoto, mailboxProvider } });
-  }
-  const res = await httpsCallable(functions, "sendEmail")({
-    to,
-    subject,
-    text,
-    html,
-    subAccountId,
-    from,
-    replyTo,
-    contactId,
-    senderName,
-    senderPhoto,
-    mailboxProvider,
-    transport,
-  });
-  return res.data;
+  // POST /v1/accounts/:a/messages/email on the VPS (server/src/records/conversationEmail.js): every sub-account is there
+  // (Firebase-zero: no sendEmail function). `transport` is the old Firebase switch; the server picks the carrier.
+  if (!subAccountId) throw Object.assign(new Error("Open a sub-account to send email."), { code: "invalid-argument" });
+  return vpsRequest("POST", vpsPath(subAccountId, "/messages/email"), { body: { to, subject, text, html, contactId, from, replyTo, senderName, senderPhoto, mailboxProvider } });
 }
 
 /** Checks a workspace's own SendGrid API key (saved or typed) without sending an email. */

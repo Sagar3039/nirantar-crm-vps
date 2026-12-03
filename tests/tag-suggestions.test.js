@@ -114,8 +114,9 @@ describe('every typed tag box uses the shared combobox', () => {
   it('the tag list comes from the saved list and the Tag collection, never from all contacts', () => {
     const hook = readFileSync(new URL('../src/hooks/useAccountTags.js', import.meta.url), 'utf8');
     assert.doesNotMatch(hook, /"Contact"|loadAccountContacts/);
-    assert.match(hook, /doc\(db, "SubAccount", accountId\)/);
-    assert.match(hook, /collection\(db, "Tag"\), where\("sub_account_id", "==", accountId\), limit\(/);
+    assert.match(hook, /getSubAccountDoc\(accountId\)/);
+    assert.match(hook, /vpsList\(accountId, "Tag", \{\}\)/);
+    assert.doesNotMatch(hook, /firebase\/firestore/, 'Firebase-zero: the VPS only');
   });
 });
 

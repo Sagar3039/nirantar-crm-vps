@@ -17,10 +17,6 @@ export const FIREBASE_LEFTOVERS = Object.freeze({
   // auth admin (agent z1): need Firebase Authentication admin (custom tokens, user updates) on the VPS
   authConfig: "auth", authEmail: "auth", passwordReset: "auth", requestPasswordReset: "auth", bootstrapFirstAdmin: "auth",
   sendOtp: "auth", verifyOtp: "auth", linkPhoneNumber: "auth", revokeMySessions: "auth",
-  // bulk messaging agent
-  bulkJobs: "bulk", contactsQuery: "bulk", controlBulkAction: "bulk", startBulkMessage: "bulk", sendBulkTestEmail: "bulk",
-  // CRM basics agent
-  crmListAssignees: "crm", mergeContacts: "crm", migrateOpportunities: "crm", crmListContactPayments: "crm",
   // not ported (docs/vps/FIREBASE_ZERO.md): browser push is Firebase Cloud Messaging; platform health / affiliate / media zip
   pushDevice: "push", platformHealth: "platform", agencyAffiliate: "platform", mediaZip: "media",
 });

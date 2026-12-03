@@ -14,7 +14,7 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 /** path (posix, from the repo root) -> why it may still use the Functions SDK. */
 const ALLOWLIST = {
-  "src/lib/firebaseLeftovers.js": "the one place left that calls Cloud Functions: the FIREBASE_LEFTOVERS callables of the auth (z1), bulk messaging and CRM basics ports",
+  "src/lib/firebaseLeftovers.js": "the one place left that calls Cloud Functions: the FIREBASE_LEFTOVERS callables (auth admin of agent z1; push, platform health / affiliate, media zip)",
 };
 
 const SDK_IMPORT = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']firebase\/(functions|storage)["']/;
@@ -56,10 +56,12 @@ test("the callables of the Firebase-zero callables port are never Firebase lefto
     "dispatchCampaign", "getCampaignStats", "sendCampaignTest", "sendTemplateTest", "sendTestEmail",
     "startMailboxOAuth", "disconnectMailbox", "listMailboxConnections", "setDefaultMailbox", "socialInvite", "publishSite", "unpublishSite",
     "getTwilioNumbers", "listTwilioStatuses", "platformEmail", "getStorageUsage", "recomputeContactScores",
+    "bulkJobs", "contactsQuery", "controlBulkAction", "startBulkMessage", "sendBulkTestEmail",
+    "crmListAssignees", "mergeContacts", "migrateOpportunities", "crmListContactPayments", "sendEmail", "sendTestEmail",
   ];
   for (const name of ported) assert.equal(Object.hasOwn(FIREBASE_LEFTOVERS, name), false, name);
   const owners = new Set(Object.values(FIREBASE_LEFTOVERS));
-  for (const o of owners) assert.ok(["auth", "bulk", "crm", "push", "platform", "media"].includes(o), `unknown owner ${o}`);
+  for (const o of owners) assert.ok(["auth", "push", "platform", "media"].includes(o), `unknown owner ${o}`);
 });
 
 test("Firebase Storage and Functions are gone from the web app's Firebase setup", () => {

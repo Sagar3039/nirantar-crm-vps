@@ -200,3 +200,19 @@ test("status page check and browser error reports", async () => {
   const bad = await app.inject({ method: "POST", url: "/v1/public/client-errors", headers: { "content-type": "text/plain" }, payload: "not json" });
   assert.equal(bad.statusCode, 400);
 });
+
+test("Quick Notes: the caller's own notes only", async () => {
+  const req = (method, url, uid, body) => app.inject({ method, url, headers: { ...auth(uid), ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { payload: JSON.stringify(body) } : {}) });
+  assert.equal((await req("POST", "/v1/me/quick-notes", "staff", { text: "  " })).statusCode, 400);
+  const n = await req("POST", "/v1/me/quick-notes", "staff", { text: "Call Ravi back", owner_email: "staff@example.test" });
+  assert.equal(n.statusCode, 201, n.body);
+  assert.equal(n.json().text, "Call Ravi back");
+  assert.equal(n.json().owner_email, "staff@example.test");
+  const id = n.json().id;
+  assert.equal((await req("GET", "/v1/me/quick-notes", "staff")).json().notes.length, 1);
+  assert.equal((await req("GET", "/v1/me/quick-notes", "subAdmin")).json().notes.length, 0, "only one's own");
+  assert.equal((await req("PATCH", `/v1/me/quick-notes/${id}`, "subAdmin", { text: "x" })).statusCode, 404);
+  assert.equal((await req("PATCH", `/v1/me/quick-notes/${id}`, "staff", { text: "Called" })).json().text, "Called");
+  assert.equal((await req("DELETE", `/v1/me/quick-notes/${id}`, "staff")).json().ok, true);
+  assert.equal((await req("GET", "/v1/me/quick-notes", "pending")).statusCode, 403);
+});

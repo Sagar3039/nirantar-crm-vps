@@ -40,7 +40,7 @@ test("the sites, forms and memberships screens route through the flag", () => {
     assert.match(src(f), /sitesPg\.usesPgSites\(accountId\)/, f);
   }
   assert.match(src("src/components/marketing/memberships/membershipsApi.js"), /usesPgMemberships/);
-  assert.match(src("src/lib/portalFirebase.js"), /membershipsBackendFor\(/);
+  assert.match(src("src/lib/portalFirebase.js"), /const run = \(\) => vpsCall\(name, data\)/, "the portal calls the VPS only (Firebase-zero)");
   assert.match(src("src/lib/serverImport.js"), /membersImportTransport/);
 });
 

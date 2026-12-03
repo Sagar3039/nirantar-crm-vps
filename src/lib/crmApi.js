@@ -1,11 +1,10 @@
 import { httpsCallable } from "@/lib/callable";
-import { collection, getDocs, query, where } from "firebase/firestore";
-import { db, functions } from "@/lib/firebase";
-import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { functions } from "@/lib/firebase";
+import { vpsRequest } from "@/lib/vpsRecords";
 
 /**
- * Callables of the "crm" wave (functions/src/wave/crm.js) plus the review-request callable owned
- * by the growth module. Every wrapper resolves to the callable's `data`.
+ * CRM helpers on the VPS API (Firebase-zero: the "crm" wave callables of functions/src/wave/crm.js are replaced by
+ * REST routes) plus the review-request callable (POST /v1/callables/sendReviewRequest).
  */
 const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
 
@@ -19,46 +18,26 @@ export function isCallableMissing(err) {
   return code === "functions/not-found" && (msg === "" || msg === "not-found" || msg === "not_found" || msg === "not found");
 }
 
-/** Copies legacy Opportunity docs into Deal and deletes them. -> { migrated, mirrorsRemoved, total } */
-export const migrateOpportunities = (accountId) => call("migrateOpportunities", { accountId });
-
-/** -> { primaryId, mergedCount, moved, skipped, contact } */
-export const mergeContacts = ({ accountId, primaryId, duplicateIds, fieldChoices }) =>
-  call("mergeContacts", { accountId, primaryId, duplicateIds, fieldChoices });
-
-/** -> { invoices: [...], transactions: [...] } */
-export const listContactPayments = (accountId, contactId) => (accountOnVps(accountId)
-  // a sub-account on the VPS: its invoices / payments are in PostgreSQL (server/src/records/contactPayments.js)
-  ? vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/payments`)
-  : call("crmListContactPayments", { accountId, contactId }));
-
 /**
- * People who can own / follow records in the sub-account: [{ id, name, email }].
- * Uses crmListAssignees; falls back to listSubAccountStaff and a scoped Users query.
+ * Copied legacy Opportunity docs into Deal on Firebase. Every sub-account's deals live in PostgreSQL now (the importer
+ * moved them), so there is nothing to migrate: -> { migrated: 0, mirrorsRemoved: 0, total: 0 }.
  */
+export const migrateOpportunities = async () => ({ migrated: 0, mirrorsRemoved: 0, total: 0 });
+
+/** -> { primaryId, mergedCount, moved, skipped, contact } (the VPS merge, src/lib/contactsWrite.js). */
+export const mergeContacts = async (args) => (await import("@/lib/contactsWrite")).mergeContacts(args);
+
+/** -> { invoices: [...], transactions: [...] }: PostgreSQL (server/src/records/contactExtras.js). */
+export const listContactPayments = (accountId, contactId) =>
+  vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/payments`);
+
+/** People who can own / follow records in the sub-account: [{ id, name, email }] (GET /v1/accounts/:a/assignees). */
 export async function listAssignees(accountId) {
   if (!accountId) return [];
   try {
-    return (await call("crmListAssignees", { accountId }))?.users || [];
+    return (await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/assignees`)).users || [];
   } catch (err) {
-    if (!isCallableMissing(err)) console.warn("crmListAssignees failed, trying fallbacks:", err?.message);
-  }
-  try {
-    const staff = (await call("listSubAccountStaff", { accountId }))?.staff || [];
-    return staff
-      .filter((m) => (m.status || "active") === "active")
-      .map((m) => ({ id: m.id || m.uid, name: m.display_name || m.email || "Team member", email: m.email || null }));
-  } catch {
-    /* staff without admin rights cannot call listSubAccountStaff */
-  }
-  try {
-    const snap = await getDocs(query(collection(db, "Users"), where("assigned_subaccounts", "array-contains", accountId)));
-    return snap.docs.map((d) => {
-      const u = d.data();
-      const name = u.display_name || (u.first_name ? `${u.first_name} ${u.last_name || ""}`.trim() : null) || u.email || "Team member";
-      return { id: d.id, name, email: u.email || null };
-    });
-  } catch {
+    console.warn("The list of team members could not be loaded:", err?.message);
     return [];
   }
 }

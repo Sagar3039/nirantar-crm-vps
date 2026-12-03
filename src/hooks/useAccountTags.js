@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { accountOnVps, vpsList } from "@/lib/vpsRecords";
+import { vpsList } from "@/lib/vpsRecords";
+import { getSubAccountDoc } from "@/lib/tenancyApi";
 import { mergeTags, tagKey, withAddedTags } from "@/lib/tagNames";
 
 /**
@@ -18,7 +17,6 @@ import { mergeTags, tagKey, withAddedTags } from "@/lib/tagNames";
  * (rememberAccountTags - TagSuggestInput calls it) and every open tag box of that sub-account lists it straight away.
  */
 const TTL_MS = 3 * 60 * 1000;
-const TAG_DOCS_MAX = 1000;
 const cache = new Map(); // accountId -> { at, promise }
 const local = new Map(); // accountId -> names added in this tab (kept until the tab closes; deduped against the list)
 const listeners = new Set(); // (accountId) => void
@@ -27,12 +25,9 @@ const NONE = [];
 
 async function readAccountTags(accountId) {
   const [sub, tagDocs] = await Promise.all([
-    getDoc(doc(db, "SubAccount", accountId)).then((s) => (s.exists() ? s.data() : null)).catch(() => null),
-    // the tag list: the VPS's account_tags for a sub-account on the VPS (GET /tags), else the Tag collection
-    (accountOnVps(accountId)
-      ? vpsList(accountId, "Tag", {})
-      : getDocs(query(collection(db, "Tag"), where("sub_account_id", "==", accountId), limit(TAG_DOCS_MAX))).then((s) => s.docs.map((d) => d.data())))
-      .catch(() => []),
+    // the sub-account (tags / tags_meta) and its tag list (account_tags, GET /tags) from the VPS (Firebase-zero)
+    getSubAccountDoc(accountId).catch(() => null),
+    vpsList(accountId, "Tag", {}).catch(() => []),
   ]);
   const meta = (Array.isArray(sub?.tags_meta) ? sub.tags_meta : []).filter((m) => m && typeof m.name === "string");
   const byKey = new Map(meta.map((m) => [tagKey(m.name), m]));

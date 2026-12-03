@@ -104,13 +104,10 @@ describe('large sub-accounts: no unbounded Contact / Activity read in src/', () 
     assert.deepEqual(bad, [], `Unbounded reads (use src/lib/contactsData.js / accountStats.js / scopedContacts.js):\n${bad.join('\n')}`);
   });
 
-  it('contactsData reads lists only with limit(...), by id, or by given emails / phones', () => {
+  it('contactsData reads only the contacts API (Firebase-zero: no Firestore query at all)', () => {
     const src = withoutComments(readFileSync(path.join(root, 'src/lib/contactsData.js'), 'utf8'));
-    for (const m of src.matchAll(/getDocs\(/g)) {
-      const text = balanced(src, m.index + 'getDocs'.length);
-      assert.ok(LIMITED.test(text) || /documentId\(\)|where\(f, "in", v\)|prefix\(/.test(text), `unbounded: ${text.slice(0, 120)}`);
-    }
-    assert.match(src, /const prefix = [^\n]*limit\(max\)/);
+    assert.doesNotMatch(src, /firebase\/firestore|getDocs\(|getCountFromServer/);
+    assert.match(src, /pgNewest\(accountId, total !== null && total > max \? preview : max \+ 1\)/, 'a large sub-account is never read whole');
   });
 
   it('listScoped cuts Contact / Activity off even when someone asks for all of them', () => {

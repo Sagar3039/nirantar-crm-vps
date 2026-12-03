@@ -143,6 +143,10 @@ const SELF = {
   "POST /v1/callables/disconnectMailbox": "own mailbox",
   "POST /v1/callables/listTwilioStatuses": "agency owners: their own agency's Twilio statuses only (platform admins: any)",
   "POST /v1/me/uploads": "own profile photo under users/<uid>/",
+  "GET /v1/me/quick-notes": "own Quick Notes",
+  "POST /v1/me/quick-notes": "own Quick Notes",
+  "PATCH /v1/me/quick-notes/:id": "own Quick Notes (owner_uid = caller)",
+  "DELETE /v1/me/quick-notes/:id": "own Quick Notes (owner_uid = caller)",
 };
 
 const PARAMS = { accountId: "S1", agencyId: "A1", key: "A1", id: "x1", "*": "accounts/S1/private/x.txt" };

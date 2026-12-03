@@ -40,7 +40,8 @@ describe('uploads of sub-accounts on the VPS', () => {
 
   it('conversation attachments, snippets and site images use the VPS for VPS sub-accounts', () => {
     const conv = read('src/lib/conversationMessaging.js');
-    assert.match(conv, /if \(accountOnVps\(accountId\)\) return uploadToVps\(/);
+    assert.match(conv, /return uploadToVps\(accountId, contactId, file, safe\)/);
+    assert.doesNotMatch(conv, /firebase\/storage/);
     assert.match(conv, /pgUploadFile\(accountId, `conversations\/\$\{folder\}`/);
     const site = read('src/components/sites/editorControls.jsx');
     assert.doesNotMatch(site, /firebase\/storage/);
@@ -88,17 +89,18 @@ describe('agency storage usage while sub-accounts are split', () => {
   });
 
   it('the app asks the VPS for VPS sub-accounts', () => {
-    assert.match(read('src/lib/agencyApi.js'), /accountOnVps\(params\.accountId\)\) return vpsRequest\("GET", `\/v1\/accounts\/\$\{encodeURIComponent\(params\.accountId\)\}\/storage-usage`\)/);
+    assert.match(read('src/lib/agencyApi.js'), /if \(params\.accountId\) return vpsRequest\("GET", `\/v1\/accounts\/\$\{encodeURIComponent\(params\.accountId\)\}\/storage-usage`\)/);
+    assert.match(read('src/lib/agencyApi.js'), /`\/v1\/agencies\/\$\{encodeURIComponent\(params\.agencyId\)\}\/storage-usage`/);
     assert.match(read('src/components/settings/subaccount/api.js'), /\/storage-usage`\)/);
   });
 });
 
 describe('countdown timer embed', () => {
-  it('VPS sub-accounts embed the VPS page, others the Cloud Function', () => {
+  it('every sub-account embeds the VPS page (Firebase-zero: no Cloud Function)', () => {
     const src = read('src/lib/functionsBaseUrl.js');
-    assert.match(src, /export function countdownTimerEmbedUrl\(id, accountId = null\)/);
-    assert.match(src, /\$\{vpsPublicApiBase\(\)\}\/v1\/public\/countdown-timers\/\$\{encodeURIComponent\(id\)\}/);
-    assert.match(src, /\$\{functionsBaseUrl\(\)\}\/countdownTimer\/\$\{encodeURIComponent\(id\)\}/);
+    assert.match(src, /export function countdownTimerEmbedUrl\(id, _accountId = null\)/);
+    assert.match(src, /\$\{functionsBaseUrl\(\)\}\/v1\/public\/countdown-timers\/\$\{encodeURIComponent\(id\)\}/);
+    assert.doesNotMatch(src, /cloudfunctions|\/countdownTimer\//);
     const view = read('src/components/marketing/CountdownTimersView.jsx');
     assert.doesNotMatch(view, /countdownTimer\/\$\{id\}/);
     assert.equal((view.match(/embedSnippet\([^)]*, accountId\)/g) || []).length, 2);

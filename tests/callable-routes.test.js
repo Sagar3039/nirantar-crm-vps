@@ -23,7 +23,7 @@ test("agency-level phone keys and everything else: POST /v1/callables/<name> wit
 });
 
 test("only the named leftovers still reach Firebase", () => {
-  assert.equal(isFirebaseLeftover("bulkJobs"), true);
+  assert.equal(isFirebaseLeftover("bulkJobs"), false);
   assert.equal(isFirebaseLeftover("sendOtp"), true);
   assert.equal(isFirebaseLeftover("listMailboxConnections"), false);
   assert.equal(isFirebaseLeftover("dispatchCampaign"), false);

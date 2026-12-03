@@ -69,7 +69,7 @@ export default function MarketingProspectingView({ accountId }) {
       );
       const snap = await getDocs(q);
       const more = snap.docs.length > PROSPECTS_MAX;
-      setTotal(more ? await countContactsWhere(accountId, where("source", "==", PROSPECT_SOURCE)).catch(() => snap.docs.length) : null);
+      setTotal(more ? await countContactsWhere(accountId, { source: PROSPECT_SOURCE }).catch(() => snap.docs.length) : null);
       setProspects(snap.docs.slice(0, PROSPECTS_MAX).map((d) => ({ id: d.id, ...d.data() })));
     } catch (err) {
       console.error("Error loading prospects:", err);

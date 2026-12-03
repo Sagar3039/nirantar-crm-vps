@@ -1,7 +1,5 @@
 /**
- * Conversations / Dialer data on the VPS API (server/src/conversations), for sub-accounts the feature flag moves
- * (conversationsApiModel.conversationsBackendFor). Every other sub-account keeps Firestore and the callables exactly as
- * before. Same Firebase sign-in and the same live-update stream as contacts (contactsApi.subscribeAccount): events
+ * Conversations / Dialer data on the VPS API (server/src/conversations). Firebase-zero: every sub-account is on the VPS. Same Firebase sign-in and the same live-update stream as contacts (contactsApi.subscribeAccount): events
  * carry ids only and watchers read again through the API.
  *
  *   usesPostgresConversations(accountId)
@@ -26,7 +24,9 @@ export const usesPostgresConversations = (accountId) => conversationsBackendFor(
 
 /** Calls a conversations callable, or its VPS API counterpart for a sub-account on PostgreSQL. -> { data } */
 export async function callConversations(name, payload = {}) {
-  const route = usesPostgresConversations(payload.accountId) ? callableRoute(name, payload) : null;
+  // Firebase-zero: every sub-account is on the VPS. A callable without its own REST route (agency-level phone keys,
+  // recordings, ...) is POST /v1/callables/<name> through src/lib/callable.js.
+  const route = callableRoute(name, payload);
   if (!route) return httpsCallable(functions, name)(payload);
   return { data: await pgRequest(route.method, route.path, { body: route.body, ...(route.query ? { query: route.query } : {}) }) };
 }

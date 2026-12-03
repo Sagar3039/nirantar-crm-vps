@@ -306,7 +306,7 @@ export default function ContactDetail() {
       if (listed) setNeighbours({ contactId, ...listed });
       else {
         setNeighbours({ contactId: null, prevId: null, nextId: null });
-        contactNeighbours(accountId, stored ? snap : null)
+        contactNeighbours(accountId, stored)
           .then((n) => { if (!stale()) setNeighbours({ contactId, ...n }); })
           .catch((nErr) => console.warn("Previous / next contact could not be found:", nErr?.code || nErr?.message));
       }

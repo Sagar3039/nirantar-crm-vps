@@ -58,7 +58,8 @@ const writers = files.filter((f) => writeImports(f.text).length);
 describe('Firestore writes go through the per-sub-account backend switch', () => {
   it('finds the writers (sanity)', () => {
     assert.ok(writers.length > 20, `only ${writers.length} files import Firestore write helpers?`);
-    assert.ok(writers.some((f) => f.file === 'src/lib/firestoreCrud.js'));
+    // Firebase-zero: the generic helpers (src/lib/firestoreCrud.js) write only to the VPS now
+    assert.ok(!writers.some((f) => f.file === 'src/lib/firestoreCrud.js'));
   });
 
   it('every file importing addDoc / setDoc / updateDoc / deleteDoc / writeBatch / runTransaction uses the switch or is allowlisted', () => {
