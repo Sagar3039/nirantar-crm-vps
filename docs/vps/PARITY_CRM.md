@@ -1,9 +1,9 @@
 # CRM basics: GHL parity on the VPS
 
 Branch `crm-basics-parity`, 2026-12-03. Scope: opportunities and pipelines, tasks, notes, calendars and appointments,
-and the sub-account dashboard. Every row is about a sub-account on the VPS (`backend_config.pg_accounts`), where the
-page talks to the Node API and PostgreSQL. Firestore sub-accounts keep their own code paths, which this document does
-not cover.
+and the sub-account dashboard. Owner's rule (2026-12-03): everything runs on the VPS and Firebase is used for sign-in
+only. The pages in this area now read and write only the Node API and PostgreSQL, for every sub-account. The Firestore
+fallbacks and Cloud Functions callables were removed from these areas; what is left is listed under "VPS only" below.
 
 Statuses:
 - **works**: there is a UI path and a server path, and a test covers them.
@@ -31,7 +31,7 @@ The page tests are in `npm run test:pages`:
 - `calendars-vps.integration.mjs` (13 checks)
 - `dashboard-vps.integration.mjs` (10 checks)
 
-The older page tests (`opportunities-board`, `opportunity-server-jobs`, `calendars`) still run against the Firebase fake and cover the Firestore path.
+The older page tests (`opportunities-board`, `opportunity-server-jobs` and `calendars`) were ported to the same harness. Each one also checks that the page never reads or writes the Firestore fake.
 
 ## Opportunities and pipelines
 
@@ -137,6 +137,27 @@ The older page tests (`opportunities-board`, `opportunity-server-jobs`, `calenda
 | D5 | Date range | RangeWidgets presets (Today / 7 / 30 / 90 days / This month / Custom) | partial (only the revenue chart followed it) | works | dashboard-vps "90 days: asked again…", "today: the range follows" |
 
 The range widgets show only for VPS sub-accounts, because they read the VPS API. The older widgets on the page are unchanged (KPI cards, revenue chart, contacts by status, activity stream).
+
+## VPS only (no Firestore, Storage or Cloud Functions)
+
+Removed in this branch. Each read or write now goes to the VPS API; the files are listed by area.
+- **Opportunities**:
+  - `pipelineOps.subscribeDeals` / `fetchDeals` / `countDeals`, `board/useBoardData.js` (pipelines, orphans, legacy `Opportunity` docs and the browser seeding of the default pipelines are gone; the server seeds them), `PipelineBoard.jsx` (deal / pipeline writes, timeline entries, default and delete), `board/SavedViews.jsx`, `board/useCardSignals.js`, `board/BulkActionBar.jsx`, `card/useCardConfig.js` (now `PATCH /v1/me/profile`), `CustomizeCardDrawer.jsx`, `ForecastTab.jsx`, `ImportOpportunitiesModal.jsx`, `manage/importRunner.js` (no `bulkJobs` callable), `manage/pipelineAdmin.js`, `PipelineManagerModal.jsx` (no `startPipelineJob` callable: the save carries the moves), `modal/records.js`, `modal/NotesTab.jsx`, `modal/TasksTab.jsx`, `modal/AppointmentsTab.jsx`, `modal/ActivityTab.jsx`, `modal/ContactOpportunities.jsx`, `OpportunityModal.jsx`, `settings/subaccount/PipelinesSettings.jsx`.
+  - `lib/bulkActions.startDealsJob` / `startPipelineJob` call the VPS only.
+  - `opportunitiesApi.usesPgOpportunities` is always true.
+- **Team members**: the new `GET /accounts/:a/assignees` (`server/src/records/assignees.js`, `src/lib/crmVpsApi.js`) replaces the `crmListAssignees` / `listSubAccountStaff` callables and the Firestore `Users` query on these pages.
+- **Tasks**: `GHLTasksView.jsx` (sub-account view: reads, writes and the team list) and `accountStats.loadTasks` / `countPendingTasks`.
+- **Calendars**:
+  - `AccountCalendars.jsx` (appointments, live list, preferences), `lib/calendarsStore.js`, `lib/appointmentsStore.js`, `lib/calendarSyncApi.js`, `components/calendar/bookingApi.js`, `settings/CalendarSettingsTab.jsx`, `settings/calendar/CalendarEditorDialog.jsx`.
+  - Public booking and the manage links: VPS public routes only.
+  - `calendarsApi.usesPgCalendars` is always true.
+- **Dashboard**: `AccountDashboard.jsx` (no Firestore aggregation or reads; the range widgets always show).
+
+Not removed, with the reason:
+- `src/lib/firebase.js` `auth`: sign-in, the one allowed Firebase use. `AccountCalendars.jsx` reads the signed-in person's uid and e-mail from it.
+- The agency-wide Tasks view (`GHLTasksView` with no `accountId`, on the agency Contacts page) still lists through the shared agency-scope helpers (`src/lib/tenantScope.js`, `src/lib/scopedContacts.js`). Those helpers belong to the contacts / agency pages of another owner. The sub-account Tasks tab is VPS-only.
+- `src/lib/accountStats.js` (apart from tasks), `src/lib/crmApi.js`, `src/lib/tenantScope.js`, `src/lib/firestoreCrud.js` and `src/lib/tenancyWrites.js` are shared with the contacts, conversations and settings pages of other owners. This area no longer calls their Firestore branches.
+- Workflow-builder lookups, global search and the site editor still pass a Firestore callback to `appointmentsStore`. The store ignores it now, so their appointment reads go to the VPS; the dead callbacks are in their owners' files.
 
 ## Counts
 

@@ -5,10 +5,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Field, fieldClass } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
-import { _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import { cn } from "@/lib/utils";
 import { contactDisplayName, sortNewestFirst } from "./opportunityForm";
-import { listWhere } from "./records";
+import { listWhere, addRecord, updateRecord, deleteRecord } from "./records";
 import { TabLoading, TabError, NoContactState, formatWhen, errorText } from "./shared";
 
 const order = (list) => {
@@ -51,7 +50,7 @@ export default function NotesTab({ idBase, accountId, agencyId, contact, deal, u
     if (!text || adding) return;
     setAdding(true);
     try {
-      const created = await _addDoc("Activity", {
+      const created = await addRecord(accountId, "Activity", {
         type: "note",
         title: "Note",
         description: text,
@@ -83,7 +82,7 @@ export default function NotesTab({ idBase, accountId, agencyId, contact, deal, u
     setBusyId(note.id);
     try {
       const updated_date = new Date().toISOString();
-      await _updateDoc("Activity", note.id, { description: text, updated_date });
+      await updateRecord(accountId, "Activity", note.id, { description: text, updated_date });
       setNotes((prev) => prev.map((n) => (n.id === note.id ? { ...n, description: text, updated_date } : n)));
       setEditingId(null);
       setEditText("");
@@ -99,7 +98,7 @@ export default function NotesTab({ idBase, accountId, agencyId, contact, deal, u
     if (!(await confirmAction({ title: "Delete this note?", description: "The note is removed from this contact. This cannot be undone.", confirmText: "Delete Note" }))) return;
     setBusyId(note.id);
     try {
-      await _deleteDoc("Activity", note.id);
+      await deleteRecord(accountId, "Activity", note.id);
       setNotes((prev) => prev.filter((n) => n.id !== note.id));
       toast.success("Note deleted");
     } catch (err) {

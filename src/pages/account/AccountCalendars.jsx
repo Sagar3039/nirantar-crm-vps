@@ -81,25 +81,12 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   TooltipProvider
 } from "@/components/ui/tooltip";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  doc,
-  getDoc,
-  setDoc,
-  deleteDoc,
-  updateDoc,
-  addDoc,
-  onSnapshot
-} from "firebase/firestore";
-import { db, auth } from "@/lib/firebase";
+import { auth } from "@/lib/firebase"; // sign-in only (the signed-in person's uid / e-mail)
 import { APPOINTMENT_SOURCE_LABELS, appointmentStart, appointmentTimeLabel, appointmentOwner } from "@/components/calendar/appointmentDisplay";
 import { getContactsByIds } from "@/lib/contactsData";
 import { totalLabel } from "@/lib/accountStatsModel";
 import { useContactPicker } from "@/hooks/useContactPicker";
-import { usesPgCalendars, calList, calAdd, calUpdate, calDelete, calGetPreferences, calSetPreferences, calWatchAppointments } from "@/lib/calendarsApi";
+import { calList, calAdd, calUpdate, calDelete, calGetPreferences, calSetPreferences, calWatchAppointments } from "@/lib/calendarsApi";
 
 const contactHasText = (c, text) => {
   const q = text.toLowerCase();
@@ -111,37 +98,12 @@ const contactHasText = (c, text) => {
   );
 };
 
-// A sub-account on PostgreSQL (VITE_CALENDARS_BACKEND, src/lib/calendarsApiModel.js) reads and writes through the VPS
-// API; the server writes the contact's "Scheduled" timeline entry itself, so the Activity write is skipped there.
-const _getDocs = async (accountId, coll, filters) => {
-  if (usesPgCalendars(accountId)) return calList(accountId, coll, filters || {});
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, "==", v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-};
-
-const _addDoc = async (accountId, coll, data) => {
-  if (usesPgCalendars(accountId)) return coll === "Activity" ? null : calAdd(accountId, coll, data);
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-
-const _updateDoc = async (accountId, coll, id, data) => {
-  if (usesPgCalendars(accountId)) return calUpdate(accountId, coll, id, data);
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-
-const _deleteDoc = async (accountId, coll, id) => {
-  if (usesPgCalendars(accountId)) return calDelete(accountId, coll, id);
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
+// Every read and write goes through the VPS API; the server writes the contact's "Scheduled" timeline entry itself,
+// so the Activity write is skipped.
+const _getDocs = async (accountId, coll, filters) => calList(accountId, coll, filters || {});
+const _addDoc = async (accountId, coll, data) => (coll === "Activity" ? null : calAdd(accountId, coll, data));
+const _updateDoc = async (accountId, coll, id, data) => calUpdate(accountId, coll, id, data);
+const _deleteDoc = async (accountId, coll, id) => calDelete(accountId, coll, id);
 
 const EVENT_TYPES = [
   { id: "meeting", label: "Video Meeting", icon: Video, color: "bg-surface-3 text-ink-2 border-line-2" },
@@ -262,21 +224,10 @@ export default function AccountCalendars() {
   // Outlook change and a teammate's edit show up without reloading (the page used to read them once).
   useEffect(() => {
     if (!accountId) return undefined;
-    if (usesPgCalendars(accountId)) {
-      return calWatchAppointments(accountId, setAppointments, (err) => {
-        console.error("Appointments listener failed:", err);
-        toast.error("Failed to load appointments");
-      });
-    }
-    const unsubscribe = onSnapshot(
-      query(collection(db, "Appointment"), where("sub_account_id", "==", accountId)),
-      (snap) => setAppointments(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      (err) => {
-        console.error("Appointments listener failed:", err);
-        toast.error("Failed to load appointments");
-      }
-    );
-    return unsubscribe;
+    return calWatchAppointments(accountId, setAppointments, (err) => {
+      console.error("Appointments listener failed:", err);
+      toast.error("Failed to load appointments");
+    });
   }, [accountId]);
 
   // The open appointment's details follow live changes too.
@@ -301,9 +252,7 @@ export default function AccountCalendars() {
     try {
       const [customCalsRes, prefSnap] = await Promise.all([
         _getDocs(accountId, "BookingCalendar", { sub_account_id: accountId }).catch(() => []),
-        usesPgCalendars(accountId)
-          ? calGetPreferences(accountId).then((p) => ({ exists: () => true, data: () => p || {} })).catch(() => null)
-          : getDoc(doc(db, "CalendarPreferences", accountId)).catch(() => null)
+        calGetPreferences(accountId).then((p) => ({ exists: () => true, data: () => p || {} })).catch(() => null)
       ]);
       setCustomCalendars(customCalsRes || []);
       setCalPrefs(prefSnap?.exists?.() ? prefSnap.data() : {});
@@ -343,8 +292,7 @@ export default function AccountCalendars() {
     const prev = calPrefs;
     setCalPrefs({ ...calPrefs, ...patch });
     try {
-      if (usesPgCalendars(accountId)) await calSetPreferences(accountId, patch);
-      else await setDoc(doc(db, "CalendarPreferences", accountId), { ...patch, sub_account_id: accountId, updated_at: new Date().toISOString() }, { merge: true });
+      await calSetPreferences(accountId, patch);
       if (okMsg) toast.success(okMsg);
     } catch (err) {
       console.error("Failed to save calendar preferences:", err);

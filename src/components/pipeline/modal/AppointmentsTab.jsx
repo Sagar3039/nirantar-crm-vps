@@ -4,11 +4,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState, Field, NativeSelect, StatusPill, fieldClass } from "@/components/app/kit";
-import { _addDoc } from "@/lib/firestoreCrud";
-import { addAppointment, appointmentsOnVps, contactAppointments } from "@/lib/appointmentsStore";
+import { addAppointment, contactAppointments } from "@/lib/appointmentsStore";
 import { cn } from "@/lib/utils";
 import { appointmentStart, contactDisplayName, splitAppointments } from "./opportunityForm";
-import { listWhere } from "./records";
 import { TabLoading, TabError, NoContactState, formatWhen, errorText } from "./shared";
 
 const STATUS_TONE = { scheduled: "blue", booked: "blue", confirmed: "green", completed: "green", showed: "green", cancelled: "neutral", canceled: "neutral", no_show: "red", noshow: "red" };
@@ -32,7 +30,7 @@ export default function AppointmentsTab({ idBase, accountId, agencyId, contact, 
     setError("");
     setAppts(null);
     try {
-      setAppts(await contactAppointments(accountId, contactId, () => listWhere("Appointment", { contact_id: contactId, sub_account_id: accountId })));
+      setAppts(await contactAppointments(accountId, contactId));
     } catch (err) {
       setAppts([]);
       setError(errorText(err, "Appointments could not be loaded."));
@@ -88,21 +86,8 @@ export default function AppointmentsTab({ idBase, accountId, agencyId, contact, 
         sub_account_id: accountId,
         created_date: now,
       };
-      const onVps = appointmentsOnVps(accountId);
-      const created = await addAppointment(accountId, payload, () => _addDoc("Appointment", payload));
-      // the VPS writes its own "Scheduled" activity with the appointment
-      if (!onVps) _addDoc("Activity", {
-        type: "appointment",
-        title: `Appointment Booked: ${title}`,
-        description: `Scheduled for ${payload.date} at ${payload.time} (${minutes} mins). Notes: ${payload.notes || "None"}`,
-        appointment_id: created.id,
-        contact_id: contactId,
-        contact_name: name,
-        sub_account_id: accountId,
-        agency_id: agencyId || undefined,
-        owner_email: user?.email || "system",
-        created_date: now,
-      }).catch(() => null);
+      const created = await addAppointment(accountId, payload);
+      // the server writes its own "Scheduled" activity with the appointment
       setAppts((prev) => [created, ...(prev || [])]);
       setBooking(false);
       toast.success("Appointment booked");

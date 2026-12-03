@@ -32,7 +32,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
-import { addDoc, collection, deleteDoc, doc, getDocs, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 
 import BottomStatusDropDock from "./BottomStatusDropDock";
 import OpportunityModal from "./OpportunityModal";
@@ -66,18 +65,17 @@ import {
   downloadTextFile,
   slugForFile
 } from "./board/boardModel";
-import { updatableFields, writeErrorMessage } from "./board/bulkOps";
+import { writeErrorMessage } from "./board/bulkOps";
 import { startDealsJob, followBulkAction } from "@/lib/bulkActions";
 import { startContactsJob } from "@/lib/contactsWrite";
 
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, PageTabs, Segmented, Section, Toolbar, EmptyState, SearchInput } from "@/components/app/kit";
-import { db } from "@/lib/firebase";
-import { usesPgOpportunities, pgCreateDeal, pgUpdateDeal, pgUndoDeal, pgDeleteDeal, pgCreatePipeline, pgUpdatePipeline, pgSetDefaultPipeline, pgDeletePipeline } from "@/lib/opportunitiesApi";
-import { cleanData } from "@/lib/firestoreCrud";
+import { pgCreateDeal, pgUpdateDeal, pgUndoDeal, pgDeleteDeal, pgCreatePipeline, pgUpdatePipeline, pgSetDefaultPipeline, pgDeletePipeline } from "@/lib/opportunitiesApi";
+import { cleanData } from "@/lib/cleanData";
 import { useAuth } from "@/lib/AuthContext";
 import { confirmAction } from "@/components/app/confirm";
-import { dealFromLegacy, lostReasonsFor } from "@/lib/crmModel";
+import { lostReasonsFor } from "@/lib/crmModel";
 import { canPerform, getScopedUser } from "@/lib/permissions";
 import {
   dealWriteFields,
@@ -269,34 +267,15 @@ export default function PipelineBoard({
   // Deferred callbacks (undo buttons in toasts) must see the latest data, not the render they were created in.
   const latest = useRef({});
   latest.current = { rawById, pipelines, pipelineById, activePipeline, currency, agencyId };
-  // Sub-accounts on PostgreSQL write through the VPS API (src/lib/opportunitiesApi.js); the API applies dealWriteFields.
-  const onPg = usesPgOpportunities(accountId);
+  // Every write goes through the VPS API (src/lib/opportunitiesApi.js); the API applies dealWriteFields.
 
   const pipelineOf = (deal, patch = {}) => {
     const { pipelineById: byId, activePipeline: active } = latest.current;
     return byId.get(patch.pipeline_id || deal?.pipeline_id) || active;
   };
 
-  // `extra` carries ids for reports (from_stage_id / to_stage_id give exact time-in-stage in the Forecast tab).
-  const logActivity = (deal, activityTitle, description, extra = null) => {
-    if (!deal?.id || !accountId) return;
-    if (onPg) return; // PostgreSQL: the server writes the timeline entry from the deal change (events/opportunityHandlers.js)
-    addDoc(collection(db, "Activity"), cleanData({
-      type: "opportunity",
-      title: activityTitle,
-      description,
-      ...(extra || {}),
-      pipeline_id: deal.pipeline_id || null,
-      contact_id: deal.contact_id || null,
-      contact_name: deal.contact_name || "",
-      deal_id: deal.id,
-      sub_account_id: accountId,
-      agency_id: latest.current.agencyId,
-      owner_email: user?.email || null,
-      status: "completed",
-      created_date: new Date().toISOString()
-    })).catch((err) => console.warn("Activity entry not saved:", err?.code || err));
-  };
+  // The server writes the opportunity timeline entries from the deal change itself (events/opportunityHandlers.js).
+  const logActivity = () => {};
 
   /**
    * Writes one deal change through dealWriteFields. A legacy `Opportunity` doc is migrated on edit (the Deal is written
@@ -305,22 +284,9 @@ export default function PipelineBoard({
   const writeDeal = async (deal, patch, { exact = null } = {}) => {
     const prev = latest.current.rawById.get(deal.id) || deal;
     const fields = { ...dealWriteFields(prev, patch, pipelineOf(prev, patch), { currency: latest.current.currency }), ...(exact || {}) };
-    if (onPg) {
-      // An undo also puts the server-kept times back (restore_times), so "days in stage" and won / lost dates are as before.
-      if (exact) await pgUndoDeal(accountId, prev.id, patch, exact);
-      else await pgUpdateDeal(accountId, prev.id, patch);
-    } else if (prev._legacy) {
-      const dataToWrite = cleanData({
-        ...dealFromLegacy(prev, fields),
-        sub_account_id: accountId,
-        agency_id: prev.agency_id || latest.current.agencyId || null
-      });
-      await setDoc(doc(db, "Deal", prev.id), dataToWrite);
-      await deleteDoc(doc(db, "Opportunity", prev.id)).catch((err) => console.warn("Old opportunity copy not removed:", err?.code || err));
-      dropLegacy(prev.id);
-    } else {
-      await updateDoc(doc(db, "Deal", prev.id), updatableFields(fields));
-    }
+    // An undo also puts the server-kept times back (restore_times), so "days in stage" and won / lost dates are as before.
+    if (exact) await pgUndoDeal(accountId, prev.id, patch, exact);
+    else await pgUpdateDeal(accountId, prev.id, patch);
     return { prev, fields };
   };
 
@@ -412,9 +378,7 @@ export default function PipelineBoard({
     if (!canDelete) { toast.error(NO_DELETE); return; }
     const raw = rawById.get(dealId);
     try {
-      if (onPg) await pgDeleteDeal(accountId, dealId);
-      else await deleteDoc(doc(db, raw?._legacy ? "Opportunity" : "Deal", dealId));
-      if (raw?._legacy) dropLegacy(dealId);
+      await pgDeleteDeal(accountId, dealId);
       toast.success("Opportunity deleted", { description: raw?.title });
     } catch (err) {
       console.error("Delete failed:", err);
@@ -539,11 +503,7 @@ export default function PipelineBoard({
           agency_id: agencyId,
           created_by: uid
         });
-        const ref = onPg
-          ? await pgCreateDeal(accountId, { ...fields, ...ownerFix, pipeline_id: fields.pipeline_id || pipeline?.id || undefined })
-          : await addDoc(collection(db, "Deal"), dataToWrite);
-        logActivity({ id: ref.id, ...dataToWrite }, `New Opportunity: ${dataToWrite.title}`,
-          `Value: ${formatMoney(dataToWrite.value, dataToWrite.currency || currency)} in stage "${dataToWrite.stage}"`);
+        await pgCreateDeal(accountId, { ...fields, ...ownerFix, pipeline_id: fields.pipeline_id || pipeline?.id || undefined });
         const hiddenByFilter = applyFilters([dataToWrite], filters, { uid, stages, customFields, now: Date.now() }).length === 0;
         toast.success("Opportunity created", pipeline && activePipeline && pipeline.id !== activePipeline.id
           ? { description: `Saved in the "${pipeline.name}" pipeline.` }
@@ -584,16 +544,10 @@ export default function PipelineBoard({
     const nextStages = normalizeStages(rest.stages || before?.stages || []);
     const problem = validateStages(nextStages);
     if (problem) throw new Error(problem);
-    if (onPg) {
+    {
       // Deleted stages' moves go with the save; the server starts the stage job (renames too) -> { pipeline, actionId? }
       return pgUpdatePipeline(accountId, id, { name: String(rest.name || "").trim() || before?.name || "Pipeline", stages: nextStages, ...(Array.isArray(rest.lost_reasons) ? { lost_reasons: rest.lost_reasons } : {}), ...(Array.isArray(moves) && moves.length ? { moves } : {}) });
     }
-    await updateDoc(doc(db, "Pipeline", id), cleanData({
-      ...rest,
-      name: String(rest.name || "").trim() || before?.name || "Pipeline",
-      stages: nextStages,
-      updated_at: new Date().toISOString()
-    }));
   };
 
   // Create from the pipeline manager, then open the new pipeline on the board.
@@ -604,17 +558,7 @@ export default function PipelineBoard({
     const problem = validateStages(nextStages);
     if (problem) throw new Error(problem);
     const nowIso = new Date().toISOString();
-    const ref = onPg ? await pgCreatePipeline(accountId, { name: String(rest.name || "").trim() || "New Pipeline", stages: nextStages, lost_reasons: Array.isArray(rest.lost_reasons) ? rest.lost_reasons : [] }) : await addDoc(collection(db, "Pipeline"), cleanData({
-      ...rest,
-      name: String(rest.name || "").trim() || "New Pipeline",
-      stages: nextStages,
-      lost_reasons: Array.isArray(rest.lost_reasons) ? rest.lost_reasons : [],
-      is_default: pipelines.length === 0,
-      sub_account_id: accountId,
-      agency_id: agencyId,
-      created_at: nowIso,
-      updated_at: nowIso
-    }));
+    const ref = await pgCreatePipeline(accountId, { name: String(rest.name || "").trim() || "New Pipeline", stages: nextStages, lost_reasons: Array.isArray(rest.lost_reasons) ? rest.lost_reasons : [] });
     setActivePipelineId(ref.id);
     setActiveTab("opportunities");
     return { id: ref.id };
@@ -627,17 +571,7 @@ export default function PipelineBoard({
       const { id: _id, is_default: _d, created_at: _c, updated_at: _u, sub_account_id: _s, agency_id: _a, created_via: _v, ...rest } = source || {};
       const nowIso = new Date().toISOString();
       const name = `${source?.name || "Pipeline"} (Copy)`;
-      const ref = onPg ? await pgCreatePipeline(accountId, { name, stages: source?.stages || [], fresh_ids: true, lost_reasons: Array.isArray(source?.lost_reasons) ? source.lost_reasons : [] }) : await addDoc(collection(db, "Pipeline"), cleanData({
-        ...rest,
-        name,
-        stages: normalizeStages(source?.stages || [], { freshIds: true }),
-        lost_reasons: Array.isArray(source?.lost_reasons) ? source.lost_reasons : [],
-        is_default: false,
-        sub_account_id: accountId,
-        agency_id: agencyId,
-        created_at: nowIso,
-        updated_at: nowIso
-      }));
+      const ref = await pgCreatePipeline(accountId, { name, stages: source?.stages || [], fresh_ids: true, lost_reasons: Array.isArray(source?.lost_reasons) ? source.lost_reasons : [] });
       toast.success(`Created "${name}"`, {
         description: "Same stages, no opportunities.",
         action: { label: "Open", onClick: () => { setActivePipelineId(ref.id); setActiveTab("opportunities"); } }
@@ -656,18 +590,7 @@ export default function PipelineBoard({
     }
     const target = latest.current.pipelineById.get(pipelineId);
     try {
-      if (onPg) {
-        await pgSetDefaultPipeline(accountId, pipelineId);
-        toast.success(`"${target?.name || "Pipeline"}" is now the default pipeline`);
-        return;
-      }
-      const batch = writeBatch(db);
-      const nowIso = new Date().toISOString();
-      for (const p of latest.current.pipelines) {
-        const want = p.id === pipelineId;
-        if (Boolean(p.is_default) !== want) batch.update(doc(db, "Pipeline", p.id), { is_default: want, updated_at: nowIso });
-      }
-      await batch.commit();
+      await pgSetDefaultPipeline(accountId, pipelineId);
       toast.success(`"${target?.name || "Pipeline"}" is now the default pipeline`);
     } catch (err) {
       console.error("Set default pipeline failed:", err);
@@ -693,22 +616,7 @@ export default function PipelineBoard({
         { code: "deals-left" }
       );
     }
-    if (onPg) {
-      await pgDeletePipeline(accountId, pipelineId); // the server passes the default flag on
-      if (activePipeline?.id === pipelineId) setActivePipelineId(null);
-      return true;
-    }
-    await deleteDoc(doc(db, "Pipeline", pipelineId));
-    try {
-      const defaults = await getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId), where("is_default", "==", true)));
-      if (defaults.empty) {
-        const next = all.find((p) => p.id !== pipelineId);
-        if (next) await updateDoc(doc(db, "Pipeline", next.id), { is_default: true, updated_at: new Date().toISOString() });
-      }
-    } catch (err) {
-      console.warn("Default pipeline not checked after delete:", err);
-      toast.warning("The pipeline was deleted. Check under Pipelines that one is still marked as the default.");
-    }
+    await pgDeletePipeline(accountId, pipelineId); // the server passes the default flag on
     if (activePipeline?.id === pipelineId) setActivePipelineId(null);
     return true;
   };

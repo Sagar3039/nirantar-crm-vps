@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 import { GitBranch, Plus, Pencil, X, Loader2, Copy, Trash2, Eye } from "lucide-react";
-import { collection, query, where, getDocs, doc, addDoc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -12,11 +10,11 @@ import PipelineManagerModal from "@/components/pipeline/PipelineManagerModal";
 import { usePipelineDelete } from "@/components/pipeline/manage/DeletePipelineDialog";
 import { stagesForEditing } from "@/components/pipeline/manage/stageModel";
 import { deletePipelineDirect } from "@/components/pipeline/manage/pipelineAdmin";
-import { normalizeStages, countDeals } from "@/lib/pipelineOps";
+import { countDeals } from "@/lib/pipelineOps";
 import { toast } from "sonner";
 import { DEFAULT_LOST_REASONS } from "@/lib/crmModel";
-import { loadSubAccount, saveSubAccountFields, errorText } from "./api";
-import { accountOnVps } from "@/lib/vpsRecords";
+import { errorText } from "./api";
+import { vpsReadSubAccount, vpsSaveSubAccount as saveSubAccountFields } from "@/lib/crmVpsApi";
 import { pgCreatePipeline, pgListPipelines, pgSetDefaultPipeline, pgUpdatePipeline } from "@/lib/opportunitiesApi";
 
 const REQUEST_KEY = "settings:opportunities-pipelines";
@@ -45,13 +43,9 @@ export default function PipelinesSettings({ accountId, canEdit }) {
   // Reloads without the "Loading…" placeholder (only the first load shows it).
   const load = async () => {
     try {
-      // a sub-account on the VPS: its pipelines live there (src/lib/opportunitiesApi.js)
-      const onVps = accountOnVps(accountId);
-      const [snap, acc] = await Promise.all([
-        onVps ? pgListPipelines(accountId) : getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))),
-        loadSubAccount(accountId),
-      ]);
-      const list = onVps ? [...snap] : snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      // the pipelines live on the VPS (src/lib/opportunitiesApi.js)
+      const [rows, acc] = await Promise.all([pgListPipelines(accountId), vpsReadSubAccount(accountId)]);
+      const list = [...rows];
       list.sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0) || String(a.name || "").localeCompare(String(b.name || "")));
       setPipelines(list);
       setAccount(acc);
@@ -72,33 +66,16 @@ export default function PipelinesSettings({ accountId, canEdit }) {
   // Timestamps are created_at / updated_at like every other Pipeline writer (the board orders pipelines by created_at;
   // pipelines made here used to carry only created_date and jumped to the top of the board's list).
   const savePipeline = async ({ id, name, stages, lost_reasons, moves }) => {
-    if (accountOnVps(accountId)) {
+    {
       // deleted stages' moves go with the save; the server runs the stage job
       // -> { pipeline, actionId? }: the modal follows the stage job (moves / renames) with its progress toast
       const saved = await pgUpdatePipeline(accountId, id, { name, stages, ...(Array.isArray(lost_reasons) ? { lost_reasons } : {}), ...(Array.isArray(moves) && moves.length ? { moves } : {}) });
       await load();
       return saved;
     }
-    const patch = { name, stages, updated_at: new Date().toISOString() };
-    if (Array.isArray(lost_reasons)) patch.lost_reasons = lost_reasons;
-    await updateDoc(doc(db, "Pipeline", id), patch);
-    await load();
   };
   const createPipeline = async (data) => {
-    const now = new Date().toISOString();
-    if (accountOnVps(accountId)) {
-      await pgCreatePipeline(accountId, { name: data?.name, stages: data?.stages || [], lost_reasons: Array.isArray(data?.lost_reasons) ? data.lost_reasons : [] });
-      await load();
-      return;
-    }
-    await addDoc(collection(db, "Pipeline"), {
-      ...data,
-      is_default: pipelines.length === 0,
-      sub_account_id: accountId,
-      agency_id: account?.agency_id || null,
-      created_at: now,
-      updated_at: now,
-    });
+    await pgCreatePipeline(accountId, { name: data?.name, stages: data?.stages || [], lost_reasons: Array.isArray(data?.lost_reasons) ? data.lost_reasons : [] });
     await load();
   };
   const duplicatePipeline = async (p) => {
@@ -106,26 +83,14 @@ export default function PipelinesSettings({ accountId, canEdit }) {
       const base = `${p.name || "Pipeline"} (Copy)`;
       let name = base;
       for (let i = 2; pipelines.some((x) => x.name === name); i += 1) name = `${base} ${i}`;
-      const now = new Date().toISOString();
-      if (accountOnVps(accountId)) await pgCreatePipeline(accountId, { name, stages: p.stages || [], fresh_ids: true, lost_reasons: Array.isArray(p.lost_reasons) ? p.lost_reasons : [] });
-      else await addDoc(collection(db, "Pipeline"), {
-        name,
-        // Fresh stage ids: the copy never shares stage ids with the original.
-        stages: normalizeStages(stagesForEditing(p.stages || []), { freshIds: true }),
-        lost_reasons: Array.isArray(p.lost_reasons) ? p.lost_reasons : [],
-        is_default: false,
-        sub_account_id: accountId,
-        agency_id: account?.agency_id || null,
-        created_at: now,
-        updated_at: now,
-      });
+      await pgCreatePipeline(accountId, { name, stages: p.stages || [], fresh_ids: true, lost_reasons: Array.isArray(p.lost_reasons) ? p.lost_reasons : [] });
       toast.success(`Created “${name}”`);
       await load();
     } catch (err) {
       toast.error(errorText(err, "Could not duplicate the pipeline."));
     }
   };
-  const writeDefault = (id) => (accountOnVps(accountId) ? pgSetDefaultPipeline(accountId, id) : Promise.all(pipelines.map((p) => updateDoc(doc(db, "Pipeline", p.id), { is_default: p.id === id }))));
+  const writeDefault = (id) => pgSetDefaultPipeline(accountId, id);
   const deletePipeline = async (id) => {
     await deletePipelineDirect(id, accountId);
     await load();

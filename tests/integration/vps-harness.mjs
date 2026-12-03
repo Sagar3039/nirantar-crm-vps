@@ -52,12 +52,15 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
   const db = await startPg({ utf8: true });
   const profile = { status: 'active', role: 'agency_owner', agency_id: 'ag1', email: 'owner@example.com', full_name: 'Test Owner' };
   USERS[UID] = profile;
+  // a viewer of the sub-account: may read, may not change opportunities
+  USERS.viewer1 = { status: 'active', role: 'staff', agency_id: 'ag1', assigned_subaccounts: [ACCOUNT], subaccount_access: { [ACCOUNT]: { role: 'viewer' } }, email: 'viewer@example.com' };
   USERS.teammate = { status: 'active', role: 'staff', agency_id: 'ag1', assigned_subaccounts: [ACCOUNT], email: 'mate@example.com', full_name: 'Team Mate' };
-  SUBS[ACCOUNT] = { id: ACCOUNT, agency_id: 'ag1', owner_uid: UID };
+  SUBS[ACCOUNT] = { id: ACCOUNT, agency_id: 'ag1', owner_uid: UID, name: 'Test Account', timezone: 'UTC', country: 'IN' };
   await tenancy.upsertAgencyDoc(db.pool, 'ag1', { name: 'Agency', status: 'active', owner_uid: UID, owner_email: 'owner@example.com' });
   await tenancy.upsertSubAccountDoc(db.pool, ACCOUNT, { ...SUBS[ACCOUNT], name: 'Test Account', timezone: 'UTC', country: 'IN' });
   await tenancy.upsertUserDoc(db.pool, UID, profile);
   await tenancy.upsertUserDoc(db.pool, 'teammate', USERS.teammate);
+  await tenancy.upsertUserDoc(db.pool, 'viewer1', USERS.viewer1);
   await tenancy.upsertPlatformSetting(db.pool, 'platform_config', { maintenanceMode: false });
   await db.pool.query("INSERT INTO backend_config (id, pg_accounts) VALUES ('default', $1) ON CONFLICT (id) DO UPDATE SET pg_accounts = EXCLUDED.pg_accounts", [[ACCOUNT]]).catch(() => {});
   const sent = { email: [], sms: [] };
@@ -124,8 +127,11 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
   const { toasts } = await server.ssrLoadModule(SONNER);
   const firebase = await server.ssrLoadModule('/src/lib/firebase.js');
   // the signed-in person's ID token (the API's fake identity reads "tok:<uid>")
-  const signIn = (a) => { if (a && a.currentUser) a.currentUser.getIdToken = async () => `tok:${UID}`; };
+  // the signed-in person's ID token (the API's fake identity reads "tok:<uid>"); signInAs() swaps the person the API sees
+  let signedIn = UID;
+  const signIn = (a) => { if (a && a.currentUser) a.currentUser.getIdToken = async () => `tok:${signedIn}`; };
   signIn(firebase.auth);
+  const signInAs = (uid) => { signedIn = uid; };
   const { backendEnv } = await server.ssrLoadModule('/src/lib/backendEnv.js');
   if (backendEnv.VITE_CONTACTS_BACKEND !== 'postgres') throw new Error(`the page is not on the VPS: ${JSON.stringify({ api: backendEnv.VITE_CRM_API_URL, b: backendEnv.VITE_CONTACTS_BACKEND })}`);
 
@@ -153,6 +159,7 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
     await act(async () => { root.render(element); });
     await settle(15);
   };
+  const unmount = async () => { try { await act(async () => { root?.unmount(); }); } catch { /* gone */ } root = null; document.body.innerHTML = '<div id="root"></div>'; };
   const finish = async () => {
     try { await act(async () => { root?.unmount(); }); } catch { /* already gone */ }
     for (const [s, n, d] of results) console.log(`${s}  ${n}${d ? `\n      ${d}` : ''}`);
@@ -164,5 +171,5 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
     await db.stop();
     process.exit(bad || errors.length ? 1 : 0);
   };
-  return { w, React, h: React.createElement, act, server, mock, toasts, db, app, api, sent, requests, stream, jobs, openMenu, menuItem, check, settle, text, click, btn, typeInto, waitFor, mount, finish, errors, ACCOUNT, UID };
+  return { w, React, h: React.createElement, act, server, mock, signInAs, toasts, db, app, api, sent, requests, stream, jobs, openMenu, menuItem, check, settle, text, click, btn, typeInto, waitFor, mount, unmount, finish, errors, ACCOUNT, UID };
 }

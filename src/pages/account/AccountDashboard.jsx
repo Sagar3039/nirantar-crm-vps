@@ -18,18 +18,16 @@ import { currencyFor, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { loadAccountDeals, dealLoadMessage } from "@/components/pipeline/forecast/dealReads";
 import { prepareStages, dealsOfPipeline, defaultPipelineOf, stageFunnel, dealClosedAt, statusOf } from "@/components/pipeline/forecast/forecastMath";
 import { WidgetNote, stageColor, share } from "@/components/pipeline/forecast/ForecastWidgets";
-import { collection, query, where, getDocs, doc, getDoc, getAggregateFromServer, count, sum } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
 import { CREATED_FIELDS, DEAL_CLOSED_FIELDS, recordDate, periodTotals, trendOf } from "@/components/marketing/reporting/reportData";
-import { forgetContactCount, loadAccountContacts } from "@/lib/contactsData";
-import { contactStatusCounts, countContactsWhere, countPendingTasks, loadAccountActivities, newContactTotals, MESSAGE_TYPES, OTHER_TYPES } from "@/lib/accountStats";
+import { forgetContactCount } from "@/lib/contactsData";
+import { MESSAGE_TYPES, OTHER_TYPES } from "@/lib/accountStats";
 import { statusCountsOf, totalLabel } from "@/lib/accountStatsModel";
-import { listsOnVps, loadDashboard, loadDashboardTotals } from "@/lib/appsLists";
+import { loadDashboard } from "@/lib/appsLists";
 import { pgContactsPage, pgRequest } from "@/lib/contactsApi";
-import { usesPgOpportunities, pgListPipelines } from "@/lib/opportunitiesApi";
-import { usesPgMarketing, pgListCampaigns } from "@/lib/marketingApi";
-import { tenancyBackendIsPostgres, getSubAccountDoc } from "@/lib/tenancyApi";
+import { pgListPipelines } from "@/lib/opportunitiesApi";
+import { pgListCampaigns } from "@/lib/marketingApi";
+import { vpsReadSubAccount } from "@/lib/crmVpsApi";
 import RangeWidgets from "@/components/dashboard/RangeWidgets";
 
 /** Activity types shown under "Calls & SMS" in the activity stream (every messaging channel; "message" is legacy). */
@@ -38,67 +36,6 @@ const MESSAGE_ACTIVITY_TYPES = new Set([...CONVERSATION_ACTIVITY_TYPES.filter((t
 const dealValue = (d) => Number(d?.value) || 0;
 const isoOf = (rec, fields) => recordDate(rec, fields)?.toISOString() || "";
 const byNewest = (fields) => (a, b) => (recordDate(b, fields)?.getTime() || 0) - (recordDate(a, fields)?.getTime() || 0);
-
-/**
- * Exact totals for one sub-account from Firestore aggregation queries (nothing downloaded). Deal totals are only
- * aggregated for people who see every deal (`withDeals`): an unfiltered Deal aggregation is refused for staff limited
- * to "only assigned data", whose numbers come from the deals they can read instead.
- */
-async function loadServerTotals(accountId, { withDeals = true } = {}) {
-  // VPS (VITE_TENANCY_BACKEND=postgres, contacts on PostgreSQL): GET /v1/accounts/:a/dashboard counts them in SQL.
-  if (listsOnVps("dashboard", accountId)) return loadDashboardTotals(accountId, { withDeals });
-  const scoped = (coll, ...extra) => query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra);
-  const agg = (q) => getAggregateFromServer(q, { n: count(), v: sum("value") }).then((s) => s.data());
-  const c = await getAggregateFromServer(scoped("Contact"), { n: count() }).then((s) => s.data());
-  if (!withDeals) return { contactCount: c.n || 0, deals: null };
-  const [all, won, lost, abandoned] = await Promise.all([
-    agg(scoped("Deal")),
-    agg(scoped("Deal", where("status", "==", "won"))),
-    agg(scoped("Deal", where("status", "==", "lost"))),
-    agg(scoped("Deal", where("status", "==", "abandoned"))),
-  ]);
-  return {
-    contactCount: c.n || 0,
-    deals: {
-      dealCount: all.n || 0,
-      dealValue: all.v || 0,
-      wonCount: won.n || 0,
-      wonValue: won.v || 0,
-      lostCount: lost.n || 0,
-      lostValue: lost.v || 0,
-      abandonedCount: abandoned.n || 0,
-      abandonedValue: abandoned.v || 0,
-    },
-  };
-}
-
-
-const isOpenTask = (a) => a.type === "task" && (a.status === "pending" || !a.status);
-
-/**
- * The page's contact numbers. Small sub-account: worked out from its whole list. Large one: counted by Firestore, with
- * only the newest contacts downloaded for the activity stream. status / created are null when they could not be counted.
- */
-async function loadContactNumbers(accountId) {
-  const res = await loadAccountContacts(accountId, { preview: 20 });
-  if (res.complete) {
-    return { ...res, status: statusCountsOf(res.contacts), created: periodTotals(res.contacts, { fields: CREATED_FIELDS }) };
-  }
-  const known = res.total > res.contacts.length; // not counted (offline, no permission): no made-up chart
-  const soft = (p) => p.catch((err) => { console.warn("Dashboard: contacts could not be counted:", err?.code || err?.message); return null; });
-  const [status, created] = await Promise.all([
-    known ? soft(contactStatusCounts(accountId, res.total)) : null,
-    soft(newContactTotals((...conds) => countContactsWhere(accountId, ...conds))),
-  ]);
-  return { ...res, status, created };
-}
-
-/** The activity stream's entries and the number of open tasks (counted by Firestore when there are too many entries). */
-async function loadActivityNumbers(accountId) {
-  const { activities, complete } = await loadAccountActivities(accountId);
-  if (complete) return { activities, pendingTasks: activities.filter(isOpenTask).length };
-  return { activities, pendingTasks: await countPendingTasks(accountId).catch(() => null) };
-}
 
 const NO_CONTACTS = { contacts: [], total: 0, complete: true, status: statusCountsOf([]), created: { current: 0, previous: 0 } };
 
@@ -125,20 +62,7 @@ async function loadVpsNumbers(accountId, { withDeals }) {
   };
 }
 
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, '==', v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
-const _getDoc = async (coll, id) => {
-  const snap = await getDoc(doc(db, coll, id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-};
+
 
 const DONUT_COLORS = {
   lead: "#3b82f6",
@@ -174,25 +98,23 @@ export default function AccountDashboard() {
     setLoading(true);
     setServerTotals(null);
     forgetContactCount(accountId);
-    // Sub-account on PostgreSQL: the counts, the newest contacts and the activity stream come from the VPS API.
-    const vps = listsOnVps("dashboard", accountId)
-      ? loadVpsNumbers(accountId, { withDeals: !restricted }).catch((err) => { console.warn("Dashboard numbers failed:", err?.code || err?.message); return null; })
-      : null;
-    (vps ? vps.then((v) => v?.totals || null) : loadServerTotals(accountId, { withDeals: !restricted }))
+    // The counts, the newest contacts and the activity stream come from the VPS API.
+    const vps = loadVpsNumbers(accountId, { withDeals: !restricted }).catch((err) => { console.warn("Dashboard numbers failed:", err?.code || err?.message); return null; });
+    vps.then((v) => v?.totals || null)
       .then(setServerTotals)
       .catch((err) => console.warn("Dashboard totals aggregation failed; using loaded records:", err?.code || err?.message));
 
     Promise.all([
-      (tenancyBackendIsPostgres() ? getSubAccountDoc(accountId) : _getDoc("SubAccount", accountId)).catch(() => null),
-      vps ? vps.then((v) => v?.contactNumbers || NO_CONTACTS) : loadContactNumbers(accountId).catch(() => NO_CONTACTS),
+      vpsReadSubAccount(accountId).catch(() => null),
+      vps.then((v) => v?.contactNumbers || NO_CONTACTS),
       // Staff limited to "only assigned data" only read the deals they own or follow (firestore.rules).
       loadAccountDeals(user, accountId).then(
         (rows) => { setDealsError(""); return rows; },
         (err) => { console.warn("Dashboard: opportunities failed:", err?.code || err); setDealsError(dealLoadMessage(err)); return []; }
       ),
-      vps ? vps.then((v) => v?.activityNumbers || { activities: [], pendingTasks: 0 }) : loadActivityNumbers(accountId).catch(() => ({ activities: [], pendingTasks: 0 })),
-      (usesPgOpportunities(accountId) ? pgListPipelines(accountId) : _getDocs("Pipeline", { sub_account_id: accountId })).catch(() => []),
-      (usesPgMarketing(accountId) ? pgListCampaigns(accountId) : _getDocs("Campaign", { sub_account_id: accountId })).catch(() => []),
+      vps.then((v) => v?.activityNumbers || { activities: [], pendingTasks: 0 }),
+      pgListPipelines(accountId).catch(() => []),
+      pgListCampaigns(accountId).catch(() => []),
     ]).then(([accRes, c, d, a, p, camp]) => {
       if (accRes) setAccount(accRes);
       setContactNumbers({ ...c, contacts: [...c.contacts].sort(byNewest(CREATED_FIELDS)) });
@@ -554,7 +476,7 @@ export default function AccountDashboard() {
       </StatGrid>
 
       {/* VPS sub-accounts: the date-range widgets (opportunities, conversion, funnel, lead sources, tasks, appointments) */}
-      {listsOnVps("dashboard", accountId) && <RangeWidgets accountId={accountId} money={money} />}
+      <RangeWidgets accountId={accountId} money={money} />
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <Section
