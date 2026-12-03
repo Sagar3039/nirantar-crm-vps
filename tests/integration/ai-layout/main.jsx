@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import * as mock from "../firebase-mock.js";
 import { auth } from "/src/lib/firebase.js";
+import { installStoreApi } from "../store-api.mjs";
 import Conversations from "/src/pages/account/Conversations.jsx";
 import AiAssistProvider from "/src/components/ai/AiAssistProvider.jsx";
 
@@ -20,6 +21,7 @@ localStorage.setItem("nirantar_context_panel", params.get("details") === "0" ? "
 // Every conversation here is read: start on Recent (the page opens on Unread by default, see conversations-ux).
 sessionStorage.setItem("inasuitcase_inbox_tab", params.get("tab") || "Recent");
 if (auth.currentUser) auth.currentUser.getIdToken = async () => "test-id-token";
+installStoreApi({ mock, auth, window }); // Firebase-zero: the contact / phone reads go to the VPS API, answered from the mock
 
 const t0 = Date.now() - 3600_000;
 const iso = (ms) => new Date(ms).toISOString();

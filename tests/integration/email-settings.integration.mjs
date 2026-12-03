@@ -43,7 +43,7 @@ const server = await createServer({
   root: process.cwd(), server: { middlewareMode: true, hmr: false, ws: false, watch: null, fs: { strict: false } }, appType: 'custom', logLevel: 'error',
   optimizeDeps: { noDiscovery: true, include: [] },
   resolve: { alias: [
-    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
+    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })).concat({ find: /^@\/lib\/callable$/, replacement: fileURLToPath(new URL('./callable-mock.js', import.meta.url)) }),
     { find: /^sonner$/, replacement: SONNER },
     { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },
   ] },
@@ -52,6 +52,8 @@ const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
+const { installStoreApi } = await import('./store-api.mjs');
+installStoreApi({ mock, auth: (await server.ssrLoadModule('/src/lib/firebase.js')).auth }); // Firebase-zero: contact / tag / phone reads of the VPS
 const { toasts } = await server.ssrLoadModule(SONNER);
 const { useAuth } = await server.ssrLoadModule(here('./auth-context-mock.jsx'));
 const { default: PlatformEmailSettings } = await server.ssrLoadModule('/src/components/platform/PlatformEmailSettings.jsx');

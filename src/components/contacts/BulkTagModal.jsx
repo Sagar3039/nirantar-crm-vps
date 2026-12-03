@@ -5,8 +5,7 @@ import { Input } from "@/components/ui/input";
 import { FormDialog, SearchInput } from "@/components/app/kit";
 import { toast } from "sonner";
 import { addTagsCaseInsensitive } from "@/utils/validation";
-import { doc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { getSubAccountDoc } from "@/lib/tenancyApi";
 import TagBadge from "@/components/common/TagBadge";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
@@ -58,11 +57,9 @@ export default function BulkTagModal({
       }
       setLoadingTags(true);
       try {
-        const subSnap = await getDoc(doc(db, "SubAccount", accountId));
-        if (subSnap.exists()) {
-          const data = subSnap.data();
-          setAvailableTags(data.tags_meta || []);
-        }
+        // the sub-account from the VPS (Firebase-zero)
+        const data = await getSubAccountDoc(accountId);
+        if (data) setAvailableTags(data.tags_meta || []);
       } catch (err) {
         console.warn("Could not load sub-account tags for modal:", err);
       } finally {

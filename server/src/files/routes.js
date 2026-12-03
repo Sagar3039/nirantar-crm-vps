@@ -9,6 +9,8 @@
  * Signed in (inside the /v1 scope):
  *   POST /v1/files/session                       sets the HttpOnly file-session cookie (Path = <api>/v1/files, 1 h)
  *   POST /v1/files/sign      { paths[], ttl? }   -> { urls: { path: signed url } } (at most 15 min unless ttl is shorter)
+ *   POST /v1/me/uploads?name=                    raw body: an image (<= 5 MB) of the caller's own profile, stored under
+ *                                                users/<uid>/ (public link, like storage.rules users/{uid})  -> { path, name, content_type, size, url }
  *   POST /v1/accounts/:a/uploads?area=&name=     raw body: conversations[/<folder>] | contacts/<id> | documents | branding | staff
  *                                                | sites[/<folder>]  -> { path, name, content_type, size, url, signed_url? }
  *                                                (branding / staff / sites are public links; the others need sign-in or a signature)
@@ -31,6 +33,7 @@ import { newId, isId } from "../lib/ids.js";
 import { getUserDoc } from "../repo/tenancy.js";
 import { isPlatformAdmin } from "../auth/permissions.js";
 import { withTx } from "../db/tx.js";
+import { activeCaller } from "../admin/people.js";
 import * as S from "./store.js";
 
 const VIEW = { module: "contacts", action: "view" };
@@ -415,6 +418,23 @@ export function fileApiRoutes(api, { pool, guard, HttpError, cfg }) {
     });
 
     /** Files outside Media Storage (attachments, contact documents, logos, staff photos). */
+    // The caller's own profile photo (Settings > My Profile): Firebase Storage users/<uid>/ before.
+    raw.post("/me/uploads", async (req, reply) => {
+      let c;
+      try { c = await activeCaller(pool, req); } catch (err) {
+        if (err?.code && !err.statusCode) throw new HttpError(err.code === "unauthenticated" ? 401 : 403, err.code, err.message);
+        throw err;
+      }
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(String(c.uid))) throw new HttpError(400, "invalid-argument", "This sign-in has no usable user id.");
+      const name = cleanName(req.query?.name || "avatar.jpg");
+      const type = typeOf(req, name);
+      if (!type.startsWith("image/") || type === "image/svg+xml") throw new HttpError(400, "invalid-argument", "Upload a PNG, JPEG, WebP or GIF image.");
+      const path = `users/${c.uid}/${S.uniqueObjectName(name)}`;
+      const w = await store(req, path, type, 5 * S.MB);
+      await rememberFile(pool, { path, accountId: null, contentType: type, size: w.size, sha256: w.sha256, uid: c.uid });
+      return reply.code(201).send({ path, name, content_type: type, size: w.size, url: absUrl(cfg, S.stableUrl(cfg, path)) });
+    });
+
     raw.post("/accounts/:accountId/uploads", async (req, reply) => {
       const q = req.query || {};
       const parts = String(q.area || "").split("/");

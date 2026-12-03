@@ -41,9 +41,7 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
   resolve: { alias: [
     ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
-    { find: /^@\/lib\/vpsCallable$/, replacement: new URL('./vps-callable-mock.js', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1') },
-    { find: /^@\/lib\/tenancyApi$/, replacement: new URL('./tenancy-vps-mock.js', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1') },
-    { find: /^@\/lib\/tenancyWrites$/, replacement: new URL('./tenancy-vps-mock.js', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1') },
+    ...(await import('./vps-test-aliases.mjs')).vpsAliases(),
     { find: /^sonner$/, replacement: SONNER },
     { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },
   ] },
@@ -150,7 +148,7 @@ check('overview: recent changes name who changed what', text().includes('Recent 
 check('overview: no secret or key in the page', !document.documentElement.outerHTML.includes('old-plain-token'));
 await click(btn('Fix', attention?.querySelector('li')), 'Fix');
 check('overview: Fix opens the section (deep link)', where === '/platform/settings?section=payments' && pills()[0] === 'Payments (Razorpay)', where);
-check('payments: provider and mode, never a secret key', text().includes('rzp_test_abc123') && text().includes('Test') && text().includes('razorpayWebhook') && text().includes('refund.processed'), text().slice(0, 400));
+check('payments: provider and mode, never a secret key', text().includes('rzp_test_abc123') && text().includes('Test') && text().includes('/v1/hooks/payments/razorpay') && text().includes('refund.processed'), text().slice(0, 400));
 check('payments: the events to tick are listed', text().includes('payment.captured') && text().includes('token.paused'));
 
 // Search: Enter opens the best match.

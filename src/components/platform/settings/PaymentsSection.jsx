@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Section, StatusPill } from "@/components/app/kit";
 import { Notice } from "@/components/settings/email/parts";
-import app, { firebaseConfig } from "@/lib/firebase";
 import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
 import { getPlatformHealth } from "@/lib/agencyApi";
 import { catalog as loadCatalog } from "@/lib/billingApi";
@@ -17,16 +16,15 @@ export const RAZORPAY_EVENTS = [
 
 const STEPS = [
   <>In the Razorpay dashboard (Test Mode first), open <b>Account &amp; Settings → API Keys</b> and generate a key. Ask Razorpay support to turn on <b>Recurring Payments</b>.</>,
-  <>Put the Key ID in the functions&apos; settings as <code>RAZORPAY_KEY_ID</code>, with <code>BILLING_PROVIDER=razorpay</code>. Store the Key Secret and the webhook secret as the secrets <code>RAZORPAY_KEY_SECRET</code> and <code>RAZORPAY_WEBHOOK_SECRET</code>. Keys are never typed into this page.</>,
+  <>Put the Key ID in the server settings (<code>/etc/nirantar/api.env</code>) as <code>RAZORPAY_KEY_ID</code>, with <code>PAYMENTS_RAZORPAY_ENABLED=true</code>, and the Key Secret and the webhook secret as <code>RAZORPAY_KEY_SECRET</code> and <code>RAZORPAY_WEBHOOK_SECRET</code>. Keys are never typed into this page.</>,
   <>In <b>Webhooks → Add New Webhook</b>, paste the URL below, use the webhook secret, and tick the events listed below.</>,
   <>Set the INR prices in <code>BillingConfig/prices</code>, then deploy the billing functions with the secrets.</>,
   <>Check here: Payments shows <b>Test mode</b> and webhooks show <b>Working</b> after a test payment. Going live is the same with <code>rzp_live_</code> keys and a live webhook.</>,
 ];
 
-/** razorpayWebhook is an HTTP function in us-central1 (webhooks stay there; functionRegions.json). */
+/** The Razorpay webhook on the VPS API (server/src/payments/routes.js; Firebase-zero, no razorpayWebhook function). */
 function razorpayWebhookUrl() {
-  if (import.meta.env?.VITE_USE_FIREBASE_EMULATOR === "true") return `${functionsBaseUrl()}/razorpayWebhook`;
-  return `https://us-central1-${app?.options?.projectId || firebaseConfig.projectId}.cloudfunctions.net/razorpayWebhook`;
+  return `${functionsBaseUrl()}/v1/hooks/payments/razorpay`;
 }
 
 /**

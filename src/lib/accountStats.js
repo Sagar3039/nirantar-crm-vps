@@ -9,20 +9,15 @@
  *   contactNeighbours                        the contact before / after this one (newest first) with two 1-document reads
  *   possibleDuplicates                       contacts a duplicate check has to look at
  *   countTags / forEachTaggedContactPage     how many contacts carry each tag; the contacts with a tag, page by page
+ * Firebase-zero (docs/vps/FIREBASE_ZERO.md): every sub-account is on the VPS; everything here reads the VPS API.
  */
-import {
-  collection, query, where, orderBy, limit, startAfter, getDocs, documentId, getCountFromServer, onSnapshot,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
-import { tagForms } from "@/lib/contactListQuery";
 import { SMALL_ACCOUNT_MAX, findContactsByKeys, isLargeAccount, latestActivities, loadAccountContacts } from "@/lib/contactsData";
-import { createdWindow, duplicatePhoneForms, inBatches, periodWindows, statusCountsFrom, statusForms, STATUS_KEYS } from "@/lib/accountStatsModel";
-import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { createdWindow, duplicatePhoneForms, inBatches, periodWindows, statusCountsFrom, STATUS_KEYS } from "@/lib/accountStatsModel";
+import { vpsRequest } from "@/lib/vpsRecords";
 import { subscribeAccount } from "@/lib/contactsApi";
 import { BROWSER_ACTIVITY_TYPES } from "@/lib/vpsRecordsModel";
 
-/* A sub-account on the VPS (src/lib/vpsRecords.js) reads its activities from the VPS API, never Firestore. */
 const enc = encodeURIComponent;
 /** The contact's timeline on the VPS: the newest `max` entries plus every task and note (up to 500 each). */
 export async function vpsContactActivities(accountId, contactId, max = CONTACT_ACTIVITY_MAX) {
@@ -41,38 +36,37 @@ async function vpsOfType(accountId, type, max) {
   return !more ? { items: rows, total: rows.length, complete: true } : { items: rows.slice(0, max), total: null, complete: false };
 }
 
-const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-const isMissingIndex = (err) => String(err?.code || "").includes("failed-precondition");
-const scoped = (coll, accountId, ...conds) => query(collection(db, coll), where("sub_account_id", "==", accountId), ...conds);
-const countOf = (q) => getCountFromServer(q).then((s) => Number(s.data().count) || 0);
-
 /* ---- counts ------------------------------------------------------------------------------------------------------ */
 
-export const countContactsWhere = (accountId, ...conds) => countOf(scoped("Contact", accountId, ...conds));
-export const countActivities = (accountId, ...conds) => countOf(scoped("Activity", accountId, ...conds));
+/**
+ * How many contacts match `filters` (the contacts list query: status, source, tag, tags_all, assigned_to, company_id,
+ * import_list, has_email, has_phone, created_after, created_before): GET /v1/accounts/:a/contacts/count.
+ */
+export const countContactsWhere = (accountId, filters = {}) =>
+  vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts/count`, { query: filters }).then((r) => Number(r.total) || 0);
 
-/** where(...) pair for "created after `from`, up to and including `to`" (created_date is an ISO string). */
+/** Contacts-list filters for "created after `from`, up to and including `to`" (created_date is an ISO string). */
 export function createdBetween(from, to) {
   const w = createdWindow(from, to);
-  return [where("created_date", ">", w.from), where("created_date", "<=", w.to)];
+  return { created_after: w.from, created_before: w.to };
 }
 
-/** Contacts per status, counted by Firestore. Anything that is not one of the known statuses counts as a lead. */
+/** Contacts per status, counted by the server. Anything that is not one of the known statuses counts as a lead. */
 export async function contactStatusCounts(accountId, total) {
   const others = STATUS_KEYS.filter((k) => k !== "lead");
-  const counts = await Promise.all(others.map((k) => countContactsWhere(accountId, where("status", "in", statusForms(k)))));
+  const counts = await Promise.all(others.map((k) => countContactsWhere(accountId, { status: k })));
   return statusCountsFrom(total, Object.fromEntries(others.map((k, i) => [k, counts[i]])));
 }
 
 /**
  * { current, previous } new contacts in the last `days` days and the `days` before (reportData.periodTotals, counted by
- * Firestore). `countWhere(...conds)` counts in whatever scope the caller has.
+ * the server). `countWhere(filters)` counts in whatever scope the caller has (filters: created_after / created_before).
  */
 export async function newContactTotals(countWhere, { days = 30, now = new Date() } = {}) {
   const w = periodWindows(days, now);
   const [current, previous] = await Promise.all([
-    countWhere(...createdBetween(w.current.from, w.current.to)),
-    countWhere(...createdBetween(w.previous.from, w.previous.to)),
+    countWhere(createdBetween(w.current.from, w.current.to)),
+    countWhere(createdBetween(w.previous.from, w.previous.to)),
   ]);
   return { current, previous };
 }
@@ -94,26 +88,13 @@ const uniqueById = (...lists) => [...new Map(lists.flat().map((x) => [x.id, x]))
  */
 export async function loadAccountActivities(accountId, { max = SMALL_ACCOUNT_MAX, preview = 50, perKind = 20 } = {}) {
   if (!accountId) return { activities: [], complete: true };
-  if (accountOnVps(accountId)) {
-    const all = await latestActivities(accountId, { max: Math.min(max + 1, 2000) });
-    if (all.length <= max) return { activities: all, complete: true };
-    const [messages, other] = await Promise.all([
-      latestActivities(accountId, { types: MESSAGE_TYPES, max: perKind }).catch(() => []),
-      latestActivities(accountId, { types: OTHER_TYPES, max: perKind }).catch(() => []),
-    ]);
-    return { activities: uniqueById(all.slice(0, preview), messages, other), complete: false };
-  }
-  const total = await countActivities(accountId).catch(() => null);
-  if (total === null || total <= max) {
-    const all = docsOf(await getDocs(scoped("Activity", accountId, limit(max + 1))));
-    if (all.length <= max) return { activities: all, complete: true };
-  }
-  const [newest, messages, other] = await Promise.all([
-    latestActivities(accountId, { max: preview }),
+  const all = await latestActivities(accountId, { max: Math.min(max + 1, 2000) });
+  if (all.length <= max) return { activities: all, complete: true };
+  const [messages, other] = await Promise.all([
     latestActivities(accountId, { types: MESSAGE_TYPES, max: perKind }).catch(() => []),
     latestActivities(accountId, { types: OTHER_TYPES, max: perKind }).catch(() => []),
   ]);
-  return { activities: uniqueById(newest, messages, other), complete: false };
+  return { activities: uniqueById(all.slice(0, preview), messages, other), complete: false };
 }
 
 export const TASKS_MAX = 2000;
@@ -124,15 +105,10 @@ export const TASKS_MAX = 2000;
  */
 export async function loadOfType(accountId, type, { max }) {
   if (!accountId) return { items: [], total: 0, complete: true };
-  if (accountOnVps(accountId) && BROWSER_ACTIVITY_TYPES.includes(type)) return vpsOfType(accountId, type, max);
-  const isType = where("type", "==", type);
-  const all = docsOf(await getDocs(scoped("Activity", accountId, isType, limit(max + 1))));
-  if (all.length <= max) return { items: all, total: all.length, complete: true };
-  const [items, total] = await Promise.all([
-    latestActivities(accountId, { types: [type], max }),
-    countActivities(accountId, isType).catch(() => null),
-  ]);
-  return { items, total, complete: false };
+  if (BROWSER_ACTIVITY_TYPES.includes(type)) return vpsOfType(accountId, type, max);
+  // other types (calls, messages, ...): the newest from the activity feed; one more than `max` says there are more
+  const rows = await latestActivities(accountId, { types: [type], max: Math.min(max + 1, 2000) });
+  return rows.length <= max ? { items: rows, total: rows.length, complete: true } : { items: rows.slice(0, max), total: null, complete: false };
 }
 
 /** Task activities (Activity, type "task"). -> { tasks, total, complete } */
@@ -153,40 +129,10 @@ export async function countPendingTasks(accountId) {
 /** One contact's timeline shows at most this many entries (the newest). */
 export const CONTACT_ACTIVITY_MAX = 1000;
 
-/**
- * The queries behind one contact's timeline: `all` reads up to `max` + 1 entries in any order (equality filters only, no
- * composite index); only a contact with more than `max` needs `newest` (newest first, needs an index).
- */
-export function activityQueries(accountId, contactId, max = CONTACT_ACTIVITY_MAX) {
-  const base = [where("contact_id", "==", contactId)];
-  return {
-    all: scoped("Activity", accountId, ...base, limit(max + 1)),
-    newest: scoped("Activity", accountId, ...base, orderBy("created_date", "desc"), limit(max)),
-  };
-}
-
-/** A long timeline is cut to its newest entries, but the contact's tasks and notes are always all there (up to 500 each). */
-export async function contactTasksAndNotes(accountId, contactId) {
-  const parts = await Promise.all(["task", "note"].map((type) =>
-    getDocs(scoped("Activity", accountId, where("contact_id", "==", contactId), where("type", "==", type), limit(500))).then(docsOf).catch(() => [])));
-  return parts.flat();
-}
-
 /** One contact's activities (unsorted): all of them, or the newest `max` (plus tasks and notes) of a contact that has more. */
 export async function contactActivities(accountId, contactId, max = CONTACT_ACTIVITY_MAX) {
   if (!accountId || !contactId) return [];
-  if (accountOnVps(accountId)) return vpsContactActivities(accountId, contactId, max);
-  const q = activityQueries(accountId, contactId, max);
-  const all = docsOf(await getDocs(q.all));
-  if (all.length <= max) return all;
-  const [newest, kept] = await Promise.all([
-    getDocs(q.newest).then(docsOf).catch((err) => {
-      if (!isMissingIndex(err)) throw err;
-      return all.slice(0, max);
-    }),
-    contactTasksAndNotes(accountId, contactId),
-  ]);
-  return uniqueById(kept, newest);
+  return vpsContactActivities(accountId, contactId, max);
 }
 
 /**
@@ -207,59 +153,31 @@ export function watchVpsContactActivities(accountId, contactId, onChange, onErro
 }
 
 export function watchContactActivities(accountId, contactId, onChange, onError = () => {}, max = CONTACT_ACTIVITY_MAX) {
-  if (accountOnVps(accountId)) {
-    // VPS: read now and again after activity changes in the sub-account (SSE stream), once per burst
-    let live = true;
-    let t = null;
-    const load = () => vpsContactActivities(accountId, contactId, max).then((a) => { if (live) onChange(a); }).catch((err) => { if (live) onError(err); });
-    load();
-    const off = subscribeAccount(accountId, (ev) => {
-      if (ev.type !== "resync" && !["activity", "message"].includes(ev.entity_type)) return;
-      clearTimeout(t);
-      t = setTimeout(load, 300);
-    });
-    return () => { live = false; clearTimeout(t); off(); };
-  }
-  const q = activityQueries(accountId, contactId, max);
-  let ended = false;
-  let stop = () => {};
-  const watchNewest = (fallback) => {
-    let kept = [];
-    let newest = null;
-    const emit = () => { if (!ended && newest) onChange(uniqueById(kept, newest)); };
-    contactTasksAndNotes(accountId, contactId).then((list) => { kept = list; emit(); });
-    stop = onSnapshot(q.newest, (snap) => { newest = docsOf(snap); emit(); }, (err) => {
-      if (!isMissingIndex(err)) { onError(err); return; }
-      newest = fallback.slice(0, max);
-      emit();
-    });
-  };
-  stop = onSnapshot(q.all, (snap) => {
-    const all = docsOf(snap);
-    if (all.length <= max) {
-      onChange(all);
-      return;
-    }
-    stop();
-    if (!ended) watchNewest(all);
-  }, onError);
-  return () => { ended = true; stop(); };
+  // read now and again after activity changes in the sub-account (SSE stream), once per burst
+  let live = true;
+  let t = null;
+  const load = () => vpsContactActivities(accountId, contactId, max).then((a) => { if (live) onChange(a); }).catch((err) => { if (live) onError(err); });
+  load();
+  const off = subscribeAccount(accountId, (ev) => {
+    if (ev.type !== "resync" && !["activity", "message"].includes(ev.entity_type)) return;
+    clearTimeout(t);
+    t = setTimeout(load, 300);
+  });
+  return () => { live = false; clearTimeout(t); off(); };
 }
 
 /* ---- one contact ------------------------------------------------------------------------------------------------- */
 
 /**
- * The contacts right above and below this one when the list is newest first. `snap` is the contact's document snapshot
- * (the cursor: contacts imported in the same instant are not skipped). -> { prevId, nextId }, null = none / unknown.
+ * The contacts right above and below this one when the list is newest first. `contact`: the contact (its id); a
+ * Firestore-style snapshot is accepted too. -> { prevId, nextId }, null = none / unknown.
  */
-export async function contactNeighbours(accountId, snap) {
-  if (!accountId || !snap?.exists?.() || !snap.data()?.created_date) return { prevId: null, nextId: null };
-  const one = async (direction) => {
-    const res = await getDocs(scoped("Contact", accountId, orderBy("created_date", direction), startAfter(snap), limit(1)));
-    return res.docs[0]?.id || null;
-  };
-  const [prevId, nextId] = await Promise.all([one("asc"), one("desc")]);
-  return { prevId, nextId };
+export async function contactNeighbours(accountId, contact) {
+  const c = typeof contact?.data === "function" ? (contact.exists?.() ? { id: contact.id, ...contact.data() } : null) : contact;
+  if (!accountId || !c?.id) return { prevId: null, nextId: null };
+  // GET /v1/accounts/:a/contacts/:id/neighbours (server/src/records/contactParity.js): newest first
+  const r = await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts/${enc(c.id)}/neighbours`);
+  return { prevId: r.prevId || null, nextId: r.nextId || null };
 }
 
 /**
@@ -278,10 +196,8 @@ export async function possibleDuplicates(accountId, { email, phone } = {}) {
 /* ---- tags -------------------------------------------------------------------------------------------------------- */
 
 /** How many contacts carry this tag (any of its usual spellings). */
-export const countTagged = (accountId, tag) => (accountOnVps(accountId)
-  // VPS: tags are matched case-insensitively there already (tag_keys)
-  ? vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts/count`, { query: { tag } }).then((r) => Number(r.total) || 0)
-  : countContactsWhere(accountId, where("tags", "array-contains-any", tagForms(tag))));
+// tags are matched case-insensitively by the server (tag_keys)
+export const countTagged = (accountId, tag) => countContactsWhere(accountId, { tag });
 
 /** How many contacts carry each of these tags, in the same order (null = could not be counted). onProgress(done, total). */
 export async function countTags(accountId, tags, onProgress) {
@@ -298,21 +214,20 @@ export async function countTags(accountId, tags, onProgress) {
 }
 
 /**
- * Calls `onPage(documentSnapshots)` for every page of contacts that carry the tag, until there are no more. Pages are
- * read one after the other with a cursor, so changing the tag while paging neither repeats nor skips a contact.
+ * Calls `onPage(contacts)` for every page of contacts that carry the tag, until there are no more (the contacts list
+ * with a cursor, oldest first, so changing the tag while paging neither repeats nor skips a contact).
  * -> how many contacts were handed over
  */
 export async function forEachTaggedContactPage(accountId, tag, onPage, { pageSize = 300 } = {}) {
   let cursor = null;
   let seen = 0;
   for (;;) {
-    const conds = [where("tags", "array-contains-any", tagForms(tag)), orderBy(documentId())];
-    if (cursor) conds.push(startAfter(cursor));
-    const snap = await getDocs(scoped("Contact", accountId, ...conds, limit(pageSize)));
-    if (!snap.docs.length) return seen;
-    cursor = snap.docs[snap.docs.length - 1];
-    await onPage(snap.docs);
-    seen += snap.docs.length;
-    if (snap.docs.length < pageSize) return seen;
+    const r = await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts`, { query: { tag, sort: "created_date", direction: "asc", limit: Math.min(pageSize, 500), cursor } });
+    const page = r.contacts || [];
+    if (!page.length) return seen;
+    await onPage(page);
+    seen += page.length;
+    if (!r.nextCursor) return seen;
+    cursor = r.nextCursor;
   }
 }

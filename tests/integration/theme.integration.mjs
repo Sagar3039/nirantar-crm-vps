@@ -28,8 +28,7 @@ const server = await createServer({
   root: process.cwd(), server: { middlewareMode: true, hmr: false, ws: false, watch: null, fs: { strict: false } }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] },
   resolve: { alias: [
     ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: MOCK })),
-    { find: /^@\/lib\/tenancyApi$/, replacement: fileURLToPath(new URL('./tenancy-vps-mock.js', import.meta.url)) },
-    { find: /^@\/lib\/tenancyWrites$/, replacement: fileURLToPath(new URL('./tenancy-vps-mock.js', import.meta.url)) },
+    ...(await import('./vps-test-aliases.mjs')).vpsAliases(),
   ] },
   // The signed-in person: whatever this test put in globalThis.__user.
   plugins: [{ name: 'auth-mock', enforce: 'pre', resolveId: (id) => (/lib\/AuthContext(\.jsx)?$/.test(id) ? '\0auth-mock' : null), load: (id) => (id === '\0auth-mock' ? 'export const useAuth = () => ({ user: globalThis.__user });' : null) }],

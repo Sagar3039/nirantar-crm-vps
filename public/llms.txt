@@ -6,35 +6,35 @@ Agencies run every client from one login; clients can be invited into their own 
 
 ## Product
 
-- [Inbox](https://nirantarcrm.web.app/product/inbox): one inbox per client for SMS, WhatsApp, email from your own mailbox, and browser calls with recording.
-- [Bookings](https://nirantarcrm.web.app/product/bookings): public booking pages with round robin and collective calendars, Google and Outlook sync, reminders and self-service rescheduling.
-- [Payments](https://nirantarcrm.web.app/product/payments): invoices, estimates, payment links, subscriptions and coupons, paid by card through each client's own Stripe account.
-- [Workflows](https://nirantarcrm.web.app/product/workflows): automations started by forms, replies, missed calls, bookings and payments that text, email, tag, wait and branch.
-- [Team roles](https://nirantarcrm.web.app/product/team-roles): admin, user and viewer roles per sub-account, module-by-module permissions and invitation links.
-- [SaaS mode](https://nirantarcrm.web.app/product/saas-mode): on Agency Pro, create your own plans, bill clients through your Stripe and resell usage with your markup.
-- [Sites and funnels](https://nirantarcrm.web.app/product/sites): Build client websites and funnels from ready sections, publish on their domain, and send every form lead into the CRM.
-- [Marketing](https://nirantarcrm.web.app/product/marketing): Email and SMS campaigns per client: audiences by tag, scheduling, drip sends, A/B subject tests and open and click stats.
-- [CRM and pipelines](https://nirantarcrm.web.app/product/crm): Contacts, smart lists, custom fields, CSV import and drag-and-drop pipelines in a separate sub-account for each client.
-- [Documents](https://nirantarcrm.web.app/product/documents): Build proposals and contracts from templates, collect e-signatures by email or text, and invoice the agreed price on signing.
-- [Reputation](https://nirantarcrm.web.app/product/reputation): Ask customers for reviews by SMS or email, keep every review in one list, and show approved ones on any website.
-- [Memberships](https://nirantarcrm.web.app/product/memberships): Sell courses with drip lessons, paid access through payment links and a passwordless member portal for each client.
-- [AI agents](https://nirantarcrm.web.app/product/ai-agents): AI agents that answer or draft replies to SMS, WhatsApp and email from each client's business info, with hand-off to your team.
-- [Reporting](https://nirantarcrm.web.app/product/reporting): Attribution, appointments, calls, email and SMS, and sales reports per client and across the agency, with CSV export.
-- [Integrations](https://nirantarcrm.web.app/integrations): Twilio, Stripe, Gmail, Outlook, SendGrid, Google Calendar, Calendly, Cal.com and webhooks.
+- [Inbox](https://crm.inasuitcase.com/product/inbox): one inbox per client for SMS, WhatsApp, email from your own mailbox, and browser calls with recording.
+- [Bookings](https://crm.inasuitcase.com/product/bookings): public booking pages with round robin and collective calendars, Google and Outlook sync, reminders and self-service rescheduling.
+- [Payments](https://crm.inasuitcase.com/product/payments): invoices, estimates, payment links, subscriptions and coupons, paid by card through each client's own Stripe account.
+- [Workflows](https://crm.inasuitcase.com/product/workflows): automations started by forms, replies, missed calls, bookings and payments that text, email, tag, wait and branch.
+- [Team roles](https://crm.inasuitcase.com/product/team-roles): admin, user and viewer roles per sub-account, module-by-module permissions and invitation links.
+- [SaaS mode](https://crm.inasuitcase.com/product/saas-mode): on Agency Pro, create your own plans, bill clients through your Stripe and resell usage with your markup.
+- [Sites and funnels](https://crm.inasuitcase.com/product/sites): Build client websites and funnels from ready sections, publish on their domain, and send every form lead into the CRM.
+- [Marketing](https://crm.inasuitcase.com/product/marketing): Email and SMS campaigns per client: audiences by tag, scheduling, drip sends, A/B subject tests and open and click stats.
+- [CRM and pipelines](https://crm.inasuitcase.com/product/crm): Contacts, smart lists, custom fields, CSV import and drag-and-drop pipelines in a separate sub-account for each client.
+- [Documents](https://crm.inasuitcase.com/product/documents): Build proposals and contracts from templates, collect e-signatures by email or text, and invoice the agreed price on signing.
+- [Reputation](https://crm.inasuitcase.com/product/reputation): Ask customers for reviews by SMS or email, keep every review in one list, and show approved ones on any website.
+- [Memberships](https://crm.inasuitcase.com/product/memberships): Sell courses with drip lessons, paid access through payment links and a passwordless member portal for each client.
+- [AI agents](https://crm.inasuitcase.com/product/ai-agents): AI agents that answer or draft replies to SMS, WhatsApp and email from each client's business info, with hand-off to your team.
+- [Reporting](https://crm.inasuitcase.com/product/reporting): Attribution, appointments, calls, email and SMS, and sales reports per client and across the agency, with CSV export.
+- [Integrations](https://crm.inasuitcase.com/integrations): Twilio, Stripe, Gmail, Outlook, SendGrid, Google Calendar, Calendly, Cal.com and webhooks.
 
 ## Plans
 
-- [All features](https://nirantarcrm.web.app/features): every feature in one list.
-- [Compare](https://nirantarcrm.web.app/compare): a calculator comparing separate tools per client with one Inasuitcase plan.
-- [Pricing](https://nirantarcrm.web.app/pricing): Starter $97, Unlimited $297 and Agency Pro $497 a month (yearly billing costs ten months), plus add-ons and usage prices for texts, calls and emails paid from an agency wallet.
-- [Questions](https://nirantarcrm.web.app/faq): the free trial, billing, failed payments, pausing, client access and your data.
+- [All features](https://crm.inasuitcase.com/features): every feature in one list.
+- [Compare](https://crm.inasuitcase.com/compare): a calculator comparing separate tools per client with one Inasuitcase plan.
+- [Pricing](https://crm.inasuitcase.com/pricing): Starter $97, Unlimited $297 and Agency Pro $497 a month (yearly billing costs ten months), plus add-ons and usage prices for texts, calls and emails paid from an agency wallet.
+- [Questions](https://crm.inasuitcase.com/faq): the free trial, billing, failed payments, pausing, client access and your data.
 
 ## Legal
 
-- [Privacy policy](https://nirantarcrm.web.app/privacy)
-- [Terms of service](https://nirantarcrm.web.app/terms)
+- [Privacy policy](https://crm.inasuitcase.com/privacy)
+- [Terms of service](https://crm.inasuitcase.com/terms)
 
 ## Get started
 
-- [Start a free trial](https://nirantarcrm.web.app/signup)
-- [Sign in](https://nirantarcrm.web.app/login)
+- [Start a free trial](https://crm.inasuitcase.com/signup)
+- [Sign in](https://crm.inasuitcase.com/login)

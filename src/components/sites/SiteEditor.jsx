@@ -7,10 +7,9 @@ import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { bookingCalendars } from "@/lib/appointmentsStore";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { collection, doc, getDoc, getDocs, query, updateDoc, where } from "firebase/firestore";
-import { httpsCallable } from "@/lib/callable";
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, ExternalLink, GripVertical, Loader2, Monitor, Plus, Rocket, Save, Settings2, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { db, functions } from "@/lib/firebase";
+import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Field, FormDialog, NativeSelect, Page, PageHeader, Segmented, StatusPill } from "@/components/app/kit";
 import { confirmAction, promptText } from "@/components/app/confirm";
@@ -25,8 +24,6 @@ import { ColorInput, ImageInput, ItemsInput, LinkInput, TextArea, TextInput, Tog
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const MAX_DOC_BYTES = 900_000;
-const HOSTING_SITE = "nirantarcrm";
-const HOSTING_IP = "199.36.158.100";
 
 function editable(site) {
   const { name, slug, type, theme, pages, domain } = site || {};
@@ -36,10 +33,9 @@ function editable(site) {
 function DomainPanel({ value, onChange, accountId, siteSlug, siteId }) {
   const domain = String(value || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
   const valid = !domain || /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
-  const apex = domain && domain.split(".").length === 2;
-  const host = apex ? "@" : domain.split(".").slice(0, -2).join(".");
   const [status, setStatus] = useState(null);
-  const vps = sitesPg.usesPgSites(accountId);
+  // Firebase-zero: custom domains point at the VPS (Caddy on-demand TLS); Firebase Hosting is retired.
+  const vps = true;
   // VPS: the records point at this server (targets from the API); the last check's problem, and a "Check now".
   const [vpsInfo, setVpsInfo] = useState({ targets: [], error: null, checking: false });
   const applyClaim = (d) => {
@@ -92,26 +88,6 @@ function DomainPanel({ value, onChange, accountId, siteSlug, siteId }) {
             <button type="button" className="mt-2 text-[12px] font-medium text-blue-300 underline-offset-4 hover:underline disabled:opacity-60" onClick={checkNow} disabled={vpsInfo.checking}>{vpsInfo.checking ? "Checking..." : "Check now"}</button>
           ) : null}
           <p className="mt-2 text-ink-3">DNS changes can take up to a few hours. Until then visitors use <span className="font-mono text-ink-2">{window.location.origin}{sitePath(accountId, siteSlug)}</span>.</p>
-        </div>
-      ) : domain && valid ? (
-        <div className="rounded-lg border border-line bg-surface-2 p-3 text-[12.5px] text-ink-2">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="font-medium text-ink">DNS records</span>
-            {status === "connected" ? <StatusPill tone="green">Connected</StatusPill> : status === "pending" ? <StatusPill tone="amber">Waiting for setup</StatusPill> : <StatusPill tone="neutral">Not requested yet</StatusPill>}
-          </div>
-          <p className="mb-2 text-ink-3">Add these at your domain registrar. Publishing the site requests the domain; your agency then connects it in hosting, which issues the SSL certificate. It shows as Connected only after that check passes.</p>
-          <table className="w-full font-mono text-[12px]">
-            <thead><tr className="text-left text-ink-3"><th className="py-1 font-normal">Type</th><th className="py-1 font-normal">Host</th><th className="py-1 font-normal">Value</th></tr></thead>
-            <tbody>
-              {apex ? (
-                <tr><td className="py-1">A</td><td className="py-1">@</td><td className="py-1 break-all">{HOSTING_IP}</td></tr>
-              ) : (
-                <tr><td className="py-1">CNAME</td><td className="py-1">{host}</td><td className="py-1 break-all">{HOSTING_SITE}.web.app</td></tr>
-              )}
-              <tr><td className="py-1">TXT</td><td className="py-1">{apex ? "@" : host}</td><td className="py-1 break-all">hosting-site={HOSTING_SITE}</td></tr>
-            </tbody>
-          </table>
-          <p className="mt-2 text-ink-3">Hosting may ask for one more TXT record to prove ownership; your agency will send it if so. Until then visitors use <span className="font-mono text-ink-2">{window.location.origin}{sitePath(accountId, siteSlug)}</span>.</p>
         </div>
       ) : null}
     </div>
@@ -324,7 +300,7 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
     if (dirty && !(await save({ quiet: true }))) return;
     setPublishing(true);
     try {
-      const res = sitesPg.usesPgSites(accountId) ? { data: await sitesPg.publishSite(accountId, siteId) } : await httpsCallable(functions, "publishSite")({ accountId, siteId });
+      const res = { data: await sitesPg.publishSite(accountId, siteId) }; // the VPS (no publishSite function)
       const url = `${window.location.origin}${res.data.path}`;
       setSaved((s) => ({ ...s, status: "published", published_slug: res.data.slug, published_at: new Date().toISOString() }));
       setDraft((d) => ({ ...d, status: "published", published_slug: res.data.slug }));
@@ -342,8 +318,7 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
   const unpublish = async () => {
     if (!(await confirmAction({ title: `Unpublish “${draft.name}”?`, description: "Visitors see “Page not found” until you publish again. Your pages and stats are kept.", confirmText: "Unpublish Site", tone: "danger" }))) return;
     try {
-      if (sitesPg.usesPgSites(accountId)) await sitesPg.unpublishSite(accountId, siteId);
-      else await httpsCallable(functions, "unpublishSite")({ accountId, siteId });
+      await sitesPg.unpublishSite(accountId, siteId); // the VPS (no unpublishSite function)
       setSaved((s) => ({ ...s, status: "draft" }));
       setDraft((d) => ({ ...d, status: "draft" }));
       toast.success("Site unpublished");

@@ -35,12 +35,12 @@ test("public signing page, chat loader and server-kept document fields", () => {
   assert.equal(documentsPublicBase(PG), "https://srv.example.test/api/v1/public/documents");
   assert.equal(documentsPublicBase({}), null);
   assert.equal(documentsApiBase(PG, "app.example.test"), "https://srv.example.test/api/v1/public/documents");
-  assert.equal(documentsApiBase({}, "app.example.test"), "https://us-west1-nirantarcrm.cloudfunctions.net/documentsPublic");
+  assert.equal(documentsApiBase({}, "app.example.test"), "/api/v1/public/documents");
   assert.equal(chatWidgetScript("https://app.example.test/", "w1", PG), "https://app.example.test/widget/chat.js?w=w1&backend=vps");
   assert.equal(chatWidgetScript("https://app.example.test", "w1", {}), "https://app.example.test/widget/chat.js?w=w1");
   const env = chatEnv(PG);
   assert.equal(chatApiBase(env), "https://srv.example.test/api/v1/public/chat");
-  assert.equal(loaderUrl("https://app.example.test", "w1", env), "https://app.example.test/widget/chat.js?w=w1&backend=vps");
+  assert.equal(loaderUrl("https://app.example.test", "w1", env), "https://app.example.test/widget/chat.js?w=w1", "the loader always talks to the VPS: no backend flag");
   assert.deepEqual(chatEnv({}), { emulator: false, projectId: "nirantarcrm" });
   assert.deepEqual(documentPatch({ name: "x", token_hashes: ["h"], sub_account_id: "S2", automation_key: "k", blocks: [] }), { name: "x", blocks: [] });
 });

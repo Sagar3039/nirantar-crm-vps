@@ -19,7 +19,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const pageHtml = (route) => read(path.join('src/pages/landing', MARKETING_META[route].file));
-const TODAY = 'https://nirantarcrm.web.app';
+const TODAY = 'https://crm.inasuitcase.com';
 const CUSTOM = 'https://app.example.com';
 
 describe('appUrls: the canonical origin', () => {
@@ -29,7 +29,7 @@ describe('appUrls: the canonical origin', () => {
     assert.equal(appOrigin({ VITE_APP_ORIGIN: '  ' }), TODAY);
     assert.equal(APP_ORIGIN, TODAY, 'the test run sets no VITE_APP_ORIGIN');
     assert.equal(SITE_ORIGIN, TODAY);
-    assert.equal(absoluteUrl('/pricing'), 'https://nirantarcrm.web.app/pricing');
+    assert.equal(absoluteUrl('/pricing'), 'https://crm.inasuitcase.com/pricing');
   });
 
   it('VITE_APP_ORIGIN is reduced to an origin, and an invalid one is refused', () => {
@@ -48,12 +48,12 @@ describe('appUrls: prerendered pages', () => {
 
   it('the default build writes today\'s literal URLs into canonical, Open Graph and JSON-LD', () => {
     const html = renderMarketingPage(shell, '/pricing', pageHtml('/pricing'));
-    assert.ok(html.includes('<link rel="canonical" href="https://nirantarcrm.web.app/pricing" data-seo />'));
-    assert.ok(html.includes('<meta property="og:url" content="https://nirantarcrm.web.app/pricing" data-seo />'));
-    assert.ok(html.includes('<meta property="og:image" content="https://nirantarcrm.web.app/og/nirantar-og.png" data-seo />'));
-    assert.ok(html.includes('"@id":"https://nirantarcrm.web.app/#organization"'));
+    assert.ok(html.includes('<link rel="canonical" href="https://crm.inasuitcase.com/pricing" data-seo />'));
+    assert.ok(html.includes('<meta property="og:url" content="https://crm.inasuitcase.com/pricing" data-seo />'));
+    assert.ok(html.includes('<meta property="og:image" content="https://crm.inasuitcase.com/og/nirantar-og.png" data-seo />'));
+    assert.ok(html.includes('"@id":"https://crm.inasuitcase.com/#organization"'));
     assert.equal(renderMarketingPage(shell, '/pricing', pageHtml('/pricing'), TODAY), html);
-    assert.ok(renderAuthPage(shell, '/login').includes('<link rel="canonical" href="https://nirantarcrm.web.app/login" data-seo />'));
+    assert.ok(renderAuthPage(shell, '/login').includes('<link rel="canonical" href="https://crm.inasuitcase.com/login" data-seo />'));
   });
 
   it('a configured origin replaces every URL in the head', () => {
@@ -75,9 +75,9 @@ describe('appUrls: robots.txt, sitemap.xml, llms.txt', () => {
   const files = Object.fromEntries(ORIGIN_FILES.map((f) => [f, read(path.join('public', f))]));
 
   it('public/ keeps today\'s origin (vite dev serves these files as they are)', () => {
-    assert.ok(files['robots.txt'].includes('Sitemap: https://nirantarcrm.web.app/sitemap.xml'));
-    assert.ok(files['sitemap.xml'].includes('<loc>https://nirantarcrm.web.app/</loc>'));
-    assert.ok(files['llms.txt'].includes('https://nirantarcrm.web.app/pricing'));
+    assert.ok(files['robots.txt'].includes('Sitemap: https://crm.inasuitcase.com/sitemap.xml'));
+    assert.ok(files['sitemap.xml'].includes('<loc>https://crm.inasuitcase.com/</loc>'));
+    assert.ok(files['llms.txt'].includes('https://crm.inasuitcase.com/pricing'));
   });
 
   it('the default origin leaves them byte for byte unchanged', () => {

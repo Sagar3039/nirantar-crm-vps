@@ -77,6 +77,24 @@
 		import api_proxy api:8080
 	}
 
+	# Firebase Hosting paths that third parties were given (Firebase-zero, docs/vps/FIREBASE_ZERO.md): the same path on
+	# this host reaches the API route that replaced the Cloud Function, query string kept.
+	# Gmail / Outlook mailbox OAuth (mailboxOAuthCallback -> server/src/email/mailbox.js)
+	handle /oauth/mailbox/callback {
+		rewrite * /hooks/mailbox/callback?{query}
+		import api_proxy api:8080
+	}
+	# Google / Outlook calendar OAuth (calendarOAuthCallback -> server/src/calendars)
+	handle /oauth/calendar/callback {
+		rewrite * /v1/calendar-oauth/callback?{query}
+		import api_proxy api:8080
+	}
+	# Amazon SES events via SNS (sesEvents -> POST /hooks/ses-events, server/src/email/publicRoutes.js)
+	handle /webhooks/ses-events {
+		rewrite * /hooks/ses-events
+		import api_proxy api:8080
+	}
+
 	handle /webhooks/* {
 		import api_proxy api:8080
 	}

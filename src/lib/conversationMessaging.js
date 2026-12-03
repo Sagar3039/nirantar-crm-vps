@@ -11,7 +11,7 @@
  *   uploadConversationAttachment(accountId, contactId, file)                      -> { path, url, name, content_type, size }
  */
 import { httpsCallable } from "@/lib/callable";
-import { functions, getStorageInstance } from "@/lib/firebase";
+import { functions } from "@/lib/firebase";
 import { callConversations } from "@/lib/conversationsApi";
 import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
 
@@ -33,13 +33,7 @@ export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export async function uploadConversationAttachment(accountId, contactId, file) {
   if (file.size > MAX_ATTACHMENT_BYTES) throw new Error("File too large (max 10 MB).");
   const safe = String(file.name || "file").replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file";
-  if (accountOnVps(accountId)) return uploadToVps(accountId, contactId, file, safe);
-  const path = `accounts/${accountId}/conversations/${contactId || "unknown"}/${Date.now()}_${safe}`;
-  const [{ ref, uploadBytes, getDownloadURL }, storage] = await Promise.all([import("firebase/storage"), getStorageInstance()]);
-  const storageRef = ref(storage, path);
-  await uploadBytes(storageRef, file, { contentType: file.type || "application/octet-stream" });
-  const url = await getDownloadURL(storageRef);
-  return { path, url, name: file.name || safe, content_type: file.type || "application/octet-stream", size: file.size || 0 };
+  return uploadToVps(accountId, contactId, file, safe); // the VPS file store (Firebase Storage is no longer used)
 }
 
 /**

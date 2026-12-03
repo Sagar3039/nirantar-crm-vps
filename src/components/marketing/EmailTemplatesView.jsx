@@ -14,9 +14,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc } from "firebase/firestore";
-import { httpsCallable } from "@/lib/callable";
 import { pgCreateEmailTemplate, pgDeleteEmailTemplate, pgListEmailTemplates, pgSendTemplateTest, pgUpdateEmailTemplate, usesPgMarketing } from "@/lib/marketingApi";
-import { db, functions } from "@/lib/firebase";
+import { db } from "@/lib/firebase";
 import { scopedList } from "@/lib/accountDocs";
 import { MERGE_TAGS, renderTemplate } from "@/lib/templateRender";
 import { SYSTEM_EMAIL_TEMPLATES, TEMPLATE_CATEGORIES } from "./systemEmailTemplates";
@@ -145,7 +144,7 @@ export default function EmailTemplatesView({ accountId }) {
   const handleSendTest = async (template) => {
     setTestingId(template.id);
     try {
-      const res = usesPgMarketing(accountId) ? { data: await pgSendTemplateTest(accountId, template.id) } : await httpsCallable(functions, "sendTemplateTest")({ accountId, templateId: template.id });
+      const res = { data: await pgSendTemplateTest(accountId, template.id) }; // the VPS (no sendTemplateTest function)
       toast.success(`Test email sent to ${res.data?.to}`);
     } catch (err) {
       toast.error(err?.message || "Could not send the test email.");

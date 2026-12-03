@@ -39,9 +39,7 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
   resolve: { alias: [
     ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
-    { find: /^@\/lib\/vpsCallable$/, replacement: new URL('./vps-callable-mock.js', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1') },
-    { find: /^@\/lib\/tenancyApi$/, replacement: new URL('./tenancy-vps-mock.js', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1') },
-    { find: /^@\/lib\/tenancyWrites$/, replacement: new URL('./tenancy-vps-mock.js', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1') },
+    ...(await import('./vps-test-aliases.mjs')).vpsAliases(),
     { find: /^sonner$/, replacement: SONNER },
     { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },
   ] },
@@ -50,6 +48,8 @@ const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
+const { installStoreApi } = await import('./store-api.mjs');
+installStoreApi({ mock, auth: (await server.ssrLoadModule('/src/lib/firebase.js')).auth }); // Firebase-zero: contact / tag / phone reads of the VPS
 const { toasts } = await server.ssrLoadModule(SONNER);
 const { useAuth } = await server.ssrLoadModule(here('./auth-context-mock.jsx'));
 const { setTenantContext } = await server.ssrLoadModule('/src/lib/tenantScope.js');

@@ -4,8 +4,9 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { Star, Send, Plus, Trash2, Edit2, MessageSquare, Reply, Copy, RefreshCw, Inbox, Percent } from "lucide-react";
 import { toast } from "sonner";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { httpsCallable, regionFor } from "@/lib/callable";
-import app, { db, functions } from "@/lib/firebase";
+import { httpsCallable } from "@/lib/callable";
+import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
+import { db, functions } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,18 +58,9 @@ const STATUS_META = {
 };
 const REQUEST_TONE = { sent: "green", failed: "red", skipped: "amber" };
 
-/**
- * Public embed URL of the review widget. reviewWidget is an onRequest function, so it is served from its own
- * deploy region (us-central1 per functions/src/functionRegions.json; there is no hosting rewrite for it) and
- * must not follow VITE_FUNCTIONS_REGION, which is the default region for callables.
- */
+/** Public embed URL of the review widget: GET /v1/public/reviews/:accountId/:token.js on the VPS API (server/src/reputation). */
 function reviewWidgetUrl(accountId, token) {
-  const projectId = app.options.projectId;
-  const region = regionFor("reviewWidget");
-  const base = import.meta.env?.VITE_USE_FIREBASE_EMULATOR === "true"
-    ? `http://127.0.0.1:5001/${projectId}/${region}`
-    : `https://${region}-${projectId}.cloudfunctions.net`;
-  return `${base}/reviewWidget/${encodeURIComponent(accountId)}/${encodeURIComponent(token)}.js`;
+  return `${functionsBaseUrl()}/v1/public/reviews/${encodeURIComponent(accountId)}/${encodeURIComponent(token)}.js`;
 }
 const emptyReview = { platform: "google", rating: 5, review_text: "", reviewer_name: "", reviewer_email: "", status: "pending", review_date: localDayKey(new Date()), reply: "" };
 

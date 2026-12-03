@@ -249,7 +249,7 @@ describe('member portal: static guards', () => {
     assert.match(portalFirebase, /initializeApp\(firebaseConfig,\s*APP_NAME\)/);
     assert.match(portalFirebase, /APP_NAME = "member-portal"/);
     assert.match(portalFirebase, /getAuth\(app\)/);
-    assert.match(portalFirebase, /getFunctions\(app, region\)/);
+    assert.doesNotMatch(portalFirebase, /firebase\/functions/, 'Firebase-zero: portal calls go to the VPS');
     assert.doesNotMatch(portal, /from\s+["']@\/lib\/firebase["']/, 'MemberPortal must not import the staff auth / functions');
     assert.doesNotMatch(portal, /from\s+["']@\/lib\/callable["']/, 'callable.js routes through the staff app');
     assert.match(portal, /from\s+["']@\/lib\/portalFirebase["']/);

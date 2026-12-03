@@ -1,4 +1,4 @@
-# Inasuitcase: https://nirantarcrm.web.app
+# Inasuitcase: https://crm.inasuitcase.com
 # Public: the marketing pages, sign-up / sign-in, booking pages and published sites (/s/).
 # Private links (checkout, signing, appointments, portals, invitations) and the signed-in app are
 # kept out of search results with noindex (X-Robots-Tag and <meta name="robots">), not hidden here,
@@ -14,4 +14,4 @@ Disallow: /auth/
 Disallow: /oauth/
 Disallow: /taste/*.html$
 
-Sitemap: https://nirantarcrm.web.app/sitemap.xml
+Sitemap: https://crm.inasuitcase.com/sitemap.xml

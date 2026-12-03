@@ -6,12 +6,14 @@ import { UTM_KEYS } from "./formModel.js";
 
 const env = (typeof import.meta !== "undefined" && import.meta.env) || {};
 
-/** Base URL of the Cloud Functions. VITE_SITES_API_BASE can point at a Hosting rewrite instead. */
+/**
+ * Base URL of the public Sites endpoints on the VPS API (/sitesPublic/*, /submitForm; server/src/sites/public.js and
+ * routes/intake.js): VITE_CRM_API_URL ("/api", which Caddy also serves on customers' own domains). VITE_SITES_API_BASE
+ * overrides it. Firebase-zero: no Cloud Functions.
+ */
 export function functionsBase() {
   if (env.VITE_SITES_API_BASE) return String(env.VITE_SITES_API_BASE).replace(/\/$/, "");
-  const projectId = (env.VITE_USE_FIREBASE_EMULATOR === "true" && env.VITE_FIREBASE_PROJECT_ID) || "nirantarcrm";
-  if (env.VITE_USE_FIREBASE_EMULATOR === "true") return `http://127.0.0.1:5001/${projectId}/us-central1`;
-  return `https://${env.VITE_FUNCTIONS_REGION || "us-central1"}-${projectId}.cloudfunctions.net`;
+  return String(env.VITE_CRM_API_URL || "/api").replace(/\/+$/, "");
 }
 
 async function readJson(res) {

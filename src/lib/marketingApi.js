@@ -89,6 +89,9 @@ export async function pgReplaceMediaFile({ accountId, target, file, contentType,
 export const pgUploadFile = (accountId, area, file, onProgress, { name, contentType } = {}) =>
   sendBlob(`${acc(accountId)}/uploads`, { area, name: name || file.name || "file" }, file, contentType || file.type, onProgress);
 
+/** The caller's own profile photo: POST /v1/me/uploads (users/<uid>/..., a public link; server/src/files/routes.js). */
+export const pgUploadOwnFile = (file, { name, contentType } = {}) => sendBlob("/v1/me/uploads", { name: name || file.name || "avatar.jpg" }, file, contentType || file.type);
+
 /** Storage usage of a sub-account / an agency from the VPS file store (server/src/files/usage.js). */
 export const pgStorageUsage = (accountId) => request("GET", `${acc(accountId)}/storage-usage`);
 export const pgAgencyStorageUsage = (agencyId) => request("GET", `/v1/agencies/${enc(agencyId)}/storage-usage`);

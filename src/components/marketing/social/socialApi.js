@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { collection, query, where, onSnapshot } from "firebase/firestore";
 import { db, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
-import { appsBackendFor, socialInviteUrl, socialListPath, SOCIAL_ENTITY_TYPES } from "@/lib/appsApiModel";
+import { appsBackendFor, socialListPath, SOCIAL_ENTITY_TYPES } from "@/lib/appsApiModel";
 import { appsRequest } from "@/lib/appsApi";
 import { subscribeAccount } from "@/lib/contactsApi";
 import { apiError } from "@/lib/contactsApiModel";
@@ -25,14 +25,12 @@ export function callPlanner(op, data = {}) {
 }
 
 export async function callInvite(op, data = {}) {
-  const url = socialInviteUrl(env);
-  if (url) {
-    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op, ...data }) });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw apiError(res.status, body);
-    return body;
-  }
-  return httpsCallable(functions, "socialInvite")({ op, ...data }).then((r) => r.data);
+  // POST <api>/v1/public/social/invite on the VPS (Firebase-zero: no socialInvite function)
+  const url = `${String(env.VITE_CRM_API_URL || "/api").replace(/\/+$/, "")}/v1/public/social/invite`;
+  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op, ...data }) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw apiError(res.status, body);
+  return body;
 }
 
 /** The VPS list of one Social collection, read again when the live stream reports a social change. */

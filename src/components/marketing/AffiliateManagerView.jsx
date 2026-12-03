@@ -58,7 +58,7 @@ async function withLiveStats(list, accountId, user = null) {
       ? await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/referrals`, { query: { codes: codes.join(",") } })
       : null;
     // Referrals are counted by Firestore; the referred contacts themselves are only read when there are few.
-    const counts = onVps ? codes.map((c) => Number(vps?.counts?.[c]) || 0) : await inBatches(codes, 8, (code) => countContactsWhere(accountId, where("referred_by", "==", code)));
+    const counts = onVps ? codes.map((c) => Number(vps?.counts?.[c]) || 0) : await inBatches(codes, 8, (code) => countContactsWhere(accountId, { referred_by: code }));
     const referrals = Object.fromEntries(codes.map((code, i) => [code, counts[i]]));
     const fewReferrals = counts.reduce((a, b) => a + b, 0) <= REFERRED_MAX;
     const codeOf = new Map(); // contact id -> the code it came with

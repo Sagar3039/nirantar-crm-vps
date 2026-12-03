@@ -32,7 +32,7 @@ const server = await createServer({
   root: process.cwd(), appType: 'mpa', logLevel: 'error', clearScreen: false,
   server: { host: '127.0.0.1', port, strictPort: true, hmr: false, ws: false, fs: { strict: false } },
   resolve: { alias: [
-    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
+    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })).concat({ find: /^@\/lib\/callable$/, replacement: fileURLToPath(new URL('./callable-mock.js', import.meta.url)) }),
     { find: /^sonner$/, replacement: here('./sonner-mock.js') },
     { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },
   ] },
@@ -214,7 +214,7 @@ for (const size of [{ name: '390x844', width: 390, height: 844, mobile: true }, 
     check(`${tag} no page errors`, errors.length === 0, errors.join(' | '));
   } catch (err) {
     check(`${tag} ran to the end`, false, String(err?.message || err).slice(0, 900));
-    await shot(page, `${size.name}-FAIL`).catch(() => {});
+    await Promise.resolve(shot(page, `${size.name}-FAIL`)).catch(() => {});
   } finally {
     await context.close().catch(() => {});
   }

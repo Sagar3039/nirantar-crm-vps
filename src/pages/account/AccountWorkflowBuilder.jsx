@@ -7,7 +7,8 @@ import {
   AlertTriangle, ArrowLeft, Check, Cloud, CloudOff, Eye, FlaskConical, Info, Loader2, Minus, Pencil, Redo2, Undo2,
 } from "lucide-react";
 import { toast } from "sonner";
-import app, { auth, db, functions } from "@/lib/firebase";
+import { auth, db, functions } from "@/lib/firebase";
+import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import LockedButton from "@/components/access/LockedButton";
@@ -49,11 +50,6 @@ const TAB_IDS = new Set(TABS.map((t) => t.id));
 /** ?tab= in the URL (the workflow list links to ?tab=logs); "history" is accepted for the enrollment history. */
 const tabFromParam = (v) => (v === "history" ? "enrollment" : TAB_IDS.has(v) ? v : "builder");
 
-function functionsBaseUrl() {
-  const projectId = app.options.projectId;
-  if (import.meta.env?.VITE_USE_FIREBASE_EMULATOR === "true") return `http://127.0.0.1:5001/${projectId}/us-central1`;
-  return `https://${import.meta.env?.VITE_FUNCTIONS_REGION || "us-central1"}-${projectId}.cloudfunctions.net`;
-}
 
 /** The parts a person edits (and undo / redo restores). Counters / status / owner belong to the backend and the publish switch. */
 const editable = (w) => ({ name: w.name, description: w.description || "", triggers: w.triggers, steps: w.steps, settings: w.settings, notes: w.notes || [] });
@@ -798,7 +794,7 @@ export default function AccountWorkflowBuilder() {
         trigger={selectedTrigger}
         workflowId={workflow.id}
         lookups={lookups}
-        functionsBaseUrl={functionsBaseUrl()}
+        functionsBaseUrl={functionsBaseUrl()} /* the VPS API: src/lib/functionsBaseUrl.js */
         readOnly={readOnly}
         webhook={{
           accountId,

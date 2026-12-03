@@ -27,6 +27,7 @@ import { registerMessagingApi, registerMessagingPublic } from "./conversations/m
 import { webhookRoutes } from "./conversations/webhooks.js";
 import { phoneWebhookRoutes } from "./phone/voiceWebhooks.js";
 import { phoneRoutes } from "./phone/routes.js";
+import { agencyPhoneRoutes } from "./phone/agencyRoutes.js";
 import { createWorkflowSmsService } from "./conversations/workflowSms.js";
 import { workflowServices } from "./workflows/services.js";
 import { activityDoc } from "./conversations/model.js";
@@ -55,9 +56,11 @@ import { opportunityHistoryRoutes } from "./records/opportunityHistory.js";
 import { activityRoutes } from "./records/activities.js";
 import { taskRoutes } from "./records/tasks.js";
 import { assigneeRoutes } from "./records/assignees.js";
+import { quickNoteRoutes } from "./records/quickNotes.js";
 import { conversationStatsRoutes } from "./records/conversationStats.js";
 import { conversationEmailRoutes } from "./records/conversationEmail.js";
 import { countdownTimerPublicRoutes } from "./records/countdownTimer.js";
+import { clientHealthRoutes } from "./ops/clientHealth.js";
 import { storageUsageRoutes } from "./files/usage.js";
 import { marketingExtrasRoutes } from "./records/marketingExtras.js";
 import { contactExtraRoutes } from "./records/contactExtras.js";
@@ -273,6 +276,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   registerAppsPublic(app, { pool, config }); // documents signing page, ... (src/apps/register.js, docs/vps/APPS.md)
   registerMessagingPublic(app, { pool, cx: conversationsCx, config }); // recording audio links, MSG91 reports, trigger links
   countdownTimerPublicRoutes(app, { pool, log: (m) => app.log.warn(m) }); // countdown timer embed (src/records/countdownTimer.js)
+  clientHealthRoutes(app, { pool, log: (m) => app.log.warn(m) }); // /status page check + browser error reports (src/ops/clientHealth.js)
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 
@@ -315,6 +319,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     // recordings page, SMS provider, bulk SMS / WhatsApp, trigger links, text recovery, email identities
     registerMessagingApi(api, { pool, HttpError, guard, cx: conversationsCx, email: marketingCx.email, config });
     phoneRoutes(api, { pool, HttpError, guard, cx: conversationsCx }); // Phone System: Twilio connection, numbers, call handling
+    agencyPhoneRoutes(api, { pool, HttpError, cx: conversationsCx }); // agency default Twilio + listTwilioStatuses (src/phone/agencyRoutes.js)
+    quickNoteRoutes(api, { pool, HttpError }); // the caller's own Quick Notes (src/records/quickNotes.js)
     opportunityRoutes(api, { pool, guard, HttpError });
     apiKeyRoutes(api, { pool, identity, HttpError });
     calendarRoutes(api, { calendars, guard, HttpError });

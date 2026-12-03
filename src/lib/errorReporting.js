@@ -35,12 +35,16 @@ export const LIMITS = Object.freeze({
   url: 300,
 });
 
-/** Address of an observability endpoint (reportClientError, healthz). Both live in us-central1. */
+/**
+ * Address of an observability endpoint on the VPS API (server/src/ops/clientHealth.js; Firebase-zero, no Cloud
+ * Functions): reportClientError -> /v1/public/client-errors, systemHealth / healthz -> /v1/public/system-health.
+ * VITE_CRM_API_URL ("/api") on VITE_APP_ORIGIN when the build has one (pages on other hosts report to the CRM's host).
+ */
+const OBSERVABILITY_PATHS = { reportClientError: "/v1/public/client-errors", systemHealth: "/v1/public/system-health", healthz: "/v1/public/system-health" };
 export function endpointUrl(name, e = env) {
-  const emulator = e.VITE_USE_FIREBASE_EMULATOR === "true";
-  const projectId = e.VITE_FIREBASE_PROJECT_ID || "nirantarcrm"; // a staging build reports to its own project
-  if (emulator) return `http://127.0.0.1:5001/${projectId}/us-central1/${name}`;
-  return `https://us-central1-${projectId}.cloudfunctions.net/${name}`;
+  const api = String(e.VITE_CRM_API_URL || "/api").replace(/\/+$/, "");
+  const base = /^https?:\/\//i.test(api) ? api : `${String(e.VITE_APP_ORIGIN || "").replace(/\/+$/, "")}${api}`;
+  return `${base}${OBSERVABILITY_PATHS[name] || `/v1/public/${encodeURIComponent(name)}`}`;
 }
 
 // ---------------------------------------------------------------------------

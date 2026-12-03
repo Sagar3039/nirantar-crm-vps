@@ -231,11 +231,10 @@ test("certificateModel masks emails, takes IPs from signed events and sorts the 
 
 /* ------------------------------------------------------------------------------------------- endpoint + states */
 
-test("documentsApiBase uses us-west1, and the emulator only on localhost with the flag", () => {
-  assert.equal(documentsApiBase({}, "app.example.com"), "https://us-west1-nirantarcrm.cloudfunctions.net/documentsPublic");
-  assert.equal(documentsApiBase({ VITE_USE_FIREBASE_EMULATOR: "true", VITE_FIREBASE_PROJECT_ID: "demo-x" }, "localhost"), "http://127.0.0.1:5001/demo-x/us-west1/documentsPublic");
-  assert.equal(documentsApiBase({ VITE_USE_EMULATOR: "true" }, "127.0.0.1"), "http://127.0.0.1:5001/nirantarcrm/us-west1/documentsPublic");
-  assert.equal(documentsApiBase({ VITE_USE_FIREBASE_EMULATOR: "true" }, "crm.example.com"), "https://us-west1-nirantarcrm.cloudfunctions.net/documentsPublic");
+test("documentsApiBase is the VPS signing endpoint (Firebase-zero)", () => {
+  assert.equal(documentsApiBase({}, "app.example.com"), "/api/v1/public/documents");
+  assert.equal(documentsApiBase({ VITE_CRM_API_URL: "https://srv.example.test/api/" }, "localhost"), "https://srv.example.test/api/v1/public/documents");
+  assert.equal(documentsApiBase({ VITE_USE_FIREBASE_EMULATOR: "true" }, "crm.example.com"), "/api/v1/public/documents");
   assert.equal(documentsApiBase({ VITE_DOCUMENTS_API_BASE: "https://x.test/api/" }, "localhost"), "https://x.test/api");
 });
 

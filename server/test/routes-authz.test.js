@@ -61,6 +61,9 @@ const PUBLIC = {
   "GET /t/c/:rid/:n": "click redirect (signed recipient id, only stored links)",
   "POST /hooks/ses-events": "SNS signature + topic allowlist",
   "GET /hooks/mailbox/:provider/callback": "OAuth state signed by the API",
+  "GET /hooks/mailbox/callback": "OAuth state signed by the API (one redirect URI; provider from the state row)",
+  "GET /v1/public/system-health": "status page: database up / down only",
+  "POST /v1/public/client-errors": "browser error reports: logged only, 30/min per IP, 32 kB",
   "POST /v1/public/payments": "pay-page token",
   "POST /webhooks/sms-inbound": "Twilio signature",
   "POST /webhooks/sms-status": "Twilio signature",
@@ -147,6 +150,16 @@ const SELF = {
   "POST /v1/callables/requestAccess": "the caller asks for themselves (sub-account membership checked when one is named)",
   "POST /v1/callables/resolveAccessRequest": "only requests sent to the caller (recipients), re-checked against the sub-account",
   "GET /v1/access-requests": "pending requests sent to the caller",
+  "POST /v1/callables/listMailboxConnections": "own mailboxes",
+  "POST /v1/callables/startMailboxOAuth": "own mailbox",
+  "POST /v1/callables/setDefaultMailbox": "own mailboxes",
+  "POST /v1/callables/disconnectMailbox": "own mailbox",
+  "POST /v1/callables/listTwilioStatuses": "agency owners: their own agency's Twilio statuses only (platform admins: any)",
+  "POST /v1/me/uploads": "own profile photo under users/<uid>/",
+  "GET /v1/me/quick-notes": "own Quick Notes",
+  "POST /v1/me/quick-notes": "own Quick Notes",
+  "PATCH /v1/me/quick-notes/:id": "own Quick Notes (owner_uid = caller)",
+  "DELETE /v1/me/quick-notes/:id": "own Quick Notes (owner_uid = caller)",
 };
 
 const PARAMS = { accountId: "S1", agencyId: "A1", key: "A1", id: "x1", "*": "accounts/S1/private/x.txt" };

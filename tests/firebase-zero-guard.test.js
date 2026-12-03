@@ -1,22 +1,29 @@
 /**
- * Firebase zero (tenancy, users, admin): nothing in src/ may use Firestore, Firebase Storage or Cloud Functions except
- *   - src/lib/firebase.js (the SDK set-up; Firebase AUTHENTICATION stays, DECISIONS.md #9) and src/lib/callable.js
- *     (the callable router other modules still use),
- *   - OTHERS: files other modules still own (contacts, conversations, pipelines, calendars, sites, marketing, ...),
- *     listed so nobody adds a new one; remove a file from the list when it is clean,
- *   - MIXED: tenancy files that still call one non-tenancy callable (named), and nothing else on Firebase.
- * OWNED (tenancy, users, admin, sign-in, push, onboarding, platform pages) must be completely clean.
- * "Uses Firebase" = imports firebase/firestore | firebase/storage | firebase/functions (static or dynamic), imports
- * @/lib/callable, calls httpsCallable(...), or imports db / functions / getStorageInstance from @/lib/firebase.
+ * Firebase-zero guard (docs/vps/FIREBASE_ZERO.md, docs/vps/AUTH_ADMIN.md): Firebase is used for Authentication only.
+ *
+ *   1. No file under src/ (or the public chat widget) imports the Cloud Functions or Cloud Storage SDK or names a
+ *      cloudfunctions.net address, except src/lib/firebaseLeftovers.js (the FIREBASE_LEFTOVERS callables of ports that
+ *      have not landed yet).
+ *   2. No file under src/ uses Firestore (imports firebase/firestore, or `db` from @/lib/firebase) except
+ *      src/lib/firebase.js and OTHERS: files of modules that still read / write Firestore, listed so nobody adds a new
+ *      one. Remove a file from OTHERS when it is clean (the test says so).
+ *   3. The tenancy / users / admin / sign-in files (OWNED) are completely clean, and no auth, tenancy or push callable
+ *      is a Firebase leftover.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
+import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { FIREBASE_LEFTOVERS } from "../src/lib/callableRoutesModel.js";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const INFRA = new Set(["src/lib/callable.js", "src/lib/firebase.js"]);
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+/** path (posix, from the repo root) -> why it may still use the Functions SDK. */
+const ALLOWLIST = {
+  "src/lib/firebaseLeftovers.js": "the one place left that calls Cloud Functions: the FIREBASE_LEFTOVERS callables (platform health / affiliate, media zip)",
+};
+/** Tenancy, users, admin, sign-in, push, onboarding, platform pages: never Firestore, never a Firebase callable. */
 const OWNED = [
   "src/components/Layout.jsx",
   "src/components/PlatformLayout.jsx",
@@ -72,9 +79,8 @@ const OWNED = [
   "src/pages/platform/PlatformSubAccounts.jsx",
   "src/pages/platform/PlatformUsers.jsx"
 ];
-const MIXED = {"src/components/settings/SubAccountStaffManager.jsx": ["getTwilioNumbers"], "src/lib/agencyApi.js": ["*"], "src/lib/dataRightsApi.js": ["setRecordingLegalHold"]};
+/** Files that still use Firestore (owned by other modules). */
 const OTHERS = new Set([
-  "src/lib/conversationReadStore.js",
   "src/components/Dialer.jsx",
   "src/components/DialerTabs.jsx",
   "src/components/QuickNotesWidget.jsx",
@@ -82,12 +88,7 @@ const OTHERS = new Set([
   "src/components/automation/actionFields/ActionExtras.jsx",
   "src/components/automation/actionFields/shared.jsx",
   "src/components/automation/list/workflowData.js",
-  "src/components/automation/panels.jsx",
   "src/components/automation/useWorkflowLookups.js",
-  "src/components/calendar/bookingApi.js",
-  "src/components/contacts/BulkEmailModal.jsx",
-  "src/components/contacts/BulkTagModal.jsx",
-  "src/components/contacts/tabs/BulkActionsView.jsx",
   "src/components/contacts/tabs/CompaniesView.jsx",
   "src/components/conversations/AiSuggestions.jsx",
   "src/components/conversations/ContactChannels.jsx",
@@ -104,156 +105,131 @@ const OTHERS = new Set([
   "src/components/marketing/AffiliateManagerView.jsx",
   "src/components/marketing/BrandBoardsView.jsx",
   "src/components/marketing/CampaignEditorDialog.jsx",
-  "src/components/marketing/CampaignStatsDialog.jsx",
   "src/components/marketing/CampaignsManagementView.jsx",
   "src/components/marketing/EmailStatisticsView.jsx",
   "src/components/marketing/EmailTemplatesView.jsx",
   "src/components/marketing/MarketingProspectingView.jsx",
-  "src/components/marketing/ai/AiSuggestionCard.jsx",
   "src/components/marketing/media/mediaApi.js",
   "src/components/marketing/media/useMediaLibrary.js",
   "src/components/marketing/memberships/membershipsApi.js",
-  "src/components/marketing/reporting/reportApi.js",
   "src/components/marketing/social/socialApi.js",
-  "src/components/pipeline/CustomizeCardDrawer.jsx",
-  "src/components/pipeline/ForecastTab.jsx",
-  "src/components/pipeline/ImportOpportunitiesModal.jsx",
-  "src/components/pipeline/PipelineBoard.jsx",
-  "src/components/pipeline/PipelineManagerModal.jsx",
-  "src/components/pipeline/board/SavedViews.jsx",
-  "src/components/pipeline/board/useBoardData.js",
-  "src/components/pipeline/board/useCardSignals.js",
-  "src/components/pipeline/card/useCardConfig.js",
-  "src/components/pipeline/manage/importRunner.js",
-  "src/components/pipeline/manage/pipelineAdmin.js",
-  "src/components/pipeline/modal/ContactOpportunities.jsx",
-  "src/components/pipeline/modal/records.js",
   "src/components/search/GlobalSearchModal.jsx",
   "src/components/search/NavSearchBar.jsx",
-  "src/components/settings/CalendarSettingsTab.jsx",
   "src/components/settings/ImportDataSection.jsx",
-  "src/components/settings/SubAccountPhoneSystem.jsx",
-  "src/components/settings/calendar/CalendarEditorDialog.jsx",
-  "src/components/settings/integrations/MetaConnect.jsx",
-  "src/components/settings/integrations/leadAdsApi.js",
   "src/components/settings/subaccount/ChatWidgetSettings.jsx",
-  "src/components/settings/subaccount/PipelinesSettings.jsx",
   "src/components/settings/subaccount/UrlRedirects.jsx",
-  "src/components/settings/subaccount/api.js",
   "src/components/sites/FormBuilder.jsx",
   "src/components/sites/FormSubmissions.jsx",
   "src/components/sites/SiteEditor.jsx",
-  "src/hooks/useAccountTags.js",
-  "src/hooks/useConversationSender.js",
   "src/lib/accountDocs.js",
-  "src/lib/accountStats.js",
   "src/lib/accountStore.js",
-  "src/lib/billingApi.js",
-  "src/lib/bulkActions.js",
-  "src/lib/bulkMessagingApi.js",
-  "src/lib/calendarSyncApi.js",
-  "src/lib/calendarsStore.js",
-  "src/lib/contactsData.js",
-  "src/lib/contactsServer.js",
-  "src/lib/contactsWrite.js",
-  "src/lib/conversationMessaging.js",
-  "src/lib/conversationsApi.js",
-  "src/lib/crmApi.js",
-  "src/lib/emailService.js",
-  "src/lib/firestoreCrud.js",
-  "src/lib/mailboxService.js",
+  "src/lib/conversationReadStore.js",
   "src/lib/messageInfo.js",
-  "src/lib/pipelineOps.js",
-  "src/lib/portalFirebase.js",
   "src/lib/recordingService.js",
-  "src/lib/recycleBinApi.js",
   "src/lib/scopedContacts.js",
-  "src/lib/serverImport.js",
-  "src/lib/smsProviderApi.js",
-  "src/lib/storageUpload.js",
   "src/lib/tenantScope.js",
-  "src/lib/twilioCredentialsService.js",
   "src/lib/useConversationState.js",
   "src/lib/vpsRecords.js",
-  "src/lib/whatsappApi.js",
-  "src/lib/workflowEnrollApi.js",
-  "src/lib/workflowsApi.js",
   "src/lib/workflowsStore.js",
   "src/pages/Dashboard.jsx",
   "src/pages/account/AccountAIAgents.jsx",
-  "src/pages/account/AccountCalendars.jsx",
-  "src/pages/account/AccountContacts.jsx",
-  "src/pages/account/AccountDashboard.jsx",
   "src/pages/account/AccountReputation.jsx",
   "src/pages/account/AccountSettings.jsx",
   "src/pages/account/AccountSites.jsx",
   "src/pages/account/AccountWorkflowBuilder.jsx",
-  "src/pages/account/ContactDetail.jsx",
   "src/pages/account/Conversations.jsx",
   "src/pages/account/Launchpad.jsx",
   "src/utils/csvHelper.js",
   "src/utils/versionHistory.js"
 ]);
 
-const RULES = [
-  [/from\s+["']firebase\/(firestore|storage|functions)["']/, "imports firebase/$1"],
-  [/import\(\s*["']firebase\/(firestore|storage|functions)["']\s*\)/, "loads firebase/$1"],
-  [/from\s+["']@\/lib\/callable["']/, "imports @/lib/callable"],
-  [/bhttpsCallable\s*\(/, "calls httpsCallable"],
-  [/import\s*\{[^}]*\b(db|functions|functionsEast|getStorageInstance)\b[^}]*\}\s*from\s+["']@\/lib\/firebase["']/, "imports $1 from @/lib/firebase"],
-];
+const SDK_IMPORT = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']firebase\/(functions|storage)["']/;
+const FUNCTIONS_HOST = /cloudfunctions\.net/;
+const FIRESTORE_IMPORT = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']firebase\/firestore["']/;
+const DB_IMPORT = /import\s*\{[^}]*\bdb\b[^}]*\}\s*from\s*["']@\/lib\/firebase["']/;
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
-function findings(file) {
-  const src = stripComments(fs.readFileSync(path.join(ROOT, file), "utf8"));
+
+function files(dir) {
   const out = [];
-  for (const [re, label] of RULES) {
-    const m = re.exec(src);
-    if (m) out.push(label.replace("$1", m[1] || ""));
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...files(p));
+    else if (/\.(m?js|jsx|ts|tsx|html)$/.test(name)) out.push(p);
   }
   return out;
 }
-function walk(dir, acc = []) {
-  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
-    const rel = `${dir}/${e.name}`;
-    if (e.isDirectory()) walk(rel, acc);
-    else if (/\.(jsx?|mjs|tsx?)$/.test(e.name)) acc.push(rel);
-  }
-  return acc;
-}
+const rel = (f) => relative(ROOT, f).split(sep).join("/");
+const usesFirestore = (text) => { const s = stripComments(text); return FIRESTORE_IMPORT.test(s) || DB_IMPORT.test(s); };
 
-test("tenancy / users / admin files never use Firestore, Storage or Cloud Functions", () => {
+test("no src/ file uses Cloud Functions, Cloud Storage or a cloudfunctions.net address", () => {
+  const bad = [];
+  for (const f of [...files(join(ROOT, "src")), ...files(join(ROOT, "public", "widget"))]) {
+    const r = rel(f);
+    if (ALLOWLIST[r]) continue;
+    const text = readFileSync(f, "utf8");
+    const m = SDK_IMPORT.exec(text);
+    if (m) bad.push(`${r}: imports firebase/${m[1]}`);
+    if (FUNCTIONS_HOST.test(text)) bad.push(`${r}: names a cloudfunctions.net address`);
+  }
+  assert.deepEqual(bad, [], `Firebase is for sign-in only; serve these from the VPS API:\n${bad.join("\n")}`);
+});
+
+test("the allowlist names files that exist and still need it", () => {
+  for (const r of Object.keys(ALLOWLIST)) {
+    const text = readFileSync(join(ROOT, r), "utf8");
+    assert.ok(SDK_IMPORT.test(text) || FUNCTIONS_HOST.test(text), `${r} no longer needs its allowlist entry: remove it`);
+  }
+  if (!Object.keys(FIREBASE_LEFTOVERS).length) assert.fail("FIREBASE_LEFTOVERS is empty: delete src/lib/firebaseLeftovers.js and its allowlist entry");
+});
+
+test("the callables of the Firebase-zero ports are never Firebase leftovers", () => {
+  const ported = [
+    "dispatchCampaign", "getCampaignStats", "sendCampaignTest", "sendTemplateTest", "sendTestEmail",
+    "startMailboxOAuth", "disconnectMailbox", "listMailboxConnections", "setDefaultMailbox", "socialInvite", "publishSite", "unpublishSite",
+    "getTwilioNumbers", "listTwilioStatuses", "platformEmail", "getStorageUsage", "recomputeContactScores",
+    "bulkJobs", "contactsQuery", "controlBulkAction", "startBulkMessage", "sendBulkTestEmail",
+    "crmListAssignees", "mergeContacts", "migrateOpportunities", "crmListContactPayments", "sendEmail",
+    // tenancy / sign-in / push (server/src/admin)
+    "authConfig", "authEmail", "passwordReset", "requestPasswordReset", "bootstrapFirstAdmin", "sendOtp", "verifyOtp", "linkPhoneNumber",
+    "revokeMySessions", "pushDevice", "saas", "snapshots", "createSubAccount", "ensureUserProfile", "listUsers", "setUserStatus",
+  ];
+  for (const name of ported) assert.equal(Object.hasOwn(FIREBASE_LEFTOVERS, name), false, name);
+  const owners = new Set(Object.values(FIREBASE_LEFTOVERS));
+  for (const o of owners) assert.ok(["platform", "media", "push"].includes(o), `unknown owner ${o}`);
+});
+
+test("Firebase Storage and Functions are gone from the web app's Firebase setup", () => {
+  const fb = readFileSync(join(ROOT, "src/lib/firebase.js"), "utf8");
+  assert.equal(/storageBucket|getStorageInstance|getFunctions/.test(fb), false);
+});
+
+test("tenancy / users / admin files never use Firestore", () => {
   const bad = [];
   for (const f of OWNED) {
-    assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} is listed but does not exist`);
-    const x = findings(f);
-    if (x.length) bad.push(`${f}: ${x.join(", ")}`);
+    assert.ok(existsSync(join(ROOT, f)), `${f} is listed but does not exist`);
+    if (usesFirestore(readFileSync(join(ROOT, f), "utf8"))) bad.push(f);
   }
   assert.deepEqual(bad, [], bad.join("\n"));
 });
 
-test("mixed files call only their named non-tenancy callables on Firebase", () => {
-  for (const [f, names] of Object.entries(MIXED)) {
-    const src = stripComments(fs.readFileSync(path.join(ROOT, f), "utf8"));
-    assert.ok(!/firebase\/(firestore|storage)/.test(src), `${f} uses Firestore / Storage`);
-    if (names.includes("*")) continue;
-    for (const m of src.matchAll(/httpsCallable\(\s*functions\s*,\s*["'](\w+)["']/g)) assert.ok(names.includes(m[1]), `${f} calls ${m[1]} on Firebase`);
-  }
-});
-
-test("no NEW file under src/ uses Firestore, Storage or Cloud Functions", () => {
+test("no NEW file under src/ uses Firestore; OTHERS lists only files that still do", () => {
   const bad = [];
-  for (const f of walk("src")) {
-    if (INFRA.has(f) || OTHERS.has(f) || MIXED[f]) continue;
-    const x = findings(f);
-    if (x.length) bad.push(`${f}: ${x.join(", ")}`);
+  const stale = [];
+  for (const f of files(join(ROOT, "src"))) {
+    const r = rel(f);
+    if (r === "src/lib/firebase.js") continue;
+    const uses = usesFirestore(readFileSync(f, "utf8"));
+    if (uses && !OTHERS.has(r)) bad.push(r);
+    if (!uses && OTHERS.has(r)) stale.push(r);
   }
-  assert.deepEqual(bad, [], `Firebase (other than Authentication) is used here; move it to the VPS API:\n${bad.join("\n")}`);
+  assert.deepEqual(bad, [], `Firestore is used here; move it to the VPS API:\n${bad.join("\n")}`);
+  assert.deepEqual(stale, [], `these no longer use Firestore: remove them from OTHERS\n${stale.join("\n")}`);
 });
 
 test("the tenancy callables of the browser all exist on the VPS", () => {
-  const server = fs.readFileSync(path.join(ROOT, "server/src/admin/register.js"), "utf8");
+  const server = readFileSync(join(ROOT, "server/src/admin/register.js"), "utf8");
   const names = new Set();
-  for (const f of OWNED) for (const m of fs.readFileSync(path.join(ROOT, f), "utf8").matchAll(/(?:vpsCallable|callVps)\(\s*["'](\w+)["']/g)) names.add(m[1]);
+  for (const f of OWNED) for (const m of readFileSync(join(ROOT, f), "utf8").matchAll(/(?:vpsCallable|callVps)\(\s*["'](\w+)["']/g)) names.add(m[1]);
   const missing = [...names].filter((n) => !server.includes(n) && !["support", "ideas"].includes(n));
   assert.deepEqual(missing, []);
 });

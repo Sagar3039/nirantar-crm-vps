@@ -7,7 +7,7 @@
  *     dir, the fake transport, a test SNS topic); config.emailFetch: the fetch of a workspace's own SES / SendGrid
  *     account (src/email/ownProviders.js, keys sealed with CREDENTIALS_KEY)
  *   marketingPublicRoutes(app, ...)   GET /v1/files/*, /t/o, /t/c, /unsubscribe, POST /hooks/ses-events, mailbox callback
- *   marketingApiRoutes(api, ...)      /v1 files + media + email + mailboxes (signed in)
+ *   marketingApiRoutes(api, ...)      /v1 files + media + email + mailboxes (+ their callables) + platformEmail (signed in)
  *   startEmailWorker({ pool, connect, log })   the dispatcher (campaigns, bulk email, staff notification emails), the
  *                                    workflow "email" + "templates" services, the mailbox sync skeleton when enabled
  */
@@ -23,6 +23,8 @@ import { createEmailDispatcher } from "./dispatcher.js";
 import { createMailboxSync, mailboxCallbackRoutes, mailboxConfig, mailboxRoutes } from "./mailbox.js";
 import { registerWorkflowService } from "../workflows/services.js";
 import { snsDeps } from "./events.js";
+import { activeCaller } from "../admin/people.js";
+import { platformEmailRoutes } from "./platformEmail.js";
 
 export function createMarketingContext({ pool, config = {}, env = process.env }) {
   const files = { ...filesConfig(env, { publicApiUrl: config.publicApiUrl, streamSecret: config.streamSecret }), ...(config.files || {}) };
@@ -30,7 +32,7 @@ export function createMarketingContext({ pool, config = {}, env = process.env })
   const box = createSecretBox(config.credentialsKey || env.CREDENTIALS_KEY || "", { oldKeys: [config.credentialsKeyOld || env.CREDENTIALS_KEY_OLD].filter(Boolean) });
   const ownProviders = createOwnProviders(pool, { box, fetchImpl: config.emailFetch || fetch });
   const email = createEmailService({ pool, transport, files, env: { ...env, ...(config.emailEnv || {}) }, ownProviders });
-  return { files, email, ownProviders, apiUrl: files.publicApiUrl, ses: config.ses || sesEventsConfig(env), snsDeps: config.snsDeps || snsDeps, mailbox: config.mailbox || mailboxConfig(env), mailboxFetch: config.mailboxFetch || fetch };
+  return { files, email, transport, env, ownProviders, apiUrl: files.publicApiUrl, ses: config.ses || sesEventsConfig(env), snsDeps: config.snsDeps || snsDeps, mailbox: config.mailbox || mailboxConfig(env), mailboxFetch: config.mailboxFetch || fetch };
 }
 
 /** Email templates for workflow email steps (services.templates). Other kinds (SMS) are not on this module. */
@@ -59,7 +61,15 @@ export function marketingPublicRoutes(app, { pool, identity, guard, HttpError, c
 export function marketingApiRoutes(api, { pool, guard, HttpError, cx }) {
   fileApiRoutes(api, { pool, guard, HttpError, cfg: cx.files });
   emailRoutes(api, { pool, guard, HttpError, email: cx.email, apiUrl: cx.apiUrl, files: cx.files });
-  mailboxRoutes(api, { pool, HttpError, cfg: cx.mailbox });
+  // the mailbox callables need an approved, active person (Firebase guard.requireActiveUser)
+  const activeUser = async (req) => {
+    try { return await activeCaller(pool, req); } catch (err) {
+      if (err?.code && !err.statusCode) throw new HttpError(err.code === "unauthenticated" ? 401 : 403, err.code, err.message);
+      throw err;
+    }
+  };
+  mailboxRoutes(api, { pool, HttpError, cfg: cx.mailbox, activeUser, fetchImpl: cx.mailboxFetch });
+  platformEmailRoutes(api, { pool, HttpError, transport: cx.transport || null, env: cx.env || process.env }); // Platform Settings > Email
 }
 
 export async function startEmailWorker({ pool, connect, config = {}, log = () => {} }) {

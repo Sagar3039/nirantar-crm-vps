@@ -1,6 +1,6 @@
 /**
- * Sends the rows of a file import to the server job that runs it (functions/src/lib/rowUpload.js: opportunity and
- * company imports; contact imports have their own flow in backgroundImport.js). The browser only sends the rows -
+ * Sends the rows of a file import to the server job that runs it (the VPS API: opportunity, company and members
+ * imports; contact imports have their own flow in backgroundImport.js). The browser only sends the rows -
  * parts of PART_ROWS, a few at a time, retried when the connection drops - then the server does the work: closing
  * the tab, going offline or switching sub-accounts no longer stops it. Only while the rows are being sent does the
  * browser ask before the tab is closed (nothing is saved until every part arrived).
@@ -8,18 +8,14 @@
  *   const { actionId } = await sendImportToServer({ accountId, kind: "opp_import", start: {...}, rows, onSent });
  *   const final = await followBulkAction(actionId, onUpdate);   // src/lib/bulkActions.js
  */
-import { functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
 import { runPool, withRetry } from "@/lib/importRun";
 import { importTransport } from "@/lib/contactsWrite";
-import { membersImportTransport, usesPgMemberships } from "@/lib/sitesApi";
-import { oppImportTransport, usesPgOpportunities } from "@/lib/opportunitiesApi";
+import { membersImportTransport } from "@/lib/sitesApi";
+import { oppImportTransport } from "@/lib/opportunitiesApi";
 
 const PART_ROWS = 1000;
 const PART_BYTES = 900 * 1000;
 const UPLOADS_IN_FLIGHT = 3;
-
-const call = async (data) => (await httpsCallable(functions, "bulkJobs")(data)).data;
 
 /** The rows in parts of at most PART_ROWS rows and PART_BYTES of JSON. */
 export function partsOf(rows) {
@@ -67,14 +63,10 @@ function holdTab() {
 export async function sendImportToServer({ accountId, kind, start, rows, onSent = null, shouldStop = null }) {
   const release = holdTab();
   let actionId = null;
-  // Company, members and opportunity imports of a sub-account on PostgreSQL go to the VPS API; the others to bulkJobs.
-  const t = kind === "company_import" ? importTransport(accountId, "companies") : kind === "members_import" && usesPgMemberships(accountId) ? membersImportTransport(accountId)
-    : kind === "opp_import" && usesPgOpportunities(accountId) ? oppImportTransport(accountId) : {
-    start: (data) => call({ action: `${kind}_start`, accountId, ...data }),
-    rows: (id, part, rows) => call({ action: `${kind}_rows`, accountId, actionId: id, part, rows }),
-    commit: (id, parts) => call({ action: `${kind}_commit`, accountId, actionId: id, parts }),
-    cancel: (id) => httpsCallable(functions, "controlBulkAction")({ accountId, actionId: id, op: "cancel" }),
-  };
+  // Company, members and opportunity imports: the VPS API job transports (Firebase-zero: no bulkJobs callable).
+  const t = kind === "company_import" ? importTransport(accountId, "companies") : kind === "members_import" ? membersImportTransport(accountId)
+    : kind === "opp_import" ? oppImportTransport(accountId) : null;
+  if (!t) throw new Error(`Unknown import kind: ${kind}`);
   try {
     const started = await t.start(start);
     actionId = started.actionId;

@@ -50,8 +50,8 @@ const VPS_AREAS = { branding: false, staff: false, documents: false, conversatio
 
 /**
  * accounts/<a>/<area>/[<folder>/]<name> of a sub-account on the VPS -> { accountId, area, name } for
- * POST /v1/accounts/:a/uploads, else null (Firebase Storage). users/<uid>/... (profile photos) stays on Firebase
- * Storage with the user profile.
+ * POST /v1/accounts/:a/uploads, else null. users/<uid>/... (profile photos) goes to POST /v1/me/uploads instead
+ * (src/lib/storageUpload.js).
  */
 export function vpsUploadTarget(path, onVps) {
   const parts = String(path || "").split("/");

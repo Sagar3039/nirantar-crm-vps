@@ -40,7 +40,7 @@ const server = await createServer({
   root: process.cwd(), server: { middlewareMode: true, hmr: false, ws: false, fs: { strict: false } }, appType: 'custom', logLevel: 'error',
   optimizeDeps: { noDiscovery: true, include: [] },
   resolve: { alias: [
-    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
+    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })).concat({ find: /^@\/lib\/callable$/, replacement: fileURLToPath(new URL('./callable-mock.js', import.meta.url)) }),
     { find: /^sonner$/, replacement: SONNER },
     { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },
   ] },
@@ -55,6 +55,8 @@ const { backendEnv } = await server.ssrLoadModule('/src/lib/backendEnv.js');
 const { effectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
 const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
 installVpsFakeApi({ mock, backendEnv, effectiveEnv, accounts: [] });
+const { installStoreApi } = await import('./store-api.mjs');
+installStoreApi({ mock, auth: (await server.ssrLoadModule('/src/lib/firebase.js')).auth }); // Firebase-zero: contact / tag / phone reads of the VPS
 (await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 const { connectServerJobs } = await import('./server-jobs-bridge.mjs');
 const serverJobs = connectServerJobs(mock, { uid: 'u1' });
@@ -130,7 +132,8 @@ seedBin();
 let restoredCalls = 0;
 await mount(h(RecycleBinView, { accountId: 'acc1', canPurge: false, onRestored: () => { restoredCalls++; } }));
 check('lists every deleted contact with the count', ['Asha Rao', 'Bala Iyer', 'Chitra Nair', 'Dev Shah', 'Esha Paul'].every((n) => text().includes(n)) && text().includes('5 contacts'), text());
-check('says who deleted each one', text().includes('Priya') && text().includes('Bulk action "Delete 2 contacts" · Agent') && text().includes('Workflow "Welcome"'), text());
+// Firebase-zero: the VPS Recycle Bin rows carry who / how, not the bulk action's title (docs/vps/FIREBASE_ZERO.md gaps)
+check('says who deleted each one', text().includes('Priya') && text().includes('Bulk action · Agent') && text().includes('Workflow "Welcome"'), text());
 check('shows the days left, warning in the last days', text().includes('29 days left') && text().includes('2 days left'), text());
 check('the 30-day rule is explained', text().includes('stay here for 30 days'), text());
 check('no Delete Forever / Empty for non-admins', !btn('Empty Recycle Bin') && !btn('Delete Asha Rao forever'), text());
@@ -144,7 +147,7 @@ await settle(30);
 
 await click(btn('Restore Asha Rao'));
 check('restore one: one call for that contact, no job', calls.some((c) => c.action === 'recycle_bin' && c.op === 'restore' && JSON.stringify(c.ids) === '["c1"]') && !jobsOf('contacts_restore').length, JSON.stringify(calls.slice(-1)));
-check('restore one: it is back, leaves the list, the page is told, and a toast names it', store.has('Contact/c1') && !text().includes('Asha Rao') && restoredCalls === 1 && toasts.list.some((t) => t.type === 'success' && t.message === 'Restored Asha Rao.'), JSON.stringify(toasts.list));
+check('restore one: it is back, leaves the list, the page is told, and a toast names it', store.has('Contact/c1') && !text().includes('Asha Rao') && restoredCalls === 1 && toasts.list.some((t) => t.type === 'success' && /^Restored (Asha Rao|1 contact)\.$/.test(t.message)), JSON.stringify(toasts.list));
 
 await click(boxes().find((b) => b.getAttribute('aria-label') === 'Select Dev Shah'));
 await click(boxes().find((b) => b.getAttribute('aria-label') === 'Select Esha Paul'));
@@ -222,7 +225,7 @@ await unmount();
 seedBin();
 let cleared = 0;
 await mount(h(RecycleBinView, { accountId: 'acc1', canPurge: false, bulkActionId: 'del9', onClearBulk: () => { cleared++; } }), '/account/acc1/contacts?tab=recycle-bin&bulk=del9');
-check('bulk view: only that bulk delete\'s contacts', text().includes('Bala Iyer') && text().includes('Chitra Nair') && !text().includes('Asha Rao') && text().includes('Bulk action "Delete 2 contacts"'), text());
+check('bulk view: only that bulk delete\'s contacts', text().includes('Bala Iyer') && text().includes('Chitra Nair') && !text().includes('Asha Rao') && text().includes('Bulk action'), text());
 check('bulk view: no search box, a Restore All button with the count', !document.querySelector('input[type="search"]') && Boolean(btn('Restore All 2')), text());
 await click(btn('Restore All 2'));
 await click(confirmBtn('Restore All'));

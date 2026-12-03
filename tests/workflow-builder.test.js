@@ -119,7 +119,7 @@ describe('validation', () => {
     const a = M.createTrigger('inbound_webhook'); const b = M.createTrigger('inbound_webhook');
     assert.match(a.config.webhook_secret, /^[0-9a-f]{36}$/);
     assert.notEqual(a.config.webhook_secret, b.config.webhook_secret);
-    assert.equal(M.buildWebhookUrl('https://x.net/', 'wf1', 's3'), 'https://x.net/automationWebhook/wf1/s3');
+    assert.equal(M.buildWebhookUrl('https://x.net/', 'wf1', 's3'), 'https://x.net/v1/hooks/workflows/wf1/s3');
   });
   it('every starter template is valid once its choices (message, email, recipients, team member, trigger link) are made', () => {
     for (const t of WORKFLOW_TEMPLATES) {
