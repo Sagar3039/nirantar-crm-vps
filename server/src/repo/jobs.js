@@ -63,6 +63,27 @@ export function jobDoc(row) {
     cancellable: running,
     ...(row.cancel_requested_at ? { cancel_requested_at: iso(row.cancel_requested_at) } : {}),
     ...(row.last_error ? { last_error: row.last_error } : {}),
+    ...(String(row.type || "").startsWith("send_") ? messagingFields(row, running || row.status === "paused") : {}),
+  };
+}
+
+/**
+ * Bulk SMS / WhatsApp / email: what the Bulk Actions tab shows for a message job (bulkActionModel.normalizeAction reads
+ * these top-level fields): channel, mode and schedule (sub-account time zone), next batch time, batch progress,
+ * why it is paused, the consent, the content.
+ */
+function messagingFields(row, running) {
+  const p = row.params || {};
+  return {
+    channel: p.channel || null,
+    mode: p.mode || null,
+    schedule: p.schedule_raw || null,
+    ...(running && row.run_after ? { next_run_at: iso(row.run_after) } : {}),
+    ...(p.batch_progress ? { batch_progress: p.batch_progress } : {}),
+    ...(p.paused_reason ? { paused_reason: p.paused_reason } : {}),
+    ...(p.consent ? { consent: p.consent } : {}),
+    content: p.content || null,
+    action_name: p.action_name || row.title,
   };
 }
 

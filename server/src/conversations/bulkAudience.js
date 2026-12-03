@@ -202,6 +202,45 @@ export async function insertEmailAudience(db, { jobId, accountId, selection, pla
   return rows[0];
 }
 
+/**
+ * A paused job's new schedule ("Edit Schedule"): its waiting recipients get new batches and send times from `plan`, in
+ * the order they were going to go (SMS / WhatsApp: the job items' order). Batches already started keep their numbers;
+ * the new ones follow them. -> the number of waiting recipients.
+ */
+export async function replanPending(db, { jobId, accountId, plan, sched, channel }) {
+  const drip = sched.mode === "drip";
+  const values = [jobId];
+  const runs = `$${values.push(plan.runs.map((t) => new Date(t).toISOString()))}`;
+  const size = drip ? `$${values.push(Math.max(1, Number(sched.batch_size) || 1))}::int` : null;
+  const { rows: b } = await db.query("SELECT coalesce(max(n), 0)::int AS n FROM bulk_action_batches WHERE job_id = $1 AND started_at IS NOT NULL", [jobId]);
+  const base = channel === "email" ? 0 : b[0].n;
+  const slot = slotSql({ runs, size }, { drip, flat: channel === "email" ? 1 : 0 });
+  const order = channel === "email"
+    ? "SELECT r.id, row_number() OVER (ORDER BY r.batch, r.send_after, r.id) AS rank FROM campaign_recipients r WHERE r.campaign_id = $1 AND r.status = 'pending'"
+    : `SELECT r.id, row_number() OVER (ORDER BY i.seq) AS rank FROM campaign_recipients r
+         JOIN job_items i ON i.job_id = r.campaign_id AND i.data ->> 'rid' = r.id
+        WHERE r.campaign_id = $1 AND r.status = 'pending' AND i.seq > (SELECT cursor FROM jobs WHERE id = $1)`;
+  const { rowCount } = await db.query(
+    `WITH e AS (${order})
+     UPDATE campaign_recipients r SET batch = ${drip ? `${slot.batch} + ${base}` : slot.batch}, send_after = ${slot.at}, updated_at = now()
+       FROM e WHERE r.id = e.id`,
+    values,
+  );
+  if (channel !== "email") {
+    await db.query("DELETE FROM bulk_action_batches WHERE job_id = $1 AND started_at IS NULL", [jobId]);
+    if (drip) {
+      await db.query(
+        `INSERT INTO bulk_action_batches (id, job_id, sub_account_id, n, slot_at, size)
+         SELECT $1 || '_b' || batch, $1, $2, batch, min(send_after), count(*)::int FROM campaign_recipients
+          WHERE campaign_id = $1 AND status = 'pending' GROUP BY batch
+         ON CONFLICT (id) DO UPDATE SET slot_at = EXCLUDED.slot_at, size = bulk_action_batches.size + EXCLUDED.size, finished_at = NULL, updated_at = now()`,
+        [jobId, accountId],
+      );
+    }
+  }
+  return rowCount;
+}
+
 /** The first `limit` skipped recipients of a job as problems for the Bulk Actions drawer (outcome "skipped"). */
 export async function skippedSample(db, jobId, labels, limit = 200) {
   const { rows } = await db.query(

@@ -32,6 +32,7 @@ import { AudienceError, BULK_MAX_RECIPIENTS, SKIP_LABELS, buildCampaignAudience,
 import { SelectionError, audienceCounts, describeSkips, insertEmailAudience, readSelection, skippedSample } from "../conversations/bulkAudience.js";
 import { addSuppression } from "./events.js";
 import { jobDoc } from "../repo/jobs.js";
+import { rescheduleJob } from "../conversations/bulk.js";
 
 const iso = (v) => (v instanceof Date ? v.toISOString() : v ?? null);
 const COUNTERS = ["total_recipients", "sent_count", "failed_count", "skipped_count", "delivered_count", "open_count", "click_count", "bounce_count", "hard_bounce_count", "spam_count", "unsubscribe_count"];
@@ -507,7 +508,11 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
           [j.id, stats, JSON.stringify(errors), errors.length, rowCount, ctx.uid],
         )).rows[0];
       }
-      throw new HttpError(400, "invalid-argument", "op must be pause, resume, run_now, cancel or retry_failed.");
+      if (op === "update_schedule") {
+        need(j.status === "paused", 409, "failed-precondition", "Pause the action before changing its schedule.");
+        return rescheduleJob(db, { ctx, job: j, raw: req.body?.schedule, HttpError });
+      }
+      throw new HttpError(400, "invalid-argument", "op must be pause, resume, run_now, cancel, retry_failed or update_schedule.");
     });
     return { success: true, job: jobDoc(row) };
   });

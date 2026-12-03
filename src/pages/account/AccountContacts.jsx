@@ -64,7 +64,7 @@ import { stripServerContactFields, toMillis } from "@/lib/lastActivity";
 import { SMALL_ACCOUNT_MAX, countContacts, findContactsByKeys, forgetContactCount, latestActivities, loadAccountContacts } from "@/lib/contactsData";
 import { filterContacts, sortContacts } from "@/lib/contactListLocal";
 import { serverSpec } from "@/lib/contactListQuery";
-import { fetchCompactContacts, fetchFullContacts, queryContactFacets, queryContactIds, warmContacts } from "@/lib/contactsServer";
+import { fetchFullContacts, queryContactFacets, warmContacts } from "@/lib/contactsServer";
 import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
 import { pgSelectAll, usesPostgres } from "@/lib/contactsApi";
@@ -688,31 +688,16 @@ export default function AccountContacts() {
   // VPS "Select All N": the list's filter, kept with the exact id list it produced (any change of selection drops it),
   // so bulk SMS / email send the filter and the server works the recipients out (never 170,000 contacts in the tab).
   const [selectAllFilter, setSelectAllFilter] = useState(null);
-  const pgBulk = usesPostgres(accountId);
+  const pgBulk = true; // every sub-account is on the VPS (Firebase is sign-in only)
   const bulkSelection = pgBulk && selected.length
     ? { contactIds: selected, filters: selectAllFilter && selectAllFilter.ids === selected ? selectAllFilter.filters : null, total: selected.length }
     : null;
 
   /** The selected contacts with the details a dialog needs (phone, email, Do Not Disturb); null when they can't be had. */
-  const loadSelectedContacts = async (max, what) => {
+  const loadSelectedContacts = async () => {
     if (selectedContacts.length === selected.length) return selectedContacts;
-    // VPS: the dialog asks the server who can receive it (bulkSelection); the rows on screen are enough for its preview.
-    if (pgBulk) return selectedContacts;
-    if (fetchedSelection && fetchedSelection.length) return fetchedSelection;
-    if (selected.length > max) {
-      toast.error(`${what} can include at most ${max.toLocaleString()} contacts at a time (${selected.length.toLocaleString()} are selected). Filter the list or select fewer.`);
-      return null;
-    }
-    const id = toast.loading(`Getting ${selected.length.toLocaleString()} selected contacts…`);
-    try {
-      const rows = await fetchCompactContacts(accountId, { ids: selected });
-      toast.dismiss(id);
-      setFetchedSelection(rows);
-      return rows;
-    } catch (err) {
-      toast.error(err?.message || "The selected contacts could not be loaded.", { id });
-      return null;
-    }
+    // The dialog asks the server who can receive it (bulkSelection); the rows on screen are enough for its preview.
+    return selectedContacts;
   };
 
   const toggleSelect = (id) => {
@@ -743,19 +728,12 @@ export default function AccountContacts() {
     if (selectingAll) return;
     setSelectingAll(true);
     try {
-      if (pgBulk) {
-        // VPS: every id of the filtered list from the API (never the Firebase contactsQuery callable)
-        const all = await pgSelectAll(accountId, listSpec);
-        setSelected(all.ids);
-        setSelectAllFilter(all.filters ? { ids: all.ids, filters: all.filters } : null);
-        setSelectAllAcrossPages(true);
-        if (all.ids.length < all.total) toast.warning(`The first ${all.ids.length.toLocaleString()} of ${all.total.toLocaleString()} contacts are selected.`);
-        return;
-      }
-      const { ids = [], total = 0 } = largeList.plan?.kind === "ids" ? { ids: largeList.plan.ids, total: largeList.plan.ids.length } : await queryContactIds(accountId, serverSpec(listSpec));
-      setSelected(ids);
+      // every id of the filtered list from the VPS API (the Firebase contactsQuery callable is gone)
+      const all = await pgSelectAll(accountId, listSpec);
+      setSelected(all.ids);
+      setSelectAllFilter(all.filters ? { ids: all.ids, filters: all.filters } : null);
       setSelectAllAcrossPages(true);
-      if (ids.length < total) toast.warning(`The first ${ids.length.toLocaleString()} of ${total.toLocaleString()} contacts are selected.`);
+      if (all.ids.length < all.total) toast.warning(`The first ${all.ids.length.toLocaleString()} of ${all.total.toLocaleString()} contacts are selected.`);
     } catch (err) {
       toast.error(err?.message || "The contacts could not be selected. Please try again.");
     } finally {

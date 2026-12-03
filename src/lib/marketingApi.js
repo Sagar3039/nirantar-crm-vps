@@ -129,5 +129,5 @@ export const pgSendTemplateTest = (accountId, id) => request("POST", `${acc(acco
 
 export const pgStartBulkEmail = (payload) => request("POST", `${acc(payload.accountId)}/email/bulk`, { body: bulkEmailBody(payload) });
 export const pgSendBulkTestEmail = (payload) => request("POST", `${acc(payload.accountId)}/email/bulk/test`, { body: bulkEmailBody(payload) });
-export const pgControlBulkEmail = (accountId, id, op) => request("POST", `${acc(accountId)}/email/bulk/${enc(id)}/control`, { body: { op } });
+export const pgControlBulkEmail = (accountId, id, op, extra = {}) => request("POST", `${acc(accountId)}/email/bulk/${enc(id)}/control`, { body: { op, ...extra } });
 export const pgEmailStatus = (accountId) => request("GET", `${acc(accountId)}/email/status`);

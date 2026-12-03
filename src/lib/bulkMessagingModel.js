@@ -251,7 +251,8 @@ export function progressOf(action) {
 
 const scheduled = (a) => (a?.schedule?.mode || a?.mode) === "scheduled" || (a?.schedule?.mode || a?.mode) === "drip";
 /** Messages: pause / resume any time; contacts jobs only when they run on a schedule. */
-const pausable = (a) => a?.runner !== "browser" && (a?.runner !== "server" || scheduled(a));
+// bulk SMS / WhatsApp / email jobs (send_*) can be paused in every mode, like GoHighLevel; contacts jobs only on a schedule
+const pausable = (a) => a?.runner !== "browser" && (a?.runner !== "server" || scheduled(a) || /^send_/.test(a?.type || ""));
 export const canPause = (a) => ["scheduled", "in_progress", ...(a?.runner === "server" ? ["queued"] : [])].includes(a?.status) && pausable(a);
 export const canResume = (a) => a?.status === "paused" && pausable(a);
 export const canCancel = (a) => ["scheduled", "in_progress", "paused", "preparing"].includes(a?.status);

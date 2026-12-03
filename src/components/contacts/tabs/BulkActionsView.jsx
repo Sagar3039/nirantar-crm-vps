@@ -5,10 +5,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { canUndoBulkDelete, recycleBinPath } from "@/lib/recycleBinModel";
-import { collection, deleteDoc, doc, getDocs, limit as fsLimit, query, where } from "firebase/firestore";
-import { accountOnVps, vpsDelete } from "@/lib/vpsRecords";
+import { vpsDelete } from "@/lib/vpsRecords";
 import { isPgJobId } from "@/lib/pgJobs";
-import { db } from "@/lib/firebase";
 import { controlBulkAction, listBulkRecipients } from "@/lib/bulkMessagingApi";
 import { canEditSchedule, canPause, canResume, canRunNow, describeDelivery } from "@/lib/bulkMessagingModel";
 import { buildSchedulePayload, describeSchedule, scheduleToForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
@@ -164,11 +162,9 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
   const remove = async (view) => {
     if (!(await confirmAction({ title: `Remove "${view.title}" from the log?`, description: "Only this history entry is removed. Nothing it did is undone, and its audit-log entries stay.", confirmText: "Remove" }))) return;
     try {
-      if (accountOnVps(accountId)) {
-        // VPS: browser-run records are account records; server jobs stay in the job history
-        if (isPgJobId(view.id)) { toast.info("Server jobs stay in the history on the new servers."); return; }
-        await vpsDelete(accountId, "BulkAction", view.id);
-      } else await deleteDoc(doc(db, "BulkAction", view.id));
+      // browser-run records are account records; server jobs stay in the job history
+      if (isPgJobId(view.id)) { toast.info("Server jobs stay in the history on the new servers."); return; }
+      await vpsDelete(accountId, "BulkAction", view.id);
       if (selectedId === view.id) setSelectedId(null);
       toast.success("Removed from the log.");
     } catch (err) {
@@ -491,26 +487,18 @@ function ParamRows({ view }) {
 function Recipients({ view, accountId }) {
   const [rows, setRows] = useState(null);
   const [filter, setFilter] = useState("all");
-  const vps = accountOnVps(accountId);
-  // VPS: the server filters (every recipient, not only the first 500), pages of 500 and counts per status
+  // the server filters (every recipient, not only the first 500), pages of 500 and counts per status
   const [page, setPage] = useState({ next: null, counts: null, loadingMore: false });
   const done = view.stats?.processed;
   const job = useMemo(() => ({ id: view.id, type: view.type }), [view.id, view.type]);
   useEffect(() => {
     let alive = true;
-    if (vps) {
-      // VPS: the job's recipient rows (bulk email: server/src/email/routes.js; SMS / WhatsApp: server/src/conversations/bulk.js)
-      listBulkRecipients(accountId, job, { status: filter === "all" ? "" : filter })
-        .then((r) => { if (alive) { setRows(r.recipients || []); setPage({ next: r.next || null, counts: r.counts || null, loadingMore: false }); } })
-        .catch(() => { if (alive) setRows([]); });
-      return () => { alive = false; };
-    }
-    setRows(null);
-    getDocs(query(collection(db, "CampaignRecipient"), where("sub_account_id", "==", accountId), where("campaign_id", "==", view.id), fsLimit(500)))
-      .then((snap) => { if (alive) setRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); })
+    // the job's recipient rows (bulk email: server/src/email/routes.js; SMS / WhatsApp: server/src/conversations/bulk.js)
+    listBulkRecipients(accountId, job, { status: filter === "all" ? "" : filter })
+      .then((r) => { if (alive) { setRows(r.recipients || []); setPage({ next: r.next || null, counts: r.counts || null, loadingMore: false }); } })
       .catch(() => { if (alive) setRows([]); });
     return () => { alive = false; };
-  }, [view.id, accountId, vps, job, filter, done]);
+  }, [accountId, job, filter, done]);
   const loadMore = async () => {
     if (!page.next) return;
     setPage((p) => ({ ...p, loadingMore: true }));
@@ -522,8 +510,8 @@ function Recipients({ view, accountId }) {
       setPage((p) => ({ ...p, loadingMore: false }));
     }
   };
-  const list = vps ? rows || [] : (rows || []).filter((r) => filter === "all" || (filter === "sent" ? r.status === "sent" : filter === "failed" ? r.status === "failed" || r.delivery_status === "undelivered" || r.bounced === true : r.status === filter));
-  const filters = vps ? ["all", "sent", "failed", "skipped", "pending"] : ["all", "sent", "failed", "skipped"];
+  const list = rows || [];
+  const filters = ["all", "sent", "failed", "skipped", "pending"];
   const countOf = (f) => (page.counts ? (f === "all" ? page.counts.total : page.counts[f]) : null);
   const download = () => {
     const lines = [["Contact", "Phone", "Email", "Status", "Delivery", "Opened", "Clicked", "Replied", "Reason"]];
@@ -562,7 +550,7 @@ function Recipients({ view, accountId }) {
           </table>
         )}
       </div>
-      {vps && page.next && (
+      {page.next && (
         <Button variant="ghost" size="sm" onClick={loadMore} disabled={page.loadingMore}>{page.loadingMore ? "Loading…" : "Show more recipients"}</Button>
       )}
     </section>
@@ -570,7 +558,7 @@ function Recipients({ view, accountId }) {
 }
 
 /** A finished (or paused) bulk message on the VPS with failed recipients can send those again (GoHighLevel "Retry failed"). */
-const canRetryFailed = (view, accountId) => accountOnVps(accountId) && isPgJobId(view.id) && isMessaging(view)
+const canRetryFailed = (view, accountId) => Boolean(accountId) && isPgJobId(view.id) && isMessaging(view)
   && ["completed_with_errors", "failed", "paused"].includes(view.status) && Number(view.stats?.failed) > 0;
 
 /** Everything about one run: counters, progress, timing, who, inputs, problems, recipients, audit-log entries. */

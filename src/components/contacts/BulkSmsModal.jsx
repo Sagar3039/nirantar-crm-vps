@@ -3,9 +3,9 @@ import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useParams } from "react-router-dom";
 import { Eye, EyeOff, Info, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { scopedList } from "@/lib/accountDocs";
-import { callConversations } from "@/lib/conversationsApi";
-import { bulkOnVps, sendBulkTestSms, startBulkMessage, uploadBulkAttachment } from "@/lib/bulkMessagingApi";
+import { vpsList } from "@/lib/vpsRecords";
+import { pgRequest } from "@/lib/contactsApi";
+import { sendBulkTestSms, startBulkMessage, uploadBulkAttachment } from "@/lib/bulkMessagingApi";
 import { useBulkPreview } from "@/components/bulk/useBulkPreview";
 import { useSubAccountTimeZone } from "@/lib/bulkActions";
 import {
@@ -33,10 +33,10 @@ const LABEL = "block text-[12.5px] font-medium text-ink-2";
  * links, files (max 5 MB each), a preview for the first contact, the mode (all at once, scheduled, drip - in the
  * sub-account's time zone) and the consent confirmation. The SERVER runs the job (closing this window is safe) and
  * skips Do Not Disturb, STOP opt-outs, invalid and duplicate numbers.
- *   selection (VPS sub-accounts): { contactIds, filters, total } - "Select all N" sends the list's filter and the server
+ *   selection: { contactIds, filters, total } (default: the selected contacts) - "Select all N" sends the list's filter and the server
  *   counts who can receive it (selectedContacts is then only what is on screen, for the preview); also a Test SMS.
  */
-export default function BulkSmsModal({ open, onClose, selectedContacts = [], selection = null, accountId: propAccountId, onComplete, onViewActions, timeZone: knownTz = null }) {
+export default function BulkSmsModal({ open, onClose, selectedContacts = [], selection: given = null, accountId: propAccountId, onComplete, onViewActions, timeZone: knownTz = null }) {
   const { accountId: urlAccountId } = useParams();
   const accountId = useMemo(() => propAccountId || urlAccountId || selectedContacts.find((c) => c?.sub_account_id)?.sub_account_id || localStorage.getItem("currentAccountId") || "", [propAccountId, urlAccountId, selectedContacts]);
   const tz = useSubAccountTimeZone(open ? accountId : null, knownTz);
@@ -65,10 +65,11 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
   const fileRef = useRef(null);
 
   const local = useMemo(() => summarizeRecipients("sms", selectedContacts), [selectedContacts]);
+  // VPS only: the server counts who can receive it and names what the sub-account is missing
+  const selection = useMemo(() => given || { contactIds: selectedContacts.map((c) => c.id), filters: null, total: selectedContacts.length }, [given, selectedContacts]);
   const { preview: serverView, loading: checking } = useBulkPreview({ open, accountId, channel: "sms", selection });
   const summary = recipientSummary(local, serverView, selection);
-  const vps = Boolean(selection) && bulkOnVps(accountId, "sms");
-  const selectedCount = selection?.total ?? selectedContacts.length;
+  const selectedCount = selection.total;
   const seg = useMemo(() => smsSegments(message), [message]);
   // India DLT: sub-accounts that send SMS through MSG91 need no Twilio number, but the text must fit an approved template.
   const sms = useSmsProvider(open ? accountId : null);
@@ -88,12 +89,12 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
     setActionName(""); setMessage(""); setTemplateId(""); setAttachments([]); setSchedule(defaultScheduleForm()); setConsent(false); setSending(false); setTried(false);
     let alive = true;
     if (accountId) {
-      callConversations("getTwilioNumbers", { accountId })
+      pgRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/phone/numbers`)
         .then((res) => {
           if (!alive) return;
           // Only the numbers assigned to this sub-account (Settings → Phone System), default first: never every
           // number of a Twilio account shared with other sub-accounts (the server refuses those too).
-          const d = res?.data || {};
+          const d = res || {};
           const list = senderOptions(d);
           setNumbers(list);
           setSenderNumber(defaultSenderOf(d, list));
@@ -101,7 +102,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
         })
         .catch(() => { if (alive) setNumbersError("Could not load your phone numbers. Twilio may not be set up."); });
       // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
-      const scoped = (c) => scopedList(c, accountId).catch(() => []);
+      const scoped = (c) => vpsList(accountId, c).catch(() => []);
       Promise.all([scoped("Snippet"), scoped("SmsTemplate"), scoped("TriggerLink"), scoped("CustomValue")]).then(([snips, smsT, links, values]) => {
         if (!alive) return;
         const map = new Map();
@@ -141,7 +142,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
   const providerProblem = sms.isMsg91 ? (dltProblem || (attachments.length ? "MSG91 (India DLT) carries text only. Remove the attached files." : "")) : (serverView?.problem || numbersError);
   const problems = validateBulkMessage({
     channel: "sms", actionName, message, attachments, consent, schedule, tz, providerProblem,
-    selectedCount, eligibleCount: checking ? undefined : summary.eligible, maxRecipients: vps ? MAX_SERVER_RECIPIENTS : undefined,
+    selectedCount, eligibleCount: checking ? undefined : summary.eligible, maxRecipients: MAX_SERVER_RECIPIENTS,
   });
 
   const sendTest = async () => {
@@ -166,7 +167,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
       const res = await startBulkMessage(buildBulkMessagePayload({
         accountId, channel: "sms", actionName, message, consent, schedule, tz, templateId, attachments,
         fromNumber: !sms.isMsg91 ? senderNumber : "", senderHeader: sms.isMsg91 ? senderHeader : "",
-        contactIds: selection ? selection.contactIds : selectedContacts.map((c) => c.id), filters: selection?.filters || null,
+        contactIds: selection.contactIds, filters: selection.filters || null,
       }));
       toast.success(startedMessage(res, "SMS"), { duration: 8000, ...(onViewActions ? { action: { label: "View", onClick: onViewActions } } : {}) });
       onComplete?.(res);
@@ -262,7 +263,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
             {showPreview && <p data-testid="bulk-sms-preview" className="whitespace-pre-wrap break-words border-t border-line bg-surface-2 px-3.5 py-2.5 text-[13.5px] text-ink-2">{preview}</p>}
           </div>
 
-          {vps && (
+          {accountId && (
             <div className="space-y-1.5">
               <label htmlFor="bulk-sms-test" className={LABEL}>Send a test SMS</label>
               <div className="flex gap-2">

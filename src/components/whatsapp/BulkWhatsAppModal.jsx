@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { scopedList } from "@/lib/accountDocs";
+import { vpsList } from "@/lib/vpsRecords";
 import { startBulkMessage } from "@/lib/bulkMessagingApi";
 import { useSubAccountTimeZone } from "@/lib/bulkActions";
 import { MAX_SERVER_RECIPIENTS, MAX_SMS_LENGTH, buildBulkMessagePayload, previewText, recipientSummary, summarizeRecipients, toCustomValues, validateBulkMessage } from "@/lib/bulkMessagingModel";
@@ -22,7 +22,7 @@ import { useWhatsAppStatus, useWhatsAppTemplates } from "./useWhatsApp";
  * with WhatsApp Do Not Disturb, no / invalid or duplicate numbers.
  *   contacts (optional): the selected contact records, for the avatars and the preview.
  */
-export default function BulkWhatsAppModal({ accountId, contactIds, contacts = null, selection = null, onClose, onStarted, timeZone: knownTz = null }) {
+export default function BulkWhatsAppModal({ accountId, contactIds, contacts = null, selection: given = null, onClose, onStarted, timeZone: knownTz = null }) {
   const { status, loading: statusLoading, error: statusError } = useWhatsAppStatus(accountId);
   const meta = status?.provider === "meta";
   const { templates, loading } = useWhatsAppTemplates(accountId, meta);
@@ -39,6 +39,7 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
   const selected = templates.find((t) => t.id === value.template_id);
   const list = useMemo(() => (Array.isArray(contacts) && contacts.length ? contacts : contactIds.map((id) => ({ id }))), [contacts, contactIds]);
   const known = Array.isArray(contacts) && contacts.length > 0;
+  const selection = useMemo(() => given || { contactIds, filters: null, total: contactIds.length }, [given, contactIds]);
   const localSummary = useMemo(() => (known ? summarizeRecipients("whatsapp", list) : null), [known, list]);
   // VPS: the server counts a selection the dialog does not hold ("Select all N") and names a missing WhatsApp sender
   const { preview: serverView, loading: checking } = useBulkPreview({ accountId, channel: "whatsapp", selection });
@@ -48,7 +49,7 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
     if (!accountId) return undefined;
     let alive = true;
     // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
-    scopedList("CustomValue", accountId)
+    vpsList(accountId, "CustomValue")
       .then((list) => { if (alive) setCustomValues(toCustomValues(list)); })
       .catch(() => {});
     return () => { alive = false; };
@@ -57,8 +58,8 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
   const providerProblem = statusLoading ? "Loading WhatsApp settings…" : statusError ? String(statusError) : (!meta && serverView?.problem) || "";
   const problems = validateBulkMessage({
     channel: "whatsapp", actionName, message: text, waTemplate: meta ? value : null, waReady: meta && templateReady(selected, value.values, value.header_media_url),
-    consent, schedule, tz, providerProblem, selectedCount: selection?.total ?? contactIds.length, eligibleCount: checking ? undefined : summary ? summary.eligible : contactIds.length,
-    maxRecipients: selection ? MAX_SERVER_RECIPIENTS : undefined,
+    consent, schedule, tz, providerProblem, selectedCount: selection.total, eligibleCount: checking ? undefined : summary ? summary.eligible : contactIds.length,
+    maxRecipients: MAX_SERVER_RECIPIENTS,
   });
   const sample = localSummary?.eligible[0] || list[0] || {};
 
@@ -68,7 +69,7 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
     setBusy(true);
     try {
       const res = await startBulkMessage(buildBulkMessagePayload({
-        accountId, channel: "whatsapp", actionName, message: text, consent, schedule, tz, contactIds: selection ? selection.contactIds : contactIds, filters: selection?.filters || null,
+        accountId, channel: "whatsapp", actionName, message: text, consent, schedule, tz, contactIds: selection.contactIds, filters: selection.filters || null,
         ...(meta ? { waTemplate: { template_id: value.template_id, values: value.values, header_media_url: value.header_media_url } } : {}),
       }));
       onStarted?.(res);
@@ -78,7 +79,7 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
     }
   };
 
-  const n = selection?.total ?? contactIds.length;
+  const n = selection.total;
   return (
     <Dialog open onOpenChange={(v) => { if (!v && !busy) onClose(); }}>
       <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col gap-0 p-0">

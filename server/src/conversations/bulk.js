@@ -43,7 +43,7 @@ import * as repo from "./repo.js";
 import * as M from "./model.js";
 import { sendRefusal } from "./access.js";
 import { deliverSms, renderMessage, SendError } from "./send.js";
-import { MAX_BULK_RECIPIENTS, SelectionError, audienceCounts, describeSkips, insertSmsAudience, readSelection, skippedSample } from "./bulkAudience.js";
+import { MAX_BULK_RECIPIENTS, SelectionError, audienceCounts, describeSkips, insertSmsAudience, readSelection, replanPending, skippedSample } from "./bulkAudience.js";
 
 export const MAX_RECIPIENTS = MAX_BULK_RECIPIENTS;
 export const MAX_ACTION_NAME = 256;
@@ -180,7 +180,21 @@ export function bulkJobHandlers(cx, { config = {}, log = () => {}, now = () => D
     );
   }
 
+  /** One chunk, then the drip batch reached so far (the tab's "Batch 2 of 5 done"), through the chunk's transaction. */
   async function run(tx, job, items) {
+    const out = await runChunk(tx, job, items);
+    if (job.params?.mode === "drip" && (out.counts.sent || out.counts.failed)) {
+      await tx.query(
+        `UPDATE jobs SET params = jsonb_set(params, '{batch_progress,current}', to_jsonb(greatest(coalesce((params #>> '{batch_progress,current}')::int, 0),
+                (SELECT coalesce(max(batch), 0) FROM campaign_recipients WHERE campaign_id = $1 AND status IN ('sent', 'failed')))))
+          WHERE id = $1 AND params ? 'batch_progress'`,
+        [job.id],
+      );
+    }
+    return out;
+  }
+
+  async function runChunk(tx, job, items) {
     const counts = { sent: 0, failed: 0, skipped: 0, processed: 0, succeeded: 0 };
     const problems = [];
     const sched = job.params?.schedule_raw || { mode: "now" };
@@ -285,6 +299,35 @@ export function bulkJobHandlers(cx, { config = {}, log = () => {}, now = () => D
 
   const def = { chunk: CHUNK, run, finish };
   return { send_sms: def, send_whatsapp: def };
+}
+
+/**
+ * "Edit Schedule" of a paused bulk SMS / WhatsApp / email job: the new mode / start / drip settings (in the sub-account's
+ * time zone) re-plan the recipients still waiting. The job stays paused until Resume. -> the job row.
+ */
+export async function rescheduleJob(db, { ctx, job, raw, HttpError }) {
+  let sched;
+  try {
+    const input = raw && typeof raw === "object" ? raw : {};
+    sched = schedule.normalizeSchedule(input, { tz: schedule.resolveTimeZone(ctx.subAccount?.timezone, ctx.subAccount?.time_zone, input.tz, input.timezone, job.params?.schedule_raw?.tz), editing: true });
+  } catch (err) {
+    if (err instanceof schedule.ScheduleError) throw new HttpError(400, "invalid-argument", err.message);
+    throw err;
+  }
+  if (job.params?.schedule_raw?.dlt_window) sched = { ...sched, dlt_window: job.params.schedule_raw.dlt_window };
+  const channel = job.type === "send_email" ? "email" : job.type === "send_whatsapp" ? "whatsapp" : "sms";
+  const { rows } = await db.query("SELECT count(*)::int AS n FROM campaign_recipients WHERE campaign_id = $1 AND status = 'pending'", [job.id]);
+  const plan = schedule.planBatches(sched, rows[0].n, { max: MAX_BULK_RECIPIENTS });
+  await replanPending(db, { jobId: job.id, accountId: job.sub_account_id, plan, sched, channel });
+  const firstAt = plan.runs[0] || Date.now();
+  const done = Number(job.params?.batch_progress?.current) || 0;
+  return (await db.query(
+    `UPDATE jobs SET params = params || jsonb_build_object('mode', $2::text, 'schedule', $3::jsonb, 'schedule_raw', $4::jsonb, 'batch_progress', $5::jsonb, 'paused_from', CASE WHEN $6 THEN 'scheduled' ELSE coalesce(params ->> 'paused_from', 'queued') END),
+            run_after = $7, updated_at = now()
+      WHERE id = $1 RETURNING *`,
+    [job.id, sched.mode, JSON.stringify(schedule.describeSchedule(sched)), JSON.stringify(sched), JSON.stringify({ current: done, total: done + plan.batches, size: sched.batch_size || null }),
+      firstAt > Date.now() + 5000, new Date(firstAt).toISOString()],
+  )).rows[0];
 }
 
 /* ---- routes ---------------------------------------------------------------------------------------------------- */
@@ -537,7 +580,11 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
           [j.id, stats, JSON.stringify(errors), errors.length, again.length, ctx.uid],
         )).rows[0];
       }
-      throw new HttpError(400, "invalid-argument", "op must be pause, resume, run_now, cancel or retry_failed.");
+      if (op === "update_schedule") {
+        need(j.status === "paused", 409, "failed-precondition", "Pause the action before changing its schedule.");
+        return rescheduleJob(db, { ctx, job: j, raw: req.body?.schedule, HttpError });
+      }
+      throw new HttpError(400, "invalid-argument", "op must be pause, resume, run_now, cancel, retry_failed or update_schedule.");
     });
     return { success: true, job: jobDoc(row) };
   });

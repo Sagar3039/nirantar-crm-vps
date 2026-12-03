@@ -444,6 +444,23 @@ describe("schedule, drip, windows and controls", () => {
     assert.equal((await jobOf(r.actionId)).status, "cancelled");
   });
 
+  test("Edit Schedule of a paused action: the waiting recipients are planned again in the account time zone", async () => {
+    const day = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);
+    const r = await bulk("SB", { contactIds: ids.slice(0, 3), message: "Re-plan", schedule: { mode: "drip", start_local: `${day}T09:00`, batch_size: 1, interval: { value: 1, unit: "days" } } });
+    assert.equal(r.batches, 3);
+    assert.equal((await call("POST", `/v1/accounts/SB/messaging/bulk/${r.actionId}/control`, "agencyOwner", { op: "update_schedule", schedule: { mode: "now" } })).statusCode, 409, "pause first");
+    await control("SB", r.actionId, "pause");
+    const day2 = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+    const res = await ok("POST", `/v1/accounts/SB/messaging/bulk/${r.actionId}/control`, { op: "update_schedule", schedule: { mode: "drip", start_local: `${day2}T18:00`, batch_size: 2, interval: { value: 2, unit: "hours" } } });
+    assert.equal(res.job.status, "paused");
+    const rows = (await rowsOf(r.actionId)).sort((a, b) => a.batch - b.batch);
+    assert.deepEqual(rows.map((x) => x.batch), [1, 1, 2]);
+    assert.equal(new Date(rows[0].send_after).toISOString(), new Date(`${day2}T12:30:00.000Z`).toISOString(), "18:00 IST");
+    const b = await ok("GET", `/v1/accounts/SB/messaging/bulk/${r.actionId}/batches`);
+    assert.deepEqual(b.batches.map((x) => [x.n, x.size]), [[1, 2], [2, 1]]);
+    await control("SB", r.actionId, "cancel");
+  });
+
   test("drip: batches of 2 every hour, only on chosen days and between chosen hours (account time zone)", async () => {
     // a window that is closed right now in IST: starts 6 h from now, 2 h long
     const nowIst = localParts(Date.now(), "Asia/Kolkata");

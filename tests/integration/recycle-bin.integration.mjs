@@ -50,6 +50,12 @@ const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
 const { toasts } = await server.ssrLoadModule(SONNER);
+// Bulk Actions (tab and running jobs) are read from the VPS API only: the fake API serves the records the mock server writes
+const { backendEnv } = await server.ssrLoadModule('/src/lib/backendEnv.js');
+const { effectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
+const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
+installVpsFakeApi({ mock, backendEnv, effectiveEnv, accounts: [] });
+(await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 const { connectServerJobs } = await import('./server-jobs-bridge.mjs');
 const serverJobs = connectServerJobs(mock, { uid: 'u1' });
 const { default: RecycleBinView } = await server.ssrLoadModule('/src/components/contacts/tabs/RecycleBinView.jsx');
