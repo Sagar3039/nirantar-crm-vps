@@ -10,8 +10,7 @@
  * sub-account, writes an AccessRequest doc and a bell Notification for each recipient, and refuses repeats of the
  * same request for 24 hours (returned as { duplicate: true }, not an error).
  */
-import { functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
+import { vpsCallable } from "@/lib/vpsCallable";
 
 /** Stable id for "this person already asked for this" in this browser session (button shows "Request sent"). */
 export const accessRequestKey = ({ accountId, kind, key }) => `nirantar.access_request.${accountId || "agency"}.${kind}.${key}`;
@@ -39,7 +38,7 @@ function remember(req) {
  * @returns {Promise<{ ok: boolean, duplicate?: boolean, recipients?: number }>}
  */
 export async function requestAccess(req) {
-  const call = httpsCallable(functions, "requestAccess");
+  const call = vpsCallable("requestAccess");
   const res = await call({
     accountId: req.accountId || null,
     kind: req.kind,

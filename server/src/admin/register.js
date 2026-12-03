@@ -9,7 +9,10 @@
  *   subAccountLifecycle, subAccountContact, listAgencies, createAgency, updateAgency, deleteAgency, auditLogs,
  *   reportSummary, customSchema (save_field / save_folder / seed_defaults / save_value: src/admin/customSchema.js), requestAccess, resolveAccessRequest, exportAccountData, accountDeletion
  *   (workspace actions), snapshots (src/admin/extras.js)
- *   public (no sign-in): getSubAccountInvite, getPlatformStatus
+ *   bootstrapFirstAdmin, linkPhoneNumber, authEmail, revokeMySessions (src/admin/signIn.js) (pushDevice: src/push, Web Push),
+ *   saas (src/admin/saas.js)
+ *   public (no sign-in): getSubAccountInvite, getPlatformStatus, authConfig, sendOtp, verifyOtp, passwordReset (sign-in
+ *   optional), requestPasswordReset
  * REST:
  *   PATCH /v1/me/profile                       own profile (not the privileged fields)
  *   PATCH /v1/accounts/:a/settings             SubAccount fields the browser wrote (firestore.rules update rule)
@@ -38,7 +41,11 @@ import { auditEntriesHandler, pruneExpired } from "./audit.js";
 import { notificationRoutes } from "./notifications.js";
 import { createExtras } from "./extras.js";
 import { createCustomSchema } from "./customSchema.js";
-import { createFirestoreMirror } from "./firestoreMirror.js";
+import { sharedAuthAdmin } from "../auth/firebaseAdmin.js";
+import { createAuthRest } from "../auth/firebaseAuthRest.js";
+import { createSignIn } from "./signIn.js";
+import { createSaas } from "./saas.js";
+import { tenancyListRoutes } from "./tenancyLists.js";
 import { sweepOffVps } from "./subAccountBackend.js";
 import { filesConfig } from "../files/store.js";
 
@@ -65,16 +72,22 @@ export function adminContext(pool, config = {}, { identity = null, env = process
   const appUrl = String(env.APP_ORIGIN || config.publicBaseUrl || "").replace(/\/+$/, "");
   const now = config.clock || (() => Date.now());
   const invalidate = () => { try { identityRef.current?.clearCache?.(); } catch { /* cache only */ } };
-  const team = createTeam({ pool, mail, appUrl, now, invalidate });
-  // The caller's own token reads the Firestore copy of a new sub-account (createSubAccount mirrorId, adoptSubAccount).
-  const mirror = config.firestoreMirror !== undefined ? config.firestoreMirror : createFirestoreMirror({ projectId: config.firebaseProjectId || env.FIREBASE_PROJECT_ID || "" });
+  // Firebase Authentication: the public REST API with the web API key (src/auth/firebaseAuthRest.js; Firebase e-mails
+  // reset / verify links) and, only if a service-account key exists, firebase-admin (optional, src/auth/firebaseAdmin.js).
+  const authAdmin = config.authAdmin !== undefined ? config.authAdmin : sharedAuthAdmin();
+  const authRest = config.authRest !== undefined ? config.authRest : createAuthRest({ apiKey: env.FIREBASE_WEB_API_KEY || undefined });
+  const log = config.adminLog || ((m) => console.warn(m));
+  const team = createTeam({ pool, mail, appUrl, now, invalidate, authAdmin, log });
   const backendRef = { clear: () => {} }; // the API's backend_config cache (app.js), dropped when a sub-account joins pg_accounts
-  const accounts = createAccounts({ pool, mail, sms, team, appUrl, now, invalidate, mirror, onBackendChange: () => { try { backendRef.clear(); } catch { /* cache only */ } } });
+  const accounts = createAccounts({ pool, mail, sms, team, appUrl, now, invalidate, onBackendChange: () => { try { backendRef.clear(); } catch { /* cache only */ } } });
+  accounts.invalidate = invalidate;
   const reports = createReports({ pool });
   const audit = createAuditLogs({ pool, files: mk.files, now });
-  const extras = createExtras({ pool, mail, appUrl, files: mk.files, accounts, now, mirror });
+  const extras = createExtras({ pool, mail, appUrl, files: mk.files, accounts, now, authAdmin });
   const schema = createCustomSchema({ pool, accounts, now });
-  const ctx = { mail, sms, appUrl, team, accounts, reports, audit, extras, schema, files: mk.files, identityRef, backendRef };
+  const signIn = createSignIn({ pool, mail, authAdmin, authRest, appUrl, now, env, platformSms: config.platformSms || null, log });
+  const saas = createSaas({ pool, accounts, now });
+  const ctx = { mail, sms, appUrl, team, accounts, reports, audit, extras, schema, signIn, saas, authAdmin, files: mk.files, identityRef, backendRef };
   byConfig.set(config, ctx);
   return ctx;
 }
@@ -84,7 +97,7 @@ function runner(HttpError) {
     try {
       return await fn(req, req.body && typeof req.body === "object" ? req.body : {});
     } catch (err) {
-      if (err instanceof CallableError) throw new HttpError(STATUS_OF[err.code] || 400, err.code, err.message);
+      if (err instanceof CallableError) throw Object.assign(new HttpError(STATUS_OF[err.code] || 400, err.code, err.message), err.details != null ? { details: err.details } : {});
       if (err?.name === "BillingError") throw new HttpError(STATUS_OF[err.code] || 400, err.code, err.message);
       throw err;
     }
@@ -92,11 +105,25 @@ function runner(HttpError) {
 }
 
 /** Public routes (no sign-in): the invite preview and the platform status banner. */
-export function registerAdminPublic(app, { pool, config, HttpError }) {
-  const c = adminContext(pool, config);
+export function registerAdminPublic(app, { pool, config, HttpError, identity = null }) {
+  const c = adminContext(pool, config, { identity });
   const run = runner(HttpError);
+  /** A sign-in is optional on these routes (passwordReset "self" / options): a valid token sets req.uid. */
+  const maybeAuth = (fn) => async (req, d) => {
+    const m = /^Bearer\s+(.+)$/i.exec(req.headers?.authorization || "");
+    if (m && identity?.verifyToken) {
+      try { req.token = await identity.verifyToken(m[1]); req.uid = req.token.uid; } catch { /* treated as signed out */ }
+    }
+    return fn(req, d);
+  };
   app.post("/v1/callables/getSubAccountInvite", run((req, d) => c.team.getSubAccountInvite(req, d)));
   app.post("/v1/callables/getPlatformStatus", run(() => c.accounts.getPlatformStatus()));
+  // Sign-in helpers that were Cloud Functions (src/admin/signIn.js).
+  app.post("/v1/callables/authConfig", run(() => c.signIn.authConfig()));
+  app.post("/v1/callables/sendOtp", run((req, d) => c.signIn.sendOtp(req, d)));
+  app.post("/v1/callables/verifyOtp", run((req, d) => c.signIn.verifyOtp(req, d)));
+  app.post("/v1/callables/passwordReset", run(maybeAuth((req, d) => c.signIn.passwordReset(req, d))));
+  app.post("/v1/callables/requestPasswordReset", run((req, d) => c.signIn.requestPasswordReset(req, d)));
 }
 
 /** Authenticated routes (inside /v1). */
@@ -104,19 +131,22 @@ export function registerAdminApi(api, { pool, HttpError, identity, config, backe
   const c = adminContext(pool, config, { identity });
   if (backendConfig?.clear) c.backendRef.clear = () => backendConfig.clear();
   const run = runner(HttpError);
-  const { team, accounts, reports, audit, extras, schema } = c;
+  const { team, accounts, reports, audit, extras, schema, signIn, saas } = c;
   const callables = {
     ensureUserProfile: team.ensureProfile, listUsers: team.listUsers, setUserStatus: team.setUserStatus, addTeamMember: team.addTeamMember,
     listSubAccountStaff: team.listSubAccountStaff, inviteSubAccountStaff: team.inviteSubAccountStaff, resendStaffInvite: team.resendStaffInvite,
     updateSubAccountStaff: team.updateSubAccountStaff, assignSubAccountStaff: team.assignSubAccountStaff, removeSubAccountStaff: team.removeSubAccountStaff,
     assignSubAccountOwner: team.assignSubAccountOwner, createSubAccountInvite: team.createSubAccountInvite, acceptSubAccountInvite: team.acceptSubAccountInvite,
     listSubAccountInvites: team.listSubAccountInvites, revokeSubAccountInvite: team.revokeSubAccountInvite,
-    createSubAccount: accounts.createSubAccount, adoptSubAccount: accounts.adoptSubAccount, subAccountLifecycle: accounts.subAccountLifecycle, subAccountContact: accounts.subAccountContact,
+    createSubAccount: accounts.createSubAccount, subAccountLifecycle: accounts.subAccountLifecycle, subAccountContact: accounts.subAccountContact,
     listAgencies: accounts.listAgencies, createAgency: accounts.createAgency, updateAgency: accounts.updateAgency, deleteAgency: accounts.deleteAgency,
     auditLogs: audit.auditLogs, reportSummary: reports.reportSummary,
     requestAccess: extras.requestAccess, resolveAccessRequest: extras.resolveAccessRequest, exportAccountData: extras.exportAccountData,
     accountDeletion: extras.accountDeletion, snapshots: extras.snapshots,
     customSchema: schema.customSchema,
+    // were Cloud Functions: first admin, sign-in helpers, SaaS reselling
+    bootstrapFirstAdmin: team.bootstrapFirstAdmin, linkPhoneNumber: signIn.linkPhoneNumber, authEmail: signIn.authEmail, revokeMySessions: signIn.revokeMySessions,
+    saas: saas.saas,
   };
   for (const [name, fn] of Object.entries(callables)) api.post(`/callables/${name}`, run(fn));
 
@@ -145,6 +175,7 @@ export function registerAdminApi(api, { pool, HttpError, identity, config, backe
   api.patch("/accounts/:accountId/custom-schema/folders/:id", run((req, b) => schema.updateFolder(req, acc(req), req.params.id, b)));
   api.delete("/accounts/:accountId/custom-schema/folders/:id", run((req) => schema.deleteFolder(req, acc(req), req.params.id)));
   api.get("/access-requests", run((req) => extras.listAccessRequests(req, req.query || {})));
+  tenancyListRoutes(api, { pool, run }); // agency / platform lists (src/admin/tenancyLists.js)
   notificationRoutes(api, { pool, HttpError });
 }
 

@@ -43,7 +43,8 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
   plugins: [{ name: 'settings-stubs', enforce: 'pre', resolveId: (id) => (stubs.test(id) ? '\0settings-stub' : null), load: (id) => (id === '\0settings-stub' ? 'export default () => null;' : null) }],
   resolve: { alias: [
-    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })).concat({ find: /^@\/lib\/callable$/, replacement: fileURLToPath(new URL('./callable-mock.js', import.meta.url)) }),
+    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
+    ...(await import('./vps-test-aliases.mjs')).vpsAliases(),
     { find: /^sonner$/, replacement: SONNER },
     { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },
   ] },

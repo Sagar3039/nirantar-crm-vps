@@ -2,11 +2,9 @@
  * Which backend serves tenancy (profiles, team, sub-account / agency / platform settings), the audit log, the bell and
  * the reports, and the VPS route of each callable. Pure: no Firebase, no "@/" imports (Node tests load it).
  *
- * Feature flag (build-time, Vite env), like contacts / billing:
- *   VITE_TENANCY_BACKEND   "firestore" (default) | "postgres"
- *   VITE_CRM_API_URL       the VPS API
- * Tenancy is platform-wide (one Users / SubAccount / Agency set), so the flag moves all of it at once (DESIGN.md
- * phase 10: "one platform-wide window"). Login stays on Firebase Auth either way (DECISIONS.md #9).
+ * Tenancy is served by the VPS only (branch firebase-zero-tenancy): the old VITE_TENANCY_BACKEND flag is gone, the
+ * only requirement is VITE_CRM_API_URL (the VPS API). Login stays on Firebase Authentication (DECISIONS.md #9); the
+ * VPS manages the logins with firebase-admin (server/src/auth/firebaseAdmin.js).
  */
 
 /** Callables the VPS answers at POST /v1/callables/<name> with the same data and result (server/src/admin/register.js). */
@@ -17,6 +15,8 @@ export const TENANCY_CALLABLES = new Set([
   "updateAgency", "deleteAgency", "auditLogs", "reportSummary",
   // server/src/admin/extras.js + customSchema.js
   "requestAccess", "resolveAccessRequest", "exportAccountData", "accountDeletion", "snapshots", "customSchema",
+  // were Cloud Functions (server/src/admin/signIn.js, push.js, saas.js, team.js)
+  "bootstrapFirstAdmin", "linkPhoneNumber", "authEmail", "revokeMySessions", "pushDevice", "saas",
 ]);
 /**
  * Tenancy callables that work on ONE sub-account's data (data.accountId). For a sub-account served by the VPS
@@ -50,10 +50,11 @@ export function platformCallableOnVps(name, env = {}) {
   return PLATFORM_VPS_CALLABLES.has(name) && Boolean(env.VITE_CRM_API_URL) && String(env.VITE_CONTACTS_BACKEND || "").trim().toLowerCase() === "postgres";
 }
 /** Answered without a sign-in. */
-export const PUBLIC_CALLABLES = new Set(["getSubAccountInvite", "getPlatformStatus"]);
+export const PUBLIC_CALLABLES = new Set(["getSubAccountInvite", "getPlatformStatus", "authConfig", "sendOtp", "verifyOtp", "passwordReset", "requestPasswordReset"]);
 
+/** Tenancy always runs on the VPS; false only in a build without the API address (tests, a broken build). */
 export function tenancyOnPostgres(env = {}) {
-  return String(env.VITE_TENANCY_BACKEND || "firestore").trim().toLowerCase() === "postgres" && Boolean(env.VITE_CRM_API_URL);
+  return Boolean(env.VITE_CRM_API_URL);
 }
 
 /** -> { path, auth } for a callable that moves with the flag, or null (stays on Firebase). */

@@ -1,4 +1,3 @@
-import { doc, updateDoc } from "firebase/firestore";
 import { Moon, Sun, SunMoon } from "lucide-react";
 import {
   DropdownMenu,
@@ -8,7 +7,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
+import { writeOwnProfile } from "@/lib/tenancyWrites";
 import { pickTheme, useTheme } from "@/lib/theme";
 import { THEMES, THEME_LABELS, THEME_PARTS, THEME_PROFILE_FIELD, isTheme } from "@/lib/themeModel";
 
@@ -16,7 +16,7 @@ import { THEMES, THEME_LABELS, THEME_PARTS, THEME_PROFILE_FIELD, isTheme } from 
 function saveToProfile(next) {
   const uid = auth.currentUser?.uid;
   if (!uid) return;
-  updateDoc(doc(db, "Users", uid), { [THEME_PROFILE_FIELD]: next }).catch(() => {});
+  writeOwnProfile(uid, { [THEME_PROFILE_FIELD]: next }, { merge: false }).catch(() => {});
 }
 
 /** Fixed colors: the preview shows each look whatever the menu itself is drawn in. */

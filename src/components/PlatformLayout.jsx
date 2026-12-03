@@ -1,4 +1,5 @@
 import { useState, useEffect, Suspense } from "react";
+import { listAgencyDocs, listSubAccountDocs, docsSnap } from "@/lib/tenancyApi";
 import PageErrorBoundary from "@/components/PageErrorBoundary";
 import PageLoader from "@/components/PageLoader";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
@@ -10,8 +11,6 @@ import { cn } from "@/lib/utils";
 import { BRAND } from "@/lib/brand";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { useAuth } from "@/lib/AuthContext";
-import { collection, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -62,8 +61,8 @@ export default function PlatformLayout() {
     const fetchPlatformMeta = async () => {
       try {
         const [agSnap, subSnap] = await Promise.all([
-          getDocs(collection(db, "Agency")).catch(() => ({ docs: [] })),
-          getDocs(collection(db, "SubAccount")).catch(() => ({ docs: [] })),
+          listAgencyDocs().then(docsSnap).catch(() => ({ docs: [] })),
+          listSubAccountDocs().then(docsSnap).catch(() => ({ docs: [] })),
         ]);
         if (isMounted) {
           setAgencies((agSnap.docs || []).map((d) => ({ id: d.id, ...d.data() })));

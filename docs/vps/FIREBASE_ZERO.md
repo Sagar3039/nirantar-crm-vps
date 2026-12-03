@@ -13,29 +13,36 @@ longer falls back to a Cloud Function for a sub-account "still on Firebase".
 * `src/lib/callable.js` keeps the `httpsCallable(functions, name)` signature, but every call goes to the VPS API:
   tenancy callables through `src/lib/tenancyApi.js`; callables with a REST counterpart to that route; everything else
   `POST <VITE_CRM_API_URL>/v1/callables/<name>` with the Firebase payload (`src/lib/callableRoutesModel.js`).
-* `FIREBASE_LEFTOVERS` (same file) lists the callables the VPS does not answer yet: **only the auth admin callables of
-  agent z1** now. Only these still reach a Cloud Function, through `src/lib/firebaseLeftovers.js` (loaded on first use;
-  the only file that imports `firebase/functions`). When z1's port lands the list is empty: delete the file.
+* No callable reaches Cloud Functions any more: the leftovers list and `src/lib/firebaseLeftovers.js` are gone. The auth
+  callables (agent z1, `server/src/admin/signIn.js`, docs/vps/AUTH_ADMIN.md) and `pushDevice`, `platformHealth`,
+  `agencyAffiliate`, `mediaZip` (this port) are VPS callables like the rest.
 * `src/lib/firebase.js` sets up **Authentication only** (`firebase/auth` on the app of `src/lib/firebaseApp.js`, which
   also starts App Check when the build has a site key). `functions` is a `null` placeholder for the call sites. `db` is
   only re-exported from `src/lib/firestoreLegacy.js` for the screens the Firestore port has not moved yet (below).
-* Guard: `tests/firebase-zero-guard.test.js`. Every `src/` file and the chat widget may import `firebase/app` and
-  `firebase/auth`; anything else fails: `firebase/firestore`, `firebase/functions`, `firebase/storage`,
-  `firebase/messaging`, any other Firebase module (static, dynamic or `require`), the Firebase CDN, a `cloudfunctions.net`
-  address, or a `FIREBASE_LEFTOVERS` name that is not one of z1's auth callables. Exceptions, each named in the test:
-  `src/lib/firebaseLeftovers.js` (`firebase/functions`, z1's auth callables only), `src/lib/appCheck.js`
-  (`firebase/app-check`, App Check for Authentication) and `FIRESTORE_PORT`, a frozen list of the files that still
-  import `firebase/firestore`: it may only shrink (a file that stops importing Firestore must be taken off; a new file
-  fails).
+* Guard: `tests/firebase-zero-guard.test.js` (z1's tenancy rules and this port's rules together):
+  * every `src/` file and the chat widget may import `firebase/app` and `firebase/auth`; anything else fails:
+    `firebase/functions`, `firebase/storage`, `firebase/messaging`, any other Firebase module (static, dynamic or
+    `require`), the Firebase CDN, a `cloudfunctions.net` address. Only `src/lib/appCheck.js` may import
+    `firebase/app-check` (App Check for Authentication);
+  * there is no leftovers list and no `firebaseLeftovers.js`; the auth / push / platform callables route to the VPS;
+  * `src/lib/firebase.js` imports `firebase/auth` only, `src/lib/firebaseApp.js` `firebase/app` only;
+  * Firestore (`firebase/firestore`, or `db` from `@/lib/firebase`) only in `FIRESTORE_PORT`: the files that really
+    still use it (the intersection of both ports' lists, 61 with `firestoreLegacy.js`). Frozen and shrink-only: a new
+    file fails, and a listed file that no longer uses Firestore fails until it is taken off (agent z4, branch
+    `firebase-zero-firestore`, is removing them);
+  * the tenancy / users / admin / sign-in / push files (`OWNED`, z1) never use Firestore, and every callable they call
+    exists on the VPS.
 
 ### Still on Firebase
 
 | Callables | Owner | Why |
 | --- | --- | --- |
-| authConfig, authEmail, passwordReset, requestPasswordReset, bootstrapFirstAdmin, sendOtp, verifyOtp, linkPhoneNumber, revokeMySessions, and the `/auth/otp/send`, `/auth/otp/verify` endpoints | auth admin (agent z1) | need Firebase Authentication **admin** on the VPS (custom tokens, user updates, revoking sessions) |
-| Firestore reads / writes of 97 screens and libraries (`FIRESTORE_PORT` in `tests/firebase-zero-guard.test.js`, through `src/lib/firestoreLegacy.js`) | the Firestore port | most of them only take their Firestore branch for a sub-account not on the VPS (`accountOnVps`); the agency / platform screens among them still read Firestore. Not part of the leftovers port (see "What is left" at the end) |
+| Firestore reads / writes of 60 screens and libraries (`FIRESTORE_PORT` in `tests/firebase-zero-guard.test.js`, through `src/lib/firestoreLegacy.js`) | the Firestore port (agent z4) | most of them only take their Firestore branch for a sub-account not on the VPS (`accountOnVps`); see "What is left" at the end |
 
-Ported in `firebase-zero-leftovers` (sections 6 to 8): `pushDevice` + the push trigger (Web Push / VAPID),
+Nothing else. The auth callables (authConfig, authEmail, passwordReset, requestPasswordReset, bootstrapFirstAdmin,
+sendOtp, verifyOtp, linkPhoneNumber, revokeMySessions) are on the VPS without an admin key (docs/vps/AUTH_ADMIN.md).
+Ported in `firebase-zero-leftovers` (sections 6 to 8): `pushDevice` + the push of bell entries (Web Push / VAPID, the
+one push implementation: z1's FCM version and its `push_devices` table were removed when the branches met),
 `platformHealth`, `agencyAffiliate`, `mediaZip`, sending through a connected Gmail / Outlook mailbox, the mailbox inbox
 sync and token refresh, `/webhooks/ses-inbound`, `/webhooks/email-inbound`, `/webhooks/sendgrid-events`. The website
 chat window (`public/widget/frame.js`) no longer contains the Firebase SDK either (it always used the VPS chat API).
@@ -160,7 +167,7 @@ brand hosts) now also answers the old Firebase Hosting paths `/oauth/mailbox/cal
 | Twilio (SMS / voice) | console.twilio.com → Phone Numbers → each number, and the TwiML App | `https://<host>/webhooks/sms-inbound`, `/webhooks/message-status`, `/webhooks/voice-inbound`, TwiML App voice URL `https://<host>/webhooks/voice-outbound` — or the per-sub-account "Repair webhooks" button (`/v1/accounts/:a/phone/webhooks/repair`) |
 | MSG91 | MSG91 panel → delivery report URL | `https://<host>/api/v1/hooks/msg91?...` (unchanged, already VPS) |
 | Public forms / sites / REST API | nothing to re-register: `/api/submitForm`, `/api/sitesPublic/*`, `/s/*`, `/api/v1/contacts...` are served by the VPS on every host | — |
-| Sign-in with phone OTP (`/auth/otp/send`, `/auth/otp/verify`) | — | **still Firebase** until the auth-admin port (z1) lands |
+| Sign-in with phone / e-mail OTP | — | off without a service-account key (a custom token is needed); password, Google and e-mailed links work (docs/vps/AUTH_ADMIN.md) |
 
 ## 5. Server settings (`/etc/nirantar/api.env`, also `staging-api.env`)
 
@@ -202,6 +209,10 @@ lists them too. Never commit a value.
 * Browser: `src/lib/push/pushClient.js` fetches the public key from the API, subscribes with `PushManager`, registers
   the subscription; the service worker (`src/lib/pwa/serviceWorkerSource.js`) already shows `{ data }` messages and
   handles `notificationclick`. Browsers that had push on with FCM are moved to Web Push at the next app start.
+* One implementation, one worker, one table: z1's FCM `pushDevice` (`server/src/admin/push.js`, `push_devices`, the admin
+  worker's push timer) was removed when the branches were merged, so a bell entry is pushed once. `push_devices` held
+  FCM tokens, which Web Push cannot use: migration `999zb` drops it and the importer no longer loads `PushDevice`;
+  those browsers re-register for Web Push by themselves at the next app start.
 * Firebase console: nothing to do (Cloud Messaging is no longer used; `VITE_FCM_VAPID_KEY` is not read any more).
 
 ## 7. Connected Gmail / Outlook mailboxes
@@ -251,19 +262,16 @@ lists them too. Never commit a value.
 4. **SendGrid** (only for workspaces that connected their own SendGrid key): Event Webhook URL + Signed Event Webhook
    (copy the verification key to `SENDGRID_WEBHOOK_PUBLIC_KEY`); Inbound Parse URL only if a domain receives through
    SendGrid.
-5. **Firebase**: nothing new. Cloud Messaging, Functions and Storage are no longer used by the web app (z1's auth
-   callables and the Firestore port's screens are the exceptions listed above); Authentication stays.
+5. **Firebase**: nothing new. Cloud Messaging, Functions and Storage are no longer used by the web app (the Firestore
+   port's screens are the one exception listed above); Authentication stays.
 
 ## 10. What is left, and what only a real provider can verify
 
 Left on Firebase:
-* agent z1 (tenancy, users and auth admin): `authConfig`, `authEmail`, `passwordReset`, `requestPasswordReset`,
-  `bootstrapFirstAdmin`, `sendOtp`, `verifyOtp`, `linkPhoneNumber`, `revokeMySessions`, `/auth/otp/send`,
-  `/auth/otp/verify` (FIREBASE_LEFTOVERS, `src/lib/firebaseLeftovers.js`);
-* the Firestore port: the 97 files of `FIRESTORE_PORT` still import `firebase/firestore` (through
-  `src/lib/firestoreLegacy.js`). Many only use Firestore for a sub-account that is not on the VPS; the agency /
-  platform screens among them (bell, Team, agencies, platform pages, settings) still read Firestore and need VPS routes.
-* Firebase Authentication itself (sign-in, ID tokens, App Check for it when a site key is set).
+* the Firestore port (agent z4): the 60 files of `FIRESTORE_PORT` (plus `src/lib/firestoreLegacy.js`) still use
+  Firestore. Many only use it for a sub-account that is not on the VPS.
+* Firebase Authentication itself (sign-in, ID tokens, App Check for it when a site key is set). Nothing of z1's auth
+  admin is left on Firebase (docs/vps/AUTH_ADMIN.md: code sign-in stays off without a service-account key).
 
 Tested with fakes only (needs the real provider once deployed): delivery through FCM / Mozilla / Apple / Windows push
 services (the encryption and VAPID JWT are checked against the RFC algorithm, not against a live service; iOS needs the

@@ -43,6 +43,7 @@ import { membershipsRoutes, membershipsPublicRoutes } from "./memberships/routes
 import { createFilesUrlResolver, registerFileUrlResolver } from "./lib/fileUrls.js";
 import * as filesStore from "./files/store.js";
 import { sitesConfig } from "./sites/config.js";
+import { sessionGuardFor } from "./auth/sessions.js";
 import { registerAdminApi, registerAdminPublic, adminProfileLinker } from "./admin/register.js";
 import { registerAppsApi, registerAppsPublic } from "./apps/register.js";
 import { genReqId, installHttpSecurity, logSerializers } from "./lib/httpSecurity.js";
@@ -180,7 +181,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   });
 
   app.setErrorHandler((err, req, reply) => {
-    if (err instanceof HttpError || err instanceof InputError) return reply.code(err.statusCode).send({ error: { code: err.code, message: err.message } });
+    if (err instanceof HttpError || err instanceof InputError) return reply.code(err.statusCode).send({ error: { code: err.code, message: err.message, ...(err.details != null ? { details: err.details } : {}) } });
     if (err.validation) return reply.code(400).send({ error: { code: "invalid-argument", message: err.message } });
     if (err.code === "23503") return reply.code(400).send({ error: { code: "invalid-argument", message: "That company is not in this sub-account." } });
     if (err.code === "23505") return reply.code(409).send({ error: { code: "already-exists", message: "That record already exists." } });
@@ -193,6 +194,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
 
   /* ---- auth ---------------------------------------------------------------------------------------------------- */
 
+  const sessionGuard = sessionGuardFor(pool, { ttlMs: config.sessionGuardTtlMs ?? 30000 });
   async function authenticate(req) {
     const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || "");
     if (!m) throw new HttpError(401, "unauthenticated", "You must be signed in.");
@@ -202,6 +204,9 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       throw new HttpError(401, "unauthenticated", "Your sign-in has expired. Sign in again.");
     }
     req.uid = req.token.uid;
+    // Sessions revoked on the VPS (sign out everywhere, suspension, deleted login): src/auth/sessions.js
+    const revoked = await sessionGuard.check(req.token);
+    if (revoked) throw new HttpError(revoked.status, revoked.code, revoked.message);
   }
 
   /** Loads the caller's profile + the sub-account and checks `need` exactly like the Firebase version. -> ctx */
@@ -269,7 +274,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   registerFileUrlResolver(createFilesUrlResolver(marketingCx.files, filesStore, { origin: (config.sites || sitesConfig()).origin })); // member portal file links
   marketingPublicRoutes(app, { pool, identity, guard, HttpError, cx: marketingCx });
   registerBillingPublic(app, { pool, config, HttpError }); // public pay page + Razorpay webhook (src/billing/register.js)
-  registerAdminPublic(app, { pool, config, HttpError }); // invite preview + platform status (src/admin/register.js)
+  registerAdminPublic(app, { pool, config, HttpError, identity }); // invite preview + platform status (src/admin/register.js)
   registerAppsPublic(app, { pool, config }); // documents signing page, ... (src/apps/register.js, docs/vps/APPS.md)
   registerMessagingPublic(app, { pool, cx: conversationsCx, config }); // recording audio links, MSG91 reports, trigger links
   countdownTimerPublicRoutes(app, { pool, log: (m) => app.log.warn(m) }); // countdown timer embed (src/records/countdownTimer.js)

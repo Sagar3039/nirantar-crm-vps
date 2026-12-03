@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { collection, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
 import { Check, Minus, Loader2, AlertTriangle, Zap, FlaskConical, Info, Plus, RefreshCw, ArrowRight, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { db } from "@/lib/firebase";
+import { listSubAccountDocs } from "@/lib/tenancyApi";
 import { useAuth } from "@/lib/AuthContext";
 import { agencyTarget, bill, catalog as fetchCatalog } from "@/lib/billingApi";
 import { useEntitlements } from "@/lib/EntitlementsContext";
@@ -566,9 +565,9 @@ function SandboxTab({ target, account, catalog, reload }) {
   useEffect(() => {
     const agencyId = target.agencyId || user?.agencyId;
     if (!agencyId) return;
-    getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", agencyId)))
-      .then((s) => {
-        const rows = s.docs.map((d) => ({ id: d.id, name: d.data().name }));
+    listSubAccountDocs({ agencyId })
+      .then((list) => {
+        const rows = list.map((d) => ({ id: d.id, name: d.name }));
         setSubs(rows);
         if (rows[0]) setSim((x) => ({ ...x, accountId: x.accountId || rows[0].id }));
       })

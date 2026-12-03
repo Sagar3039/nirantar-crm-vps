@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { doc, onSnapshot } from "firebase/firestore";
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
+import { watchOwnProfile } from "@/lib/tenancyApi";
 import { useAuth } from "@/lib/AuthContext";
 import { contactStatus } from "@/lib/contactVerification";
 import { sendVerificationEmail, confirmEmailWithCode } from "@/lib/accountEmails";
@@ -35,7 +35,7 @@ export function useMyContactStatus() {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     if (!uid) return undefined;
-    return onSnapshot(doc(db, "Users", uid), (snap) => setProfile(snap.exists() ? snap.data() || {} : {}), () => setProfile({}));
+    return watchOwnProfile((p) => setProfile(p || {}), () => setProfile({}));
   }, [uid]);
   useEffect(() => {
     const bump = () => setVersion((v) => v + 1);

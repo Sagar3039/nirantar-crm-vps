@@ -1,14 +1,13 @@
 import { useState, useEffect } from "react";
+import { listAgencyDocs, listSubAccountDocs, docsSnap } from "@/lib/tenancyApi";
+import { vpsCallable } from "@/lib/vpsCallable";
 import {
   Building2, Search, Plus, ExternalLink,
   RefreshCw, Trash2, Edit2
 } from "lucide-react";
-import { collection, getDocs } from "firebase/firestore";
 import { subAccountOnVps, writeSubAccount } from "@/lib/tenancyWrites";
 import { changedFields } from "@/lib/tenancyWritesModel";
 import { createSubAccount } from "@/lib/subAccountCreate";
-import { db, functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,8 +55,8 @@ export default function PlatformSubAccounts() {
     setLoading(true);
     try {
       const [agSnap, subSnap] = await Promise.all([
-        getDocs(collection(db, "Agency")).catch(() => ({ docs: [] })),
-        getDocs(collection(db, "SubAccount")).catch(() => ({ docs: [] })),
+        listAgencyDocs().then(docsSnap).catch(() => ({ docs: [] })),
+        listSubAccountDocs().then(docsSnap).catch(() => ({ docs: [] })),
       ]);
       setAgencies((agSnap.docs || []).map((d) => ({ id: d.id, ...d.data() })));
       setSubAccounts((subSnap.docs || []).map((d) => ({ id: d.id, ...d.data() })));
@@ -126,7 +125,7 @@ export default function PlatformSubAccounts() {
     if (!(await confirmAction({ title: `Delete sub-account "${name}"?`, description: "It can be restored from the agency's Sub-Accounts page for 24 hours; after that it and all its data are permanently deleted.", confirmText: "Delete Sub-Account", typeToConfirm: name || undefined }))) return;
     try {
       // Same path agencies use: 24-hour undo window, then a full purge of the sub-account's data.
-      await httpsCallable(functions, "subAccountLifecycle")({ accountId: id, action: "delete" });
+      await vpsCallable("subAccountLifecycle")({ accountId: id, action: "delete" });
       toast.success(`Sub-account "${name}" scheduled for deletion (24h undo)`);
       loadData();
     } catch (err) {

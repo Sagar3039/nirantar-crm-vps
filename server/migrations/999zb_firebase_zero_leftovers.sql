@@ -15,6 +15,10 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions (user_id, updated_at DESC);
+-- One push implementation (Web Push / VAPID): the FCM registrations of push_devices (999z1, src/admin/push.js on
+-- firebase-admin) cannot be sent to without Firebase Cloud Messaging, so the table goes. Those browsers move to Web Push
+-- by themselves at the next app start (src/lib/push/pushClient.js syncPushDevice), with the permission they gave.
+DROP TABLE IF EXISTS push_devices;
 
 -- A bell entry is pushed once (src/push/index.js worker): pushed_at < created_at = not pushed yet.
 ALTER TABLE staff_notifications ADD COLUMN IF NOT EXISTS pushed_at timestamptz;

@@ -1,5 +1,5 @@
 /**
- * Resetting a password with a one-time code by email or text message (callable passwordReset, functions/src/passwordReset.js).
+ * Resetting a password with a one-time code by email or text message (passwordReset on the VPS, server/src/admin/signIn.js).
  *
  *   startPasswordReset({ identifier, channel, countryCode }) | ({ self: true, channel })  -> { sentTo, resendInSeconds }
  *   verifyPasswordReset({ ...same, code })                                                 -> { resetToken }
@@ -9,8 +9,8 @@
  * Public answers never say whether an account exists. Errors are sentences to show, keeping `code` and `reason`.
  */
 import { signInWithCustomToken } from "firebase/auth";
-import { auth, functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
+import { auth } from "@/lib/firebase";
+import { callVps } from "@/lib/vpsCallable";
 import { userErrorMessage } from "@/lib/errorMessage";
 
 export const MIN_PASSWORD_LENGTH = 8;
@@ -19,7 +19,7 @@ const OFFLINE = "We could not reach the server. Check your connection and try ag
 
 async function call(action, data) {
   try {
-    return (await httpsCallable(functions, "passwordReset")({ action, ...data })).data || {};
+    return (await callVps("passwordReset", { action, ...data })) || {};
   } catch (err) {
     throw Object.assign(new Error(userErrorMessage(err, OFFLINE)), { code: err?.code, reason: err?.details?.reason });
   }

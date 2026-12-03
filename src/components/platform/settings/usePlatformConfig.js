@@ -5,11 +5,8 @@
  * functions/src/support/model.js), and the agencyAuditPlatform trigger logs who changed what (updated_by).
  */
 import { useCallback, useEffect, useState } from "react";
-import { doc, getDoc, setDoc, deleteField } from "firebase/firestore";
-import { auth, db } from "@/lib/firebase";
-import { tenancyBackendIsPostgres, getPlatformSettings, savePlatformSettings } from "@/lib/tenancyApi";
+import { getPlatformSettings, savePlatformSettings } from "@/lib/tenancyApi";
 
-const REF = () => doc(db, "SystemSettings", "platform_config");
 
 /** Older versions stored these in the document (Twilio secrets in plain text among them); nothing reads them. */
 export const LEGACY_KEYS = ["twilioAccountSid", "twilioAuthToken", "defaultSmsSender", "platformName", "supportEmail"];
@@ -21,7 +18,7 @@ export function usePlatformConfig() {
   useEffect(() => {
     let alive = true;
     setState((s) => ({ ...s, loading: true, error: "" }));
-    const load = tenancyBackendIsPostgres() ? getPlatformSettings() : getDoc(REF()).then((snap) => (snap.exists() ? snap.data() : {}));
+    const load = getPlatformSettings();
     load
       .then((data) => { if (alive) setState({ loading: false, error: "", data: data || {} }); })
       .catch((err) => { if (alive) setState({ loading: false, error: err?.message || "Could not load the platform settings.", data: null }); });
@@ -30,12 +27,10 @@ export function usePlatformConfig() {
 
   /** Writes `patch` (merged), removes the legacy fields, and keeps the page's copy in step. */
   const save = useCallback(async (patch) => {
-    const removeLegacy = Object.fromEntries(LEGACY_KEYS.map((k) => [k, deleteField()]));
     const updated_at = new Date().toISOString();
     // updated_by: who saved it, for the Change History (the agencyAuditPlatform trigger).
     // On the VPS the server drops the legacy keys and stamps updated_by itself (src/admin/accounts.js).
-    if (tenancyBackendIsPostgres()) await savePlatformSettings(patch);
-    else await setDoc(REF(), { ...patch, ...removeLegacy, updated_at, updated_by: auth.currentUser?.uid || null }, { merge: true });
+    await savePlatformSettings(patch);
     setState((s) => {
       const next = { ...(s.data || {}), ...patch, updated_at };
       for (const k of LEGACY_KEYS) delete next[k];

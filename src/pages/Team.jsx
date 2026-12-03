@@ -20,9 +20,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, PageTabs, Segmented, Section, StatCard, StatGrid, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
-import { functions, db } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { vpsCallable } from "@/lib/vpsCallable";
+import { listAgencyDocs, listSubAccountDocs } from "@/lib/tenancyApi";
 import { toast } from "sonner";
 import AccessRequestsPanel from "@/components/access/AccessRequestsPanel";
 import { confirmAction } from "@/components/app/confirm";
@@ -313,8 +312,7 @@ export default function Team({ inSettings = false }) {
     setError("");
     try {
       if (user?.isPlatformAdmin) {
-        const agSnap = await getDocs(collection(db, "Agency")).catch(() => ({ docs: [] }));
-        const agList = (agSnap.docs || []).map((d) => ({ id: d.id, ...d.data() }));
+        const agList = await listAgencyDocs().catch(() => []);
         setAgencies(agList);
         if (agList.length > 0 && !inviteAgencyId) {
           // Default to the agency the platform admin is currently looking at, not just the first one.
@@ -322,15 +320,10 @@ export default function Team({ inSettings = false }) {
         }
       }
 
-      const res = await httpsCallable(functions, "listUsers")({});
+      const res = await vpsCallable("listUsers")({});
       const usersList = res.data?.users || [];
 
-      let subAccQ = collection(db, "SubAccount");
-      if (!user?.isPlatformAdmin && user?.agency_id) {
-        subAccQ = query(collection(db, "SubAccount"), where("agency_id", "==", user.agency_id));
-      }
-      const subAccSnap = await getDocs(subAccQ).catch(() => ({ docs: [] }));
-      const accs = (subAccSnap.docs || []).map(d => ({ id: d.id, ...d.data() }));
+      const accs = await listSubAccountDocs(!user?.isPlatformAdmin && user?.agency_id ? { agencyId: user.agency_id } : {}).catch(() => []);
 
       setMembers(usersList.map((u) => ({ ...u, raw_role: u.role, role: normalizeRole(u.role) })));
       setSubAccounts(accs);
@@ -384,7 +377,7 @@ export default function Team({ inSettings = false }) {
     setMembers(prev => prev.map(m => m.id === uid ? { ...m, ...patch } : m));
 
     try {
-      await httpsCallable(functions, "setUserStatus")({ uid, ...patch });
+      await vpsCallable("setUserStatus")({ uid, ...patch });
       toast.success("Team member permissions updated");
       load();
     } catch (err) {
@@ -414,7 +407,7 @@ export default function Team({ inSettings = false }) {
     setMembers(prev => prev.map(m => m.id === member.id ? { ...m, assigned_subaccounts: newAssignments } : m));
 
     try {
-      await httpsCallable(functions, "setUserStatus")({ uid: member.id, assigned_subaccounts: newAssignments });
+      await vpsCallable("setUserStatus")({ uid: member.id, assigned_subaccounts: newAssignments });
       toast.success(`${isCurrentlyAssigned ? "Removed" : "Assigned"} sub-account for ${member.display_name || member.email}`);
     } catch (err) {
       console.error("Failed matrix update:", err);
@@ -445,7 +438,7 @@ export default function Team({ inSettings = false }) {
     setMembers(prev => prev.map(m => m.id === targetUid ? { ...m, assigned_subaccounts: newAssignments } : m));
 
     try {
-      await httpsCallable(functions, "setUserStatus")({
+      await vpsCallable("setUserStatus")({
         uid: targetUid,
         assigned_subaccounts: newAssignments,
       });
@@ -560,7 +553,7 @@ export default function Team({ inSettings = false }) {
     setSavingPermissions(true);
     const targetUid = permModalUser.id;
     try {
-      await httpsCallable(functions, "setUserStatus")({
+      await vpsCallable("setUserStatus")({
         uid: targetUid,
         permissions: memberPermissions,
       });
@@ -601,7 +594,7 @@ export default function Team({ inSettings = false }) {
         cleanPhone = `+${inviteCountryCode}${rawDigits}`;
       }
 
-      const res = await httpsCallable(functions, "addTeamMember")({
+      const res = await vpsCallable("addTeamMember")({
         firstName: inviteFirstName.trim(),
         lastName: inviteLastName.trim(),
         email: inviteEmail.trim(),

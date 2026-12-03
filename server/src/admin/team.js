@@ -1,7 +1,16 @@
 /**
  * Team and identity writes on the VPS: ports of the functions/src/auth.js callables, with the same inputs, answers,
- * checks and audit entries. Login stays on Firebase Authentication (DECISIONS.md #9) and the VPS holds no Firebase
- * Admin credential, so nothing here creates, reads or changes a Firebase Auth user:
+ * checks and audit entries. Login stays on Firebase Authentication (DECISIONS.md #9). The VPS has NO Firebase admin
+ * credential: new people are invited (the placeholder flow below: they create their own login on our sign-up page and
+ * are linked by verified e-mail on their first token), suspension is enforced here (403 + sessions revoked,
+ * src/auth/sessions.js). Optional, only if a service-account key ever exists (src/auth/firebaseAdmin.js, `authAdmin`):
+ *
+ *   - With `authAdmin.enabled`, someone new gets a real login at once (owner, team member, sub-account staff): the
+ *     profile is created under their Firebase uid and the invitation e-mail (our SES mail) carries a "set your
+ *     password" link (generatePasswordResetLink). This replaces the Cloud Functions owner / welcome-e-mail triggers.
+ *     Suspending someone (setUserStatus) disables the login and revokes its sessions; reactivating enables it again.
+ *
+ * Without the credential (tests, a server not set up yet) the placeholder flow below is used:
  *
  *   - Someone new (an invite to an address nobody uses here yet) gets a PLACEHOLDER profile (`pending_<id>`) with the
  *     role and access the admin chose, and an e-mail asking them to sign up with that address. Their first sign-in
@@ -26,6 +35,7 @@ import { newId } from "../lib/ids.js";
 import { withTx } from "../db/tx.js";
 import * as tenancy from "../repo/tenancy.js";
 import { writeAudit, requestInfo } from "./audit.js";
+import { revokeNow } from "../auth/sessions.js";
 import { expandPatch, applyExpanded, PatchError } from "./settingsPatch.js";
 import {
   fail, STAFF_ROLES, VALID_ROLES, BLOCKED_STATUSES, EMAIL_RE, isPlaceholderId, newPlaceholderId, lowerTrim, nowIso, requireString,
@@ -68,12 +78,13 @@ export function profileResponse(d) {
 
 const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 
-export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), invalidate = () => {}, log = () => {} }) {
+export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), invalidate = () => {}, log = () => {}, authAdmin = null }) {
   const link = (path) => `${String(appUrl || "").replace(/\/+$/, "")}${path}`;
   const tx = (caller, fn) => withTx(pool, caller ? actorOf(caller) : { type: "system" }, fn);
   const platformConfig = async (db = pool) => platformRules.normalizeConfig(await tenancy.getPlatformSetting(db, "platform_config"));
   const done = (out) => { invalidate(); return out; };
   /** {{login_details}}: the sign-in block (no password: the person creates their login, or uses their own). */
+  const loginDetailsSet = (email, url) => `<p><strong>Email:</strong> ${escHtml(email)}<br/><strong>Password:</strong> <a href="${escHtml(url)}">Set your password</a></p>`;
   const loginDetails = (email, isNew) => `<p><strong>Email:</strong> ${escHtml(email)}<br/><strong>Password:</strong> ${isNew ? "Create your login with this email address (or sign in with Google using it)" : "Use your existing password"}<br/><a href="${escHtml(link("/login"))}">Log in</a></p>`;
 
   /**
@@ -94,10 +105,19 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
   }
 
   /** "You've been added" / "sign up with this address" e-mail of a team member (sendStaffAccessEmail). */
-  function accessMail({ accountId, subAccount, email, fullName, role, kind }) {
+  function accessMail({ accountId, subAccount, email, fullName, role, kind, setPasswordUrl = null }) {
     const subName = subAccount?.name || subAccount?.business_name || "your workspace";
     const roleName = STAFF_ROLE_LABELS[role] || role;
     const loginUrl = link("/login");
+    if (kind === "new" && setPasswordUrl) {
+      return sendMail(accountId, email, {
+        subject: `You've been added to ${subName}`, heading: `You've been added to ${subName}`, greeting: `Hello ${fullName},`,
+        intro: `Your role is ${roleName}. Your login is ${email}. Set your password to get started (or sign in with Google using this address).`,
+        cta: { label: "Set your password", url: setPasswordUrl },
+        after: [`The link works once. Afterwards, log in at ${loginUrl}`],
+      }, "team_invite", subName, { agencyId: subAccount?.agency_id || null, kind: "invite",
+        vars: { invitee_name: fullName, sub_account_name: subName, role: roleName, link: setPasswordUrl, login_details: loginDetailsSet(email, setPasswordUrl) } });
+    }
     const system = { agencyId: subAccount?.agency_id || null, kind: "invite",
       vars: { invitee_name: fullName, sub_account_name: subName, role: roleName, link: kind === "new" ? link("/login?signup=1") : loginUrl, login_details: loginDetails(email, kind === "new") } };
     if (kind === "new") {
@@ -112,6 +132,40 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
       subject: `You now have access to ${subName}`, heading: `You now have access to ${subName}`, greeting: `Hello ${fullName},`,
       intro: `Your role is ${roleName}. Log in with ${email} and your existing password.`, cta: { label: "Log in", url: loginUrl },
     }, "notification", subName, system);
+  }
+
+  /**
+   * The Firebase login of someone just invited (replaces the Cloud Functions owner / welcome triggers). With
+   * authAdmin: the login is created (or found by e-mail), the placeholder profile `id` moves to that uid, and a
+   * "set your password" link is made for a NEW login. -> { uid, created, setPasswordUrl } (uid = id without authAdmin,
+   * or when the move is not possible: that login already has a profile - then the placeholder waits for their sign-in).
+   */
+  async function provisionLogin(id, { email, fullName = null, phone = null } = {}) {
+    const none = { uid: id, created: false, setPasswordUrl: null };
+    if (!authAdmin?.enabled || !email || !isPlaceholderId(id)) return none;
+    let login;
+    try {
+      login = await authAdmin.ensureUser({ email, displayName: fullName || null, phoneNumber: phone && /^\+[1-9]\d{6,14}$/.test(phone) ? phone : null });
+    } catch (err) {
+      log(`[team] login for ${maskEmail(email)} not created: ${err?.message || err}`);
+      return none;
+    }
+    const moved = await withTx(pool, { type: "system", source: "auth_admin" }, async (db) => {
+      const ph = await tenancy.getUserDoc(db, id);
+      if (!ph) return false;
+      if (await tenancy.getUserDoc(db, login.uid)) return false;
+      await claimPlaceholder(db, login.uid, { name: fullName || ph.display_name || null }, { ...ph, id }, email, phone);
+      await db.query(
+        `UPDATE calendar_schedules SET user_id = $2, id = sub_account_id || '_' || $2, doc = doc || jsonb_build_object('staff_id', $2::text), updated_at = now()
+          WHERE user_id = $1`, [id, login.uid]);
+      return true;
+    }).catch((err) => { log(`[team] placeholder ${id} not moved: ${err?.message || err}`); return false; });
+    if (!moved) return none;
+    let setPasswordUrl = null;
+    if (login.created || !login.login?.lastSignInTime) {
+      try { setPasswordUrl = await authAdmin.passwordSetLink(email, link("/login")); } catch (err) { log(`[team] set-password link for ${maskEmail(email)}: ${err?.message || err}`); }
+    }
+    return { uid: login.uid, created: login.created, setPasswordUrl };
   }
 
   /* ---- first sign-in -------------------------------------------------------------------------------------- */
@@ -410,9 +464,58 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
         summary: `Updated ${target.email || target.display_name || uid}: ${changes.join(", ") || "no changes"}`,
         metadata: { status: patch.status, role: patch.role, previous_role: target.role, previous_status: target.status }, request: requestInfo(req),
       });
-      return { success: true, uid, ...patch };
+      return { success: true, uid, ...patch, _before: target.status || null };
     });
+    const before = result._before;
+    delete result._before;
+    // Disabled on the VPS itself (no admin credential needed): a suspended profile gets 403 on every call
+    // (checkActiveUser) and its open sessions end (auth_sessions, src/auth/sessions.js).
+    if (status === "suspended" && before !== "suspended" && !isPlaceholderId(uid)) {
+      await revokeNow(pool, uid, now());
+      result.sessionsRevoked = true;
+    }
+    // Optional (only with a service-account key): the Firebase login itself is disabled too.
+    if (status !== undefined && status !== before && authAdmin?.enabled && !isPlaceholderId(uid)) {
+      try {
+        await authAdmin.setDisabled(uid, status === "suspended");
+        result.loginDisabled = status === "suspended";
+      } catch (err) {
+        log(`[team] login of ${uid} not ${status === "suspended" ? "disabled" : "enabled"}: ${err?.message || err}`);
+        result.loginWarning = "The profile was saved, but the login could not be updated. Try again in a minute.";
+      }
+    }
     return done(result);
+  }
+
+  /**
+   * bootstrapFirstAdmin: the very first person on a fresh install becomes platform admin (auth.js). Refused once any
+   * active platform admin exists or the bootstrap lock (platform_settings "bootstrap") is set.
+   */
+  async function bootstrapFirstAdmin(req) {
+    if (!req?.uid) throw fail("unauthenticated", "You must be signed in.");
+    const token = req.token || {};
+    const t = nowIso(now());
+    const taken = () => fail("already-exists", "A platform admin is already set up for this app. Ask them to approve your account from the Team page.");
+    await withTx(pool, { type: "user", id: req.uid, source: "web" }, async (db) => {
+      await db.query("SELECT pg_advisory_xact_lock(hashtext('bootstrap_first_admin'))");
+      if (await tenancy.getPlatformSetting(db, "bootstrap")) throw taken();
+      if (await countActive(db, ROLES.PLATFORM_ADMIN)) throw taken();
+      const existing = await tenancy.getUserDoc(db, req.uid);
+      await tenancy.upsertPlatformSetting(db, "bootstrap", { uid: req.uid, created_at: t });
+      await tenancy.upsertUserDoc(db, req.uid, {
+        ...(existing || {}), email: token.email || existing?.email || null, display_name: existing?.display_name || token.name || null,
+        photo_url: existing?.photo_url || token.picture || null, status: "active", role: ROLES.PLATFORM_ADMIN, agency_id: null,
+        assigned_subaccounts: existing?.assigned_subaccounts || [], permissions: {}, updated_at: t, created_at: existing?.created_at || t,
+      });
+      if (!(await db.query("SELECT 1 FROM agencies LIMIT 1")).rows.length) {
+        const agencyId = newId();
+        await tenancy.upsertAgencyDoc(db, agencyId, { name: "Primary Agency", owner_email: token.email || null, status: "active", created_at: t, updated_at: t });
+        const { rows } = await db.query("SELECT id FROM sub_accounts WHERE agency_id IS NULL");
+        for (const r of rows) await mutateSubAccount(db, r.id, (sub) => ({ ...sub, agency_id: agencyId }));
+      }
+    });
+    invalidate();
+    return { status: "active", role: ROLES.PLATFORM_ADMIN, agency_id: null };
   }
 
   /** addTeamMember({ email, firstName, lastName, phoneNumber, role, agencyId, assignedSubaccounts, permissions }). */
@@ -455,14 +558,28 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     });
     let emailSent = false;
     let emailError = null;
+    let setPasswordUrl = null;
     if (res.isNew) {
+      const lg = await provisionLogin(res.uid, { email, fullName, phone });
+      res.uid = lg.uid;
+      setPasswordUrl = lg.setPasswordUrl;
+    }
+    if (res.isNew && setPasswordUrl) {
+      const agencyName = agencyId ? (await tenancy.getAgencyDoc(pool, agencyId))?.name || "" : "";
+      const r = await sendMail(null, email, { subject: `You've been invited to ${BRAND.name}`, heading: "You've been invited", greeting: `Hello ${fullName},`,
+        intro: `Your login is ${email}. Set your password to join the team (or sign in with Google using this address).`, cta: { label: "Set your password", url: setPasswordUrl },
+        after: [`The link works once. Afterwards, log in at ${link("/login")}`] }, "team_invite", undefined,
+        agencyId ? { agencyId, kind: "invite", vars: { invitee_name: fullName, sub_account_name: agencyName, role: STAFF_ROLE_LABELS[role] || role, link: setPasswordUrl, login_details: loginDetailsSet(email, setPasswordUrl) } } : null);
+      emailSent = r.sent; emailError = r.error;
+      if (emailSent) await pool.query("UPDATE users SET data = data || jsonb_build_object('invite_sent_at', $2::text) WHERE id = $1", [res.uid, nowIso(now())]);
+    } else if (res.isNew) {
       const r = await sendMail(null, email, { subject: `You've been invited to ${BRAND.name}`, heading: "You've been invited", greeting: `Hello ${fullName},`,
         intro: `Create your login with this email address (${email}) - or sign in with Google using it - to join the team.`, cta: { label: "Create your login", url: link("/login?signup=1") } }, "team_invite", undefined,
         agencyId ? { agencyId, kind: "invite", vars: { invitee_name: fullName, sub_account_name: (await tenancy.getAgencyDoc(pool, agencyId))?.name || "", role: STAFF_ROLE_LABELS[role] || role, link: link("/login?signup=1"), login_details: loginDetails(email, true) } } : null);
       emailSent = r.sent; emailError = r.error;
       if (emailSent) await pool.query("UPDATE users SET data = data || jsonb_build_object('invite_sent_at', $2::text) WHERE id = $1", [res.uid, nowIso(now())]);
     }
-    return done({ success: true, uid: res.uid, isNew: res.isNew, emailSent, emailError, passwordWasGenerated: false, pendingSignup: res.isNew });
+    return done({ success: true, uid: res.uid, isNew: res.isNew, emailSent, emailError, passwordWasGenerated: false, pendingSignup: res.isNew && isPlaceholderId(res.uid), loginCreated: res.isNew && !isPlaceholderId(res.uid) });
   }
 
   /* ---- sub-account team (My Staff) ------------------------------------------------------------------------ */
@@ -613,9 +730,15 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
           : `${email} already has a login in another agency. The invitation email couldn't be sent, so share this link with them: ${inviteUrl}`,
       });
     }
-    const target = out.target;
+    let target = out.target;
     const kind = out.kind === "new" || isPlaceholderId(target.id) ? "new" : "added";
-    const notice = await accessMail({ accountId: accId, subAccount: sub, email: target.email || email, fullName: target.display_name || fullName, role, kind });
+    let setPasswordUrl = null;
+    if (kind === "new") {
+      const lg = await provisionLogin(target.id, { email: target.email || email, fullName: target.display_name || fullName, phone });
+      if (lg.uid !== target.id) target = { ...target, id: lg.uid };
+      setPasswordUrl = lg.setPasswordUrl;
+    }
+    const notice = await accessMail({ accountId: accId, subAccount: sub, email: target.email || email, fullName: target.display_name || fullName, role, kind, setPasswordUrl });
     if (notice.sent && kind === "new") await pool.query("UPDATE users SET data = data || jsonb_build_object('invite_sent_at', $2::text, 'invite_delivery', 'platform_email') WHERE id = $1", [target.id, nowIso(now())]);
     return done({
       success: true, isNew: out.kind === "new", emailSent: notice.sent, emailError: notice.error, delivery: notice.sent ? (kind === "new" ? "platform_email" : "tenant") : null,
@@ -633,13 +756,24 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     const email = lowerTrim(target.email);
     if (!email) throw fail("failed-precondition", "This team member has no email address. Add one under User Info first.");
     if (now() - (Date.parse(target.invite_sent_at || "") || 0) < 60000) throw fail("resource-exhausted", "An invite was just sent. Wait a minute before sending another.");
-    if (!isPlaceholderId(uid)) throw fail("failed-precondition", `${email} has already signed in, so no new invite is sent. They can use "Forgot password" on the login page.`, { reason: "login_in_use" });
+    let setPasswordUrl = null;
+    let sendTo = uid;
+    if (!isPlaceholderId(uid)) {
+      // A login made by the VPS that was never used: a fresh "set your password" link.
+      const login = authAdmin?.enabled ? await authAdmin.getUser(uid).catch(() => null) : null;
+      if (!login || login.lastSignInTime) throw fail("failed-precondition", `${email} has already signed in, so no new invite is sent. They can use "Forgot password" on the login page.`, { reason: "login_in_use" });
+      setPasswordUrl = await authAdmin.passwordSetLink(email, link("/login")).catch(() => null);
+    } else {
+      const lg = await provisionLogin(uid, { email, fullName: target.display_name || null, phone: target.phone_number || null });
+      sendTo = lg.uid;
+      setPasswordUrl = lg.setPasswordUrl;
+    }
     const role = target.subaccount_access?.[accId]?.role || target.role || ROLES.STAFF;
-    const r = await accessMail({ accountId: accId, subAccount: c.subAccount, email, fullName: target.display_name || email.split("@")[0], role, kind: "new" });
+    const r = await accessMail({ accountId: accId, subAccount: c.subAccount, email, fullName: target.display_name || email.split("@")[0], role, kind: "new", setPasswordUrl });
     if (!r.sent) throw fail("failed-precondition", `Couldn't send the invite email. ${String(r.error || "Try again in a few minutes").replace(/\.+$/, "")}.`);
     await tx(c, async (db) => {
-      await db.query("UPDATE users SET data = data || jsonb_build_object('invite_sent_at', $2::text, 'invite_delivery', 'platform_email') WHERE id = $1", [uid, nowIso(now())]);
-      await writeAudit(db, { agencyId: c.subAccount?.agency_id || target.agency_id, subAccountId: accId, actor: c, action: "team.invite_resent", targetType: "user", targetId: uid, summary: `Resent the invite to ${email}`, metadata: { delivery: "platform_email" } });
+      await db.query("UPDATE users SET data = data || jsonb_build_object('invite_sent_at', $2::text, 'invite_delivery', 'platform_email') WHERE id = $1", [sendTo, nowIso(now())]);
+      await writeAudit(db, { agencyId: c.subAccount?.agency_id || target.agency_id, subAccountId: accId, actor: c, action: "team.invite_resent", targetType: "user", targetId: sendTo, summary: `Resent the invite to ${email}`, metadata: { delivery: "platform_email" } });
     });
     return done({ success: true, email, delivery: "platform_email" });
   }
@@ -798,7 +932,14 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
       return r;
     });
     if (res.isNew || res.pendingSignIn) {
-      const r = await accessMail({ accountId: accId, subAccount: c.subAccount, email: lowerTrim(data.email), fullName: [data.firstName, data.lastName].filter(Boolean).join(" ") || lowerTrim(data.email).split("@")[0], role: ROLES.SUB_ACCOUNT_ADMIN, kind: res.isNew ? "new" : "added" });
+      const fullName = [data.firstName, data.lastName].filter(Boolean).join(" ") || lowerTrim(data.email).split("@")[0];
+      let setPasswordUrl = null;
+      if (res.isNew && res.uid) {
+        const lg = await provisionLogin(res.uid, { email: lowerTrim(data.email), fullName });
+        if (lg.uid !== res.uid) { res.uid = lg.uid; res.pendingSignIn = false; res.loginCreated = true; }
+        setPasswordUrl = lg.setPasswordUrl;
+      }
+      const r = await accessMail({ accountId: accId, subAccount: c.subAccount, email: lowerTrim(data.email), fullName, role: ROLES.SUB_ACCOUNT_ADMIN, kind: res.isNew ? "new" : "added", setPasswordUrl });
       res.emailSent = r.sent;
     }
     return done(res);
@@ -995,6 +1136,6 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
   return {
     ensureProfile, linkOnSignIn, provisionOwner, listUsers, setUserStatus, addTeamMember, listSubAccountStaff, inviteSubAccountStaff, resendStaffInvite,
     updateSubAccountStaff, assignSubAccountStaff, removeSubAccountStaff, assignSubAccountOwner, createSubAccountInvite, getSubAccountInvite,
-    acceptSubAccountInvite, listSubAccountInvites, revokeSubAccountInvite, updateOwnProfile, inviteByToken, accessMail,
+    acceptSubAccountInvite, listSubAccountInvites, revokeSubAccountInvite, updateOwnProfile, inviteByToken, accessMail, provisionLogin, bootstrapFirstAdmin,
   };
 }

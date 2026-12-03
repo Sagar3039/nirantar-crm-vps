@@ -1,11 +1,11 @@
 /**
  * Snapshots & Templates Client API.
- * Wraps the Firebase Cloud Function 'snapshots' to manage prebuilt and custom snapshots.
+ * The `snapshots` callable on the VPS (server/src/admin/extras.js, vendored snapshots.js): capture, list, share,
+ * import, deploy of prebuilt and custom snapshots.
  */
-import { httpsCallable } from "@/lib/callable";
-import { functions } from "@/lib/firebase";
+import { vpsCallable } from "@/lib/vpsCallable";
 
-const callable = (name) => httpsCallable(functions, name);
+const callable = (name) => vpsCallable(name);
 
 async function invoke(name, payload) {
   try {

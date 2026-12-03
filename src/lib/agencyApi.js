@@ -3,17 +3,23 @@
  * Contracts: integration-proposals/agency.md.
  */
 import { httpsCallable } from "@/lib/callable";
-import { doc, getDoc } from "firebase/firestore";
-import { functions, db } from "@/lib/firebase";
+import { functions } from "@/lib/firebase";
+import { callVps } from "@/lib/vpsCallable";
 import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
 import { platformOnVps } from "@/lib/backendFlagsModel";
 import { backendEnv } from "@/lib/backendEnv";
 import { vpsRequest } from "@/lib/vpsRecords";
-import { tenancyBackendIsPostgres, getAgencyDoc, patchAgencySettings } from "@/lib/tenancyApi";
-import { writeAgency } from "@/lib/tenancyWrites";
+import { getAgencyDoc, patchAgencySettings } from "@/lib/tenancyApi";
+
+/**
+ * Served by the VPS (server/src/admin): never Firebase. platformHealth and agencyAffiliate still go through
+ * src/lib/callable.js (being ported separately).
+ */
+const ON_VPS = new Set(["revokeMySessions", "getPlatformStatus"]);
 
 async function invoke(name, payload = {}) {
   try {
+    if (ON_VPS.has(name)) return await callVps(name, payload);
     const res = await httpsCallable(functions, name)(payload);
     return res.data;
   } catch (err) {
@@ -63,25 +69,16 @@ export const revokeApiKeyVps = (agencyId, keyId) => vpsRequest("POST", keysPath(
 /** Reads the agency document (client-readable by members of the agency). */
 export async function loadAgencyDoc(agencyId) {
   if (!agencyId) return null;
-  // Tenancy on the VPS (VITE_TENANCY_BACKEND=postgres): GET /v1/agencies/:id (same Agency read rule).
-  if (tenancyBackendIsPostgres()) {
-    const a = await getAgencyDoc(agencyId);
-    return a ? { id: agencyId, ...a } : null;
-  }
-  const snap = await getDoc(doc(db, "Agency", agencyId));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  // GET /v1/agencies/:id (the Agency read rule, server/src/routes/tenancy.js).
+  const a = await getAgencyDoc(agencyId);
+  return a ? { id: agencyId, ...a } : null;
 }
 
 /** Merges fields into the agency document (agency owner / platform admin, per firestore.rules). */
 export async function saveAgencyFields(agencyId, fields) {
   if (!agencyId) throw new Error("No agency is selected. Pick an agency first.");
-  // VPS: PATCH /v1/agencies/:id/settings (owner-editable fields only, audited as agency.updated).
-  if (tenancyBackendIsPostgres()) {
-    await patchAgencySettings(agencyId, fields);
-    return;
-  }
-  // Firestore (the agency's master until tenancy moves), with the VPS copy updated first once the app runs there.
-  await writeAgency(agencyId, { ...fields, updated_at: new Date().toISOString() });
+  // PATCH /v1/agencies/:id/settings (owner-editable fields only, audited as agency.updated).
+  await patchAgencySettings(agencyId, fields);
 }
 
 /** Cached platform status so every layout does not call the function again. */

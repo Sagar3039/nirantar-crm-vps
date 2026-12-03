@@ -1,5 +1,4 @@
-import { functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
+import { vpsCallable } from "@/lib/vpsCallable";
 import { toast } from "sonner";
 
 /**
@@ -15,7 +14,7 @@ export async function assignSubAccountOwnerAfterSave(subAccountId, form) {
   const ownerEmail = (form?.email || form?.owner_email || "").trim().toLowerCase();
   if (!subAccountId || !ownerEmail) return null;
   try {
-    const res = await httpsCallable(functions, "assignSubAccountOwner")({
+    const res = await vpsCallable("assignSubAccountOwner")({
       accountId: subAccountId,
       email: ownerEmail,
       firstName: form.first_name || "",

@@ -80,3 +80,14 @@ export function watchOwnProfile(onData, onError = () => {}) {
   window.addEventListener("focus", onFocus);
   return () => { stopped = true; clearInterval(timer); window.removeEventListener("focus", onFocus); };
 }
+
+/** Lists the agency / platform pages read (server/src/admin/tenancyLists.js; same read rules as firestore.rules). */
+const csv = (ids) => (Array.isArray(ids) && ids.length ? `ids=${ids.map(encodeURIComponent).join(",")}` : "");
+const qs = (...parts) => { const q = parts.filter(Boolean).join("&"); return q ? `?${q}` : ""; };
+export const listSubAccountDocs = async ({ agencyId = null, ids = null } = {}) =>
+  (await request("GET", `/v1/tenancy/sub-accounts${qs(agencyId ? `agency_id=${encodeURIComponent(agencyId)}` : "", csv(ids))}`)).subAccounts || [];
+export const listAgencyDocs = async ({ ids = null } = {}) => (await request("GET", `/v1/tenancy/agencies${qs(csv(ids))}`)).agencies || [];
+export const listUserDocs = async ({ agencyId = null } = {}) =>
+  (await request("GET", `/v1/tenancy/users${qs(agencyId ? `agency_id=${encodeURIComponent(agencyId)}` : "")}`)).users || [];
+/** A list as a Firestore-query-snapshot look-alike ({ docs: [{ id, data() }] }), for pages that count / map snapshots. */
+export const docsSnap = (list = []) => ({ docs: list.map((d) => ({ id: d.id, data: () => d, exists: () => true })), empty: !list.length, size: list.length });

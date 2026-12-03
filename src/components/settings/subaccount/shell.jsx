@@ -3,9 +3,8 @@
  * announcements (dismissible banner) and the platform maintenance banner.
  */
 import { useEffect, useMemo, useState } from "react";
-import { doc, getDoc, updateDoc, arrayUnion } from "firebase/firestore";
 import { Megaphone, AlertTriangle, X } from "lucide-react";
-import { db } from "@/lib/firebase";
+import { readAgency, writeOwnProfile } from "@/lib/tenancyWrites";
 import { cn } from "@/lib/utils";
 import { getPlatformStatus } from "./api";
 
@@ -29,8 +28,8 @@ export function useAgencyShell(agencyId) {
     let cancelled = false;
     setAgency(null);
     if (!agencyId) return undefined;
-    getDoc(doc(db, "Agency", agencyId))
-      .then((snap) => { if (!cancelled) setAgency(snap.exists() ? { id: snap.id, ...snap.data() } : null); })
+    readAgency(agencyId)
+      .then((a) => { if (!cancelled) setAgency(a ? { id: agencyId, ...a } : null); })
       .catch(() => {}); // users invited from another agency cannot read it: fall back to defaults
     return () => { cancelled = true; };
   }, [agencyId]);
@@ -78,7 +77,8 @@ export function useDismissedAnnouncements(user) {
     setLocal(next);
     try { localStorage.setItem(DISMISS_KEY, JSON.stringify(next)); } catch { /* storage full or blocked */ }
     if (user?.uid) {
-      updateDoc(doc(db, "Users", user.uid), { dismissed_announcements: arrayUnion(id) }).catch(() => {});
+      const all = Array.from(new Set([...(Array.isArray(user?.dismissed_announcements) ? user.dismissed_announcements : []), ...next])).slice(-100);
+      writeOwnProfile(user.uid, { dismissed_announcements: all }).catch(() => {});
     }
   };
   return { dismissed, dismiss };

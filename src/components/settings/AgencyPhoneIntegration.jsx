@@ -1,5 +1,4 @@
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -13,7 +12,7 @@ import { Search, RefreshCw, Filter, MoreVertical, CheckCircle2, XCircle, Loader2
 import { downloadCsvFile } from "@/utils/csvHelper";
 import { PHONE_STATUS_FILTERS, filterSubAccountsByPhone, subAccountPhoneCsv } from "@/lib/phoneIntegrationModel";
 import { PageHeader, PageTabs, Section, StatusPill, EmptyState, Toolbar } from "@/components/app/kit";
-import { collection, getDocs, getDoc, doc, updateDoc, query, where } from "firebase/firestore";
+import { listSubAccountDocs } from "@/lib/tenancyApi";
 import { useAuth } from "@/lib/AuthContext";
 import {
   listTwilioStatuses,
@@ -27,72 +26,12 @@ import { confirmAction } from "@/components/app/confirm";
 import { industryOf } from "@/utils/businessTypes";
 
 // Sub-accounts scoped to the current agency for Agency Owners (or all for Platform Admins)
+/** The sub-accounts this person may set phone numbers for (GET /v1/tenancy/sub-accounts, the read rule applied on the VPS). */
 async function listSubAccounts(user, activeAgencyId) {
   if (!user) return [];
   try {
-    const targetAgencyId = activeAgencyId || user?.agency_id;
-    const resultsMap = new Map();
-
-    // 1. If agency ID is known, query by agency_id
-    if (targetAgencyId) {
-      try {
-        const q = query(collection(db, "SubAccount"), where("agency_id", "==", targetAgencyId));
-        const snap = await getDocs(q);
-        snap.docs.forEach((d) => resultsMap.set(d.id, { id: d.id, ...d.data() }));
-      } catch (err) {
-        console.warn("Could not query SubAccount by agency_id:", err);
-      }
-    } else if (user?.isPlatformAdmin) {
-      try {
-        const snap = await getDocs(collection(db, "SubAccount"));
-        snap.docs.forEach((d) => resultsMap.set(d.id, { id: d.id, ...d.data() }));
-      } catch (err) {
-        console.warn("Could not query all SubAccounts:", err);
-      }
-    }
-
-    // 2. Also fetch any sub-accounts assigned to user directly by document ID (always allowed by rules)
-    const assignedIds = Array.isArray(user?.assigned_subaccounts) ? user.assigned_subaccounts : [];
-    if (assignedIds.length > 0) {
-      await Promise.all(
-        assignedIds.map(async (id) => {
-          if (resultsMap.has(id)) return;
-          try {
-            const snap = await getDoc(doc(db, "SubAccount", id));
-            if (snap.exists()) {
-              resultsMap.set(snap.id, { id: snap.id, ...snap.data() });
-            }
-          } catch (e) {
-            console.warn(`Could not get SubAccount ${id}:`, e);
-          }
-        })
-      );
-    }
-
-    // 3. If results are still empty and user has uid, also try by owner_uid
-    if (resultsMap.size === 0 && user?.uid) {
-      try {
-        const qOwner = query(collection(db, "SubAccount"), where("owner_uid", "==", user.uid));
-        const snapOwner = await getDocs(qOwner);
-        snapOwner.docs.forEach((d) => resultsMap.set(d.id, { id: d.id, ...d.data() }));
-      } catch (e) {
-        console.warn("AgencyPhoneIntegration: query by owner_uid failed:", e?.message);
-      }
-    }
-
-    // 4. Auto-heal: If subaccount is missing agency_id, but user has an agency_id, link it!
-    if (targetAgencyId) {
-      for (const [id, acc] of resultsMap.entries()) {
-        if (!acc.agency_id) {
-          acc.agency_id = targetAgencyId;
-          updateDoc(doc(db, "SubAccount", id), { agency_id: targetAgencyId }).catch((err) => {
-            console.warn(`AgencyPhoneIntegration: failed to link agency_id on SubAccount ${id}:`, err);
-          });
-        }
-      }
-    }
-
-    const results = Array.from(resultsMap.values());
+    const targetAgencyId = activeAgencyId || user?.agency_id || null;
+    const results = await listSubAccountDocs(targetAgencyId ? { agencyId: targetAgencyId } : {});
     results.sort((a, b) => (b.created_date || "").localeCompare(a.created_date || ""));
     return results.slice(0, 100);
   } catch (err) {

@@ -39,6 +39,8 @@ const server = await createServer({
   resolve: { alias: [
     ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
     { find: /^sonner$/, replacement: SONNER },
+    // tenancy is VPS-only: the switcher's GET /v1/me answers from the same in-memory store (tenancy-vps-mock.js)
+    ...(await import('./vps-test-aliases.mjs')).vpsAliases(),
     { find: /^@\/lib\/AuthContext$/, replacement: AUTH },
   ] },
 });

@@ -14,15 +14,14 @@
  *
  * The push state of this browser (pushModel.js) keeps the subscription endpoint as `token`.
  */
-import { functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
+import { callVps } from "@/lib/vpsCallable";
 import { serviceWorkerRegistration, serviceWorkerSupported, pwaHostAllowed } from "@/lib/pwa/serviceWorker";
 import { currentDevice } from "@/lib/pwa/installPrompt";
 import {
   checkVapidKey, clearPushState, deviceLabel, needsRefresh, pushOnFor, pushSupport, readPushState, writePushState, urlBase64ToUint8Array,
 } from "./pushModel";
 
-const callPushDevice = (data) => httpsCallable(functions, "pushDevice")(data).then((r) => r.data || {});
+const callPushDevice = (data) => callVps("pushDevice", data).then((r) => r || {});
 
 export class PushError extends Error {
   constructor(code, message) {

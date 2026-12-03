@@ -1,12 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { Check, CreditCard, KeyRound, Loader2, Settings2 } from "lucide-react";
 import { toast } from "sonner";
-import { db, functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
+import { callVps } from "@/lib/vpsCallable";
 import { useAuth } from "@/lib/AuthContext";
-import { tenancyBackendIsPostgres, tenancyRequest } from "@/lib/tenancyApi";
+import { tenancyRequest } from "@/lib/tenancyApi";
 
 /** How often the VPS list is re-read (no Firestore listener there), plus on tab focus. */
 const VPS_POLL_MS = 30000;
@@ -92,8 +90,8 @@ export default function AccessRequestsPanel({
       return undefined;
     }
     setState("loading");
-    if (tenancyBackendIsPostgres()) {
-      // Tenancy on the VPS: GET /v1/access-requests (pending ones sent to me), polled.
+    {
+      // GET /v1/access-requests (pending ones sent to me), polled.
       let stopped = false;
       const load = async () => {
         try {
@@ -108,26 +106,6 @@ export default function AccessRequestsPanel({
       window.addEventListener("focus", load);
       return () => { stopped = true; clearInterval(timer); window.removeEventListener("focus", load); };
     }
-    const filters = [where("recipients", "array-contains", uid)];
-    if (accountId) filters.push(where("sub_account_id", "==", accountId));
-    filters.push(where("status", "==", "pending"));
-    const q = query(collection(db, "AccessRequest"), ...filters);
-    return onSnapshot(
-      q,
-      (snap) => {
-        setRows(sortRequests(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
-        setState("ready");
-      },
-      (err) => {
-        setRows([]);
-        if (err?.code === "failed-precondition") {
-          setState("indexing"); // the composite index is still building
-        } else {
-          if (err?.code !== "permission-denied") console.warn("[access] requests listener failed:", err?.code || err?.message);
-          setState("off");
-        }
-      }
-    );
   }, [uid, accountId]);
 
   const visible = useMemo(
@@ -194,7 +172,7 @@ export default function AccessRequestsPanel({
     setBusy((b) => ({ ...b, [req.id]: grant ? "grant" : status }));
     setHidden((h) => new Set(h).add(req.id)); // optimistic: the row goes now; the snapshot confirms it
     try {
-      const res = await httpsCallable(functions, "resolveAccessRequest")({ id: req.id, status, grant });
+      const res = { data: await callVps("resolveAccessRequest", { id: req.id, status, grant }) };
       const granted = Boolean(res?.data?.granted);
       if (grant && !granted && res?.data?.reason === "role") {
         // Their role here can't hold permissions (e.g. Viewer) - nothing changed and the request is still open.

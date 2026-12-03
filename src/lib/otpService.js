@@ -1,27 +1,8 @@
-import { functions, db } from '@/lib/firebase';
-import { httpsCallable } from "@/lib/callable";
+import { vpsCallable } from "@/lib/vpsCallable";
 import { userErrorMessage } from "@/lib/errorMessage";
-import { collection, query, where, getDocs } from 'firebase/firestore';
 
-/**
- * Helper to resolve registered phone number from email in Firestore Users collection.
- */
-async function resolvePhoneByEmail(email) {
-  if (!email || !db) return null;
-  try {
-    const cleanEmail = String(email).trim().toLowerCase();
-    const q = query(collection(db, 'Users'), where('email', '==', cleanEmail));
-    const snap = await getDocs(q);
-    if (!snap.empty) {
-      const uData = snap.docs[0].data() || {};
-      const raw = (uData.phone_number || uData.phone || '').trim();
-      if (raw) {
-        return raw.startsWith('+') ? `+${raw.slice(1).replace(/\D/g, '')}` : (raw.replace(/\D/g, '') ? `+91${raw.replace(/\D/g, '')}` : null);
-      }
-    }
-  } catch (err) {
-    console.warn('Could not resolve phone by email from Firestore:', err);
-  }
+/** The server looks the number up from the e-mail itself (server/src/admin/signIn.js); never the browser. */
+async function resolvePhoneByEmail() {
   return null;
 }
 
@@ -58,15 +39,15 @@ export async function sendOtp(phoneNumber, countryCode = '91', options = {}) {
   };
 
   try {
-    const sendOtpFn = httpsCallable(functions, 'sendOtp');
+    const sendOtpFn = vpsCallable('sendOtp');
     const result = await sendOtpFn(payload);
     return result.data;
   } catch (error) {
-    console.warn('Firebase callable sendOtp error:', error);
+    console.warn('sendOtp error:', error);
     const message = error?.message || 'Failed to send OTP. Please try again.';
     if (message.includes('internal') || message.includes('CORS') || message.includes('fetch')) {
       throw new Error(
-        'Cloud Function "sendOtp" is not reachable. Please check your network or deploy functions.'
+        'The sign-in service is not reachable. Please check your network and try again.'
       );
     }
     throw new Error(cleanErrorMessage(message));
@@ -110,15 +91,15 @@ export async function verifyOtp(phoneNumber, code, countryCode = '91', extra = {
   };
 
   try {
-    const verifyOtpFn = httpsCallable(functions, 'verifyOtp');
+    const verifyOtpFn = vpsCallable('verifyOtp');
     const result = await verifyOtpFn(payload);
     return result.data;
   } catch (error) {
-    console.warn('Firebase callable verifyOtp error:', error);
+    console.warn('verifyOtp error:', error);
     const message = error?.message || 'Invalid or expired verification code.';
     if (message.includes('internal') || message.includes('CORS') || message.includes('fetch')) {
       throw new Error(
-        'Cloud Function "verifyOtp" is not reachable. Please deploy backend functions using "firebase deploy --only functions".'
+        'The sign-in service is not reachable. Please check your network and try again.'
       );
     }
     throw Object.assign(new Error(cleanErrorMessage(message)), { reason: error?.details?.reason });
@@ -136,7 +117,7 @@ function codeError(error, fallback) {
  */
 export async function sendEmailCode(email) {
   try {
-    return (await httpsCallable(functions, 'sendOtp')({ channel: 'email', email, mode: 'login' })).data;
+    return (await vpsCallable('sendOtp')({ channel: 'email', email, mode: 'login' })).data;
   } catch (error) {
     throw codeError(error, 'We could not reach the server. Check your connection and try again.');
   }
@@ -145,7 +126,7 @@ export async function sendEmailCode(email) {
 /** Checks an emailed code; resolves to { customToken }. */
 export async function verifyEmailCode(email, code) {
   try {
-    return (await httpsCallable(functions, 'verifyOtp')({ channel: 'email', email, code, mode: 'login' })).data;
+    return (await vpsCallable('verifyOtp')({ channel: 'email', email, code, mode: 'login' })).data;
   } catch (error) {
     throw codeError(error, 'We could not reach the server. Check your connection and try again.');
   }
@@ -173,7 +154,7 @@ export async function linkPhoneNumber(phoneNumber, code, countryCode = '91') {
   };
 
   try {
-    const linkFn = httpsCallable(functions, 'linkPhoneNumber');
+    const linkFn = vpsCallable('linkPhoneNumber');
     const result = await linkFn(payload);
     return result.data;
   } catch (error) {

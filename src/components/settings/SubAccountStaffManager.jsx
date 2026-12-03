@@ -21,9 +21,11 @@ import {
   Send,
   Mic
 } from "lucide-react";
+import { vpsCallable } from "@/lib/vpsCallable";
 import { httpsCallable } from "@/lib/callable";
+import { readSubAccount } from "@/lib/tenancyWrites";
 import PhoneInput from "@/components/ui/phone-input";
-import { functions, db } from "@/lib/firebase";
+import { functions } from "@/lib/firebase";
 import { sendResetLink } from "@/components/auth/sendResetLink";
 import { useAuth } from "@/lib/AuthContext";
 import { toast } from "sonner";
@@ -222,13 +224,7 @@ export default function SubAccountStaffManager({ accountId }) {
 
   useEffect(() => {
     if (!accountId) return;
-    import("firebase/firestore").then(({ doc, getDoc }) => {
-      getDoc(doc(db, "SubAccount", accountId))
-        .then((snap) => {
-          if (snap.exists()) setSubAccountDoc({ id: snap.id, ...snap.data() });
-        })
-        .catch(() => {});
-    });
+    readSubAccount(accountId).then((sub) => { if (sub) setSubAccountDoc({ ...sub, id: accountId }); }).catch(() => {});
   }, [accountId]);
 
   // Invitation Links state
@@ -254,7 +250,7 @@ export default function SubAccountStaffManager({ accountId }) {
     setLoadingInvites(true);
     try {
       // Invitations are server-only (Firestore rules deny client reads), so only the callable can list them.
-      const res = await httpsCallable(functions, "listSubAccountInvites")({ accountId });
+      const res = await vpsCallable("listSubAccountInvites")({ accountId });
       setInvites(res.data?.invites || []);
     } catch (err) {
       console.error("Error loading invites:", err);
@@ -294,7 +290,7 @@ export default function SubAccountStaffManager({ accountId }) {
     if (!accountId) return;
     setCreatingInvite(true);
     try {
-      const res = await httpsCallable(functions, "createSubAccountInvite")({
+      const res = await vpsCallable("createSubAccountInvite")({
         accountId,
         role: newInviteForm.role,
         permissions: newInviteForm.permissions,
@@ -330,7 +326,7 @@ export default function SubAccountStaffManager({ accountId }) {
   const handleRevokeInvite = async (inviteId) => {
     if (!accountId || !inviteId) return;
     try {
-      await httpsCallable(functions, "revokeSubAccountInvite")({ accountId, inviteId });
+      await vpsCallable("revokeSubAccountInvite")({ accountId, inviteId });
       toast.success("Invitation link revoked");
       setInvites(prev => prev.map(inv => inv.id === inviteId ? { ...inv, status: "revoked" } : inv));
     } catch (err) {
@@ -355,7 +351,7 @@ export default function SubAccountStaffManager({ accountId }) {
 
       // 1. Try cloud function first
       try {
-        const res = await httpsCallable(functions, "listSubAccountStaff")({ accountId });
+        const res = await vpsCallable("listSubAccountStaff")({ accountId });
         if (res.data?.staff && Array.isArray(res.data.staff)) {
           staffList = res.data.staff;
         }
@@ -535,7 +531,7 @@ export default function SubAccountStaffManager({ accountId }) {
     if (!uid) return;
     setResendingInvite(true);
     try {
-      const res = await httpsCallable(functions, "resendStaffInvite")({ accountId, uid });
+      const res = await vpsCallable("resendStaffInvite")({ accountId, uid });
       toast.success(`Invite sent to ${res.data?.email || label || "the team member"}.`);
     } catch (err) {
       toast.error(cleanError(err, "Could not resend the invite."));
@@ -674,7 +670,7 @@ export default function SubAccountStaffManager({ accountId }) {
       // users' profiles (the security rules forbid it).
       const serverStatus = payload.status === "disabled" || payload.status === "suspended" ? "suspended" : "active";
       if (editingUserId) {
-        await httpsCallable(functions, "updateSubAccountStaff")({
+        await vpsCallable("updateSubAccountStaff")({
           accountId,
           uid: editingUserId,
           role: payload.role,
@@ -696,7 +692,7 @@ export default function SubAccountStaffManager({ accountId }) {
         });
         if (!advance) toast.success("Changes saved");
       } else {
-        const res = await httpsCallable(functions, "inviteSubAccountStaff")({
+        const res = await vpsCallable("inviteSubAccountStaff")({
           accountId,
           email: payload.email,
           phoneNumber: payload.phone,
@@ -805,7 +801,7 @@ export default function SubAccountStaffManager({ accountId }) {
         await deleteStaffLogin(deleteConfirmUser.id, accountId);
         toast.success("Login deleted. Their records were kept.");
       } else {
-        await httpsCallable(functions, "removeSubAccountStaff")({
+        await vpsCallable("removeSubAccountStaff")({
           accountId,
           uid: deleteConfirmUser.id
         });
@@ -827,7 +823,7 @@ export default function SubAccountStaffManager({ accountId }) {
     const nextStatus = isDisabled ? "active" : "disabled";
     setStaff(prev => prev.map(m => m.id === member.id ? { ...m, status: nextStatus } : m));
     try {
-      await httpsCallable(functions, "updateSubAccountStaff")({
+      await vpsCallable("updateSubAccountStaff")({
         accountId,
         uid: member.id,
         status: isDisabled ? "active" : "suspended",

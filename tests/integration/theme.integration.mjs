@@ -26,7 +26,10 @@ const MOCK = fileURLToPath(new URL('./firebase-mock.js', import.meta.url));
 const { createServer } = await import('vite');
 const server = await createServer({
   root: process.cwd(), server: { middlewareMode: true, hmr: false, ws: false, watch: null, fs: { strict: false } }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] },
-  resolve: { alias: ['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: MOCK })).concat({ find: /^@\/lib\/callable$/, replacement: fileURLToPath(new URL('./callable-mock.js', import.meta.url)) }) },
+  resolve: { alias: [
+    ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: MOCK })),
+    ...(await import('./vps-test-aliases.mjs')).vpsAliases(),
+  ] },
   // The signed-in person: whatever this test put in globalThis.__user.
   plugins: [{ name: 'auth-mock', enforce: 'pre', resolveId: (id) => (/lib\/AuthContext(\.jsx)?$/.test(id) ? '\0auth-mock' : null), load: (id) => (id === '\0auth-mock' ? 'export const useAuth = () => ({ user: globalThis.__user });' : null) }],
 });

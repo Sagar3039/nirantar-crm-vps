@@ -96,6 +96,12 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
         return;
       }
       const res = await startPasswordReset({ ...who(), channel: chosen });
+      if (res.link) {
+        // The server sends Firebase's own reset link (no codes without an admin credential, docs/vps/AUTH_ADMIN.md).
+        toast.success("If there is an account for this address, we sent it a reset link. Check your inbox and spam folder.");
+        onOpenChange(false);
+        return;
+      }
       setSentTo(res.sentTo || null);
       setCode("");
       setWait(res.resendInSeconds || 30);

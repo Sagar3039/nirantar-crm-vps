@@ -23,6 +23,8 @@
  *               Affiliate, VersionSnapshot -> account_records (lib/records.mjs, server/migrations/998_account_records.sql)
  *   support     SupportRequest, SupportMessage, Idea, IdeaVote, IdeaTag, IdeaComment, IdeaNote (platform-wide, always whole;
  *               lib/support.mjs, server/migrations/999_support_ideas.sql)
+ *   tenancyextras  AccessRequest, AccountSnapshot, BrandSettings, SaasPlan, SaasSubscription, SaasSignup,
+ *               System/bootstrap (lib/tenancyExtras.mjs; Firebase-zero: nothing of tenancy stays in Firestore)
  *
  * Idempotent: every row is upserted by its Firestore id and only rewritten when something changed, so a re-run with
  * the same export changes nothing and a re-run with a newer export applies the differences. The session runs with
@@ -57,6 +59,7 @@ import { loadApps } from "./lib/apps.mjs";
 import { loadRecords } from "./lib/records.mjs";
 import { loadSupport } from "./lib/support.mjs";
 import { loadMeta } from "./lib/meta.mjs";
+import { loadTenancyExtras } from "./lib/tenancyExtras.mjs";
 
 /**
  * Importer bookkeeping (not an app table, so not a server migration): the Firestore createTime / updateTime of each
@@ -79,7 +82,7 @@ const VERSIONS_SQL = `INSERT INTO import_doc_versions (collection, id, sub_accou
     update_time = EXCLUDED.update_time, export_name = EXCLUDED.export_name, loaded_at = now()
   WHERE (import_doc_versions.update_time, import_doc_versions.sub_account_id) IS DISTINCT FROM (EXCLUDED.update_time, EXCLUDED.sub_account_id)`;
 
-export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing", "billing", "sites", "memberships", "admin", "apps", "meta", "records", "support"];
+export const STEPS = ["tenancy", "companies", "contacts", "recyclebin", "tags", "activities", "conversations", "workflows", "opportunities", "intake", "calendars", "marketing", "billing", "sites", "memberships", "admin", "apps", "meta", "records", "support", "tenancyextras"];
 const TENANCY = ["Users", "Agency", "SubAccount", "TenantLock", "SystemSettings"];
 
 export function parseArgs(argv) {
@@ -425,6 +428,7 @@ export async function runLoad(opts, { log = console.log } = {}) {
     }
     /* ---- admin: AuditLog, Notification, SubAccountInvitations, CustomValue + report roll-ups recomputed (lib/admin.mjs) ---- */
     if (only.includes("admin")) await loadAdmin({ dir, client, readCollection, usable, report, log, onlySub, cleanValue, ctx, allowPartial, batchSize, rollups: !opts.noRollups });
+    if (only.includes("tenancyextras")) await loadTenancyExtras({ dir, client, readCollection, usable, report, log, onlySub, cleanValue, ctx, allowPartial });
 
     /* ---- documents, reputation, live chat, AI agents (lib/apps.mjs, docs/vps/APPS.md) ---- */
     if (only.includes("apps")) await loadApps({ dir, ctx, client, usable, readCollection, allowPartial, newStats, reject, finishStats, noteVersion, flushVersions, log, report });

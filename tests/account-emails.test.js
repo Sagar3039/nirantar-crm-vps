@@ -15,7 +15,8 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g,
 const world = (globalThis.__accountEmails = { auth: { currentUser: null }, calls: [], firebase: [], answer: () => ({}), firebaseError: null });
 const STUBS = {
   '@/lib/firebase': 'export const auth = globalThis.__accountEmails.auth; export const functions = {};',
-  '@/lib/callable': 'export const httpsCallable = (_f, name) => async (data) => { const w = globalThis.__accountEmails; w.calls.push([name, data]); return { data: await w.answer(name, data) }; };',
+  // the VPS (src/lib/vpsCallable.js); an error without an HTTP status = the server did not answer
+  '@/lib/vpsCallable': 'export const callVps = async (name, data) => { const w = globalThis.__accountEmails; w.calls.push([name, data]); return w.answer(name, data); };',
   'firebase/auth': 'const f = (name) => async (...a) => { const w = globalThis.__accountEmails; w.firebase.push([name, ...a.slice(1)]); const e = typeof w.firebaseError === "function" ? w.firebaseError(name, a) : w.firebaseError; if (e) throw e; }; export const sendPasswordResetEmail = f("reset"); export const sendEmailVerification = f("verify");',
 };
 registerHooks({

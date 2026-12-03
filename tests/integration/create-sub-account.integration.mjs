@@ -1,9 +1,8 @@
 /**
  * Integration test: creating a sub-account (GoHighLevel's flow), mounted for real in jsdom against the Firebase fake
  * and a faked VPS API (fetch).
- *   src/lib/subAccountCreate.js: agency owner = VPS check -> Firebase copy -> VPS create with that id -> switch re-read;
- *     platform admin = VPS id + Firestore copy written; rollback switch -> the old Firebase callable only; a refused
- *     plan limit stops before anything is written
+ *   src/lib/subAccountCreate.js: VPS check -> VPS create (the VPS makes the id) -> switch re-read; never Firebase (no
+ *     callable, no Firestore copy); a refused plan limit stops before anything is written
  *   CreateSubAccountWizard: start screen (my / imported snapshots, library, start blank, what your client gets,
  *     continue label), 4-step stepper with validation, the country sets the time zone (and the phone hint), tags,
  *     review, Create sends the account payload (owner invited or not), "ready" with Add a phone number / Switch
@@ -95,53 +94,27 @@ const key = async (el, k) => { await act(async () => { el.dispatchEvent(new w.Ke
 
 /* ================================================================ create: the steps ==== */
 const firebaseCalls = [];
-mock.callables.createSubAccount = (p) => { firebaseCalls.push(p); return { id: 'FSCOPY00000000000001', ...p.account, agency_id: p.agencyId }; };
+mock.callables.createSubAccount = (p) => { firebaseCalls.push(p); return { id: 'FSCOPY00000000000001' }; };
 on['/v1/callables/createSubAccount'] = (b) => {
   if (b.check) return json({ ok: true, check: true });
-  const id = b.mirrorId || 'VPSNEW00000000000001';
+  const id = 'VPSNEW00000000000001';
   config = { ...config, pgAccounts: [...config.pgAccounts, id], bornAccounts: [...config.bornAccounts, id] };
-  return json({ id, ...b.account, agency_id: b.agencyId || 'ag1', onVps: true, mirrored: Boolean(b.mirrorId) });
+  return json({ id, ...b.account, agency_id: b.agencyId || 'ag1', onVps: true });
 };
 
-const owner = await createSubAccount({ agencyId: 'ag1', account: { name: 'Guerrilla Three', email: 'o@example.com', owner_email: 'o@example.com', timezone: 'Australia/Sydney' }, isPlatformAdmin: false });
+const owner = await createSubAccount({ agencyId: 'ag1', account: { name: 'Guerrilla Three', email: 'o@example.com', owner_email: 'o@example.com', timezone: 'Australia/Sydney' } });
 const createCalls = asked('/v1/callables/createSubAccount');
-check('agency owner: the VPS checks first (nothing written)', createCalls[0]?.body?.check === true && createCalls[0].auth === 'Bearer test-id-token', JSON.stringify(createCalls[0]));
-check('agency owner: then the Firebase copy', firebaseCalls.length === 1 && firebaseCalls[0].account.name === 'Guerrilla Three', JSON.stringify(firebaseCalls));
-check('agency owner: then the VPS create with that copy\'s id', createCalls[1]?.body?.mirrorId === 'FSCOPY00000000000001' && !createCalls[1].body.check, JSON.stringify(createCalls[1]?.body));
-check('the result is the VPS sub-account with the Firebase id', owner.id === 'FSCOPY00000000000001' && owner.onVps === true && owner.mirrored === true && owner.warnings.length === 0, JSON.stringify(owner));
-check('the backend switch is read again: the new id is a VPS sub-account at once', currentBackendConfig().pgAccounts.includes('FSCOPY00000000000001') && backendEnv.VITE_CONTACTS_PG_ACCOUNTS.split(',').includes('FSCOPY00000000000001'), backendEnv.VITE_CONTACTS_PG_ACCOUNTS);
+check('the VPS checks first (nothing written)', createCalls[0]?.body?.check === true && createCalls[0].auth === 'Bearer test-id-token', JSON.stringify(createCalls[0]));
+check('then the VPS create; the VPS picks the id', createCalls[1] && !createCalls[1].body.check && !createCalls[1].body.mirrorId && owner.id === 'VPSNEW00000000000001' && owner.onVps === true, JSON.stringify(owner));
+check('no Firebase callable and no Firestore copy', firebaseCalls.length === 0 && !mock.store.has('SubAccount/VPSNEW00000000000001'), JSON.stringify(firebaseCalls));
+check('the backend switch is read again: the new id is a VPS sub-account at once', currentBackendConfig().pgAccounts.includes('VPSNEW00000000000001'), JSON.stringify(currentBackendConfig().pgAccounts));
 
-requests.length = 0;
-const pa = await createSubAccount({ agencyId: 'ag1', account: { name: 'By the platform', email: 'p@example.com', owner_email: 'p@example.com' }, isPlatformAdmin: true });
-check('platform admin: no Firebase callable, the VPS picks the id', firebaseCalls.length === 1 && pa.id === 'VPSNEW00000000000001' && !asked('/v1/callables/createSubAccount')[1]?.body?.mirrorId);
-check('platform admin: the Firestore copy is written with the VPS id', mock.store.get('SubAccount/VPSNEW00000000000001')?.name === 'By the platform' && mock.store.get('SubAccount/VPSNEW00000000000001')?.onVps === undefined, JSON.stringify(mock.store.get('SubAccount/VPSNEW00000000000001')));
-
-// The Firebase copy fails: the create goes on without one (warning).
-mock.callables.createSubAccount = () => { throw Object.assign(new Error('Your Starter plan includes 3 sub-accounts.'), { code: 'functions/resource-exhausted' }); };
-on['/v1/callables/createSubAccount'] = (b) => (b.check ? json({ ok: true, check: true }) : json({ id: 'NOCOPY00000000000001', ...b.account, onVps: true, mirrored: false }));
-const noCopy = await createSubAccount({ agencyId: 'ag1', account: { name: 'No copy' }, isPlatformAdmin: false });
-check('Firebase refusing the copy does not stop the VPS create (a warning)', noCopy.id === 'NOCOPY00000000000001' && noCopy.mirrored === false && /Firebase copy could not be made/.test(noCopy.warnings[0] || ''), JSON.stringify(noCopy));
-
-// A plan limit on the VPS stops everything before Firebase is asked.
-const fbBefore = firebaseCalls.length;
+// A plan limit on the VPS stops everything.
 let created = 0;
-mock.callables.createSubAccount = (p) => { firebaseCalls.push(p); return { id: 'X' }; };
 on['/v1/callables/createSubAccount'] = (b) => (b.check ? json({ error: { code: 'resource-exhausted', message: 'Your Starter plan includes 3 sub-accounts.' } }, 429) : (created++, json({ id: 'Y' })));
 let refused = null;
 try { await createSubAccount({ agencyId: 'ag1', account: { name: 'Fourth' } }); } catch (e) { refused = e; }
-check('plan limit: refused with the reason, nothing created anywhere', refused && /Starter plan includes 3/.test(refused.message) && firebaseCalls.length === fbBefore && created === 0, refused?.message);
-
-// Rollback switch: new sub-accounts on Firebase again.
-on['/v1/callables/createSubAccount'] = (b) => (b.check ? json({ error: { code: 'failed-precondition', message: 'New sub-accounts are created on Firebase right now.' } }, 400) : (created++, json({ id: 'Y' })));
-const rolled = await createSubAccount({ agencyId: 'ag1', account: { name: 'Old way' } });
-check('rollback switch: the Firebase callable only', rolled.id === 'X' && rolled.onVps === false && created === 0, JSON.stringify(rolled));
-config = { ...config, defaultBackend: 'firestore' };
-await loadBackendConfig();
-const before = requests.length;
-await createSubAccount({ agencyId: 'ag1', account: { name: 'Old way 2' } });
-check('default_backend = firestore served: the VPS is not even asked', !requests.slice(before).some((r) => r.path === '/v1/callables/createSubAccount'));
-config = { ...config, defaultBackend: 'postgres' };
-await loadBackendConfig();
+check('plan limit: refused with the reason, nothing created anywhere', refused && /Starter plan includes 3/.test(refused.message) && firebaseCalls.length === 0 && created === 0, refused?.message);
 
 /* ================================================================ the wizard ==== */
 const root = createRoot(document.getElementById('root'));

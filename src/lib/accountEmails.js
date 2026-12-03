@@ -6,14 +6,15 @@
  * Every function resolves to { sent }: false means nothing went out, so the page must not say it did.
  */
 import { sendEmailVerification, sendPasswordResetEmail } from "firebase/auth";
-import { auth, functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
+import { auth } from "@/lib/firebase";
+import { callVps } from "@/lib/vpsCallable";
 
 /** No answer from our server (offline, not deployed, crashed), as opposed to a refusal (limits, invalid address). */
-const UNREACHABLE = ["functions/internal", "functions/unavailable", "functions/deadline-exceeded"];
-const serverUnreachable = (err) => UNREACHABLE.includes(err?.code);
+const UNREACHABLE = ["internal", "unavailable", "deadline-exceeded"];
+/** Only a server that did not answer at all (no HTTP status) falls back to Firebase Auth's own e-mail. */
+const serverUnreachable = (err) => UNREACHABLE.includes(String(err?.code || "").replace(/^functions\//, "")) && !err?.status;
 
-const call = async (name, data) => (await httpsCallable(functions, name)(data)).data || {};
+const call = async (name, data) => (await callVps(name, data)) || {};
 
 /**
  * Firebase's own email (used only when our server cannot be reached) links to Firebase's page. With a continue URL

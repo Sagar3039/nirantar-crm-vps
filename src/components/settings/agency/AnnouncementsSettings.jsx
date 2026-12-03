@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Bell, Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { collection, getDocs, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { listSubAccountDocs } from "@/lib/tenancyApi";
 import { useAuth } from "@/lib/AuthContext";
 import { Page, PageHeader, Section, Field, EmptyState, StatusPill, FormDialog, NativeSelect, fieldClass } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
@@ -29,8 +28,8 @@ export default function AnnouncementsSettings({ agencyId }) {
 
   useEffect(() => {
     if (!agencyId) return;
-    getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", agencyId)))
-      .then((snap) => setSubAccounts(snap.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })).sort((a, b) => a.name.localeCompare(b.name))))
+    listSubAccountDocs({ agencyId })
+      .then((list) => setSubAccounts(list.map((d) => ({ id: d.id, name: d.name || d.id })).sort((a, b) => a.name.localeCompare(b.name))))
       .catch((err) => console.warn("Could not load sub-accounts:", err?.message));
   }, [agencyId]);
 

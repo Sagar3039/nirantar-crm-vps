@@ -1,9 +1,8 @@
 import { useState, useEffect } from "react";
+import { listAgencyDocs, listSubAccountDocs, listUserDocs, docsSnap } from "@/lib/tenancyApi";
 import {
   Shield, Building2, Users, ArrowRight, RefreshCw, Zap
 } from "lucide-react";
-import { collection, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { getPlatformStatus } from "@/lib/agencyApi";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -31,9 +30,9 @@ export default function PlatformDashboard() {
     setLoading(true);
     try {
       const [agSnap, subSnap, uSnap] = await Promise.all([
-        getDocs(collection(db, "Agency")).catch(() => ({ docs: [] })),
-        getDocs(collection(db, "SubAccount")).catch(() => ({ docs: [] })),
-        getDocs(collection(db, "Users")).catch(() => ({ docs: [] })),
+        listAgencyDocs().then(docsSnap).catch(() => ({ docs: [] })),
+        listSubAccountDocs().then(docsSnap).catch(() => ({ docs: [] })),
+        listUserDocs().then(docsSnap).catch(() => ({ docs: [] })),
       ]);
 
       setAgencies((agSnap.docs || []).map((d) => ({ id: d.id, ...d.data() })));
