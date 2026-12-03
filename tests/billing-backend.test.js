@@ -24,12 +24,13 @@ test("sub-account payments move only with that sub-account's contacts (and the o
 
 test("public pay page: VPS first, Firebase for links the VPS does not know; other callables stay on Firebase", () => {
   assert.equal(billingBackendFor("paymentsPublic", { token: "x" }, PG), "postgres_then_firestore");
-  assert.equal(billingBackendFor("saas", {}, PG), "firestore");
+  assert.equal(billingBackendFor("saas", {}, PG), "postgres", "SaaS reselling is tenancy: always the VPS");
+  assert.equal(billingBackendFor("saas", {}, {}), "firestore", "only a build without the API address");
   assert.equal(billingBackendFor("createSubAccount", {}, PG), "firestore");
   assert.deepEqual(callableRoute("billing"), { path: "/v1/callables/billing", auth: true });
   assert.deepEqual(callableRoute("paymentsHub"), { path: "/v1/callables/paymentsHub", auth: true });
   assert.deepEqual(callableRoute("paymentsPublic"), { path: "/v1/public/payments", auth: false });
-  assert.equal(callableRoute("saas"), null);
+  assert.deepEqual(callableRoute("saas"), { path: "/v1/callables/saas", auth: true });
   assert.equal(isUnknownPublicLink({ status: 400, message: "This payment page does not exist." }), true);
   assert.equal(isUnknownPublicLink({ status: 400, message: "This invoice is paid." }), false);
 });

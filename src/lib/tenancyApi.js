@@ -89,3 +89,5 @@ export const listSubAccountDocs = async ({ agencyId = null, ids = null } = {}) =
 export const listAgencyDocs = async ({ ids = null } = {}) => (await request("GET", `/v1/tenancy/agencies${qs(csv(ids))}`)).agencies || [];
 export const listUserDocs = async ({ agencyId = null } = {}) =>
   (await request("GET", `/v1/tenancy/users${qs(agencyId ? `agency_id=${encodeURIComponent(agencyId)}` : "")}`)).users || [];
+/** A list as a Firestore-query-snapshot look-alike ({ docs: [{ id, data() }] }), for pages that count / map snapshots. */
+export const docsSnap = (list = []) => ({ docs: list.map((d) => ({ id: d.id, data: () => d, exists: () => true })), empty: !list.length, size: list.length });

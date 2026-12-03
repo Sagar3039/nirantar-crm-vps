@@ -3,11 +3,10 @@
  *   { scope: "sub_account", accountId }   one sub-account (its admins, its agency owner, platform admins)
  *   { scope: "agency", agencyId }         the agency's log (owner, platform admins); filters.subAccountId narrows it
  */
-import { httpsCallable } from "@/lib/callable";
-import { functions } from "@/lib/firebase";
+import { vpsCallable } from "@/lib/vpsCallable";
 
 async function call(payload) {
-  const res = await httpsCallable(functions, "auditLogs")(payload);
+  const res = await vpsCallable("auditLogs")(payload);
   return res.data || {};
 }
 

@@ -6,8 +6,7 @@
  *
  * A duplicate rejects with an error isDuplicateError() recognises; its message is the sentence to show under the name.
  */
-import { httpsCallable } from "@/lib/callable";
-import { functions } from "@/lib/firebase";
+import { vpsCallable } from "@/lib/vpsCallable";
 import { isInstalledApp } from "@/lib/auditStamp";
 import { _listDocs, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import { tenancyBackendIsPostgres, tenancyRequest } from "@/lib/tenancyApi";
@@ -18,7 +17,7 @@ import { accountOnVps } from "@/lib/vpsRecords";
 const onVps = (accountId) => tenancyBackendIsPostgres() || accountOnVps(accountId);
 
 const call = async (payload) => {
-  const res = await httpsCallable(functions, "customSchema")({ ...payload, source: isInstalledApp() ? "mobile" : "web" });
+  const res = await vpsCallable("customSchema")({ ...payload, source: isInstalledApp() ? "mobile" : "web" });
   return res.data || {};
 };
 const save = (action) => async ({ accountId, id = null, data }) => (await call({ accountId, action, id, data })).record;

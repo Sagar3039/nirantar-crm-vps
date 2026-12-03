@@ -1,10 +1,9 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { doc, onSnapshot } from "firebase/firestore";
 import { writeOwnProfile } from "@/lib/tenancyWrites";
 import { Lock } from "lucide-react";
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
+import { watchOwnProfile } from "@/lib/tenancyApi";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
@@ -211,11 +210,9 @@ function AccountAlerts() {
   useEffect(() => {
     if (!uid) return undefined;
     setStatus("loading");
-    return onSnapshot(
-      doc(db, "Users", uid),
-      (snap) => {
-        const data = snap.exists() ? snap.data() : {};
-        setPrefs(data.notifications && typeof data.notifications === "object" ? data.notifications : {});
+    return watchOwnProfile(
+      (data) => {
+        setPrefs(data?.notifications && typeof data.notifications === "object" ? data.notifications : {});
         setStatus((s) => (s === "readonly" ? s : "ready"));
       },
       (err) => {

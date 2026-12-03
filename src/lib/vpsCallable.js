@@ -2,7 +2,7 @@
  * The VPS replacement of a Firebase callable for tenancy, users, admin and the sign-in helpers: POST
  * <VITE_CRM_API_URL>/v1/callables/<name> with the signed-in person's Firebase ID token (when there is one).
  *
- *   vpsCallable(name)(data)  -> { data }      same shape as httpsCallable(functions, name)(data)
+ *   vpsCallable(name)(data)  -> { data }      same shape as a Firebase callable result
  *   callVps(name, data)      -> data
  * Errors carry `code` (no "functions/" prefix), `status` and `details` (e.g. details.reason), like the SDK's.
  * Nothing here loads firebase/functions or firebase/firestore (tests/firebase-zero-guard.test.js).

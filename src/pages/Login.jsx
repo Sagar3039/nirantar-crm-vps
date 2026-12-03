@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { vpsCallable } from "@/lib/vpsCallable";
 import { useAuth, REFERRAL_KEY } from '@/lib/AuthContext';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { Input } from '@/components/ui/input';
@@ -13,8 +14,7 @@ import { Loader2, RotateCw, ArrowLeft, CheckCircle2, AlertCircle, ShieldCheck, L
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { getMultiFactorResolver, TotpMultiFactorGenerator } from 'firebase/auth';
-import { httpsCallable } from "@/lib/callable";
-import { auth, functions } from '@/lib/firebase';
+import { auth } from '@/lib/firebase';
 import { sendVerificationEmail } from '@/lib/accountEmails';
 import ResetPasswordDialog from '@/components/auth/ResetPasswordDialog';
 import { cn } from '@/lib/utils';
@@ -109,7 +109,7 @@ export default function Login({ defaultMode = 'login' }) {
   const [platform, setPlatform] = useState(null);
   useEffect(() => {
     let cancelled = false;
-    httpsCallable(functions, 'getPlatformStatus')({})
+    vpsCallable("getPlatformStatus")({})
       .then((r) => { if (!cancelled) setPlatform(r.data || null); })
       .catch(() => { /* not deployed / offline: behave as before */ });
     return () => { cancelled = true; };

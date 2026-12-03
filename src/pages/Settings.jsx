@@ -15,8 +15,8 @@ import AgencyPhoneIntegration from "@/components/settings/AgencyPhoneIntegration
 import EmailServicesSettings from "@/components/settings/EmailServicesSettings";
 import AgencyCompanySettings from "@/components/settings/AgencyCompanySettings";
 import EmailSynchronizationSection from "@/components/settings/EmailSynchronizationSection";
-import { auth, db } from "@/lib/firebase";
-import { doc, getDoc } from "firebase/firestore";
+import { auth } from "@/lib/firebase";
+import { readOwnProfile } from "@/lib/tenancyApi";
 import { writeOwnProfile } from "@/lib/tenancyWrites";
 import { updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { noticeSecurityChange } from "@/lib/accountEmails";
@@ -273,9 +273,8 @@ function MyProfile({ user, refreshUserProfile, logout }) {
   // Load from Firestore User Doc
   useEffect(() => {
     if (auth.currentUser) {
-      getDoc(doc(db, "Users", auth.currentUser.uid)).then(snap => {
-        if (snap.exists()) {
-          const d = snap.data();
+      readOwnProfile().then(d => {
+        if (d) {
           setFormData(prev => ({
             ...prev,
             first_name: d.first_name || prev.first_name,

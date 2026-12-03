@@ -1,4 +1,6 @@
 import { useState, useEffect, useId, useMemo, useRef } from "react";
+import { listSubAccountDocs, listUserDocs, docsSnap } from "@/lib/tenancyApi";
+import { vpsCallable } from "@/lib/vpsCallable";
 import { useNavigate } from "react-router-dom";
 import {
   Shield, Building2, Plus, RefreshCw, Ban, CheckCircle2, Trash2,
@@ -9,9 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
-import { functions, db } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
-import { collection, getDocs } from "firebase/firestore";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { bill } from "@/lib/billingApi";
@@ -214,13 +213,13 @@ export default function PlatformAgencies() {
   const load = async () => {
     setLoading(true);
     try {
-      const res = await httpsCallable(functions, "listAgencies")({});
+      const res = await vpsCallable("listAgencies")({});
       const list = res.data?.agencies || [];
       setAgencies(list);
 
       const [subAccSnap, usersSnap] = await Promise.all([
-        getDocs(collection(db, "SubAccount")),
-        getDocs(collection(db, "Users")),
+        listSubAccountDocs().then(docsSnap),
+        listUserDocs().then(docsSnap),
       ]);
       const subCounts = {};
       subAccSnap.docs.forEach((d) => {
@@ -248,7 +247,7 @@ export default function PlatformAgencies() {
     if (!form.name.trim()) return;
     setCreating(true);
     try {
-      const res = await httpsCallable(functions, "createAgency")({
+      const res = await vpsCallable("createAgency")({
         name: form.name.trim(),
         owner_email: form.owner_email.trim() || null
       });
@@ -271,7 +270,7 @@ export default function PlatformAgencies() {
     if (!editAgency || !editForm.name.trim()) return;
     setUpdating(true);
     try {
-      await httpsCallable(functions, "updateAgency")({
+      await vpsCallable("updateAgency")({
         agencyId: editAgency.id,
         name: editForm.name.trim(),
         status: editForm.status,
@@ -312,7 +311,7 @@ export default function PlatformAgencies() {
       if (!ok) return;
     }
     try {
-      await httpsCallable(functions, "updateAgency")({ agencyId: agency.id, status: nextStatus });
+      await vpsCallable("updateAgency")({ agencyId: agency.id, status: nextStatus });
       toast.success(nextStatus === "suspended" ? "Agency suspended" : "Agency reactivated");
       load();
     } catch (err) {
@@ -323,7 +322,7 @@ export default function PlatformAgencies() {
   const handleDelete = async (agency) => {
     if (!(await confirmAction({ title: `Delete "${agency.name}"?`, description: "The agency is permanently deleted. This only works if it has no sub-accounts left.", confirmText: "Delete Agency", typeToConfirm: agency.name || undefined }))) return;
     try {
-      await httpsCallable(functions, "deleteAgency")({ agencyId: agency.id });
+      await vpsCallable("deleteAgency")({ agencyId: agency.id });
       if (activeAgencyId === agency.id) {
         setActiveAgencyId(null);
       }

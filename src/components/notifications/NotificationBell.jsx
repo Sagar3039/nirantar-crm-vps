@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { onSnapshot } from "firebase/firestore";
 import { ArrowRight, Bell, BellOff, CheckCheck, Loader2, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
@@ -8,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import NotificationRow from "./NotificationRow";
 import { cancelArrivals, queueArrivals, registerAnnouncer, useUnreadTitle } from "./notificationAlerts";
-import { deleteNotifications, feedQuery, markAllNotificationsRead, mergeSources, pollVps, setNotificationsRead, toNotification, vpsFeedPage } from "./notificationsApi";
+import { deleteNotifications, markAllNotificationsRead, pollVps, setNotificationsRead, vpsFeedPage } from "./notificationsApi";
 import {
   NOTIFICATION_LIMIT, createArrivalTracker, groupByDay, notificationsPathFor, patchRead, safeLink, sortNewestFirst, unreadLabel, useAlertPrefs,
   writeFailureMessage,
@@ -75,45 +74,25 @@ export default function NotificationBell({ className }) {
     setLoading(true);
     setError("");
     const tracker = createArrivalTracker({ windowSize: NOTIFICATION_LIMIT });
-    // Firestore (live) and the VPS bell (polled, sub-accounts on the VPS) merged by id
-    let fsList = [];
-    let vpsList = [];
-    let fsReady = false;
-    const show = () => {
-      const list = mergeSources(fsList, vpsList).slice(0, NOTIFICATION_LIMIT);
-      setItems(list);
-      return list;
-    };
-    const stopVps = pollVps(async () => {
-      vpsList = (await vpsFeedPage("all", null, NOTIFICATION_LIMIT)).items;
-      const list = show();
-      if (fsReady) { const fresh = tracker.take(list); if (fresh.length) queueArrivals(fresh); }
-    });
-    const unsubscribe = onSnapshot(
-      feedQuery(uid, "all", null, NOTIFICATION_LIMIT),
-      // Metadata changes too, so we hear when the server confirms a cached first answer that had nothing new in it.
-      { includeMetadataChanges: true },
-      (snap) => {
-        fsList = snap.docs.map(toNotification);
-        const list = show();
+    // The bell on the VPS, polled (server/src/admin/notifications.js). The first answer is the baseline: only ids
+    // that appear after it are announced.
+    let ready = false;
+    const stop = pollVps(async () => {
+      try {
+        const list = (await vpsFeedPage("all", null, NOTIFICATION_LIMIT)).items.slice(0, NOTIFICATION_LIMIT);
+        setItems(list);
         setLoading(false);
         setError("");
-        // The baseline is the first answer from the server: a cached first snapshot can be partial, and everything
-        // the server then adds would look new. Our own writes only change or remove known ids, so they never toast.
-        if (!tracker.started && snap.metadata?.fromCache) return;
-        fsReady = true;
         const fresh = tracker.take(list);
-        if (fresh.length) queueArrivals(fresh); // buffered + paced in notificationAlerts
-      },
-      (err) => {
-        console.warn("[notifications] list failed:", err?.code || err?.message);
-        setError(err?.code === "failed-precondition" ? "Notifications are still being set up. Try again shortly." : "Couldn't load notifications.");
-        setLoading(false);
+        if (ready && fresh.length) queueArrivals(fresh);
+        ready = true;
+      } catch (err) {
+        if (!ready) { setError("Couldn't load notifications."); setLoading(false); }
+        throw err;
       }
-    );
+    });
     return () => {
-      unsubscribe();
-      stopVps();
+      stop();
       cancelArrivals(); // signed out / another user: never announce the previous user's notifications
     };
   }, [uid]);

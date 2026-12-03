@@ -1,4 +1,6 @@
-import { createSubAccount, adoptLateSubAccounts, withVpsBornSubAccounts } from "@/lib/subAccountCreate";
+import { createSubAccount } from "@/lib/subAccountCreate";
+import { listSubAccountDocs, listAgencyDocs } from "@/lib/tenancyApi";
+import { vpsCallable } from "@/lib/vpsCallable";
 import { listSnapshots, deploySnapshot, describeDeploy } from "@/lib/snapshotsApi";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { useState, useEffect } from "react";
@@ -17,11 +19,8 @@ import SubAccountForm from "@/components/subaccounts/SubAccountForm";
 import CreateSubAccountWizard from "@/components/subaccounts/CreateSubAccountWizard";
 import { assignSubAccountOwnerAfterSave, stripLegacyOwnerEmail } from "@/lib/subAccountOwner";
 import { withCurrentRecordingSettings } from "@/utils/versionHistory";
-import { subAccountOnVps, writeSubAccount } from "@/lib/tenancyWrites";
+import { writeSubAccount } from "@/lib/tenancyWrites";
 import { changedFields } from "@/lib/tenancyWritesModel";
-import { collection, query, where, getDocs, doc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { db, functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -30,55 +29,10 @@ import { deletionConfirmWord, formatDeletionDate, timeLeftLabel } from "@/lib/da
 import { scopeSubAccounts, subAccountScopeHint } from "@/lib/subAccountScope";
 import { browserTimeZone } from "@/lib/localeDefaults";
 
-const _listDocs = async (coll, sortField, limitNum, user) => {
+/** The sub-accounts this person may see (GET /v1/tenancy/sub-accounts: the read rule is applied on the VPS). */
+const _listDocs = async (_coll, sortField, limitNum) => {
   try {
-    const fetchedMap = new Map();
-    if (coll === "SubAccount") {
-      if (user?.isPlatformAdmin) {
-        const snap = await getDocs(collection(db, coll));
-        snap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-      } else {
-        if (user?.agency_id) {
-          try {
-            const snap = await getDocs(query(collection(db, coll), where("agency_id", "==", user.agency_id)));
-            snap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-          } catch (err) {
-            console.warn("Failed to fetch subaccounts by agency_id:", err);
-          }
-        }
-        const assigned = Array.isArray(user?.assigned_subaccounts) ? user.assigned_subaccounts : [];
-        if (assigned.length > 0) {
-          const snaps = await Promise.all(
-            assigned.map((id) => getDoc(doc(db, coll, id)).catch((err) => {
-              console.warn(`Failed to fetch assigned subaccount ${id}:`, err);
-              return null;
-            }))
-          );
-          snaps.filter((s) => s && s.exists()).forEach((s) => fetchedMap.set(s.id, { id: s.id, ...s.data() }));
-        }
-        if (user?.uid) {
-          try {
-            const ownSnap = await getDocs(query(collection(db, coll), where("owner_uid", "==", user.uid)));
-            ownSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-          } catch (err) {
-            console.warn("Failed to fetch subaccounts by owner_uid:", err);
-          }
-        }
-        if (user?.email) {
-          const cleanEmail = user.email.toLowerCase().trim();
-          try {
-            const emailSnap = await getDocs(query(collection(db, coll), where("owner_email", "==", cleanEmail)));
-            emailSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-          } catch (err) {
-            console.warn("Failed to fetch subaccounts by owner_email:", err);
-          }
-        }
-      }
-    } else {
-      const snap = await getDocs(collection(db, coll));
-      snap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-    }
-    let results = Array.from(fetchedMap.values());
+    let results = await listSubAccountDocs();
     if (sortField) {
       const desc = sortField.startsWith('-');
       const field = desc ? sortField.slice(1) : sortField;
@@ -88,32 +42,13 @@ const _listDocs = async (coll, sortField, limitNum, user) => {
         return desc ? (bVal > aVal ? 1 : -1) : (aVal > bVal ? 1 : -1);
       });
     }
-    if (limitNum) {
-      results = results.slice(0, limitNum);
-    }
+    if (limitNum) results = results.slice(0, limitNum);
     return results;
   } catch (err) {
     console.error("Failed to list sub-accounts:", err);
     return [];
   }
 };
-
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), {
-    ...data,
-    created_date: new Date().toISOString(),
-  });
-  return { id: ref.id, ...data };
-};
-
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), {
-    ...data,
-    updated_at: new Date().toISOString(),
-  });
-  return { id, ...data };
-};
-
 
 const STATUS_CONFIG = {
   active: { label: "Active", tone: "green" },
@@ -127,7 +62,7 @@ const statusKey = (a) => (a.lifecycle_status === "paused" ? "paused" : a.status)
 
 /** GHL Manage Client actions: pause / resume / delete (24h undo) / undo. */
 const lifecycleAction = (accountId, action, extra = {}) =>
-  httpsCallable(functions, "subAccountLifecycle")({ accountId, action, ...extra }).then((r) => r.data);
+  vpsCallable("subAccountLifecycle")({ accountId, action, ...extra }).then((r) => r.data);
 
 const PLAN_CONFIG = {
   starter: { label: "Starter" },
@@ -180,19 +115,9 @@ export default function SubAccounts() {
     setLoading(true);
     try {
       if (user?.isPlatformAdmin) {
-        const agSnap = await getDocs(collection(db, "Agency")).catch(() => ({ docs: [] }));
-        setAgencies((agSnap.docs || []).map((d) => ({ id: d.id, ...d.data() })));
+        setAgencies(await listAgencyDocs().catch(() => []));
       }
-      const fsList = await _listDocs("SubAccount", "-created_date", 150, user);
-      // sub-accounts on the VPS show their VPS state; ones created there without a Firebase copy are added
-      const data = await withVpsBornSubAccounts(fsList, { agencyId: user?.isPlatformAdmin ? (activeAgencyId || null) : null });
-      setAccounts(data);
-      // safety net: one somebody still created on Firebase moves onto the VPS when it is empty
-      if (user?.isPlatformAdmin || user?.isAgencyOwner) {
-        adoptLateSubAccounts(fsList).then((r) => {
-          if (r.adopted.length) toast.success(`${r.adopted.length} new sub-account${r.adopted.length === 1 ? " was" : "s were"} moved onto the new servers.`);
-        });
-      }
+      setAccounts(await _listDocs("SubAccount", "-created_date", 150));
     } catch (err) {
       console.error("Failed to load subaccounts:", err);
     } finally {
@@ -235,15 +160,9 @@ export default function SubAccounts() {
     // Created server-side so the plan's sub-account limit cannot be bypassed; live on the VPS at once.
     const created = await createSubAccount({ agencyId, account: cleanForm, isPlatformAdmin: Boolean(user?.isPlatformAdmin) });
     for (const w of created.warnings || []) toast.warning(w);
-    let assignResult = null;
-    if (invite && created.mirrored !== false && cleanEmail) {
-      // The Firebase login of the owner (Firestore copy + Firebase Auth), as before; the VPS set up their access already.
-      if (!created.onVps) await _updateDoc("SubAccount", created.id, { owner_email: cleanEmail, email: cleanEmail }).catch(() => {});
-      assignResult = await assignSubAccountOwnerAfterSave(created.id, { ...cleanForm, phone: cleanForm.rep_phone || cleanForm.phone });
-      if (assignResult?.uid && !created.onVps) {
-        await _updateDoc("SubAccount", created.id, { owner_uid: assignResult.uid, owner_email: cleanEmail, email: cleanEmail }).catch(() => {});
-      }
-    } else if (invite && created.owner?.isNew) {
+    // The VPS made the owner's access, login and "set your password" e-mail (server/src/admin/accounts.js).
+    const assignResult = null;
+    if (invite && created.owner?.isNew) {
       toast.success(created.owner.emailSent ? `An invitation to sign in was e-mailed to ${cleanEmail}.` : `Owner added; the invitation e-mail could not be sent to ${cleanEmail}.`);
     }
     if (cleanEmail === user?.email?.toLowerCase() && typeof refreshUserProfile === "function") await refreshUserProfile();
@@ -297,9 +216,7 @@ export default function SubAccounts() {
         });
         // A VPS sub-account: only what the form changed goes to the VPS (the master) first, then to Firestore; the
         // row in this list is the Firebase copy and may be older than the VPS (src/lib/tenancyWrites.js).
-        const onVps = subAccountOnVps(editing);
         const saveEdit = (data) => {
-          if (!onVps) return _updateDoc("SubAccount", editing, data);
           const changed = changedFields(accounts.find((a) => a.id === editing) || {}, data);
           return Object.keys(changed).length ? writeSubAccount(editing, changed, { label: "Sub-account" }) : null;
         };

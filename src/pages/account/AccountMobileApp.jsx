@@ -1,10 +1,9 @@
 import { BRAND } from "@/lib/brand";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { doc, getDoc } from "firebase/firestore";
 import { ArrowUpRight, Bell, Download, Monitor, Smartphone } from "lucide-react";
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
+import { readSubAccount, readAgency } from "@/lib/tenancyWrites";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, StatusPill } from "@/components/app/kit";
 import { installMethod, storeLinksOf } from "@/lib/pwa/mobileApp";
@@ -125,10 +124,10 @@ export default function AccountMobileApp() {
     let alive = true;
     (async () => {
       try {
-        const sub = await getDoc(doc(db, "SubAccount", accountId));
-        const agencyId = sub.exists() ? sub.data().agency_id : null;
-        const snap = agencyId ? await getDoc(doc(db, "Agency", agencyId)) : null;
-        if (alive) setAgency(snap?.exists() ? snap.data() : null);
+        const sub = await readSubAccount(accountId);
+        const agencyId = sub?.agency_id || null;
+        const a = agencyId ? await readAgency(agencyId) : null;
+        if (alive) setAgency(a || null);
       } catch (err) {
         console.warn("Agency app settings could not be loaded:", err?.message);
         if (alive) setAgency(null);

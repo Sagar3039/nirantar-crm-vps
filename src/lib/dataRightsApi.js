@@ -4,11 +4,12 @@
  * these only shape the calls.
  */
 import { functions } from "@/lib/firebase";
+import { vpsCallable } from "@/lib/vpsCallable";
 import { httpsCallable } from "@/lib/callable";
 
 // "run" does up to 30 s of work per call; the default 70 s client timeout leaves room for a slow network.
-const exportCall = (data) => httpsCallable(functions, "exportAccountData", { timeout: 115000 })(data).then((r) => r.data);
-const deletionCall = (data) => httpsCallable(functions, "accountDeletion")(data).then((r) => r.data);
+const exportCall = (data) => vpsCallable("exportAccountData")(data).then((r) => r.data);
+const deletionCall = (data) => vpsCallable("accountDeletion")(data).then((r) => r.data);
 
 export const exportStatus = (accountId) => exportCall({ accountId, action: "status" }).then((r) => r.job || null);
 export const startExport = (accountId, { fresh = false } = {}) => exportCall({ accountId, action: "start", fresh });

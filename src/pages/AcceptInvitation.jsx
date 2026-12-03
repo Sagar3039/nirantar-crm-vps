@@ -1,7 +1,7 @@
 import { BRAND } from "@/lib/brand";
+import { vpsCallable } from "@/lib/vpsCallable";
 import React, { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { httpsCallable } from "@/lib/callable";
 import {
   Building2,
   ShieldCheck,
@@ -15,7 +15,7 @@ import {
   User,
   RefreshCw
 } from "lucide-react";
-import { functions, auth } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
 import { sendVerificationEmail } from "@/lib/accountEmails";
 import { userErrorMessage } from "@/lib/errorMessage";
 import ResetPasswordDialog from "@/components/auth/ResetPasswordDialog";
@@ -64,7 +64,7 @@ export default function AcceptInvitation() {
     try {
       // Try Cloud Function first
       try {
-        const getInviteFn = httpsCallable(functions, "getSubAccountInvite");
+        const getInviteFn = vpsCallable("getSubAccountInvite");
         const res = await getInviteFn({ token });
         if (res.data?.valid) {
           setInvite(res.data);
@@ -148,7 +148,7 @@ export default function AcceptInvitation() {
         }
         await auth.currentUser.getIdToken(true); // refresh the token so the server sees email_verified
       }
-      const acceptFn = httpsCallable(functions, "acceptSubAccountInvite");
+      const acceptFn = vpsCallable("acceptSubAccountInvite");
       const res = await acceptFn({ token });
 
       if (res.data?.success) {

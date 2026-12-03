@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { httpsCallable } from "@/lib/callable";
+import { vpsCallable } from "@/lib/vpsCallable";
 import { toast } from "sonner";
 import { PauseCircle, Trash2 } from "lucide-react";
-import { functions } from "@/lib/firebase";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 
 /**
@@ -18,7 +17,7 @@ export default function SubAccountStatusBanner({ accountId }) {
   const act = async (action, ok) => {
     setBusy(true);
     try {
-      await httpsCallable(functions, "subAccountLifecycle")({ accountId, action });
+      await vpsCallable("subAccountLifecycle")({ accountId, action });
       toast.success(ok);
       window.dispatchEvent(new Event("billing:changed"));
     } catch (e) {

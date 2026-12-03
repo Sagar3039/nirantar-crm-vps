@@ -17,11 +17,14 @@ import { contactsBackendFor } from "./contactsApiModel.js";
 const PLATFORM = new Set(["billing", "access"]);
 const ACCOUNT = new Set(["paymentsHub", "createPaymentLinkForContact"]);
 const PUBLIC = new Set(["paymentsPublic"]);
+const TENANCY = new Set(["saas"]);
 
 const flagOn = (env) => String(env.VITE_BILLING_BACKEND || "firestore").trim().toLowerCase() === "postgres" && Boolean(env.VITE_CRM_API_URL);
 
 /** "postgres" | "firestore" | "postgres_then_firestore" for one call. */
 export function billingBackendFor(name, data = {}, env = {}) {
+  // SaaS reselling (plans, clients) is tenancy: always on the VPS (server/src/admin/saas.js).
+  if (TENANCY.has(name)) return env.VITE_CRM_API_URL ? "postgres" : "firestore";
   // Platform billing is platform-wide, not per sub-account: with the one backend list (src/lib/backendFlagsModel.js)
   // it has its own switch, VITE_BILLING_PLATFORM_BACKEND (runtime `platformBilling`). Without it: the old rule.
   if (PLATFORM.has(name) && env.VITE_BILLING_PLATFORM_BACKEND !== undefined) {
@@ -37,12 +40,12 @@ export function billingBackendFor(name, data = {}, env = {}) {
     if (!only.length) return "postgres";
     return accountId && only.includes(accountId) ? "postgres" : "firestore";
   }
-  return "firestore"; // saas, createSubAccount, subAccountLifecycle, legacy payments / publicPayments: not on the VPS yet
+  return "firestore"; // createSubAccount, subAccountLifecycle, legacy payments / publicPayments: not on the VPS yet
 }
 
 /** -> { path, auth } of the VPS route for a callable (POST, body = the callable data), or null. */
 export function callableRoute(name) {
-  if (PLATFORM.has(name) || ACCOUNT.has(name)) return { path: `/v1/callables/${name}`, auth: true };
+  if (PLATFORM.has(name) || ACCOUNT.has(name) || TENANCY.has(name)) return { path: `/v1/callables/${name}`, auth: true };
   if (PUBLIC.has(name)) return { path: "/v1/public/payments", auth: false };
   return null;
 }

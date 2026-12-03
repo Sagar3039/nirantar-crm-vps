@@ -1,14 +1,12 @@
 import { useState, useEffect } from "react";
+import { listAgencyDocs, listSubAccountDocs, docsSnap } from "@/lib/tenancyApi";
+import { vpsCallable } from "@/lib/vpsCallable";
 import {
   Users, Search, Shield, RefreshCw, KeyRound
 } from "lucide-react";
 import { sendResetLink } from "@/components/auth/sendResetLink";
 import ResetReadiness from "@/components/auth/ResetReadiness";
-import { httpsCallable } from "@/lib/callable";
-import { functions } from "@/lib/firebase";
-import { collection, getDocs, query, where } from "firebase/firestore";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -45,7 +43,7 @@ function ChangeRoleDialog({ target, role, agencies, onClose, onSaved }) {
     if (!isScoped || !agencyId) { setSubs([]); return; }
     let alive = true;
     setLoadingSubs(true);
-    getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", agencyId)))
+    listSubAccountDocs({ agencyId: agencyId }).then(docsSnap)
       .then((snap) => { if (alive) setSubs(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))); })
       .catch(() => { if (alive) setSubs([]); })
       .finally(() => { if (alive) setLoadingSubs(false); });
@@ -64,7 +62,7 @@ function ChangeRoleDialog({ target, role, agencies, onClose, onSaved }) {
         : role === "agency_owner"
           ? { uid: target.id, role, agency_id: agencyId }
           : { uid: target.id, role, agency_id: agencyId, assigned_subaccounts: inAgency, scoped_role: true };
-      await httpsCallable(functions, "setUserStatus")(payload);
+      await vpsCallable("setUserStatus")(payload);
       toast.success(`${target.display_name || target.email} is now ${roleLabel(role)}${role === "agency_owner" ? ` of ${agencies.find((a) => a.id === agencyId)?.name || "the agency"}` : isScoped ? ` in ${inAgency.length} sub-account${inAgency.length === 1 ? "" : "s"}` : ""}.`);
       onSaved();
     } catch (err) {
@@ -142,8 +140,8 @@ export default function PlatformUsers() {
     setLoading(true);
     try {
       const [agSnap, res] = await Promise.all([
-        getDocs(collection(db, "Agency")).catch(() => ({ docs: [] })),
-        httpsCallable(functions, "listUsers")({}),
+        listAgencyDocs().then(docsSnap).catch(() => ({ docs: [] })),
+        vpsCallable("listUsers")({}),
       ]);
 
       setAgencies((agSnap.docs || []).map((d) => ({ id: d.id, ...d.data() })));
@@ -164,7 +162,7 @@ export default function PlatformUsers() {
     setWorkingUid(uid);
     setUsers((prev) => prev.map((u) => (u.id === uid ? { ...u, ...patch } : u)));
     try {
-      await httpsCallable(functions, "setUserStatus")({ uid, ...patch });
+      await vpsCallable("setUserStatus")({ uid, ...patch });
       toast.success("User updated successfully");
     } catch (err) {
       console.error("Error updating user:", err);
