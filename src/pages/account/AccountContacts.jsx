@@ -52,10 +52,11 @@ import { confirmAction } from "@/components/app/confirm";
 import { sendReviewRequest, listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
-import { buildFieldCatalog, countConditions, describeCondition, removeCondition } from "@/lib/smartListFilter";
+import { buildFieldCatalog, canSeeSmartList, countConditions, describeCondition, removeCondition } from "@/lib/smartListFilter";
 import FilterDrawer from "@/components/contacts/FilterDrawer";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { defaultCustomValues } from "@/lib/customFieldTypes";
+import { customFieldObject } from "@/lib/customFieldValues";
 import { contactDndLabel, isTrackedContactColumn } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
@@ -493,11 +494,13 @@ export default function AccountContacts() {
     if (!accountId) return;
     try {
       const res = await _getDocs("SmartList", { sub_account_id: accountId });
-      setCustomSmartLists(res || []);
+      // Lists kept private or shared with others are shown to their creator and the people they're shared with.
+      const uid = authUser?.uid || auth.currentUser?.uid || null;
+      setCustomSmartLists((res || []).filter(sl => canSeeSmartList(sl, uid, { admin: isAccountAdmin })));
     } catch (err) {
       console.warn("Could not load smart lists:", err);
     }
-  }, [accountId]);
+  }, [accountId, authUser?.uid, isAccountAdmin]);
 
   // Load Workflows for Automation Modal
   useEffect(() => {
@@ -570,6 +573,7 @@ export default function AccountContacts() {
     return () => window.removeEventListener("crm-contacts-updated", handleUpdate);
   }, [accountId, loadData, loadSmartLists]);
 
+  const companyFieldDefs = useMemo(() => customFields.filter(cf => customFieldObject(cf) === "Business"), [customFields]);
   const contactFieldDefs = useMemo(() => customFields.filter(cf => !cf.object_type || cf.object_type === "Contact"), [customFields]);
   // The team lets "Assigned To" smart-list conditions match uid, email and name owners alike.
   const fieldCatalog = useMemo(() => buildFieldCatalog(contactFieldDefs, { members: teamMembers }), [contactFieldDefs, teamMembers]);
@@ -1093,7 +1097,9 @@ export default function AccountContacts() {
           hasEmail: Boolean(listData.hasEmail),
           sortField: listData.sortField || "created_date",
           sortDirection: listData.sortDirection || "desc",
-          visibleColumns: listData.visibleColumns || null
+          visibleColumns: listData.visibleColumns || null,
+          visibility: listData.visibility || "everyone",
+          shared_with: Array.isArray(listData.shared_with) ? listData.shared_with : []
         });
         setCustomSmartLists(prev => prev.map(sl => sl.id === listData.id ? { ...sl, ...listData, name: listName } : sl));
         setActiveSmartList(listName);
@@ -1118,6 +1124,9 @@ export default function AccountContacts() {
         sortField: listData?.sortField || "created_date",
         sortDirection: listData?.sortDirection || "desc",
         visibleColumns: listData?.visibleColumns || null,
+        visibility: listData?.visibility || "everyone",
+        shared_with: Array.isArray(listData?.shared_with) ? listData.shared_with : [],
+        created_by: authUser?.uid || auth.currentUser?.uid || null,
         sub_account_id: accountId,
         agency_id: subAccountData?.agency_id || null,
         created_at: new Date().toISOString()
@@ -1590,6 +1599,7 @@ export default function AccountContacts() {
 
       {(activeTab === "Business" || activeTab === "Companies") && (
         <CompaniesView
+          companyFields={companyFieldDefs}
           accountId={accountId}
           contacts={large ? [] : contacts}
           large={large}

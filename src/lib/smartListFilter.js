@@ -525,3 +525,20 @@ export function valueForOperator(def, operatorKey, previous) {
   if (previous && typeof previous === "object") return "";
   return previous ?? "";
 }
+
+/* ---- sharing (GoHighLevel: a list is its creator's unless shared) ------------------------------------------------ */
+
+/** "everyone" (older lists, and the default), "private" (only its creator) or "shared" (creator + shared_with). */
+export const SMART_LIST_VISIBILITY = Object.freeze([
+  { value: "everyone", label: "Everyone in this sub-account" },
+  { value: "private", label: "Only me" },
+  { value: "shared", label: "Me and chosen team members" },
+]);
+
+/** Can this person see the saved list? Sub-account admins see every list (to manage them). */
+export function canSeeSmartList(list, uid, { admin = false } = {}) {
+  const v = list?.visibility || "everyone";
+  if (v === "everyone" || admin) return true;
+  if (uid && list?.created_by === uid) return true;
+  return v === "shared" && Boolean(uid) && Array.isArray(list?.shared_with) && list.shared_with.includes(uid);
+}

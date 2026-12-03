@@ -116,6 +116,22 @@ export function validateSubmission(form, rawAnswers) {
   return { ok: Object.keys(errors).length === 0, errors, answers };
 }
 
+/**
+ * An answer in the custom field's stored shape: a list for multi-select / checkbox-with-options fields, a number for
+ * number / monetary fields, one text otherwise (src/lib/customFieldTypes.js).
+ */
+export function customAnswer(def, value) {
+  const t = String(def?.field_type || "").toLowerCase();
+  const multi = /multi|multiple|checkbox_group/.test(t) || (t === "checkbox" && Array.isArray(def?.options) && def.options.length > 0);
+  if (multi) return (Array.isArray(value) ? value : String(value).split(",")).map((x) => String(x).trim()).filter(Boolean);
+  if (/number|numeric|monetary|currency|decimal|float|integer/.test(t)) {
+    const n = Number(String(Array.isArray(value) ? value[0] : value).replace(/,/g, ""));
+    if (Number.isFinite(n)) return n;
+  }
+  if (t === "checkbox" && !Array.isArray(value) && typeof value !== "string") return value === true;
+  return Array.isArray(value) ? value.join(", ") : value;
+}
+
 /** -> { fields: { first_name, ... }, custom: { [customFieldId]: value }, email, phone } */
 export function contactPatch(form, answers, customFieldIds = new Set()) {
   const fields = {};
@@ -132,7 +148,7 @@ export function contactPatch(form, answers, customFieldIds = new Set()) {
     if (!map) continue;
     if (map.startsWith("cf:")) {
       const cfId = map.slice(3);
-      if (isFormId(cfId) && customFieldIds.has(cfId)) custom[cfId] = Array.isArray(value) ? value.join(", ") : value;
+      if (isFormId(cfId) && customFieldIds.has(cfId)) custom[cfId] = customAnswer(customFieldIds.types?.get(cfId), value);
       continue;
     }
     if (!STANDARD_MAP.includes(map)) continue;

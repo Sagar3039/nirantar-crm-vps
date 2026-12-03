@@ -14,6 +14,7 @@ const FIELD_TYPE_LABELS = {
   text: "Text", textarea: "Long text", large_text: "Long text", number: "Number", monetary: "Money", date: "Date",
   dropdown: "Dropdown", single_options: "Dropdown", multiple_options: "Multi-select", checkbox: "Checkbox",
   radio: "Radio", phone: "Phone", email: "Email", url: "URL", file: "File",
+  multiselect: "Multi-select", textbox_list: "Text box list", datetime: "Date & time", signature: "Signature", user: "User", richtext: "Rich text",
 };
 
 /** Contact fields GHL lists that the renderers fill straight from the contact document. */

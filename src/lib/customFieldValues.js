@@ -72,6 +72,8 @@ export function customFieldKind(cf) {
 const TYPE_LABELS = {
   text: "Single line", textarea: "Paragraph", number: "Number", monetary: "Monetary", date: "Date", checkbox: "Checkbox",
   dropdown: "Dropdown", radio: "Radio", multiple_options: "Multi-select", multi_select: "Multi-select",
+  multiselect: "Multi-select", textbox_list: "Text box list", datetime: "Date & time", phone: "Phone", email: "Email", url: "URL",
+  file: "File upload", signature: "Signature", user: "User", richtext: "Rich text",
 };
 const KIND_LABELS = { text: "Single line", textarea: "Paragraph", number: "Number", date: "Date", checkbox: "Checkbox", dropdown: "Dropdown", multi: "Multi-select" };
 
@@ -231,6 +233,24 @@ export function coerceCustomFieldValue(cf, raw, { dateOrder = "dmy" } = {}) {
   const label = customFieldLabel(cf);
   const text = kind === "textarea" ? String(raw ?? "").replace(/^\s+|\s+$/g, "") : String(raw ?? "").trim();
   if (!text) return { empty: true };
+  const type = lc(cf?.field_type || cf?.type);
+  // Text box list: "Label: text; Label 2: text" (a bare text goes in the first box). Stored as { <label>: text }.
+  if (type === "textbox_list") {
+    const labels = optionList(cf).map(String);
+    const out = {};
+    for (const part of text.split(/[;\n]/).map((x) => x.trim()).filter(Boolean)) {
+      const m = /^([^:]{1,120}):\s*(.*)$/.exec(part);
+      const label = m && labels.find((l) => optionKey(l) === optionKey(m[1]));
+      if (label) out[label] = m[2].trim();
+      else if (labels[0] && !out[labels[0]]) out[labels[0]] = part;
+    }
+    return Object.keys(out).length ? { value: out } : { value: text };
+  }
+  // File upload: links, kept as [{ name, url }].
+  if (type === "file" || type === "file_upload") {
+    const urls = text.split(/[\s,;|]+/).filter((u) => /^https?:\/\//i.test(u));
+    return urls.length ? { value: urls.map((url) => ({ name: url.split("/").pop() || url, url })) } : { error: `“${text.slice(0, 60)}” isn't a file link for ${label}` };
+  }
   if (kind === "number") {
     const n = parseImportNumber(text);
     return n.error ? { error: `${n.error} for ${label}` } : { value: n.value };

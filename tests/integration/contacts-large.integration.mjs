@@ -6,6 +6,7 @@
  *   next / previous page, saved views (Leads), tag filter, sort, search (quick matches, then the server's answer)
  *   "Select All 8,000" selects everyone without downloading them; bulk delete and bulk SMS limits; export in parts
  *   Duplicates, Smart Lists (counts) and Companies come from the server
+ *   the Filters drawer: pick a field, give a value, Apply -> the server narrows the list; the chip removes it
  *   a small sub-account still works in the browser, without calling the server
  * Run: node tests/integration/contacts-large.integration.mjs   (also part of `npm run test:pages`)
  */
@@ -179,6 +180,17 @@ await setValue(search, 'nobody at all', 'input', 40);
 check('no match: says so, and clearing brings everyone back', text(table()).includes('No contacts match this view'), text(table()).slice(-300));
 await click(btn('Clear Search and Filters'), 'clear', 30);
 check('cleared', text(table()).includes('8,000 contacts') && rows().length === 20);
+
+// ---- the Filters drawer (GoHighLevel): field picker, row, Apply, chip ----------------------------------------------
+await click(btn('Filters'), 'Filters');
+await setValue(document.querySelector('[aria-label="Search field"]'), 'last name', 'input', 3);
+await click(btn('Last Name'), 'Last Name');
+await setValue(document.querySelector('[role="dialog"] [aria-label="Value"]'), 'zebra', 'input', 3);
+await click(btn('Apply'), 'Apply', 30);
+check('Filters drawer: the conditions go to the server and narrow the list', rows().length === 8 && text(table()).includes('8 contacts') && serverCalls.at(-1)?.spec?.conditions?.groups?.[0]?.conditions?.[0]?.field === 'last_name', JSON.stringify(serverCalls.at(-1)?.spec?.conditions));
+check('the applied filter shows as a chip', text().includes('Last Name is zebra'));
+await click(btn('Remove filter: Last Name is zebra'), 'chip x', 30);
+check('removing the chip brings everyone back', text(table()).includes('8,000 contacts'));
 
 // ---- sort -------------------------------------------------------------------------------------------------------
 await click([...document.querySelectorAll('button')].find((b) => /^Sort:/.test(text(b).trim())), 'Sort');
