@@ -227,7 +227,7 @@ describe('call recording wiring (source)', () => {
     const src = read('components/onboarding/OnboardingWizard.jsx');
     assert.doesNotMatch(src, /"settings\.call_recording_notice"/, 'no browser write of the recording policy');
     const save = between(src, 'const saveTelephonyPreferences = async', 'const handleNext = async');
-    assert.match(save, /updateDoc\(doc\(db, "SubAccount", accountId\), \{\s*"settings\.auto_missed_call_text_back"/);
+    assert.match(save, /writeSubAccount\(accountId, \{\s*"settings\.auto_missed_call_text_back"/);
     assert.match(save, /if \(!canManageRecordings\(getScopedUser\(user, accountId\)\)\) return;/);
     assert.match(save, /await loadRecordingSettings\(accountId\)[\s\S]*?saveRecordingSettings\(accountId, \{ \.\.\.current, notice: callRecordingEnabled \}\)/);
     assert.match(save, /toast\.error\(/);
@@ -237,6 +237,6 @@ describe('call recording wiring (source)', () => {
     const src = read('pages/SubAccounts.jsx');
     const edit = between(src, 'if (editing) {', 'toast.success("Sub-account updated successfully")');
     assert.ok(edit.indexOf('withCurrentRecordingSettings(editing') >= 0);
-    assert.ok(edit.indexOf('withCurrentRecordingSettings(editing') < edit.indexOf('_updateDoc("SubAccount", editing'));
+    assert.ok(edit.indexOf('withCurrentRecordingSettings(editing') < edit.indexOf('await saveEdit(update)'));
   });
 });

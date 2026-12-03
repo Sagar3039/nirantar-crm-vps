@@ -16,7 +16,7 @@ const toggle = src.slice(src.indexOf('const toggleStatus = async'), src.indexOf(
 describe('Platform > Agencies: suspend', () => {
   it('asks before suspending, and does nothing when the confirmation is cancelled', () => {
     const ask = toggle.indexOf('confirmAction(');
-    const call = toggle.indexOf('httpsCallable(functions, "updateAgency")');
+    const call = toggle.indexOf('vpsCallable("updateAgency")');
     assert.ok(ask > -1 && call > -1 && ask < call, 'the confirmation comes before the server call');
     assert.match(toggle, /if \(nextStatus === "suspended"\) \{/);
     assert.match(toggle, /if \(!ok\) return;/);

@@ -267,10 +267,10 @@ describe('notification links and write results', () => {
     );
   });
 
-  it('a failed batch is retried one write at a time and "not-found" counts as done', () => {
+  it('writes go to the VPS bell and never throw: a refused call reports every id as failed', () => {
     const api = read('src/components/notifications/notificationsApi.js');
-    assert.match(api, /Promise\.allSettled\(chunk\.map\(\(id\) => singleOp/);
-    assert.match(api, /if \(isNotFound\(err\)\) done\.push\(id\)/);
+    assert.match(api, /failed: list\.map\(\(id\) => \(\{ id, code: err\?\.code \|\| "unknown" \}\)\)/);
+    assert.ok(!/firebase\//.test(api), 'no Firestore: the bell lives on the VPS only');
   });
 });
 
@@ -341,12 +341,10 @@ describe('notification routes and writes', () => {
     assert.ok(fs.existsSync(path.join(root, 'src/pages/Notifications.jsx')));
   });
 
-  it('the browser only ever writes read / read_at on a notification', () => {
+  it('the browser only ever marks read / deletes a notification (the VPS routes; created by the server only)', () => {
     const api = read('src/components/notifications/notificationsApi.js');
-    assert.match(api, /const data = \{ read: Boolean\(read\), read_at: read \? new Date\(\)\.toISOString\(\) : null \};/);
-    const updates = api.match(/(batch\.update|updateDoc)\(.*?\)/g) || [];
-    assert.deepEqual(updates, ['batch.update(ref, data)', 'updateDoc(ref, data)']);
-    assert.ok(!/batch\.set\(|addDoc\(|setDoc\(/.test(api), 'notifications are created by the server only');
+    const posts = [...api.matchAll(/"(\/v1\/notifications[^"]*)"/g)].map((m) => m[1]).sort();
+    assert.deepEqual([...new Set(posts)], ['/v1/notifications', '/v1/notifications/delete', '/v1/notifications/read', '/v1/notifications/read-all', '/v1/notifications/unread']);
   });
 
   it('the bell keeps its default export and optional className prop (used by both layouts)', () => {

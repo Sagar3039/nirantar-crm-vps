@@ -156,7 +156,9 @@ describe('wiring', () => {
     assert.match(read('src/components/platform/settings/SupportSection.jsx'), /config\.save\(\{ support_contact: support \}\)/);
     const store = read('src/components/platform/settings/usePlatformConfig.js');
     assert.match(store, /LEGACY_KEYS = \[[^\]]*"supportEmail"/);
-    assert.match(store, /LEGACY_KEYS\.map\(\(k\) => \[k, deleteField\(\)\]\)/);
+    // the VPS removes them on every save (server/src/admin/accounts.js savePlatformSettings)
+    assert.match(store, /savePlatformSettings\(patch\)/);
+    assert.match(read('server/src/admin/accounts.js'), /const LEGACY_KEYS = \[[^\]]*"supportEmail"[\s\S]*for \(const k of LEGACY_KEYS\) delete next\[k\]/);
   });
 
   it('no page of it renders stored text as HTML, and screenshots are never linked', () => {
