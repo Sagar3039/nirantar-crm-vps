@@ -46,6 +46,20 @@ export async function pgContactsPage(accountId, spec, { cursor = null, pageSize 
   return { ...r, unsupported: plan.unsupported };
 }
 
+/**
+ * "Select all N" of the list as it is filtered now (the same spec as pgContactsPage): every matching id (at most
+ * 250,000) and `filters`, the list's query, which bulk SMS / email send instead of the ids (the server works the
+ * recipients out itself). -> { ids, total, filters (null for a saved list of fixed ids) }
+ */
+export async function pgSelectAll(accountId, spec) {
+  const plan = specToQuery(spec, { importListKey });
+  if (plan.none) return { ids: [], total: 0, filters: null };
+  if (plan.ids) return { ids: plan.ids, total: plan.ids.length, filters: null };
+  const { sort: _s, direction: _d, ...filters } = plan.query || {};
+  const r = await request("GET", `${acc(accountId)}/contacts/ids`, { query: filters });
+  return { ids: r.ids || [], total: r.total ?? (r.ids || []).length, filters };
+}
+
 export async function pgCountContacts(accountId, query = {}) {
   return (await request("GET", `${acc(accountId)}/contacts/count`, { query })).total;
 }

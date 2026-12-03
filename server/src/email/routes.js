@@ -28,7 +28,8 @@ import { newId, isId } from "../lib/ids.js";
 import { checkStaffBox } from "../auth/permissions.js";
 import * as R from "./render.js";
 import { emailKey, isValidEmail } from "./service.js";
-import { AudienceError, BULK_MAX_RECIPIENTS, SKIP_LABELS, buildCampaignAudience, bulkRows, classify, insertBulkRows, resolveAttachments, schedule, suppressedSet } from "./sending.js";
+import { AudienceError, BULK_MAX_RECIPIENTS, SKIP_LABELS, buildCampaignAudience, resolveAttachments, schedule } from "./sending.js";
+import { SelectionError, audienceCounts, describeSkips, insertEmailAudience, readSelection, skippedSample } from "../conversations/bulkAudience.js";
 import { addSuppression } from "./events.js";
 import { jobDoc } from "../repo/jobs.js";
 
@@ -348,7 +349,16 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
     return { subject, body, format: b.format === "plain" ? "plain" : "html", preview_text: String(b.preview_text || "").trim().slice(0, 200), from_name: String(b.from_name || "").trim().slice(0, 100) || R.displayName(ctx.profile) || "", ...(b.template_id ? { template_id: String(b.template_id).slice(0, 128) } : {}) };
   }
 
-  api.post("/accounts/:accountId/email/bulk", { bodyLimit: 4 * 1024 * 1024 }, async (req, reply) => {
+  async function selectionOf(d) {
+    try {
+      return await readSelection(d);
+    } catch (err) {
+      if (err instanceof SelectionError) throw new HttpError(400, "invalid-argument", err.message);
+      throw err;
+    }
+  }
+
+  api.post("/accounts/:accountId/email/bulk", { bodyLimit: 16 * 1024 * 1024 }, async (req, reply) => {
     const d = req.body || {};
     need(!d.channel || d.channel === "email", 400, "invalid-argument", "Bulk SMS / WhatsApp is sent by the conversations module.");
     const ctx = await guard(req, req.params.accountId, bulkNeed);
@@ -359,9 +369,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
     need(name, 400, "invalid-argument", "Give the action a name (it is shown in Bulk Actions and the tracking report).");
     need(name.length <= 256, 400, "invalid-argument", "The action name is too long (max 256 characters).");
     need(d.consent === true, 412, "failed-precondition", "Confirm that everyone in this list has consented to hear from you before sending.");
-    const ids = [...new Set((Array.isArray(d.contactIds) ? d.contactIds : []).map(String).filter(Boolean))];
-    need(ids.length, 400, "invalid-argument", "Select at least one contact.");
-    need(ids.length <= BULK_MAX_RECIPIENTS, 400, "invalid-argument", `A bulk action can include at most ${BULK_MAX_RECIPIENTS} contacts. Split the list.`);
+    const selection = await selectionOf(d);
     const content = bulkContent(d, ctx);
     let sched;
     try {
@@ -379,41 +387,50 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
         if (err instanceof AudienceError) throw new HttpError(400, "invalid-argument", err.message);
         throw err;
       }
-      const { rows: cs } = await db.query("SELECT id, email, dnd, dnd_settings, first_name, last_name, phone FROM contacts WHERE sub_account_id = $1 AND id = ANY ($2::text[]) AND deleted_at IS NULL", [ctx.accountId, ids]);
-      const byId = new Map(cs.map((c) => [c.id, c]));
-      const sup = await suppressedSet(db, ctx.accountId, cs.map((c) => emailKey(c.email)).filter(Boolean));
-      const seen = new Set();
-      const picked = ids.map((id) => { const c = byId.get(id) || null; return { contactId: id, contact: c, check: classify(c, { seen, suppressed: sup }) }; });
-      const eligible = picked.filter((p) => p.check.ok).length;
-      const skipCounts = {};
-      for (const p of picked) if (!p.check.ok) skipCounts[p.check.reason] = (skipCounts[p.check.reason] || 0) + 1;
-      if (!eligible) throw new HttpError(412, "failed-precondition", `None of the selected contacts can receive this email (${Object.entries(skipCounts).map(([k, v]) => `${v} × ${SKIP_LABELS[k] || k}`).join(", ")}).`);
-      const plan = schedule.planBatches(sched, eligible, { max: 100000 });
+      // who gets it, worked out in PostgreSQL (a "Select all" of 170,000 contacts is never read into memory)
+      const counted = await audienceCounts(db, ctx.accountId, selection, "email", { onlyAssignedUid: ctx.onlyAssignedUid });
+      need(counted.total, 400, "invalid-argument", "No contacts match this list.");
+      need(counted.total <= BULK_MAX_RECIPIENTS, 400, "invalid-argument", `A bulk action can include at most ${BULK_MAX_RECIPIENTS.toLocaleString("en-US")} contacts (this list has ${counted.total.toLocaleString("en-US")}). Filter the list.`);
+      const { eligible, skippedBy: skipCounts } = counted;
+      if (!eligible) throw new HttpError(412, "failed-precondition", `None of the selected contacts can receive this email (${describeSkips(skipCounts, SKIP_LABELS)}).`);
+      const plan = schedule.planBatches(sched, eligible, { max: BULK_MAX_RECIPIENTS });
       const firstAt = plan.runs[0] || Date.now();
       const waiting = sched.mode !== "now" && firstAt > Date.now() + 5000;
-      const skipped = ids.length - eligible;
+      const skipped = counted.total - eligible;
       const actor = { uid: ctx.uid, name: sender(ctx).name || null, email: callerEmail(ctx) || null };
       const id = `job_${newId()}`;
-      const errors = picked.filter((p) => !p.check.ok).slice(0, 200).map((p) => ({ contact_id: p.contactId, label: p.contact ? `${p.contact.first_name || ""} ${p.contact.last_name || ""}`.trim() || p.contact.email || "" : "", reason: SKIP_LABELS[p.check.reason] || p.check.reason, outcome: "skipped" }));
       const params = {
         channel: "email", mode: sched.mode, schedule: schedule.describeSchedule(sched), schedule_raw: sched, content, action_name: name,
         consent: { confirmed: true, statement: CONSENT_STATEMENT, by: actor, at: new Date().toISOString() }, skip_reasons: skipCounts,
         batch_progress: { current: 0, total: plan.batches, size: sched.batch_size || null },
+        selection: selection.kind === "filters" ? { kind: "filters", filters: selection.filters } : { kind: "ids", count: selection.ids.length },
       };
-      const stats = { total: ids.length, eligible, processed: skipped, succeeded: 0, sent: 0, delivered: 0, failed: 0, skipped, undelivered: 0, opened: 0, clicked: 0, replied: 0, unsubscribed: 0 };
+      const stats = { total: counted.total, eligible, processed: skipped, succeeded: 0, sent: 0, delivered: 0, failed: 0, skipped, undelivered: 0, opened: 0, clicked: 0, replied: 0, unsubscribed: 0 };
       const { rows } = await db.query(
         `INSERT INTO jobs (id, sub_account_id, agency_id, type, title, status, params, total, stats, errors, error_count, created_by, created_by_uid, run_after, started_at, lease_owner, lease_until)
-         VALUES ($1, $2, $3, 'send_email', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CASE WHEN $5 = 'in_progress' THEN now() END, 'email', 'infinity') RETURNING *`,
-        [id, ctx.accountId, ctx.subAccount?.agency_id || null, name.slice(0, 200), waiting ? "scheduled" : "in_progress", params, ids.length, stats, JSON.stringify(errors), skipped, actor, ctx.uid, new Date(firstAt).toISOString()],
+         VALUES ($1, $2, $3, 'send_email', $4, $5, $6, $7, $8, '[]', $9, $10, $11, $12, CASE WHEN $5 = 'in_progress' THEN now() END, 'email', 'infinity') RETURNING *`,
+        [id, ctx.accountId, ctx.subAccount?.agency_id || null, name.slice(0, 200), waiting ? "scheduled" : "in_progress", params, counted.total, stats, skipped, actor, ctx.uid, new Date(firstAt).toISOString()],
       );
-      await insertBulkRows(db, ctx.accountId, bulkRows(id, ctx.accountId, picked, { batchSize: sched.mode === "drip" ? sched.batch_size : 0, runs: plan.runs }));
+      await insertEmailAudience(db, { jobId: id, accountId: ctx.accountId, selection, plan, sched, onlyAssignedUid: ctx.onlyAssignedUid });
+      if (skipped) await db.query("UPDATE jobs SET errors = $2 WHERE id = $1", [id, JSON.stringify(await skippedSample(db, id, SKIP_LABELS))]);
       await db.query("SELECT pg_notify('crm_email', $1)", [id]);
-      return { row: rows[0], eligible, skipCounts, plan };
+      return { row: rows[0], eligible, skipCounts, plan, total: counted.total };
     });
     return reply.code(201).send({
-      success: true, actionId: job.row.id, total: ids.length, eligible: job.eligible, skipped: ids.length - job.eligible, skippedBy: job.skipCounts, status: job.row.status,
+      success: true, actionId: job.row.id, total: job.total, eligible: job.eligible, skipped: job.total - job.eligible, skippedBy: job.skipCounts, status: job.row.status,
       next_run_at: iso(job.row.run_after), batches: job.plan.batches, timezone: sched.tz, job: jobDoc(job.row),
     });
+  });
+
+  /** Who would get a bulk email (skip reasons) and whether this server can send email, without writing anything. */
+  api.post("/accounts/:accountId/email/bulk/preview", { bodyLimit: 16 * 1024 * 1024 }, async (req) => {
+    const d = req.body || {};
+    const ctx = await guard(req, req.params.accountId, bulkNeed);
+    canSendEmail(ctx);
+    const selection = await selectionOf(d);
+    const counted = await audienceCounts(pool, ctx.accountId, selection, "email", { onlyAssignedUid: ctx.onlyAssignedUid });
+    const problem = !email ? "Email isn't set up on this server yet (Amazon SES keys and EMAIL_FROM)." : !apiUrl ? "PUBLIC_API_URL is not set on this server: unsubscribe links cannot be built." : null;
+    return { ...counted, skipped: counted.total - counted.eligible, max: BULK_MAX_RECIPIENTS, too_many: counted.total > BULK_MAX_RECIPIENTS, problem, labels: SKIP_LABELS };
   });
 
   api.post("/accounts/:accountId/email/bulk/test", { bodyLimit: 4 * 1024 * 1024 }, async (req) => {
@@ -468,7 +485,29 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
         await db.query("UPDATE campaign_recipients SET status = 'cancelled', updated_at = now() WHERE campaign_id = $1 AND status = 'pending'", [j.id]);
         return (await db.query("UPDATE jobs SET status = 'cancelled', cancel_requested_at = now(), completed_at = now(), updated_at = now() WHERE id = $1 RETURNING *", [j.id])).rows[0];
       }
-      throw new HttpError(400, "invalid-argument", "op must be pause, resume, run_now or cancel.");
+      if (op === "retry_failed") {
+        // the emails that failed to send go in line again (an interrupted send may have gone out: never repeated;
+        // bounces are final: the address is suppressed)
+        need(["completed", "completed_with_errors", "failed", "paused"].includes(j.status), 409, "failed-precondition", `A ${j.status} action cannot be retried. Wait until it finishes.`);
+        const { rowCount } = await db.query(
+          `UPDATE campaign_recipients SET status = 'pending', error = NULL, attempts = 0, send_after = now(), claimed_at = NULL, claimed_by = NULL, updated_at = now()
+            WHERE campaign_id = $1 AND parent_collection = 'BulkAction' AND status = 'failed' AND NOT interrupted`,
+          [j.id],
+        );
+        need(rowCount, 409, "failed-precondition", "Nothing to retry: no email failed (emails whose send was interrupted are not sent twice).");
+        const s = j.stats || {};
+        const stats = { ...s, failed: Math.max(0, (Number(s.failed) || 0) - rowCount), processed: Math.max(0, (Number(s.processed) || 0) - rowCount) };
+        const errors = (Array.isArray(j.errors) ? j.errors : []).filter((e) => e?.outcome !== "failed");
+        await db.query("SELECT pg_notify('crm_email', $1)", [j.id]);
+        return (await db.query(
+          `UPDATE jobs SET status = 'in_progress', stats = $2, errors = $3, error_count = $4, completed_at = NULL, cancel_requested_at = NULL, run_after = now(), started_at = coalesce(started_at, now()),
+                  last_error = NULL, params = (params - 'paused_reason') || jsonb_build_object('retries', coalesce((params ->> 'retries')::int, 0) + 1, 'last_retry', jsonb_build_object('at', now(), 'count', $5::int, 'by', $6::text)),
+                  updated_at = now()
+            WHERE id = $1 RETURNING *`,
+          [j.id, stats, JSON.stringify(errors), errors.length, rowCount, ctx.uid],
+        )).rows[0];
+      }
+      throw new HttpError(400, "invalid-argument", "op must be pause, resume, run_now, cancel or retry_failed.");
     });
     return { success: true, job: jobDoc(row) };
   });
@@ -489,9 +528,10 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
     need(!status || RECIPIENT_FILTERS[status], 400, "invalid-argument", "status must be sent, failed, skipped, pending or cancelled.");
     const only = ctx.onlyAssignedUid ? "AND (r.contact_id IS NULL OR EXISTS (SELECT 1 FROM contacts c WHERE c.id = r.contact_id AND c.sub_account_id = r.sub_account_id AND c.assigned_to = $3))" : "";
     const values = ctx.onlyAssignedUid ? [ctx.accountId, job.id, ctx.onlyAssignedUid] : [ctx.accountId, job.id];
+    const after = req.query?.after ? String(req.query.after).slice(0, 100) : null;
     const { rows } = await pool.query(
       `SELECT r.* FROM campaign_recipients r WHERE r.sub_account_id = $1 AND r.campaign_id = $2 AND r.parent_collection = 'BulkAction' AND r.channel = 'email'
-          ${status ? RECIPIENT_FILTERS[status] : ""} ${only} ORDER BY r.created_at, r.id LIMIT 501`,
+          ${status ? RECIPIENT_FILTERS[status] : ""} ${only} ${after ? `AND r.id > $${values.push(after)}` : ""} ORDER BY r.id LIMIT 501`,
       values,
     );
     const { rows: counts } = await pool.query(
@@ -508,7 +548,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
       sent_at: iso(r.sent_at), delivered_at: iso(r.delivered_at), opened_at: iso(r.opened_at), clicked_at: iso(r.clicked_at), send_after: iso(r.send_after),
       error: r.error || r.bounce_reason || null, batch: r.batch, provider_message_id: r.provider_message_id,
     }));
-    return { recipients: list, has_more: rows.length > 500, counts: counts[0] };
+    return { recipients: list, has_more: rows.length > 500, next: rows.length > 500 ? list[list.length - 1].id : null, counts: counts[0] };
   });
 
   /* ---- suppression list ---- */

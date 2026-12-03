@@ -344,6 +344,29 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       return { total: await contacts.countContacts(pool, ctx.accountId, filtersFromQuery(req.query), { onlyAssignedUid: ctx.onlyAssignedUid }) };
     });
 
+    /**
+     * "Select all N" of a filtered list: the ids only (same filter as GET /contacts), newest first, at most 250,000,
+     * read 5,000 at a time by keyset so a large sub-account is never sorted or held in memory at once.
+     */
+    api.get("/accounts/:accountId/contacts/ids", async (req) => {
+      const ctx = await guard(req, req.params.accountId, VIEW);
+      const filters = filtersFromQuery(req.query);
+      const max = Math.min(Math.max(Number(req.query?.max) || 250000, 1), 250000);
+      const ids = [];
+      let after = null;
+      while (ids.length < max) {
+        const n = Math.min(5000, max - ids.length);
+        const { sql, p } = contacts.whereFor(ctx.accountId, filters, undefined, { onlyAssignedUid: ctx.onlyAssignedUid });
+        const keyset = after ? ` AND (c.created_at, c.id) < (${p.add(after.created_at)}::timestamptz, ${p.add(after.id)})` : "";
+        const { rows } = await pool.query(`SELECT c.id, c.created_at FROM contacts c WHERE ${sql}${keyset} ORDER BY c.created_at DESC, c.id DESC LIMIT ${n}`, p.values);
+        for (const r of rows) ids.push(r.id);
+        if (rows.length < n) break;
+        after = rows[rows.length - 1];
+      }
+      const total = ids.length < max ? ids.length : await contacts.countContacts(pool, ctx.accountId, filters, { onlyAssignedUid: ctx.onlyAssignedUid });
+      return { ids, total, complete: ids.length === total };
+    });
+
     api.get("/accounts/:accountId/contacts/search", async (req) => {
       const ctx = await guard(req, req.params.accountId, VIEW);
       const rows = await contacts.searchContacts(pool, ctx.accountId, req.query?.q, { limit: req.query?.limit, onlyAssignedUid: ctx.onlyAssignedUid });

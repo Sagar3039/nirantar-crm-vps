@@ -67,7 +67,7 @@ import { serverSpec } from "@/lib/contactListQuery";
 import { fetchCompactContacts, fetchFullContacts, queryContactFacets, queryContactIds, warmContacts } from "@/lib/contactsServer";
 import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
-import { usesPostgres } from "@/lib/contactsApi";
+import { pgSelectAll, usesPostgres } from "@/lib/contactsApi";
 
 // _getDocs / _addDoc / ... from src/lib/firestoreCrud.js: Firestore as before (with the audit stamp), and the VPS API for
 // the collections it serves when the sub-account is on the VPS (smart lists, workflows, pipelines, custom fields, ...).
@@ -685,10 +685,19 @@ export default function AccountContacts() {
   const [fetchedSelection, setFetchedSelection] = useState(null);
   useEffect(() => { setFetchedSelection(null); }, [selected]);
   const bulkContacts = fetchedSelection || selectedContacts;
+  // VPS "Select All N": the list's filter, kept with the exact id list it produced (any change of selection drops it),
+  // so bulk SMS / email send the filter and the server works the recipients out (never 170,000 contacts in the tab).
+  const [selectAllFilter, setSelectAllFilter] = useState(null);
+  const pgBulk = usesPostgres(accountId);
+  const bulkSelection = pgBulk && selected.length
+    ? { contactIds: selected, filters: selectAllFilter && selectAllFilter.ids === selected ? selectAllFilter.filters : null, total: selected.length }
+    : null;
 
   /** The selected contacts with the details a dialog needs (phone, email, Do Not Disturb); null when they can't be had. */
   const loadSelectedContacts = async (max, what) => {
     if (selectedContacts.length === selected.length) return selectedContacts;
+    // VPS: the dialog asks the server who can receive it (bulkSelection); the rows on screen are enough for its preview.
+    if (pgBulk) return selectedContacts;
     if (fetchedSelection && fetchedSelection.length) return fetchedSelection;
     if (selected.length > max) {
       toast.error(`${what} can include at most ${max.toLocaleString()} contacts at a time (${selected.length.toLocaleString()} are selected). Filter the list or select fewer.`);
@@ -734,6 +743,15 @@ export default function AccountContacts() {
     if (selectingAll) return;
     setSelectingAll(true);
     try {
+      if (pgBulk) {
+        // VPS: every id of the filtered list from the API (never the Firebase contactsQuery callable)
+        const all = await pgSelectAll(accountId, listSpec);
+        setSelected(all.ids);
+        setSelectAllFilter(all.filters ? { ids: all.ids, filters: all.filters } : null);
+        setSelectAllAcrossPages(true);
+        if (all.ids.length < all.total) toast.warning(`The first ${all.ids.length.toLocaleString()} of ${all.total.toLocaleString()} contacts are selected.`);
+        return;
+      }
       const { ids = [], total = 0 } = largeList.plan?.kind === "ids" ? { ids: largeList.plan.ids, total: largeList.plan.ids.length } : await queryContactIds(accountId, serverSpec(listSpec));
       setSelected(ids);
       setSelectAllAcrossPages(true);
@@ -2901,7 +2919,7 @@ export default function AccountContacts() {
       />
 
       {showWhatsAppModal && (
-        <BulkWhatsAppModal accountId={accountId} contactIds={selected} contacts={bulkContacts} timeZone={bulkTimeZone} onClose={() => setShowWhatsAppModal(false)} onStarted={onWhatsAppStarted} />
+        <BulkWhatsAppModal accountId={accountId} contactIds={selected} contacts={bulkContacts} selection={bulkSelection} timeZone={bulkTimeZone} onClose={() => setShowWhatsAppModal(false)} onStarted={onWhatsAppStarted} />
       )}
 
       {/* Common Modals */}
@@ -2962,6 +2980,7 @@ export default function AccountContacts() {
         open={showBulkSmsModal}
         onClose={() => setShowBulkSmsModal(false)}
         selectedContacts={bulkContacts}
+        selection={bulkSelection}
         accountId={accountId}
         onViewActions={() => setActiveTab("Bulk Actions")}
         timeZone={bulkTimeZone}
@@ -2976,6 +2995,7 @@ export default function AccountContacts() {
         open={showBulkEmailModal}
         onClose={() => setShowBulkEmailModal(false)}
         selectedContacts={bulkContacts}
+        selection={bulkSelection}
         accountId={accountId}
         onViewActions={() => setActiveTab("Bulk Actions")}
         timeZone={bulkTimeZone}
