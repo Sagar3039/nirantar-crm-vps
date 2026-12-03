@@ -48,6 +48,12 @@ const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { MemoryRouter, Routes, Route } = await import('react-router-dom');
 const mock = await server.ssrLoadModule(FIREBASE);
+// Bulk jobs and Bulk Actions are VPS only (Firebase is sign-in only): the in-memory server answers through a fake VPS API
+const { backendEnv: vpsBackendEnv } = await server.ssrLoadModule('/src/lib/backendEnv.js');
+const { effectiveEnv: vpsEffectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
+const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
+installVpsFakeApi({ mock, backendEnv: vpsBackendEnv, effectiveEnv: vpsEffectiveEnv, accounts: [] });
+(await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 const { default: Conversations } = await server.ssrLoadModule('/src/pages/account/Conversations.jsx');
 const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.jsx');
 const { forgetContactCount } = await server.ssrLoadModule('/src/lib/contactsData.js');

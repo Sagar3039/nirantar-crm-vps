@@ -108,3 +108,30 @@ recipient status and job stats → Bulk Actions tab (`src/components/contacts/ta
   bulk selection sends exactly what the list applies — the filter builder work will extend both together.
 - The agency-level Contacts page (`ContactsTab.jsx`) still opens the dialogs with the rows it holds (no "Select all"
   by filter).
+
+## VPS only (Firebase = sign-in only)
+
+Every sub-account is treated as a VPS sub-account in this area. Removed from the bulk path:
+
+- `src/lib/bulkMessagingApi.js`: the `startBulkMessage`, `controlBulkAction` and `sendBulkTestEmail` callables and the
+  Firebase Storage upload of MMS files (now `POST /v1/accounts/:a/uploads`, area `conversations/bulk`).
+- `src/lib/bulkActions.js`: the `bulkJobs` callable (contacts / tag / pipeline / deals / conversation-delete jobs now
+  start through `/v1/accounts/:a/jobs/*`), every Firestore `BulkAction` / `BulkActionBatch` read and write
+  (`onSnapshot`, `addDoc`, `updateDoc`); browser-run records are VPS account records; the running list is
+  `GET /v1/me/running-bulk-actions`.
+- `src/pages/account/AccountContacts.jsx`: "Select All" no longer calls `contactsQuery`; the bulk dialogs no longer
+  fetch the selection through `contactsQuery` (`fetchCompactContacts`).
+- `BulkSmsModal` / `BulkEmailModal` / `BulkWhatsAppModal` / `MergeFieldPicker`: numbers, snippets, templates, custom
+  values / fields and the email sender status from the VPS API; no Firestore reads.
+- `BulkActionsView`: recipients only from the VPS; Firestore `CampaignRecipient` reads and `BulkAction` deletes gone.
+- Pause / resume / cancel / run now / retry failed / **Edit Schedule** (`update_schedule`, new on the VPS:
+  `rescheduleJob` re-plans the waiting recipients in the account time zone) all go to the VPS control routes.
+
+Still using Firebase outside Auth (not in this area; left for their owners):
+
+- `src/pages/account/AccountContacts.jsx` (Contacts page): smart lists, workflows, custom fields and the CSV import
+  still go through `firestoreCrud` / `onSnapshot` / the `contactsServer` callable for export and facets (the filter
+  builder / contacts work).
+- `src/lib/smsProviderApi.js` (`smsSettings`, used by the SMS dialog for MSG91 / DLT): a callable name, but the callable
+  router already sends it to the VPS (`/v1/callables/smsSettings`).
+- `src/components/contacts/ContactsTab.jsx` (agency-level Contacts page) opens the same dialogs with the rows it holds.

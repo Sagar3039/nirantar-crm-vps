@@ -33,7 +33,7 @@ export async function importCompaniesOnServer({ accountId, companies = [], exist
     rows,
     onSent: (n, total, actionId) => { if (n === 0) onStarted?.(actionId); },
   });
-  const watch = followBulkAction(sent.actionId, (a) => onProgress?.(Number(a.stats?.processed) || 0, Number(a.total) || rows.length));
+  const watch = followBulkAction(sent.actionId, (a) => onProgress?.(Number(a.stats?.processed) || 0, Number(a.total) || rows.length), { accountId });
   if (watchRef) watchRef.current = watch;
   const final = await watch;
   if (!final) return { running: true, bulkActionId: sent.actionId, imported: 0, updated: 0, errors: 0, skippedDuplicates: 0 };

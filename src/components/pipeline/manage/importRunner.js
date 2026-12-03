@@ -134,7 +134,7 @@ export async function runOpportunityImport(plan, meta, onProgress, { onStarted =
   const watch = followBulkAction(actionId, (a) => {
     const done = Math.max(0, (Number(a.stats?.processed) || 0) - decided.skipped - decided.failed);
     onProgress?.(Math.min(done, lines), Math.max(lines, 1), "saving");
-  });
+  }, { accountId: meta.accountId });
   if (watchRef) watchRef.current = watch;
   const final = await watch;
   if (!final) return { bulkActionId: actionId, running: true, results: [], counts: { created: 0, updated: 0, skipped: 0, failed: 0, contactsCreated: 0 } };

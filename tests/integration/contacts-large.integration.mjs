@@ -52,6 +52,13 @@ const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
+// Bulk jobs and Bulk Actions are VPS only (Firebase is sign-in only): the in-memory server answers through a fake VPS API
+const { backendEnv: vpsBackendEnv } = await server.ssrLoadModule('/src/lib/backendEnv.js');
+const { effectiveEnv: vpsEffectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
+const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
+const vpsApi = installVpsFakeApi({ mock, backendEnv: vpsBackendEnv, effectiveEnv: vpsEffectiveEnv, accounts: [] });
+const vpsApiRequests = () => vpsApi.requests;
+(await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 const { toasts } = await server.ssrLoadModule(SONNER);
 const { default: AccountContacts } = await server.ssrLoadModule('/src/pages/account/AccountContacts.jsx');
 const data = await server.ssrLoadModule('/src/lib/contactsData.js');
@@ -200,7 +207,10 @@ check('a selection over two pages is kept', text(document.body).includes('2 sele
 await click(btn('Select All 8,000'), 'Select All', 20);
 check('Select All selects all 8,000 without downloading them', text(document.body).includes('8,000 selected') && (reads.byColl.Contact || 0) <= 60, JSON.stringify(reads));
 await click(btn('Send Email'), 'Send Email', 15);
-check('a bulk email to more than 5,000 says the limit instead of failing later', toasts.list.some((t) => /at most 5,000/.test(t.message)), JSON.stringify(toasts.list.slice(-2)));
+// the VPS works the recipients out itself: the dialog opens for all 8,000 and asks the server who can receive it
+const preview = vpsApiRequests().filter((r) => r.path.endsWith('/email/bulk/preview')).at(-1);
+check('a bulk email to all 8,000: the dialog opens and the server is asked who can receive it', Boolean(document.querySelector('[role="dialog"]')) && (preview?.body?.contactIds?.length === 8000 || Boolean(preview?.body?.filters)) && !toasts.list.some((t) => /at most 5,000/.test(t.message)), JSON.stringify({ preview: preview?.body && Object.keys(preview.body), dialog: Boolean(document.querySelector('[role="dialog"]')), toasts: toasts.list.slice(-2) }));
+await click([...document.querySelectorAll('[role="dialog"] button')].find((b) => text(b).trim() === 'Cancel'), 'close the email dialog', 6);
 await click([...document.querySelectorAll('button')].find((b) => text(b).trim() === 'Delete' || b.getAttribute('aria-label') === 'Delete'), 'Delete', 6);
 const confirmDelete = [...document.querySelectorAll('[role="dialog"] button, [role="alertdialog"] button')].find((b) => /^Delete/.test(text(b).trim()));
 const typed = document.querySelector('[role="dialog"] input[type="text"], [role="alertdialog"] input');

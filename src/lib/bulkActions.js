@@ -58,8 +58,13 @@ export async function startTagJob({ accountId, op, tag = null, to = null, tags =
 export const startConversationDeleteJob = ({ accountId, conversations }) =>
   pgRequest("POST", `${acc(accountId)}/jobs/conversations-delete`, { body: { conversations: conversations || [] } });
 
-/** Moving a whole pipeline as a server job (stage changes are saved with the pipeline itself). */
-export const startPipelineJob = ({ accountId, ...job }) => pgStartPipelineMove(accountId, pipelineJobBody(job));
+/**
+ * Moving a whole pipeline as a server job. Stage changes are saved with the pipeline itself (PATCH moves); a
+ * stage_changes job is sent as it is and the server says so (its pages never start one).
+ */
+export const startPipelineJob = ({ accountId, ...job }) => (job.op === "move_pipeline"
+  ? pgStartPipelineMove(accountId, pipelineJobBody(job))
+  : pgRequest("POST", `${acc(accountId)}/jobs/pipelines`, { body: job }));
 
 /** Follows one bulk action while this page is open: onChange(normalized view) on every change. Returns the stop function. */
 export function watchBulkAction(actionId, onChange) {
@@ -77,20 +82,23 @@ export const startDealsJob = ({ accountId, op, ids, params = null }) => pgStartD
  * Follows a bulk action while this tab is open: onUpdate(record) on every change. Resolves with the final record (or
  * null when it can't be read); `stop()` on the returned promise ends the watch early (the job carries on).
  */
-export function followBulkAction(actionId, onUpdate = null) {
+export function followBulkAction(actionId, onUpdate = null, { accountId: knownAccount = null } = {}) {
   if (isPgJobId(actionId)) return followPgJob(actionId, onUpdate);
-  const accountId = routeAccountId();
-  let stopVps = () => {};
+  // a browser-run record (account record): its sub-account, else the page's
+  const accountId = knownAccount || routeAccountId();
+  let stop = () => {};
   const done = new Promise((resolve) => {
     if (!accountId) { resolve(null); return; }
     let finished = false;
+    let stopVps = () => {};
     const end = (v) => { if (finished) return; finished = true; stopVps(); resolve(v); };
     stopVps = watchVpsAction(accountId, actionId, (a) => {
       try { onUpdate?.(a); } catch (e) { console.warn("Bulk action watcher failed:", e); }
       if (!RUNNING_STATUSES.includes(a.status)) end(a);
     }, () => end(null));
+    stop = () => end(null);
   });
-  done.stop = () => stopVps();
+  done.stop = () => stop();
   return done;
 }
 

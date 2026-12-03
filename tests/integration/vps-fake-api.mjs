@@ -57,7 +57,17 @@ export function installVpsFakeApi({ mock, backendEnv, effectiveEnv, accounts = [
       const a = decodeURIComponent(m[1]);
       const rest = m[2] || "";
       if (rest === "" && method === "GET") return json({ subAccount: { id: a, ...(mock.store.get(`SubAccount/${a}`) || {}) }, ...(mock.store.get(`SubAccount/${a}`) || {}) });
+      if (rest === "/contacts/ids") {
+        // "Select All N": every live contact of the sub-account, newest first (the list filter is not applied here)
+        const ids = docsOf("Contact", a).filter((c) => !c.deleted_at).sort((x, y) => String(y.created_date || y.created_at || "").localeCompare(String(x.created_date || x.created_at || ""))).map((c) => c.id);
+        return json({ ids, total: ids.length, complete: true });
+      }
       if (rest === "/phone/numbers") return json(await call("getTwilioNumbers", { accountId: a }));
+      const one = /^\/records\/([^/]+)\/([^/]+)$/.exec(rest);
+      if (one && method === "GET") {
+        const d = mock.store.get(`${decodeURIComponent(one[1])}/${decodeURIComponent(one[2])}`);
+        return d && d.sub_account_id === a ? json({ record: { id: decodeURIComponent(one[2]), ...d } }) : json({ error: { message: "not found" } }, 404);
+      }
       const rec = /^\/records\/([^/]+)$/.exec(rest);
       if (rec) {
         const coll = decodeURIComponent(rec[1]);
@@ -99,6 +109,16 @@ export function installVpsFakeApi({ mock, backendEnv, effectiveEnv, accounts = [
       }
       if (rest === "/jobs/contacts" && method === "POST") return json(await call("bulkJobs", { action: "start", accountId: a, op: body?.op, contactIds: body?.ids, params: body?.params, origin: body?.origin, ...(body?.schedule ? { schedule: body.schedule } : {}) }), 201);
       if (rest === "/jobs/tags" && method === "POST") return json(await call("bulkJobs", { action: "tag_job", accountId: a, ...(body || {}) }), 201);
+      if (rest === "/jobs/pipelines" && method === "POST") return json(await call("bulkJobs", { action: "pipeline_job", accountId: a, ...(body || {}) }), 201);
+      if (rest === "/jobs/conversations-delete" && method === "POST") return json(await call("bulkJobs", { action: "conversation_delete_job", accountId: a, conversations: body?.conversations || [] }), 201);
+      if (rest === "/jobs/opportunities" && method === "POST") {
+        // the API body (opportunitiesApiModel.dealsJobBody) back to the callable's start payload
+        const b = body || {};
+        const start = b.op === "create_from_contacts" ? { op: "create_opportunities", contactIds: b.contactIds, params: b.params || null }
+          : b.op === "delete" ? { op: "deals_delete", dealIds: b.ids }
+          : (() => { const { kind, ...rest2 } = b.params || {}; return { op: "deals_update", dealIds: b.ids, params: { ...rest2, operation: kind } }; })();
+        return json(await call("bulkJobs", { action: "start", accountId: a, ...start }), 201);
+      }
       const cancel = /^\/jobs\/([^/]+)\/cancel$/.exec(rest);
       if (cancel) return json(await call("controlBulkAction", { accountId: a, actionId: decodeURIComponent(cancel[1]), op: "cancel" }));
       unknown.push(`${method} ${p}`);

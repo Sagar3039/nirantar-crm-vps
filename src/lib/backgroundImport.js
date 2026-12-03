@@ -310,7 +310,7 @@ export async function runBackgroundImport({
         progress: Math.min(100, 5 + Math.round((processed / total) * 95)),
         phase: a.status === "queued" || a.status === "preparing" ? "queued" : processed >= rows.length && running ? "finishing" : "saving",
       });
-    });
+    }, { accountId });
     forgetContactCount(accountId);
     if (!final) {
       updateJob({ phase: null, status: "completed", result: { bulkActionId: actionId } }, { now: true });
