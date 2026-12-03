@@ -46,7 +46,8 @@ import { contactFormDefaults, currencyForAccount } from "@/lib/localeDefaults";
 import { formatMoney as formatMinor, toMinor } from "@/lib/money";
 import { paymentRecordView } from "@/lib/paymentDisplay";
 import { forgetContactCount } from "@/lib/contactsData";
-import { usesPostgres, pgGetContact, watchContact, pgListCompanies } from "@/lib/contactsApi";
+import { usesPostgres, pgGetContact, watchContact, pgListCompanies, pgContactNeighbours, pgVerifyContactEmail } from "@/lib/contactsApi";
+import ContactAuditLogDialog from "@/components/contacts/ContactAuditLogDialog";
 import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
 import { accountOnVps, vpsAdd, vpsDelete, vpsList, vpsWatch } from "@/lib/vpsRecords";
 import { pgUploadFile } from "@/lib/marketingApi";
@@ -216,7 +217,9 @@ export default function ContactDetail() {
   // Team Members & Contact List Navigation
   const [teamMembers, setTeamMembers] = useState([]);
   // The contacts before / after this one (ids): in the list the person came from, else by date (newest first).
-  const [neighbours, setNeighbours] = useState({ contactId: null, prevId: null, nextId: null });
+  const [neighbours, setNeighbours] = useState({ contactId: null, prevId: null, nextId: null, position: null, total: null });
+  const [showAuditLogs, setShowAuditLogs] = useState(false);
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
   const [subAccountData, setSubAccountData] = useState(null);
 
   // Appointments
@@ -298,8 +301,14 @@ export default function ContactDetail() {
       const currentContact = stored || (passed?.id === contactId ? passed : null);
 
       // Previous / next: the list the person came from, else this contact's neighbours by date (one document each).
+      // A VPS sub-account asks the server, with the list's filters and sort: "12 / 4,475" and across its pages.
       const listed = neighboursInList(location.state?.contactIds, contactId);
-      if (listed) setNeighbours({ contactId, ...listed });
+      if (onPg) {
+        if (listed) setNeighbours({ contactId, ...listed, position: null, total: null });
+        pgContactNeighbours(accountId, contactId, location.state?.listSpec || {})
+          .then((n) => { if (n && !stale()) setNeighbours({ contactId, prevId: n.prevId, nextId: n.nextId, position: n.position, total: n.total }); })
+          .catch((nErr) => console.warn("Previous / next contact could not be found:", nErr?.code || nErr?.message));
+      } else if (listed) setNeighbours({ contactId, ...listed });
       else {
         setNeighbours({ contactId: null, prevId: null, nextId: null });
         contactNeighbours(accountId, stored ? snap : null)
@@ -1288,9 +1297,10 @@ export default function ContactDetail() {
   // Contact Navigation Handlers
   const neighboursReady = neighbours.contactId === contactId;
   const openNeighbour = (id) => {
-    // The list order travels along, so the next press stays in the same list.
+    // The list order (and its filters / sort) travels along, so the next press stays in the same list.
     const contactIds = location.state?.contactIds;
-    navigate(`/account/${accountId}/contacts/${id}`, contactIds ? { state: { contactIds } } : undefined);
+    const listSpec = location.state?.listSpec;
+    navigate(`/account/${accountId}/contacts/${id}`, contactIds || listSpec ? { state: { ...(contactIds ? { contactIds } : {}), ...(listSpec ? { listSpec } : {}) } } : undefined);
   };
 
   const handlePrevContact = () => {
@@ -1303,6 +1313,22 @@ export default function ContactDetail() {
     if (!neighboursReady) return;
     if (neighbours.nextId) openNeighbour(neighbours.nextId);
     else toast.info("This is the last contact in your list");
+  };
+
+  // "Verify email": checked on the server now, the result kept on the contact (VPS sub-accounts).
+  const handleVerifyEmail = async () => {
+    setVerifyingEmail(true);
+    try {
+      const r = await pgVerifyContactEmail(accountId, contactId);
+      setContact(prev => ({ ...prev, email_verification: r.verification }));
+      const v = r.verification || {};
+      if (v.status === "valid") toast.success("Email verified");
+      else toast.warning(v.reason || "This email address may not receive mail.");
+    } catch (err) {
+      toast.error(err?.message || "The email could not be verified.");
+    } finally {
+      setVerifyingEmail(false);
+    }
   };
 
   // Appointment Handlers
@@ -1729,6 +1755,11 @@ export default function ContactDetail() {
             <span className="truncate text-ink-2" aria-current="page">{fullName}</span>
           </nav>
           <div className="flex items-center gap-1">
+            {neighboursReady && neighbours.position && neighbours.total ? (
+              <span className="mr-1 text-[12px] tabular-nums text-ink-3" data-testid="contact-position">
+                {neighbours.position.toLocaleString()} / {neighbours.total.toLocaleString()}
+              </span>
+            ) : null}
             <button type="button" aria-label="Previous contact" title="Previous contact" onClick={handlePrevContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
               <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
@@ -2691,6 +2722,7 @@ export default function ContactDetail() {
                       <div>
                         <label htmlFor="doc-file" className="mb-1 block text-[12.5px] font-medium text-ink-2">File</label>
                         <input
+                          key="doc-file"
                           id="doc-file"
                           type="file"
                           onChange={e => {
@@ -2706,6 +2738,7 @@ export default function ContactDetail() {
                       <div>
                         <label htmlFor="doc-url" className="mb-1 block text-[12.5px] font-medium text-ink-2">Link / URL</label>
                         <input
+                          key="doc-url"
                           id="doc-url"
                           type="url"
                           inputMode="url"
@@ -2967,7 +3000,9 @@ export default function ContactDetail() {
                 countries={COUNTRIES}
                 timezones={TIMEZONES}
                 teamMembers={teamMembers}
-                onAuditLogs={() => openPanel("Activity")}
+                onAuditLogs={() => setShowAuditLogs(true)}
+                onVerifyEmail={usesPostgres(accountId) ? handleVerifyEmail : null}
+                verifyingEmail={verifyingEmail}
                 onSave={handleSaveContact}
                 saving={saving}
               />
@@ -2977,6 +3012,9 @@ export default function ContactDetail() {
 
       </ResizablePanelGroup>
 
+      {showAuditLogs && (
+        <ContactAuditLogDialog accountId={accountId} contactId={contactId} contactName={fullName} onClose={() => setShowAuditLogs(false)} />
+      )}
     </div>
   );
 }

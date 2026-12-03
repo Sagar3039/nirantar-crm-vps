@@ -5,7 +5,7 @@
  * sends ids only and the listeners read the records again through the API.
  */
 import { auth } from "@/lib/firebase";
-import { apiError, apiUrl, contactsBackendFor, specToQuery } from "@/lib/contactsApiModel";
+import { apiError, apiUrl, contactsBackendFor, jobFilters, specToQuery } from "@/lib/contactsApiModel";
 import { importListKey } from "@/lib/smartListFilter";
 import { backendEnv } from "./backendEnv.js";
 
@@ -188,3 +188,35 @@ export const pgCancelJob = (accountId, jobId) => request("POST", `${acc(accountI
 export const pgGetJob = async (jobId) => (await request("GET", `/v1/jobs/${enc(jobId)}`)).job;
 export const pgListJobs = async (accountId, { limit = 50, running = false, mine = false } = {}) =>
   (await request("GET", `${acc(accountId)}/jobs`, { query: { limit, running: running ? "1" : "", mine: mine ? "1" : "" } })).jobs || [];
+
+/* ---- HighLevel parity (docs/vps/PARITY_CONTACTS.md, server/src/records/contactParity.js) ------------------------- */
+
+/**
+ * "Contact Details 12 / 4,475 < >": the contact's place in the list it was opened from (the list's filters and sort as
+ * a spec, contactListQuery.serverSpec shape). -> { prevId, nextId, position, total } or null when the list cannot be
+ * asked on the server (a hand-picked smart list).
+ */
+export async function pgContactNeighbours(accountId, contactId, spec = {}) {
+  const plan = specToQuery(spec || {}, { importListKey });
+  if (plan.none || plan.ids) return null;
+  return request("GET", `${acc(accountId)}/contacts/${enc(contactId)}/neighbours`, { query: plan.query });
+}
+
+/** Checks the contact's email now. -> { verification: { status, reason, checked_at }, contact } */
+export const pgVerifyContactEmail = (accountId, contactId) => request("POST", `${acc(accountId)}/contacts/${enc(contactId)}/verify-email`, { body: {} });
+
+/** The contact's audit log (sub-account admins). -> { items, nextCursor } */
+export const pgContactAuditLogs = (accountId, contactId, { cursor = null, limit = 25 } = {}) =>
+  request("GET", `${acc(accountId)}/contacts/${enc(contactId)}/audit-logs`, { query: { cursor, limit } });
+
+/** The list's filters (page spec) as the `filters` body of a server job (contactsApiModel.jobFilters). */
+export const jobFiltersFor = (spec = {}) => jobFilters(spec, { importListKey });
+
+/** A finished export job's CSV, as a Blob to save. */
+export async function pgDownloadExport(accountId, jobId) {
+  const user = auth.currentUser;
+  if (!user) throw apiError(401, { error: { message: "You must be signed in." } });
+  const res = await fetch(apiUrl(BASE, `${acc(accountId)}/jobs/${enc(jobId)}/export.csv`), { headers: { authorization: `Bearer ${await user.getIdToken()}` } });
+  if (!res.ok) throw apiError(res.status, await res.json().catch(() => ({})));
+  return res.blob();
+}

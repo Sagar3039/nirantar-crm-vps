@@ -662,6 +662,20 @@ describe("voice webhooks", () => {
     assert.match(sus.body, /can&apos;t place calls right now/);
     assert.equal((await hook("/webhooks/voice-outbound", { AccountSid: AC_SHARED, CallSid: sid, To: "+1" }, { token: "bad" })).statusCode, 403);
   });
+  test("voice-outbound: a contact with Do Not Disturb for calls (or all channels) is not called", async () => {
+    const c = await makeContact({ first_name: "Quiet", phone: "+15551239876", dnd_settings: { calls: true } });
+    const sid = nextSid("CA");
+    const r = await hook("/webhooks/voice-outbound", { AccountSid: AC_SHARED, CallSid: sid, From: "client:convStaff", Caller: "client:convStaff", To: "+15551239876", accountId: "S1" });
+    assert.equal(r.statusCode, 200);
+    assert.match(r.body, /Do Not Disturb turned on for calls/);
+    assert.doesNotMatch(r.body, /<Dial/);
+    assert.equal(await act(`call_${sid}`), undefined, "no call record for a call that was not placed");
+    await db.pool.query("UPDATE contacts SET dnd_settings = '{\"all\": true}' WHERE id = $1", [c.id]);
+    assert.match((await hook("/webhooks/voice-outbound", { AccountSid: AC_SHARED, CallSid: nextSid("CA"), From: "client:convStaff", Caller: "client:convStaff", To: "+15551239876", accountId: "S1" })).body, /Do Not Disturb/);
+    // SMS DND alone does not block calls.
+    await db.pool.query("UPDATE contacts SET dnd_settings = '{\"sms\": true}' WHERE id = $1", [c.id]);
+    assert.match((await hook("/webhooks/voice-outbound", { AccountSid: AC_SHARED, CallSid: nextSid("CA"), From: "client:convStaff", Caller: "client:convStaff", To: "+15551239876", accountId: "S1" })).body, /<Dial/);
+  });
   test("voice-outbound with auto-record and the announcement: record attributes and the whisper URL", async () => {
     await db.pool.query("UPDATE sub_accounts SET settings = coalesce(settings, '{}') || '{\"call_recording_mode\":\"all\",\"call_recording_notice\":true}' WHERE id = 'S1'");
     const r = await hook("/webhooks/voice-outbound", { AccountSid: AC_SHARED, CallSid: nextSid("CA"), From: "client:convStaff", Caller: "client:convStaff", To: "+15551234000", accountId: "S1" });

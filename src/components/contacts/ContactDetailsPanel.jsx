@@ -51,6 +51,9 @@ function LabeledField({ label, children, required, error, asDiv = false, action 
 const lineInput =
   "h-8 w-full rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
 
+const PHONE_TYPES = ["mobile", "home", "work", "other"];
+const VERIFICATION_LABEL = { valid: "Verified", invalid: "Invalid email", risky: "Risky email", unknown: "Could not verify" };
+
 export default function ContactDetailsPanel({
   contact, form, formErrors, onFieldChange, onFieldCommit, onCustomValuesCommit,
   tags, tagInput, setTagInput, onAddTag, onRemoveTag,
@@ -60,6 +63,7 @@ export default function ContactDetailsPanel({
   countries, timezones,
   teamMembers = [], onAuditLogs,
   onSave, saving,
+  onVerifyEmail = null, verifyingEmail = false,
 }) {
   const [search, setSearch] = useState("");
   const [showTagInput, setShowTagInput] = useState(false);
@@ -168,6 +172,28 @@ export default function ContactDetailsPanel({
     onFieldCommit("additional_phones", nextAdditionals);
   };
 
+  const phoneLabels = contact?.phone_labels && typeof contact.phone_labels === "object" && !Array.isArray(contact.phone_labels) ? contact.phone_labels : {};
+  const setPhoneLabel = (number, label) => {
+    if (!number) return;
+    onFieldCommit("phone_labels", { ...phoneLabels, [number]: label });
+  };
+  const phoneTypeSelect = (number, label) => (
+    <select
+      aria-label={`${label} type`}
+      value={phoneLabels[number] || "mobile"}
+      disabled={!number}
+      onChange={e => setPhoneLabel(number, e.target.value)}
+      className={cn(lineInput, "w-[92px] shrink-0 cursor-pointer px-1.5")}
+    >
+      {PHONE_TYPES.map(t => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
+    </select>
+  );
+
+  // Email verification (HighLevel "Verify email"): the last check of this address, if it was this address.
+  const verification = contact?.email_verification && String(contact.email_verification.email || "").toLowerCase() === String(form.email || contact?.email || "").trim().toLowerCase()
+    ? contact.email_verification : null;
+  const verificationExcluded = contact?.email_verification_excluded === true;
+
   const q = search.trim().toLowerCase();
   const show = (label) => !q || label.toLowerCase().includes(q);
 
@@ -193,6 +219,11 @@ export default function ContactDetailsPanel({
       return contact.import_file ? `CSV import (${contact.import_file})` : "CSV import";
     }
     return contact.created_by_name || contact.created_by_email || "CRM UI";
+  })();
+
+  const createdOn = (() => {
+    const d = new Date(contact?.created_date || contact?.created_at || "");
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
   })();
 
   return (
@@ -375,6 +406,35 @@ export default function ContactDetailsPanel({
               >
                 <input type="email" inputMode="email" autoComplete="email" spellCheck={false} aria-invalid={Boolean(formErrors.email)} {...text("email", formErrors.email && "border-red-500/60")} />
               </LabeledField>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]" data-testid="email-verification">
+                {verification ? (
+                  <span
+                    title={verification.reason || ""}
+                    className={cn("inline-flex items-center rounded px-1.5 py-0.5 font-medium",
+                      verification.status === "valid" ? "bg-emerald-500/10 text-emerald-300"
+                        : verification.status === "invalid" ? "bg-red-500/10 text-red-300"
+                          : "bg-amber-500/10 text-amber-300")}
+                  >
+                    {VERIFICATION_LABEL[verification.status] || "Not verified"}
+                  </span>
+                ) : (
+                  <span className="text-ink-4">{verificationExcluded ? "Excluded from verification" : "Not verified"}</span>
+                )}
+                {onVerifyEmail && !verificationExcluded && (form.email || contact?.email) && (
+                  <button type="button" onClick={onVerifyEmail} disabled={verifyingEmail} className="rounded px-1 font-medium text-blue-400 hover:text-blue-300 disabled:opacity-60">
+                    {verifyingEmail ? "Verifying…" : verification ? "Verify again" : "Verify email"}
+                  </button>
+                )}
+                <label className="ml-auto inline-flex cursor-pointer items-center gap-1.5 text-ink-3">
+                  <input
+                    type="checkbox"
+                    checked={verificationExcluded}
+                    onChange={e => onFieldCommit("email_verification_excluded", e.target.checked)}
+                    className="h-3 w-3 accent-[#2563eb]"
+                  />
+                  Exclude from email verification
+                </label>
+              </div>
 
               {additionalEmails.map((item, idx) => (
                 <div key={idx} className="flex items-center gap-1.5">
@@ -437,15 +497,20 @@ export default function ContactDetailsPanel({
                   </div>
                 }
               >
-                <PhoneInput
-                  value={form.phone || ""}
-                  onChange={e => {
-                    const val = e?.target ? e.target.value : e;
-                    onFieldChange("phone", val);
-                    onFieldCommit("phone", val);
-                  }}
-                  error={Boolean(formErrors.phone)}
-                />
+                <div className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <PhoneInput
+                      value={form.phone || ""}
+                      onChange={e => {
+                        const val = e?.target ? e.target.value : e;
+                        onFieldChange("phone", val);
+                        onFieldCommit("phone", val);
+                      }}
+                      error={Boolean(formErrors.phone)}
+                    />
+                  </div>
+                  {phoneTypeSelect(form.phone || contact?.phone || "", "Phone")}
+                </div>
               </LabeledField>
 
               {additionalPhones.map((item, idx) => (
@@ -461,6 +526,7 @@ export default function ContactDetailsPanel({
                       error={Boolean(formErrors[`additional_phone_${idx}`])}
                     />
                   </div>
+                  {phoneTypeSelect(item || "", `Additional phone ${idx + 1}`)}
                   <button
                     type="button"
                     onClick={() => handleSetDefaultPhone(idx)}
@@ -654,13 +720,16 @@ export default function ContactDetailsPanel({
           {saving ? "Saving…" : <><Check aria-hidden="true" /> Save Changes</>}
         </Button>
         <div className="flex items-center justify-between gap-2 text-[12px] text-ink-3">
-          <span className="truncate">Created by <span className="text-ink-2">{createdBy}</span></span>
+          <span className="min-w-0 truncate">
+            Created by <span className="text-ink-2">{createdBy}</span>
+            {createdOn && <> · Created on <span className="text-ink-2">{createdOn}</span></>}
+          </span>
           <button
             type="button"
             onClick={onAuditLogs}
             className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
           >
-            <History aria-hidden="true" className="h-3 w-3" /> View History
+            <History aria-hidden="true" className="h-3 w-3" /> Audit logs
           </button>
         </div>
       </div>

@@ -36,12 +36,13 @@ import { runBackgroundImport } from "@/lib/backgroundImport";
 import {
   parseContactsCsvFile,
   exportContactsToCsv,
-  downloadCsvFile
+  downloadCsvFile,
+  saveBlob
 } from "@/utils/csvHelper";
 import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates, withPendingTag } from "@/utils/validation";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
-import { startDealsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
+import { followBulkAction, startDealsJob, useSubAccountTimeZone } from "@/lib/bulkActions";
 import { createContact, startContactsJob } from "@/lib/contactsWrite";
 import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
@@ -54,7 +55,7 @@ import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
 import { buildFieldCatalog, countConditions } from "@/lib/smartListFilter";
 import SmartListConditions from "@/components/contacts/SmartListConditions";
-import { contactDndLabel, isTrackedContactColumn } from "@/lib/contactListModel";
+import { columnsStorageKey, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
@@ -67,7 +68,7 @@ import { serverSpec } from "@/lib/contactListQuery";
 import { fetchCompactContacts, fetchFullContacts, queryContactFacets, queryContactIds, warmContacts } from "@/lib/contactsServer";
 import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
-import { usesPostgres } from "@/lib/contactsApi";
+import { jobFiltersFor, pgDownloadExport, pgStartContactsJob, usesPostgres } from "@/lib/contactsApi";
 
 // _getDocs / _addDoc / ... from src/lib/firestoreCrud.js: Firestore as before (with the audit stamp), and the VPS API for
 // the collections it serves when the sub-account is on the VPS (smart lists, workflows, pipelines, custom fields, ...).
@@ -314,6 +315,19 @@ export default function AccountContacts() {
 
   // Column Visibility (7 of 52 default)
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_VISIBLE_KEYS);
+  // The column chooser is remembered per person and sub-account (HighLevel keeps it too); a smart list's own columns win.
+  const columnsKey = columnsStorageKey(authUser?.uid, accountId);
+  const columnsLoadedRef = useRef(null);
+  useEffect(() => {
+    let saved = null;
+    try { saved = restoreColumns(window.localStorage.getItem(columnsKey), CONTACT_COLUMNS.map((c) => c.key)); } catch { saved = null; }
+    columnsLoadedRef.current = columnsKey;
+    if (saved) setVisibleColumns(saved);
+  }, [columnsKey]);
+  useEffect(() => {
+    if (columnsLoadedRef.current !== columnsKey) return;
+    try { window.localStorage.setItem(columnsKey, JSON.stringify(visibleColumns)); } catch { /* private window: not remembered */ }
+  }, [columnsKey, visibleColumns]);
   const [showColumnPicker, setShowColumnPicker] = useState(false);
   const [columnSearch, setColumnSearch] = useState("");
 
@@ -655,6 +669,10 @@ export default function AccountContacts() {
     return sortedContacts.slice(start, start + pageSize);
   }, [large, largeList.rows, sortedContacts, page, pageSize]);
 
+  // The list's filters and sort go to the contact page too: on the VPS its previous / next and "12 / 4,475" come from
+  // the server for the whole list, across pages.
+  const navSpec = listSpec;
+
   // The contact page's previous / next follow this list's order (a large list: the page on screen).
   const listIds = useMemo(() => {
     if (large) return paginatedContacts.map(c => c.id);
@@ -809,6 +827,7 @@ export default function AccountContacts() {
   // CSV Export Handler
   const handleExportCsv = () => {
     if (!canExport) return denied("export contacts");
+    if (usesPostgres(accountId)) return exportOnServer();
     if (large) return exportLarge();
     const targetContacts = selected.length > 0 ? selectedContacts : sortedContacts;
 
@@ -826,6 +845,46 @@ export default function AccountContacts() {
   const exportFileName = () => (selected.length > 0
     ? `selected-contacts-${selected.length}.csv`
     : `contacts-${activeSmartList.toLowerCase().replace(/\s+/g, "-")}.csv`);
+
+  // VPS sub-account: a server job builds the CSV (every contact custom field included) and the file is downloaded when
+  // it is done; it keeps going if this tab is closed and can be downloaded again from Bulk Actions.
+  const exportOnServer = async () => {
+    if (exportingRef.current) return;
+    const filters = selected.length > 0 ? null : jobFiltersFor(listSpec);
+    if (selected.length === 0 && !filters) return large ? exportLarge() : handleLocalExport();
+    if (filters?.none) return toast.error("No contacts to export");
+    exportingRef.current = true;
+    const id = toast.loading("Starting the export…");
+    try {
+      const res = await pgStartContactsJob(accountId, selected.length > 0 ? { op: "export", ids: selected } : { op: "export", filters });
+      if (!res.total) {
+        toast.error("No contacts to export", { id });
+        return;
+      }
+      toast.loading(`Exporting ${Number(res.total).toLocaleString()} contacts on the server…`, { id });
+      const final = await followBulkAction(res.actionId, (a) => {
+        const done = Number(a?.stats?.processed) || 0;
+        if (done) toast.loading(`Exporting ${done.toLocaleString()} of ${Number(res.total).toLocaleString()} contacts…`, { id });
+      });
+      if (!final || !["completed", "completed_with_errors"].includes(final.status)) {
+        toast.error(final?.last_error || "The export could not be finished.", { id });
+        return;
+      }
+      saveBlob(await pgDownloadExport(accountId, res.actionId), exportFileName());
+      toast.success(`Exported ${Number(final.stats?.exported ?? res.total).toLocaleString()} contacts to CSV`, { id });
+    } catch (err) {
+      console.error("Export failed:", err);
+      toast.error(err?.message || "The export could not be finished.", { id });
+    } finally {
+      exportingRef.current = false;
+    }
+  };
+  const handleLocalExport = () => {
+    const targetContacts = selected.length > 0 ? selectedContacts : sortedContacts;
+    if (targetContacts.length === 0) return toast.error("No contacts to export");
+    downloadCsvFile(exportContactsToCsv(targetContacts, contactFieldDefs), exportFileName());
+    toast.success(`Exported ${targetContacts.length} contacts to CSV`);
+  };
 
   // Large sub-account: the rows come from the server a few hundred at a time and are written to the file as they arrive.
   const exportingRef = useRef(false);
@@ -1068,6 +1127,37 @@ export default function AccountContacts() {
     } finally {
       setSavingAdd(false);
     }
+  };
+
+  // A saved smart list with changes on screen: "Unsaved changes" with Save / Save as new (as HighLevel).
+  const activeCustomList = useMemo(
+    () => (DEFAULT_SMART_LISTS.includes(activeSmartList) ? null : customSmartLists.find((sl) => sl.name === activeSmartList) || null),
+    [activeSmartList, customSmartLists],
+  );
+  const onScreen = { sortField, sortDirection, visibleColumns, defaultColumns: DEFAULT_VISIBLE_KEYS, filters, conditions: advancedConditions };
+  const unsavedChanges = activeCustomList ? smartListChanges(activeCustomList, onScreen) : [];
+  const [savingList, setSavingList] = useState(false);
+  const handleSaveListChanges = async () => {
+    if (!activeCustomList?.id) return;
+    setSavingList(true);
+    try {
+      const patch = smartListUpdate(activeCustomList, onScreen);
+      await _updateDoc("SmartList", activeCustomList.id, patch);
+      setCustomSmartLists((prev) => prev.map((sl) => (sl.id === activeCustomList.id ? { ...sl, ...patch } : sl)));
+      setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false });
+      setAdvancedConditions(null);
+      toast.success(`Smart list '${activeCustomList.name}' saved`);
+    } catch (e) {
+      console.error(e);
+      toast.error("Failed to save smart list");
+    } finally {
+      setSavingList(false);
+    }
+  };
+  const handleSaveListAsNew = () => {
+    const patch = smartListUpdate(activeCustomList, onScreen);
+    setEditingSmartList({ ...activeCustomList, ...patch, id: undefined, name: `${activeCustomList?.name || "Smart list"} (copy)` });
+    setShowAddSmartListModal(true);
   };
 
   // Add / Edit Smart List
@@ -1725,6 +1815,14 @@ export default function AccountContacts() {
                 )}
               </div>
 
+              {unsavedChanges.length > 0 && (
+                <div className="flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-0.5" role="status" aria-label="Unsaved changes to this smart list">
+                  <span className="text-[12.5px] font-medium text-amber-300">Unsaved changes</span>
+                  <Button variant="ghost" size="sm" disabled={savingList} onClick={handleSaveListChanges}>{savingList ? "Saving…" : "Save"}</Button>
+                  <Button variant="ghost" size="sm" onClick={handleSaveListAsNew}>Save as new</Button>
+                </div>
+              )}
+
               <div className="ml-auto flex items-center gap-2">
                 {large && (largeList.quick || largeList.slow) && (
                   <span className="text-[12.5px] text-ink-3" role="status">
@@ -2004,6 +2102,9 @@ export default function AccountContacts() {
                       <div className={MENU_SEP} />
                       {canExport ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleExportCsv(); }}><Upload aria-hidden="true" /> Export</button> : lockedMenuItem("bulk-export", Upload, "Export", "Export contacts")}
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleMerge(); }}><GitMerge aria-hidden="true" /> Merge Contacts</button>
+                      {usesPostgres(accountId) && (
+                        <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); startBulkJob("verify_email", [...selected], null, { verb: "Verifying the email addresses of" }); }}><Check aria-hidden="true" /> Verify Email Addresses</button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2127,7 +2228,7 @@ export default function AccountContacts() {
                       return (
                         <tr
                           key={c.id}
-                          onClick={() => navigate(detailPath, { state: { contact: c, contactIds: listIds } })}
+                          onClick={() => navigate(detailPath, { state: { contact: c, contactIds: listIds, listSpec: navSpec } })}
                           aria-selected={isSelected}
                           className={cn(
                             "group cursor-pointer transition-colors",
@@ -2152,7 +2253,7 @@ export default function AccountContacts() {
                                     <ContactAvatar name={fullName} />
                                     <Link
                                       to={detailPath}
-                                      state={{ contact: c, contactIds: listIds }}
+                                      state={{ contact: c, contactIds: listIds, listSpec: navSpec }}
                                       state={{ contact: c }}
                                       onClick={e => e.stopPropagation()}
                                       className="truncate rounded font-medium text-ink hover:underline hover:decoration-line-2 hover:underline-offset-4"

@@ -19,6 +19,46 @@ export class MergeError extends Error {
   }
 }
 
+/**
+ * Everything else that points at a duplicate moves to the kept contact (HighLevel's merge carries conversations,
+ * notes, tasks, opportunities, appointments, payments and documents over). -> counts per kind.
+ */
+async function moveRelated(tx, accountId, primaryId, dupIds, saved) {
+  const n = async (sql, values = [accountId, primaryId, dupIds]) => (await tx.query(sql, values)).rowCount;
+  const name = `${saved?.first_name || ""} ${saved?.last_name || ""}`.trim() || saved?.email || saved?.phone || null;
+  const out = {};
+  // Opportunities: the primary contact of a deal, and the deal's other contacts (once per deal).
+  out.deals = await n(
+    `UPDATE deals SET contact_id = $2, contact_name = coalesce($4, contact_name), contact_email = coalesce($5, contact_email), contact_phone = coalesce($6, contact_phone),
+            contact_deleted = false, updated_at = now()
+      WHERE sub_account_id = $1 AND contact_id = ANY ($3::text[])`,
+    [accountId, primaryId, dupIds, name, saved?.email || null, saved?.phone || null],
+  );
+  out.deal_contacts = await n(
+    `UPDATE deal_contacts dc SET contact_id = $2 WHERE dc.sub_account_id = $1 AND dc.contact_id = ANY ($3::text[])
+        AND NOT EXISTS (SELECT 1 FROM deal_contacts x WHERE x.deal_id = dc.deal_id AND x.contact_id = $2)`,
+  );
+  await n("DELETE FROM deal_contacts WHERE sub_account_id = $1 AND contact_id = ANY ($3::text[]) AND $2::text IS NOT NULL");
+  out.appointments = await n("UPDATE appointments SET contact_id = $2, updated_at = now() WHERE sub_account_id = $1 AND contact_id = ANY ($3::text[])");
+  // Tasks and the contact's uploaded files (account records with a contact_id).
+  out.records = await n(
+    `UPDATE account_records SET doc = jsonb_set(doc, '{contact_id}', to_jsonb($2::text)), updated_at = now()
+      WHERE sub_account_id = $1 AND collection IN ('Task', 'ContactFile') AND doc ->> 'contact_id' = ANY ($3::text[])`,
+  );
+  // Contracts / e-signature documents that name the contact.
+  out.documents = await n(
+    `UPDATE app_documents SET doc = jsonb_set(doc, '{contact_id}', to_jsonb($2::text)), updated_at = now()
+      WHERE sub_account_id = $1 AND doc ->> 'contact_id' = ANY ($3::text[])`,
+  );
+  out.scheduled_messages = await n("UPDATE scheduled_messages SET contact_id = $2 WHERE sub_account_id = $1 AND contact_id = ANY ($3::text[]) AND status = 'scheduled'");
+  out.invoices = await n("UPDATE pay_invoices SET contact_id = $2 WHERE sub_account_id = $1 AND contact_id = ANY ($3::text[])");
+  out.payments = await n("UPDATE pay_transactions SET contact_id = $2 WHERE sub_account_id = $1 AND contact_id = ANY ($3::text[])");
+  out.form_submissions = await n("UPDATE form_submissions SET contact_id = $2 WHERE sub_account_id = $1 AND contact_id = ANY ($3::text[])");
+  // Read / star state of the duplicates' conversations: their threads are now the kept contact's.
+  await n("DELETE FROM conversation_states WHERE sub_account_id = $1 AND contact_id = ANY ($3::text[]) AND $2::text IS NOT NULL");
+  return out;
+}
+
 /** -> { primaryId, mergedCount, moved, skipped, contact, merged } (the shape the mergeContacts callable answers) */
 export async function mergeContacts(tx, { accountId, primaryId, duplicateIds, fieldChoices = {}, actorUid, onlyAssignedUid = null }) {
   const dupIds = [...new Set((Array.isArray(duplicateIds) ? duplicateIds : []).map(String).filter(Boolean))].filter((id) => id !== primaryId);
@@ -42,10 +82,12 @@ export async function mergeContacts(tx, { accountId, primaryId, duplicateIds, fi
   for (const [k, v] of Object.entries({ ...merged, last_merged_at: now })) if (!CONTACT_SERVER_KEYS.has(k) && v !== undefined) body[k] = v;
   const saved = await updateContact(tx, { accountId, id: primaryId, actorUid, input: parseContactInput(body) });
 
+  // Messages, calls, notes and timeline entries: the conversation rows follow by themselves (activities trigger).
   const moved = await tx.query(
     "UPDATE activities SET contact_id = $2, updated_at = now() WHERE sub_account_id = $1 AND contact_id = ANY ($3::text[])",
     [accountId, primaryId, dupIds],
   );
+  const also = await moveRelated(tx, accountId, primaryId, dupIds, saved);
   await tx.query(
     `UPDATE contacts SET deleted_at = now(), deleted_by = $3, deleted_via = 'merge', updated_at = now(), version = version + 1,
             extra = extra || jsonb_build_object('merged_into', $4::text)
@@ -61,7 +103,7 @@ export async function mergeContacts(tx, { accountId, primaryId, duplicateIds, fi
   return {
     primaryId,
     mergedCount: dupIds.length,
-    moved: { contact_activities: moved.rowCount },
+    moved: { contact_activities: moved.rowCount, ...also },
     skipped: 0,
     contact: contactDoc(saved),
     merged: duplicates.map((d) => ({ id: d.id, first_name: d.first_name || "", last_name: d.last_name || "", email: d.email || "", phone: d.phone || "" })),

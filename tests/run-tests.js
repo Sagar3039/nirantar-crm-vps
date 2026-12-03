@@ -34,6 +34,7 @@ const waveFiles = [
   'crm-model.test.js',
   'merge-field-picker.test.js',
   'contact-list-parity.test.js',
+  'contacts-parity-model.test.js',
   'contacts-backend.test.js',
   'tenancy-backend.test.js',
   'apps-backend.test.js',

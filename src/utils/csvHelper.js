@@ -1155,3 +1155,15 @@ export function downloadCompanySampleCsv(filename = "companies-template.csv") {
   const content = generateCompanySampleCsv();
   downloadCsvFile(content, filename);
 }
+/** Saves a file the server built (an export job's CSV) under `filename`. */
+export function saveBlob(blob, filename = "contacts.csv") {
+  if (typeof window === "undefined" || typeof document === "undefined" || !blob) return;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.setAttribute("href", url);
+  link.setAttribute("download", filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
