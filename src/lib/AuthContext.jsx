@@ -1,10 +1,8 @@
 import React, { createContext, useState, useContext, useEffect, useCallback, useMemo, useRef } from 'react';
-import { auth, functions, db } from '@/lib/firebase';
+import { auth } from '@/lib/firebase';
 import { onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signInWithCustomToken } from 'firebase/auth';
-import { doc, onSnapshot, getDoc } from 'firebase/firestore';
-import { writeOwnProfile } from '@/lib/tenancyWrites';
-import { httpsCallable } from "@/lib/callable";
-import { tenancyBackendIsPostgres, readOwnProfile, watchOwnProfile, patchOwnProfile } from "@/lib/tenancyApi";
+import { vpsCallable, errorCode } from "@/lib/vpsCallable";
+import { readOwnProfile, watchOwnProfile, patchOwnProfile } from "@/lib/tenancyApi";
 import { setTenantContext } from '@/lib/tenantScope';
 import { needsPhoneVerification as needsPhoneVerificationRule } from '@/lib/phoneVerification';
 import { sendOtp as sendOtpApi, verifyOtp as verifyOtpApi, linkPhoneNumber as linkPhoneNumberApi, sendEmailCode, verifyEmailCode } from '@/lib/otpService';
@@ -37,9 +35,11 @@ const onMemberPortal = () => typeof window !== 'undefined' && window.location.pa
  * is closed (functions/src/agency/platform.js). Those must sign the person out, not be papered over by a stored profile.
  */
 const platformBlockMessage = (err) => {
-  const code = err?.code || '';
-  if (code !== 'functions/unavailable' && code !== 'functions/permission-denied') return null;
-  return err?.message || (code === 'functions/unavailable' ? 'The platform is under maintenance. Please try again later.' : 'Sign-ups are closed.');
+  const code = errorCode(err);
+  if (code !== 'unavailable' && code !== 'permission-denied') return null;
+  // The VPS not answering at all is not a refusal.
+  if (code === 'unavailable' && !err?.status) return null;
+  return err?.message || (code === 'unavailable' ? 'The platform is under maintenance. Please try again later.' : 'Sign-ups are closed.');
 };
 
 /** Everything the previous user left in this browser tab. */
@@ -57,16 +57,12 @@ function clearUserScopedStorage() {
   try { queryClientInstance.clear(); } catch { /* no cache */ }
 }
 
-/** Users/{uid}: Firestore, or the VPS profile when tenancy moved (VITE_TENANCY_BACKEND=postgres). */
-async function readProfileDoc(uid) {
-  if (tenancyBackendIsPostgres()) return readOwnProfile();
-  const snap = await getDoc(doc(db, 'Users', uid));
-  return snap.exists() ? snap.data() || {} : null;
+/** Users/{uid} on the VPS (GET /v1/me, PATCH /v1/me/profile); tenancy has no Firestore side any more. */
+async function readProfileDoc(_uid) {
+  return readOwnProfile();
 }
-async function writeProfileDoc(uid, patch) {
-  if (tenancyBackendIsPostgres()) return patchOwnProfile(patch);
-  // Firestore, and the VPS copy first once the app runs there (src/lib/tenancyWrites.js).
-  return writeOwnProfile(uid, patch);
+async function writeProfileDoc(_uid, patch) {
+  return patchOwnProfile(patch);
 }
 
 const AuthContext = createContext();
@@ -219,7 +215,7 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     if (authConfig || !needsAuthConfig) return undefined;
     let cancelled = false;
-    httpsCallable(functions, 'authConfig')({})
+    vpsCallable('authConfig')({})
       .then((r) => {
         if (cancelled) return;
         const cfg = { smsEnabled: Boolean(r.data?.sms_enabled), emailCodeEnabled: Boolean(r.data?.email_code_enabled), needsBootstrap: Boolean(r.data?.needs_bootstrap) };
@@ -260,7 +256,7 @@ export const AuthProvider = ({ children }) => {
     try {
       let data = null;
       try {
-        const res = await httpsCallable(functions, 'ensureUserProfile')(profileRequest());
+        const res = await vpsCallable('ensureUserProfile')(profileRequest());
         data = res.data;
         if (data?.member) return null; // a member-portal customer, not a team member
         clearReferral();
@@ -350,9 +346,7 @@ export const AuthProvider = ({ children }) => {
             }
           };
           const onListenError = (err) => console.warn('User doc realtime listener error:', err);
-          unsubsDoc = tenancyBackendIsPostgres()
-            ? watchOwnProfile(onProfile, onListenError)
-            : onSnapshot(doc(db, 'Users', firebaseUser.uid), (snap) => onProfile(snap.exists() ? snap.data() : null), onListenError);
+          unsubsDoc = watchOwnProfile(onProfile, onListenError);
         } catch (snapErr) {
           console.warn('Could not attach user snapshot listener:', snapErr);
         }
@@ -371,7 +365,7 @@ export const AuthProvider = ({ children }) => {
         const memberPortal = onMemberPortal();
         // ensureUserProfile syncs roles/agencies. It starts together with the read of the stored profile instead
         // of after it. On the member portal the read decides whether it may run at all, so there it waits.
-        const syncProfile = () => httpsCallable(functions, 'ensureUserProfile')(profileRequest())
+        const syncProfile = () => vpsCallable('ensureUserProfile')(profileRequest())
           .then((res) => ({ res, err: null }), (err) => ({ res: null, err }));
         let profileSync = memberPortal ? null : syncProfile();
 
@@ -620,7 +614,7 @@ export const AuthProvider = ({ children }) => {
    */
   const claimFirstAdmin = useCallback(async () => {
     try {
-      const { data } = await httpsCallable(functions, 'bootstrapFirstAdmin')({});
+      const { data } = await vpsCallable('bootstrapFirstAdmin')({});
       // There is an admin now: the cached "needs bootstrap" answer is out of date.
       setAuthConfig((prev) => {
         const next = { smsEnabled: Boolean(prev?.smsEnabled), emailCodeEnabled: Boolean(prev?.emailCodeEnabled), needsBootstrap: false };

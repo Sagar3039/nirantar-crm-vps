@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { ExternalLink, Link2 } from "lucide-react";
-import { doc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { readSubAccount } from "@/lib/tenancyWrites";
 import { useAuth } from "@/lib/AuthContext";
 import { Page, EmptyState } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
@@ -23,8 +22,8 @@ export default function CustomLinkFrame() {
   useEffect(() => {
     if (!accountId) { setSubLoaded(true); return; }
     let alive = true;
-    getDoc(doc(db, "SubAccount", accountId))
-      .then((snap) => { if (alive) setSubAgencyId(snap.exists() ? snap.data().agency_id || null : null); })
+    readSubAccount(accountId)
+      .then((sub) => { if (alive) setSubAgencyId(sub ? sub.agency_id || null : null); })
       .catch(() => {})
       .finally(() => { if (alive) setSubLoaded(true); });
     return () => { alive = false; };

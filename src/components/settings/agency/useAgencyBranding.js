@@ -1,7 +1,6 @@
 import { BRAND } from "../../../lib/brand.js";
 import { useEffect, useState } from "react";
-import { doc, onSnapshot } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { readAgency } from "@/lib/tenancyWrites";
 import { stripUnreadPrefix } from "@/components/notifications/notificationUtils";
 
 const DEFAULT_TITLE = BRAND.name;
@@ -44,15 +43,17 @@ export default function useAgencyBranding(agencyId) {
       return undefined;
     }
     setState((s) => ({ ...s, loading: true }));
-    const unsub = onSnapshot(
-      doc(db, "Agency", agencyId),
-      (snap) => setState({ agency: snap.exists() ? { id: snap.id, ...snap.data() } : null, loading: false }),
-      (err) => {
+    // GET /v1/agencies/:id now and whenever the tab gets focus again (a saved branding shows after a switch back).
+    let alive = true;
+    const load = () => readAgency(agencyId)
+      .then((agency) => { if (alive) setState({ agency: agency ? { id: agencyId, ...agency } : null, loading: false }); })
+      .catch((err) => {
         console.warn("Could not load agency branding:", err?.message);
-        setState({ agency: null, loading: false });
-      }
-    );
-    return unsub;
+        if (alive) setState({ agency: null, loading: false });
+      });
+    load();
+    window.addEventListener("focus", load);
+    return () => { alive = false; window.removeEventListener("focus", load); };
   }, [agencyId]);
 
   const branding = state.agency?.company_settings?.white_label || {};

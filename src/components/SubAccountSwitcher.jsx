@@ -1,57 +1,10 @@
 import { useState, useEffect, useRef } from "react";
-import { withVpsBornSubAccounts } from "@/lib/subAccountCreate";
 import { useNavigate, useParams } from "react-router-dom";
 import { ChevronDown, ChevronUp, Building2, Check, Search, CornerUpLeft, Home, X, Plus, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { tenancyBackendIsPostgres, getMe } from "@/lib/tenancyApi";
-import { auth, db } from "@/lib/firebase";
+import { getMe } from "@/lib/tenancyApi";
 import { useAuth } from "@/lib/AuthContext";
 import { industryOf } from "@/utils/businessTypes";
-
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, '==', v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
-const _listDocs = async (coll, sortField, limitNum) => {
-  const snap = await getDocs(collection(db, coll));
-  let results = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  if (sortField) {
-    const desc = sortField.startsWith('-');
-    const field = desc ? sortField.slice(1) : sortField;
-    results.sort((a, b) => {
-      const aVal = a[field] || '';
-      const bVal = b[field] || '';
-      return desc ? (bVal > aVal ? 1 : -1) : (aVal > bVal ? 1 : -1);
-    });
-  }
-  if (limitNum) {
-    results = results.slice(0, limitNum);
-  }
-  return results;
-};
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
-const _getDoc = async (coll, id) => {
-  const snap = await getDoc(doc(db, coll, id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-};
 
 export default function SubAccountSwitcher({ collapsed }) {
   const { user } = useAuth();
@@ -88,72 +41,9 @@ export default function SubAccountSwitcher({ collapsed }) {
     let isMounted = true;
     const fetchAccounts = async () => {
       try {
-        // Tenancy on the VPS: GET /v1/me returns the switcher list, already filtered by the access rule.
-        if (tenancyBackendIsPostgres()) {
-          const me = await getMe({ agencyId: isPlatformAdmin ? user?.activeAgencyId || null : null });
-          if (isMounted) setAccounts(Array.isArray(me.subAccounts) ? me.subAccounts : []);
-          return;
-        }
-        const fetchedMap = new Map();
-        if (isPlatformAdmin) {
-          // Platform Admin can see all or scoped to activeAgencyId
-          let accs = [];
-          if (user?.activeAgencyId) {
-            const q = query(collection(db, "SubAccount"), where("agency_id", "==", user.activeAgencyId));
-            const snap = await getDocs(q);
-            accs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-          } else {
-            const snap = await getDocs(collection(db, "SubAccount"));
-            accs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-          }
-          accs.forEach((a) => fetchedMap.set(a.id, a));
-        } else {
-          // 1. If Agency Owner, load sub-accounts belonging to their agency
-          if (isAgencyOwner && userAgencyId) {
-            try {
-              const q = query(collection(db, "SubAccount"), where("agency_id", "==", userAgencyId));
-              const snap = await getDocs(q);
-              snap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-            } catch (err) {
-              console.warn("Error fetching agency sub-accounts:", err);
-            }
-          }
-          // 2. Multi-location: Fetch assigned subaccounts for ALL users (including Agency Owners assigned elsewhere)
-          if (assignedIds.length > 0) {
-            const snaps = await Promise.all(
-              assignedIds.map((id) => _getDoc("SubAccount", id).catch(() => null))
-            );
-            snaps.filter(Boolean).forEach((acc) => fetchedMap.set(acc.id, acc));
-          }
-          // 3. Fetch subaccounts by owner_uid
-          if (user?.uid) {
-            try {
-              const ownSnap = await getDocs(query(collection(db, "SubAccount"), where("owner_uid", "==", user.uid)));
-              ownSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-            } catch (err) {
-              console.warn("SubAccountSwitcher: failed to fetch by owner_uid:", err);
-            }
-          }
-          // 4. Fetch subaccounts by owner_email. (The security rules grant access by owner_email, never by the
-          // sub-account's own business `email`, so a query on that field is always refused - it is not made.)
-          // The rule also needs a verified email ON THE TOKEN (hasVerifiedEmail()); phone-OTP sign-ins use a custom
-          // token without one and would be refused on every mount, so only ask when the token can pass.
-          const tokenEmail = auth.currentUser?.emailVerified ? auth.currentUser.email : null;
-          if (tokenEmail) {
-            const cleanUserEmail = tokenEmail.toLowerCase().trim();
-            try {
-              const emailSnap = await getDocs(query(collection(db, "SubAccount"), where("owner_email", "==", cleanUserEmail)));
-              emailSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-            } catch (err) {
-              console.warn("SubAccountSwitcher: failed to fetch by owner_email:", err);
-            }
-          }
-        }
-        // Sub-accounts created on the VPS without a Firebase copy, and the VPS state of the ones there.
-        const merged = await withVpsBornSubAccounts(Array.from(fetchedMap.values()), { agencyId: isPlatformAdmin ? user?.activeAgencyId || null : null });
-        if (isMounted) {
-          setAccounts(merged);
-        }
+        // GET /v1/me returns the switcher list, already filtered by the access rule (server/src/routes/tenancy.js).
+        const me = await getMe({ agencyId: isPlatformAdmin ? user?.activeAgencyId || null : null });
+        if (isMounted) setAccounts(Array.isArray(me.subAccounts) ? me.subAccounts : []);
       } catch (err) {
         console.warn("Error fetching accounts in switcher:", err);
         if (isMounted) setAccounts([]);

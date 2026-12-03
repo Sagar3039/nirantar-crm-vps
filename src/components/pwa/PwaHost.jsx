@@ -10,9 +10,8 @@
  */
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { doc, getDoc } from "firebase/firestore";
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
+import { readAgency } from "@/lib/tenancyWrites";
 import { useAuth } from "@/lib/AuthContext";
 import { isVisitorPath } from "@/lib/publicPaths";
 import { applyBrandedManifest, ensureManifestLink, removeManifestLink } from "@/lib/pwa/manifestLink";
@@ -42,9 +41,9 @@ export default function PwaHost() {
     if (!installable || !uid || !agencyId) return undefined;
     let undo = null;
     let alive = true;
-    getDoc(doc(db, "Agency", agencyId))
-      .then((snap) => {
-        if (alive && snap.exists()) undo = applyBrandedManifest(snap.data());
+    readAgency(agencyId)
+      .then((agency) => {
+        if (alive && agency) undo = applyBrandedManifest(agency);
       })
       .catch(() => {}); // not readable (e.g. invited from another agency): the default manifest stays
     return () => {

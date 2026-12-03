@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
-import { doc, getDoc } from "firebase/firestore";
 import { writeAgency } from "@/lib/tenancyWrites";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
+import { readAgency } from "@/lib/tenancyWrites";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, Section } from "@/components/app/kit";
@@ -40,10 +39,10 @@ export default function MobileAppSettings({ agencyId }) {
     let alive = true;
     if (!agencyId) return undefined;
     setStatus("loading");
-    getDoc(doc(db, "Agency", agencyId))
-      .then((snap) => {
+    readAgency(agencyId)
+      .then((agency) => {
         if (!alive) return;
-        const data = snap.exists() ? snap.data() : {};
+        const data = agency || {};
         const next = { ios: data.mobile_app_urls?.ios || "", android: data.mobile_app_urls?.android || "", icon: data.mobile_app_icon?.url || "" };
         setForm(next);
         setSaved(next);

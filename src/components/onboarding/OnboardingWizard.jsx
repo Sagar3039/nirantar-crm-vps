@@ -17,23 +17,13 @@ import {
   Loader2,
   X,
 } from "lucide-react";
-import {
-  doc,
-  setDoc,
-  updateDoc,
-  collection,
-  getDocs,
-  query,
-  where,
-  writeBatch,
-} from "firebase/firestore";
-import { addPresetAsDefaultPipeline } from "./presetPipeline";
+import { writeSubAccount, writeAgency, writeOwnProfile } from "@/lib/tenancyWrites";
+import { pgCreatePipeline, pgSetDefaultPipeline } from "@/lib/opportunitiesApi";
 import { ONBOARDING_INDUSTRIES } from "@/utils/businessTypes";
 
 /** The Business Profile industry for a wizard choice (saved as business_industry, never in business_type). */
 const industryOfChoice = (id) => ONBOARDING_INDUSTRIES.find((i) => i.id === id)?.industry || "Other";
 import PhoneInput from "@/components/ui/phone-input";
-import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser } from "@/lib/permissions";
 import { canManageRecordings, loadRecordingSettings, saveRecordingSettings } from "@/lib/recordingService";
@@ -142,10 +132,10 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
     // updateDoc reads "settings.x" as a path inside the settings map (setDoc + merge would create a top-level field
     // literally named "settings.x").
     try {
-      await updateDoc(doc(db, "SubAccount", accountId), {
+      await writeSubAccount(accountId, {
         "settings.auto_missed_call_text_back": autoMissedCallText,
         updated_at: new Date().toISOString(),
-      });
+      }, { quiet: true });
     } catch (err) {
       console.warn("Could not save the missed-call text back preference:", err);
       toast.error("Couldn't save the missed-call text back setting. You can change it later in the sub-account settings.");
@@ -182,7 +172,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
       if (createdSubAccountId) {
         setSaving(true);
         try {
-          await updateDoc(doc(db, "SubAccount", createdSubAccountId), {
+          await writeSubAccount(createdSubAccountId, {
             name: subAccountName.trim(),
             business_industry: industryOfChoice(industry),
             email: subAccountEmail.trim(),
@@ -208,18 +198,13 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         if (!targetAgencyId) {
           throw new Error("Your agency is not set up yet. Please reload the page and try again.");
         }
-        await setDoc(
-          doc(db, "Agency", targetAgencyId),
-          {
-            name: agencyName.trim(),
-            phone: agencyPhone.trim(),
-            timezone,
-            currency,
-            owner_uid: user?.uid,
-            updated_at: now,
-          },
-          { merge: true }
-        );
+        await writeAgency(targetAgencyId, {
+          name: agencyName.trim(),
+          phone: agencyPhone.trim(),
+          timezone,
+          currency,
+          updated_at: now,
+        });
 
         setResolvedAgencyId(targetAgencyId);
 
@@ -286,14 +271,15 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         setSaving(true);
         try {
           const preset = PIPELINE_PRESETS.find((p) => p.id === selectedPipelinePreset) || PIPELINE_PRESETS[0];
-          await addPresetAsDefaultPipeline({
-            db,
-            fs: { collection, doc, getDocs, query, where, writeBatch },
-            accountId: createdSubAccountId,
-            agencyId: resolvedAgencyId || user?.agency_id || null,
-            accountName: subAccountName,
-            preset,
+          // The picked preset becomes the only default pipeline (the server clears the other defaults).
+          const name = String(subAccountName || "").trim();
+          const created = await pgCreatePipeline(createdSubAccountId, {
+            name: name ? `${name} Sales Pipeline` : preset.name,
+            stages: preset.stages.map((st, i) => ({ ...st, order: i })),
+            created_via: "onboarding",
+            preset_id: preset.id || null,
           });
+          if (created?.id) await pgSetDefaultPipeline(createdSubAccountId, created.id);
         } catch (err) {
           console.warn("Could not add the pipeline:", err);
           toast.error("Couldn't add the pipeline. You can add it later in Opportunities.", { description: err?.message || undefined });
@@ -311,14 +297,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
     try {
       const now = new Date().toISOString();
       if (user?.uid) {
-        await setDoc(
-          doc(db, "Users", user.uid),
-          {
-            onboarding_completed: true,
-            updated_at: now,
-          },
-          { merge: true }
-        );
+        await writeOwnProfile(user.uid, { onboarding_completed: true, updated_at: now });
       }
 
       if (createdSubAccountId) {
@@ -349,14 +328,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
 
   const handleSkip = async () => {
     if (user?.uid) {
-      await setDoc(
-        doc(db, "Users", user.uid),
-        {
-          onboarding_completed: true,
-          updated_at: new Date().toISOString(),
-        },
-        { merge: true }
-      ).catch(() => {});
+      await writeOwnProfile(user.uid, { onboarding_completed: true, updated_at: new Date().toISOString() }).catch(() => {});
       if (refreshUserProfile) {
         await refreshUserProfile().catch(() => {});
       }

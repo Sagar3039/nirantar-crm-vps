@@ -5,9 +5,8 @@ import { Copy, Check, Loader2, ChevronDown, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { COUNTRIES, TIMEZONES, normalizeTimezone } from "@/utils/countries";
-import { doc, getDoc } from "firebase/firestore";
 import { writeAgency } from "@/lib/tenancyWrites";
-import { db } from "@/lib/firebase";
+import { readAgency } from "@/lib/tenancyWrites";
 import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
 import MobileAppSettings from "@/components/settings/agency/MobileAppSettings";
 
@@ -137,9 +136,9 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
         return;
       }
       try {
-        const snap = await getDoc(doc(db, "Agency", effectiveAgencyId));
+        const agency = await readAgency(effectiveAgencyId);
         if (!isMounted) return;
-        const data = snap.exists() ? snap.data() : {};
+        const data = agency || {};
         const cs = data.company_settings || {};
         const basic = {
           ...EMPTY_BASIC,

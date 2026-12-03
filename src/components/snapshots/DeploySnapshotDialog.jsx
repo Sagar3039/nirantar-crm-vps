@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { collection, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
+import { listSubAccountDocs } from "@/lib/tenancyApi";
 import { FormDialog, SearchInput, Segmented, StatusPill } from "@/components/app/kit";
 import { deploySnapshotMany, describeDeploy, SNAPSHOT_STAT_LABELS } from "@/lib/snapshotsApi";
 
@@ -15,9 +14,7 @@ export function useAgencySubAccounts(agencyId) {
     }
     setState((s) => ({ ...s, loading: true }));
     try {
-      const snap = await getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", agencyId)));
-      const items = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
+      const items = (await listSubAccountDocs({ agencyId }))
         .filter((s) => !["deleted", "pending_deletion"].includes(s.lifecycle_status))
         .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
       setState({ loading: false, items, error: null });

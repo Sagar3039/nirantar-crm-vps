@@ -88,13 +88,14 @@ describe('onboarding: the picked pipeline', () => {
     const src = read('src/components/onboarding/OnboardingWizard.jsx');
     assert.doesNotMatch(src, /addDoc\(collection\(db, "Pipeline"\)/, 'no pipeline written before the pick');
     const step4 = src.slice(src.indexOf('currentStep === 4) {'), src.indexOf('setCurrentStep(5)'));
-    assert.match(step4, /addPresetAsDefaultPipeline\(/);
+    assert.match(step4, /pgCreatePipeline\(/, 'on the VPS: created, then made the only default');
+    assert.match(step4, /pgSetDefaultPipeline\(/);
     assert.match(step4, /selectedPipelinePreset/);
   });
 
   it('Back then Continue on step 2 edits the sub-account it already created', () => {
     const src = read('src/components/onboarding/OnboardingWizard.jsx');
     const step2 = src.slice(src.indexOf('currentStep === 2) {'), src.indexOf('createSubAccountApi({'));
-    assert.match(step2, /if \(createdSubAccountId\) \{[\s\S]*updateDoc\(doc\(db, "SubAccount", createdSubAccountId\)/);
+    assert.match(step2, /if \(createdSubAccountId\) \{[\s\S]*writeSubAccount\(createdSubAccountId/);
   });
 });

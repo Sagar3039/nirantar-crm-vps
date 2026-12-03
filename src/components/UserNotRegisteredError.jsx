@@ -20,7 +20,7 @@ const UserNotRegisteredError = () => {
       setTimeout(() => window.location.reload(), 600);
     } catch (err) {
       setClaimError(
-        err?.code === 'functions/already-exists'
+        (err?.code === 'functions/already-exists' || err?.code === 'already-exists')
           ? "An admin is already set up for this app. Ask them to approve your account from the Team page."
           : (err?.message || 'Could not claim admin access.')
       );

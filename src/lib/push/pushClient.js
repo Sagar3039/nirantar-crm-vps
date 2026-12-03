@@ -10,12 +10,12 @@
  *                          someone else signs in on this browser, the previous person's registration is dropped
  *   pushDeviceStillRegistered(uid)  the server removes dead registrations; the settings switch follows
  *
- * Server side: functions/src/push (PushDevice docs, the pushDevice callable, pushes for new bell entries).
+ * Server side: server/src/admin/push.js (push_devices, the pushDevice callable, pushes for new bell entries).
  * firebase/messaging is loaded only here, on demand.
  */
-import { doc, getDoc } from "firebase/firestore";
-import app, { db, functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
+import app from "@/lib/firebase";
+import { callVps } from "@/lib/vpsCallable";
+import { tenancyRequest } from "@/lib/tenancyApi";
 import { serviceWorkerRegistration, serviceWorkerSupported, pwaHostAllowed } from "@/lib/pwa/serviceWorker";
 import { currentDevice } from "@/lib/pwa/installPrompt";
 import {
@@ -24,7 +24,7 @@ import {
 
 const VAPID_KEY = import.meta.env?.VITE_FCM_VAPID_KEY || "";
 
-const callPushDevice = (data) => httpsCallable(functions, "pushDevice")(data).then((r) => r.data || {});
+const callPushDevice = (data) => callVps("pushDevice", data).then((r) => r || {});
 
 export class PushError extends Error {
   constructor(code, message) {
@@ -147,8 +147,8 @@ export async function pushDeviceStillRegistered(uid) {
   const state = readPushState();
   if (!pushOnFor(state, uid) || !state.id) return pushOnFor(state, uid);
   try {
-    const snap = await getDoc(doc(db, "PushDevice", state.id));
-    if (snap.exists()) return true;
+    const r = await tenancyRequest("GET", `/v1/me/push-devices/${encodeURIComponent(state.id)}`);
+    if (r?.registered) return true;
     clearPushState();
     return false;
   } catch {

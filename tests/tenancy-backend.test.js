@@ -6,9 +6,9 @@ import { tenancyOnPostgres, tenancyCallableRoute, TENANCY_CALLABLES, PUBLIC_CALL
 
 const PG = { VITE_TENANCY_BACKEND: "postgres", VITE_CRM_API_URL: "https://api.example.test" };
 
-test("Firestore stays the default; the flag needs the API URL", () => {
+test("tenancy is always on the VPS (no flag); only a build without the API address has none", () => {
   assert.equal(tenancyOnPostgres({}), false);
-  assert.equal(tenancyOnPostgres({ VITE_TENANCY_BACKEND: "postgres" }), false);
+  assert.equal(tenancyOnPostgres({ VITE_TENANCY_BACKEND: "firestore", VITE_CRM_API_URL: "https://api.example.test" }), true, "the old flag is ignored");
   assert.equal(tenancyOnPostgres(PG), true);
   assert.equal(tenancyCallableRoute("setUserStatus", {}), null);
 });
@@ -18,6 +18,8 @@ test("tenancy callables go to /v1/callables/<name>; others stay on Firebase", ()
   assert.deepEqual(tenancyCallableRoute("getSubAccountInvite", PG), { path: "/v1/callables/getSubAccountInvite", auth: false });
   assert.equal(tenancyCallableRoute("getTwilioNumbers", PG), null);
   assert.equal(tenancyCallableRoute("billing", PG), null, "billing has its own flag");
+  for (const n of ["authConfig", "sendOtp", "verifyOtp", "passwordReset", "requestPasswordReset"]) assert.equal(tenancyCallableRoute(n, PG).auth, false, n);
+  for (const n of ["bootstrapFirstAdmin", "pushDevice", "saas", "linkPhoneNumber", "authEmail", "revokeMySessions"]) assert.equal(tenancyCallableRoute(n, PG).auth, true, n);
 });
 
 test("every routed callable is registered by the server", () => {

@@ -68,7 +68,7 @@ export default function usePushDevice() {
       toast.success("Test sent. It arrives in a few seconds (switch to another app or tab to see it).");
     } catch (err) {
       console.warn("[push] test failed:", err?.code || err?.message);
-      if (err?.code === "functions/failed-precondition") {
+      if (err?.code === "functions/failed-precondition" || err?.code === "failed-precondition") {
         // The server no longer has this browser (expired): show it as off so it can be switched on again.
         await disablePush();
         setOn(false);

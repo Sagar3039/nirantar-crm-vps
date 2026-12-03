@@ -19,8 +19,7 @@ import { cn } from "@/lib/utils";
 import { BRAND } from "@/lib/brand";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { useAuth } from "@/lib/AuthContext";
-import { collection, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { listAgencyDocs } from "@/lib/tenancyApi";
 import SubAccountSwitcher from "./SubAccountSwitcher";
 import QuickNotesWidget from "./QuickNotesWidget";
 import Dialer from "./Dialer";
@@ -130,8 +129,8 @@ export default function Layout() {
 
   useEffect(() => {
     if (user?.isPlatformAdmin) {
-      getDocs(collection(db, "Agency")).then((snap) => {
-        setPlatformAgencies(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      listAgencyDocs().then((list) => {
+        setPlatformAgencies(list);
       }).catch((err) => {
         console.warn("Could not load agencies in layout:", err);
       });

@@ -167,7 +167,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   });
 
   app.setErrorHandler((err, req, reply) => {
-    if (err instanceof HttpError || err instanceof InputError) return reply.code(err.statusCode).send({ error: { code: err.code, message: err.message } });
+    if (err instanceof HttpError || err instanceof InputError) return reply.code(err.statusCode).send({ error: { code: err.code, message: err.message, ...(err.details != null ? { details: err.details } : {}) } });
     if (err.validation) return reply.code(400).send({ error: { code: "invalid-argument", message: err.message } });
     if (err.code === "23503") return reply.code(400).send({ error: { code: "invalid-argument", message: "That company is not in this sub-account." } });
     if (err.code === "23505") return reply.code(409).send({ error: { code: "already-exists", message: "That record already exists." } });

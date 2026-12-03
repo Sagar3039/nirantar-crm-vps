@@ -1,6 +1,6 @@
 /**
- * New sub-accounts are born on the VPS: the step order of a create (src/lib/subAccountCreateModel.js), the rollback
- * switch, the Firestore copy, the browser safety net (adopt candidates), the list merge, the "no reload for a new
+ * New sub-accounts are born on the VPS only (src/lib/subAccountCreate.js), the
+ * "no reload for a new
  * sub-account" rule (src/lib/backendFlagsModel.js needsReload), the per-sub-account callable routing
  * (src/lib/tenancyApiModel.js accountCallableTargets) and that every create path uses the one create function.
  */
@@ -9,52 +9,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createSteps, isFirestoreDefault, mirrorDocOf, adoptCandidates, mergeBorn } from '../src/lib/subAccountCreateModel.js';
-import { needsReload, parseRuntimeConfig, effectiveEnv, newAccountsOnVps } from '../src/lib/backendFlagsModel.js';
+import { needsReload, parseRuntimeConfig, effectiveEnv } from '../src/lib/backendFlagsModel.js';
 import { accountCallableTargets } from '../src/lib/tenancyApiModel.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API = { VITE_CRM_API_URL: '/api' };
 
-describe('create steps', () => {
-  test('no VPS -> the old callable; platform admin -> VPS id then the Firestore copy; agency owner -> Firebase copy first', () => {
-    assert.deepEqual(createSteps({ vps: false }), ['firebase']);
-    assert.deepEqual(createSteps({ vps: true, isPlatformAdmin: true }), ['check', 'vps', 'mirror_write']);
-    assert.deepEqual(createSteps({ vps: true, isPlatformAdmin: false }), ['check', 'firebase_mirror', 'vps']);
-  });
-  test('new sub-accounts are on the VPS by default once the app has an API; the switch can send them back', () => {
-    assert.equal(newAccountsOnVps(effectiveEnv(API, parseRuntimeConfig({ pgAccounts: [] }))), true);
-    assert.equal(newAccountsOnVps(effectiveEnv(API, parseRuntimeConfig({ pgAccounts: [], defaultBackend: 'firestore' }))), false);
-    assert.equal(newAccountsOnVps(effectiveEnv({}, null)), false);
-    assert.equal(isFirestoreDefault({ code: 'failed-precondition', message: 'New sub-accounts are created on Firebase right now.' }), true);
-    assert.equal(isFirestoreDefault({ code: 'resource-exhausted', message: 'plan' }), false);
-  });
-  test('the Firestore copy leaves out the answer-only keys', () => {
-    assert.deepEqual(mirrorDocOf({ id: 'X', name: 'A', agency_id: 'G', onVps: true, mirrored: false, owner: { uid: 'u' }, timezone: 'Asia/Kolkata' }), { name: 'A', agency_id: 'G', timezone: 'Asia/Kolkata' });
-  });
-});
-
-describe('safety net and lists', () => {
-  const cfg = { pgAccounts: ['ON'], defaultBackend: 'postgres', defaultBackendSince: '2026-12-03T00:00:00Z' };
-  test('adopt: created on Firebase after the switch, not on the VPS, not being deleted', () => {
-    const list = [
-      { id: 'ON', created_date: '2026-12-04T00:00:00Z' },
-      { id: 'OLD', created_date: '2026-11-01T00:00:00Z' },
-      { id: 'LATE', created_date: '2026-12-04T00:00:00Z' },
-      { id: 'GOING', created_date: '2026-12-04T00:00:00Z', lifecycle_status: 'pending_deletion' },
-      { id: 'TS', created_date: { seconds: Date.parse('2026-12-05T00:00:00Z') / 1000 } },
-    ];
-    assert.deepEqual(adoptCandidates(list, cfg), ['LATE', 'TS']);
-    assert.deepEqual(adoptCandidates(list, { ...cfg, defaultBackend: 'firestore' }), []);
-    assert.deepEqual(adoptCandidates(list, { ...cfg, pgAccounts: ['*'] }), []);
-    assert.deepEqual(adoptCandidates(list, null), []);
-  });
-  test('merge: VPS-born sub-accounts without a copy are added; VPS state wins for sub-accounts on the VPS', () => {
-    const fs1 = [{ id: 'A', name: 'Old name', lifecycle_status: 'active' }, { id: 'B', name: 'Firestore one' }];
-    const vps = [{ id: 'A', name: 'New name', lifecycle_status: 'paused' }, { id: 'N', name: 'Born' }, { id: 'Z', name: 'Not born' }];
-    const out = mergeBorn(fs1, vps, ['N'], (id) => id === 'A');
-    assert.deepEqual(out.map((a) => [a.id, a.name]), [['A', 'New name'], ['B', 'Firestore one'], ['N', 'Born']]);
-    assert.equal(out[0].lifecycle_status, 'paused');
+describe('create on the VPS only', () => {
+  test('src/lib/subAccountCreate.js never calls Firebase (no callable, no Firestore copy)', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/lib/subAccountCreate.js'), 'utf8');
+    assert.ok(!/firebase\/|httpsCallable|@\/lib\/callable|setDoc/.test(src));
+    assert.ok(src.includes('/v1/callables/${name}'));
   });
 });
 

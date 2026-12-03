@@ -96,7 +96,7 @@ function runner(HttpError) {
     try {
       return await fn(req, req.body && typeof req.body === "object" ? req.body : {});
     } catch (err) {
-      if (err instanceof CallableError) throw new HttpError(STATUS_OF[err.code] || 400, err.code, err.message);
+      if (err instanceof CallableError) throw Object.assign(new HttpError(STATUS_OF[err.code] || 400, err.code, err.message), err.details != null ? { details: err.details } : {});
       if (err?.name === "BillingError") throw new HttpError(STATUS_OF[err.code] || 400, err.code, err.message);
       throw err;
     }
