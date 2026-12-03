@@ -6,7 +6,7 @@
  * (functions/test/conversations-helpers.test.js).
  */
 const crypto = require("node:crypto");
-const { htmlToText } = require("../../apps/fb/unavailable.cjs") /* VPS: was ../lib/inboundMime */;
+const { htmlToText } = require("../../email/vendor/inboundMime.cjs") /* VPS: was ../lib/inboundMime */;
 
 // ---- Do Not Disturb ---------------------------------------------------------
 

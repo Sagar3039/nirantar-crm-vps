@@ -35,6 +35,7 @@ import { startPhoneHealth } from "./phone/health.js";
 import { startSupportMailWorker } from "./support/index.js";
 import { pruneExports } from "./jobs/contactParityHandlers.js";
 import { startLastActivityBackfill } from "./ops/lastActivityBackfill.js";
+import { startPushWorker } from "./push/index.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -72,6 +73,7 @@ const messaging = startMessagingWorker(conversationsCx, { config: loadConfig(), 
 const admin = startAdminWorker(pool, { log: (m) => console.warn(m), config: loadConfig() }); // audit retention, report roll-ups, export cleanup
 const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices (+ the account deletion sweep)
 const supportMail = startSupportMailWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // support / suggestion notification e-mails
+const push = startPushWorker(pool, { log: (m) => console.warn(m) }); // new bell entries -> the owner's browsers (Web Push / VAPID, src/push)
 
 // Sites: custom domains re-verified every 15 minutes (pending until their DNS points here; verified ones once a day).
 const domainSweep = startDomainSweep(pool, { resolver: dnsPromises, targets: sitesConfig().domainTargets, log: (m) => console.warn(`[sites] ${m}`) });
@@ -102,6 +104,7 @@ const shutdown = async () => {
   calendarWorker.stop();
   billing.stop();
   supportMail.stop();
+  push.stop();
   messaging.stop();
   admin.stop();
   appsWorker.stop();

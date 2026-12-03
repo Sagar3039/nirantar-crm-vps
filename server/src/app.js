@@ -58,6 +58,8 @@ import { assigneeRoutes } from "./records/assignees.js";
 import { quickNoteRoutes } from "./records/quickNotes.js";
 import { conversationStatsRoutes } from "./records/conversationStats.js";
 import { conversationEmailRoutes } from "./records/conversationEmail.js";
+import { createPushService, pushRoutes } from "./push/index.js";
+import { platformHealthRoutes } from "./ops/platformHealth.js";
 import { countdownTimerPublicRoutes } from "./records/countdownTimer.js";
 import { clientHealthRoutes } from "./ops/clientHealth.js";
 import { storageUsageRoutes } from "./files/usage.js";
@@ -327,7 +329,9 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     supportRoutes(api, { pool, HttpError, config }); // customer support + suggestions board callables (src/support)
     registerAppsApi(api, { pool, guard, HttpError, config }); // documents & contracts, ... (src/apps/register.js)
     conversationStatsRoutes(api, { pool, guard }); // Conversations analytics totals + message info extras (src/records/conversationStats.js)
-    conversationEmailRoutes(api, { pool, guard, HttpError, email: marketingCx.email, files: marketingCx.files }); // composer e-mail + settings test e-mail
+    conversationEmailRoutes(api, { pool, guard, HttpError, email: marketingCx.email, files: marketingCx.files, mailbox: marketingCx.mailboxMail, inbound: marketingCx.inbound }); // composer e-mail (workspace sender or the person's Gmail / Outlook) + settings test e-mail
+    pushRoutes(api, { pool, HttpError, service: createPushService({ pool, env: { ...process.env, ...(config.pushEnv || {}) }, fetchImpl: config.pushFetch || fetch, log: (m) => app.log.warn(m) }) }); // browser push (Web Push / VAPID: src/push)
+    platformHealthRoutes(api, { pool, HttpError, transport: marketingCx.transport || null, env: { ...process.env, ...(config.healthEnv || {}) } }); // platformHealth + agencyAffiliate (src/ops/platformHealth.js)
     storageUsageRoutes(api, { pool, guard, HttpError }); // storage usage numbers (src/files/usage.js)
     marketingExtrasRoutes(api, { pool, guard, HttpError }); // affiliates: referral counts (src/records/marketingExtras.js)
     activityRoutes(api, { pool, guard, HttpError }); // tasks / notes / timeline entries the browser writes (src/records/activities.js)

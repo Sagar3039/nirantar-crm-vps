@@ -379,7 +379,7 @@ const smsAction = (channel) => ({
   },
 });
 
-/** Workflow email: the inline composer or a template (templates service), sent through the email service (SES). */
+/** Workflow email: the inline composer or a template (templates service), sent through the email service (SES, or the owner's mailbox). */
 const emailAction = {
   external: true,
   async prepare(x) {
@@ -426,6 +426,8 @@ const emailAction = {
     return x.services.email.send({
       accountId: x.run.automation.sub_account_id, to: plan.to, from: plan.from, fromName: plan.fromName, subject: plan.subject, text: plan.text, html: plan.html,
       tags: { category: "workflow", automation_id: x.run.automation.id }, idempotencyKey: x.key,
+      // the workflow owner's Gmail / Outlook while they still have access (src/email/mailboxMail.js withMailboxSender)
+      ...(plan.ownerOk && x.run.automation.owner_uid ? { mailboxOwner: x.run.automation.owner_uid, mailboxProvider: x.cfg.mailbox_provider || null, transport: x.cfg.transport || null } : {}),
     });
   },
   async record(tx, x, plan, result) {
