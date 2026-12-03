@@ -59,8 +59,9 @@ page; `_` = no sub-account in the link), `GET .../slots?from&to`, `POST .../book
 ## Double booking
 
 A booking, a reschedule and a staff create / edit take transaction-scoped advisory locks per host of the calendar
-(plus one per seated calendar), always in the same order, and compute the slots again inside the transaction from
-committed rows; the slot must still be offered. Stronger than Firebase's BookingSlotLock (same start time only): any
+(plus one per seated calendar), always in the same order. A booking and a contact's reschedule compute the slots again
+inside the transaction from committed rows; the slot must still be offered. A staff create / edit on the Calendars page
+(plain `POST` / `PATCH /appointments`) is not checked against the slots: the team may double-book on purpose, as in GHL. Stronger than Firebase's BookingSlotLock (same start time only): any
 overlap incl. buffers, the daily limit and the seats count. Tested with 10 simultaneous bookings (personal: 1 wins;
 round robin with 2 hosts: 2 win, one each; class with 3 seats: 3 win).
 
@@ -72,6 +73,12 @@ sub-accounts the VPS sends for (`*` = all); while Firebase still sends a sub-acc
 Email through the SES service the workflows use (`WORKFLOW_EMAIL_FROM` + AWS credentials), SMS through the workflow
 `sms` service (registered by conversations). Confirmation / reschedule / cancel messages to the booker, guests and
 hosts as in Firebase.
+
+Staff changes (2026-12-03, docs/vps/PARITY_CRM.md C22 / C23): a staff move (drag, edit dialog) of a booking-calendar
+appointment raises `reschedule_count`, starts the reminders over (so the reminders of the new time are not taken for
+duplicates of the old ones: the count is part of every reminder key) and sends the "rescheduled" notice with a fresh
+manage link; setting the status to Cancelled sends the "cancelled" notice. `notify: false` in the PATCH body sends
+nothing. A new `start_time` without `end_time` keeps the appointment's length.
 
 ## Google / Outlook sync
 

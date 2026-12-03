@@ -136,6 +136,8 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
     const isPA = isPlatformAdmin(c.profile);
     const agencyId = isPA ? String(data.agencyId || c.profile.agency_id || "") : c.profile.agency_id;
     if (!agencyId) throw fail("failed-precondition", "No agency is linked to your account.");
+    // An agency that is not the caller's is never swapped for theirs without a word (the create screen names one).
+    if (!isPA && data.agencyId && String(data.agencyId) !== agencyId) throw fail("permission-denied", "Only a platform admin can create a sub-account in another agency.");
     await requireAgencyOwner(pool, req, agencyId, c);
     const input = data.account || {};
     if (!input || typeof input !== "object" || Array.isArray(input)) throw fail("invalid-argument", "The sub-account must be an object.");

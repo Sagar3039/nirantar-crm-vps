@@ -40,17 +40,10 @@ import {
   Segmented
 } from "@/components/app/kit";
 import { confirmAction, promptText } from "@/components/app/confirm";
-import {
-  collection,
-  query,
-  where,
-  getDoc,
-  doc
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
-// Firestore, or the VPS API for sub-accounts on PostgreSQL (VITE_CALENDARS_BACKEND): src/lib/calendarsStore.js
+import { vpsReadSubAccount } from "@/lib/crmVpsApi";
+// The VPS API (every sub-account is on the VPS): src/lib/calendarsStore.js
 import { storeQuery, storeGet, storeSet, storeAdd, storeUpdate, storeDelete } from "@/lib/calendarsStore";
-import { listAssignees } from "@/lib/crmApi";
+import { vpsListAssignees as listAssignees } from "@/lib/crmVpsApi";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser } from "@/lib/permissions";
 import LockedButton from "@/components/access/LockedButton";
@@ -224,8 +217,8 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
   useEffect(() => {
     if (!accountId) return undefined;
     let alive = true;
-    getDoc(doc(db, "SubAccount", accountId))
-      .then((snap) => alive && setAccountTimezone(snap.exists() ? String(snap.data().timezone || "") : ""))
+    vpsReadSubAccount(accountId)
+      .then((sub) => alive && setAccountTimezone(sub ? String(sub.timezone || "") : ""))
       .catch(() => {});
     return () => {
       alive = false;
@@ -233,7 +226,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
   }, [accountId]);
 
   // ================= FETCH STAFF MEMBERS =================
-  // crmListAssignees (via listAssignees) may be called by any member of the account; listSubAccountStaff is
+  // The VPS assignee list (GET /assignees) may be read by any member of the account; listSubAccountStaff is
   // admin-only, so staff and viewers would be refused on every load.
   const fetchStaff = useCallback(async () => {
     if (!accountId) return;
@@ -247,7 +240,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
           .map((s) => ({ id: s.id, name: s.name || s.email || "Team member", email: s.email || "", role: s.role || null }));
       }
     } catch {
-      /* listAssignees already falls back internally; the current user below keeps the page usable */
+      /* the current user below keeps the page usable */
     }
 
     if (list.length === 0 && user) {
@@ -276,7 +269,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     if (!accountId) return;
     setLoadingCalendars(true);
     try {
-      const q = query(collection(db, "BookingCalendar"), where("sub_account_id", "==", accountId));
+      const q = null;
       const snap = await storeQuery(accountId, "BookingCalendar", q);
       const docs = snap.docs.map((d) => {
         const data = d.data();
@@ -310,7 +303,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
   const fetchGroups = useCallback(async () => {
     if (!accountId) return;
     try {
-      const q = query(collection(db, "CalendarGroup"), where("sub_account_id", "==", accountId));
+      const q = null;
       const snap = await storeQuery(accountId, "CalendarGroup", q);
       setGroups(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     } catch (err) {

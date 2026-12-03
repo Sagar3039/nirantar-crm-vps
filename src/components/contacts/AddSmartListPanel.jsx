@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import SmartListConditions from "./SmartListConditions";
-import { buildFieldCatalog, countConditions, filtersOf, matchesSmartList } from "@/lib/smartListFilter";
+import { SMART_LIST_VISIBILITY, buildFieldCatalog, countConditions, filtersOf, matchesSmartList } from "@/lib/smartListFilter";
 import { queryListCounts } from "@/lib/contactsServer";
 import { listAssignees } from "@/lib/crmApi";
 import { normalizeContactColumnKey, normalizeContactColumns } from "@/lib/lastActivity";
@@ -73,6 +73,8 @@ export default function AddSmartListPanel({
   const catalog = useMemo(() => buildFieldCatalog(customFields, { members }), [customFields, members]);
 
   // Lists saved before Last Activity had one field name use the key last_contacted: read as last_activity_at.
+  const [visibility, setVisibility] = useState(initialData?.visibility || "everyone");
+  const [sharedWith, setSharedWith] = useState(Array.isArray(initialData?.shared_with) ? initialData.shared_with : []);
   const [sortField, setSortField] = useState(normalizeContactColumnKey(initialData?.sortField || "created_date"));
   const [sortDirection, setSortDirection] = useState(initialData?.sortDirection || "desc");
 
@@ -159,7 +161,9 @@ export default function AddSmartListPanel({
       hasEmail: false,
       sortField,
       sortDirection,
-      visibleColumns: selectedColumns
+      visibleColumns: selectedColumns,
+      visibility,
+      shared_with: visibility === "shared" ? sharedWith : [],
     };
 
     if (onSave) {
@@ -229,6 +233,33 @@ export default function AddSmartListPanel({
           )}
 
           {/* SECTION 1: FILTERS */}
+          <div className="rounded-xl border border-line p-3.5 space-y-2">
+            <label htmlFor="sl-visibility" className="text-xs font-semibold text-ink block">Who can see this list</label>
+            <select
+              id="sl-visibility"
+              value={visibility}
+              onChange={e => setVisibility(e.target.value)}
+              className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
+            >
+              {SMART_LIST_VISIBILITY.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            {visibility === "shared" && (
+              <div role="group" aria-label="Team members who can see it" className="max-h-36 overflow-y-auto rounded-lg border border-line bg-surface-1 px-2 py-1">
+                {members.length === 0 && <p className="py-1 text-[12px] text-ink-4">No team members found.</p>}
+                {members.map(m => {
+                  const uid = m.id || m.uid;
+                  const on = sharedWith.includes(uid);
+                  return (
+                    <label key={uid} className="flex cursor-pointer items-center gap-2 py-0.5 text-[12.5px] text-ink-2">
+                      <input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={on} onChange={() => setSharedWith(p => (on ? p.filter(x => x !== uid) : [...p, uid]))} />
+                      {m.name || m.full_name || m.email || uid}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <div className="border border-line rounded-xl overflow-hidden bg-surface-1">
             <button
               type="button"

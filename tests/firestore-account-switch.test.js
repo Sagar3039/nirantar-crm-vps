@@ -23,7 +23,6 @@ const SWITCH = /\b(accountOnVps|vpsAccountFor|workflowsOn(?:Vps|Postgres)|usesPo
 /** file (from the repo root) -> why it may write Firestore without the per-sub-account switch. */
 const ALLOWED = {
   'src/components/QuickNotesWidget.jsx': 'QuickNote: a person\'s own notes (owner_uid), not sub-account data',
-  'src/components/pipeline/card/useCardConfig.js': 'Users: the signed-in person\'s own card layout (tenancy)',
   'src/utils/csvHelper.js': 'batchImportContacts default writer: no page calls it (imports run as VPS / server jobs; tests inject writers)',
 };
 

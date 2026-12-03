@@ -6,9 +6,9 @@
  *   staff_notify  the same events -> the assignee's bell (staffNotify.js)
  * Both only write PostgreSQL inside the worker's batch transaction, so they are exactly once per outbox row.
  */
-import { eventsFromOutbox, sourceTopics } from "./sources.js";
+import { eventsFromOutbox, messageDoc, sourceTopics } from "./sources.js";
 import { processEvents, wakeScheduler } from "./enroll.js";
-import { notifyStaff } from "./staffNotify.js";
+import { notifyStaff, notifyTaskReassigned } from "./staffNotify.js";
 
 const safeKey = (s) => String(s).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 200);
 
@@ -44,8 +44,22 @@ export function workflowTriggerHandler() {
 export function staffNotifyHandler({ log = () => {} } = {}) {
   return {
     name: "staff_notify",
-    topics: ["contact.created", "contact.updated", "activity.created", "message.created", "deal.*", "appointment.*"],
+    topics: ["contact.created", "contact.updated", "activity.created", "message.created", "message.updated", "deal.*", "appointment.*"],
     async handle(ev, tx) {
+      if (ev.topic === "message.updated") {
+        // only a task handed to someone else on an edit (engine events of updates are the workflow handler's)
+        if (ev.before?.type === "task" && ev.after?.type === "task") {
+          await tx.query("SAVEPOINT task_reassign");
+          try {
+            await notifyTaskReassigned(tx, ev.sub_account_id, { id: ev.entity_id, ...messageDoc(ev.before) }, { id: ev.entity_id, ...messageDoc(ev.after) }, { actor: ev.actor?.id || ev.actor?.uid || null });
+            await tx.query("RELEASE SAVEPOINT task_reassign");
+          } catch (err) {
+            await tx.query("ROLLBACK TO SAVEPOINT task_reassign");
+            log(`task re-assign notification not written: ${err.message}`);
+          }
+        }
+        return;
+      }
       const events = eventsFromOutbox(ev);
       if (events.length) await notifyStaff(tx, events, log);
     },

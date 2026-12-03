@@ -46,6 +46,12 @@ const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
 const { toasts } = await server.ssrLoadModule(SONNER);
+// every sub-account is on the VPS: the tab and the tray read the (fake) VPS API and its live stream, never Firestore
+const { backendEnv } = await server.ssrLoadModule('/src/lib/backendEnv.js');
+const { effectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
+const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
+const vpsApi = installVpsFakeApi({ mock, backendEnv, effectiveEnv });
+(await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 const { default: BulkActionsView } = await server.ssrLoadModule('/src/components/contacts/tabs/BulkActionsView.jsx');
 const { default: BulkActionTray } = await server.ssrLoadModule('/src/components/bulk/BulkActionTray.jsx');
 const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.jsx');
@@ -70,19 +76,20 @@ const rec = (id, extra) => store.set(`BulkAction/${id}`, {
 });
 const seed = () => {
   store.clear(); toasts.list.length = 0; localStorage.clear();
-  rec('del1', { type: 'contacts_delete', title: 'Delete 100 contacts', stats: { processed: 40, succeeded: 40, failed: 0, skipped: 0, deleted: 40 } });
+  rec('job_del1', { type: 'contacts_delete', title: 'Delete 100 contacts', stats: { processed: 40, succeeded: 40, failed: 0, skipped: 0, deleted: 40 } });
   rec('imp1', {
     type: 'contacts_import', runner: 'browser', title: 'Import leads.csv', status: 'completed_with_errors', total: 10,
     stats: { processed: 10, succeeded: 7, failed: 1, skipped: 2, created: 7, updated: 0, duplicates: 2 },
     errors: [{ row: 8, label: 'Gus Seven', reason: 'Invalid email address "not-an-email"', outcome: 'failed' }, { row: 4, label: 'Cat Three', reason: 'Duplicate of an existing contact', outcome: 'skipped' }],
     error_count: 3, created_at: iso(now - 120_000), completed_at: iso(now - 100_000), duration_ms: 20_000, audit_ids: ['imp1_started', 'imp1_finished'],
   });
-  rec('other1', { type: 'send_sms', runner: 'messaging', title: 'Bulk SMS - Nov 22', created_by: { uid: 'u2', name: 'Bo', email: 'bo@x.com' }, created_by_uid: 'u2', total: 50, stats: { processed: 10, succeeded: 10, sent: 10, failed: 0, skipped: 0 } });
+  rec('job_other1', { type: 'send_sms', runner: 'messaging', title: 'Bulk SMS - Nov 22', created_by: { uid: 'u2', name: 'Bo', email: 'bo@x.com' }, created_by_uid: 'u2', total: 50, stats: { processed: 10, succeeded: 10, sent: 10, failed: 0, skipped: 0 } });
   store.set('BulkAction/legacy1', { sub_account_id: 'acc1', action_name: 'old.csv', operation: 'Import', type: 'import', channel: 'import', status: 'completed', created_by: 'Sam', created_at: iso(now - 86_400_000), completed_at: iso(now - 86_390_000), stats: { total: 5, sent: 5, failed: 0, skipped: 0 } });
   store.set('BulkAction/oppJob', { schema_version: 2, sub_account_id: 'acc1', module: 'opportunities', type: 'opportunities_update', title: 'Marked won (3 opportunities)', runner: 'browser', status: 'completed', total: 3, stats: { processed: 3, succeeded: 3, failed: 0, skipped: 0 }, created_by: { uid: 'u1', name: 'Agent' }, created_by_uid: 'u1', created_at: iso(now - 30_000), completed_at: iso(now - 29_000) });
-  store.set('BulkAction/otherAccount', { schema_version: 2, sub_account_id: 'acc2', type: 'contacts_delete', title: 'Not mine', runner: 'server', status: 'in_progress', total: 1, stats: { processed: 0 }, created_by_uid: 'u1', created_at: iso(now) });
+  store.set('BulkAction/job_otherAccount', { schema_version: 2, sub_account_id: 'acc2', type: 'contacts_delete', title: 'Not mine', runner: 'server', status: 'in_progress', total: 1, stats: { processed: 0 }, created_by_uid: 'u1', created_at: iso(now) });
 };
-const update = async (id, patch) => { await act(async () => { await mock.updateDoc(mock.doc({}, 'BulkAction', id), patch); }); await settle(4); };
+// a change reaches the page through the sub-account's live stream (outbox event), as on the VPS
+const update = async (id, patch) => { await act(async () => { await mock.updateDoc(mock.doc({}, 'BulkAction', id), patch); }); vpsApi.emit('acc1', id.startsWith('job_') ? { entity_type: 'job', entity_id: id } : { entity_type: 'record', entity_id: `BulkAction:${id}` }); await act(async () => { await new Promise((r) => setTimeout(r, 400)); }); await settle(4); };
 
 let root;
 let lastPath = '';
@@ -111,10 +118,10 @@ check('tab: old records are still listed', Boolean(rowOf('old.csv')) && text(row
 check('tab: opportunity runs and other sub-accounts are not in the contacts tab', !rowOf('Marked won') && !rowOf('Not mine'));
 check('tab: who ran it', text(rowOf('Bulk SMS - Nov 22')).includes('Bo'));
 
-await update('del1', { stats: { processed: 80, succeeded: 80, failed: 0, skipped: 0, deleted: 80 } });
+await update('job_del1', { stats: { processed: 80, succeeded: 80, failed: 0, skipped: 0, deleted: 80 } });
 check('tab: progress moves on by itself (live)', text(rowOf('Delete 100 contacts')).includes('80 of 100 · 80%'), text(rowOf('Delete 100 contacts')));
-rec('new1', { type: 'contacts_add_tags', title: 'Add tags: VIP (5 contacts)', status: 'queued', total: 5, created_at: iso(Date.now()) });
-await act(async () => { await mock.updateDoc(mock.doc({}, 'BulkAction', 'new1'), { updated_at: iso(Date.now()) }); }); await settle(4);
+rec('job_new1', { type: 'contacts_add_tags', title: 'Add tags: VIP (5 contacts)', status: 'queued', total: 5, created_at: iso(Date.now()) });
+await update('job_new1', { updated_at: iso(Date.now()) });
 check('tab: a job that just started appears right away, at the top, as Queued', rowOf('Add tags: VIP') && document.querySelector('tbody tr').textContent.includes('Add tags: VIP') && text(rowOf('Add tags: VIP')).includes('Queued'), text());
 
 const statusSelect = document.querySelector('select[aria-label="Status"]');
@@ -146,7 +153,7 @@ await act(async () => { w.history.replaceState(null, '', '/account/acc1/contacts
 
 // ---- the floating tray --------------------------------------------------------------------------------------------
 seed();
-store.delete('BulkAction/new1');
+store.delete('BulkAction/job_new1');
 let refreshed = 0;
 w.addEventListener('crm-contacts-updated', () => { refreshed++; });
 const tray = () => document.querySelector('section[aria-label="Bulk actions"]');
@@ -165,7 +172,7 @@ mock.callables.controlBulkAction = async (p) => { cancelled = p; return { succes
 await click(btn('Cancel', tray()));
 const confirm = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel Action');
 if (confirm) await click(confirm);
-check('tray: Cancel asks, then calls the server', cancelled && cancelled.actionId === 'del1' && cancelled.op === 'cancel', JSON.stringify(cancelled));
+check('tray: Cancel asks, then calls the server', cancelled && cancelled.actionId === 'job_del1' && cancelled.op === 'cancel', JSON.stringify(cancelled));
 
 check('tray: says the work runs on the server', text(tray()).includes('Runs on the server: you can close this tab or switch sub-account.'));
 await wait(5300);
@@ -174,16 +181,16 @@ await click(btn('Minimize', tray()));
 check('tray: minimises to a pill with the overall progress', !tray() && text().includes('1 bulk action running · 40%'), text());
 
 // a bulk action that starts while the page is open: the panel shows for ~5 seconds, then shrinks to the chip
-rec('tag2', { type: 'contacts_add_tags', title: 'Add tags: Hot (30 contacts)', total: 30, created_at: iso(Date.now()), stats: { processed: 3, succeeded: 3, failed: 0, skipped: 0 } });
-await update('tag2', { updated_at: iso(Date.now()) });
+rec('job_tag2', { type: 'contacts_add_tags', title: 'Add tags: Hot (30 contacts)', total: 30, created_at: iso(Date.now()), stats: { processed: 3, succeeded: 3, failed: 0, skipped: 0 } });
+await update('job_tag2', { updated_at: iso(Date.now()) });
 check('tray: a new bulk action opens the panel', Boolean(tray()) && text(tray()).includes('Add tags: Hot (30 contacts)') && text(tray()).includes('2 running'), text());
 await wait(2500);
 check('tray: still open after 2.5 s', Boolean(tray()));
 await wait(3000);
 check('tray: after ~5 s it shrinks to the chip by itself', !tray() && chip() && text(chip()).includes('2 bulk actions running'), text());
-check('tray: shrinking is display only - the job record is untouched (nothing in the page drives it)', store.get('BulkAction/tag2')?.status === 'in_progress' && !cancelled?.actionId?.startsWith('tag2'), JSON.stringify(store.get('BulkAction/tag2')?.status));
-rec('tag3', { type: 'contacts_add_tags', title: 'Add tags: Cold (8 contacts)', total: 8, created_at: iso(Date.now()) });
-await update('tag3', { updated_at: iso(Date.now()) });
+check('tray: shrinking is display only - the job record is untouched (nothing in the page drives it)', store.get('BulkAction/job_tag2')?.status === 'in_progress' && !cancelled?.actionId?.startsWith('job_tag2'), JSON.stringify(store.get('BulkAction/job_tag2')?.status));
+rec('job_tag3', { type: 'contacts_add_tags', title: 'Add tags: Cold (8 contacts)', total: 8, created_at: iso(Date.now()) });
+await update('job_tag3', { updated_at: iso(Date.now()) });
 check('tray: the next new one opens it again', Boolean(tray()) && text(tray()).includes('Add tags: Cold'), text());
 await act(async () => { tray().dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })); });
 await wait(5300);
@@ -191,7 +198,7 @@ check('tray: does not shrink while the pointer is over it', Boolean(tray()));
 await act(async () => { tray().dispatchEvent(new w.MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
 await wait(5300);
 check('tray: shrinks once the pointer leaves', !tray() && Boolean(chip()), text());
-store.delete('BulkAction/tag2'); store.delete('BulkAction/tag3');
+store.delete('BulkAction/job_tag2'); store.delete('BulkAction/job_tag3');
 await unmount();
 await mount(h(BulkActionTray, { accountId: 'acc1', uid: 'u1', canSeeAll: false }));
 check('tray: after a reload / page change it is the chip (nothing pops open)', !tray() && text().includes('1 bulk action running'), text());
@@ -202,13 +209,13 @@ await settle(2);
 check('tray: Escape shrinks it to the chip', !tray() && Boolean(chip()));
 await click(chip());
 
-await update('del1', { status: 'completed', completed_at: iso(Date.now()), stats: { processed: 100, succeeded: 100, failed: 0, skipped: 0, deleted: 100 } });
+await update('job_del1', { status: 'completed', completed_at: iso(Date.now()), stats: { processed: 100, succeeded: 100, failed: 0, skipped: 0, deleted: 100 } });
 check('tray: a finished job shows its result', text(tray()).includes('Completed · 100 deleted'), text(tray() || document.body));
 check('tray: contact lists are told to refresh', refreshed === 1, String(refreshed));
 check('tray: and the person who ran it is told', toasts.list.some((t) => t.type === 'success' && t.message.includes('Delete 100 contacts') && t.message.includes('100 deleted')), JSON.stringify(toasts.list));
 const viewLinks = [...tray().querySelectorAll('button')].filter((b) => b.textContent.trim() === 'View details');
 await click(viewLinks[0]);
-check('tray: "View details" goes to the Bulk Actions tab with the run open', /\/account\/acc1\/contacts\?tab=bulk-actions&bulkAction=(del1|imp1)/.test(lastPath), lastPath);
+check('tray: "View details" goes to the Bulk Actions tab with the run open', /\/account\/acc1\/contacts\?tab=bulk-actions&bulkAction=(job_del1|imp1)/.test(lastPath), lastPath);
 await click(btn('Clear finished', tray()));
 check('tray: "Clear finished" hides finished ones (and the tray when nothing is left)', !tray() && !text().includes('bulk action'), text());
 await unmount();
@@ -221,6 +228,7 @@ check("tray (admin): Everyone shows other people's running jobs with their name"
 await unmount();
 
 check('no React errors or unhandled rejections', errors.length === 0, errors.join(' | '));
+check('nothing outside the VPS API was asked for', vpsApi.unknown.length === 0, [...new Set(vpsApi.unknown)].join(', '));
 const fails = results.filter((r) => r[0] === 'FAIL');
 for (const [r, n, d] of results) console.log(r, '-', n, d ? `\n      ${String(d).slice(0, 600)}` : '');
 console.log(`\n${results.length - fails.length}/${results.length} passed`);

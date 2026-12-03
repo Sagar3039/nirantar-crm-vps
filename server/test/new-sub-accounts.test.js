@@ -108,7 +108,8 @@ describe("createSubAccount on the VPS", () => {
     const n = await count();
     assert.equal((await call("createSubAccount", as("staffN1"), { account: { name: "No" } })).status, 403);
     const other = await call("createSubAccount", as("otherOwner"), { agencyId: "N1", account: { name: "No" } });
-    assert.equal(other.status, 400, "agencyId is ignored for agency owners: it goes to their own agency A2, which has no active plan");
+    assert.equal(other.status, 403, "another agency named by an agency owner is refused, never swapped for their own");
+    assert.match(other.json.error.message, /Only a platform admin can create a sub-account in another agency/);
     assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM sub_accounts WHERE agency_id = 'N1' AND name = 'No'")).rows[0].n, 0);
     assert.equal((await call("createSubAccount", as("ownerN1"), { account: { name: "  " } })).status, 400);
     assert.equal((await call("createSubAccount", {}, { account: { name: "x" } })).status, 401);
@@ -176,6 +177,33 @@ describe("safety net", () => {
     await sweepOffVps(db.pool);
     const row = (await db.pool.query("SELECT resolution FROM sub_account_backend_alerts WHERE sub_account_id = 'FBONLY00000000000001'")).rows[0];
     assert.equal(row.resolution, "on_vps");
+  });
+});
+
+describe("the chosen agency", () => {
+  test("a platform admin's chosen agency is where the sub-account goes (not their own / the header agency)", async () => {
+    await tenancy.upsertAgencyDoc(db.pool, "N2", { name: "Second Agency", status: "active" });
+    const r = await call("createSubAccount", as("platform"), { agencyId: "N2", account: { name: "In N2", agency_id: "A1" } });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.agency_id, "N2");
+    assert.equal((await tenancy.getSubAccountDoc(db.pool, r.json.id)).agency_id, "N2", "the account's own agency_id field is ignored");
+    await db.pool.query("UPDATE sub_accounts SET lifecycle_status = 'pending_deletion' WHERE agency_id = 'N1'"); // free the plan places
+    const own = await call("createSubAccount", as("ownerN1"), { agencyId: "N1", account: { name: "Own agency named" } });
+    assert.equal(own.status, 200, "naming their own agency is fine");
+    await db.pool.query("UPDATE sub_accounts SET lifecycle_status = 'pending_deletion' WHERE id = $1", [own.json.id]);
+  });
+
+  test("the sub-account list summary carries the purge time of a scheduled deletion", async () => {
+    const r = await call("createSubAccount", as("platform"), { agencyId: "N2", account: { name: "Delete me" } });
+    const d = await call("subAccountLifecycle", as("platform"), { accountId: r.json.id, action: "delete" });
+    assert.equal(d.status, 200, JSON.stringify(d.json));
+    const me = await app.inject({ method: "GET", url: "/v1/me?agency_id=N2", headers: as("platform") });
+    const row = me.json().subAccounts.find((s) => s.id === r.json.id);
+    assert.equal(row.lifecycle_status, "pending_deletion");
+    assert.equal(row.purge_at, d.json.purge_at);
+    assert.ok(Date.parse(row.purge_at) - Date.now() > 23 * 3600000, row.purge_at);
+    assert.ok(row.deletion_requested_at);
+    assert.ok(Date.parse(row.created_date));
   });
 });
 

@@ -22,6 +22,7 @@ import {
   Instagram,
   ChevronDown,
   Loader2,
+  ListFilter,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { unreadBadge } from "@/lib/conversationReadModel";
@@ -68,10 +69,11 @@ export function ChannelBadge({ type, className }) {
   );
 }
 
+// GoHighLevel's Team inbox order; the page opens on Unread (src/lib/conversationInboxTab.js).
 const TABS = [
-  { id: "Recent", label: "Recent" },
-  { id: "All", label: "All" },
   { id: "Unread", label: "Unread" },
+  { id: "All", label: "All" },
+  { id: "Recent", label: "Recent" },
   { id: "Starred", label: "Starred" },
 ];
 
@@ -135,6 +137,15 @@ export default function InboxList({
   onBulkAssign,
   onBulkAddTag,
   onClearSelection,
+  // The Filters drawer (contact fields, last message): chips of what is applied, each with its own x, and Clear all.
+  filterCount = 0,
+  filterChips = [],
+  onOpenFilters,
+  onClearFilter,
+  onClearFilters,
+  filterSearching = false, // the server is still looking for matching conversations
+  filterHasMore = false,
+  onLoadMoreMatches,
   className,
 }) {
   const checkedIds = useMemo(() => new Set(checked), [checked]);
@@ -142,7 +153,8 @@ export default function InboxList({
   const isBulkActive = checked.length > 0;
 
   const [rowLimit, setRowLimit] = useState(ROWS_STEP);
-  useEffect(() => { setRowLimit(ROWS_STEP); }, [tab, search, channelFilter, sortBy]);
+  useEffect(() => { setRowLimit(ROWS_STEP); }, [tab, search, channelFilter, sortBy, filterCount]);
+  const filtered = filterCount > 0;
   const visible = useMemo(() => items.slice(0, rowLimit), [items, rowLimit]);
   const showMore = () => setRowLimit((n) => n + ROWS_STEP);
   const onScroll = (e) => {
@@ -156,10 +168,36 @@ export default function InboxList({
         {/* Header: title, search, filter */}
         <div className="flex-shrink-0 space-y-2.5 border-b border-line px-3 pb-3 pt-3">
           <div className="flex items-center justify-between px-1">
-            <h2 className="text-[13px] font-semibold text-ink">
-              Inbox
-              <span className="ml-1.5 font-normal text-ink-4 tabular-nums" title={hasOlder ? "Loaded conversations. There are older ones." : undefined}>{items.length}{hasOlder ? "+" : ""}</span>
-            </h2>
+            <div className="flex min-w-0 items-center gap-1">
+              <h2 className="text-[13px] font-semibold text-ink">
+                Inbox
+                <span className="ml-1.5 font-normal text-ink-4 tabular-nums" title={hasOlder ? "Loaded conversations. There are older ones." : undefined}>{items.length}{hasOlder || filterHasMore ? "+" : ""}</span>
+              </h2>
+              {onOpenFilters && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={onOpenFilters}
+                      aria-label={filtered ? `Filters, ${filterCount} applied` : "Filters"}
+                      data-open-filters=""
+                      className={cn(
+                        "relative grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-surface-3 hover:text-ink",
+                        filtered ? "text-blue-300" : "text-ink-3"
+                      )}
+                    >
+                      <ListFilter aria-hidden="true" className="h-4 w-4" />
+                      {filtered && (
+                        <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-primary px-0.5 text-[9.5px] font-semibold leading-none text-white tabular-nums">
+                          {filterCount}
+                        </span>
+                      )}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="text-xs">Filters</TooltipContent>
+                </Tooltip>
+              )}
+            </div>
             {onOpenGroups && (
               <button
                 type="button"
@@ -230,6 +268,28 @@ export default function InboxList({
               </div>
             )}
           </div>
+
+          {filtered && (
+            <div data-filter-chips="" className="flex flex-wrap items-center gap-1">
+              {filterChips.map((chip) => (
+                <span key={chip.key} data-filter-chip="" className="inline-flex max-w-full items-center gap-1 rounded-full border border-primary/40 bg-primary/10 py-0.5 pl-2 pr-0.5 text-[11.5px] text-ink">
+                  <span className="truncate">{chip.label}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove filter: ${chip.label}`}
+                    onClick={() => onClearFilter?.(chip)}
+                    className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-surface-4 hover:text-ink"
+                  >
+                    <X aria-hidden="true" className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+              <button type="button" onClick={onClearFilters} className="px-1 text-[11.5px] font-medium text-blue-300 hover:text-blue-200">
+                Clear all
+              </button>
+              {filterSearching && <Loader2 aria-label="Finding matching conversations" className="h-3.5 w-3.5 animate-spin text-ink-4" />}
+            </div>
+          )}
 
           <Segmented
             className="flex w-full [&>button]:flex-1"
@@ -311,20 +371,22 @@ export default function InboxList({
 
         {/* Conversation rows */}
         <div className="flex-1 overflow-y-auto" onScroll={onScroll}>
-          {items.length === 0 && (loading || searching) ? (
+          {items.length === 0 && (loading || searching || filterSearching) ? (
             <p role="status" className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-ink-3">
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {loading ? "Loading conversations…" : "Searching contacts…"}
+              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {loading ? "Loading conversations…" : searching ? "Searching contacts…" : "Finding matching conversations…"}
             </p>
           ) : items.length === 0 ? (
             <EmptyState
               compact
-              icon={search || channelFilter !== "all" ? SearchX : Inbox}
-              title={failed ? "Conversations Could Not Be Loaded" : search ? "No Matching Conversations" : channelFilter !== "all" ? `No ${channelLabel(channelFilter)} Conversations` : tab === "Unread" ? "You're All Caught Up" : tab === "Starred" ? "No Starred Conversations" : "No Conversations Yet"}
+              icon={search || channelFilter !== "all" || filtered ? SearchX : Inbox}
+              title={failed ? "Conversations Could Not Be Loaded" : search || filtered ? "No Matching Conversations" : channelFilter !== "all" ? `No ${channelLabel(channelFilter)} Conversations` : tab === "Unread" ? "You're All Caught Up" : tab === "Starred" ? "No Starred Conversations" : "No Conversations Yet"}
               body={
                 failed
                   ? "Check your connection and reload the page. If it keeps happening, ask an administrator whether you have access to this sub-account."
                   : search
                   ? "Try a different name, phone number or message text."
+                  : filtered
+                  ? "No conversation matches these filters. Change them or choose Clear all."
                   : channelFilter !== "all"
                     ? "Nothing here on this channel. Choose All channels to see every conversation."
                     : tab === "Starred"
@@ -398,9 +460,6 @@ export default function InboxList({
                     <div className="flex items-baseline justify-between gap-2">
                       <p className={cn("min-w-0 truncate text-[13px]", isUnread ? "font-semibold text-ink" : "font-medium text-ink-2")}>
                         {name}
-                        {(c.company || c.business_name) && (
-                          <span className="ml-1.5 font-normal text-ink-4">{c.company || c.business_name}</span>
-                        )}
                       </p>
                       <span className={cn("shrink-0 text-[11.5px] tabular-nums", isUnread ? "text-ink-2" : "text-ink-4")}>
                         {formatMsgTime(last?.timestamp)}
@@ -467,6 +526,17 @@ export default function InboxList({
               className="block w-full py-3 text-center text-[12.5px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
             >
               Show {Math.min(ROWS_STEP, items.length - visible.length)} more
+            </button>
+          ) : filtered && filterHasMore && onLoadMoreMatches ? (
+            <button
+              type="button"
+              data-load-more-matches=""
+              onClick={onLoadMoreMatches}
+              disabled={filterSearching}
+              className="flex w-full items-center justify-center gap-2 py-3 text-[12.5px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-60"
+            >
+              {filterSearching && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />}
+              {filterSearching ? "Loading…" : "Load more matching conversations"}
             </button>
           ) : hasOlder && !loading && (
             <button

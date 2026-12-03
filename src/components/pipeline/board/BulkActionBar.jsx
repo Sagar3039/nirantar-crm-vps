@@ -12,7 +12,7 @@ import {
   Loader2,
   ChevronDown
 } from "lucide-react";
-import { scopedList } from "@/lib/accountDocs";
+import { vpsList } from "@/lib/vpsRecords";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -80,8 +80,8 @@ function WorkflowDialog({ open, onOpenChange, accountId, contactCount, missingCo
     if (!open || !accountId) return undefined;
     let alive = true;
     setWorkflowId(""); setSaving(false); setLoadError(""); setLoading(true);
-    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
-    scopedList("Automation", accountId)
+    // the sub-account's workflows on the VPS
+    vpsList(accountId, "Automation", { sub_account_id: accountId })
       .then((list) => {
         if (!alive) return;
         setWorkflows(list

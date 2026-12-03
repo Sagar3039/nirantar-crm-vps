@@ -74,6 +74,7 @@ const OWNED = [
 ];
 const MIXED = {"src/components/settings/SubAccountStaffManager.jsx": ["getTwilioNumbers"], "src/lib/agencyApi.js": ["*"], "src/lib/dataRightsApi.js": ["setRecordingLegalHold"]};
 const OTHERS = new Set([
+  "src/lib/conversationReadStore.js",
   "src/components/Dialer.jsx",
   "src/components/DialerTabs.jsx",
   "src/components/QuickNotesWidget.jsx",

@@ -122,6 +122,19 @@ export function formatDeletionDate(iso, timeZone, locale = "en-GB") {
   }
 }
 
+/**
+ * The Sub-Accounts page line for a sub-account scheduled for deletion. Without a usable purge time (an old copy of the
+ * row) it says when it was asked for and the 24-hour rule instead of "on  (now)".
+ */
+export function deletionBannerText(name, purgeAt, { requestedAt = null, now = Date.now(), timeZone } = {}) {
+  const who = String(name || "").trim() || "Sub-account";
+  const when = formatDeletionDate(purgeAt, timeZone);
+  if (when && Date.parse(purgeAt) > (now instanceof Date ? now.getTime() : Number(now))) return `${who} will be permanently deleted on ${when} (${timeLeftLabel(purgeAt, now)}).`;
+  if (when) return `${who} is being permanently deleted (scheduled for ${when}).`;
+  const asked = formatDeletionDate(requestedAt, timeZone);
+  return asked ? `${who} will be permanently deleted 24 hours after ${asked}.` : `${who} will be permanently deleted 24 hours after the deletion was requested.`;
+}
+
 /** The type-the-name check, the same comparison the server makes (exact, ignoring spaces at the ends). */
 export function nameMatches(typed, name) {
   const real = String(name ?? "").trim();

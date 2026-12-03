@@ -5,11 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState, Field, NativeSelect, Segmented, StatusPill } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
-import { _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import { assigneeLabel } from "@/lib/assignees";
 import { cn } from "@/lib/utils";
 import { contactDisplayName, sortTasks, taskIsDone, toDateInput } from "./opportunityForm";
-import { listWhere } from "./records";
+import { listWhere, addRecord, updateRecord, deleteRecord } from "./records";
 import { TabLoading, TabError, NoContactState, errorText } from "./shared";
 
 const today = () => toDateInput(new Date());
@@ -73,7 +72,7 @@ export default function TasksTab({ idBase, accountId, agencyId, contact, deal, u
     try {
       const now = new Date().toISOString();
       const person = people2.find((p) => p.id === assignee);
-      const created = await _addDoc("Activity", {
+      const created = await addRecord(accountId, "Activity", {
         type: "task",
         title: t,
         description: "",
@@ -110,7 +109,7 @@ export default function TasksTab({ idBase, accountId, agencyId, contact, deal, u
     setBusyId(task.id);
     setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, ...patch } : t)));
     try {
-      await _updateDoc(task._coll, task.id, patch);
+      await updateRecord(accountId, task._coll, task.id, patch);
     } catch (err) {
       setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
       toast.error(errorText(err, "The task could not be updated."));
@@ -123,7 +122,7 @@ export default function TasksTab({ idBase, accountId, agencyId, contact, deal, u
     if (!(await confirmAction({ title: "Delete this task?", description: "The task is permanently deleted.", confirmText: "Delete Task" }))) return;
     setBusyId(task.id);
     try {
-      await _deleteDoc(task._coll, task.id);
+      await deleteRecord(accountId, task._coll, task.id);
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
       toast.success("Task deleted");
     } catch (err) {

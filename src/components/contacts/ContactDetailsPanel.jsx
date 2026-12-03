@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, Plus, Search, User, Check, ExternalLink, Building2, History, Trash2, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
+import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import PhoneInput from "@/components/ui/phone-input";
 import TagBadge from "@/components/common/TagBadge";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
@@ -589,36 +590,14 @@ export default function ContactDetailsPanel({
               if (!show(cf.field_name)) return null;
               return (
                 <LabeledField key={cf.id} label={cf.field_name}>
-                  {cf.field_type === "textarea" || cf.field_type === "richtext" ? (
-                    <textarea value={val} rows={2} onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))} onBlur={e => setCustom(cf.id, e.target.value)} className={cn(lineInput, "h-auto resize-none py-1.5 leading-5")} />
-                  ) : cf.field_type === "checkbox" ? (
-                    <input type="checkbox" checked={Boolean(val)} onChange={e => setCustom(cf.id, e.target.checked)} className="h-4 w-4 accent-[#2563eb]" />
-                  ) : cf.field_type === "dropdown" || cf.field_type === "radio" ? (
-                    <select value={val} onChange={e => setCustom(cf.id, e.target.value)} className={lineInput}>
-                      <option value="">Not set</option>
-                      {(cf.options || []).map(o => <option key={o} value={o}>{o}</option>)}
-                    </select>
-                  ) : (
-                    <input
-                      type={
-                        cf.field_type === "number" || cf.field_type === "monetary"
-                          ? "number"
-                          : cf.field_type === "date"
-                          ? "date"
-                          : cf.field_type === "phone"
-                          ? "tel"
-                          : cf.field_type === "email"
-                          ? "email"
-                          : cf.field_type === "url"
-                          ? "url"
-                          : "text"
-                      }
-                      value={val}
-                      onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
-                      onBlur={e => setCustom(cf.id, e.target.value)}
-                      className={lineInput}
-                    />
-                  )}
+                  <CustomFieldControl
+                    cf={cf}
+                    value={val}
+                    members={teamMembers}
+                    inputClassName={lineInput}
+                    onDraft={v => setCustomValues(p => ({ ...p, [cf.id]: v }))}
+                    onCommit={v => setCustom(cf.id, v)}
+                  />
                 </LabeledField>
               );
             })}

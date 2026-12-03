@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Upload, FileSpreadsheet, Download, AlertCircle, Check, Loader2, X, FileText, ArrowLeft, AlertTriangle } from "lucide-react";
-import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
-import { scopedList } from "@/lib/accountDocs";
+import { vpsList } from "@/lib/vpsRecords";
+import { vpsListAssignees, vpsReadSubAccount } from "@/lib/crmVpsApi";
 import { useAuth } from "@/lib/AuthContext";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -13,9 +12,8 @@ import FieldPicker from "@/components/import/FieldPicker";
 import useAbandonGuard from "@/components/import/useAbandonGuard";
 import { cn } from "@/lib/utils";
 import { parseRFC4180Csv, downloadCsvFile } from "@/utils/csvHelper";
-import { listAssignees } from "@/lib/crmApi";
 import { currencyFor, isRestrictedUser } from "@/lib/pipelineOps";
-import { usesPgOpportunities, pgListPipelines } from "@/lib/opportunitiesApi";
+import { pgListPipelines } from "@/lib/opportunitiesApi";
 import { formatCurrency } from "./pipelineConstants";
 import { stagesForEditing } from "./manage/stageModel";
 import {
@@ -159,19 +157,19 @@ export default function ImportOpportunitiesModal({
     if (!open || !accountId) return undefined;
     let cancelled = false;
     const set = (patch) => { if (!cancelled) setLookups((prev) => ({ ...prev, ...patch })); };
-    if (!assigneesProp) listAssignees(accountId).then((list) => set({ assignees: list || [] })).catch(() => set({ assignees: [] }));
-    scopedList("CustomField", accountId)
+    if (!assigneesProp) vpsListAssignees(accountId).then((list) => set({ assignees: list || [] })).catch(() => set({ assignees: [] }));
+    vpsList(accountId, "CustomField", { sub_account_id: accountId })
       // Same fields as the opportunity window (not the ones named like a built-in field, which it never shows).
       .then((list) => set({ customFields: list.filter(isOpportunityCustomField) }))
       .catch(() => set({ customFields: [] }));
     if (!pipelinesProp) {
-      (usesPgOpportunities(accountId) ? pgListPipelines(accountId) : getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))).then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
+      pgListPipelines(accountId)
         .then((list) => set({ pipelines: list }))
         .catch(() => set({ pipelines: [] }));
     }
     if (!subAccountProp) {
-      getDoc(doc(db, "SubAccount", accountId))
-        .then((snap) => set({ subAccount: snap.exists() ? { id: snap.id, ...snap.data() } : null }))
+      vpsReadSubAccount(accountId)
+        .then((sub) => set({ subAccount: sub }))
         .catch(() => null);
     }
     if (!contacts) {

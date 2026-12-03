@@ -12,9 +12,8 @@
  *                                      - any other sub_accounts row (e.g. loaded by a tenancy reload after somebody
  *                                        created it on Firebase) that is not in pg_accounts raises an alert: its data
  *                                        may be in Firestore, so the cutover (deploy/vps/cutover.sh) stays a person's
- *                                        decision; browsers of its agency adopt it automatically when it is empty
- *                                        (POST /v1/callables/adoptSubAccount, which can read Firestore with the
- *                                        person's own token; the server cannot);
+ *                                        decision (Firebase zero: nothing reads Firestore any more; the importer
+ *                                        step loads such rows, then pg_accounts = '{*}');
  *                                      - alerts of ids that are on the VPS now (or gone) are resolved.
  */
 const ID = /^[A-Za-z0-9_-]{1,128}$/;

@@ -1,25 +1,19 @@
 /**
- * Creating and editing custom fields, custom values and custom field folders. The customSchema callable
- * (functions/src/customSchema) checks the name and key against what the sub-account has at that moment, so a teammate's
- * or another tab's record is never duplicated; firestore.rules refuse creating or renaming one directly. Deleting, and
- * changing the folder or a value's text, stay direct writes.
+ * Custom fields, custom values and custom field folders: VPS only (server/src/admin/customSchema.js). Firebase is used
+ * for sign-in only; there is no Firestore or Cloud Functions path here.
+ *
+ *   POST /v1/callables/customSchema            save_field / save_value / save_folder / seed_defaults: the server checks
+ *                                              the name and key against what the sub-account has at that moment, so a
+ *                                              teammate's or another tab's record is never duplicated
+ *   GET / PATCH / DELETE /v1/accounts/:a/custom-schema[/fields|/folders/:id]   reads, folder moves, other settings, deletes
+ *   GET / DELETE /v1/accounts/:a/custom-values[/:id]
  *
  * A duplicate rejects with an error isDuplicateError() recognises; its message is the sentence to show under the name.
  */
-import { vpsCallable } from "@/lib/vpsCallable";
 import { isInstalledApp } from "@/lib/auditStamp";
-import { _listDocs, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
-import { tenancyBackendIsPostgres, tenancyRequest } from "@/lib/tenancyApi";
-import { accountOnVps } from "@/lib/vpsRecords";
+import { callTenancyOnVps, tenancyRequest } from "@/lib/tenancyApi";
 
-// A sub-account on the VPS keeps its custom fields / folders / values there (the workflow engine and merge tags read
-// them), whatever the platform-wide tenancy switch says; src/lib/callable.js routes its customSchema callable too.
-const onVps = (accountId) => tenancyBackendIsPostgres() || accountOnVps(accountId);
-
-const call = async (payload) => {
-  const res = await vpsCallable("customSchema")({ ...payload, source: isInstalledApp() ? "mobile" : "web" });
-  return res.data || {};
-};
+const call = async (payload) => (await callTenancyOnVps("customSchema", { ...payload, source: isInstalledApp() ? "mobile" : "web" })).data || {};
 const save = (action) => async ({ accountId, id = null, data }) => (await call({ accountId, action, id, data })).record;
 
 /** Each takes { accountId, id? (to edit), data } and returns { id, ...the properties written }. */
@@ -35,40 +29,18 @@ export const isDuplicateError = (err) => codeOf(err) === "already-exists";
 export const isGoneError = (err) => codeOf(err) === "not-found";
 export const isDeniedError = (err) => codeOf(err) === "permission-denied";
 
-/*
- * The records themselves (reads, folder moves, deletes). Firestore: direct reads / writes (firestore.rules). Tenancy on
- * the VPS (VITE_TENANCY_BACKEND=postgres): /v1/accounts/:a/custom-schema (same rules, server/src/admin/customSchema.js).
- */
-const schemaPath = (accountId, rest = "") => `/v1/accounts/${encodeURIComponent(accountId)}/custom-schema${rest}`;
+const enc = encodeURIComponent;
+const schemaPath = (accountId, rest = "") => `/v1/accounts/${enc(accountId)}/custom-schema${rest}`;
 
-/** -> { fields, folders: every Folder doc of the sub-account (workflow folders included on Firestore) } */
+/** -> { fields, folders, anyFolder } */
 export async function listSchemaRecords(accountId) {
-  if (onVps(accountId)) {
-    const r = await tenancyRequest("GET", schemaPath(accountId));
-    return { fields: r.fields || [], folders: r.folders || [], anyFolder: Boolean(r.anyFolder) };
-  }
-  const [fields, folders] = await Promise.all([_listDocs("CustomField"), _listDocs("Folder")]);
-  return { fields, folders, anyFolder: null };
+  const r = await tenancyRequest("GET", schemaPath(accountId));
+  return { fields: r.fields || [], folders: r.folders || [], anyFolder: Boolean(r.anyFolder) };
 }
-export async function updateFieldRecord(accountId, id, patch) {
-  if (onVps(accountId)) return (await tenancyRequest("PATCH", schemaPath(accountId, `/fields/${encodeURIComponent(id)}`), patch)).record;
-  return _updateDoc("CustomField", id, patch);
-}
-export async function deleteFieldRecord(accountId, id) {
-  if (onVps(accountId)) return tenancyRequest("DELETE", schemaPath(accountId, `/fields/${encodeURIComponent(id)}`));
-  return _deleteDoc("CustomField", id);
-}
-export async function deleteFolderRecord(accountId, id) {
-  if (onVps(accountId)) return tenancyRequest("DELETE", schemaPath(accountId, `/folders/${encodeURIComponent(id)}`));
-  return _deleteDoc("Folder", id);
-}
+export const updateFieldRecord = async (accountId, id, patch) => (await tenancyRequest("PATCH", schemaPath(accountId, `/fields/${enc(id)}`), patch)).record;
+export const deleteFieldRecord = (accountId, id) => tenancyRequest("DELETE", schemaPath(accountId, `/fields/${enc(id)}`));
+export const deleteFolderRecord = (accountId, id) => tenancyRequest("DELETE", schemaPath(accountId, `/folders/${enc(id)}`));
 
-/** Custom values: GET / DELETE /v1/accounts/:a/custom-values on the VPS, direct Firestore otherwise. */
-export async function listValueRecords(accountId) {
-  if (onVps(accountId)) return (await tenancyRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/custom-values`)).values || [];
-  return (await _listDocs("CustomValue")) || [];
-}
-export async function deleteValueRecord(accountId, id) {
-  if (onVps(accountId)) return tenancyRequest("DELETE", `/v1/accounts/${encodeURIComponent(accountId)}/custom-values/${encodeURIComponent(id)}`);
-  return _deleteDoc("CustomValue", id);
-}
+/** Custom values: GET / DELETE /v1/accounts/:a/custom-values. */
+export const listValueRecords = async (accountId) => (await tenancyRequest("GET", `/v1/accounts/${enc(accountId)}/custom-values`)).values || [];
+export const deleteValueRecord = (accountId, id) => tenancyRequest("DELETE", `/v1/accounts/${enc(accountId)}/custom-values/${enc(id)}`);

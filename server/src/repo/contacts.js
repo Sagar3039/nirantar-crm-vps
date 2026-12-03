@@ -7,6 +7,7 @@ import { decodeCursor, encodeCursor } from "../lib/cursor.js";
 import { newId } from "../lib/ids.js";
 import { tagKey, cleanTags } from "../lib/tags.js";
 import { InputError } from "../lib/contactModel.js";
+import { filtersSql, countConditions } from "../lib/contactFilterSql.js";
 
 export const MAX_PAGE = 200;
 
@@ -19,6 +20,10 @@ const SORTS = {
   last_name: { expr: "lower(coalesce(c.last_name, ''))", cast: "text" },
   email: { expr: "lower(coalesce(c.email, ''))", cast: "text" },
   company: { expr: "lower(coalesce(c.company_name, ''))", cast: "text" },
+  phone: { expr: "coalesce(c.phone_tail, '')", cast: "text" },
+  status: { expr: "lower(coalesce(c.status, ''))", cast: "text" },
+  source: { expr: "lower(coalesce(c.source, ''))", cast: "text" },
+  job_title: { expr: "lower(coalesce(c.job_title, ''))", cast: "text" },
   deleted_at: { expr: "c.deleted_at", cast: "timestamptz" },
 };
 export const SORT_KEYS = Object.keys(SORTS);
@@ -56,7 +61,10 @@ function searchConds(q, p) {
 /**
  * WHERE clause for a list / count / bulk selection.
  * filters: { q, status, source, tags (any of), tagsAll, assignedTo ("none" = unassigned), companyId, importList,
- *            hasEmail, hasPhone, createdAfter, createdBefore, ids, deleted (Recycle Bin) }
+ *            hasEmail, hasPhone, createdAfter, createdBefore, ids, deleted (Recycle Bin),
+ *            conditions (smart-list condition groups, lib/contactFilterSql.js),
+ *            list ({ ids?, importList?, conditions? }: a saved smart list - its import / chosen contacts OR its conditions),
+ *            filterCtx ({ tz, now, customFields }: loadFilterContext) }
  * onlyAssignedUid: "only assigned data" in force for this caller.
  */
 export function whereFor(accountId, filters = {}, p = params(), { onlyAssignedUid = null } = {}) {
@@ -79,9 +87,44 @@ export function whereFor(accountId, filters = {}, p = params(), { onlyAssignedUi
   if (filters.deleteActionId) conds.push(`c.delete_action_id = ${p.add(String(filters.deleteActionId))}`);
   if (Array.isArray(filters.ids)) conds.push(`c.id = ANY (${p.add(filters.ids.map(String))}::text[])`);
   if (onlyAssignedUid) conds.push(`c.assigned_to = ${p.add(onlyAssignedUid)}`);
+  const ctx = filters.filterCtx || {};
+  if (filters.list) {
+    const l = filters.list;
+    const listConds = countConditions(l.conditions) > 0 ? filtersSql(l.conditions, p, ctx) : null;
+    const members = [];
+    if (Array.isArray(l.ids) && l.ids.length) members.push(`c.id = ANY (${p.add(l.ids.map(String))}::text[])`);
+    if (l.importList) members.push(`${p.add(String(l.importList))} = ANY (c.import_lists)`);
+    // A list made by an import holds those contacts plus anything its conditions match (smartListFilter.matchesSmartList).
+    if (members.length) conds.push(`(${[...members, ...(listConds ? [listConds] : [])].join(" OR ")})`);
+    else if (listConds) conds.push(listConds);
+  }
+  for (const set of [filters.conditions, filters.listConditions]) {
+    const sql = set ? filtersSql(set, p, ctx) : null;
+    if (sql) conds.push(sql);
+  }
   conds.push(...searchConds(filters.q, p));
   return { sql: conds.join(" AND "), p };
 }
+
+/**
+ * What the filter engine needs to know about a sub-account: its custom field types (by id, plus the name older values
+ * may be kept under). -> { tz, now, customFields }
+ */
+export async function loadFilterContext(db, accountId, { tz = "UTC", now = new Date() } = {}) {
+  const { rows } = await db.query(
+    `SELECT id, name, field_type, data FROM custom_field_defs WHERE (sub_account_id = $1 OR sub_account_id IS NULL OR sub_account_id = '') LIMIT 2000`,
+    [accountId],
+  );
+  const customFields = {};
+  for (const r of rows) {
+    const d = r.data || {};
+    customFields[r.id] = { field_type: r.field_type || d.field_type || d.type || "text", options: Array.isArray(d.options) ? d.options : [], alt: d.field_name || r.name || null };
+  }
+  return { tz, now, customFields };
+}
+
+/** Does this filter set need loadFilterContext (custom fields, dates)? */
+export const needsFilterContext = (filters = {}) => countConditions(filters.conditions) > 0 || countConditions(filters.listConditions) > 0 || countConditions(filters.list?.conditions) > 0;
 
 /** One page. -> { rows, nextCursor, total? } */
 export async function listContacts(db, accountId, { filters = {}, sort = "created_date", direction = "desc", limit = 50, cursor = null, withTotal = false, onlyAssignedUid = null } = {}) {
@@ -102,6 +145,36 @@ export async function listContacts(db, accountId, { filters = {}, sort = "create
   const out = { rows: page, nextCursor: rows.length > size && last ? encodeCursor(sort, dir, sv(last.sort_value), last.id) : null };
   if (withTotal) out.total = await countContacts(db, accountId, filters, { onlyAssignedUid });
   return out;
+}
+
+/**
+ * Rows (or only ids) of a filtered list in list order, `offset` / `limit` (select all, export, contactsQuery pages).
+ * Ids are one narrow index-ordered read; at most 300,000 per call.
+ */
+export async function queryContacts(db, accountId, { filters = {}, sort = "created_date", direction = "desc", offset = 0, limit = 1000, idsOnly = false, onlyAssignedUid = null } = {}) {
+  const s = SORTS[sort] || SORTS.created_date;
+  const dir = direction === "asc" ? "ASC" : "DESC";
+  const { sql: where, p } = whereFor(accountId, filters, params(), { onlyAssignedUid });
+  const lim = Math.min(Math.max(Math.floor(Number(limit)) || 1, 1), 300000);
+  const off = Math.max(Math.floor(Number(offset)) || 0, 0);
+  const { rows } = await db.query(
+    `SELECT ${idsOnly ? "c.id" : "c.*"} FROM contacts c WHERE ${where} ORDER BY ${s.expr} ${dir}, c.id ${dir} LIMIT ${lim} OFFSET ${off}`,
+    p.values,
+  );
+  return rows;
+}
+
+/** Tag and source counts of a sub-account (filter drawer suggestions): [{ name, count }] by count. */
+export async function contactFacets(db, accountId, { onlyAssignedUid = null } = {}) {
+  const only = onlyAssignedUid ? " AND c.assigned_to = $2" : "";
+  const args = onlyAssignedUid ? [accountId, onlyAssignedUid] : [accountId];
+  const [tags, sources] = await Promise.all([
+    db.query(`SELECT min(t) AS name, count(*)::int AS count FROM contacts c, unnest(c.tags) AS t
+               WHERE c.sub_account_id = $1 AND c.deleted_at IS NULL${only} GROUP BY crm_tag_key(t) ORDER BY count(*) DESC, 1 LIMIT 1000`, args),
+    db.query(`SELECT min(c.source) AS name, count(*)::int AS count FROM contacts c
+               WHERE c.sub_account_id = $1 AND c.deleted_at IS NULL AND btrim(coalesce(c.source, '')) <> ''${only} GROUP BY lower(btrim(c.source)) ORDER BY count(*) DESC, 1 LIMIT 200`, args),
+  ]);
+  return { tags: tags.rows, sources: sources.rows };
 }
 
 export async function countContacts(db, accountId, filters = {}, { onlyAssignedUid = null } = {}) {

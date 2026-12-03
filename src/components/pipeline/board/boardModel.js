@@ -32,6 +32,8 @@ export const DEFAULT_FILTERS = Object.freeze({
   expectedCloseTo: "",
   lostReasons: [],
   staleOnly: false,
+  // stage ids of the open pipeline (GHL Filters > Stage)
+  stages: [],
   custom: {},
 });
 
@@ -63,6 +65,7 @@ export function normalizeFilters(raw) {
     expectedCloseTo: str(f.expectedCloseTo),
     lostReasons: arr(f.lostReasons),
     staleOnly: Boolean(f.staleOnly),
+    stages: arr(f.stages),
     custom,
   };
 }
@@ -184,6 +187,7 @@ export function countActiveFilters(filters) {
   if (f.expectedCloseFrom || f.expectedCloseTo) n++;
   if (f.lostReasons.length) n++;
   if (f.staleOnly) n++;
+  if (f.stages.length) n++;
   n += Object.keys(f.custom).length;
   return n;
 }
@@ -199,6 +203,7 @@ export function applyFilters(deals, filters, { uid = null, stages = [], customFi
   const followers = new Set(f.followers.map((o) => (o === ME ? uid : o)).filter(Boolean));
   const tags = new Set(f.tags.map((t) => t.toLowerCase()));
   const sources = new Set(f.sources.map((s) => s.toLowerCase()));
+  const stageIds = new Set(f.stages);
   const vMin = f.valueMin === "" ? null : Number(f.valueMin);
   const vMax = f.valueMax === "" ? null : Number(f.valueMax);
   const customRules = Object.entries(f.custom)
@@ -221,6 +226,7 @@ export function applyFilters(deals, filters, { uid = null, stages = [], customFi
       if (!list.some((t) => tags.has(String(t).toLowerCase()))) return false;
     }
     if (sources.size && !sources.has(String(d.source || "").trim().toLowerCase())) return false;
+    if (stageIds.size && !stageIds.has(String(d.stage_id || ""))) return false;
     const value = Number(d.value) || 0;
     if (vMin !== null && Number.isFinite(vMin) && value < vMin) return false;
     if (vMax !== null && Number.isFinite(vMax) && value > vMax) return false;
@@ -376,7 +382,7 @@ export function groupByStage(deals, stages) {
  * One chip per active filter: { id, label, clear(filters) -> filters }.
  * ctx: { assigneesById: Map, customFields }.
  */
-export function filterChips(filters, { assigneesById = new Map(), customFields = [] } = {}) {
+export function filterChips(filters, { assigneesById = new Map(), customFields = [], stages = [] } = {}) {
   const f = normalizeFilters(filters);
   const name = (id) => (id === ME ? "Me" : id === UNASSIGNED ? "Unassigned" : assigneesById.get(id)?.name || "Former team member");
   const list = (values) => (values.length > 2 ? `${values.slice(0, 2).join(", ")} +${values.length - 2}` : values.join(", "));
@@ -403,6 +409,10 @@ export function filterChips(filters, { assigneesById = new Map(), customFields =
     chips.push({ id: "stageChanged", label: `Stage changed ${range(f.stageChangedFrom, f.stageChangedTo)}`, clear: set({ stageChangedFrom: "", stageChangedTo: "" }) });
   }
   if (f.staleOnly) chips.push({ id: "stale", label: "Stale only", clear: set({ staleOnly: false }) });
+  if (f.stages.length) {
+    const stageName = (id) => stages.find((st) => st.id === id)?.name || "Removed stage";
+    chips.push({ id: "stages", label: `Stage: ${list(f.stages.map(stageName))}`, clear: set({ stages: [] }) });
+  }
   for (const [id, want] of Object.entries(f.custom)) {
     const field = customFields.find((cf) => cf.id === id);
     const label = field?.field_name || "Custom field";

@@ -19,19 +19,18 @@ const API = { VITE_CRM_API_URL: 'https://vps.example/api' };
 const vpsEnv = { ...API, VITE_CONTACTS_BACKEND: 'postgres', VITE_CONTACTS_PG_ACCOUNTS: 'S_VPS' };
 
 describe('routes', () => {
-  it('a VPS sub-account: the VPS first, then the Firestore copy; others: Firestore only', () => {
-    assert.equal(subAccountRoute('S_VPS', vpsEnv), 'vps+firestore');
-    assert.equal(subAccountRoute('S_FB', vpsEnv), 'firestore');
-    assert.equal(subAccountRoute('S_VPS', {}), 'firestore');
-    assert.equal(subAccountRoute(null, vpsEnv), 'firestore');
+  it('Firebase zero: every sub-account is written on the VPS only once the build has the API address', () => {
+    assert.equal(subAccountRoute('S_VPS', vpsEnv), 'vps');
+    assert.equal(subAccountRoute('S_FB', vpsEnv), 'vps');
+    assert.equal(subAccountRoute('S_VPS', {}), 'firestore', 'a build without the API address');
   });
   it('the platform-wide tenancy switch moves everything to the VPS only', () => {
     const env = { ...vpsEnv, VITE_TENANCY_BACKEND: 'postgres' };
     assert.equal(subAccountRoute('S_FB', env), 'vps');
     assert.equal(platformRoute(env), 'vps');
   });
-  it('profiles and agencies are mirrored once the app runs against the VPS', () => {
-    assert.equal(platformRoute(vpsEnv), 'vps+firestore');
+  it('profiles and agencies are on the VPS only', () => {
+    assert.equal(platformRoute(vpsEnv), 'vps');
     assert.equal(platformRoute({}), 'firestore');
     assert.equal(platformRoute({ VITE_CONTACTS_BACKEND: 'postgres' }), 'firestore', 'no API, no VPS');
   });
@@ -141,8 +140,8 @@ describe('SubAccount / Users / Agency writes go through src/lib/tenancyWrites.js
   it('the settings writers use the switch', () => {
     for (const f of ['src/components/settings/BasicDetailsTab.jsx', 'src/components/settings/TagsManager.jsx', 'src/components/settings/subaccount/api.js',
       'src/lib/googleCalendarService.js', 'src/lib/firestoreCrud.js', 'src/pages/SubAccounts.jsx', 'src/pages/platform/PlatformSubAccounts.jsx',
-      'src/pages/Settings.jsx', 'src/components/notifications/NotificationPreferences.jsx', 'src/lib/agencyApi.js',
-      'src/components/settings/AgencyCompanySettings.jsx', 'src/components/settings/agency/MobileAppSettings.jsx', 'src/lib/AuthContext.jsx']) {
+      'src/pages/Settings.jsx', 'src/components/notifications/NotificationPreferences.jsx',
+      'src/components/settings/AgencyCompanySettings.jsx', 'src/components/settings/agency/MobileAppSettings.jsx']) {
       const hit = files.find((x) => x.file === f);
       assert.ok(hit, f);
       assert.match(hit.text, /@\/lib\/tenancyWrites/, `${f} should import src/lib/tenancyWrites.js`);

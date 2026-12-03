@@ -23,6 +23,12 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PageTabs } from "@/components/app/kit";
 import InboxList from "@/components/conversations/InboxList";
+import { loadManualSeen, loadManualUnread, loadReadReceipts, manualSeenKey, manualUnreadKey, readReceiptsKey, saveManualSeen, saveManualUnread, saveReadReceipts, writeActivityPatches } from "@/lib/conversationReadStore";
+import ConversationFiltersDrawer from "@/components/conversations/ConversationFiltersDrawer";
+import useFilteredConversations from "@/components/conversations/useFilteredConversations";
+import useAccountTags from "@/hooks/useAccountTags";
+import { initialInboxTab, loadInboxTab, parseInboxTab, saveInboxTab } from "@/lib/conversationInboxTab";
+import { contactFilterChips, countContactFilters, emptyContactFilters, hasContactFilters, matchesContactFilters } from "@/lib/conversationContactFilters";
 import ChatThread from "@/components/conversations/ChatThread";
 import ConversationRail from "@/components/conversations/ConversationRail";
 import ConversationContextPanel from "@/components/conversations/ConversationContextPanel";
@@ -70,7 +76,7 @@ import {
   addDoc
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
-import { addNote as pgAddNote, patchMessages as pgPatchMessages, usesPostgresConversations } from "@/lib/conversationsApi";
+import { addNote as pgAddNote, usesPostgresConversations } from "@/lib/conversationsApi";
 import { confirmAction } from "@/components/app/confirm";
 import { storeWatch } from "@/lib/accountStore";
 import { listAssignees } from "@/lib/crmApi";
@@ -133,6 +139,7 @@ function activityToMessage(a) {
     read: Boolean(a.read === true || a.status === "read"),
     manual_unread_at: Number(a.manual_unread_at) || 0,
     automated: a.automated === true,
+    mentions: Array.isArray(a.mentions) ? a.mentions : [], // internal comment @mentions (lib/noteMentions.js)
     contact_name: a.contact_name || "",
     contact_email: a.contact_email || a.to_email || a.email || "",
     owner_email: a.owner_email || "",
@@ -279,61 +286,8 @@ function saveStarred(accountId, starred) {
   }
 }
 
-/* ── READ RECEIPTS persistence helpers ─────────── */
-
-function loadReadReceipts(accountId) {
-  try {
-    const raw = localStorage.getItem(`nirantar_read_receipts_${accountId}`);
-    return raw ? JSON.parse(raw) : {};
-  } catch { return {}; }
-}
-
-function saveReadReceipts(accountId, receipts) {
-  try {
-    localStorage.setItem(`nirantar_read_receipts_${accountId}`, JSON.stringify(receipts));
-  } catch (err) {
-    console.warn("Conversations: failed to save read receipts to localStorage:", err);
-  }
-}
-
-/* Manual "mark unread" kept on this device - the fallback for people who cannot write the shared flag. */
-function loadManualUnread(accountId) {
-  try {
-    const raw = localStorage.getItem(`nirantar_manual_unread_${accountId}`);
-    return raw ? JSON.parse(raw) : {};
-  } catch { return {}; }
-}
-
-function saveManualUnread(accountId, map) {
-  try {
-    localStorage.setItem(`nirantar_manual_unread_${accountId}`, JSON.stringify(map));
-  } catch (err) {
-    console.warn("Conversations: failed to save manual unread to localStorage:", err);
-  }
-}
-
-/* The exact manual-unread flag value this person has already dismissed, per conversation. */
-function loadManualSeen(accountId) {
-  try {
-    const raw = localStorage.getItem(`nirantar_manual_seen_${accountId}`);
-    return raw ? JSON.parse(raw) : {};
-  } catch { return {}; }
-}
-
-function saveManualSeen(accountId, map) {
-  try {
-    localStorage.setItem(`nirantar_manual_seen_${accountId}`, JSON.stringify(map));
-  } catch (err) {
-    console.warn("Conversations: failed to save manual seen to localStorage:", err);
-  }
-}
-
-/** Writes Activity patches ({ id, patch }[]); resolves to the writes that FAILED (permission / offline). */
-async function writeActivityPatches(accountId, writes) {
-  if (usesPostgresConversations(accountId)) return pgPatchMessages(accountId, writes); // VPS API (same contract)
-  const results = await Promise.allSettled(writes.map((w) => _updateDoc("Activity", w.id, w.patch)));
-  return writes.filter((_, i) => results[i].status === "rejected");
-}
+/* Read receipts, manual unread / seen and the shared read flags: src/lib/conversationReadStore.js (the contact
+   page's conversation panel uses the same). */
 
 /* ── CONTEXT PANEL persistence ─────────────────── */
 
@@ -407,7 +361,16 @@ export default function Conversations() {
   const [mailboxProvider, setMailboxProvider] = useState(null);
 
   const [currentView, setCurrentView] = useState("Conversations");
-  const [inboxTab, setInboxTab] = useState("Recent");
+  // Opens on Unread like GoHighLevel; a link's ?tab= / ?contactId= wins, else the tab picked last this session
+  // (src/lib/conversationInboxTab.js). Only a tab the person picks is remembered.
+  const [inboxTab, setInboxTabState] = useState(() => initialInboxTab(location.search, loadInboxTab()).tab);
+  const setInboxTab = useCallback((tab) => {
+    setInboxTabState(tab);
+    saveInboxTab(tab);
+  }, []);
+  // A later link to the open page (?tab=...) switches the tab too.
+  const linkedTab = useMemo(() => parseInboxTab(new URLSearchParams(location.search).get("tab")), [location.search]);
+  useEffect(() => { if (linkedTab) setInboxTabState(linkedTab); }, [linkedTab, location.key]);
   const [checked, setChecked] = useState([]);
   const stateIds = useMemo(
     () => Object.keys(inbox.messages).map((k) => (isPhoneNumber(k) ? `phone_${normalizePhoneKey(k)}` : k)),
@@ -426,6 +389,10 @@ export default function Conversations() {
   const [railFilter, setRailFilter] = useState("all");
   const [channelFilter, setChannelFilter] = useState("all"); // inbox list: all channels / sms / whatsapp / email / live_chat / facebook / instagram
   const [sortBy, setSortBy] = useState("latest"); // "latest" | "oldest" | "unread_first"
+  // The Filters drawer: contact fields and last message (src/lib/conversationContactFilters.js). For the session only,
+  // like GoHighLevel's filters.
+  const [contactFilters, setContactFilters] = useState(emptyContactFilters);
+  const [showFilters, setShowFilters] = useState(false);
   const [search, setSearch] = useState("");
   const [showNew, setShowNew] = useState(false);
   const [user, setUser] = useState(null);
@@ -484,6 +451,7 @@ export default function Conversations() {
     setSelected(null);
     setPending({});
     setChecked([]);
+    setContactFilters(emptyContactFilters());
   }, [accountId]);
 
   useEffect(() => {
@@ -757,9 +725,9 @@ export default function Conversations() {
   // Two tabs / windows of the same browser stay in step: read here -> read there, straight away.
   useEffect(() => {
     const onStorage = (e) => {
-      if (e.key === `nirantar_read_receipts_${accountId}`) setReadReceipts(loadReadReceipts(accountId));
-      else if (e.key === `nirantar_manual_unread_${accountId}`) setManualUnreadLocal(loadManualUnread(accountId));
-      else if (e.key === `nirantar_manual_seen_${accountId}`) setManualSeen(loadManualSeen(accountId));
+      if (e.key === readReceiptsKey(accountId)) setReadReceipts(loadReadReceipts(accountId));
+      else if (e.key === manualUnreadKey(accountId)) setManualUnreadLocal(loadManualUnread(accountId));
+      else if (e.key === manualSeenKey(accountId)) setManualSeen(loadManualSeen(accountId));
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -953,7 +921,7 @@ export default function Conversations() {
     if (channel === "Note") {
       try {
         if (usesPostgresConversations(accountId)) {
-          await pgAddNote(accountId, targetContact.id, text);
+          await pgAddNote(accountId, targetContact.id, text, { mentions: extraOpts.mentions || [] });
           setMessage("");
           toast.success("Internal note added");
           return;
@@ -974,6 +942,7 @@ export default function Conversations() {
           visibility: "internal",
           direction: "internal",
           status: "completed",
+          ...(extraOpts.mentions?.length ? { mentions: extraOpts.mentions } : {}),
           created_date: new Date().toISOString()
         });
         setMessage("");
@@ -1502,6 +1471,20 @@ export default function Conversations() {
   const searchHitIds = useMemo(() => new Set(searchHits.map((c) => aliasToCanonicalMap.get(c.id) || c.id)), [searchHits, aliasToCanonicalMap]);
   const activeId = activeSelected?.id;
 
+  // Filters: the VPS finds every matching conversation (paged); what it finds joins the inbox (contacts + their last
+  // messages), and rows already here are checked by the same rules so live messages are filtered at once.
+  const filtersOn = hasContactFilters(contactFilters);
+  const filterMatches = useFilteredConversations(accountId, contactFilters, { enabled: usesPostgresConversations(accountId), myUid });
+  useEffect(() => {
+    if (!filterMatches.contacts.length) return;
+    addContacts(filterMatches.contacts.map((c) => ({ sub_account_id: accountId, ...c })));
+    inbox.loadTails(filterMatches.contacts.map((c) => c.id));
+  }, [filterMatches.contacts, addContacts, accountId, inbox.loadTails]);
+  const isMine = useCallback((assignedTo) => isAssignedTo(assignedTo, myself, teamMembers), [myself, teamMembers]);
+  const { tags: accountTags } = useAccountTags(accountId);
+  const filterTagNames = useMemo(() => (accountTags || []).map((t) => (typeof t === "string" ? t : t?.name)).filter(Boolean), [accountTags]);
+  const filterChips = useMemo(() => contactFilterChips(contactFilters, { members: teamMembers }), [contactFilters, teamMembers]);
+
   const items = useMemo(() => {
     const term = search.trim().toLowerCase();
     const filtered = allRows.filter((r) => {
@@ -1515,6 +1498,11 @@ export default function Conversations() {
         if (!allThread.some((m) => m.type === "note")) return false;
       }
       if (!threadMatchesChannelFilter(canonicalMessages[r.contact.id], channelFilter)) return false;
+      if (filtersOn) {
+        const ids = r.contact._allIds?.length ? r.contact._allIds : [r.contact.id];
+        const foundByServer = filterMatches.keys && ids.some((id) => filterMatches.keys.has(id));
+        if (!foundByServer && !matchesContactFilters(r.contact, r.last, contactFilters, { myUid, isMine, thread: canonicalMessages[r.contact.id] })) return false;
+      }
 
       if (term && !searchHitIds.has(r.contact.id)) {
         const corpus = `${r.contact.first_name || ""} ${r.contact.last_name || ""} ${r.contact.phone || ""} ${r.contact.email || ""} ${r.contact.company || ""} ${r.contact.business_name || ""}`.toLowerCase();
@@ -1541,7 +1529,7 @@ export default function Conversations() {
       });
     }
     return filtered.sort((a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0));
-  }, [allRows, inboxTab, starredConversations, railFilter, channelFilter, sortBy, search, searchHitIds, openEnded, largeList, activeId, myself, teamMembers, canonicalMessages]);
+  }, [allRows, inboxTab, starredConversations, railFilter, channelFilter, sortBy, search, searchHitIds, openEnded, largeList, activeId, myself, teamMembers, canonicalMessages, filtersOn, filterMatches.keys, contactFilters, myUid, isMine]);
 
   // The last messages of conversations that need them: whether an older customer message is unread (see readStateOf),
   // and what a starred conversation from before everything that is loaded last said.
@@ -1707,6 +1695,14 @@ export default function Conversations() {
       onSelect={openConversation}
       tab={inboxTab}
       setTab={setInboxTab}
+      filterCount={countContactFilters(contactFilters)}
+      filterChips={filterChips}
+      onOpenFilters={() => setShowFilters(true)}
+      onClearFilter={(chip) => setContactFilters(chip.clear)}
+      onClearFilters={() => setContactFilters(emptyContactFilters())}
+      filterSearching={filtersOn && filterMatches.loading}
+      filterHasMore={filtersOn && filterMatches.hasMore}
+      onLoadMoreMatches={filterMatches.loadMore}
       channelFilter={channelFilter}
       setChannelFilter={setChannelFilter}
       sortBy={sortBy}
@@ -2058,6 +2054,14 @@ export default function Conversations() {
           onClose={() => setShowGroups(false)}
           groups={questionGroups}
           onSelectGroup={selectQuestionGroup}
+        />
+        <ConversationFiltersDrawer
+          open={showFilters}
+          onOpenChange={setShowFilters}
+          value={contactFilters}
+          onApply={setContactFilters}
+          tags={filterTagNames}
+          members={teamMembers}
         />
 
         {/* MODAL 2: Bulk Assign Staff */}

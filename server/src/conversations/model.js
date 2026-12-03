@@ -383,3 +383,50 @@ export function parseConversationKey(key) {
   if (/^[A-Za-z0-9_-]{1,128}$/.test(s)) return { key: s, contactId: s, digits: null };
   throw new InputError("That conversation id is not valid.");
 }
+
+/* ---- inbox filters (src/lib/conversationContactFilters.js) ----------------------------------------------------- */
+
+const IS_OPS = ["is", "is_not"];
+const WHEN_OPS = ["after", "before"];
+export const CONVERSATION_FILTER_TYPES = {
+  assigned: IS_OPS, mention: ["is"], tag: IS_OPS, channel: IS_OPS, direction: IS_OPS, status: IS_OPS, source: IS_OPS, dnd: ["is"],
+  last_message: WHEN_OPS, created: WHEN_OPS,
+};
+const FILTER_CHANNEL_TYPES = ["sms", "whatsapp", "email", "call", "live_chat", "facebook", "instagram"];
+export const MAX_FILTER_CONDITIONS = 12;
+
+/**
+ * `?filters=` of the inbox list (JSON `{ match: "all"|"any", conditions: [{ type, op, value }] }`, what the browser's
+ * contactFilterQuery sends) -> the same, checked; null when there is none. Bad input is a 400, never a silent "all".
+ */
+export function parseConversationFilters(raw) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  let f = raw;
+  if (typeof raw === "string") {
+    try { f = JSON.parse(raw); } catch { throw new InputError("filters must be JSON."); }
+  }
+  if (!f || typeof f !== "object" || !Array.isArray(f.conditions)) throw new InputError("filters must be { match, conditions: [...] }.");
+  if (f.conditions.length > MAX_FILTER_CONDITIONS) throw new InputError(`Use at most ${MAX_FILTER_CONDITIONS} filter conditions.`);
+  const conditions = f.conditions.map((c) => {
+    const ops = CONVERSATION_FILTER_TYPES[c?.type];
+    if (!ops) throw new InputError(`Unknown filter type "${String(c?.type).slice(0, 40)}".`);
+    if (!ops.includes(c.op)) throw new InputError(`Filter "${c.type}" does not take the operator "${String(c.op).slice(0, 20)}".`);
+    const value = String(c.value ?? "").trim().slice(0, 200);
+    if (!value) throw new InputError(`Filter "${c.type}" needs a value.`);
+    if (c.type === "channel" && !FILTER_CHANNEL_TYPES.includes(value)) throw new InputError("Unknown channel.");
+    if (c.type === "direction" && !["inbound", "outbound"].includes(value)) throw new InputError("Direction is inbound or outbound.");
+    if (c.type === "dnd" && !["on", "off"].includes(value)) throw new InputError("DND is on or off.");
+    if ((c.type === "last_message" || c.type === "created") && !Number.isFinite(Date.parse(value))) throw new InputError("A date filter needs a date.");
+    return { type: c.type, op: c.op, value };
+  });
+  if (!conditions.length) return null;
+  return { match: f.match === "any" ? "any" : "all", conditions };
+}
+
+/* ---- @mentions in internal notes (src/lib/noteMentions.js) ---------------------------------------------------- */
+
+/** The uids a note mentions: strings that look like ids, at most 20, no repeats. */
+export function cleanMentions(raw) {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map((v) => String(v || "").trim()).filter((v) => /^[A-Za-z0-9_-]{1,128}$/.test(v)))].slice(0, 20);
+}

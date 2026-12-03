@@ -174,7 +174,9 @@ export async function getSubAccountDoc(db, id) {
 /** What the sub-account switcher shows for each entry (no settings, no tags, no billing details). */
 export const SUB_SUMMARY_FIELDS = ["id", "name", "agency_id", "owner_uid", "owner_email", "email", "status", "lifecycle_status", "plan",
   "business_type", "city", "country", "timezone", "logo_url"];
-const SUB_SUMMARY_DATA = ["friendly_business_name", "business_niche", "branded_domain"];
+// + the lifecycle fields the agency Sub-Accounts page shows for a VPS sub-account (its Firestore copy may lag):
+// "will be permanently deleted on <purge_at>", the paused banner, Date Added
+const SUB_SUMMARY_DATA = ["friendly_business_name", "business_niche", "branded_domain", "purge_at", "deletion_requested_at", "deletion_scope", "paused_at", "created_date"];
 
 export function subAccountSummary(r) {
   const out = {};
@@ -250,7 +252,8 @@ export async function getPlatformSetting(db, id) {
 const SUMMARY_SQL = `SELECT id, name, agency_id, owner_uid, owner_email::text, email::text, status, lifecycle_status, plan,
   business_type, city, country, timezone, logo_url,
   jsonb_build_object('friendly_business_name', data->'friendly_business_name', 'business_niche', data->'business_niche',
-                     'branded_domain', data->'branded_domain') AS data
+                     'branded_domain', data->'branded_domain', 'purge_at', data->'purge_at', 'deletion_requested_at', data->'deletion_requested_at',
+                     'deletion_scope', data->'deletion_scope', 'paused_at', data->'paused_at', 'created_date', to_jsonb(created_at)) AS data
   FROM sub_accounts`;
 
 function cleanSummary(r) {

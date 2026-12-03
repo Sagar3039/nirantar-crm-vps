@@ -19,17 +19,29 @@ export function contactsBackendFor(accountId, env = {}) {
 }
 
 /** Sorts the API can do (others fall back to newest first). */
-export const API_SORTS = new Set(["created_date", "updated_at", "last_activity_at", "first_name", "last_name", "email", "company"]);
+export const API_SORTS = new Set(["created_date", "updated_at", "last_activity_at", "first_name", "last_name", "email", "company", "phone", "status", "source", "job_title"]);
 
 const has = (v) => v !== undefined && v !== null && v !== "" && v !== "all";
+const hasConditions = (f) => Boolean(f) && Array.isArray(f.groups) && f.groups.some((g) => (g?.conditions || []).some((c) => c?.field));
+
+/** The browser's IANA time zone (date filters are calendar days here), or "UTC". */
+export function browserTimeZoneName() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
 
 /**
  * A Contacts list spec (contactListQuery.serverSpec shape, or the raw page spec) -> { query, ids, unsupported }.
- *   query        URLSearchParams entries for GET /v1/accounts/:id/contacts
- *   ids          a saved list of given contacts (read with POST .../contacts/lookup)
- *   unsupported  reasons the API cannot answer exactly yet (smart-list conditions, unknown sort): the page says so
+ *   query        the filters for POST /v1/accounts/:id/contacts/list (GET /contacts takes the same names; `conditions`
+ *                is then JSON text). A saved smart list is sent by id (`list_id`): the server reads its import list,
+ *                chosen contacts and condition groups itself (server/src/repo/contactQuery.js).
+ *   ids          a saved list of given contacts that has no id (read with POST .../contacts/lookup)
+ *   unsupported  what the API cannot answer exactly (an unknown sort): the page says so
  */
-export function specToQuery(spec = {}, { importListKey = null } = {}) {
+export function specToQuery(spec = {}, { importListKey = null, tz = null } = {}) {
   const query = {};
   const unsupported = [];
   const search = String(spec.search || "").trim();
@@ -47,12 +59,20 @@ export function specToQuery(spec = {}, { importListKey = null } = {}) {
   if (spec.hasPhone) query.has_phone = "1";
   if (spec.hasEmail) query.has_email = "1";
   const list = spec.list || null;
-  const key = list && importListKey ? importListKey(list) : null;
-  if (key) query.import_list = String(key);
-  const conditions = spec.conditions || list?.filters || null;
-  if (conditions && Array.isArray(conditions.groups) && conditions.groups.some((g) => (g?.conditions || []).some((c) => c?.field))) {
-    unsupported.push("smart-list conditions");
+  let ids = null;
+  if (list?.id) query.list_id = String(list.id);
+  else if (list) {
+    const key = importListKey ? importListKey(list) : null;
+    if (key) query.import_list = String(key);
+    else if (Array.isArray(list.contact_ids) && list.contact_ids.length) ids = list.contact_ids.filter(Boolean);
   }
+  // An unsaved list's own conditions and the drawer's: the server applies both (AND).
+  if (!list?.id && hasConditions(list?.filters)) {
+    query.list_conditions = list.filters;
+    if (ids) unsupported.push("conditions on a list of chosen contacts");
+  }
+  if (hasConditions(spec.conditions)) query.conditions = spec.conditions;
+  if (query.conditions || query.list_conditions || query.list_id) query.tz = tz || browserTimeZoneName();
   const sort = spec.sortField || "created_date";
   if (API_SORTS.has(sort)) query.sort = sort;
   else {
@@ -60,7 +80,6 @@ export function specToQuery(spec = {}, { importListKey = null } = {}) {
     unsupported.push(`sorting by ${sort}`);
   }
   query.direction = spec.sortDirection === "asc" ? "asc" : "desc";
-  const ids = !key && Array.isArray(list?.contact_ids) && list.contact_ids.length ? list.contact_ids.filter(Boolean) : null;
   return { query, ids, unsupported };
 }
 

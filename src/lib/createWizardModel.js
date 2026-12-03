@@ -53,6 +53,8 @@ export function stepErrors(step, f = {}) {
     if (clean(f.website) && !/^(https?:\/\/)?[^\s.]+\.[^\s]+$/i.test(clean(f.website))) e.website = "That website doesn't look valid.";
   } else if (step === "owner") {
     if (!clean(f.email) || !EMAIL_RE.test(clean(f.email).toLowerCase())) e.email = "Enter the owner's e-mail address.";
+  } else if (step === "agency") {
+    if (!clean(f.agency_id)) e.agency_id = "Pick the agency this sub-account belongs to.";
   } else if (step === "review") {
     return { ...stepErrors("name", f), ...stepErrors("details", f), ...stepErrors("owner", f) };
   }
@@ -82,10 +84,12 @@ export function accountPayload(f = {}) {
   return out;
 }
 
-export function reviewRows(f = {}) {
+/** `agencyName`: shown first when the person picked the agency (platform admins). */
+export function reviewRows(f = {}, { agencyName = "" } = {}) {
   const address = [f.address, f.city, f.state, f.postal_code, f.country].map(clean).filter(Boolean).join(", ");
   const owner = [f.first_name, f.last_name].map(clean).filter(Boolean).join(" ");
   return [
+    ["Agency", clean(agencyName)],
     ["Name", clean(f.name)],
     ["Business category", clean(f.business_niche)],
     ["Tags", (f.labels || []).join(", ")],

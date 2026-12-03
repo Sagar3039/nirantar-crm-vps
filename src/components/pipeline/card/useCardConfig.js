@@ -1,14 +1,13 @@
 /**
  * The person's card layout for one sub-account (Customize Card drawer).
  *
- * Saved on their own profile, Users/{uid}.opportunity_card_config[accountId] (a field the rules already let people
- * write on their own profile), so it follows them to any device. A copy per person + sub-account in localStorage
+ * Saved on their own profile on the VPS (users.data.opportunity_card_config[accountId]: GET /v1/me, PATCH /v1/me/profile
+ * with a dotted path), so it follows them to any device. A copy per person + sub-account in localStorage
  * shows it instantly and keeps working offline or when the profile cannot be written.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { doc, getDoc, updateDoc, FieldPath } from "firebase/firestore";
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
+import { vpsRequest } from "@/lib/vpsRecords";
 import { sanitizeCardConfig } from "./cardConfig";
 
 const PROFILE_FIELD = "opportunity_card_config";
@@ -46,9 +45,9 @@ export function useCardConfig(accountId, uid) {
     if (!uid || !accountId) return undefined;
     let alive = true;
     const started = Date.now();
-    getDoc(doc(db, "Users", uid))
-      .then((snap) => {
-        const saved = snap.exists() ? snap.data()?.[PROFILE_FIELD]?.[accountId] : null;
+    vpsRequest("GET", "/v1/me")
+      .then((r) => {
+        const saved = r?.profile?.[PROFILE_FIELD]?.[accountId] || null;
         if (!alive || !saved || savedAt.current >= started) return;
         const config = sanitizeCardConfig(saved);
         setCardConfig(config);
@@ -65,7 +64,7 @@ export function useCardConfig(accountId, uid) {
     writeLocal(uid, accountId, config);
     if (!uid || !accountId) return;
     try {
-      await updateDoc(doc(db, "Users", uid), new FieldPath(PROFILE_FIELD, accountId), config);
+      await vpsRequest("PATCH", "/v1/me/profile", { body: { [`${PROFILE_FIELD}.${accountId}`]: config } });
     } catch (err) {
       console.warn("Card layout could not be saved to your profile:", err?.code || err);
       toast.info("Card layout saved in this browser only", { description: "It could not be synced to your account. It will still be used here." });

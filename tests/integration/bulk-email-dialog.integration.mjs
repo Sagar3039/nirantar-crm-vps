@@ -46,6 +46,12 @@ const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
 const { toasts } = await server.ssrLoadModule(SONNER);
+// every sub-account is on the VPS: the dialog talks to the (fake) VPS API, never to Firestore / Firebase callables
+const { backendEnv } = await server.ssrLoadModule('/src/lib/backendEnv.js');
+const { effectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
+const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
+const vpsApi = installVpsFakeApi({ mock, backendEnv, effectiveEnv });
+(await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 const { default: BulkEmailModal } = await server.ssrLoadModule('/src/components/contacts/BulkEmailModal.jsx');
 const { MemoryRouter, Routes, Route } = await server.ssrLoadModule('react-router-dom');
 const h = React.createElement;
@@ -189,6 +195,7 @@ check('the person is told it is on its way', /Sending Email to 3 contacts/.test(
 
 await act(async () => { root.unmount(); });
 check('no React errors or unhandled rejections', errors.length === 0, errors.join(' | '));
+check('nothing outside the VPS API was asked for', vpsApi.unknown.length === 0, [...new Set(vpsApi.unknown)].join(', '));
 const fails = results.filter((r) => r[0] === 'FAIL');
 for (const [r, n, d] of results) console.log(r, '-', n, d ? `\n      ${String(d).slice(0, 600)}` : '');
 console.log(`\n${results.length - fails.length}/${results.length} passed`);

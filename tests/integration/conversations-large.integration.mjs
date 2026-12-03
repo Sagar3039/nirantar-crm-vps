@@ -48,6 +48,12 @@ const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { MemoryRouter, Routes, Route } = await import('react-router-dom');
 const mock = await server.ssrLoadModule(FIREBASE);
+// Bulk jobs and Bulk Actions are VPS only (Firebase is sign-in only): the in-memory server answers through a fake VPS API
+const { backendEnv: vpsBackendEnv } = await server.ssrLoadModule('/src/lib/backendEnv.js');
+const { effectiveEnv: vpsEffectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
+const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
+installVpsFakeApi({ mock, backendEnv: vpsBackendEnv, effectiveEnv: vpsEffectiveEnv, accounts: [] });
+(await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 const { default: Conversations } = await server.ssrLoadModule('/src/pages/account/Conversations.jsx');
 const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.jsx');
 const { forgetContactCount } = await server.ssrLoadModule('/src/lib/contactsData.js');
@@ -81,6 +87,8 @@ const sms = (id, i, dir, text, sec, extra = {}) => store.set(`Activity/${id}`, {
 });
 const imported = (n) => {
   store.clear(); log.length = 0; localStorage.clear(); forgetContactCount();
+  // These scenarios start on the Recent tab (the page opens on Unread by default: conversations-ux.integration.mjs).
+  sessionStorage.setItem('inasuitcase_inbox_tab', 'Recent');
   store.set('Users/u1', { display_name: 'Agent', email: 'agent@example.com' });
   for (let i = 0; i < n; i++) {
     contact(i);
