@@ -99,7 +99,8 @@ describe('agency pages are wired to both backends', () => {
     assert.doesNotMatch(tasks, /sub_account_id: accountId \|\| null,/, 'an agency-page edit keeps the task in its sub-account');
     const bulk = read('src/lib/bulkActions.js');
     assert.match(bulk, /\/v1\/me\/running-bulk-actions/);
-    assert.match(bulk, /live\.items\.filter\(\(r\) => !accountOnVps\(r\.sub_account_id\)\)/);
+    // bulk actions are VPS only (Firebase is sign-in only): no Firestore BulkAction reads at all
+    assert.doesNotMatch(bulk, /firebase\/firestore|onSnapshot|httpsCallable/);
     const crud = read('src/lib/firestoreCrud.js');
     assert.match(crud, /export const _updateDoc = async \(coll, id, data, \{ accountId = null \} = \{\}\)/);
     assert.match(crud, /export const _deleteDoc = async \(coll, id, \{ accountId = null \} = \{\}\)/);

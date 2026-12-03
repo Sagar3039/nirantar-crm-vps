@@ -174,9 +174,10 @@ await unmount();
 // ---- Running bulk actions (header) -------------------------------------------------------------------------------------------------
 await mount('/', '/', h(RunningBulkIndicator));
 const indicator = document.querySelector('[aria-label^="Bulk actions running"]');
-check('running bulk: Firestore record + VPS job, stale copy left out', indicator?.getAttribute('aria-label') === 'Bulk actions running: 2', indicator?.getAttribute('aria-label') || 'no indicator');
+// Bulk actions are VPS only (Firebase is sign-in only): the Firestore record and its stale copy are not read any more
+check('running bulk: the VPS job only (no Firestore read)', indicator?.getAttribute('aria-label') === 'Bulk actions running: 1', indicator?.getAttribute('aria-label') || 'no indicator');
 if (indicator) await click(indicator);
-check('running bulk: lists both', text().includes('FS import') && text().includes('VPS bulk delete') && !text().includes('Stale bulk'), text().slice(0, 800));
+check('running bulk: lists the VPS job', !text().includes('FS import') && text().includes('VPS bulk delete') && !text().includes('Stale bulk'), text().slice(0, 800));
 await unmount();
 
 check('no React errors or unhandled rejections', errors.length === 0, errors.join(' | '));

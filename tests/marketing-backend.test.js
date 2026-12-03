@@ -43,8 +43,10 @@ test("every Media Storage / bulk email / campaign data path goes through the rou
   assert.match(media, /export const mediaCall = \(accountId, action, data = \{\}\) => \{\s+if \(accountId && usesPgMarketing\(accountId\)\)/);
   assert.match(read("src/components/marketing/media/useMediaLibrary.js"), /if \(usesPgMarketing\(accountId\)\) \{\s+\/\/[^\n]*\n\s+return pgWatchMedia\(/);
   const bulk = read("src/lib/bulkMessagingApi.js");
-  assert.match(bulk, /payload\?\.channel === "email" && usesPgMarketing\(payload\.accountId\) \? pgStartBulkEmail\(payload\)/);
-  assert.match(bulk, /usesPgMarketing\(payload\?\.accountId\) \? pgSendBulkTestEmail\(payload\)/);
+  // bulk messaging is VPS only (Firebase is sign-in only): email goes to the VPS API, no callable fallback
+  assert.match(bulk, /payload\?\.channel === "email"\s*\? pgStartBulkEmail\(payload\)/);
+  assert.match(bulk, /export const sendBulkTestEmail = \(payload\) => pgSendBulkTestEmail\(payload\)/);
+  assert.doesNotMatch(bulk, /httpsCallable|firebase\//);
   const view = read("src/components/marketing/CampaignsManagementView.jsx");
   for (const call of ["pgListCampaigns", "pgListEmailTemplates", "pgCreateCampaign", "pgDispatchCampaign", "pgUpdateCampaign", "pgSendCampaignTest", "pgDeleteCampaign"]) assert.ok(view.includes(`${call}(accountId`), call);
   assert.match(read("src/components/marketing/CampaignEditorDialog.jsx"), /if \(usesPgMarketing\(accountId\)\) \{/);
@@ -52,6 +54,8 @@ test("every Media Storage / bulk email / campaign data path goes through the rou
   const tpl = read("src/components/marketing/EmailTemplatesView.jsx");
   for (const call of ["pgListEmailTemplates", "pgSendTemplateTest", "pgCreateEmailTemplate", "pgDeleteEmailTemplate", "pgUpdateEmailTemplate"]) assert.ok(tpl.includes(`${call}(accountId`), call);
   const modal = read("src/components/contacts/BulkEmailModal.jsx");
-  assert.match(modal, /onVps \? pgListEmailTemplates\(accountId\)/);
-  assert.match(modal, /useConnectedMailboxes\(\{ enabled: open && !onVps \}\)/);
+  assert.match(modal, /const templatesOf = pgListEmailTemplates\(accountId\)/);
+  // the bulk email dialog offers no Gmail / Outlook mailbox (the VPS sends bulk email through SES) and reads no Firestore
+  assert.match(modal, /const mailboxes = NO_MAILBOXES;/);
+  assert.doesNotMatch(modal, /firebase\/firestore|useConnectedMailboxes/);
 });

@@ -1,52 +1,78 @@
-import { httpsCallable } from "@/lib/callable";
-import { functions } from "@/lib/firebase";
-import { uploadConversationAttachment } from "@/lib/conversationMessaging";
+/**
+ * Bulk SMS / WhatsApp / email on the VPS API only (Firebase is used for sign-in alone: no Firestore, no Storage, no
+ * callables here). server/src/conversations/bulk.js (SMS / WhatsApp), server/src/email/routes.js (email),
+ * server/src/app.js (contacts jobs). Every sub-account is a VPS sub-account.
+ */
 import { pgCancelJob } from "@/lib/contactsApi";
 import { isPgJobId } from "@/lib/contactsWriteModel";
-import { pgControlBulkEmail, pgSendBulkTestEmail, pgStartBulkEmail, usesPgMarketing } from "@/lib/marketingApi";
+import { ensureFilesSession, pgControlBulkEmail, pgSendBulkTestEmail, pgStartBulkEmail, pgUploadFile } from "@/lib/marketingApi";
 import { appsRequest } from "@/lib/appsApi";
-import { backendEnv } from "@/lib/backendEnv";
-import { bulkMessagingRoute } from "@/lib/messagingApiModel";
 
-const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
+const acc = (accountId) => `/v1/accounts/${encodeURIComponent(accountId)}`;
+const OPS = ["pause", "resume", "run_now", "cancel", "retry_failed", "update_schedule"];
 
 /**
  * Creates a bulk SMS / WhatsApp / email job (payload: buildBulkMessagePayload in src/lib/bulkMessagingModel.js). The
- * server checks the consent, the action name, the schedule and every contact, then runs it now, at a time or in drip
- * mode. Bulk EMAIL of a sub-account on the VPS (VITE_MARKETING_BACKEND=postgres) goes to its API.
+ * server checks the consent, the action name, the schedule and every contact (ids, or the list's filter `spec` for
+ * "Select all N"), then runs it now, at a time or in drip mode.
  */
-// bulk SMS / WhatsApp of a sub-account whose conversations are on PostgreSQL (src/lib/messagingApiModel.js)
-const startTextBulk = (payload) => {
-  const vps = bulkMessagingRoute(payload, backendEnv);
-  return vps ? appsRequest("POST", vps, payload) : call("startBulkMessage", payload);
-};
-export const startBulkMessage = (payload) => (payload?.channel === "email" && usesPgMarketing(payload.accountId) ? pgStartBulkEmail(payload) : startTextBulk(payload));
+export const startBulkMessage = (payload) => (payload?.channel === "email"
+  ? pgStartBulkEmail(payload)
+  : appsRequest("POST", `${acc(payload.accountId)}/messaging/bulk`, payload));
+
 /**
- * op: "pause" | "resume" | "run_now" | "cancel" | "update_schedule" (extra: { schedule } - only while paused).
- * Contacts jobs: cancel; pause / resume / run_now / update_schedule when they run on a schedule.
+ * op: "pause" | "resume" | "run_now" | "cancel" | "retry_failed" | "update_schedule" (extra: { schedule }, only while
+ * paused). A bulk SMS / WhatsApp job, else a bulk email job,
+ * else a contacts job (cancel only). Every job is a VPS server job ("job_..." id).
  */
 export async function controlBulkAction(accountId, actionId, op, extra = {}) {
-  // A server job of a sub-account on PostgreSQL (src/lib/pgJobs.js): cancel; bulk email jobs also pause / resume / run now.
-  if (isPgJobId(actionId)) {
-    if (bulkMessagingRoute({ channel: "sms", accountId }, backendEnv) && ["pause", "resume", "run_now", "cancel"].includes(op)) {
-      try {
-        return await appsRequest("POST", `/v1/accounts/${encodeURIComponent(accountId)}/messaging/bulk/${encodeURIComponent(actionId)}/control`, { op });
-      } catch (err) {
-        if (err?.status !== 404) throw err; // not a bulk SMS / WhatsApp job
-      }
+  if (!isPgJobId(actionId)) throw new Error("This bulk action ran before the move to the new servers and can no longer be changed.");
+  if (OPS.includes(op)) {
+    try {
+      return await appsRequest("POST", `${acc(accountId)}/messaging/bulk/${encodeURIComponent(actionId)}/control`, { op, ...extra });
+    } catch (err) {
+      if (err?.status !== 404) throw err; // not a bulk SMS / WhatsApp job
     }
-    if (usesPgMarketing(accountId) && ["pause", "resume", "run_now", "cancel"].includes(op)) {
-      try {
-        return await pgControlBulkEmail(accountId, actionId, op);
-      } catch (err) {
-        if (err?.status !== 404) throw err; // not a bulk email job: a contacts job
-      }
+    try {
+      return await pgControlBulkEmail(accountId, actionId, op, extra);
+    } catch (err) {
+      if (err?.status !== 404) throw err; // not a bulk email job: a contacts job
     }
-    if (op !== "cancel") throw new Error("Only Cancel is available for this bulk action.");
-    return pgCancelJob(accountId, actionId);
   }
-  return call("controlBulkAction", { accountId, actionId, op, ...extra });
+  if (op !== "cancel") throw new Error("Only Cancel is available for this bulk action.");
+  return pgCancelJob(accountId, actionId);
 }
-export const sendBulkTestEmail = (payload) => (usesPgMarketing(payload?.accountId) ? pgSendBulkTestEmail(payload) : call("sendBulkTestEmail", payload));
-/** A file for a bulk SMS / WhatsApp (MMS): uploaded to this sub-account's conversation files. */
-export const uploadBulkAttachment = (accountId, file) => uploadConversationAttachment(accountId, "bulk", file);
+
+export const sendBulkTestEmail = (payload) => pgSendBulkTestEmail(payload);
+
+/** Kept for the dialogs: every sub-account's bulk messaging is on the VPS. */
+export const bulkOnVps = (accountId) => Boolean(accountId);
+
+/**
+ * Who would get it and what the sub-account is missing, worked out on the server: { total, eligible, skipped,
+ * skippedBy, problem, max, too_many }.
+ */
+export function previewBulkMessage({ accountId, channel, contactIds = null, spec = null }) {
+  const body = spec ? { channel, spec } : { channel, contactIds };
+  return appsRequest("POST", `${acc(accountId)}/${channel === "email" ? "email" : "messaging"}/bulk/preview`, body);
+}
+
+/** One test SMS to `to` (merge tags filled in for contactId), GoHighLevel "Test SMS". */
+export const sendBulkTestSms = ({ accountId, ...body }) => appsRequest("POST", `${acc(accountId)}/messaging/bulk/test`, { channel: "sms", ...body });
+
+/** One page (500) of a bulk action's recipients, with the counts per status. */
+export function listBulkRecipients(accountId, view, { status = "", after = "" } = {}) {
+  const kind = view.type === "send_email" ? "email" : "messaging";
+  return appsRequest("GET", `${acc(accountId)}/${kind}/bulk/${encodeURIComponent(view.id)}/recipients`, undefined, { status, after });
+}
+
+/** Drip batches of a bulk message (BulkActionBatch rows). */
+export const listBulkBatches = (accountId, actionId) => appsRequest("GET", `${acc(accountId)}/messaging/bulk/${encodeURIComponent(actionId)}/batches`).then((r) => r.batches || []);
+
+/** A file for a bulk SMS / WhatsApp (MMS): the VPS file store, area conversations/bulk (the server signs it for Twilio). */
+export async function uploadBulkAttachment(accountId, file) {
+  const name = String(file.name || "file").replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file";
+  const up = await pgUploadFile(accountId, "conversations/bulk", file, undefined, { name: file.name || name, contentType: file.type || "application/octet-stream" });
+  ensureFilesSession().catch(() => {});
+  return { path: up.path, url: up.url, name: file.name || name, content_type: up.content_type || file.type || "application/octet-stream", size: up.size ?? file.size ?? 0 };
+}

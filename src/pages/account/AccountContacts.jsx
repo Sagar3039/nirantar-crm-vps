@@ -69,7 +69,8 @@ import { stripServerContactFields } from "@/lib/lastActivity";
 import { findContactsByKeys, forgetContactCount } from "@/lib/contactsData";
 import { filterContacts, sortContacts } from "@/lib/contactListLocal";
 import { serverSpec } from "@/lib/contactListQuery";
-import { fetchCompactContacts, fetchFullContacts, queryContactFacets, queryContactIds, warmContacts } from "@/lib/contactsServer";
+import { fetchFullContacts, queryContactFacets, queryContactIds, warmContacts } from "@/lib/contactsServer";
+import { browserTimeZoneName } from "@/lib/contactsApiModel";
 import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
 
@@ -652,25 +653,19 @@ export default function AccountContacts() {
   const [fetchedSelection, setFetchedSelection] = useState(null);
   useEffect(() => { setFetchedSelection(null); }, [selected]);
   const bulkContacts = fetchedSelection || selectedContacts;
+  // "Select All N": the list's filter spec (the one POST /contacts/query resolves: search, quick filters, smart list,
+  // condition groups), kept with the exact id list it produced (any change of selection drops it), so bulk SMS / email /
+  // WhatsApp send the spec and the server works the recipients out with the same filter engine.
+  const [selectAllSpec, setSelectAllSpec] = useState(null);
+  const bulkSelection = selected.length
+    ? { contactIds: selected, spec: selectAllSpec && selectAllSpec.ids === selected ? selectAllSpec.spec : null, total: selected.length }
+    : null;
 
   /** The selected contacts with the details a dialog needs (phone, email, Do Not Disturb); null when they can't be had. */
-  const loadSelectedContacts = async (max, what) => {
+  const loadSelectedContacts = async () => {
     if (selectedContacts.length === selected.length) return selectedContacts;
-    if (fetchedSelection && fetchedSelection.length) return fetchedSelection;
-    if (selected.length > max) {
-      toast.error(`${what} can include at most ${max.toLocaleString()} contacts at a time (${selected.length.toLocaleString()} are selected). Filter the list or select fewer.`);
-      return null;
-    }
-    const id = toast.loading(`Getting ${selected.length.toLocaleString()} selected contacts…`);
-    try {
-      const rows = await fetchCompactContacts(accountId, { ids: selected });
-      toast.dismiss(id);
-      setFetchedSelection(rows);
-      return rows;
-    } catch (err) {
-      toast.error(err?.message || "The selected contacts could not be loaded.", { id });
-      return null;
-    }
+    // The dialog asks the server who can receive it (bulkSelection); the rows on screen are enough for its preview.
+    return selectedContacts;
   };
 
   const toggleSelect = (id) => {
@@ -701,8 +696,11 @@ export default function AccountContacts() {
     if (selectingAll) return;
     setSelectingAll(true);
     try {
-      const { ids = [], total = 0 } = largeList.plan?.kind === "ids" ? { ids: largeList.plan.ids, total: largeList.plan.ids.length } : await queryContactIds(accountId, serverSpec(listSpec));
+      const fixed = largeList.plan?.kind === "ids";
+      const spec = fixed ? null : { ...serverSpec(listSpec), tz: browserTimeZoneName() };
+      const { ids = [], total = 0 } = fixed ? { ids: largeList.plan.ids, total: largeList.plan.ids.length } : await queryContactIds(accountId, spec);
       setSelected(ids);
+      setSelectAllSpec(spec && ids.length === total ? { ids, spec } : null);
       setSelectAllAcrossPages(true);
       if (ids.length < total) toast.warning(`The first ${ids.length.toLocaleString()} of ${total.toLocaleString()} contacts are selected.`);
     } catch (err) {
@@ -2798,7 +2796,7 @@ export default function AccountContacts() {
       />
 
       {showWhatsAppModal && (
-        <BulkWhatsAppModal accountId={accountId} contactIds={selected} contacts={bulkContacts} timeZone={bulkTimeZone} onClose={() => setShowWhatsAppModal(false)} onStarted={onWhatsAppStarted} />
+        <BulkWhatsAppModal accountId={accountId} contactIds={selected} contacts={bulkContacts} selection={bulkSelection} timeZone={bulkTimeZone} onClose={() => setShowWhatsAppModal(false)} onStarted={onWhatsAppStarted} />
       )}
 
       {/* Common Modals */}
@@ -2859,6 +2857,7 @@ export default function AccountContacts() {
         open={showBulkSmsModal}
         onClose={() => setShowBulkSmsModal(false)}
         selectedContacts={bulkContacts}
+        selection={bulkSelection}
         accountId={accountId}
         onViewActions={() => setActiveTab("Bulk Actions")}
         timeZone={bulkTimeZone}
@@ -2873,6 +2872,7 @@ export default function AccountContacts() {
         open={showBulkEmailModal}
         onClose={() => setShowBulkEmailModal(false)}
         selectedContacts={bulkContacts}
+        selection={bulkSelection}
         accountId={accountId}
         onViewActions={() => setActiveTab("Bulk Actions")}
         timeZone={bulkTimeZone}
