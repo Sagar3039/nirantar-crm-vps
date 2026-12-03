@@ -13,11 +13,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import {
   buyTwilioNumber, createTwilioSubaccount, getCallSettings, releaseTwilioNumber, saveCallSettings, saveTwilioCredentials, searchTwilioNumbers,
 } from "@/lib/twilioCredentialsService";
-import { DAYS, RING_MODES, priceLabel, routingForm, routingPatch, searchFilters } from "@/lib/phoneSystemModel";
+import { DAYS, RING_MODES, priceLabel, routingForm, routingPatch, searchFilters, searchAttempts } from "@/lib/phoneSystemModel";
+import { phoneSearchDefaults } from "@/lib/timezoneRegion";
+import { readSubAccount } from "@/lib/tenancyWrites";
 
 const input = "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink disabled:opacity-60";
 const label = "block text-[12.5px] font-medium text-ink-2";
-const COUNTRIES = [["US", "United States"], ["CA", "Canada"], ["GB", "United Kingdom"], ["AU", "Australia"], ["IN", "India"], ["AE", "UAE"], ["SG", "Singapore"], ["DE", "Germany"], ["FR", "France"]];
+const COUNTRIES = [["US", "United States"], ["CA", "Canada"], ["GB", "United Kingdom"], ["AU", "Australia"], ["IN", "India"], ["AE", "UAE"], ["SG", "Singapore"], ["DE", "Germany"], ["FR", "France"],
+  ["NZ", "New Zealand"], ["IE", "Ireland"], ["ZA", "South Africa"], ["NL", "Netherlands"], ["ES", "Spain"], ["IT", "Italy"], ["MX", "Mexico"], ["BR", "Brazil"], ["PH", "Philippines"]];
 
 /** The server may not change Twilio (TWILIO_WRITES off, or the sub-account not moved yet): say why. */
 export function TwilioChangesNote({ status }) {
@@ -86,17 +89,42 @@ export function ConnectTwilioSection({ accountId, status, canEdit, canConnectTwi
 }
 
 /** Search the Twilio inventory (country, type, area code, digits, capabilities) and buy one, with the monthly price. */
-export function BuyNumberDialog({ accountId, open, onClose, onBought }) {
+export function BuyNumberDialog({ accountId, open, onClose, onBought, timezone = null }) {
   const [f, setF] = useState({ country: "US", type: "local", area_code: "", contains: "", sms: true, voice: true, mms: false });
   const [res, setRes] = useState(null);
   const [busy, setBusy] = useState(null);
   const [pick, setPick] = useState(null);
   const [bundle, setBundle] = useState("");
+  // Country and area code start from the sub-account's time zone (its location); the person can change both.
+  const [suggested, setSuggested] = useState(null);
   useEffect(() => { if (!open) { setRes(null); setPick(null); setBundle(""); } }, [open]);
+  useEffect(() => {
+    if (!open || !accountId) return undefined;
+    let live = true;
+    const apply = (tz) => {
+      const d = phoneSearchDefaults(tz);
+      if (!live || !d.country) return;
+      setSuggested({ ...d, timezone: tz });
+      setF((p) => ({ ...p, country: COUNTRIES.some(([c]) => c === d.country) ? d.country : p.country, area_code: d.area_code }));
+    };
+    if (timezone) apply(timezone);
+    else readSubAccount(accountId).then((s) => apply(s?.timezone)).catch(() => {});
+    return () => { live = false; };
+  }, [open, accountId, timezone]);
   const search = async () => {
     setBusy("search");
     setPick(null);
-    try { setRes(await searchTwilioNumbers(accountId, searchFilters(f))); } catch (e) { toast.error(e.message || "Search failed"); } finally { setBusy(null); }
+    try {
+      let out = null;
+      for (const attempt of searchAttempts(f, suggested || {})) {
+        out = await searchTwilioNumbers(accountId, attempt);
+        if (out?.numbers?.length) {
+          if (attempt.area_code !== searchFilters(f).area_code) setF((p) => ({ ...p, area_code: attempt.area_code }));
+          break;
+        }
+      }
+      setRes(out);
+    } catch (e) { toast.error(e.message || "Search failed"); } finally { setBusy(null); }
   };
   const buy = async () => {
     if (!pick) return;
@@ -117,6 +145,11 @@ export function BuyNumberDialog({ accountId, open, onClose, onBought }) {
           <DialogTitle className="text-[15px] font-semibold text-ink">Buy a phone number</DialogTitle>
           <DialogDescription className="text-[12.5px] text-ink-3">Bought on this sub-account's Twilio account and billed by Twilio every month. It is set up to send texts and calls to the CRM straight away.</DialogDescription>
         </DialogHeader>
+        {suggested ? (
+          <p className="text-[12px] text-ink-3">
+            Suggested from this sub-account's time zone ({suggested.timezone}){suggested.region ? `: ${suggested.region}` : ""}. Change the country or area code to search elsewhere.
+          </p>
+        ) : null}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <label className={label}>Country
             <select className={`${input} mt-1`} value={f.country} onChange={set("country")} aria-label="Country">{COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>

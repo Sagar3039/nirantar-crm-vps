@@ -3,6 +3,7 @@ import { COUNTRIES, getDialCodeForCountry } from "@/utils/countries";
 import { cn } from "@/lib/utils";
 import { ChevronDown, Search } from "lucide-react";
 import { guessCountryCode, phoneExample } from "@/lib/localeDefaults";
+import { accountPhoneCountry } from "@/lib/accountPhoneCountry";
 
 // New numbers start in the viewer's country (India for Indian agencies, not the US); a pasted "+..." number still
 // picks its own country.
@@ -57,7 +58,8 @@ const SORTED_COUNTRIES = (() => {
  * Props:
  * - value: string (e.g. "+91 9876543210", "+1 (555) 000-0000", or "9876543210")
  * - onChange: (e: { target: { value: string, name: string } }, rawValue: string) => void
- * - defaultCountry: string (e.g. "US" or "IN"; default: the viewer's country, see localeDefaults.guessCountryCode)
+ * - defaultCountry: string (e.g. "US" or "IN"; default: the open sub-account's country (its time zone,
+ *   src/lib/accountPhoneCountry.js), else the viewer's country, see localeDefaults.guessCountryCode)
  * - placeholder: string (default: an example number for the selected country, e.g. "98765 43210" for India)
  * - disabled: boolean
  * - required: boolean
@@ -70,7 +72,7 @@ const SORTED_COUNTRIES = (() => {
 export default function PhoneInput({
   value = "",
   onChange,
-  defaultCountry = DEFAULT_COUNTRY,
+  defaultCountry: defaultCountryProp,
   placeholder,
   disabled = false,
   required = false,
@@ -81,6 +83,7 @@ export default function PhoneInput({
   size = "md",
   autoFocus = false,
 }) {
+  const defaultCountry = defaultCountryProp || accountPhoneCountry() || DEFAULT_COUNTRY;
   // Parse initial country and national number from value
   const parseValue = (val) => {
     if (!val || typeof val !== "string") {
