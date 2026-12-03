@@ -30,6 +30,7 @@ The page tests are in `npm run test:pages`:
 - `opportunities-vps.integration.mjs` (20 checks)
 - `calendars-vps.integration.mjs` (13 checks)
 - `dashboard-vps.integration.mjs` (10 checks)
+- `crm-large-vps.integration.mjs` (8 checks): 5,000 contacts and 2,500 tasks. The dashboard and the Tasks tab show exact numbers without downloading any list.
 
 The older page tests (`opportunities-board`, `opportunity-server-jobs` and `calendars`) were ported to the same harness. Each one also checks that the page never reads or writes the Firestore fake.
 
