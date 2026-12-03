@@ -143,7 +143,7 @@ async function createFromContacts(tx, job, contactIds) {
     const owner = p.restricted_uid ? { owner_id: p.restricted_uid, owner_name: p.owner_name || null } : p.owner_id ? { owner_id: p.owner_id, owner_name: p.owner_name } : {};
     const row = await deals.insertDeal(tx, {
       accountId: job.sub_account_id, agencyId: job.agency_id, actorUid: actorUid(job), pipeline, currency: p.currency,
-      input: { patch: { title: `${name} Opportunity`, value: Number(p.value) || 0, pipeline_id: pipeline.id, ...(p.stage_id ? { stage_id: p.stage_id } : {}), status: "open", source: p.source || null, ...owner,
+      input: { patch: { title: `${name} Opportunity`, value: Number(p.value) || 0, pipeline_id: pipeline.id, ...(stageIdOf(pipeline, p) ? { stage_id: stageIdOf(pipeline, p) } : {}), status: "open", source: p.source || null, ...owner,
         contact_id: c.id, contact_name: name, contact_email: c.email, contact_phone: c.phone, contact_company: c.company_name }, extra: {}, merges: {} },
       meta: { id: hashId("bj", job.id, c.id), createdBy: job.created_by_uid, createdVia: "bulk", bulkActionId: job.id },
     });
@@ -211,6 +211,13 @@ async function afterStageMove(tx, job) {
 }
 
 /** Deal fields an import row may set (importJob.js PATCH_KEYS). */
+/** The stage a "create from contacts" job asks for: its id, else a stage of that name in the pipeline (API callers). */
+function stageIdOf(pipeline, p) {
+  if (p.stage_id) return p.stage_id;
+  const name = String(p.stage || "").trim().toLowerCase();
+  return name ? (pipeline?.stages || []).find((st) => String(st?.name || "").trim().toLowerCase() === name)?.id || null : null;
+}
+
 const IMPORT_KEYS = ["title", "value", "currency", "pipeline_id", "stage_id", "stage", "status", "probability", "close_date", "owner_id", "owner_name", "lost_reason", "lost_note", "source", "tags", "custom_fields", "contact_name", "contact_email", "contact_phone", "contact_company", "follower_ids", "follower_names"];
 const pickKeys = (o, keys) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => keys.includes(k) && v !== undefined));
 

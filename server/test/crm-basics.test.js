@@ -12,6 +12,7 @@ import { seedTenancy } from "./helpers/tenancy.js";
 import { buildApp } from "../src/app.js";
 import { createWorker } from "../src/events/worker.js";
 import { workflowHandlers } from "../src/workflows/handler.js";
+import { createJobRunner } from "../src/jobs/runner.js";
 
 let db;
 let app;
@@ -60,6 +61,15 @@ describe("opportunities: workflows, stage filter, followers", () => {
     await pump();
     const runs = await q("SELECT automation_id, trigger_type, contact_id FROM automation_runs WHERE automation_id = ANY($1::text[]) ORDER BY trigger_type", [[stageWf.id, wonWf.id]]);
     assert.deepEqual(runs.map((r) => [r.automation_id, r.trigger_type, r.contact_id]), [[stageWf.id, "opportunity_stage_changed", c.id], [wonWf.id, "opportunity_status_changed", c.id]]);
+  });
+
+  test("create opportunities from contacts: the stage may be named instead of given by id (API callers)", async () => {
+    const c = (await ok("POST", "/v1/accounts/S1/contacts", { first_name: "Staged" }, "agencyOwner", 201)).contact;
+    const job = await ok("POST", "/v1/accounts/S1/jobs/opportunities", { op: "create_from_contacts", contactIds: [c.id], params: { pipeline_id: "S1_cold", stage: "contacted", value: 5 } }, "agencyOwner", 201);
+    const runner = createJobRunner({ pool: db.pool, chunkSize: 10, leaseMs: 30000 });
+    while ((await runner.runOnce()) > 0);
+    const rows = await q("SELECT stage_id FROM deals WHERE contact_id = $1", [c.id]);
+    assert.deepEqual(rows.map((r) => r.stage_id), ["cold_contacted"], JSON.stringify(job));
   });
 
   test("the list filters by stage (board Filters > Stage)", async () => {

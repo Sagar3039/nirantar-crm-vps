@@ -522,7 +522,7 @@ export function opportunityRoutes(api, { pool, guard, HttpError }) {
     if (b.op === "create_from_contacts") {
       const ids = idList(b.contactIds || b.ids, "contactIds", MAX_JOB_IDS);
       items = { ids };
-      params = { ...params, pipeline_id: p.pipeline_id ? String(p.pipeline_id) : null, stage_id: p.stage_id ? String(p.stage_id) : null, value: Number(p.value) || 0, owner_id: p.owner_id ? String(p.owner_id) : null, owner_name: p.owner_name ? String(p.owner_name).slice(0, 200) : null, source: p.source ? String(p.source).slice(0, 200) : null };
+      params = { ...params, pipeline_id: p.pipeline_id ? String(p.pipeline_id) : null, stage_id: p.stage_id ? String(p.stage_id) : null, stage: p.stage ? String(p.stage).slice(0, 200) : null, value: Number(p.value) || 0, owner_id: p.owner_id ? String(p.owner_id) : null, owner_name: p.owner_name ? String(p.owner_name).slice(0, 200) : null, source: p.source ? String(p.source).slice(0, 200) : null };
       title = `Create opportunities for ${plural(ids.length, "contact", "contacts")}`;
     } else {
       if (b.ids) items = { ids: idList(b.ids, "ids", MAX_JOB_IDS) };

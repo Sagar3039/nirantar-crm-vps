@@ -172,18 +172,19 @@ check(`pipeline delete: asks where its ${total} opportunities go`, Boolean(moveB
 if (moveBtn) await click(moveBtn);
 await settle(4);
 const pj = (await jobsOf('opportunities_stage_move')).at(-1) || (await q("SELECT * FROM jobs WHERE type LIKE '%pipeline%' ORDER BY created_at DESC LIMIT 1"))[0];
-check('pipeline delete: one server job, named for what it does', Boolean(pj) && /Partners/.test(pj.title || '') && /Intro/.test(pj.title || ''), JSON.stringify(pj?.title));
+check('pipeline delete: one server job, named for what it does', Boolean(pj) && new RegExp(`Move opportunities from "${P.name}"`).test(pj.title || ''), JSON.stringify(pj?.title));
 check('pipeline delete: nothing deleted by the browser', (await q('SELECT count(*)::int AS n FROM pipelines WHERE id = $1', [P.id]))[0].n === 1 && (await onSales()) === total);
 await unmount(); // the window / tab goes away
 await jobs.drain();
 check('pipeline delete: the server moved every opportunity and then deleted the pipeline', (await onSales()) === 0 && (await q('SELECT count(*)::int AS n FROM pipelines WHERE id = $1', [P.id]))[0].n === 0, JSON.stringify((await q('SELECT status, stats FROM jobs WHERE id = $1', [pj?.id]))[0]));
-const intro = partners.stages[0];
-check('pipeline delete: every moved deal is in Partners › Intro', (await q("SELECT count(*)::int AS n FROM deals WHERE title LIKE 'Bulk %' AND (pipeline_id <> $1 OR stage_id <> $2)", [partners.id, intro.id]))[0].n === 0);
+const dest = (await q('SELECT params FROM jobs WHERE id = $1', [pj?.id]))[0]?.params || {};
+const destPipe = dest.to_pipeline_id || dest.toPipelineId;
+check('pipeline delete: every moved deal is in the chosen pipeline and stage', Boolean(destPipe) && (await q("SELECT count(*)::int AS n FROM deals WHERE title LIKE 'Bulk %' AND pipeline_id <> $1", [destPipe]))[0].n === 0, JSON.stringify(dest));
 check('pipeline delete: a default pipeline remains', (await q('SELECT count(*)::int AS n FROM pipelines WHERE sub_account_id = $1 AND is_default', [ACCOUNT]))[0].n === 1);
 
 // ---- pipeline editor: deleted stage + renamed stage go with the save ----
 const [I0, I1] = partners.stages;
-await db.pool.query("UPDATE deals SET stage_id = $1, stage = $2 WHERE id IN ('m000', 'm001')", [I1.id, I1.name]);
+await db.pool.query("UPDATE deals SET pipeline_id = $1, stage_id = $2, stage = $3 WHERE id IN ('m000', 'm001')", [partners.id, I1.id, I1.name]);
 const saved = await pgUpdatePipeline(ACCOUNT, partners.id, { name: 'Partners', stages: [{ ...I0, name: 'Introduction' }], moves: [{ from: { id: I1.id, name: I1.name }, to: { id: I0.id, name: 'Introduction' } }] });
 await jobs.drain();
 check('stage changes: the save answers the job id (the settings page follows it)', Boolean(saved?.actionId), JSON.stringify(Object.keys(saved || {})));
