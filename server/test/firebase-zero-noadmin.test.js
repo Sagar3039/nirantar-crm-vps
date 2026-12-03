@@ -93,8 +93,8 @@ describe("disable / sessions on the VPS", () => {
   });
 
   test("the guard compares whole seconds like firebase-admin and caches per person", async () => {
-    const g = createSessionGuard(db.pool, { ttlMs: 60000 });
     await revokeSessions(db.pool, "gX", 1_700_000_000_500);
+    const g = createSessionGuard(db.pool, { ttlMs: 60000 }); // loads the table at once (revokeNow drops it in the app)
     assert.ok(await g.check({ uid: "gX", auth_time: 1_699_999_999 }));
     assert.equal(await g.check({ uid: "gX", auth_time: 1_700_000_000 }), null);
     assert.equal(await g.check({ uid: "neverRevoked", auth_time: 1 }), null);
