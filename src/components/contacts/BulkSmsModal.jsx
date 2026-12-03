@@ -5,10 +5,11 @@ import { Eye, EyeOff, Info, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { scopedList } from "@/lib/accountDocs";
 import { callConversations } from "@/lib/conversationsApi";
-import { startBulkMessage, uploadBulkAttachment } from "@/lib/bulkMessagingApi";
+import { bulkOnVps, sendBulkTestSms, startBulkMessage, uploadBulkAttachment } from "@/lib/bulkMessagingApi";
+import { useBulkPreview } from "@/components/bulk/useBulkPreview";
 import { useSubAccountTimeZone } from "@/lib/bulkActions";
 import {
-  MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_SMS_LENGTH, buildBulkMessagePayload, previewText, smsSegments, startedMessage,
+  MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_SERVER_RECIPIENTS, MAX_SMS_LENGTH, buildBulkMessagePayload, previewText, recipientSummary, smsSegments, startedMessage,
   summarizeRecipients, toCustomValues, validateBulkMessage,
 } from "@/lib/bulkMessagingModel";
 import { defaultScheduleForm } from "@/lib/bulkScheduleModel";
@@ -31,9 +32,11 @@ const LABEL = "block text-[12.5px] font-medium text-ink-2";
  * numbers, or its DLT sender headers on MSG91), SMS template, the message with media / emoji / merge tags / trigger
  * links, files (max 5 MB each), a preview for the first contact, the mode (all at once, scheduled, drip - in the
  * sub-account's time zone) and the consent confirmation. The SERVER runs the job (closing this window is safe) and
- * skips Do Not Disturb, invalid and duplicate numbers.
+ * skips Do Not Disturb, STOP opt-outs, invalid and duplicate numbers.
+ *   selection (VPS sub-accounts): { contactIds, filters, total } - "Select all N" sends the list's filter and the server
+ *   counts who can receive it (selectedContacts is then only what is on screen, for the preview); also a Test SMS.
  */
-export default function BulkSmsModal({ open, onClose, selectedContacts = [], accountId: propAccountId, onComplete, onViewActions, timeZone: knownTz = null }) {
+export default function BulkSmsModal({ open, onClose, selectedContacts = [], selection = null, accountId: propAccountId, onComplete, onViewActions, timeZone: knownTz = null }) {
   const { accountId: urlAccountId } = useParams();
   const accountId = useMemo(() => propAccountId || urlAccountId || selectedContacts.find((c) => c?.sub_account_id)?.sub_account_id || localStorage.getItem("currentAccountId") || "", [propAccountId, urlAccountId, selectedContacts]);
   const tz = useSubAccountTimeZone(open ? accountId : null, knownTz);
@@ -56,10 +59,16 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
   const [showPreview, setShowPreview] = useState(true);
   const [sending, setSending] = useState(false);
   const [tried, setTried] = useState(false);
+  const [testTo, setTestTo] = useState("");
+  const [testing, setTesting] = useState(false);
   const textareaRef = useRef(null);
   const fileRef = useRef(null);
 
-  const summary = useMemo(() => summarizeRecipients("sms", selectedContacts), [selectedContacts]);
+  const local = useMemo(() => summarizeRecipients("sms", selectedContacts), [selectedContacts]);
+  const { preview: serverView, loading: checking } = useBulkPreview({ open, accountId, channel: "sms", selection });
+  const summary = recipientSummary(local, serverView, selection);
+  const vps = Boolean(selection) && bulkOnVps(accountId, "sms");
+  const selectedCount = selection?.total ?? selectedContacts.length;
   const seg = useMemo(() => smsSegments(message), [message]);
   // India DLT: sub-accounts that send SMS through MSG91 need no Twilio number, but the text must fit an approved template.
   const sms = useSmsProvider(open ? accountId : null);
@@ -126,13 +135,28 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
     }
   };
 
-  const sample = summary.eligible[0] || selectedContacts[0] || {};
+  const sample = local.eligible[0] || selectedContacts[0] || {};
   const preview = previewText(message, sample, customValues) || "(empty message)";
-  const providerProblem = sms.isMsg91 ? (dltProblem || (attachments.length ? "MSG91 (India DLT) carries text only. Remove the attached files." : "")) : numbersError;
+  // the server's word on what this sub-account is missing (a brand-new one: "No SMS number assigned ...") wins
+  const providerProblem = sms.isMsg91 ? (dltProblem || (attachments.length ? "MSG91 (India DLT) carries text only. Remove the attached files." : "")) : (serverView?.problem || numbersError);
   const problems = validateBulkMessage({
     channel: "sms", actionName, message, attachments, consent, schedule, tz, providerProblem,
-    selectedCount: selectedContacts.length, eligibleCount: summary.eligible.length,
+    selectedCount, eligibleCount: checking ? undefined : summary.eligible, maxRecipients: vps ? MAX_SERVER_RECIPIENTS : undefined,
   });
+
+  const sendTest = async () => {
+    if (!message.trim()) return toast.error("Write the message first.");
+    if (!testTo.trim()) return toast.error("Enter the phone number to send the test to.");
+    setTesting(true);
+    try {
+      const res = await sendBulkTestSms({ accountId, to: testTo.trim(), message, from_number: !sms.isMsg91 ? senderNumber : "", contactId: sample.id || null, attachments: attachments.map((a) => (a.media_id ? { media_id: a.media_id } : { path: a.path, url: a.url, name: a.name, content_type: a.content_type, size: a.size })) });
+      toast.success(`Test SMS sent to ${res.to}.`);
+    } catch (err) {
+      toast.error(err?.message || "Could not send the test SMS.");
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const handleSend = async () => {
     setTried(true);
@@ -142,7 +166,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
       const res = await startBulkMessage(buildBulkMessagePayload({
         accountId, channel: "sms", actionName, message, consent, schedule, tz, templateId, attachments,
         fromNumber: !sms.isMsg91 ? senderNumber : "", senderHeader: sms.isMsg91 ? senderHeader : "",
-        contactIds: selectedContacts.map((c) => c.id),
+        contactIds: selection ? selection.contactIds : selectedContacts.map((c) => c.id), filters: selection?.filters || null,
       }));
       toast.success(startedMessage(res, "SMS"), { duration: 8000, ...(onViewActions ? { action: { label: "View", onClick: onViewActions } } : {}) });
       onComplete?.(res);
@@ -165,7 +189,8 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
         </div>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
-          <SelectedAvatars contacts={selectedContacts} title="Send SMS to selected contacts" summary={{ eligible: summary.eligible.length, skipped: summary.skipped.length, counts: summary.counts }} />
+          <SelectedAvatars contacts={selectedContacts} total={selectedCount} title="Send SMS to selected contacts" summary={summary} />
+          {checking && <p className="text-[12px] text-ink-3">Checking who can receive it…</p>}
 
           <ActionNameField id="bulk-sms-name" value={actionName} onChange={setActionName} disabled={sending} />
 
@@ -188,7 +213,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
                 {numbers.map((n) => <option key={n.phone_number} value={n.phone_number}>{senderLabel(n)}</option>)}
               </NativeSelect>
             )}
-            {numbersError && !sms.isMsg91 && <p role="alert" className="text-[12px] text-amber-300">{numbersError}</p>}
+            {(serverView?.problem || numbersError) && !sms.isMsg91 && <p role="alert" className="text-[12px] text-amber-300">{serverView?.problem || numbersError}</p>}
           </div>
 
           <div className="space-y-1.5">
@@ -217,7 +242,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
             </div>
             <p id="bulk-sms-count" className={cn("text-[12px] tabular-nums", message.length > MAX_SMS_LENGTH ? "text-red-400" : "text-ink-3")} aria-live="polite">
               {seg.characters} character{seg.characters === 1 ? "" : "s"} · {seg.segments} segment{seg.segments === 1 ? "" : "s"} ({seg.encoding}, {seg.perSegment} per segment)
-              {summary.eligible.length > 0 && seg.segments > 0 && ` · about ${(seg.segments * summary.eligible.length).toLocaleString("en-US")} segments in total`}
+              {summary.eligible > 0 && seg.segments > 0 && ` · about ${(seg.segments * summary.eligible).toLocaleString("en-US")} segments in total`}
             </p>
             <DltAssist accountId={accountId} text={message} onUseTemplate={(v) => { setTemplateId(""); setMessage(v); }} />
           </div>
@@ -237,7 +262,21 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
             {showPreview && <p data-testid="bulk-sms-preview" className="whitespace-pre-wrap break-words border-t border-line bg-surface-2 px-3.5 py-2.5 text-[13.5px] text-ink-2">{preview}</p>}
           </div>
 
-          <BulkScheduleFields value={schedule} onChange={setSchedule} timeZone={tz} recipientCount={summary.eligible.length} disabled={sending} idPrefix="bulk-sms" />
+          {vps && (
+            <div className="space-y-1.5">
+              <label htmlFor="bulk-sms-test" className={LABEL}>Send a test SMS</label>
+              <div className="flex gap-2">
+                <input id="bulk-sms-test" type="tel" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="+91 98765 43210" className="h-9 min-w-0 flex-1 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25" />
+                <Button type="button" variant="outline" onClick={sendTest} disabled={testing || sending || !message.trim() || !testTo.trim()} className="shrink-0">
+                  {testing && <Loader2 aria-hidden="true" className="animate-spin" />}
+                  Send test
+                </Button>
+              </div>
+              <p className="text-[11.5px] text-ink-3">Merge fields are filled in for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || "the first contact"}. Nothing is recorded on a contact.</p>
+            </div>
+          )}
+
+          <BulkScheduleFields value={schedule} onChange={setSchedule} timeZone={tz} recipientCount={summary.eligible} disabled={sending} idPrefix="bulk-sms" />
 
           <ConsentCheckbox id="bulk-sms-consent" checked={consent} onChange={setConsent} disabled={sending} />
         </div>

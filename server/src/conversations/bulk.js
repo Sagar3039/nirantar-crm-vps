@@ -32,6 +32,7 @@ import { withTx } from "../db/tx.js";
 import { newId } from "../lib/ids.js";
 import { hit } from "../lib/rateLimit.js";
 import { getContact } from "../repo/contacts.js";
+import { stableUrl } from "../files/store.js";
 import { jobDoc } from "../repo/jobs.js";
 import { getSubAccountDoc } from "../repo/tenancy.js";
 import { checkStaffBox } from "../auth/permissions.js";
@@ -315,6 +316,23 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
   }
 
   /**
+   * MMS files picked from Media Storage arrive as { media_id } (the dialog's media picker): their path and this
+   * server's link to them are filled in here, so they pass the same checks as an uploaded conversation file.
+   */
+  async function withMediaPaths(accountId, raw) {
+    if (!Array.isArray(raw) || !raw.some((a) => a?.media_id && !a?.path)) return raw;
+    const ids = raw.filter((a) => a?.media_id && !a?.path).map((a) => String(a.media_id)).slice(0, 10);
+    const { rows } = await pool.query("SELECT id, name, storage_path, content_type, size FROM media_files WHERE sub_account_id = $1 AND id = ANY ($2::text[])", [accountId, ids]);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return raw.map((a) => {
+      if (!a?.media_id || a.path) return a;
+      const f = byId.get(String(a.media_id));
+      if (!f) throw new HttpError(400, "invalid-argument", "An attached file is not in this sub-account's Media Storage (it may have been deleted).");
+      return { path: f.storage_path, url: stableUrl(cx.files || {}, f.storage_path, { absolute: true }), name: f.name, content_type: f.content_type, size: Number(f.size) || 0 };
+    });
+  }
+
+  /**
    * What the message is and who sends it: a Meta WhatsApp template, or a text (+ MMS files) through Twilio / MSG91.
    * Throws a 4xx naming exactly what the sub-account is missing (a brand-new sub-account: no number assigned ...).
    */
@@ -330,7 +348,7 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
     }
     if (content) return content;
     const message = String(d.message || "");
-    const attachments = M.cleanAttachments(d.attachments, ctx.accountId, { fileOrigins: cx.fileOrigins }).slice(0, 5);
+    const attachments = M.cleanAttachments(await withMediaPaths(ctx.accountId, d.attachments), ctx.accountId, { fileOrigins: cx.fileOrigins }).slice(0, 5);
     need(message.trim() || attachments.length || forTest === "setup", 400, "invalid-argument", "Write the message.");
     need(message.length <= 1600, 400, "invalid-argument", "Message is too long (max 1600 characters).");
     need((Array.isArray(d.attachments) ? d.attachments.length : 0) <= 5, 400, "invalid-argument", "Attach at most 5 files.");

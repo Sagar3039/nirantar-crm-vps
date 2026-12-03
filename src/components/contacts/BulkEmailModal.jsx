@@ -10,7 +10,9 @@ import { useConnectedMailboxes } from "@/hooks/useConnectedMailboxes";
 import { sendBulkTestEmail, startBulkMessage } from "@/lib/bulkMessagingApi";
 import { pgListEmailTemplates, usesPgMarketing } from "@/lib/marketingApi";
 import { useSubAccountTimeZone } from "@/lib/bulkActions";
-import { buildBulkMessagePayload, previewText, startedMessage, summarizeRecipients, toCustomValues, validateBulkMessage } from "@/lib/bulkMessagingModel";
+import { MAX_SERVER_RECIPIENTS, buildBulkMessagePayload, previewText, recipientSummary, startedMessage, summarizeRecipients, toCustomValues, validateBulkMessage } from "@/lib/bulkMessagingModel";
+import { scopedList } from "@/lib/accountDocs";
+import { useBulkPreview } from "@/components/bulk/useBulkPreview";
 import {
   LARGE_EMAIL_IMAGE_BYTES, MAX_EMAIL_ATTACHMENTS, attachmentLimitText, attachmentProblems, canAttach, emailImageHtml, emailImageProblem, toAttachment,
 } from "@/lib/emailAttachmentModel";
@@ -39,7 +41,7 @@ const templateFormat = (t) => (t.body_format === "html" ? "html" : t.body_format
  * confirmation. Every email gets an unsubscribe link and open / click tracking; unsubscribed or email-DND contacts are
  * skipped. The server runs it. Attachment rules: src/lib/emailAttachmentModel.js (what AWS SES / Outlook accept).
  */
-export default function BulkEmailModal({ open, onClose, selectedContacts = [], accountId, onComplete, onViewActions, timeZone: knownTz = null }) {
+export default function BulkEmailModal({ open, onClose, selectedContacts = [], selection = null, accountId, onComplete, onViewActions, timeZone: knownTz = null }) {
   const tz = useSubAccountTimeZone(open ? accountId : null, knownTz);
   const [actionName, setActionName] = useState("");
   const [subject, setSubject] = useState("");
@@ -68,7 +70,11 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
   const bodyRef = useRef(null);
   const uploadRef = useRef(null);
 
-  const summary = useMemo(() => summarizeRecipients("email", selectedContacts), [selectedContacts]);
+  const local = useMemo(() => summarizeRecipients("email", selectedContacts), [selectedContacts]);
+  // VPS: "Select all N" (and any selection the dialog does not hold) is counted by the server (useBulkPreview)
+  const { preview: serverView, loading: checking } = useBulkPreview({ open, accountId, channel: "email", selection: onVps ? selection : null });
+  const summary = recipientSummary(local, serverView, onVps ? selection : null);
+  const selectedCount = (onVps && selection?.total) || selectedContacts.length;
 
   useEffect(() => {
     if (!open || !accountId) return undefined;
@@ -77,7 +83,8 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
     setSchedule(defaultScheduleForm()); setConsent(false); setSending(false); setTried(false);
     let alive = true;
     if (!onVps) getEmailStatus(accountId).then((s) => alive && setEmailStatus(s)).catch(() => {});
-    const scoped = (c) => getDocs(query(collection(db, c), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
+    // Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js)
+    const scoped = (c) => (onVps ? scopedList(c, accountId) : getDocs(query(collection(db, c), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))).catch(() => []);
     const templatesOf = onVps ? pgListEmailTemplates(accountId).catch(() => []) : scoped("EmailTemplate");
     Promise.all([templatesOf, scoped("TriggerLink"), scoped("CustomValue")]).then(([t, links, values]) => {
       if (!alive) return;
@@ -88,7 +95,7 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
     return () => { alive = false; };
   }, [open, accountId, onVps]);
 
-  const sample = summary.eligible[0] || selectedContacts[0] || {};
+  const sample = local.eligible[0] || selectedContacts[0] || {};
   const renderedSubject = previewText(subject, sample, customValues) || "(no subject)";
   const renderedBody = previewText(body, sample, customValues);
   const hasMailbox = mailboxes.connections.length > 0;
@@ -96,16 +103,17 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
   const mailboxProvider = hasMailbox ? mailboxes.selectedProvider || mailboxes.connections[0].provider : null;
   const mail = emailSummary(emailStatus);
   const senderLine = hasMailbox ? `${mailboxes.selectedMailbox?.email || mailboxes.connections[0].email}` : mail.sender;
-  const providerProblem = !mailboxes.loading && !hasMailbox && mail.known && !mail.ready ? `${mail.detail} See Settings → Email Services, or connect Gmail or Outlook in Settings → Email Synchronization.` : "";
+  const providerProblem = serverView?.problem || (!mailboxes.loading && !hasMailbox && mail.known && !mail.ready ? `${mail.detail} See Settings → Email Services, or connect Gmail or Outlook in Settings → Email Synchronization.` : "");
 
   const problems = validateBulkMessage({
     channel: "email", actionName, subject, body, consent, schedule, tz, providerProblem, attachments, mailboxProvider,
-    selectedCount: selectedContacts.length, eligibleCount: summary.eligible.length,
+    selectedCount, eligibleCount: checking ? undefined : summary.eligible, maxRecipients: onVps && selection ? MAX_SERVER_RECIPIENTS : undefined,
   });
 
   const payload = () => buildBulkMessagePayload({
     accountId, channel: "email", actionName, subject, body, format, previewText: previewLine, fromName, templateId, consent, schedule, tz, attachments,
-    mailboxProvider: hasMailbox ? mailboxes.selectedProvider : null, contactIds: selectedContacts.map((c) => c.id),
+    mailboxProvider: hasMailbox ? mailboxes.selectedProvider : null,
+    contactIds: onVps && selection ? selection.contactIds : selectedContacts.map((c) => c.id), filters: onVps && selection?.filters ? selection.filters : null,
   });
 
   /** Puts text in the email where the cursor was (the picker took the focus, the textarea kept its selection). */
@@ -214,7 +222,8 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
         </div>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
-          <SelectedAvatars contacts={selectedContacts} title="Send email to selected contacts" summary={{ eligible: summary.eligible.length, skipped: summary.skipped.length, counts: summary.counts }} />
+          <SelectedAvatars contacts={selectedContacts} total={selectedCount} title="Send email to selected contacts" summary={summary} />
+          {checking && <p className="text-[12px] text-ink-3">Checking who can receive it…</p>}
 
           <ActionNameField id="bulk-email-name" value={actionName} onChange={setActionName} disabled={sending} />
 
@@ -344,7 +353,7 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
             )}
           </div>
 
-          <BulkScheduleFields value={schedule} onChange={setSchedule} timeZone={tz} recipientCount={summary.eligible.length} disabled={sending} idPrefix="bulk-email" />
+          <BulkScheduleFields value={schedule} onChange={setSchedule} timeZone={tz} recipientCount={summary.eligible} disabled={sending} idPrefix="bulk-email" />
 
           <ConsentCheckbox id="bulk-email-consent" checked={consent} onChange={setConsent} disabled={sending} />
         </div>

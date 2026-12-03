@@ -8,12 +8,15 @@ import { formatBytes } from "@/lib/conversationMessaging";
 import { cn } from "@/lib/utils";
 
 /** "Send SMS to selected contacts" with the first avatars and "+N". */
-export function SelectedAvatars({ contacts = [], title, summary }) {
-  const { shown, more } = avatarsOf(contacts, 10);
+export function SelectedAvatars({ contacts = [], title, summary, total = null }) {
+  const { shown, more: moreHeld } = avatarsOf(contacts, 10);
+  // "Select all N": the dialog holds only the rows on screen; the count is the whole selection
+  const count = Math.max(Number(total) || 0, contacts.length);
+  const more = total ? Math.max(0, count - shown.length) : moreHeld;
   return (
     <div className="space-y-2">
       <p className="text-[14px] font-medium text-ink">{title}</p>
-      <div className="flex items-center" aria-label={`${contacts.length} selected contact${contacts.length === 1 ? "" : "s"}`}>
+      <div className="flex items-center" aria-label={`${count} selected contact${count === 1 ? "" : "s"}`}>
         {shown.map((a, i) => (
           <span key={a.id} title={a.name} className={cn("-ml-1.5 grid h-8 w-8 place-items-center rounded-full border-2 border-surface-1 text-[11px] font-semibold first:ml-0", a.tone)} style={{ zIndex: 20 - i }}>
             {a.initials}
