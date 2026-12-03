@@ -1,7 +1,10 @@
 /**
  * Sign-in helpers that ran as Cloud Functions, now on the VPS (ports of functions/src/otp.js, passwordReset.js,
- * authEmail.js and auth.requestPasswordReset / revokeMySessions). Logins stay in Firebase Authentication; the VPS
- * changes them with firebase-admin (src/auth/firebaseAdmin.js) and mails through our own mail (SES).
+ * authEmail.js and auth.requestPasswordReset / revokeMySessions). Logins stay in Firebase Authentication. The VPS has
+ * NO admin credential: it uses Firebase's public REST API with the web API key (src/auth/firebaseAuthRest.js:
+ * password-reset / verify / change-email links e-mailed by Firebase) and its own state (auth_sessions for sign-out
+ * everywhere). firebase-admin (src/auth/firebaseAdmin.js) is optional: only with a key do code sign-in (custom token)
+ * and code-based reset work; without it those answer "unavailable" / reason "use_link".
  *
  *   authConfig()                                   public  { sms_enabled, email_code_enabled, needs_bootstrap }
  *   sendOtp({ phoneNumber?, countryCode?, email?, mode?, channel? })     public  texted / e-mailed sign-in code
@@ -22,6 +25,7 @@ import { createRequire } from "node:module";
 import { withTx } from "../db/tx.js";
 import * as tenancy from "../repo/tenancy.js";
 import { hit } from "../lib/rateLimit.js";
+import { revokeNow } from "../auth/sessions.js";
 import { fail, lowerTrim, nowIso, maskEmail, maskPhone, normalizePhoneNumber, usersByEmail, userByPhone, isPlatformAdmin, renderMail, EMAIL_RE, mutateUser, mutateAgency } from "./people.js";
 
 const require = createRequire(import.meta.url);
@@ -37,7 +41,7 @@ const E164 = /^\+[1-9]\d{6,14}$/;
 const sha = (s) => createHash("sha256").update(String(s)).digest("hex");
 const salted = (key, code) => sha(`${key}|${code}`);
 
-export function createSignIn({ pool, mail = null, authAdmin = null, appUrl = "", now = () => Date.now(), env = process.env, fetch: doFetch = globalThis.fetch, platformSms = null, log = () => {} }) {
+export function createSignIn({ pool, mail = null, authAdmin = null, authRest = null, appUrl = "", now = () => Date.now(), env = process.env, fetch: doFetch = globalThis.fetch, platformSms = null, log = () => {} }) {
   const link = (path) => `${String(appUrl || "").replace(/\/+$/, "")}${path}`;
   const verify = {
     sid: String(env.TWILIO_ACCOUNT_SID || "").trim(), token: String(env.TWILIO_AUTH_TOKEN || "").trim(), service: String(env.TWILIO_VERIFY_SERVICE_SID || "").trim(),
@@ -47,6 +51,12 @@ export function createSignIn({ pool, mail = null, authAdmin = null, appUrl = "",
   const mailReady = () => typeof mail === "function";
   const needAdmin = () => {
     if (!authAdmin?.enabled) throw fail("unavailable", "Sign-in with a code is not set up on this server yet. Use your password or Google.");
+  };
+  const hasAdmin = () => Boolean(authAdmin?.enabled);
+  const bearerOf = (req) => (/^Bearer\s+(.+)$/i.exec(String(req?.headers?.authorization || "")) || [])[1] || null;
+  const restFail = (err) => {
+    if (err?.code && typeof err.code === "string") throw fail(err.code === "not-found" ? "failed-precondition" : err.code, err.message);
+    throw err;
   };
   const ipOf = (req) => String(req?.ip || req?.headers?.["x-forwarded-for"] || "").split(",")[0].trim() || "unknown";
 
@@ -151,7 +161,8 @@ export function createSignIn({ pool, mail = null, authAdmin = null, appUrl = "",
       tenancy.getPlatformSetting(pool, "bootstrap").catch(() => null),
       pool.query("SELECT 1 FROM users WHERE status = 'active' AND role = 'platform_admin' LIMIT 1").then((r) => r.rows.length).catch(() => 1),
     ]);
-    return { sms_enabled: smsReady() && Boolean(authAdmin?.enabled), email_code_enabled: mailReady() && Boolean(authAdmin?.enabled), needs_bootstrap: !lock && !admins };
+    // Signing in with a code needs a custom token (admin credential): without one, only password / Google / links.
+    return { sms_enabled: smsReady() && hasAdmin(), email_code_enabled: mailReady() && hasAdmin(), needs_bootstrap: !lock && !admins, password_reset: hasAdmin() ? "code" : "link" };
   }
 
   /* ---- sessions -------------------------------------------------------------------------------------------- */
@@ -352,7 +363,7 @@ export function createSignIn({ pool, mail = null, authAdmin = null, appUrl = "",
 
   async function passwordReset(req, data = {}) {
     const action = String(data.action || "");
-    needAdmin();
+    if (!hasAdmin()) return passwordResetByLink(req, data, action);
     const ip = ipOf(req);
     if (action === "options") {
       if (!req?.uid) throw fail("unauthenticated", "You must be signed in.");
@@ -420,12 +431,49 @@ export function createSignIn({ pool, mail = null, authAdmin = null, appUrl = "",
     throw fail("invalid-argument", "Unknown action.");
   }
 
+  /**
+   * Without an admin credential a password can only be reset through Firebase's own e-mailed link
+   * (accounts:sendOobCode PASSWORD_RESET with the web API key): "start" by e-mail sends it, codes are not offered.
+   */
+  async function passwordResetByLink(req, data, action) {
+    if (action === "options") {
+      if (!req?.uid) throw fail("unauthenticated", "You must be signed in.");
+      const email = lowerTrim(req.token?.email || (await tenancy.getUserDoc(pool, req.uid))?.email);
+      return { ok: true, email: email ? maskEmail(email) : null, sms: null, link_only: true };
+    }
+    if (action === "start") {
+      const channel = parseChannel(data.channel);
+      if (channel !== "email") throw fail("failed-precondition", "Codes by text message are not available. Use your email address instead.", { reason: "use_link" });
+      await limitOrFail("pw_code_ip", ipOf(req), 15, "Too many requests from this network. Try again in a few minutes.");
+      const email = data.self ? lowerTrim(req?.token?.email) : lowerTrim(data.identifier);
+      if (data.self && !req?.uid) throw fail("unauthenticated", "You must be signed in.");
+      if (!EMAIL_RE.test(email)) throw fail("invalid-argument", "Enter your email address.");
+      await limitOrFail("pw_reset", email, 4, "Too many reset links for this email address. Try again in a few minutes.");
+      await sendResetLink(email);
+      return { ok: true, channel: "email", link: true, sentTo: data.self ? maskEmail(email) : null };
+    }
+    throw fail("failed-precondition", "Use the link in the e-mail to choose a new password.", { reason: "use_link" });
+  }
+
+  /** Firebase e-mails its own reset link. Never says whether the address has a login. */
+  async function sendResetLink(email) {
+    if (!authRest?.enabled) throw fail("unavailable", "Password reset is not available right now. Try again later.");
+    try {
+      await authRest.sendPasswordReset(email, link("/login"));
+    } catch (err) {
+      if (err?.code === "resource-exhausted") throw fail("resource-exhausted", "Too many reset links. Try again later.");
+      log(`[signIn] reset link for ${maskEmail(email)} not sent: ${err?.message || err}`);
+      throw fail("unavailable", "The reset e-mail could not be sent right now. Try again in a minute.");
+    }
+    return true;
+  }
+
   async function requestPasswordReset(req, data = {}) {
     const email = lowerTrim(data.email);
     if (email.length > 254 || !EMAIL_RE.test(email)) throw fail("invalid-argument", "Enter a valid email address.");
     await limitOrFail("pw_reset_ip", ipOf(req), 15, "Too many reset links asked for from this network. Try again in a few minutes.");
     await limitOrFail("pw_reset", email, 4, "Too many reset links for this email address. Try again in a few minutes.");
-    needAdmin();
+    if (!hasAdmin()) return { ok: true, sent: await sendResetLink(email) };
     let sent = mailReady();
     const login = await authAdmin.getUserByEmail(email).catch(() => null);
     if (login && !login.disabled) {
@@ -449,7 +497,7 @@ export function createSignIn({ pool, mail = null, authAdmin = null, appUrl = "",
 
   async function authEmail(req, data = {}) {
     if (!req?.uid) throw fail("unauthenticated", "You must be signed in.");
-    needAdmin();
+    if (!hasAdmin()) return authEmailByRest(req, data);
     const login = await authAdmin.getUser(req.uid);
     if (!login) throw fail("failed-precondition", "Finish setting up your account first.");
     const action = String(data.action || "");
@@ -499,10 +547,52 @@ export function createSignIn({ pool, mail = null, authAdmin = null, appUrl = "",
     throw fail("invalid-argument", "Unknown action.");
   }
 
+  /**
+   * The person's own login, without an admin credential: Firebase e-mails the links itself, asked for with the
+   * person's OWN ID token (accounts:sendOobCode VERIFY_EMAIL / VERIFY_AND_CHANGE_EMAIL); "verified" is the token's
+   * email_verified claim. E-mailed codes cannot mark an address verified here (reason "use_link").
+   */
+  async function authEmailByRest(req, data = {}) {
+    const action = String(data.action || "");
+    const email = lowerTrim(req.token?.email);
+    const idToken = bearerOf(req);
+    const continueUrl = typeof data.continueUrl === "string" && /^https?:\/\//.test(data.continueUrl) ? data.continueUrl : link("/login");
+    if (!authRest?.enabled && action !== "security_notice") throw fail("unavailable", "This is not available right now. Try again later.");
+    if (action === "verify_email") {
+      if (!email) throw fail("failed-precondition", "This login has no email address.");
+      if (req.token?.email_verified === true) return { ok: true, sent: false, already_verified: true };
+      await limitOrFail("verify_email", req.uid, 3, "A confirmation email was just sent. Wait a minute before asking again.");
+      await authRest.sendVerifyEmail(idToken, continueUrl).catch(restFail);
+      return { ok: true, sent: true };
+    }
+    if (action === "verify_email_code") {
+      if (req.token?.email_verified === true) return { ok: true, sent: false, verified: true, already_verified: true };
+      throw fail("failed-precondition", "Confirm your address with the link we e-mail you.", { reason: "use_link" });
+    }
+    if (action === "change_email") {
+      const next = lowerTrim(data.newEmail);
+      if (!EMAIL_RE.test(next)) throw fail("invalid-argument", "Enter a valid email address.");
+      if (!email) throw fail("failed-precondition", "This login has no email address to change.");
+      await limitOrFail("change_email", req.uid, 3, "A link was just sent. Wait a minute before asking again.");
+      await authRest.sendChangeEmail(idToken, next, continueUrl).catch(restFail);
+      await patchProfile(req.uid, { pending_email: next }).catch(() => null);
+      return { ok: true, sent: true };
+    }
+    if (action === "security_notice") {
+      if (!email) return { ok: true, sent: false };
+      await limitOrFail("security_notice", req.uid, 5);
+      const what = { password_changed: "Your password was changed.", email_changed: "The email address of your login was changed.", mfa_enabled: "Two-step verification was turned on.", mfa_disabled: "Two-step verification was turned off." }[String(data.event || "")] || "A security setting of your login was changed.";
+      const r = await sendMail(email, { subject: "Security notice", heading: "Security notice", intro: what, footer: "If this was not you, reset your password now and tell your administrator." });
+      return { ok: true, sent: r.sent };
+    }
+    throw fail("invalid-argument", "Unknown action.");
+  }
+
+  /** Sign out everywhere: tokens signed in before now are refused by the VPS (auth_sessions); no admin needed. */
   async function revokeMySessions(req) {
     if (!req?.uid) throw fail("unauthenticated", "You must be signed in.");
-    needAdmin();
-    await authAdmin.revokeTokens(req.uid);
+    await revokeNow(pool, req.uid, now());
+    if (hasAdmin()) await authAdmin.revokeTokens(req.uid).catch(() => null);
     return { ok: true };
   }
 

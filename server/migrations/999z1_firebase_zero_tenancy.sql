@@ -45,3 +45,11 @@ CREATE TABLE IF NOT EXISTS saas_signups (
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- auth_sessions: per-person session cut-off (no Firebase admin credential on the VPS). ID tokens whose auth_time is
+-- before valid_after are refused (src/auth/sessions.js): sign out everywhere, suspension, deleted login.
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  uid          text PRIMARY KEY,
+  valid_after  timestamptz NOT NULL,
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);

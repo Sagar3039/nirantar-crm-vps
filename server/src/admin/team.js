@@ -1,7 +1,9 @@
 /**
  * Team and identity writes on the VPS: ports of the functions/src/auth.js callables, with the same inputs, answers,
- * checks and audit entries. Login stays on Firebase Authentication (DECISIONS.md #9); the VPS manages the logins with
- * firebase-admin (src/auth/firebaseAdmin.js, `authAdmin`) when FIREBASE_SERVICE_ACCOUNT_JSON is set:
+ * checks and audit entries. Login stays on Firebase Authentication (DECISIONS.md #9). The VPS has NO Firebase admin
+ * credential: new people are invited (the placeholder flow below: they create their own login on our sign-up page and
+ * are linked by verified e-mail on their first token), suspension is enforced here (403 + sessions revoked,
+ * src/auth/sessions.js). Optional, only if a service-account key ever exists (src/auth/firebaseAdmin.js, `authAdmin`):
  *
  *   - With `authAdmin.enabled`, someone new gets a real login at once (owner, team member, sub-account staff): the
  *     profile is created under their Firebase uid and the invitation e-mail (our SES mail) carries a "set your
@@ -33,6 +35,7 @@ import { newId } from "../lib/ids.js";
 import { withTx } from "../db/tx.js";
 import * as tenancy from "../repo/tenancy.js";
 import { writeAudit, requestInfo } from "./audit.js";
+import { revokeNow } from "../auth/sessions.js";
 import { expandPatch, applyExpanded, PatchError } from "./settingsPatch.js";
 import {
   fail, STAFF_ROLES, VALID_ROLES, BLOCKED_STATUSES, EMAIL_RE, isPlaceholderId, newPlaceholderId, lowerTrim, nowIso, requireString,
@@ -465,7 +468,13 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     });
     const before = result._before;
     delete result._before;
-    // The login follows the profile: suspended = disabled and signed out everywhere; active again = enabled.
+    // Disabled on the VPS itself (no admin credential needed): a suspended profile gets 403 on every call
+    // (checkActiveUser) and its open sessions end (auth_sessions, src/auth/sessions.js).
+    if (status === "suspended" && before !== "suspended" && !isPlaceholderId(uid)) {
+      await revokeNow(pool, uid, now());
+      result.sessionsRevoked = true;
+    }
+    // Optional (only with a service-account key): the Firebase login itself is disabled too.
     if (status !== undefined && status !== before && authAdmin?.enabled && !isPlaceholderId(uid)) {
       try {
         await authAdmin.setDisabled(uid, status === "suspended");

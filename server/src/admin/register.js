@@ -42,6 +42,7 @@ import { notificationRoutes } from "./notifications.js";
 import { createExtras } from "./extras.js";
 import { createCustomSchema } from "./customSchema.js";
 import { sharedAuthAdmin } from "../auth/firebaseAdmin.js";
+import { createAuthRest } from "../auth/firebaseAuthRest.js";
 import { createSignIn } from "./signIn.js";
 import { createPush, messagingFromEnv } from "./push.js";
 import { createSaas } from "./saas.js";
@@ -72,8 +73,10 @@ export function adminContext(pool, config = {}, { identity = null, env = process
   const appUrl = String(env.APP_ORIGIN || config.publicBaseUrl || "").replace(/\/+$/, "");
   const now = config.clock || (() => Date.now());
   const invalidate = () => { try { identityRef.current?.clearCache?.(); } catch { /* cache only */ } };
-  // Firebase Authentication admin (src/auth/firebaseAdmin.js): logins of new owners / staff, disable, delete, links.
+  // Firebase Authentication: the public REST API with the web API key (src/auth/firebaseAuthRest.js; Firebase e-mails
+  // reset / verify links) and, only if a service-account key exists, firebase-admin (optional, src/auth/firebaseAdmin.js).
   const authAdmin = config.authAdmin !== undefined ? config.authAdmin : sharedAuthAdmin();
+  const authRest = config.authRest !== undefined ? config.authRest : createAuthRest({ apiKey: env.FIREBASE_WEB_API_KEY || undefined });
   const log = config.adminLog || ((m) => console.warn(m));
   const team = createTeam({ pool, mail, appUrl, now, invalidate, authAdmin, log });
   const backendRef = { clear: () => {} }; // the API's backend_config cache (app.js), dropped when a sub-account joins pg_accounts
@@ -83,7 +86,7 @@ export function adminContext(pool, config = {}, { identity = null, env = process
   const audit = createAuditLogs({ pool, files: mk.files, now });
   const extras = createExtras({ pool, mail, appUrl, files: mk.files, accounts, now, authAdmin });
   const schema = createCustomSchema({ pool, accounts, now });
-  const signIn = createSignIn({ pool, mail, authAdmin, appUrl, now, env, platformSms: config.platformSms || null, log });
+  const signIn = createSignIn({ pool, mail, authAdmin, authRest, appUrl, now, env, platformSms: config.platformSms || null, log });
   const push = createPush({ pool, messaging: config.pushMessaging !== undefined ? config.pushMessaging : messagingFromEnv(env), now, log });
   const saas = createSaas({ pool, accounts, now });
   const ctx = { mail, sms, appUrl, team, accounts, reports, audit, extras, schema, signIn, push, saas, authAdmin, files: mk.files, identityRef, backendRef };

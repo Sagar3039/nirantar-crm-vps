@@ -72,6 +72,7 @@ export function isAdminOf(profile, uid, accountId, subAccount) {
 export function checkActiveUser(token, profile) {
   if (!token?.uid) return deny("You must be signed in.", 401, "unauthenticated");
   if (token.chat_session || String(token.uid).startsWith("chat_")) return deny("This sign-in is for website chat only.");
+  if (profile && ["suspended", "disabled", "removed"].includes(profile.status)) return deny("This account is disabled. Ask your administrator to re-enable it.");
   if (!profile || profile.status !== "active") return deny("Your account has not been approved yet. Ask an admin to approve you from the Team page.");
   if (!ACCEPTED_ROLES.has(profile.role)) return deny("Your account has no role yet. Ask an admin to set your role from the Team page.");
   return ok;

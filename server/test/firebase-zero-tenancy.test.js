@@ -1,5 +1,6 @@
 /**
- * Firebase zero, tenancy / users / admin: what used to need Cloud Functions or Firestore now runs on the VPS with a
+ * Firebase zero, tenancy / users / admin, WITH the optional service-account key (most installs have none: see
+ * firebase-zero-noadmin.test.js). What used to need Cloud Functions or Firestore runs on the VPS with a
  * Firebase Auth admin (a fake here, src/auth/firebaseAdmin.js createFakeAuthAdmin):
  *   team logins (addTeamMember, inviteSubAccountStaff), suspend = login disabled + revoked, delete_login, purge,
  *   bootstrapFirstAdmin, authConfig, e-mailed sign-in codes -> custom token, texted codes, passwordReset (codes),
@@ -57,7 +58,7 @@ before(async () => {
   const config = {
     logger: false, streamSecret: "s", corsOrigins: [], billingMailer: null, paymentsNotify: {}, emailTransport: null, files: { dir: "", secret: "" },
     adminMailer: { async send(m) { mails.push(m); return { id: "m1" }; } }, adminSms: async () => ({ id: "sms1" }),
-    authAdmin: fake, platformSms: async (to, message) => { texts.push({ to, message }); }, pushMessaging: messaging, adminLog: () => {},
+    authAdmin: fake, authRest: null, platformSms: async (to, message) => { texts.push({ to, message }); }, pushMessaging: messaging, adminLog: () => {},
   };
   app = buildApp({ pool: db.pool, identity: identity(db.pool), hub: null, config });
 });
@@ -124,7 +125,7 @@ describe("sign-in helpers", () => {
   test("authConfig answers without a sign-in", async () => {
     const r = await call("authConfig", {});
     assert.equal(r.status, 200);
-    assert.deepEqual(Object.keys(r.json).sort(), ["email_code_enabled", "needs_bootstrap", "sms_enabled"]);
+    assert.deepEqual(Object.keys(r.json).sort(), ["email_code_enabled", "needs_bootstrap", "password_reset", "sms_enabled"]);
     assert.equal(r.json.email_code_enabled, true);
     assert.equal(r.json.sms_enabled, true);
     assert.equal(r.json.needs_bootstrap, false, "the fixtures have a platform admin");

@@ -40,6 +40,7 @@ import { core } from "../billing/core.js";
 import { createAgencyDeletion } from "../billing/accountDeletion.js";
 import { writeBuffer, signPath, diskPath, removeObject, statObject } from "../files/store.js";
 import { writeAudit, requestInfo } from "./audit.js";
+import { revokeNow } from "../auth/sessions.js";
 import { snapshotStore, NOT_ON_VPS } from "./snapshotStore.js";
 import {
   fail, activeCaller, requireAccountAccess, requireSubAccountAdmin, requireAgencyOwner, isPlatformAdmin, isAgencyOwner, isSubAccountAdmin, isAgencyOwnerOf,
@@ -846,8 +847,8 @@ export function createExtras({ pool, mail = null, appUrl = "", files = null, acc
 
   /**
    * dataRights delete_login on the VPS: the agency owner (or, with accountId, an admin of that workspace for someone
-   * who works only there) deletes a team member's login: the Firebase login (src/auth/firebaseAdmin.js, revoked first),
-   * the profile, and the ownership stamp. Never platform admins, agency owners (unless by a platform admin) or yourself.
+   * who works only there) deletes a team member: the profile and the ownership stamp go and every session is revoked
+   * (src/auth/sessions.js). The Firebase login itself is deleted only when a service-account key exists (optional). Never platform admins, agency owners (unless by a platform admin) or yourself.
    */
   async function deleteLogin(req, data = {}) {
     const targetUid = String(data.uid || "").trim();
@@ -882,9 +883,10 @@ export function createExtras({ pool, mail = null, appUrl = "", files = null, acc
       } catch (err) {
         throw fail("unavailable", `The login could not be deleted right now (${err?.message || err}). Try again in a minute.`);
       }
-    } else if (!String(targetUid).startsWith("pending_")) {
-      throw fail("unavailable", "Deleting logins is not set up on this server yet (FIREBASE_SERVICE_ACCOUNT_JSON). Remove the person from the team instead.");
     }
+    // Without an admin credential the Firebase login stays: it can no longer reach anything (no profile, sessions
+    // revoked, a new profile is never made for it by an invite it does not hold).
+    if (!String(targetUid).startsWith("pending_")) await revokeNow(pool, targetUid, now());
     await withTx(pool, actorOf(caller), async (db) => {
       await db.query("UPDATE sub_accounts SET owner_uid = NULL, updated_at = now() WHERE owner_uid = $1", [targetUid]);
       await db.query("DELETE FROM users WHERE id = $1", [targetUid]);
@@ -892,7 +894,7 @@ export function createExtras({ pool, mail = null, appUrl = "", files = null, acc
         targetType: "user", targetId: targetUid, summary: `Deleted the login of ${target.email || target.display_name || targetUid}`, metadata: { login_deleted: loginDeleted }, request: requestInfo(req) });
     });
     accounts?.invalidate?.();
-    return { ok: true, uid: targetUid, login_deleted: loginDeleted };
+    return { ok: true, uid: targetUid, login_deleted: loginDeleted, profile_deleted: true };
   }
 
   /* ---- snapshots (snapshots.js, vendored) ---- */

@@ -42,6 +42,7 @@ import { membershipsRoutes, membershipsPublicRoutes } from "./memberships/routes
 import { createFilesUrlResolver, registerFileUrlResolver } from "./lib/fileUrls.js";
 import * as filesStore from "./files/store.js";
 import { sitesConfig } from "./sites/config.js";
+import { sessionGuardFor } from "./auth/sessions.js";
 import { registerAdminApi, registerAdminPublic, adminProfileLinker } from "./admin/register.js";
 import { registerAppsApi, registerAppsPublic } from "./apps/register.js";
 import { genReqId, installHttpSecurity, logSerializers } from "./lib/httpSecurity.js";
@@ -185,6 +186,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
 
   /* ---- auth ---------------------------------------------------------------------------------------------------- */
 
+  const sessionGuard = sessionGuardFor(pool, { ttlMs: config.sessionGuardTtlMs ?? 30000 });
   async function authenticate(req) {
     const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || "");
     if (!m) throw new HttpError(401, "unauthenticated", "You must be signed in.");
@@ -194,6 +196,9 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       throw new HttpError(401, "unauthenticated", "Your sign-in has expired. Sign in again.");
     }
     req.uid = req.token.uid;
+    // Sessions revoked on the VPS (sign out everywhere, suspension, deleted login): src/auth/sessions.js
+    const revoked = await sessionGuard.check(req.token);
+    if (revoked) throw new HttpError(revoked.status, revoked.code, revoked.message);
   }
 
   /** Loads the caller's profile + the sub-account and checks `need` exactly like the Firebase version. -> ctx */

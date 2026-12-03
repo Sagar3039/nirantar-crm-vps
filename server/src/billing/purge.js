@@ -11,13 +11,14 @@
  * disk go too, the Firebase storagePrefixes: accounts/<id>/, exports/<id>/, support/<id>/.
  *
  * Who calls it: src/billing/accountDeletion.js (the deletion sweep: grace checked, audited, dry run unless
- * BILLING_PURGE=on). The Firebase Auth logins of the people removed are deleted with firebase-admin
- * (src/auth/firebaseAdmin.js) when the server has the credential; any that could not be deleted are returned as
- * auth_logins_left.
+ * BILLING_PURGE=on). The people removed lose their VPS rows and every session (auth_sessions). Their Firebase Auth
+ * logins stay (the VPS has no admin credential; such a login reaches no data any more) and are returned as
+ * auth_logins_left; with an optional service-account key they are deleted too.
  */
 import { rm } from "node:fs/promises";
 import { diskPath } from "../files/store.js";
 import { sharedAuthAdmin } from "../auth/firebaseAdmin.js";
+import { revokeNow } from "../auth/sessions.js";
 
 const KEEP = new Set(["billing_accounts", "billing_config", "usage_events", "billing_usage", "wallet_transactions", "billing_invoices", "billing_number_series",
   "billing_events", "billing_notices", "payment_webhook_events", "audit_log", "audit_entries", "outbox", "outbox_deliveries", "import_doc_versions", "schema_migrations"]);
@@ -147,6 +148,7 @@ export async function purgeAgency(pool, agencyId, { log = () => {}, files = null
     if (eraseLogin) await eraseLogin(u.id);
     await pool.query("DELETE FROM users WHERE id = $1", [u.id]);
     let loginGone = String(u.id).startsWith("pending_"); // a placeholder never had a login
+    if (!loginGone) await revokeNow(pool, u.id).catch(() => null); // open sessions end now (no admin credential needed)
     if (!loginGone && authAdmin?.enabled) {
       try {
         await authAdmin.revokeTokens(u.id);
