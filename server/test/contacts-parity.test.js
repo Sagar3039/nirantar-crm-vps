@@ -96,17 +96,7 @@ describe("contact detail fields", () => {
   });
 });
 
-describe("list helpers: Select all ids, owner / follower pickers", () => {
-  test("ids of the whole filtered list, tenant scoped", async () => {
-    const a = await make({ first_name: "IdA", tags: ["ids-x"] });
-    const b = await make({ first_name: "IdB", tags: ["ids-x"] });
-    await make({ first_name: "IdC" });
-    const r = await ok("GET", "/v1/accounts/S1/contacts/ids?tag=ids-x");
-    assert.deepEqual(r.ids.sort(), [a.id, b.id].sort());
-    assert.equal(r.total, 2);
-    assert.equal(r.truncated, false);
-    assert.equal((await ok("GET", "/v1/accounts/S2/contacts/ids?tag=ids-x", undefined, "otherOwner")).ids.length, 0);
-  });
+describe("owner / follower pickers", () => {
   test("assignees: active people with access to the sub-account, any team member may read", async () => {
     await db.pool.query("UPDATE users SET full_name = 'Sam Staff', email = 'sam@example.test' WHERE id = 'staff'");
     const r = await ok("GET", "/v1/accounts/S1/assignees", undefined, "staff");

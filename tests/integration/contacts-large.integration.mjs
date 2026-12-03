@@ -202,7 +202,11 @@ await click(btn('Select All 8,000'), 'Select All', 20);
 await until(() => text(document.body).includes('8,000 selected'), 60);
 check('Select All selects all 8,000 from the server (ids only)', text(document.body).includes('8,000 selected') && queries('ids').length >= 1, JSON.stringify(queries().map((r) => r.body.action)));
 await click(btn('Send Email'), 'Send Email', 15);
-check('a bulk email to more than 5,000 says the limit instead of failing later', toasts.list.some((t) => /at most 5,000/.test(t.message)), JSON.stringify(toasts.list.slice(-2)));
+// the server works the recipients out itself (bulk audience on the contacts filter engine): the dialog opens for all
+// 8,000 and asks the real API who can receive it, by the list's filter spec
+const preview = vps.requests.filter((r) => r.path === '/v1/accounts/S1/email/bulk/preview').at(-1);
+check('a bulk email to all 8,000: the dialog opens and the server previews it by the list spec', Boolean(document.querySelector('[role="dialog"]')) && Boolean(preview?.body?.spec) && !toasts.list.some((t) => /at most 5,000/.test(t.message)), JSON.stringify({ preview: preview?.body && Object.keys(preview.body), toasts: toasts.list.slice(-2) }));
+await click([...document.querySelectorAll('[role="dialog"] button')].find((b) => text(b).trim() === 'Cancel'), 'close the email dialog', 6);
 await click([...document.querySelectorAll('button')].find((b) => text(b).trim() === 'Delete' || b.getAttribute('aria-label') === 'Delete'), 'Delete', 6);
 const confirmDelete = [...document.querySelectorAll('[role="dialog"] button, [role="alertdialog"] button')].find((b) => /^Delete/.test(text(b).trim()));
 const typed = document.querySelector('[role="dialog"] input[type="text"], [role="alertdialog"] input');

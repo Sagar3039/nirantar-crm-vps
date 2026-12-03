@@ -543,8 +543,8 @@ const isBlank = (v) => v === undefined || v === null || (typeof v === "string" &
 /**
  * An import row without the server-kept last activity (last_activity_at / last_activity_type: only the server writes
  * them, firestore.rules refuses them from a browser). A file that carries one ("Last Activity At" column) keeps its
- * date as the legacy `last_activity`, which the lists read for contacts with no recorded activity yet and the
- * backfill folds in.
+ * date as the legacy `last_activity` (kept as data only: "Last activity" shows messages and calls, so a freshly
+ * imported contact shows it blank).
  */
 export function importRowFields(row) {
   if (!row || typeof row !== "object") return row;

@@ -130,7 +130,7 @@ describe("send and sign (vendored functions/src/documents)", () => {
     assert.equal((await call("documentSend", { documentId: id, origin: "https://crm.example.test" }, "staff")).statusCode, 409);
     assert.equal((await call("documentSend", { documentId: id, origin: "https://crm.example.test" }, "docNoRecord")).statusCode, 403);
     const contact = (await db.pool.query("SELECT last_activity_type FROM contacts WHERE id = 'c1'")).rows[0];
-    assert.equal(contact.last_activity_type, "document");
+    assert.notEqual(contact.last_activity_type, "document", "a document event is not last activity (only messages and calls)");
   });
 
   test("public page: view, bad tokens, sign with a drawn signature -> completed, invoice, final copy", async () => {

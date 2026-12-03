@@ -28,14 +28,14 @@ import { auth } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import { listScoped } from "@/lib/tenantScope";
-import { loadScopedContacts, newestScopedActivities, newestScopedContacts, searchScopedContacts } from "@/lib/scopedContacts";
+import { loadScopedContacts, newestScopedContacts, searchScopedContacts } from "@/lib/scopedContacts";
 import { totalLabel } from "@/lib/accountStatsModel";
 import { matchesSmartList } from "@/lib/smartListFilter";
 import {
   CONTACT_SORT_OPTIONS, CONTACT_STATUSES, EMPTY_CONTACT_FILTERS, countActiveContactFilters, contactTagOptions,
   filterContacts, sortContacts,
 } from "@/lib/contactListModel";
-import { stripServerContactFields, toMillis } from "@/lib/lastActivity";
+import { stripServerContactFields } from "@/lib/lastActivity";
 import LastActivityCell from "@/components/contacts/LastActivityCell";
 import { formatDateTimeInZone, resolveTimeZone, timeZoneAbbr } from "@/lib/localeDefaults";
 import useAgencyBranding from "@/components/settings/agency/useAgencyBranding";
@@ -147,31 +147,14 @@ export default function ContactsTab() {
   const load = async () => {
     setLoading(true);
     try {
-      const [res, slData, acts] = await Promise.all([
+      const [res, slData] = await Promise.all([
         loadScopedContacts({ preview: LIST_MAX }),
-        _listDocs("SmartList", "-created_at", 50),
-        newestScopedActivities(1000).catch(() => [])
+        _listDocs("SmartList", "-created_at", 50)
       ]);
       const data = [...res.contacts].sort(newestFirst);
       setListInfo({ total: res.total, complete: res.complete, loaded: data.length });
-      const actMap = {};
-      for (const a of (acts || [])) {
-        if (!a.contact_id) continue;
-        const at = a.created_date || a.created_at || a.timestamp || a.date;
-        const t = toMillis(at);
-        if (!t) continue;
-        const cur = actMap[a.contact_id];
-        if (!cur || t > cur.ms) {
-          actMap[a.contact_id] = { at, type: a.type || "note", ms: t };
-        }
-      }
-      const enriched = (data || []).map(c => {
-        const act = actMap[c.id];
-        if (act && (!c.last_activity_at || act.ms > (toMillis(c.last_activity_at) || 0))) {
-          return { ...c, last_activity_at: act.at, last_activity_type: act.type };
-        }
-        return c;
-      });
+      // Last Activity is the server's last_activity_at only (messages and calls): never patched from other activity rows.
+      const enriched = data;
       setContacts(enriched);
       setSmartLists(slData || []);
     } catch (err) {

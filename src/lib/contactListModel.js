@@ -1,7 +1,7 @@
 /**
  * Sorting and quick filters for contact tables (the agency-wide Contacts page). Same field meanings as the
  * sub-account Contacts page and smart lists: "created" is created_date / created_at, "last activity" is the
- * server-kept last_activity_at, with the legacy fields for older contacts (see lastActivity.js).
+ * server-kept last_activity_at only (messages and calls; blank when none, see lastActivity.js).
  *
  * Pure: importable from Node tests.
  */

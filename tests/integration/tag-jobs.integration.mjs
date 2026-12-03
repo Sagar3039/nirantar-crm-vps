@@ -45,6 +45,12 @@ const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
+// Bulk jobs and Bulk Actions are VPS only (Firebase is sign-in only): the in-memory server answers through a fake VPS API
+const { backendEnv: vpsBackendEnv } = await server.ssrLoadModule('/src/lib/backendEnv.js');
+const { effectiveEnv: vpsEffectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
+const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
+installVpsFakeApi({ mock, backendEnv: vpsBackendEnv, effectiveEnv: vpsEffectiveEnv, accounts: [] });
+(await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 const { toasts } = await server.ssrLoadModule(SONNER);
 const { connectServerJobs } = await import('./server-jobs-bridge.mjs');
 const serverJobs = connectServerJobs(mock, { uid: 'u1' });
@@ -66,7 +72,8 @@ const typeInto = async (el, value) => {
   await act(async () => { setter.call(el, value); el.dispatchEvent(new w.Event('input', { bubbles: true })); });
   await settle(3);
 };
-const idle = async () => { await act(async () => { await serverJobs.idle(); }); await settle(12); };
+// the job record reaches the page through the VPS live stream (a debounced reload, ~300 ms)
+const idle = async () => { await act(async () => { await serverJobs.idle(); }); await settle(12); await act(async () => { await new Promise((r) => setTimeout(r, 900)); }); await settle(6); };
 const rowOf = (name) => [...document.querySelectorAll('tr')].find((tr) => [...tr.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === `Change color for "${name}"`));
 
 // ---- data: 450 contacts, tags in several spellings ------------------------------------------------------------------

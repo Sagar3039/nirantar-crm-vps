@@ -226,15 +226,6 @@ export async function pgDownloadExport(accountId, jobId) {
   return res.blob();
 }
 
-/** "Select all N": the ids of the list on screen (its filters). -> { ids, total, truncated } */
-export async function pgContactIds(accountId, spec = {}) {
-  const plan = specToQuery(spec || {}, { importListKey });
-  if (plan.none) return { ids: [], total: 0, truncated: false };
-  if (plan.ids) return { ids: plan.ids, total: plan.ids.length, truncated: false };
-  const { sort: _s, direction: _d, ...filters } = plan.query;
-  return request("GET", `${acc(accountId)}/contacts/ids`, { query: filters });
-}
-
 /** Team members who can own / follow contacts of the sub-account: [{ id, name, email }]. */
 export const pgListAssignees = async (accountId) => (await request("GET", `${acc(accountId)}/assignees`)).users || [];
 

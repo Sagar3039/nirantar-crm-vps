@@ -14,10 +14,8 @@
  *   SubAccount { business_currency, lost_reasons, opportunity_settings: { allow_duplicate_opportunities } }
  *   OpportunityView { sub_account_id, agency_id, owner_uid, name, shared, filters, sort, created_at }  (saved filters)
  */
-import { collection, query, where, limit, onSnapshot, getDocs, getCountFromServer } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { currencyForAccount } from "@/lib/localeDefaults";
-import { usesPgOpportunities, pgSubscribeDeals, pgFetchDeals, pgCountDeals } from "@/lib/opportunitiesApi";
+import { pgSubscribeDeals, pgFetchDeals, pgCountDeals } from "@/lib/opportunitiesApi";
 
 export const DEAL_STATUSES = ["open", "won", "lost", "abandoned"];
 
@@ -183,34 +181,11 @@ export function dealWriteFields(prev, patch, pipeline, { now = new Date().toISOS
 }
 
 /**
- * Live deals for a sub-account (optionally one pipeline). Staff limited to "only assigned data" can only read deals
- * they own or follow (firestore.rules), so their view is two queries merged. Returns an unsubscribe function.
+ * Live deals for a sub-account (optionally one pipeline), from the VPS API: "only assigned data" is applied by the
+ * server. Returns an unsubscribe function.
  */
-export function subscribeDeals({ accountId, pipelineId = null, uid = null, restricted = false, onChange, onError }) {
-  // Sub-accounts on PostgreSQL: the API applies "only assigned data" itself (src/lib/opportunitiesApi.js).
-  if (usesPgOpportunities(accountId)) return pgSubscribeDeals({ accountId, pipelineId, onChange, onError });
-  const base = [where("sub_account_id", "==", accountId)];
-  if (pipelineId) base.push(where("pipeline_id", "==", pipelineId));
-  const queries = restricted && uid
-    ? [query(collection(db, "Deal"), ...base, where("owner_id", "==", uid)), query(collection(db, "Deal"), ...base, where("follower_ids", "array-contains", uid))]
-    : [query(collection(db, "Deal"), ...base)];
-  const parts = queries.map(() => new Map());
-  const emit = () => {
-    const merged = new Map();
-    for (const part of parts) for (const [id, d] of part) merged.set(id, d);
-    onChange([...merged.values()]);
-  };
-  const unsubs = queries.map((q, i) =>
-    onSnapshot(
-      q,
-      (snap) => {
-        parts[i] = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
-        emit();
-      },
-      (err) => onError?.(err)
-    )
-  );
-  return () => unsubs.forEach((u) => u());
+export function subscribeDeals({ accountId, pipelineId = null, onChange, onError }) {
+  return pgSubscribeDeals({ accountId, pipelineId, onChange, onError });
 }
 
 /**
@@ -225,34 +200,16 @@ export function isRestrictedUser(user, accountId) {
 }
 
 /**
- * One-time read of a sub-account's deals that works for restricted users too (owner + follower queries merged).
+ * One-time read of a sub-account's deals (VPS API; the server applies "only assigned data").
  * `conds` are extra equality filters, e.g. [["contact_id", id]] or [["pipeline_id", id]]. `max`: read at most this many.
  */
-export async function fetchDeals({ accountId, uid = null, restricted = false, conds = [], max = null }) {
-  if (usesPgOpportunities(accountId)) return pgFetchDeals(accountId, conds, { max });
-  const base = [where("sub_account_id", "==", accountId), ...conds.map(([f, v]) => where(f, "==", v)), ...(max ? [limit(max)] : [])];
-  const queries = restricted && uid
-    ? [query(collection(db, "Deal"), ...base, where("owner_id", "==", uid)), query(collection(db, "Deal"), ...base, where("follower_ids", "array-contains", uid))]
-    : [query(collection(db, "Deal"), ...base)];
-  const merged = new Map();
-  for (const snap of await Promise.all(queries.map((q) => getDocs(q)))) {
-    for (const d of snap.docs) merged.set(d.id, { id: d.id, ...d.data() });
-  }
-  return [...merged.values()];
-}
-
-async function dealsWhere(accountId, conds) {
-  const snap = await getDocs(query(collection(db, "Deal"), where("sub_account_id", "==", accountId), ...conds));
-  return snap.docs;
+export async function fetchDeals({ accountId, conds = [], max = null }) {
+  return pgFetchDeals(accountId, conds, { max });
 }
 
 /** How many deals sit in a pipeline (and optionally one stage). */
 export async function countDeals(accountId, pipelineId, stage = null) {
-  if (usesPgOpportunities(accountId)) return pgCountDeals(accountId, pipelineId, stage?.id || null);
-  const conds = [where("sub_account_id", "==", accountId), where("pipeline_id", "==", pipelineId)];
-  if (!stage) return (await getCountFromServer(query(collection(db, "Deal"), ...conds))).data().count;
-  const docs = await dealsWhere(accountId, [where("pipeline_id", "==", pipelineId)]);
-  return docs.filter((d) => findStage(d.data(), [stage]) === stage).length;
+  return pgCountDeals(accountId, pipelineId, stage?.id || null);
 }
 
 /*

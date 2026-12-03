@@ -15,6 +15,7 @@ import { contactDoc } from "../lib/contactModel.js";
 import { processEvents } from "./enroll.js";
 import { createRunner } from "./runner.js";
 import { workflowServices } from "./services.js";
+import { runTaskDueSweep } from "../records/tasks.js";
 
 const BIRTHDAY_HOUR = 9;
 const PAGE = 500;
@@ -104,6 +105,7 @@ export function createWorkflowScheduler({ pool, services = workflowServices(), l
   let lastRecover = 0;
   let lastDates = 0;
   let lastTidy = 0;
+  let lastTasks = 0;
 
   async function drain() {
     if (running) { running.again = true; return running.p; }
@@ -127,7 +129,7 @@ export function createWorkflowScheduler({ pool, services = workflowServices(), l
   return {
     runner,
     drain,
-    async start({ connect, pollMs = 2000, recoverEveryMs = 30000, dateEveryMs = 60 * 60 * 1000, tidyEveryMs = 6 * 60 * 60 * 1000 } = {}) {
+    async start({ connect, pollMs = 2000, recoverEveryMs = 30000, dateEveryMs = 60 * 60 * 1000, tidyEveryMs = 6 * 60 * 60 * 1000, taskEveryMs = 60000 } = {}) {
       if (connect) {
         try {
           listener = await connect();
@@ -147,6 +149,11 @@ export function createWorkflowScheduler({ pool, services = workflowServices(), l
         if (now - lastDates > dateEveryMs) {
           lastDates = now;
           await runDateReminders(pool).then((r) => r.queued && log(`date reminders queued ${r.queued}`)).catch((e) => log(`date reminders: ${e.message}`));
+        }
+        if (now - lastTasks > taskEveryMs) {
+          lastTasks = now;
+          // tasks that fell due: the assignee's bell / e-mail, "Task due reminder" workflows (src/records/tasks.js)
+          await runTaskDueSweep(pool, { log }).then((r) => (r.notified || r.enrolled) && log(`task reminders: ${r.notified} sent, ${r.enrolled} workflow runs`)).catch((e) => log(`task reminders: ${e.message}`));
         }
         if (now - lastTidy > tidyEveryMs) {
           lastTidy = now;

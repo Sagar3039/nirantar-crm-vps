@@ -118,7 +118,7 @@ test("every Conversations / Dialer data path goes through the router", () => {
     "src/lib/smsService.js": ['callConversations("sendSms"'],
     "src/lib/twilioTokenGenerator.js": ['callConversations("getTwilioVoiceToken"'],
     "src/lib/recordingService.js": ['callConversations("invoke"'],
-    "src/lib/bulkActions.js": ['callConversations("bulkJobs", { action: "conversation_delete_job"'],
+    "src/lib/bulkActions.js": ["/jobs/conversations-delete"], // VPS only (Firebase is sign-in only)
     "src/components/Dialer.jsx": ['callConversations("sendSms"', 'callConversations("invoke", { action: "endCall"', 'callConversations("invoke", { action: "setCallHold"', "pgLogCall(accountId"],
   };
   for (const [file, needles] of Object.entries(callables)) {

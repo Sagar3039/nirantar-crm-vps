@@ -44,6 +44,8 @@ export const SKIP_LABELS = {
   unsubscribed_or_dnd_email: "Unsubscribed / email DND",
   duplicate_address: "Duplicate address",
   contact_not_found: "Contact no longer exists",
+  opted_out_sms: "Replied STOP (SMS opt-out)",
+  suppressed: "On the suppression list",
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -78,6 +80,18 @@ export function summarizeRecipients(channel, contacts) {
   return { eligible, skipped, counts };
 }
 
+/**
+ * The dialog's "who gets it" line: from the contacts it holds, or - when the server knows better (a VPS selection the
+ * browser does not hold, e.g. "Select all N") - from the server's preview { eligible, skippedBy }.
+ *   local: summarizeRecipients(...); preview: previewBulkMessage's answer or null; selection: { contactIds, spec, total }
+ */
+export function recipientSummary(local, preview, selection) {
+  const held = (local?.eligible.length || 0) + (local?.skipped.length || 0);
+  const useServer = Boolean(preview && selection && (selection.spec || (selection.total || 0) > held));
+  if (!useServer) return { eligible: local.eligible.length, skipped: local.skipped.length, counts: local.counts, server: false };
+  return { eligible: Number(preview.eligible) || 0, skipped: Number(preview.skipped ?? (preview.total - preview.eligible)) || 0, counts: preview.skippedBy || {}, server: true };
+}
+
 /** "2 × SMS Do Not Disturb, 1 × Duplicate address" */
 export function skipSummary(counts) {
   return Object.entries(counts || {}).map(([k, n]) => `${n} × ${SKIP_LABELS[k] || k}`).join(", ");
@@ -85,6 +99,8 @@ export function skipSummary(counts) {
 
 // ---- the dialog --------------------------------------------------------------------
 export const MAX_RECIPIENTS = 5000;
+/** A bulk action on the VPS: the server works the recipients out (the list spec or ids), so a whole filtered list can go. */
+export const MAX_SERVER_RECIPIENTS = 250000;
 export const MAX_ACTION_NAME = 256;
 export const MAX_SMS_LENGTH = 1600;
 export const MAX_ATTACHMENTS = 5;
@@ -157,7 +173,8 @@ export function validateBulkMessage(d) {
     if (files.some((f) => Number(f.size) > MAX_ATTACHMENT_BYTES)) p.push("Each attached file must be 5 MB or smaller.");
   }
   if (d.providerProblem) p.push(d.providerProblem);
-  if ((d.selectedCount || 0) > MAX_RECIPIENTS) p.push(`Select at most ${MAX_RECIPIENTS.toLocaleString("en-US")} contacts per bulk action.`);
+  const max = d.maxRecipients || MAX_RECIPIENTS;
+  if ((d.selectedCount || 0) > max) p.push(`Select at most ${max.toLocaleString("en-US")} contacts per bulk action.`);
   if ((d.eligibleCount ?? 1) === 0) p.push(`None of the selected contacts can receive this ${d.channel === "email" ? "email" : d.channel === "whatsapp" ? "WhatsApp message" : "SMS"}.`);
   p.push(...validateScheduleForm(d.schedule, { tz: d.tz, now: d.now ?? Date.now() }));
   if (d.consent !== true) p.push("Tick the consent confirmation to send.");
@@ -171,9 +188,11 @@ const attachmentsPayload = (list) => ((list || []).length
 
 /** What startBulkMessage gets. */
 export function buildBulkMessagePayload(d) {
+  // "Select all N" on the VPS: the list's filter spec (POST /contacts/query shape) instead of the ids (the server works the recipients out)
+  const who = d.spec && typeof d.spec === "object" ? { spec: d.spec } : { contactIds: (d.contactIds || []).map(String) };
   const base = {
     accountId: d.accountId, channel: d.channel, action_name: String(d.actionName || "").trim(),
-    contactIds: (d.contactIds || []).map(String), consent: d.consent === true,
+    ...who, consent: d.consent === true,
     schedule: buildSchedulePayload(d.schedule, d.tz),
   };
   if (d.channel === "email") {
@@ -232,7 +251,8 @@ export function progressOf(action) {
 
 const scheduled = (a) => (a?.schedule?.mode || a?.mode) === "scheduled" || (a?.schedule?.mode || a?.mode) === "drip";
 /** Messages: pause / resume any time; contacts jobs only when they run on a schedule. */
-const pausable = (a) => a?.runner !== "browser" && (a?.runner !== "server" || scheduled(a));
+// bulk SMS / WhatsApp / email jobs (send_*) can be paused in every mode, like GoHighLevel; contacts jobs only on a schedule
+const pausable = (a) => a?.runner !== "browser" && (a?.runner !== "server" || scheduled(a) || /^send_/.test(a?.type || ""));
 export const canPause = (a) => ["scheduled", "in_progress", ...(a?.runner === "server" ? ["queued"] : [])].includes(a?.status) && pausable(a);
 export const canResume = (a) => a?.status === "paused" && pausable(a);
 export const canCancel = (a) => ["scheduled", "in_progress", "paused", "preparing"].includes(a?.status);

@@ -5,12 +5,10 @@
  * "Only assigned data" is applied by the server, so no owner / follower query split is needed here.
  */
 import { pgRequest as request, subscribeAccount } from "@/lib/contactsApi";
-import { condsToQuery, dealWriteBody, opportunitiesBackendFor, undoPatchBody } from "@/lib/opportunitiesApiModel";
-import { backendEnv } from "./backendEnv.js";
+import { condsToQuery, dealWriteBody, undoPatchBody } from "@/lib/opportunitiesApiModel";
 
-// One backend switch for every module (src/lib/backendEnv.js): the runtime list served by the API.
-const env = backendEnv;
-export const usesPgOpportunities = (accountId) => opportunitiesBackendFor(accountId, env) === "postgres";
+// Every sub-account is on the VPS (Firebase is sign-in only): opportunities and pipelines always use this API.
+export const usesPgOpportunities = (accountId) => Boolean(accountId);
 
 const enc = encodeURIComponent;
 const acc = (accountId) => `/v1/accounts/${enc(accountId)}`;

@@ -801,7 +801,7 @@ describe("importer functions, outbox handlers, housekeeping", () => {
     const worker = createWorker({ pool: db.pool, handlers: [messageLastActivityHandler], batchSize: 500 });
     while ((await worker.runOnce()) > 0);
     const row = await contactRow(c.id);
-    assert.equal(row.last_activity_type, "sms");
+    assert.equal(row.last_activity_type, "sms_inbound");
     assert.ok(row.last_activity_at);
     await db.pool.query("INSERT INTO sms_inbound_seen (message_sid, sub_account_id, expires_at) VALUES ('SMold', 'S1', now() - interval '1 day')");
     const h = await conversationsHousekeeping(db.pool);

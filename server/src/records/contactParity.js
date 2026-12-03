@@ -9,7 +9,6 @@
  *   GET  /accounts/:a/contacts/:id/audit-logs     { items, nextCursor }        the contact's audit log entries (who
  *        created / changed / deleted it, from the audit_entries the outbox writes). Sub-account admins, as the
  *        sub-account Audit Logs screen.
- *   GET  /accounts/:a/contacts/ids                { ids, total, truncated }   "Select all N" of a list (its filters).
  *   GET  /accounts/:a/assignees                   { users: [{ id, name, email }] }   owner / followers pickers.
  *   GET  /accounts/:a/jobs/:jobId/export.csv      the CSV a finished "Export" job built (text/csv, streamed).
  *        Contacts view + the export permission; only contacts_export jobs of this sub-account.
@@ -23,8 +22,6 @@ import { resolveFilters } from "../repo/contactQuery.js";
 import { listEntries } from "../admin/audit.js";
 import { verifyEmailAddress, saveEmailVerification } from "../jobs/contactParityHandlers.js";
 import { withTx } from "../db/tx.js";
-
-const MAX_IDS = 200000;
 
 /** Sort key -> SQL expression (the same as repo/contacts.js SORTS). */
 const SORT_SQL = {
@@ -77,15 +74,6 @@ export function contactParityRoutes(api, { pool, guard, HttpError, filtersFromQu
     // The contact may not match the list's filters any more (edited since): then it has no place in it.
     const inList = (await pool.query(`SELECT 1 FROM contacts c WHERE ${sql} AND c.id = $${p.values.length + 1}`, [...p.values, id])).rows.length > 0;
     return { prevId: before.next, nextId: after.next, position: inList ? ahead + 1 : null, total };
-  });
-
-  // "Select all N": the ids of the whole list (same filters as GET .../contacts), at most MAX_IDS.
-  api.get("/accounts/:accountId/contacts/ids", async (req) => {
-    const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "view" });
-    const q = req.query || {};
-    const { sql, p } = whereFor(ctx.accountId, await resolveFilters(pool, ctx.accountId, filtersFromQuery(q), { listId: q.list_id || null, tz: q.tz }), undefined, { onlyAssignedUid: ctx.onlyAssignedUid });
-    const { rows } = await pool.query(`SELECT c.id FROM contacts c WHERE ${sql} ORDER BY c.created_at DESC, c.id DESC LIMIT ${MAX_IDS + 1}`, p.values);
-    return { ids: rows.slice(0, MAX_IDS).map((r) => r.id), total: rows.length, truncated: rows.length > MAX_IDS };
   });
 
   // Owner / followers pickers: the active team members with access to this sub-account (any team member may read it).

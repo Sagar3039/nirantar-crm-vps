@@ -34,8 +34,11 @@ export async function vpsContactActivities(accountId, contactId, max = CONTACT_A
 }
 /** Activities of one browser-written type on the VPS (tasks, notes, ...): -> { items, total, complete } */
 async function vpsOfType(accountId, type, max) {
-  const rows = (await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/activities`, { query: { type, limit: Math.min(max + 1, 2000) } })).activities || [];
-  return rows.length <= max ? { items: rows, total: rows.length, complete: true } : { items: rows.slice(0, max), total: null, complete: false };
+  const ask = Math.min(max + 1, 2000);
+  const rows = (await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/activities`, { query: { type, limit: ask } })).activities || [];
+  // the server answers at most 2000: a full answer may have more behind it even when max is 2000 or more
+  const more = rows.length > max || rows.length === ask && ask === 2000;
+  return !more ? { items: rows, total: rows.length, complete: true } : { items: rows.slice(0, max), total: null, complete: false };
 }
 
 const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -134,21 +137,17 @@ export async function loadOfType(accountId, type, { max }) {
 
 /** Task activities (Activity, type "task"). -> { tasks, total, complete } */
 export async function loadTasks(accountId, { max = TASKS_MAX } = {}) {
-  const { items, total, complete } = await loadOfType(accountId, "task", { max });
+  if (!accountId) return { tasks: [], total: 0, complete: true };
+  // tasks always live on the VPS (Firebase is sign-in only)
+  const { items, total, complete } = await vpsOfType(accountId, "task", max);
   return { tasks: items, total, complete };
 }
 
 /** How many tasks are still open (status "pending", or none written). Counted by Firestore above `max` tasks. */
-export async function countPendingTasks(accountId, { max = 500 } = {}) {
-  if (accountOnVps(accountId)) {
-    const r = await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/activities`, { query: { type: "task", limit: 2000 } });
-    return (r.activities || []).filter((t) => t.status === "pending" || !t.status).length;
-  }
-  const total = await countActivities(accountId, where("type", "==", "task"));
-  if (!total) return 0;
-  if (total > max) return countActivities(accountId, where("type", "==", "task"), where("status", "==", "pending"));
-  const { tasks } = await loadTasks(accountId, { max });
-  return tasks.filter((t) => t.status === "pending" || !t.status).length;
+export async function countPendingTasks(accountId) {
+  // open tasks counted by PostgreSQL (GET /tasks?status=pending: the total only)
+  const r = await vpsRequest("GET", `/v1/accounts/${enc(accountId)}/tasks`, { query: { status: "pending", limit: 1 } });
+  return Number(r.total) || 0;
 }
 
 /** One contact's timeline shows at most this many entries (the newest). */

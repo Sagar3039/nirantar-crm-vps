@@ -1,8 +1,11 @@
 /**
  * VPS stand-in for functions/src/lib/lastActivity.js: the constants the vendored modules read and touchLastActivity,
  * which moves contacts.last_activity_at / _type forward (only ever forward, like the Firebase helper).
+ * Only communication types move it (lib/lastActivityRule.cjs): a document or payment event is logged by its caller but
+ * is not the contact's last activity, so touchLastActivity answers "ignored" and lastActivityPatch {} for those.
  */
 "use strict";
+const rule = require("../../lib/lastActivityRule.cjs");
 const PAYMENT_EVENT_TYPES = new Set(["payment_received", "invoice_paid", "order_submitted"]);
 const DOCUMENT_EVENT_TYPES = new Set(["document_sent", "document_viewed", "document_signed", "document_completed", "document_declined"]);
 const FUTURE_SKEW_MS = 5 * 60 * 1000;
@@ -16,6 +19,7 @@ function effectiveTime(at, now = Date.now()) {
 /** db: the docStore proxy (its pool) or a pg pool / client. */
 async function touchLastActivity(db, { contactId, subAccountId = null, type, at = null, now = Date.now() } = {}) {
   if (!contactId || typeof contactId !== "string" || contactId.includes("/") || !type) return "invalid";
+  if (!rule.isLastActivityType(type)) return "ignored";
   const q = db && typeof db.query === "function" ? db : db?.pool;
   if (!q) return "invalid";
   const t = new Date(effectiveTime(at, now)).toISOString();
@@ -28,13 +32,13 @@ async function touchLastActivity(db, { contactId, subAccountId = null, type, at 
   return rowCount ? "updated" : "unchanged";
 }
 
-const LAST_ACTIVITY_TYPES = ["chat_inbound", "chat_outbound", "document", "payment", "sms_inbound", "sms_outbound", "email_inbound", "email_outbound", "call", "note", "task", "form", "appointment", "deal", "review"];
+const LAST_ACTIVITY_TYPES = rule.LAST_ACTIVITY_TYPES;
 const toMs = (v) => { const t = typeof v === "number" ? v : Date.parse(v || ""); return Number.isFinite(t) ? t : null; };
 
 /** lastActivityPatch(existing, at, type): { last_activity_at, last_activity_type } when it moves forward, else {}. */
 function lastActivityPatch(existing, at, type) {
   const t = toMs(at);
-  if (t === null || !type) return {};
+  if (t === null || !type || !rule.isLastActivityType(type)) return {};
   const cur = toMs(existing?.last_activity_at);
   if (cur !== null && cur >= t) return {};
   return { last_activity_at: new Date(t).toISOString(), last_activity_type: type };

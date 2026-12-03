@@ -38,9 +38,9 @@ test("public paths: unknown sub-account is _, values encoded", () => {
   assert.deepEqual(Object.keys(COLLECTION_ROUTES).sort(), ["Appointment", "BookingCalendar", "CalendarGroup"]);
 });
 
-test("the calendar screens and clients route through the flag", () => {
+test("the calendar screens and clients use the VPS only (Firebase is sign-in only)", () => {
   const page = src("src/pages/account/AccountCalendars.jsx");
-  assert.match(page, /usesPgCalendars\(accountId\)/);
+  assert.doesNotMatch(page, /from "firebase\/(firestore|functions|storage)"/);
   assert.match(page, /calWatchAppointments\(/, "live appointments on PostgreSQL");
   assert.doesNotMatch(page, /_(getDocs|addDoc|updateDoc|deleteDoc)\("/, "every data call names its sub-account");
   const settings = src("src/components/settings/CalendarSettingsTab.jsx");
@@ -48,13 +48,16 @@ test("the calendar screens and clients route through the flag", () => {
   assert.match(src("src/components/settings/calendar/CalendarEditorDialog.jsx"), /storeAdd\(accountId, "BookingCalendar"/);
   const booking = src("src/components/calendar/bookingApi.js");
   for (const fn of ["pubCalendar", "pubSlots", "pubBook", "pubAppointment", "pubReschedule", "pubCancel"]) assert.match(booking, new RegExp(`${fn}\\(`));
+  assert.doesNotMatch(booking, /httpsCallable|@\/lib\/firebase/);
   const sync = src("src/lib/calendarSyncApi.js");
+  assert.doesNotMatch(sync, /httpsCallable|@\/lib\/firebase/);
   for (const fn of ["pgListConnections", "pgStartOAuth", "pgSyncNow", "pgDisconnect", "pgCreateBooking", "pgBookingAvailability"]) assert.match(sync, new RegExp(`vps\\.${fn}\\(`));
 });
 
-test("appointment / calendar readers outside the calendars page route through the flag (appointmentsStore)", () => {
+test("appointment / calendar readers outside the calendars page go through appointmentsStore (VPS only)", () => {
   const store = src("src/lib/appointmentsStore.js");
-  assert.match(store, /usesPgCalendars/);
+  assert.match(store, /calList\(/);
+  assert.doesNotMatch(store, /firestore\(\)/, "the Firestore callbacks are never called");
   const contact = src("src/pages/account/ContactDetail.jsx");
   // The contact page is VPS-only (Firebase for sign-in only): appointments go straight to the calendars API.
   assert.match(contact, /calList\(accountId, "Appointment", \{ contact_id: contactId \}\)/);
@@ -62,7 +65,7 @@ test("appointment / calendar readers outside the calendars page route through th
   assert.match(contact, /calUpdate\(accountId, "Appointment", apptId,/);
   assert.match(contact, /calDelete\(accountId, "Appointment", apptId\)/);
   assert.doesNotMatch(contact, /_(getDocs|addDoc|updateDoc|deleteDoc)\("Appointment"/, "no Firestore appointment calls");
-  assert.match(src("src/components/pipeline/modal/AppointmentsTab.jsx"), /contactAppointments\(accountId, contactId,/);
+  assert.match(src("src/components/pipeline/modal/AppointmentsTab.jsx"), /contactAppointments\(accountId, contactId\)/);
   for (const f of ["src/components/search/GlobalSearchModal.jsx", "src/components/search/NavSearchBar.jsx"]) assert.match(src(f), /accountAppointments\(accountId,/, f);
   for (const f of ["src/components/automation/useWorkflowLookups.js", "src/components/automation/catalog/useScopedLookups.js", "src/components/sites/SiteEditor.jsx"]) assert.match(src(f), /bookingCalendars\(accountId,/, f);
 });
