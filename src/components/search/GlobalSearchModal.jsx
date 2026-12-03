@@ -39,10 +39,8 @@ import {
   Loader2,
   Compass
 } from "lucide-react";
-import { collection, query, where, getDocs, limit } from "firebase/firestore";
 import { listScopedAsSnap } from "@/lib/tenantScope";
-import { db } from "@/lib/firebase";
-import { accountOnVps } from "@/lib/vpsRecords";
+import { docsSnap, listSubAccountDocs, listUserDocs } from "@/lib/tenancyApi";
 import { scopedList } from "@/lib/accountDocs";
 import { cn } from "@/lib/utils";
 import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
@@ -625,46 +623,21 @@ export default function GlobalSearchModal({
     setLoading(true);
     try {
       if (scope === "subaccount" && accountId) {
-        // Query Opportunities/Deals, Appointments
+        // Deals, Appointments
         const restricted = isRestrictedUser(user, accountId);
-        const [oppsSnap, dealsSnap, apptsSnap, pipelinesSnap] = await Promise.all([
-          restricted || accountOnVps(accountId) ? { docs: [] } : getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX))).catch(() => ({ docs: [] })),
+        const [dealsSnap, apptsSnap, pipelinesSnap] = await Promise.all([
           // Staff limited to "only assigned data" may only read deals they own or follow (firestore.rules).
           fetchDeals({ accountId, uid: user?.uid, restricted, max: SOURCE_MAX })
             .then((rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) }))
             .catch(() => ({ docs: [] })),
-          accountAppointments(accountId, () => getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX))), { limit: SOURCE_MAX }).then(asSnap).catch(() => ({ docs: [] })),
+          accountAppointments(accountId, null, { limit: SOURCE_MAX }).then(asSnap).catch(() => ({ docs: [] })),
           scopedList("Pipeline", accountId).then(asDocsSnap).catch(() => ({ docs: [] }))
         ]);
         // Deals store pipeline_id only: names for the result subtitles.
         const pipelineNames = Object.fromEntries((pipelinesSnap.docs || []).map((p) => [p.id, p.data().name || ""]));
 
-        // Merge Opportunities and Deals
         const deals = [];
-        const seenDealIds = new Set();
-        (oppsSnap.docs || []).forEach((d) => {
-          const data = d.data();
-          seenDealIds.add(d.id);
-          const name = data.name || data.title || "Unnamed Opportunity";
-          const parts = dealSearchParts(data, pipelineNames);
-          const val = parts.value ? formatMoney(parts.value, data.currency || defaultCurrency()) : "";
-          const stage = parts.stage;
-          deals.push({
-            id: `opp_${d.id}`,
-            docId: d.id,
-            title: name,
-            subtitle: [val, stage, parts.pipeline, data.contact_name].filter(Boolean).join(" • ") || "Sales Opportunity",
-            path: `/account/${accountId}/opportunities`,
-            category: "Opportunities",
-            categoryKey: "opportunities",
-            type: "opportunity",
-            icon: GitBranch,
-            keywords: [name, val, stage, parts.pipeline, data.contact_name].filter(Boolean)
-          });
-        });
-
         (dealsSnap.docs || []).forEach((d) => {
-          if (seenDealIds.has(d.id)) return;
           const data = d.data();
           const name = data.name || data.title || "Unnamed Deal";
           const parts = dealSearchParts(data, pipelineNames);
@@ -708,19 +681,13 @@ export default function GlobalSearchModal({
       } else if (scope === "agency") {
         // Query Sub-Accounts, Team, Agency Contacts, Pipelines
         const targetAgencyId = agencyId || user?.agency_id;
-        let subAccQ = collection(db, "SubAccount");
-        if (targetAgencyId && !user?.isPlatformAdmin) {
-          subAccQ = query(subAccQ, where("agency_id", "==", targetAgencyId));
-        }
-
-        let teamQ = collection(db, "Users");
-        if (targetAgencyId && !user?.isPlatformAdmin) {
-          teamQ = query(teamQ, where("agency_id", "==", targetAgencyId));
-        }
+        // Sub-accounts and team members from the tenancy API (same read rules as before): the agency's, or every one
+        // for a platform admin.
+        const agencyFilter = targetAgencyId && !user?.isPlatformAdmin ? { agencyId: targetAgencyId } : {};
 
         const [subAccSnap, teamSnap, pipelinesSnap] = await Promise.all([
-          getDocs(query(subAccQ, limit(SOURCE_MAX))).catch(() => ({ docs: [] })),
-          getDocs(query(teamQ, limit(SOURCE_MAX))).catch(() => ({ docs: [] })),
+          listSubAccountDocs(agencyFilter).then((l) => docsSnap(l.slice(0, SOURCE_MAX))).catch(() => ({ docs: [] })),
+          listUserDocs(agencyFilter).then((l) => docsSnap(l.slice(0, SOURCE_MAX))).catch(() => ({ docs: [] })),
           listScopedAsSnap("Pipeline")
         ]);
 

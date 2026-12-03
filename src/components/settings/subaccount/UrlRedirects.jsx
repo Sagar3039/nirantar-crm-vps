@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { CornerDownRight, Plus, Pencil, Trash2, Eye } from "lucide-react";
-import { collection, query, where, getDocs, doc, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { vpsRequest } from "@/lib/vpsRecords";
 
-// A sub-account on the VPS keeps its redirects there (GET/POST/PATCH/DELETE /v1/accounts/:a/url-redirects, sites module).
+// Redirects live on the VPS (GET/POST/PATCH/DELETE /v1/accounts/:a/url-redirects, sites module).
 const redirectsPath = (accountId, id) => `/v1/accounts/${encodeURIComponent(accountId)}/url-redirects${id ? `/${encodeURIComponent(id)}` : ""}`;
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,7 +52,7 @@ function validate(form) {
  * Without `canEdit` (viewers) the list is read-only: "Add Redirect" stays visible but locked and a note offers
  * "Request edit access"; the per-row edit / delete buttons are left out.
  */
-export default function UrlRedirects({ accountId, agencyId, canEdit }) {
+export default function UrlRedirects({ accountId, canEdit }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dialog, setDialog] = useState(null); // { id?, ...form }
@@ -67,9 +65,7 @@ export default function UrlRedirects({ accountId, agencyId, canEdit }) {
   const load = async () => {
     setLoading(true);
     try {
-      const list = accountOnVps(accountId)
-        ? [...((await vpsRequest("GET", redirectsPath(accountId))).redirects || [])]
-        : (await getDocs(query(collection(db, "UrlRedirect"), where("sub_account_id", "==", accountId)))).docs.map((d) => ({ id: d.id, ...d.data() }));
+      const list = [...((await vpsRequest("GET", redirectsPath(accountId))).redirects || [])];
       list.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
       setRows(list);
     } catch (err) {
@@ -96,20 +92,10 @@ export default function UrlRedirects({ accountId, agencyId, canEdit }) {
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setSaving(true);
-    const now = new Date().toISOString();
-    const data = { domain: form.domain || null, path: form.path, target_url: form.target_url, code: Number(form.code) === 302 ? 302 : 301, active: form.active !== false, updated_at: now };
+    const body = { domain: form.domain || "", path: form.path, target_url: form.target_url, code: Number(form.code) === 302 ? 302 : 301, active: form.active !== false };
     try {
-      const { updated_at: _u, ...body } = data; // eslint-disable-line no-unused-vars
-      if (accountOnVps(accountId)) {
-        await vpsRequest(form.id ? "PATCH" : "POST", redirectsPath(accountId, form.id), { body: { ...body, domain: body.domain || "" } });
-        toast.success(form.id ? "Redirect updated" : "Redirect added");
-      } else if (form.id) {
-        await updateDoc(doc(db, "UrlRedirect", form.id), data);
-        toast.success("Redirect updated");
-      } else {
-        await addDoc(collection(db, "UrlRedirect"), { ...data, sub_account_id: accountId, agency_id: agencyId || null, created_at: now, hits: 0 });
-        toast.success("Redirect added");
-      }
+      await vpsRequest(form.id ? "PATCH" : "POST", redirectsPath(accountId, form.id), { body });
+      toast.success(form.id ? "Redirect updated" : "Redirect added");
       setDialog(null);
       await load();
     } catch (err) {
@@ -121,8 +107,7 @@ export default function UrlRedirects({ accountId, agencyId, canEdit }) {
 
   const toggle = async (r) => {
     try {
-      if (accountOnVps(accountId)) await vpsRequest("PATCH", redirectsPath(accountId, r.id), { body: { active: !r.active } });
-      else await updateDoc(doc(db, "UrlRedirect", r.id), { active: !r.active, updated_at: new Date().toISOString() });
+      await vpsRequest("PATCH", redirectsPath(accountId, r.id), { body: { active: !r.active } });
       setRows((prev) => prev.map((x) => (x.id === r.id ? { ...x, active: !r.active } : x)));
     } catch (err) {
       toast.error(errorText(err, "Could not change the redirect."));
@@ -138,8 +123,7 @@ export default function UrlRedirects({ accountId, agencyId, canEdit }) {
     });
     if (!ok) return;
     try {
-      if (accountOnVps(accountId)) await vpsRequest("DELETE", redirectsPath(accountId, r.id));
-      else await deleteDoc(doc(db, "UrlRedirect", r.id));
+      await vpsRequest("DELETE", redirectsPath(accountId, r.id));
       toast.success("Redirect deleted");
       setRows((prev) => prev.filter((x) => x.id !== r.id));
     } catch (err) {

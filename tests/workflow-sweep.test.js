@@ -56,7 +56,10 @@ describe('enrollment history', () => {
     assert.ok(!/r\.status === "failed" && !r\.is_test/.test(src), 'table: Retry not limited to status failed');
     assert.ok(!/run\.status === "failed" && !run\.is_test/.test(src), 'drawer: Retry not limited to status failed');
     assert.ok(src.includes('canRetryRun(r)') && src.includes('canRetryRun(run)'));
-    assert.ok(src.includes('count(where("status", "in", ["failed", "partial"]))'));
+    // the Failed total is counted by the server (GET /workflow-runs/stats: status IN ('failed', 'partial'))
+    assert.ok(src.includes('runStats(accountId, workflowId)'));
+    const routes = read('server/src/workflows/routes.js');
+    assert.ok(routes.includes("count(*) FILTER (WHERE status IN ('failed', 'partial'))::int AS failed"));
   });
 });
 

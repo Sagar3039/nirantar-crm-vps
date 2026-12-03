@@ -4,10 +4,8 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { CalendarClock, Pencil, X, AlertCircle, Paperclip } from "lucide-react";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
-import { usesPostgresConversations, watchScheduled } from "@/lib/conversationsApi";
+import { watchScheduled } from "@/lib/conversationsApi";
 import { FormDialog, Field, StatusPill, fieldClass } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { scheduleConversationMessage } from "@/lib/conversationMessaging";
@@ -114,13 +112,7 @@ export default function ScheduledMessages({ accountId, contactId }) {
   useEffect(() => {
     setItems([]);
     if (!accountId || !contactId) return undefined;
-    if (usesPostgresConversations(accountId)) return watchScheduled(accountId, contactId, setItems); // VPS API
-    const q = query(collection(db, "ScheduledMessage"), where("sub_account_id", "==", accountId), where("contact_id", "==", contactId));
-    return onSnapshot(
-      q,
-      (snap) => setItems(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      (err) => console.warn("ScheduledMessage listener error:", err?.message || err)
-    );
+    return watchScheduled(accountId, contactId, setItems); // VPS API
   }, [accountId, contactId]);
 
   const visible = useMemo(

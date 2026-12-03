@@ -5,9 +5,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { doc, getDoc } from "firebase/firestore";
 import { scopedList } from "@/lib/accountDocs";
-import { db } from "@/lib/firebase";
+import { getSubAccountDoc } from "@/lib/tenancyApi";
 import { useAuth } from "@/lib/AuthContext";
 import { Segmented } from "@/components/app/kit";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
@@ -580,8 +579,8 @@ function useSavedTargetName(targetId, enabled) {
   useEffect(() => {
     if (!readable || names[targetId] !== undefined) return undefined;
     let alive = true;
-    getDoc(doc(db, "SubAccount", targetId))
-      .then((s) => { if (alive) setNames((m) => ({ ...m, [targetId]: s.exists() ? s.data()?.name || s.data()?.business_name || null : null })); })
+    getSubAccountDoc(targetId)
+      .then((s) => { if (alive) setNames((m) => ({ ...m, [targetId]: s ? s.name || s.business_name || null : null })); })
       .catch(() => { if (alive) setNames((m) => ({ ...m, [targetId]: null })); });
     return () => { alive = false; };
   }, [readable, targetId, names]);

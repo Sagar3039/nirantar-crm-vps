@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
 import { Bot, KeyRound, Loader2, Lock, MessageSquare, Plus, RefreshCw, Send, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { db, functions } from "@/lib/firebase";
+import { functions } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
 import { useEntitlements } from "@/lib/EntitlementsContext";
@@ -18,17 +17,12 @@ import {
 import { confirmAction } from "@/components/app/confirm";
 import AgentEditorDialog from "@/components/marketing/ai/AgentEditorDialog";
 import AiSuggestionCard from "@/components/marketing/ai/AiSuggestionCard";
-import { listsOnVps, loadAiAgents, loadAiSuggestions, loadAiUsage } from "@/lib/appsLists";
+import { loadAiAgents, loadAiSuggestions, loadAiUsage } from "@/lib/appsLists";
 import { useLiveReload } from "@/lib/liveUpdates";
 import AiAssistSettingsCard from "@/components/ai/AiAssistSettingsCard";
 import { aiAssistFlag } from "@/components/ai/useAiAssist";
 
 const call = (name, data) => httpsCallable(functions, name)(data).then((r) => r.data);
-
-async function loadList(coll, accountId, max = 500) {
-  const snap = await getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), limit(max)));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-}
 
 const CHANNEL_LABEL = { sms: "SMS", whatsapp: "WhatsApp", email: "Email" };
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
@@ -173,30 +167,19 @@ export default function AccountAIAgents() {
   const [suggestionFilter, setSuggestionFilter] = useState("pending");
 
   const reload = useCallback(async () => {
-    if (listsOnVps("ai", accountId)) {
-      // VPS (VITE_AI_BACKEND=postgres): the lists come from GET /v1/accounts/:a/ai-agents | ai-suggestions | ai-usage.
-      const [a, s, u] = await Promise.all([
-        loadAiAgents(accountId).catch(() => []),
-        loadAiSuggestions(accountId).catch(() => []),
-        loadAiUsage(accountId).catch(() => []),
-      ]);
-      setAgents(a);
-      setSuggestions(s);
-      setUsage(u);
-      return;
-    }
+    // GET /v1/accounts/:a/ai-agents | ai-suggestions | ai-usage
     const [a, s, u] = await Promise.all([
-      loadList("AIAgent", accountId).catch(() => []),
-      loadList("AISuggestion", accountId).catch(() => []),
-      loadList("AIUsage", accountId, 2000).catch(() => []),
+      loadAiAgents(accountId).catch(() => []),
+      loadAiSuggestions(accountId).catch(() => []),
+      loadAiUsage(accountId).catch(() => []),
     ]);
-    setAgents(a.filter((x) => !x.deleted_at).sort((x, y) => String(x.name).localeCompare(String(y.name))));
-    setSuggestions(s.sort((x, y) => String(y.created_at || "").localeCompare(String(x.created_at || ""))));
-    setUsage(u.sort((x, y) => String(y.created_at || "").localeCompare(String(x.created_at || ""))));
+    setAgents(a);
+    setSuggestions(s);
+    setUsage(u);
   }, [accountId]);
 
-  // VPS: agents, suggestions and usage follow the live-update stream (a Firestore page reloads by hand).
-  useLiveReload(accountId, "ai", reload, { enabled: listsOnVps("ai", accountId) });
+  // agents, suggestions and usage follow the live-update stream
+  useLiveReload(accountId, "ai", reload);
 
   useEffect(() => {
     reload();

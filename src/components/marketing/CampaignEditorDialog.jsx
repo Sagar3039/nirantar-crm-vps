@@ -7,12 +7,10 @@
  */
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useEffect, useMemo, useState } from "react";
-import { addDoc, collection, doc, updateDoc } from "firebase/firestore";
 import { toast } from "sonner";
-import { auth, db } from "@/lib/firebase";
 import { getEmailStatus } from "@/lib/emailService";
 import { emailSummary } from "@/lib/emailModel";
-import { pgCreateCampaign, pgUpdateCampaign, usesPgMarketing } from "@/lib/marketingApi";
+import { pgCreateCampaign, pgUpdateCampaign } from "@/lib/marketingApi";
 import { FormDialog, Field, NativeSelect, Segmented, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
@@ -151,29 +149,11 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
 
     setSaving(true);
     try {
-      if (usesPgMarketing(accountId)) {
-        // Sub-account on the VPS (src/lib/marketingApi.js): the server keeps the owner and the counters.
-        const saved = editing ? await pgUpdateCampaign(accountId, campaign.id, { ...fields, last_error: null }) : await pgCreateCampaign(accountId, fields);
-        toast.success(editing ? "Campaign saved" : scheduledIso ? "Campaign scheduled" : "Campaign saved as a draft");
-        onSaved?.(saved, !editing);
-      } else if (editing) {
-        // a failed campaign that is edited becomes a draft again (or scheduled), its error is cleared
-        await updateDoc(doc(db, "Campaign", campaign.id), { ...fields, last_error: null, owner_uid: campaign.owner_uid || auth.currentUser?.uid || null });
-        toast.success("Campaign saved");
-        onSaved?.({ ...campaign, ...fields, last_error: null });
-      } else {
-        const data = {
-          ...fields,
-          sub_account_id: accountId,
-          owner_uid: auth.currentUser?.uid || null,
-          sent_count: 0, delivered_count: 0, open_count: 0, click_count: 0, unsubscribe_count: 0, bounce_count: 0, spam_count: 0, failed_count: 0, total_recipients: 0,
-          created_at: new Date().toISOString(),
-          created_date: new Date().toISOString(),
-        };
-        const ref = await addDoc(collection(db, "Campaign"), data);
-        toast.success(scheduledIso ? "Campaign scheduled" : "Campaign saved as a draft");
-        onSaved?.({ id: ref.id, ...data }, true);
-      }
+      // the VPS (src/lib/marketingApi.js) keeps the owner and the counters; a failed campaign that is edited
+      // becomes a draft again (or scheduled), its error is cleared
+      const saved = editing ? await pgUpdateCampaign(accountId, campaign.id, { ...fields, last_error: null }) : await pgCreateCampaign(accountId, fields);
+      toast.success(editing ? "Campaign saved" : scheduledIso ? "Campaign scheduled" : "Campaign saved as a draft");
+      onSaved?.(saved, !editing);
       onOpenChange(false);
     } catch (err) {
       console.error("Failed to save campaign:", err);

@@ -1,5 +1,5 @@
 /**
- * Conversations "⋮" message menu - the parts that talk to Firebase (the pure rules are in messageInfoModel.js).
+ * Conversations "⋮" message menu - the parts that talk to the server (the pure rules are in messageInfoModel.js).
  *
  *   loadMessageExtras(src, accountId)   read-only: the email's CampaignRecipient row (opens / clicks / bounce, written by
  *                                       the tracking pixel and the email service's reports) and the bulk action / campaign that
@@ -9,70 +9,21 @@
  *                                       Not Disturb, the wallet and the WhatsApp 24-hour rule, and writes a new
  *                                       Activity. The failed one stays in the thread as it was.
  */
-import { db } from "@/lib/firebase";
-import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
 import { sendConversationSms, sendConversationEmail, sendChannelMessage } from "@/lib/conversationMessaging";
 import { channelContactId } from "@/lib/conversationChannels";
 import { messageSource, resendPlan } from "@/lib/messageInfoModel";
-import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { vpsRequest } from "@/lib/vpsRecords";
 
-async function readTenantDoc(coll, id, accountId) {
-  if (!id || !accountId) return null;
-  try {
-    const snap = await getDoc(doc(db, coll, String(id)));
-    if (!snap.exists()) return null;
-    const data = snap.data();
-    return data?.sub_account_id === accountId ? { id: snap.id, ...data } : null;
-  } catch {
-    return null; // no access (rules) or offline: Message Info shows what the message itself says
-  }
-}
-
+/** One read of GET /message-extras (server/src/records/conversationStats.js). */
 export async function loadMessageExtras(src, accountId) {
-  // A sub-account on the VPS: one read of GET /message-extras (server/src/records/conversationStats.js).
-  if (accountOnVps(accountId)) {
-    const q = { recipient_id: src.campaign_recipient_id || src.bulk_recipient_id || "", campaign_id: src.campaign_id || "", contact_id: src.contact_id || "", bulk_action_id: src.bulk_action_id || "" };
-    try {
-      const r = await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/message-extras`, { query: q });
-      return { recipient: r.recipient || null, origin: r.origin || null };
-    } catch {
-      return { recipient: null, origin: null };
-    }
+  if (!accountId) return { recipient: null, origin: null };
+  const q = { recipient_id: src.campaign_recipient_id || src.bulk_recipient_id || "", campaign_id: src.campaign_id || "", contact_id: src.contact_id || "", bulk_action_id: src.bulk_action_id || "" };
+  try {
+    const r = await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/message-extras`, { query: q });
+    return { recipient: r.recipient || null, origin: r.origin || null };
+  } catch {
+    return { recipient: null, origin: null }; // no access or offline: Message Info shows what the message itself says
   }
-  let recipient = null;
-  const rid = src.campaign_recipient_id || src.bulk_recipient_id;
-  if (rid) {
-    recipient = await readTenantDoc("CampaignRecipient", rid, accountId);
-  } else if (src.campaign_id && src.contact_id && accountId) {
-    try {
-      const snap = await getDocs(query(
-        collection(db, "CampaignRecipient"),
-        where("sub_account_id", "==", accountId),
-        where("campaign_id", "==", String(src.campaign_id)),
-        where("contact_id", "==", String(src.contact_id)),
-        limit(1),
-      ));
-      recipient = snap.empty ? null : snap.docs[0].data();
-    } catch {
-      recipient = null;
-    }
-  }
-
-  let origin = null;
-  // A bulk email carries its bulk action's id as campaign_id (it is sent through the campaign email path).
-  const bulkId = src.bulk_action_id || (src.campaign_id && recipient?.bulk ? src.campaign_id : null);
-  if (bulkId) {
-    const a = await readTenantDoc("BulkAction", bulkId, accountId);
-    origin = { kind: "bulk", id: String(bulkId), name: a ? a.title || a.action_name || a.name || "" : "" };
-  } else if (src.campaign_id) {
-    const a = await readTenantDoc("BulkAction", src.campaign_id, accountId);
-    if (a) origin = { kind: "bulk", id: String(src.campaign_id), name: a.title || a.action_name || a.name || "" };
-    else {
-      const c = await readTenantDoc("Campaign", src.campaign_id, accountId);
-      origin = { kind: "campaign", id: String(src.campaign_id), name: c?.name || "" };
-    }
-  }
-  return { recipient, origin };
 }
 
 const senderLabel = (u) => u?.displayName || u?.name || u?.email?.split("@")[0] || "Agent";

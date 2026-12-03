@@ -3,10 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Star, Send, Plus, Trash2, Edit2, MessageSquare, Reply, Copy, RefreshCw, Inbox, Percent } from "lucide-react";
 import { toast } from "sonner";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
 import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
-import { db, functions } from "@/lib/firebase";
+import { functions } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,25 +17,15 @@ import {
 import { confirmAction } from "@/components/app/confirm";
 import ContactMultiPicker from "@/components/marketing/reputation/ContactMultiPicker";
 import { localDayKey, parseCalendarDay } from "@/lib/localeDefaults";
-import { listsOnVps, loadReviews, loadReviewRequests, loadReputationSettings, createReview, updateReview, deleteReview } from "@/lib/appsLists";
+import { loadReviews, loadReviewRequests, loadReputationSettings, createReview, updateReview, deleteReview } from "@/lib/appsLists";
 import { useLiveReload } from "@/lib/liveUpdates";
 
-/** Review writes: the VPS routes when this sub-account's reputation moved there (VITE_REPUTATION_BACKEND), else Firestore. */
+/** Review writes: the VPS routes (server/src/reputation). */
 function reviewWrites(accountId) {
-  if (listsOnVps("reputation", accountId)) {
-    return {
-      update: (id, patch) => updateReview(accountId, id, patch),
-      create: (payload) => createReview(accountId, payload),
-      remove: (id) => deleteReview(accountId, id),
-    };
-  }
   return {
-    update: (id, patch) => updateDoc(doc(db, "Review", id), patch),
-    create: async (payload) => {
-      const sub = await getDoc(doc(db, "SubAccount", accountId)).catch(() => null);
-      await addDoc(collection(db, "Review"), { ...payload, sub_account_id: accountId, agency_id: sub?.data()?.agency_id || null });
-    },
-    remove: (id) => deleteDoc(doc(db, "Review", id)),
+    update: (id, patch) => updateReview(accountId, id, patch),
+    create: (payload) => createReview(accountId, payload),
+    remove: (id) => deleteReview(accountId, id),
   };
 }
 
@@ -95,22 +84,11 @@ export default function AccountReputation() {
 
   const load = useCallback(async () => {
     try {
-      if (listsOnVps("reputation", accountId)) {
-        // VPS: GET /v1/accounts/:a/reviews | review-requests | reputation-settings (already sorted newest first).
-        const [rv, rq, st] = await Promise.all([loadReviews(accountId), loadReviewRequests(accountId), loadReputationSettings(accountId).catch(() => ({}))]);
-        setReviews(rv);
-        setRequests(rq);
-        setSettings(st);
-        return;
-      }
-      const [rv, rq, st] = await Promise.all([
-        getDocs(query(collection(db, "Review"), where("sub_account_id", "==", accountId))),
-        getDocs(query(collection(db, "ReviewRequest"), where("sub_account_id", "==", accountId))),
-        getDoc(doc(db, "ReputationSettings", accountId)).catch(() => null),
-      ]);
-      setReviews(rv.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.review_date || b.created_at || "").localeCompare(String(a.review_date || a.created_at || ""))));
-      setRequests(rq.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))));
-      setSettings(st?.exists() ? st.data() : {});
+      // GET /v1/accounts/:a/reviews | review-requests | reputation-settings (already sorted newest first).
+      const [rv, rq, st] = await Promise.all([loadReviews(accountId), loadReviewRequests(accountId), loadReputationSettings(accountId).catch(() => ({}))]);
+      setReviews(rv);
+      setRequests(rq);
+      setSettings(st);
     } catch (err) {
       console.warn("Reputation load failed:", err);
       toast.error("Could not load reputation data. Check your connection and reload.");
@@ -121,8 +99,8 @@ export default function AccountReputation() {
   }, [accountId]);
 
   useEffect(() => { load(); }, [load]);
-  // VPS: new reviews, request status changes and settings show up through the live-update stream.
-  useLiveReload(accountId, "reputation", load, { enabled: listsOnVps("reputation", accountId) });
+  // new reviews, request status changes and settings show up through the live-update stream.
+  useLiveReload(accountId, "reputation", load);
 
   const stats = useMemo(() => {
     const rated = reviews.filter((r) => Number(r.rating) > 0);

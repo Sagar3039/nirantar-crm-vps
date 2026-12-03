@@ -1,12 +1,7 @@
 /**
- * Guard for docs/vps/FIRESTORE_LEFTOVERS.md: a sub-account on the VPS must never have its data written to Firestore.
- *
- * Every file under src/ that imports a Firestore WRITE helper (addDoc, setDoc, updateDoc, deleteDoc, writeBatch,
- * runTransaction) from "firebase/firestore" must go through the backend switch (it names one of the switch functions:
- * accountOnVps / vpsAccountFor / usesPg* / *OnVps / *BackendFor / workflowsOnPostgres / ...), or be listed in ALLOWED
- * below with the reason it may stay on Firebase (tenancy, a person's own settings, platform-wide data). A new page that
- * writes Firestore directly therefore fails here until it is routed or reviewed. Account pages (src/pages/account) may
- * never be allowlisted, and every allowlisted file must be named in FIRESTORE_LEFTOVERS.md.
+ * Guard for docs/vps/FIRESTORE_LEFTOVERS.md: sub-account data is never written to Firestore. Firebase-zero
+ * (docs/vps/FIREBASE_ZERO.md): no file under src/ imports a Firestore write helper (addDoc, setDoc, updateDoc,
+ * deleteDoc, writeBatch, runTransaction) at all; tests/firebase-zero-guard.test.js forbids any Firestore import.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,12 +14,6 @@ const SRC = path.join(ROOT, 'src');
 
 const WRITE_HELPERS = ['addDoc', 'setDoc', 'updateDoc', 'deleteDoc', 'writeBatch', 'runTransaction'];
 const SWITCH = /\b(accountOnVps|vpsAccountFor|workflowsOn(?:Vps|Postgres)|usesPostgres\w*|usesPg\w+|\w+OnVps|\w+BackendFor|writesToPostgres|tenancyBackendIsPostgres|vpsBellOn|store(?:Add|Set|Update|Delete)|\w*[oO]nPostgres)\b/;
-
-/** file (from the repo root) -> why it may write Firestore without the per-sub-account switch. */
-const ALLOWED = {
-  'src/components/QuickNotesWidget.jsx': 'QuickNote: a person\'s own notes (owner_uid), not sub-account data',
-  'src/utils/csvHelper.js': 'batchImportContacts default writer: no page calls it (imports run as VPS / server jobs; tests inject writers)',
-};
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
@@ -51,40 +40,15 @@ function writeImports(text) {
 const files = walk(SRC).map((p) => ({ file: rel(p), text: readFileSync(p, 'utf8') }));
 const writers = files.filter((f) => writeImports(f.text).length);
 
-describe('Firestore writes go through the per-sub-account backend switch', () => {
-  it('finds the writers (sanity)', () => {
-    assert.ok(writers.length > 20, `only ${writers.length} files import Firestore write helpers?`);
-    // Firebase-zero: the generic helpers (src/lib/firestoreCrud.js) write only to the VPS now
-    assert.ok(!writers.some((f) => f.file === 'src/lib/firestoreCrud.js'));
-  });
-
-  it('every file importing addDoc / setDoc / updateDoc / deleteDoc / writeBatch / runTransaction uses the switch or is allowlisted', () => {
-    const bad = writers.filter((f) => !SWITCH.test(f.text) && !ALLOWED[f.file]).map((f) => `${f.file} (${writeImports(f.text).join(', ')})`);
-    assert.deepEqual(bad, [], `Route these through the backend switch (src/lib/vpsRecords.js accountOnVps, src/lib/accountDocs.js, the module clients) or add them to ALLOWED with a reason and to docs/vps/FIRESTORE_LEFTOVERS.md:\n${bad.join('\n')}`);
-  });
-
-  it('account pages are never allowlisted', () => {
-    assert.deepEqual(Object.keys(ALLOWED).filter((f) => f.startsWith('src/pages/account/')), []);
-  });
-
-  it('no stale allowlist entries', () => {
-    const stale = Object.keys(ALLOWED).filter((f) => {
-      const hit = files.find((x) => x.file === f);
-      return !hit || !writeImports(hit.text).length || SWITCH.test(hit.text);
-    });
-    assert.deepEqual(stale, [], 'these no longer need an exception: remove them from ALLOWED');
-  });
-
-  it('every exception is documented in docs/vps/FIRESTORE_LEFTOVERS.md', () => {
-    const doc = readFileSync(path.join(ROOT, 'docs/vps/FIRESTORE_LEFTOVERS.md'), 'utf8');
-    const missing = Object.keys(ALLOWED).filter((f) => !doc.includes(f));
-    assert.deepEqual(missing, []);
+describe('no sub-account data is written to Firestore (Firebase-zero)', () => {
+  it('no file under src/ imports a Firestore write helper', () => {
+    assert.deepEqual(writers.map((f) => `${f.file} (${writeImports(f.text).join(', ')})`), []);
   });
 
   it('local copies of the CRUD helpers are gone from account pages (they bypassed the switch in firestoreCrud.js)', () => {
     const local = files
       .filter((f) => f.file.startsWith('src/pages/account/') || f.file.startsWith('src/components/'))
-      .filter((f) => /const _(addDoc|updateDoc|deleteDoc|setDoc) = async/.test(f.text) && !SWITCH.test(f.text) && !ALLOWED[f.file])
+      .filter((f) => /const _(addDoc|updateDoc|deleteDoc|setDoc) = async/.test(f.text) && !SWITCH.test(f.text))
       .map((f) => f.file);
     assert.deepEqual(local, []);
   });

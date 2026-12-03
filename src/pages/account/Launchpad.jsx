@@ -19,27 +19,17 @@ import {
   Lock,
 } from "lucide-react";
 import PhoneInput from "@/components/ui/phone-input";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  doc,
-  getDoc,
-  addDoc,
-  getCountFromServer,
-} from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
-import { db, functions } from "@/lib/firebase";
+import { functions } from "@/lib/firebase";
+import { getSubAccountDoc, listUserDocs } from "@/lib/tenancyApi";
 import { MODULE_PERMISSIONS_CONFIG, isSubAccountAdminRole } from "@/lib/permissions";
 import { getEmailStatus } from "@/lib/emailService";
-import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
 import { useAuth } from "@/lib/AuthContext";
 import { isRestrictedUser } from "@/lib/pipelineOps";
 import { loadAccountDeals } from "@/components/pipeline/forecast/dealReads";
 import { listAssignees } from "@/lib/crmApi";
 import { getTwilioNumbers } from "@/lib/twilioCredentialsService";
-import { accountOnVps, vpsAdd, vpsRequest } from "@/lib/vpsRecords";
+import { vpsAdd, vpsRequest } from "@/lib/vpsRecords";
 import { loadDashboard } from "@/lib/appsLists";
 import { listLiveWorkflows } from "@/lib/workflowsStore";
 import LockedButton from "@/components/access/LockedButton";
@@ -64,9 +54,6 @@ function permissionsForRole(role) {
   }
   return out;
 }
-
-/** Count matching docs without downloading them (0 if the query is not allowed). */
-const countOf = (q) => getCountFromServer(q).then((s) => s.data().count).catch(() => 0);
 
 /**
  * Effective admin of this sub-account (mirrors the server's requireSubAccountAdmin, which guards
@@ -255,8 +242,7 @@ export default function Launchpad() {
     try {
       // Every read below is independent, so they all start at once: one after another they took about 13 s on a new
       // sub-account (each Cloud Function call waits on its own cold start), and the page showed "Loading…" all that time.
-      const byAccount = (coll, ...extra) => query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra);
-      const accountRead = getDoc(doc(db, "SubAccount", accountId));
+      const accountRead = getSubAccountDoc(accountId).catch(() => null);
       // Assigned Twilio numbers (the default first).
       // routed to the VPS for a sub-account there (src/lib/twilioCredentialsService.js)
       const twilioRead = getTwilioNumbers(accountId)
@@ -269,12 +255,11 @@ export default function Launchpad() {
           console.warn("Notice checking callable Twilio numbers:", twErr.message);
           return [];
         });
-      // Counts (aggregation queries: nothing is downloaded)
-      // A sub-account on the VPS: the same numbers from the VPS API (dashboard totals, conversations, workflows).
-      const onVps = accountOnVps(accountId);
-      const vpsDash = onVps ? loadDashboard(accountId).catch(() => null) : null;
-      const countsRead = onVps ? Promise.all([
+      // Counts from the VPS API (dashboard totals, conversations, workflows): nothing is downloaded.
+      const vpsDash = loadDashboard(accountId).catch(() => null);
+      const countsRead = Promise.all([
         vpsDash.then((d) => d?.numbers?.total ?? 0),
+        // Staff limited to "only assigned data" may not count every deal: count the ones they own or follow.
         isRestrictedUser(user, accountId)
           ? loadAccountDeals(user, accountId).then((list) => list.length).catch(() => 0)
           : vpsDash.then((d) => d?.totals?.deals?.dealCount ?? 0),
@@ -282,36 +267,21 @@ export default function Launchpad() {
         vpsDash.then((d) => d?.numbers?.pendingTasks ?? 0),
         listLiveWorkflows(accountId).then((l) => l.length).catch(() => 0),
         getEmailStatus(accountId).catch(() => null),
-      ]) : Promise.all([
-        countOf(byAccount("Contact")),
-        // Staff limited to "only assigned data" may not count every deal: count the ones they own or follow.
-        isRestrictedUser(user, accountId)
-          ? loadAccountDeals(user, accountId).then((list) => list.length).catch(() => 0)
-          : countOf(byAccount("Deal")),
-        // Every messaging channel the app writes (WhatsApp, website chat, Facebook, Instagram ...); the old list had "voice"
-        // and "message", which nothing writes, so a WhatsApp-only account never finished "Send a message".
-        countOf(byAccount("Activity", where("type", "in", CONVERSATION_ACTIVITY_TYPES))),
-        // Open tasks only (completed tasks keep type "task"); same count as the dashboard's.
-        countOf(byAccount("Activity", where("type", "==", "task"), where("status", "==", "pending"))),
-        countOf(byAccount("Automation")),
-        getEmailStatus(accountId).catch(() => null),
       ]);
       // Staff: people invited to this sub-account (filtered below once the sub-account is read). crmListAssignees works
       // for any member; the Users collection does not.
       const teamRead = listAssignees(accountId).catch(() => []);
 
-      const accSnap = await accountRead;
-      const accData = accSnap.exists() ? accSnap.data() : null;
+      const accData = await accountRead;
       if (accData) {
-        setAccount({ id: accSnap.id, ...accData });
+        setAccount({ ...accData, id: accData.id || accountId });
       }
 
       // Agency team for "Existing Member" in the Assign Staff dialog (agency owners / platform admins only)
       const targetAgencyId = accData?.agency_id || user?.agency_id;
       const agencyTeamRead = !canListAgencyTeam(user, accData) || !targetAgencyId
         ? Promise.resolve([])
-        : getDocs(query(collection(db, "Users"), where("agency_id", "==", targetAgencyId)))
-          .then((snap) => (snap.docs || []).map((d) => ({ id: d.id, ...d.data() })))
+        : listUserDocs({ agencyId: targetAgencyId })
           .catch((agencyTeamErr) => {
             console.warn("Could not load agency team members:", agencyTeamErr.message);
             return [];
@@ -479,8 +449,7 @@ export default function Launchpad() {
         created_at: new Date().toISOString(),
       };
       // VPS: POST /v1/accounts/:a/activities (src/lib/vpsRecords.js)
-      if (accountOnVps(accountId)) await vpsAdd(accountId, "Activity", task);
-      else await addDoc(collection(db, "Activity"), task);
+      await vpsAdd(accountId, "Activity", task);
       toast.success("Task created successfully!");
       setShowTaskModal(false);
       setNewTaskForm({ title: "", due_date: "", priority: "medium" });

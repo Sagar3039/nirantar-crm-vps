@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { deleteField, doc, getDoc, runTransaction } from "firebase/firestore";
+import { deleteField, sentinelKind } from "@/lib/fieldValues";
 import { getWorkflow, publishWorkflow, saveWorkflow as saveWorkflowOnVps, unpublishWorkflow, workflowCallable } from "@/lib/workflowsApi";
-import { workflowsOnVps } from "@/lib/workflowsStore";
 import {
   AlertTriangle, ArrowLeft, Check, Cloud, CloudOff, Eye, FlaskConical, Info, Loader2, Minus, Pencil, Redo2, Undo2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { auth, db, functions } from "@/lib/firebase";
+import { auth, functions } from "@/lib/firebase";
 import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -17,7 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { cn } from "@/lib/utils";
 import CanvasSurface from "@/components/automation/CanvasSurface";
 import { EnrollmentHistory, ExecutionLogs, callableErrorMessage, keepComboboxEscape, useStepCounts } from "@/components/automation/RunsViews";
-import { IssuesPanel, LeftRail, SearchPanel, ShortcutsDialog, TimeWindowSettings, VersionPanel, saveVersion } from "@/components/automation/BuilderExtras";
+import { IssuesPanel, LeftRail, SearchPanel, ShortcutsDialog, TimeWindowSettings, VersionPanel } from "@/components/automation/BuilderExtras";
 import { StepConfig, StepPicker, TriggerConfig, TriggerPicker } from "@/components/automation/panels";
 import { Field, StatusPill, TextArea, TextInput, NativeSelect } from "@/components/automation/ui";
 import { useWorkflowLookups } from "@/components/automation/useWorkflowLookups";
@@ -89,19 +88,13 @@ const draftPayload = (w, remote, now, uid) => ({
 const stampOf = (v) => (v && typeof v.toMillis === "function" ? `ms:${v.toMillis()}` : v == null ? "" : String(v));
 const isoOf = (v) => (v && typeof v.toDate === "function" ? v.toDate().toISOString() : typeof v === "string" ? v : null);
 
-const isDeleteSentinel = (v) => {
-  try { return Boolean(v) && typeof v.isEqual === "function" && v.isEqual(deleteField()); } catch { return false; }
-};
+const isDeleteSentinel = (v) => sentinelKind(v) === "deleteField";
 
 /** The stored workflow on the VPS (a deleted one counts as missing, like Firestore's !snap.exists()). */
 async function vpsRemote(accountId, id) {
   const w = await getWorkflow(accountId, id);
   if (!w || w.deleted_at) throw Object.assign(new Error("deleted"), { code: "not-found" });
   return w;
-}
-
-class ConflictError extends Error {
-  constructor(remote) { super("Someone else saved this workflow."); this.conflict = true; this.remote = remote; }
 }
 
 /** Which fields a side-panel change touched, so a burst of typing in one field is one undo step. */
@@ -190,17 +183,10 @@ export default function AccountWorkflowBuilder() {
 
   // ---- load -----------------------------------------------------------------
   const load = useCallback(async () => {
-    // a sub-account on the VPS reads and writes its workflows through the VPS API (src/lib/workflowsApi.js)
-    if (workflowsOnVps(accountId)) {
-      const data = await getWorkflow(accountId, workflowId).catch((err) => { if (err?.code === "not-found") return null; throw err; });
-      if (!data) return null;
-      const base = upgradeLegacyWorkflow({ ...data, id: workflowId });
-      return { data, base, working: applyDraft(base) };
-    }
-    const snap = await getDoc(doc(db, "Automation", workflowId));
-    if (!snap.exists() || snap.data().sub_account_id !== accountId) return null;
-    const data = snap.data();
-    const base = upgradeLegacyWorkflow({ id: snap.id, ...data });
+    // the VPS API (src/lib/workflowsApi.js)
+    const data = await getWorkflow(accountId, workflowId).catch((err) => { if (err?.code === "not-found") return null; throw err; });
+    if (!data) return null;
+    const base = upgradeLegacyWorkflow({ ...data, id: workflowId });
     return { data, base, working: applyDraft(base) };
   }, [accountId, workflowId]);
 
@@ -254,29 +240,14 @@ export default function AccountWorkflowBuilder() {
       let wroteLive = false;
       let remoteStatus = null;
       let stamp = now;
-      if (workflowsOnVps(accountId)) {
-        // VPS: the server refuses with 409 (err.conflict, err.remote) when someone else saved since stampRef
-        const remote = await vpsRemote(accountId, w.id);
-        remoteStatus = remote.status;
-        const payload = remote.status === "active" ? draftPayload(w, remote, now, uid) : livePayload(w, remote, now, uid);
-        wroteLive = remote.status !== "active";
-        const saved = await saveWorkflowOnVps(accountId, w.id, payload, { expectedUpdatedAt: force ? null : stampRef.current || null, force, isDelete: isDeleteSentinel });
-        stamp = stampOf(saved?.updated_at) || now;
-      } else await runTransaction(db, async (tx) => {
-        const ref = doc(db, "Automation", w.id);
-        const snap = await tx.get(ref);
-        if (!snap.exists()) throw Object.assign(new Error("deleted"), { code: "not-found" });
-        const remote = snap.data();
-        if (!force && stampOf(remote.updated_at) !== stampRef.current && remote.updated_by !== uid) throw new ConflictError(remote);
-        remoteStatus = remote.status;
-        // The saved status decides where edits go (it may have been changed from the workflow list meanwhile).
-        if (remote.status === "active") {
-          tx.update(ref, draftPayload(w, remote, now, uid));
-        } else {
-          tx.update(ref, livePayload(w, remote, now, uid));
-          wroteLive = true;
-        }
-      });
+      // the server refuses with 409 (err.conflict, err.remote) when someone else saved since stampRef
+      const remote = await vpsRemote(accountId, w.id);
+      remoteStatus = remote.status;
+      // The saved status decides where edits go (it may have been changed from the workflow list meanwhile).
+      const payload = remote.status === "active" ? draftPayload(w, remote, now, uid) : livePayload(w, remote, now, uid);
+      wroteLive = remote.status !== "active";
+      const saved = await saveWorkflowOnVps(accountId, w.id, payload, { expectedUpdatedAt: force ? null : stampRef.current || null, force, isDelete: isDeleteSentinel });
+      stamp = stampOf(saved?.updated_at) || now;
       stampRef.current = stamp;
       conflictRef.current = null;
       setConflict(null);
@@ -335,9 +306,7 @@ export default function AccountWorkflowBuilder() {
   /** After a server-side change made from this page (webhook URL rotated, owner transferred): adopt its updated_at. */
   const refreshStamp = useCallback(async () => {
     try {
-      if (workflowsOnVps(accountId)) { stampRef.current = stampOf((await getWorkflow(accountId, workflowId))?.updated_at); return; }
-      const snap = await getDoc(doc(db, "Automation", workflowId));
-      if (snap.exists()) stampRef.current = stampOf(snap.data().updated_at);
+      stampRef.current = stampOf((await getWorkflow(accountId, workflowId))?.updated_at);
     } catch { /* the next save reports any problem */ }
   }, [accountId, workflowId]);
 
@@ -529,22 +498,6 @@ export default function AccountWorkflowBuilder() {
     return saved?.updated_at || new Date().toISOString();
   };
 
-  /** One write with the conflict check (status changes, publish / discard changes). */
-  const writeChecked = async (buildPatch) => {
-    const uid = auth.currentUser?.uid || null;
-    const now = new Date().toISOString();
-    await runTransaction(db, async (tx) => {
-      const ref = doc(db, "Automation", workflowRef.current.id);
-      const snap = await tx.get(ref);
-      if (!snap.exists()) throw Object.assign(new Error("deleted"), { code: "not-found" });
-      const remote = snap.data();
-      if (stampOf(remote.updated_at) !== stampRef.current && remote.updated_by !== uid) throw new ConflictError(remote);
-      tx.update(ref, { ...buildPatch(remote, now, uid), updated_at: now, updated_by: uid });
-    });
-    stampRef.current = now;
-    return now;
-  };
-
   const reportWriteError = (err, fallback) => {
     if (err?.conflict) {
       conflictRef.current = err.remote;
@@ -569,15 +522,11 @@ export default function AccountWorkflowBuilder() {
     setPublishing(true);
     try {
       if (!(await flushSave())) throw Object.assign(new Error("not saved"), { quiet: true });
-      const onVps = workflowsOnVps(accountId);
-      const now = onVps
-        ? await writeCheckedVps("publish")
-        : await writeChecked((remote) => ({ status: "active", published_at: new Date().toISOString(), ...(hasSavedDraft(remote) ? { draft: deleteField() } : {}) }));
+      const now = await writeCheckedVps("publish");
       setWorkflow((w) => ({ ...w, status: "active", published_at: now }));
       setLiveContent(workflowContent(workflowRef.current));
       // the VPS keeps the "Published" version itself
-      if (onVps) setVersionKey((k) => k + 1);
-      else saveVersion(accountId, workflowRef.current, "Published").then(() => setVersionKey((k) => k + 1)).catch(() => null);
+      setVersionKey((k) => k + 1);
       toast.success("Workflow published. New events will now enroll contacts.");
     } catch (err) {
       if (err?.quiet) toast.error("Save your changes first - the workflow could not be saved.");
@@ -601,8 +550,7 @@ export default function AccountWorkflowBuilder() {
       await settleSaves();
       const w = workflowRef.current;
       const seq = editSeq.current;
-      if (workflowsOnVps(accountId)) await writeCheckedVps("unpublish");
-      else await writeChecked((remote, now, uid) => ({ ...livePayload(w, remote, now, uid), status: "draft" }));
+      await writeCheckedVps("unpublish");
       savedSeq.current = seq;
       setWorkflow((cur) => ({ ...cur, status: "draft" }));
       setLiveContent(workflowContent(w));
@@ -627,14 +575,11 @@ export default function AccountWorkflowBuilder() {
       await settleSaves();
       const w = workflowRef.current;
       const seq = editSeq.current;
-      const onVps = workflowsOnVps(accountId);
-      if (onVps) await writeCheckedVps("publishChanges");
-      else await writeChecked((remote, now, uid) => ({ ...livePayload(w, remote, now, uid), draft: deleteField() }));
+      await writeCheckedVps("publishChanges");
       savedSeq.current = seq;
       setLiveContent(workflowContent(w));
       setSaveState(editSeq.current === seq ? "saved" : "dirty");
-      if (onVps) setVersionKey((k) => k + 1); // the VPS keeps the "Published changes" version itself
-      else saveVersion(accountId, w, "Published changes").then(() => setVersionKey((k) => k + 1)).catch(() => null);
+      setVersionKey((k) => k + 1); // the VPS keeps the "Published changes" version itself
       toast.success("Changes published. Contacts now follow the updated workflow.");
     } catch (err) {
       reportWriteError(err, "Could not publish the changes.");

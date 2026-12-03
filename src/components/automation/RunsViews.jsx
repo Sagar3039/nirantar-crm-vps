@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { collection, getCountFromServer, getDocs, limit, orderBy, query, startAfter, where } from "firebase/firestore";
 import { ExternalLink, Loader2, RefreshCw, RotateCcw, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
-import { listRunsPage, runStats, workflowCallable, workflowsOnPostgres } from "@/lib/workflowsApi";
-import { db, functions } from "@/lib/firebase";
+import { listRunsPage, runStats, workflowCallable } from "@/lib/workflowsApi";
+import { functions } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
 import { Button } from "@/components/ui/button";
@@ -43,45 +42,25 @@ const dayEnd = (d) => (d ? new Date(`${d}T23:59:59.999`).toISOString() : "");
 /**
  * Runs of one workflow (AutomationRun docs = one contact's enrollment each), newest first, a page at a time ("Load
  * more" follows a cursor, so history is never cut off). The first page refreshes every 20s. from / to: ISO bounds on
- * the enrollment time. Without the composite index (still building) the pages follow document order and the date
- * range is applied in the browser.
+ * the enrollment time (applied by the server: GET /v1/accounts/:a/workflow-runs).
  */
 export function useWorkflowRuns(accountId, workflowId, { pageSize = PAGE_SIZE, from = "", to = "" } = {}) {
   const [state, setState] = useState({ runs: [], loading: true, loadingMore: false, hasMore: false, error: "" });
   const byId = useRef(new Map());
   const cursor = useRef(null);
   const pages = useRef(0);
-  const ordered = useRef(true);
   const generation = useRef(0);
 
   const fetchPage = useCallback(async (after) => {
-    if (workflowsOnPostgres(accountId)) {
-      // VPS: cursor pages, newest first, date range on the server (shaped like a snapshot for the code below)
-      const r = await listRunsPage(accountId, { automationId: workflowId, from, to, cursor: after?.vpsCursor || null, limit: pageSize });
-      const docs = r.runs.map((run) => ({ id: run.id, data: () => run }));
-      if (docs.length) docs[docs.length - 1].vpsCursor = r.nextCursor;
-      return { docs, vpsMore: Boolean(r.nextCursor) };
-    }
-    const coll = collection(db, "AutomationRun");
-    const scope = [where("sub_account_id", "==", accountId), where("automation_id", "==", workflowId)];
-    const page = (extra) => getDocs(query(coll, ...scope, ...extra, ...(after ? [startAfter(after)] : []), limit(pageSize)));
-    if (ordered.current) {
-      try {
-        const range = [...(from ? [where("created_at", ">=", from)] : []), ...(to ? [where("created_at", "<=", to)] : [])];
-        return await page([...range, orderBy("created_at", "desc")]);
-      } catch (err) {
-        if (err?.code === "permission-denied" || after) throw err;
-        ordered.current = false;
-      }
-    }
-    return page([]);
+    // cursor pages, newest first, date range on the server (shaped like a snapshot for the code below)
+    const r = await listRunsPage(accountId, { automationId: workflowId, from, to, cursor: after?.vpsCursor || null, limit: pageSize });
+    const docs = r.runs.map((run) => ({ id: run.id, data: () => run }));
+    if (docs.length) docs[docs.length - 1].vpsCursor = r.nextCursor;
+    return { docs, vpsMore: Boolean(r.nextCursor) };
   }, [accountId, workflowId, pageSize, from, to]);
 
-  const sorted = useCallback(() => {
-    let list = Array.from(byId.current.values());
-    if (!ordered.current) list = list.filter((r) => (!from || String(r.created_at || "") >= from) && (!to || String(r.created_at || "") <= to));
-    return list.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
-  }, [from, to]);
+  const sorted = useCallback(() => Array.from(byId.current.values())
+    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))), []);
 
   const loadFirst = useCallback(async (reset = false) => {
     if (!accountId || !workflowId) return;
@@ -90,7 +69,6 @@ export function useWorkflowRuns(accountId, workflowId, { pageSize = PAGE_SIZE, f
       byId.current = new Map();
       cursor.current = null;
       pages.current = 0;
-      ordered.current = true;
       setState((s) => ({ ...s, runs: [], loading: true, error: "" }));
     }
     const gen = generation.current;
@@ -152,28 +130,9 @@ export function useRunStats(accountId, workflow, reloadKey) {
     if (!accountId || !workflowId) return undefined;
     let cancelled = false;
     (async () => {
-      if (workflowsOnPostgres(accountId)) {
-        try {
-          const r = await runStats(accountId, workflowId);
-          if (!cancelled) setStats({ enrolled: r.enrolled, active: r.active, completed: r.completed, failed: r.failed });
-        } catch (err) {
-          console.warn("[workflow] could not count runs:", err?.code || err?.message);
-          const w = fallback.current;
-          if (!cancelled) setStats({ enrolled: totalEnrolled(w), active: activeEnrolled(w), completed: null, failed: null });
-        }
-        return;
-      }
-      const coll = collection(db, "AutomationRun");
-      const scope = [where("sub_account_id", "==", accountId), where("automation_id", "==", workflowId), where("is_test", "==", false)];
-      const count = async (...extra) => (await getCountFromServer(query(coll, ...scope, ...extra))).data().count;
       try {
-        const [enrolled, active, completed, failed] = await Promise.all([
-          count(),
-          count(where("status", "in", ["waiting", "running"])),
-          count(where("status", "in", ["success", "partial"])),
-          count(where("status", "in", ["failed", "partial"])),
-        ]);
-        if (!cancelled) setStats({ enrolled, active, completed, failed });
+        const r = await runStats(accountId, workflowId);
+        if (!cancelled) setStats({ enrolled: r.enrolled, active: r.active, completed: r.completed, failed: r.failed });
       } catch (err) {
         console.warn("[workflow] could not count runs:", err?.code || err?.message);
         const w = fallback.current;
@@ -200,29 +159,13 @@ export function useStepCounts(accountId, workflowId, { enabled = true, recent = 
     if (hit && Date.now() - hit.at < STEP_COUNT_TTL) { setCounts(hit.counts); return undefined; }
     let cancelled = false;
     (async () => {
-      if (workflowsOnPostgres(accountId)) {
-        const [a, b] = await Promise.all([
-          listRunsPage(accountId, { automationId: workflowId, limit: recent }).catch(() => null),
-          listRunsPage(accountId, { automationId: workflowId, status: "waiting", limit: 2000 }).catch(() => null),
-        ]);
-        if (cancelled || (!a && !b)) return;
-        const all = new Map();
-        [a, b].forEach((r) => r?.runs.forEach((run) => all.set(run.id, run)));
-        const next = stepRunCounts(Array.from(all.values()));
-        STEP_COUNT_CACHE.set(workflowId, { at: Date.now(), counts: next });
-        setCounts(next);
-        return;
-      }
-      const coll = collection(db, "AutomationRun");
-      const scope = [where("sub_account_id", "==", accountId), where("automation_id", "==", workflowId)];
-      const recentRuns = getDocs(query(coll, ...scope, orderBy("created_at", "desc"), limit(recent)))
-        .catch(() => getDocs(query(coll, ...scope, limit(recent))))
-        .catch(() => null);
-      const waitingRuns = getDocs(query(coll, ...scope, where("status", "==", "waiting"), limit(2000))).catch(() => null);
-      const [a, b] = await Promise.all([recentRuns, waitingRuns]);
+      const [a, b] = await Promise.all([
+        listRunsPage(accountId, { automationId: workflowId, limit: recent }).catch(() => null),
+        listRunsPage(accountId, { automationId: workflowId, status: "waiting", limit: 2000 }).catch(() => null),
+      ]);
       if (cancelled || (!a && !b)) return;
       const all = new Map();
-      [a, b].forEach((snap) => snap?.docs.forEach((d) => all.set(d.id, d.data())));
+      [a, b].forEach((r) => r?.runs.forEach((run) => all.set(run.id, run)));
       const next = stepRunCounts(Array.from(all.values()));
       STEP_COUNT_CACHE.set(workflowId, { at: Date.now(), counts: next });
       setCounts(next);

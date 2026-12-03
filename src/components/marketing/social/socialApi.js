@@ -1,17 +1,13 @@
 /**
- * Social Planner data for the browser. Reads are live Firestore listeners (firestore.rules lets members with the
- * Marketing module read SocialAccount / SocialPost / SocialCategory / SocialRssFeed of their sub-account); every
- * change goes through the `socialPlanner` callable (or `socialInvite` on the public invite page), never a direct write.
- *
- * On the VPS (VITE_SOCIAL_BACKEND=postgres, src/lib/appsApiModel.js): the lists come from
- * GET /v1/accounts/:a/social/<kind> and are read again when the account's live stream says a social record changed;
- * the callables are routed by src/lib/callable.js; the invite page calls the public /v1/public/social/invite route.
+ * Social Planner data for the browser, on the VPS: the lists (SocialAccount / SocialPost / SocialCategory /
+ * SocialRssFeed) come from GET /v1/accounts/:a/social/<kind> and are read again when the account's live stream says a
+ * social record changed; every change goes through the `socialPlanner` callable (routed by src/lib/callable.js) or
+ * the public /v1/public/social/invite route on the invite page. Firebase-zero: nothing here reads Firestore.
  */
 import { useEffect, useState } from "react";
-import { collection, query, where, onSnapshot } from "firebase/firestore";
-import { db, functions } from "@/lib/firebase";
+import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
-import { appsBackendFor, socialListPath, SOCIAL_ENTITY_TYPES } from "@/lib/appsApiModel";
+import { socialListPath, SOCIAL_ENTITY_TYPES } from "@/lib/appsApiModel";
 import { appsRequest } from "@/lib/appsApi";
 import { subscribeAccount } from "@/lib/contactsApi";
 import { apiError } from "@/lib/contactsApiModel";
@@ -55,10 +51,11 @@ export function useLiveSocial(coll, accountId) {
     setState((s) => ({ ...s, loading: true }));
     const onData = (items) => setState({ items, loading: false, error: null });
     const onError = (err) => setState({ items: [], loading: false, error: err?.message || "Couldn't load." });
-    if (appsBackendFor("social", accountId, env) === "postgres" && socialListPath(coll, accountId)) return watchVps(coll, accountId, onData, onError);
-    const q = query(collection(db, coll), where("sub_account_id", "==", accountId));
-    const stop = onSnapshot(q, (snap) => onData(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), onError);
-    return () => stop();
+    if (!socialListPath(coll, accountId)) {
+      onError(new Error(`${coll} is not available on the new server.`));
+      return undefined;
+    }
+    return watchVps(coll, accountId, onData, onError);
   }, [coll, accountId]);
   return state;
 }

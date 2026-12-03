@@ -5,33 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { SearchInput, Field, EmptyState } from "@/components/app/kit";
 import { toast } from "sonner";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
+// A person's own notes live on the VPS (/v1/me/quick-notes, server/src/records/quickNotes.js).
+import { _getDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 
 import { confirmAction } from "@/components/app/confirm";
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, "==", v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
 
 const iconBtn =
   "grid h-7 w-7 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";

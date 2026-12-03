@@ -7,9 +7,7 @@
  */
 import { useEffect, useState } from "react";
 import { MessagesSquare, Facebook, Instagram, ExternalLink, Loader2 } from "lucide-react";
-import { doc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { listsOnVps, loadChatSession } from "@/lib/appsLists";
+import { loadChatSession } from "@/lib/appsLists";
 import { watchLive } from "@/lib/liveUpdates";
 import { chatSessionDetails, socialIdentity, composerChannelFor } from "@/lib/conversationChannels";
 
@@ -76,11 +74,8 @@ export default function ContactChannels({ contact, chatChannels = [], onReplyOn 
     let cancelled = false;
     setSession({ id: sessionId, loading: true, details: null, error: false });
     const accountId = contact?.sub_account_id || null;
-    const vps = listsOnVps("livechat", accountId);
-    // VPS (VITE_LIVECHAT_BACKEND=postgres): GET /v1/accounts/:a/chat-sessions/:id; else the Firestore document.
-    const load = () => (vps
-      ? loadChatSession(accountId, String(sessionId))
-      : getDoc(doc(db, "ChatSession", String(sessionId))).then((snap) => (snap.exists() ? snap.data() : null)))
+    // GET /v1/accounts/:a/chat-sessions/:id
+    const load = () => loadChatSession(accountId, String(sessionId))
       .then((data) => {
         if (!cancelled) setSession({ id: sessionId, loading: false, details: data ? chatSessionDetails(data) : null, error: false });
       })
@@ -89,8 +84,8 @@ export default function ContactChannels({ contact, chatChannels = [], onReplyOn 
         if (!cancelled) setSession((s) => (s.details ? s : { id: sessionId, loading: false, details: null, error: true }));
       });
     load();
-    // On the VPS the visitor details (page, location, status) follow the live-update stream of this chat session.
-    const off = vps ? watchLive(accountId, "livechat", load, { match: (ev) => ev.type === "resync" || (ev.entity_type === "chat_session" && ev.entity_id === String(sessionId)) }) : () => {};
+    // The visitor details (page, location, status) follow the live-update stream of this chat session.
+    const off = watchLive(accountId, "livechat", load, { match: (ev) => ev.type === "resync" || (ev.entity_type === "chat_session" && ev.entity_id === String(sessionId)) });
     return () => { cancelled = true; off(); };
   }, [sessionId, contact?.sub_account_id]);
 

@@ -22,9 +22,6 @@ const HELPERS = new Set([
   'src/lib/contactsData.js',
   // Import duplicate check: looks up the file's own ids / emails / phones ('in', a few dozen values a query).
   'src/lib/backgroundImport.js',
-  // Query builders: every caller in the file adds limit(...) (checked below: no caller without one).
-  'src/components/conversations/useInboxMessages.js',
-  'src/components/conversations/ManualActionsView.jsx',
 ]);
 
 /** A condition on one of these makes the read about a given record, not about the whole sub-account. */
@@ -113,7 +110,11 @@ describe('large sub-accounts: no unbounded Contact / Activity read in src/', () 
   it('listScoped cuts Contact / Activity off even when someone asks for all of them', () => {
     const src = readFileSync(path.join(root, 'src/lib/tenantScope.js'), 'utf8');
     assert.match(src, /HUGE_COLLECTIONS = new Set\(\["Contact", "Activity"\]\)/);
-    assert.equal((src.match(/\.\.\.bounded\(coll\)/g) || []).length, 2);
+    // Contact / Activity go through src/lib/agencyVps.js, which reads at most HUGE_READ_MAX per sub-account
+    assert.match(src, /if \(HUGE_COLLECTIONS\.has\(coll\)\) return vpsAgencyList\(coll, \[route\]\)/);
+    const vps = readFileSync(path.join(root, 'src/lib/agencyVps.js'), 'utf8');
+    assert.match(vps, /loadAccountContacts\(id, \{ max: HUGE_READ_MAX/);
+    assert.match(vps, /latestActivities\(id, \{ max: HUGE_READ_MAX/);
   });
 });
 
@@ -143,13 +144,12 @@ describe('the scan itself', () => {
   });
 });
 
-describe('query builders are always called with a limit', () => {
-  for (const [file, builder] of [['src/components/conversations/useInboxMessages.js', 'activities'], ['src/components/conversations/ManualActionsView.jsx', 'pendingTasks']]) {
+describe('the inbox and Manual Actions read through the VPS API (bounded by the server)', () => {
+  for (const [file, needle] of [['src/components/conversations/useInboxMessages.js', 'pgReadMessages('], ['src/components/conversations/ManualActionsView.jsx', 'vpsList(accountId, "Activity", { type: "task", status: "pending" })']]) {
     it(file, () => {
       const src = withoutComments(readFileSync(path.join(root, file), 'utf8'));
-      const calls = [...src.matchAll(new RegExp(`(?<!const )\\b${builder}\\(`, 'g'))].filter((m) => !src.slice(0, m.index).endsWith('getCountFromServer(')).map((m) => balanced(src, m.index + m[0].length - 1)); // a count downloads nothing
-      assert.ok(calls.length > 1, 'builder not used');
-      for (const c of calls) assert.match(c, /\blimit\(/, `${builder}${c.slice(0, 120)}`);
+      assert.ok(src.includes(needle), needle);
+      assert.doesNotMatch(src, /firebase\/firestore|getDocs\(|onSnapshot\(/);
     });
   }
 });

@@ -38,8 +38,8 @@ import MediaStorageUsage from "@/components/settings/subaccount/MediaStorageUsag
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Page, PageHeader, Section, StatusPill } from "@/components/app/kit";
-import { doc, getDoc } from "firebase/firestore";
-import { db, auth } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
+import { getSubAccountDoc } from "@/lib/tenancyApi";
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { noticeSecurityChange } from "@/lib/accountEmails";
 import ResetPasswordDialog from "@/components/auth/ResetPasswordDialog";
@@ -49,11 +49,6 @@ import { useAuth } from "@/lib/AuthContext";
 import { Eye, EyeOff, ShieldCheck, AlertCircle } from "lucide-react";
 
 
-
-const _getDoc = async (coll, id) => {
-  const snap = await getDoc(doc(db, coll, id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-};
 
 function BusinessProfile({ accountId, canEdit }) {
   return <BasicDetailsTab accountId={accountId} canEdit={canEdit} />;
@@ -312,7 +307,7 @@ export default function AccountSettings() {
 
   useEffect(() => {
     if (accountId) {
-      _getDoc("SubAccount", accountId).then(setAccount).catch(() => {});
+      getSubAccountDoc(accountId).then(setAccount).catch(() => {});
     }
   }, [accountId]);
 
@@ -421,7 +416,7 @@ export default function AccountSettings() {
           {tab === "domains" && (
             <>
               <PageHeader title="Domains & URL Redirects" description="Redirect old or short links on your site domains." />
-              <UrlRedirects accountId={accountId} agencyId={account?.agency_id} canEdit={canEditHere} />
+              <UrlRedirects accountId={accountId} canEdit={canEditHere} />
             </>
           )}
           {tab === "conversation-providers" && (

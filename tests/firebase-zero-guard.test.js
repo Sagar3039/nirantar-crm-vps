@@ -4,9 +4,8 @@
  *   1. No file under src/ (or the public chat widget) imports the Cloud Functions or Cloud Storage SDK or names a
  *      cloudfunctions.net address, except src/lib/firebaseLeftovers.js (the FIREBASE_LEFTOVERS callables of ports that
  *      have not landed yet).
- *   2. No file under src/ uses Firestore (imports firebase/firestore, or `db` from @/lib/firebase) except
- *      src/lib/firebase.js and OTHERS: files of modules that still read / write Firestore, listed so nobody adds a new
- *      one. Remove a file from OTHERS when it is clean (the test says so).
+ *   2. No file under src/ uses Firestore (imports firebase/firestore, or `db` from @/lib/firebase); src/lib/firebase.js
+ *      sets up Authentication only.
  *   3. The tenancy / users / admin / sign-in files (OWNED) are completely clean, and no auth, tenancy or push callable
  *      is a Firebase leftover.
  */
@@ -79,69 +78,8 @@ const OWNED = [
   "src/pages/platform/PlatformSubAccounts.jsx",
   "src/pages/platform/PlatformUsers.jsx"
 ];
-/** Files that still use Firestore (owned by other modules). */
-const OTHERS = new Set([
-  "src/components/Dialer.jsx",
-  "src/components/DialerTabs.jsx",
-  "src/components/QuickNotesWidget.jsx",
-  "src/components/automation/RunsViews.jsx",
-  "src/components/automation/actionFields/ActionExtras.jsx",
-  "src/components/automation/actionFields/shared.jsx",
-  "src/components/automation/list/workflowData.js",
-  "src/components/automation/useWorkflowLookups.js",
-  "src/components/contacts/tabs/CompaniesView.jsx",
-  "src/components/conversations/AiSuggestions.jsx",
-  "src/components/conversations/ContactChannels.jsx",
-  "src/components/conversations/ConversationBubble.jsx",
-  "src/components/conversations/ConversationContextPanel.jsx",
-  "src/components/conversations/ConversationsAnalyticsView.jsx",
-  "src/components/conversations/ManualActionsView.jsx",
-  "src/components/conversations/ScheduledMessages.jsx",
-  "src/components/conversations/SnippetsView.jsx",
-  "src/components/conversations/TriggerLinksView.jsx",
-  "src/components/conversations/companyContacts.js",
-  "src/components/conversations/useInboxMessages.js",
-  "src/components/documents/manage/documentsData.js",
-  "src/components/marketing/AffiliateManagerView.jsx",
-  "src/components/marketing/BrandBoardsView.jsx",
-  "src/components/marketing/CampaignEditorDialog.jsx",
-  "src/components/marketing/CampaignsManagementView.jsx",
-  "src/components/marketing/EmailStatisticsView.jsx",
-  "src/components/marketing/EmailTemplatesView.jsx",
-  "src/components/marketing/MarketingProspectingView.jsx",
-  "src/components/marketing/media/mediaApi.js",
-  "src/components/marketing/media/useMediaLibrary.js",
-  "src/components/marketing/memberships/membershipsApi.js",
-  "src/components/marketing/social/socialApi.js",
-  "src/components/search/GlobalSearchModal.jsx",
-  "src/components/search/NavSearchBar.jsx",
-  "src/components/settings/ImportDataSection.jsx",
-  "src/components/settings/subaccount/ChatWidgetSettings.jsx",
-  "src/components/settings/subaccount/UrlRedirects.jsx",
-  "src/components/sites/FormBuilder.jsx",
-  "src/components/sites/FormSubmissions.jsx",
-  "src/components/sites/SiteEditor.jsx",
-  "src/lib/accountDocs.js",
-  "src/lib/accountStore.js",
-  "src/lib/conversationReadStore.js",
-  "src/lib/messageInfo.js",
-  "src/lib/recordingService.js",
-  "src/lib/scopedContacts.js",
-  "src/lib/tenantScope.js",
-  "src/lib/useConversationState.js",
-  "src/lib/vpsRecords.js",
-  "src/lib/workflowsStore.js",
-  "src/pages/Dashboard.jsx",
-  "src/pages/account/AccountAIAgents.jsx",
-  "src/pages/account/AccountReputation.jsx",
-  "src/pages/account/AccountSettings.jsx",
-  "src/pages/account/AccountSites.jsx",
-  "src/pages/account/AccountWorkflowBuilder.jsx",
-  "src/pages/account/Conversations.jsx",
-  "src/pages/account/Launchpad.jsx",
-  "src/utils/csvHelper.js",
-  "src/utils/versionHistory.js"
-]);
+/** Files that still use Firestore: none (Firebase-zero is complete). Keep it empty. */
+const OTHERS = new Set([]);
 
 const SDK_IMPORT = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']firebase\/(functions|storage)["']/;
 const FUNCTIONS_HOST = /cloudfunctions\.net/;
@@ -212,18 +150,17 @@ test("tenancy / users / admin files never use Firestore", () => {
   assert.deepEqual(bad, [], bad.join("\n"));
 });
 
-test("no NEW file under src/ uses Firestore; OTHERS lists only files that still do", () => {
+test("no file under src/ uses Firestore, and src/lib/firebase.js sets up Auth only", () => {
+  assert.equal(OTHERS.size, 0, "OTHERS must stay empty");
   const bad = [];
-  const stale = [];
   for (const f of files(join(ROOT, "src"))) {
-    const r = rel(f);
-    if (r === "src/lib/firebase.js") continue;
-    const uses = usesFirestore(readFileSync(f, "utf8"));
-    if (uses && !OTHERS.has(r)) bad.push(r);
-    if (!uses && OTHERS.has(r)) stale.push(r);
+    const text = readFileSync(f, "utf8");
+    if (usesFirestore(text) || /["']firebase\/firestore["']/.test(stripComments(text))) bad.push(rel(f));
   }
-  assert.deepEqual(bad, [], `Firestore is used here; move it to the VPS API:\n${bad.join("\n")}`);
-  assert.deepEqual(stale, [], `these no longer use Firestore: remove them from OTHERS\n${stale.join("\n")}`);
+  assert.deepEqual(bad, [], `Firestore is used here; use the VPS API:\n${bad.join("\n")}`);
+  const fb = stripComments(readFileSync(join(ROOT, "src/lib/firebase.js"), "utf8"));
+  assert.doesNotMatch(fb, /getFirestore|connectFirestoreEmulator|export const db\b/);
+  assert.match(fb, /export const auth = getAuth\(app\)/);
 });
 
 test("the tenancy callables of the browser all exist on the VPS", () => {

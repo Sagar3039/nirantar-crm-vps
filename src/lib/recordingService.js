@@ -1,18 +1,13 @@
-import { db, functions } from "@/lib/firebase";
-import {
-  collection, query, where, orderBy, limit, startAfter, onSnapshot, doc, getDoc, getDocs,
-  getAggregateFromServer, count, sum, average,
-} from "firebase/firestore";
+import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
-import { callConversations, usesPostgresConversations } from "@/lib/conversationsApi";
+import { callConversations } from "@/lib/conversationsApi";
+import { getSubAccountDoc } from "@/lib/tenancyApi";
+import { routeAccountId } from "@/lib/vpsRecords";
 import { pgRequest } from "@/lib/contactsApi";
 import { recordingsQuery } from "@/lib/messagingApiModel";
 import { backendEnv } from "@/lib/backendEnv";
 import { isAgencyOwnerHere } from "@/lib/permissions";
-import {
-  DEFAULT_PAGE_SIZE, EXPORT_MAX_ROWS, planRecordingQuery, degradePlan, whereClausesFor, matchesClientFilters,
-  sanitizeRecording, isValidTimeZone,
-} from "@/components/recordings/recordingsQuery";
+import { DEFAULT_PAGE_SIZE, EXPORT_MAX_ROWS, sanitizeRecording, isValidTimeZone } from "@/components/recordings/recordingsQuery";
 
 export {
   recordingsToCsv, csvCell, isTwilioMediaUrl, sanitizeRecording, retentionBadge, retentionDaysLeft, summarizeRows,
@@ -24,10 +19,10 @@ export {
  *  - Recording control during a call (start / pause / resume / stop) goes
  *    through the `invoke` callable - Twilio records the call itself, so it
  *    captures both sides whatever the browser is doing.
- *  - Recordings are documents in `CallRecording` (written only by Cloud
- *    Functions, readable by admins / staff granted "Access Call Recordings").
- *  - The audio is streamed by the `recordingAudio` function. Twilio's
- *    credentials never reach the browser (Twilio media URLs on a doc are
+ *  - Recordings are listed by the VPS (/v1/accounts/:a/recordings, readable by
+ *    admins / staff granted "Access Call Recordings").
+ *  - The audio comes through a short-lived signed VPS link. Twilio's
+ *    credentials never reach the browser (Twilio media URLs on a record are
  *    stripped - players always go through the SID proxy).
  */
 
@@ -145,62 +140,15 @@ export function clearRecordingCache() {
 
 // ---- Listing ----
 
-const COLLECTION = "CallRecording";
-const toRecording = (d) => sanitizeRecording({ id: d.id, ...d.data() });
-const isMissingIndex = (err) => err?.code === "failed-precondition" || /requires an index/i.test(String(err?.message || ""));
-
-function buildQuery(accountId, server, { cursor = null, take = 0 } = {}) {
-  const parts = whereClausesFor(accountId, server).map(([field, op, value]) => where(field, op, value));
-  parts.push(orderBy("created_date", "desc"));
-  if (cursor) parts.push(startAfter(cursor));
-  if (take) parts.push(limit(take));
-  return query(collection(db, COLLECTION), ...parts);
-}
-
-/** Rows to read per round: more when some filters are checked in the browser, so a page still fills up. */
-const batchSizeFor = (plan, pageSize) => (plan.hasClientFilters ? Math.min(pageSize * 4, 200) : pageSize);
-
-function planFor(filters) {
-  const plan = planRecordingQuery(filters);
-  return filters.degraded ? degradePlan(plan) : plan;
-}
-
-async function pageWithPlan(accountId, plan, cursor, pageSize) {
-  const take = batchSizeFor(plan, pageSize);
-  const maxRounds = plan.hasClientFilters ? 5 : 1;
-  const items = [];
-  let last = cursor || null;
-  let hasMore = true;
-  for (let round = 0; round < maxRounds && hasMore && items.length < pageSize; round += 1) {
-    const snap = await getDocs(buildQuery(accountId, plan.server, { cursor: last, take }));
-    for (const d of snap.docs) {
-      const rec = toRecording(d);
-      if (matchesClientFilters(rec, plan.client)) items.push(rec);
-    }
-    if (snap.docs.length) last = snap.docs[snap.docs.length - 1];
-    hasMore = snap.docs.length === take;
-  }
-  return { items, cursor: last, hasMore };
-}
-
 /**
  * One page of recordings, newest first.
  * filters: { accountId, kind, direction, contactId, agentUid, phone, since, until, cursor, pageSize, degraded }
  * Resolves { items, cursor, hasMore, degraded }. `cursor` is opaque - pass it back for the next page.
- * If a composite index isn't deployed yet it retries on the base index and filters in the browser (degraded: true).
  */
 export async function fetchRecordingsPage(filters = {}) {
   const { accountId, cursor = null, pageSize = DEFAULT_PAGE_SIZE } = filters;
   if (!accountId) throw new Error("accountId is required");
-  if (usesPostgresConversations(accountId)) return pgPage(filters, cursor, pageSize);
-  const plan = planFor(filters);
-  try {
-    return { ...(await pageWithPlan(accountId, plan, cursor, pageSize)), degraded: Boolean(filters.degraded) };
-  } catch (err) {
-    if (filters.degraded || !isMissingIndex(err) || !plan.hasEqualityFilters) throw err;
-    console.warn("CallRecording index still building - filtering in the browser for now.");
-    return { ...(await pageWithPlan(accountId, degradePlan(plan), cursor, pageSize)), degraded: true };
-  }
+  return pgPage(filters, cursor, pageSize);
 }
 
 /**
@@ -210,44 +158,12 @@ export async function fetchRecordingsPage(filters = {}) {
 export function subscribeFirstPage(filters, onNext, onError) {
   const { accountId, pageSize = DEFAULT_PAGE_SIZE } = filters || {};
   if (!accountId) return () => {};
-  if (usesPostgresConversations(accountId)) {
-    // the VPS list is read again every 20 s while the page is open (no live listener)
-    let stopped = false;
-    const load = () => pgPage(filters, null, pageSize).then((r) => { if (!stopped) onNext(r); }).catch((err) => { if (!stopped) onError?.(err); });
-    load();
-    const timer = setInterval(load, 20000);
-    return () => { stopped = true; clearInterval(timer); };
-  }
-  let unsubscribe = () => {};
+  // the VPS list is read again every 20 s while the page is open (no live listener)
   let stopped = false;
-  const listen = (plan, degraded) => {
-    const take = batchSizeFor(plan, pageSize);
-    unsubscribe = onSnapshot(
-      buildQuery(accountId, plan.server, { take }),
-      (snap) => {
-        onNext({
-          items: snap.docs.map(toRecording).filter((r) => matchesClientFilters(r, plan.client)),
-          cursor: snap.docs.length ? snap.docs[snap.docs.length - 1] : null,
-          hasMore: snap.docs.length === take,
-          degraded,
-        });
-      },
-      (err) => {
-        if (stopped) return;
-        if (!degraded && isMissingIndex(err) && plan.hasEqualityFilters) {
-          console.warn("CallRecording index still building - filtering in the browser for now.");
-          listen(degradePlan(plan), true);
-          return;
-        }
-        onError?.(err);
-      }
-    );
-  };
-  listen(planFor(filters), Boolean(filters.degraded));
-  return () => {
-    stopped = true;
-    unsubscribe();
-  };
+  const load = () => pgPage(filters, null, pageSize).then((r) => { if (!stopped) onNext(r); }).catch((err) => { if (!stopped) onError?.(err); });
+  load();
+  const timer = setInterval(load, 20000);
+  return () => { stopped = true; clearInterval(timer); };
 }
 
 /**
@@ -270,92 +186,44 @@ export async function fetchAllRecordings(filters, { max = EXPORT_MAX_ROWS, onPro
   return { items: items.slice(0, max), truncated: hasMore || items.length > max };
 }
 
-/**
- * Totals for the filters from server aggregates: { total, seconds, average, voicemails } (voicemails is null when
- * no index can count them). Resolves null when some filters can only be checked in the browser - use the loaded
- * rows then. Rejects if the aggregate fails (e.g. index still building).
- */
+/** Totals for the filters, counted by the server: { total, seconds, average, voicemails }. */
 export async function fetchRecordingStats(filters = {}) {
   const { accountId } = filters;
   if (!accountId) return null;
-  if (usesPostgresConversations(accountId)) {
-    return pgRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/recordings/stats`, { query: recordingsQuery(filters) });
-  }
-  const plan = planFor(filters);
-  if (plan.hasClientFilters) return null;
-  const agg = (server, spec) => getAggregateFromServer(buildQuery(accountId, server), spec).then((s) => s.data());
-  const narrowed = Boolean(plan.server.contactId || plan.server.phone || plan.server.agentUid);
-  const voicemailCount = plan.server.kind
-    ? null
-    : narrowed
-      ? Promise.resolve(null) // no (contact | phone | agent) + kind index
-      : agg({ ...plan.server, kind: "voicemail" }, { n: count() }).then((d) => d.n || 0).catch(() => null);
-  const [all, vm] = await Promise.all([
-    agg(plan.server, { total: count(), seconds: sum("duration_seconds"), average: average("duration_seconds") }),
-    voicemailCount,
-  ]);
-  const total = Number(all.total) || 0;
-  return {
-    total,
-    seconds: Number(all.seconds) || 0,
-    average: Number(all.average) || 0,
-    voicemails: plan.server.kind ? (plan.server.kind === "voicemail" ? total : 0) : vm,
-  };
+  return pgRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/recordings/stats`, { query: recordingsQuery(filters) });
 }
 
 /** One recording by id (for deep links). Null when it doesn't exist or belongs to another sub-account. */
 export async function getRecording(accountId, recordingId) {
   if (!accountId || !recordingId) return null;
-  if (usesPostgresConversations(accountId)) {
-    try {
-      const r = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/recordings/${encodeURIComponent(recordingId)}`);
-      if (r.call && r.recording?.call_sid) activityCache.set(r.recording.call_sid, r.call);
-      return rememberPg(accountId, [pgRecording(r.recording)])[0];
-    } catch (err) {
-      if (err?.status === 404) return null;
-      throw err;
-    }
+  try {
+    const r = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/recordings/${encodeURIComponent(recordingId)}`);
+    if (r.call && r.recording?.call_sid) activityCache.set(r.recording.call_sid, r.call);
+    return rememberPg(accountId, [pgRecording(r.recording)])[0];
+  } catch (err) {
+    if (err?.status === 404) return null;
+    throw err;
   }
-  const snap = await getDoc(doc(db, COLLECTION, recordingId));
-  if (!snap.exists()) return null;
-  const rec = toRecording(snap);
-  return rec.sub_account_id === accountId ? rec : null;
 }
 
 /** Disposition + notes from the call's Activity doc (call_<callSid>). Null when missing or not readable. */
 export async function fetchCallActivity(callSid) {
   if (!callSid) return null;
   if (activityCache.has(callSid)) return activityCache.get(callSid);
-  const pgAccount = pgOwner.get(`call:${callSid}`);
-  if (pgAccount) {
-    try {
-      const r = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(pgAccount)}/messages/${encodeURIComponent(`call_${callSid}`)}`);
-      const a = r.message || {};
-      const result = { disposition: typeof a.disposition === "string" ? a.disposition : "", notes: typeof a.notes === "string" ? a.notes : "" };
-      activityCache.set(callSid, result);
-      return result;
-    } catch {
-      return null;
-    }
-  }
-  let result = null;
+  // the call's sub-account: the list the recording was loaded with, else the page's
+  const pgAccount = pgOwner.get(`call:${callSid}`) || routeAccountId();
+  if (!pgAccount) return null;
   try {
-    const snap = await getDoc(doc(db, "Activity", `call_${callSid}`));
-    if (snap.exists()) {
-      const a = snap.data();
-      result = {
-        disposition: typeof a.disposition === "string" ? a.disposition : "",
-        // Only what the agent typed. `description` is the server's call summary (it can hold old Twilio media
-        // URLs and repeats the notes), so it is never shown as notes.
-        notes: typeof a.notes === "string" ? a.notes : "",
-      };
-    }
-  } catch (err) {
-    if (err?.code !== "permission-denied") console.debug("Could not read the call activity:", err?.message);
+    const r = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(pgAccount)}/messages/${encodeURIComponent(`call_${callSid}`)}`);
+    const a = r.message || {};
+    // Only what the agent typed. `description` is the server's call summary (it can hold old Twilio media URLs and
+    // repeats the notes), so it is never shown as notes.
+    const result = { disposition: typeof a.disposition === "string" ? a.disposition : "", notes: typeof a.notes === "string" ? a.notes : "" };
+    activityCache.set(callSid, result);
+    return result;
+  } catch {
     return null; // not cached: a later try may work
   }
-  activityCache.set(callSid, result);
-  return result;
 }
 
 // ---- Delete ----
@@ -398,8 +266,7 @@ export function normalizeRecordingSettings(settings) {
 /** Recording settings, time zone and name of a sub-account (one read, cached until sign-out or a save). */
 export async function loadRecordingContext(accountId, { fresh = false } = {}) {
   if (!fresh && contextCache.has(accountId)) return contextCache.get(accountId);
-  const snap = await getDoc(doc(db, "SubAccount", accountId));
-  const data = snap.exists() ? snap.data() : {};
+  const data = (await getSubAccountDoc(accountId)) || {};
   const ctx = {
     settings: normalizeRecordingSettings(data.settings),
     timeZone: isValidTimeZone(data.timezone) ? data.timezone : "",

@@ -67,5 +67,5 @@ test("appointment / calendar readers outside the calendars page go through appoi
   assert.doesNotMatch(contact, /_(getDocs|addDoc|updateDoc|deleteDoc)\("Appointment"/, "no Firestore appointment calls");
   assert.match(src("src/components/pipeline/modal/AppointmentsTab.jsx"), /contactAppointments\(accountId, contactId\)/);
   for (const f of ["src/components/search/GlobalSearchModal.jsx", "src/components/search/NavSearchBar.jsx"]) assert.match(src(f), /accountAppointments\(accountId,/, f);
-  for (const f of ["src/components/automation/useWorkflowLookups.js", "src/components/automation/catalog/useScopedLookups.js", "src/components/sites/SiteEditor.jsx"]) assert.match(src(f), /bookingCalendars\(accountId,/, f);
+  for (const f of ["src/components/automation/useWorkflowLookups.js", "src/components/automation/catalog/useScopedLookups.js", "src/components/sites/SiteEditor.jsx"]) assert.match(src(f), /bookingCalendars\(accountId[,)]/, f);
 });

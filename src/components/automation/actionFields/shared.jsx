@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { scopedList } from "@/lib/accountDocs";
 import { Plus, Trash2 } from "lucide-react";
-import { db } from "@/lib/firebase";
+import { getSubAccountDoc, listSubAccountDocs } from "@/lib/tenancyApi";
 import { useAuth } from "@/lib/AuthContext";
 import { MERGE_TAGS, TRIGGER_DATA_TAGS, slugKey } from "@/lib/templateRender";
 import { NativeSelect, TextInput } from "../ui";
@@ -66,7 +65,7 @@ function loadOnce(key, fn) {
   return lookupCache.get(key);
 }
 
-// Firestore, or the VPS API for a sub-account on the VPS (src/lib/accountDocs.js); SubAccount lists stay on Firebase (tenancy)
+// the VPS API (src/lib/accountDocs.js); SubAccount lists come from the tenancy API
 const scoped = (coll, accountId) => scopedList(coll, accountId);
 
 /** The custom value's merge-tag key ({{custom_values.<key>}}), same rules as the server renderer. */
@@ -91,12 +90,11 @@ export function canListAgencySubAccounts(user) {
 async function loadAgencySubAccounts({ platformAdmin, agencyId: ownAgencyId, activeAgencyId }, accountId) {
   let agencyId = platformAdmin ? null : ownAgencyId;
   if (platformAdmin) {
-    const snap = await getDoc(doc(db, "SubAccount", accountId));
-    agencyId = (snap.exists() && snap.data()?.agency_id) || activeAgencyId || null;
+    const sub = await getSubAccountDoc(accountId);
+    agencyId = sub?.agency_id || activeAgencyId || null;
   }
   if (!agencyId) return [];
-  const s = await getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", agencyId)));
-  return s.docs.map((d) => ({ id: d.id, ...d.data() }));
+  return listSubAccountDocs({ agencyId });
 }
 
 /**

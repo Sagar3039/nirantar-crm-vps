@@ -7,8 +7,7 @@ import {
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/app/kit";
 import { toast } from "sonner";
-import { doc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { getSubAccountDoc } from "@/lib/tenancyApi";
 // Snippet / SnippetFolder / SmsTemplate: Firestore, or the VPS (account records) for a sub-account on the VPS
 import { storeAdd, storeDelete, storeSet, storeUpdate, storeWatch } from "@/lib/accountStore";
 import { scopedList } from "@/lib/accountDocs";
@@ -80,9 +79,9 @@ export default function SnippetsView({ accountId }) {
   // Fetch subaccount details
   useEffect(() => {
     if (!accountId) return;
-    getDoc(doc(db, "SubAccount", accountId))
-      .then((snap) => {
-        if (snap.exists()) setSubAccount(snap.data());
+    getSubAccountDoc(accountId)
+      .then((sa) => {
+        if (sa) setSubAccount(sa);
       })
       .catch(() => {});
   }, [accountId]);

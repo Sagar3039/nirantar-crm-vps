@@ -35,11 +35,14 @@ test("list / callable / portal requests map to the VPS routes", () => {
   assert.equal(portalCallRequest("memberPortalInfo", { accountId: "S1" }).auth, false);
 });
 
-test("the sites, forms and memberships screens route through the flag", () => {
+test("the sites, forms and memberships screens use the VPS API only (Firebase-zero)", () => {
   for (const f of ["src/pages/account/AccountSites.jsx", "src/components/sites/SiteEditor.jsx", "src/components/sites/FormBuilder.jsx", "src/components/sites/FormSubmissions.jsx"]) {
-    assert.match(src(f), /sitesPg\.usesPgSites\(accountId\)/, f);
+    assert.match(src(f), /sitesPg\.\w+\(accountId/, f);
+    assert.doesNotMatch(src(f), /firebase\/firestore|usesPgSites/, f);
   }
-  assert.match(src("src/components/marketing/memberships/membershipsApi.js"), /usesPgMemberships/);
+  // Firebase-zero: memberships go to the VPS only (no backend switch, no Firestore)
+  assert.match(src("src/components/marketing/memberships/membershipsApi.js"), /msRequest\("GET", r\.path/);
+  assert.doesNotMatch(src("src/components/marketing/memberships/membershipsApi.js"), /firebase\/firestore|usesPgMemberships/);
   assert.match(src("src/lib/portalFirebase.js"), /const run = \(\) => vpsCall\(name, data\)/, "the portal calls the VPS only (Firebase-zero)");
   assert.match(src("src/lib/serverImport.js"), /membersImportTransport/);
 });

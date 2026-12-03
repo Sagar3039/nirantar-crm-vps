@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { mediaStatus } from "./mediaApi";
-import { pgWatchMedia, usesPgMarketing } from "@/lib/marketingApi";
+import { pgWatchMedia } from "@/lib/marketingApi";
 
 const OFF = (missing = []) => ({ configured: false, missing, connected: false });
 
@@ -22,32 +20,12 @@ export function useMediaLibrary(accountId, { enabled = true } = {}) {
     if (!enabled || !accountId) return undefined;
     setLoading(true);
     setError("");
-    if (usesPgMarketing(accountId)) {
-      // Sub-account on the VPS: the library is read from the API and again on every media change (live stream).
-      return pgWatchMedia(
-        accountId,
-        (lib) => { setFiles(lib.files); setFolders(lib.folders); setLoading(false); },
-        (err) => { setError(err?.code === "permission-denied" ? "You don't have access to this account's Media Storage." : err?.message || "Could not load media."); setLoading(false); }
-      );
-    }
-    let gotFiles = false;
-    let gotFolders = false;
-    const ready = () => { if (gotFiles && gotFolders) setLoading(false); };
-    const fail = (err) => {
-      setError(err?.code === "permission-denied" ? "You don't have access to this account's Media Storage." : err?.message || "Could not load media.");
-      setLoading(false);
-    };
-    const offFiles = onSnapshot(
-      query(collection(db, "MediaFile"), where("sub_account_id", "==", accountId)),
-      (snap) => { setFiles(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); gotFiles = true; ready(); },
-      fail
+    // the library is read from the API and again on every media change (live stream)
+    return pgWatchMedia(
+      accountId,
+      (lib) => { setFiles(lib.files); setFolders(lib.folders); setLoading(false); },
+      (err) => { setError(err?.code === "permission-denied" ? "You don't have access to this account's Media Storage." : err?.message || "Could not load media."); setLoading(false); }
     );
-    const offFolders = onSnapshot(
-      query(collection(db, "MediaFolder"), where("sub_account_id", "==", accountId)),
-      (snap) => { setFolders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); gotFolders = true; ready(); },
-      fail
-    );
-    return () => { offFiles(); offFolders(); };
   }, [accountId, enabled, nonce]);
 
   const refreshStatus = useCallback(async () => {
@@ -58,7 +36,7 @@ export function useMediaLibrary(accountId, { enabled = true } = {}) {
       setStatus(next);
       return next;
     } catch (err) {
-      // The functions are not reachable (not deployed yet, offline): everything outside the library fails closed.
+      // The server is not reachable (not deployed yet, offline): everything outside the library fails closed.
       const why = err?.message || "Media services are not reachable.";
       const next = { error: why, limitBytes: null, stock: OFF(), ai: OFF(), drive: OFF(), canva: OFF() };
       setStatus(next);

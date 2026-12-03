@@ -12,8 +12,6 @@ import { format, subDays, subMonths } from "date-fns";
 import { useAuth } from "@/lib/AuthContext";
 import OnboardingWizard from "@/components/onboarding/OnboardingWizard";
 import { _listDocs } from "@/lib/firestoreCrud";
-import { collection, query, where, getAggregateFromServer, count, sum } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
 import { CREATED_FIELDS, DEAL_CLOSED_FIELDS, recordDate, periodTotals, trendOf } from "@/components/marketing/reporting/reportData";
 import { Button } from "@/components/ui/button";
@@ -25,30 +23,20 @@ import { WidgetNote } from "@/components/pipeline/forecast/ForecastWidgets";
 import { DataTable } from "@/components/marketing/reporting/ReportViews";
 import { currencyOf, sharedCurrency } from "@/components/marketing/reporting/reportData";
 import { loadScopedContacts, newestScopedActivities } from "@/lib/scopedContacts";
-import { countScoped } from "@/lib/tenantScope";
-import { accountOnVps } from "@/lib/vpsRecords";
 import { loadVpsAgencyDashboard } from "@/lib/agencyVps";
-import { addPeriods, dashboardTotals, splitAccounts } from "@/lib/agencyScopeModel";
-import { newContactTotals } from "@/lib/accountStats";
+import { dashboardTotals } from "@/lib/agencyScopeModel";
 import { totalLabel } from "@/lib/accountStatsModel";
 
 /** Activity types shown under "Calls & SMS" in the activity stream (every messaging channel; "message" is legacy). */
 const MESSAGE_ACTIVITY_TYPES = new Set([...CONVERSATION_ACTIVITY_TYPES.filter((t) => t !== "call"), "message"]);
 
 /**
- * The contacts behind this page: every contact in reach while there are few, else only the newest (recent lists) with the
- * "new vs. previous 30 days" trend counted by Firestore. created = { current, previous } or null when not countable.
- * Sub-accounts on the VPS: their contacts come from the VPS (scopedContacts.js); their part of `created` is added from
- * the agency dashboard endpoint once it has answered (loadData).
+ * The contacts behind this page: every contact in reach while there are few, else only the newest (recent lists). The
+ * "new vs. previous 30 days" trend of a large scope comes from the agency dashboard endpoint (loadData).
  */
 async function loadContactsForDashboard() {
   const res = await loadScopedContacts({ preview: 20 });
-  if (res.complete) return { ...res, created: null };
-  const created = await newContactTotals((...conds) => countScoped("Contact", conds)).catch((err) => {
-    console.warn("Dashboard: new contacts could not be counted:", err?.code || err?.message);
-    return null;
-  });
-  return { ...res, created };
+  return { ...res, created: null };
 }
 
 const NO_CONTACTS = { contacts: [], total: 0, complete: true, created: null };
@@ -56,47 +44,6 @@ const NO_CONTACTS = { contacts: [], total: 0, complete: true, created: null };
 const dealValue = (d) => Number(d?.value) || 0;
 const isoOf = (rec, fields) => recordDate(rec, fields)?.toISOString() || "";
 const byNewest = (fields) => (a, b) => (recordDate(b, fields)?.getTime() || 0) - (recordDate(a, fields)?.getTime() || 0);
-
-/**
- * Exact totals from Firestore aggregation queries (nothing downloaded, no record cap).
- * scopeIds = null -> whole collection (platform admin); otherwise sub-account ids, 30 per `in` query.
- * Deal totals only when `withDeals`: an unfiltered Deal aggregation is refused for staff limited to "only assigned
- * data" in any of those sub-accounts (their deal numbers come from the deals they can read).
- */
-async function loadServerTotals(scopeIds, { withDeals = true } = {}) {
-  const scopes = scopeIds === null ? [null] : [];
-  if (scopeIds) for (let i = 0; i < scopeIds.length; i += 30) scopes.push(scopeIds.slice(i, i + 30));
-  const out = { contactCount: 0, deals: withDeals ? { dealCount: 0, dealValue: 0, wonCount: 0, wonValue: 0, lostCount: 0, lostValue: 0, abandonedCount: 0, abandonedValue: 0 } : null };
-  if (!scopes.length) return out;
-  const q = (coll, scope, ...extra) => query(collection(db, coll), ...(scope ? [where("sub_account_id", "in", scope)] : []), ...extra);
-  const agg = (qq) => getAggregateFromServer(qq, { n: count(), v: sum("value") }).then((s) => s.data());
-  const parts = await Promise.all(
-    scopes.map((scope) =>
-      Promise.all([
-        getAggregateFromServer(q("Contact", scope), { n: count() }).then((s) => s.data()),
-        ...(withDeals ? [
-          agg(q("Deal", scope)),
-          agg(q("Deal", scope, where("status", "==", "won"))),
-          agg(q("Deal", scope, where("status", "==", "lost"))),
-          agg(q("Deal", scope, where("status", "==", "abandoned"))),
-        ] : []),
-      ])
-    )
-  );
-  for (const [c, all, won, lost, abandoned] of parts) {
-    out.contactCount += c.n || 0;
-    if (!withDeals) continue;
-    out.deals.dealCount += all.n || 0;
-    out.deals.dealValue += all.v || 0;
-    out.deals.wonCount += won.n || 0;
-    out.deals.wonValue += won.v || 0;
-    out.deals.lostCount += lost.n || 0;
-    out.deals.lostValue += lost.v || 0;
-    out.deals.abandonedCount += abandoned.n || 0;
-    out.deals.abandonedValue += abandoned.v || 0;
-  }
-  return out;
-}
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -167,9 +114,8 @@ export default function Dashboard() {
         activitiesList = activitiesList.filter((item) => scopedSubAccountIds.has(item.sub_account_id));
       }
 
-      // Sub-accounts on the VPS: their headline numbers come from the VPS (GET /v1/agencies/:id/dashboard), the
-      // Firestore aggregations below cover only the others; the two are added up (src/lib/agencyScopeModel.js).
-      const { firestore: fsIds, vps: vpsIds } = splitAccounts(subAccsList.map((acc) => acc.id), accountOnVps);
+      // Headline numbers are counted by the server (GET /v1/agencies/:id/dashboard, src/lib/agencyScopeModel.js).
+      const vpsIds = subAccsList.map((acc) => acc.id);
       const viewedAgency = user?.isPlatformAdmin ? activeAgencyId || "all" : user?.agency_id || activeAgencyId || "all";
       const vpsDash = vpsIds.length
         ? await loadVpsAgencyDashboard(viewedAgency, vpsIds).catch((err) => {
@@ -178,7 +124,7 @@ export default function Dashboard() {
         })
         : null;
       const vpsCreated = vpsDash ? { current: vpsDash.totals.contacts.new30, previous: vpsDash.totals.contacts.prev30 } : null;
-      const created = c.complete || !vpsIds.length ? c.created : addPeriods(c.created, vpsCreated);
+      const created = c.complete ? c.created : vpsCreated;
 
       setContactNumbers({ ...c, created, contacts: [...contactsList].sort(byNewest(CREATED_FIELDS)), total: c.complete ? contactsList.length : c.total });
       setDeals([...dealsList].sort(byNewest(["updated_at", "updated_date", ...CREATED_FIELDS])));
@@ -187,14 +133,10 @@ export default function Dashboard() {
       setSubAccounts(subAccsList);
       setLoading(false);
 
-      const globalScope = Boolean(user?.isPlatformAdmin && !activeAgencyId);
-      const scopeIds = subAccsList.map((acc) => acc.id);
-      setServerTotals(null);
-      // A VPS part that could not be loaded leaves the totals to the loaded records (which include the VPS ones).
-      if (vpsIds.length && !vpsDash) return;
-      loadServerTotals(globalScope && !vpsIds.length ? null : fsIds, { withDeals: everyDeal || !anyRestricted(user, scopeIds) })
-        .then((fs) => setServerTotals(dashboardTotals(fs, vpsDash?.totals || null)))
-        .catch((err) => console.warn("Dashboard totals aggregation failed; using loaded records:", err?.code || err?.message));
+      // No server answer leaves the totals to the loaded records. Deal totals only when this person sees every deal
+      // (staff limited to "only assigned data" get their numbers from the deals they can read).
+      const withDeals = everyDeal || !anyRestricted(user, vpsIds);
+      setServerTotals(vpsDash ? dashboardTotals(withDeals ? null : { contactCount: 0, deals: null }, vpsDash.totals || null) : null);
     });
   };
 

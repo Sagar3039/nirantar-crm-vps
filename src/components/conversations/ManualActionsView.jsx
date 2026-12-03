@@ -1,10 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Check, Trash2, Plus, CheckCircle2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { collection, getCountFromServer, getDocs, limit, orderBy, query, startAfter, where } from "firebase/firestore";
 import { _updateDoc, _deleteDoc, _addDoc } from "@/lib/firestoreCrud";
-import { accountOnVps, vpsList } from "@/lib/vpsRecords";
-import { auth, db } from "@/lib/firebase";
+import { vpsList } from "@/lib/vpsRecords";
+import { auth } from "@/lib/firebase";
 import { getContactsByIds, loadAccountContacts } from "@/lib/contactsData";
 import useContactSearch from "@/components/conversations/useContactSearch";
 import { Button } from "@/components/ui/button";
@@ -134,34 +133,10 @@ function NewManualActionDialog({ open, onOpenChange, accountId, assignees, membe
 }
 
 const PAGE_SIZE = 10;
-/** Pending tasks read at a time (a workflow can queue one for every contact); "Load more" reads the next ones. */
-const TASK_PAGE = 300;
-
-const pendingTasks = (accountId, ...rest) => query(
-  collection(db, "Activity"),
-  where("sub_account_id", "==", accountId), where("type", "==", "task"), where("status", "==", "pending"),
-  ...rest
-);
-/**
- * All pending tasks when one page holds them; otherwise the oldest first, page by page (without its index, still
- * building, in no particular order). `more`: there are others after the last one.
- */
-async function readTasks(accountId, after) {
-  // a sub-account on the VPS: its pending tasks from /activities (newest 1,000), shaped like a snapshot
-  if (accountOnVps(accountId)) {
-    const docs = await vpsList(accountId, "Activity", { type: "task", status: "pending" });
-    return { docs: docs.map((t) => ({ id: t.id, data: () => t })), more: false };
-  }
-  if (!after) {
-    const all = await getDocs(pendingTasks(accountId, limit(TASK_PAGE + 1)));
-    if (all.docs.length <= TASK_PAGE) return { docs: all.docs, more: false };
-  }
-  const page = (...order) => getDocs(pendingTasks(accountId, ...order, ...(after ? [startAfter(after)] : []), limit(TASK_PAGE)));
-  const snap = await page(orderBy("created_date", "asc")).catch((err) => {
-    if (!String(err?.code || "").includes("failed-precondition")) throw err;
-    return page();
-  });
-  return { docs: snap.docs, more: snap.docs.length >= TASK_PAGE };
+/** The sub-account's pending tasks from /activities (newest 1,000), shaped like a snapshot. `more`: never (one read). */
+async function readTasks(accountId) {
+  const docs = await vpsList(accountId, "Activity", { type: "task", status: "pending" });
+  return { docs: docs.map((t) => ({ id: t.id, data: () => t })), more: false };
 }
 
 const millis = (v) => (v?.seconds ? v.seconds * 1000 : new Date(v).getTime()) || 0;
@@ -207,11 +182,6 @@ export default function ManualActionsView({ accountId }) {
       setTasks((prev) => [...new Map([...(after ? prev : []), ...found].map((t) => [t.id, t])).values()].sort(byDue));
       const last = res.more ? res.docs[res.docs.length - 1] : null;
       setMore({ after: last, loading: false });
-      if (last && !after) {
-        getCountFromServer(pendingTasks(accountId))
-          .then((c) => { if (accountRef.current === accountId) setTotal(Number(c.data().count) || 0); })
-          .catch(() => setTotal(null));
-      }
     } catch (err) {
       if (accountRef.current !== accountId) return;
       console.warn("Manual actions:", err?.code || err?.message);

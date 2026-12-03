@@ -1,13 +1,9 @@
-import { collection, addDoc, setDoc, updateDoc, doc, arrayUnion, writeBatch } from "firebase/firestore";
-import { db } from "../lib/firebase.js";
 import { stripServerContactFields } from "../lib/lastActivity.js";
 import {
   autoMapContactColumns, buildContactImportRecords, buildContactImportRecordsAsync, contactImportCustomFields, contactImportFields,
 } from "../lib/contactImportModel.js";
 import { customFieldLabel, customFieldValueOf, displayCustomFieldValue } from "../lib/customFieldValues.js";
 import { eachInSlices, saveInBatches, yieldToEventLoop } from "../lib/importRun.js";
-const _addDoc = async (coll, data) => { const ref = await addDoc(collection(db, coll), data); return { id: ref.id, ...data }; };
-const _updateDoc = async (coll, id, data) => { await updateDoc(doc(db, coll, id), data); return { id, ...data }; };
 /**
  * RFC-4180 Compliant CSV Parser & Exporter Utility for GoHighLevel Contact Management
  */
@@ -729,29 +725,6 @@ export function importWriteError(err) {
  */
 export const IMPORT_PACE = Object.freeze({ perSecond: 40, burst: 200 });
 
-/** Saves import operations ({ kind: "create" | "update", id, data }) to Firestore, 200 in one batched write. */
-const firestoreImportWriter = {
-  newId: () => doc(collection(db, "Contact")).id,
-  async commit(ops) {
-    const batch = writeBatch(db);
-    for (const op of ops) {
-      const ref = doc(db, "Contact", op.id);
-      if (op.kind === "create") batch.set(ref, op.data);
-      else batch.update(ref, op.data);
-    }
-    await batch.commit();
-  },
-  async saveOne(op) {
-    const ref = doc(db, "Contact", op.id);
-    if (op.kind === "create") await setDoc(ref, op.data);
-    else await updateDoc(ref, op.data);
-  },
-  addToTags: (tags) => arrayUnion(...tags),
-  batchSize: 200,
-  inFlight: 4,
-  pace: IMPORT_PACE,
-};
-
 /** A writer that saves one contact at a time ({ add(data) -> { id }, update(id, data) }): 15 side by side. */
 const singleWriter = (write) => ({
   newId: () => null,
@@ -777,7 +750,8 @@ const singleWriter = (write) => ({
  * @param {object} deduplicationSettings - Deduplication preferences
  * @param {object} importMeta - { fileName, mode } (mode: see planContactImport); optional shouldStop() (checked before
  *   each batch, stops the import when it returns true), retry (importRun.withRetry options) and write: { add(data) ->
- *   { id }, update(id, data) }, or a batch writer like firestoreImportWriter (tests)
+ *   { id }, update(id, data) }, or a batch writer ({ newId, commit(ops), saveOne(op), addToTags, ... }). Required: contact
+ *   imports in the app run on the server (src/lib/serverImport.js).
  * @returns {Promise<{ imported: number, updated: number, errors: number, skippedDuplicates: number,
  *   skippedNoMatch: number, createdIds: string[], updatedIds: string[], failures: { index, reason }[],
  *   skips: { index, reason: "duplicate" | "no_match" }[], written: index[], stopped: boolean, interrupted: Error|null }>}
@@ -785,7 +759,8 @@ const singleWriter = (write) => ({
  *   the same file included)
  */
 export async function batchImportContacts(contacts, onProgress = null, existingContacts = [], deduplicationSettings = null, importMeta = {}) {
-  const writer = !importMeta?.write ? firestoreImportWriter : importMeta.write.saveOne ? importMeta.write : singleWriter(importMeta.write);
+  if (!importMeta?.write) throw new Error("batchImportContacts needs a writer (importMeta.write): contact imports run on the server.");
+  const writer = importMeta.write.saveOne ? importMeta.write : singleWriter(importMeta.write);
   const indexOf = new Map((contacts || []).map((c, i) => [c, i]));
 
   const planner = importPlanner({ mode: importMeta?.mode, deduplicationSettings });

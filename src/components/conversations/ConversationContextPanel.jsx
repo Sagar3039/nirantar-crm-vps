@@ -8,12 +8,9 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import {
-  collection, query, where, getDocs, addDoc, deleteDoc, doc, limit, orderBy
-} from "firebase/firestore";
 import { createCompany, updateContact } from "@/lib/contactsWrite";
-import { db, auth } from "@/lib/firebase";
-import { addNote as pgAddNote, deleteNote as pgDeleteNote, listNotes as pgListNotes, usesPostgresConversations } from "@/lib/conversationsApi";
+import { auth } from "@/lib/firebase";
+import { addNote as pgAddNote, deleteNote as pgDeleteNote, listNotes as pgListNotes } from "@/lib/conversationsApi";
 import { requestDialer } from "@/lib/dialerStore";
 import PhoneInput from "@/components/ui/phone-input";
 import { listAssignees } from "@/lib/crmApi";
@@ -337,26 +334,7 @@ export default function ConversationContextPanel({
     // Load internal notes
     const loadNotes = async () => {
       try {
-        if (usesPostgresConversations(accountId)) {
-          setNotes(await pgListNotes(accountId, contact.id));
-          return;
-        }
-        const notesOf = (...rest) => getDocs(query(
-          collection(db, "Activity"),
-          where("contact_id", "==", contact.id),
-          where("sub_account_id", "==", accountId),
-          where("type", "==", "note"),
-          ...rest,
-          limit(100)
-        ));
-        const snap = await notesOf(orderBy("created_date", "desc")).catch((err) => {
-          if (!String(err?.code || "").includes("failed-precondition")) throw err;
-          return notesOf(); // the index is still building
-        });
-        const noteList = snap.docs
-          .map(d => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => new Date(b.created_date || 0).getTime() - new Date(a.created_date || 0).getTime());
-        setNotes(noteList);
+        setNotes(await pgListNotes(accountId, contact.id));
       } catch (err) {
         console.warn("Failed to load notes:", err);
       }
@@ -368,17 +346,8 @@ export default function ConversationContextPanel({
     const loadOpportunities = async () => {
       try {
         const restricted = isRestrictedUser(user, accountId);
-        const [deals, legacy] = await Promise.all([
-          fetchDeals({ accountId, uid: user?.uid, restricted, conds: [["contact_id", contact.id]] }),
-          // legacy Opportunity docs: a sub-account on the VPS has them as deals already (importer step opportunities)
-          restricted || usesPostgresConversations(accountId)
-            ? Promise.resolve([])
-            : getDocs(query(collection(db, "Opportunity"), where("contact_id", "==", contact.id), where("sub_account_id", "==", accountId)))
-              .then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })))
-              .catch(() => [])
-        ]);
-        const dealIds = new Set(deals.map((d) => d.id));
-        setOpportunities([...deals, ...legacy.filter((o) => !dealIds.has(o.id))]);
+        // legacy Opportunity docs are deals on the VPS (importer step opportunities)
+        setOpportunities(await fetchDeals({ accountId, uid: user?.uid, restricted, conds: [["contact_id", contact.id]] }));
       } catch {
         setOpportunities([]);
       }
@@ -697,13 +666,8 @@ export default function ConversationContextPanel({
         status: "completed",
         created_date: new Date().toISOString(),
       };
-      if (usesPostgresConversations(accountId)) {
-        const saved = await pgAddNote(accountId, contact.id, noteDoc.description);
-        setNotes(prev => [saved, ...prev]);
-      } else {
-        const ref = await addDoc(collection(db, "Activity"), noteDoc);
-        setNotes(prev => [{ id: ref.id, ...noteDoc }, ...prev]);
-      }
+      const saved = await pgAddNote(accountId, contact.id, noteDoc.description);
+      setNotes(prev => [saved, ...prev]);
       setNewNote("");
       toast.success("Note added");
     } catch (err) {
@@ -715,8 +679,7 @@ export default function ConversationContextPanel({
 
   const deleteNote = async (noteId) => {
     try {
-      if (usesPostgresConversations(accountId)) await pgDeleteNote(accountId, noteId);
-      else await deleteDoc(doc(db, "Activity", noteId));
+      await pgDeleteNote(accountId, noteId);
       setNotes(prev => prev.filter(n => n.id !== noteId));
       toast.success("Note deleted");
     } catch (err) {

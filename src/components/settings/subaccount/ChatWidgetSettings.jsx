@@ -8,8 +8,6 @@
 import { BRAND } from "@/lib/brand";
 import { useEffect, useMemo, useState } from "react";
 import { MessageCircle, Plus, Trash2, Copy, ExternalLink, X, SendHorizontal, Eye } from "lucide-react";
-import { collection, query, where, getDocs, doc, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,26 +19,15 @@ import LockedButton from "@/components/access/LockedButton";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
 import { errorText } from "./api";
-import { listsOnVps, loadChatWidgets, createChatWidget, updateChatWidget, deleteChatWidget } from "@/lib/appsLists";
+import { loadChatWidgets, createChatWidget, updateChatWidget, deleteChatWidget } from "@/lib/appsLists";
 
-/** ChatWidget reads and writes: the VPS routes when the sub-account's chat moved there (VITE_LIVECHAT_BACKEND), else Firestore. */
+/** ChatWidget reads and writes: the live chat routes of the VPS (/v1/accounts/:a/chat-widgets). */
 function widgetStore(accountId) {
-  if (listsOnVps("livechat", accountId)) {
-    return {
-      list: () => loadChatWidgets(accountId),
-      create: async (data) => ({ id: (await createChatWidget(accountId, data)).id }),
-      update: (id, patch) => updateChatWidget(accountId, id, patch),
-      remove: (id) => deleteChatWidget(accountId, id),
-    };
-  }
   return {
-    async list() {
-      const snap = await getDocs(query(collection(db, "ChatWidget"), where("sub_account_id", "==", accountId)));
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    },
-    create: (data) => addDoc(collection(db, "ChatWidget"), data),
-    update: (id, patch) => updateDoc(doc(db, "ChatWidget", id), patch),
-    remove: (id) => deleteDoc(doc(db, "ChatWidget", id)),
+    list: () => loadChatWidgets(accountId),
+    create: async (data) => ({ id: (await createChatWidget(accountId, data)).id }),
+    update: (id, patch) => updateChatWidget(accountId, id, patch),
+    remove: (id) => deleteChatWidget(accountId, id),
   };
 }
 import {

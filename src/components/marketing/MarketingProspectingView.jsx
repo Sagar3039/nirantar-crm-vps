@@ -10,24 +10,15 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import {
-  collection,
-  query,
-  where,
-  limit,
-  getDocs,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { vpsRequest } from "@/lib/vpsRecords";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
 import { toast } from "sonner";
 import { forgetContactCount, searchContacts } from "@/lib/contactsData";
 import { createContact, deleteContact } from "@/lib/contactsWrite";
-import { countContactsWhere } from "@/lib/accountStats";
 
 const PROSPECT_SOURCE = "Marketing Prospecting";
-/** At most this many prospects are listed; above that the search box asks Firestore. */
+/** At most this many prospects are listed; above that the search box asks the server. */
 const PROSPECTS_MAX = 1000;
 
 export default function MarketingProspectingView({ accountId }) {
@@ -54,23 +45,10 @@ export default function MarketingProspectingView({ accountId }) {
   const loadProspects = async () => {
     setLoading(true);
     try {
-      if (accountOnVps(accountId)) {
-        // VPS: the contacts list filtered by source (first page + total)
-        const r = await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts`, { query: { source: PROSPECT_SOURCE, limit: PROSPECTS_MAX, total: "1" } });
-        setTotal(r.nextCursor ? r.total ?? null : null);
-        setProspects(r.contacts || []);
-        return;
-      }
-      const q = query(
-        collection(db, "Contact"),
-        where("sub_account_id", "==", accountId),
-        where("source", "==", PROSPECT_SOURCE),
-        limit(PROSPECTS_MAX + 1)
-      );
-      const snap = await getDocs(q);
-      const more = snap.docs.length > PROSPECTS_MAX;
-      setTotal(more ? await countContactsWhere(accountId, { source: PROSPECT_SOURCE }).catch(() => snap.docs.length) : null);
-      setProspects(snap.docs.slice(0, PROSPECTS_MAX).map((d) => ({ id: d.id, ...d.data() })));
+      // the contacts list filtered by source (first page + total)
+      const r = await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts`, { query: { source: PROSPECT_SOURCE, limit: PROSPECTS_MAX, total: "1" } });
+      setTotal(r.nextCursor ? r.total ?? null : null);
+      setProspects(r.contacts || []);
     } catch (err) {
       console.error("Error loading prospects:", err);
     } finally {

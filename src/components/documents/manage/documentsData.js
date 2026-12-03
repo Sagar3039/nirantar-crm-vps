@@ -1,27 +1,23 @@
 /**
- * Firestore + callable plumbing for the Documents & Contracts screens: live lists (Document, DocumentTemplate,
+ * VPS API + callable plumbing for the Documents & Contracts screens: live lists (Document, DocumentTemplate,
  * DocumentEvent), the sub-account's agency / currency, contact names, draft writes, the backend callables
  * (documentSend / documentVoid / documentRemind / documentSigningLink) and PDF download.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  collection, query, where, onSnapshot, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, setDoc,
-} from "firebase/firestore";
-import { db, functions } from "@/lib/firebase";
+import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { currencyFor } from "@/lib/pipelineOps";
-import { isSignDocument, flattenFieldValues, sortEvents } from "./manageModel";
+import { flattenFieldValues, sortEvents } from "./manageModel";
 import { starterTemplateDocs } from "./starterTemplates";
 import { loadPdfExporter } from "./external";
 import { decodeRecord, toStoredBlocks } from "../documentModel";
-import { appsBackendFor, DOCUMENT_ENTITY_TYPES, documentPatch } from "@/lib/appsApiModel";
+import { DOCUMENT_ENTITY_TYPES, documentPatch } from "@/lib/appsApiModel";
 import { pgContactsByIds } from "@/lib/contactsApi";
 import { appsRequest } from "@/lib/appsApi";
 import { subscribeAccount } from "@/lib/contactsApi";
-import { backendEnv } from "@/lib/backendEnv";
+import { getSubAccountDoc } from "@/lib/tenancyApi";
 
-/* ---- VITE_DOCUMENTS_BACKEND=postgres: the same hooks over the VPS API, refreshed by the live-update stream ---- */
-const onPg = (accountId) => appsBackendFor("documents", accountId, backendEnv) === "postgres";
+/* ---- the VPS API, refreshed by the live-update stream ---- */
 
 /** GET `path` -> pick(data); re-read whenever a documents record of the sub-account changes. -> { value, loading, error, retry } */
 function usePgRead(accountId, path, pick, enabled) {
@@ -44,8 +40,6 @@ function usePgRead(accountId, path, pick, enabled) {
   return { ...state, retry };
 }
 
-const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-
 /* ------------------------------------------------------------------ live lists ------------------------------------------------------------------ */
 
 /**
@@ -53,118 +47,33 @@ const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
  * collection and are left out. -> { docs, loading, error }
  */
 export function useLiveDocuments(accountId, { contactId = null, enabled = true } = {}) {
-  const pg = onPg(accountId);
-  const pgState = usePgRead(accountId, `/v1/accounts/${accountId}/documents${contactId ? `?contact_id=${encodeURIComponent(contactId)}` : ""}`, (d) => (d.documents || []).map(decodeRecord), pg && enabled);
-  const fs = useLiveDocumentsFirestore(accountId, { contactId, enabled: enabled && !pg });
-  if (!pg) return fs;
-  return { docs: pgState.value || [], loading: enabled ? pgState.loading : false, error: pgState.error, retry: pgState.retry };
-}
-
-function useLiveDocumentsFirestore(accountId, { contactId = null, enabled = true } = {}) {
-  const [state, setState] = useState({ docs: [], loading: true, error: null });
-  const [nonce, setNonce] = useState(0);
-  useEffect(() => {
-    if (!accountId || !enabled) { setState({ docs: [], loading: false, error: null }); return undefined; }
-    setState((s) => ({ ...s, loading: true, error: null }));
-    const conds = [where("sub_account_id", "==", accountId)];
-    if (contactId) conds.push(where("contact_id", "==", contactId));
-    return onSnapshot(
-      query(collection(db, "Document"), ...conds),
-      (snap) => setState({ docs: docsOf(snap).filter(isSignDocument).map(decodeRecord), loading: false, error: null }),
-      (err) => {
-        console.error("Documents listener failed:", err);
-        setState({ docs: [], loading: false, error: err?.code === "permission-denied" ? "denied" : "error" });
-      }
-    );
-  }, [accountId, contactId, enabled, nonce]);
-  const retry = useCallback(() => setNonce((n) => n + 1), []);
-  return { ...state, retry };
+  const st = usePgRead(accountId, `/v1/accounts/${accountId}/documents${contactId ? `?contact_id=${encodeURIComponent(contactId)}` : ""}`, (d) => (d.documents || []).map(decodeRecord), enabled);
+  if (!accountId || !enabled) return { docs: [], loading: false, error: null, retry: st.retry };
+  return { docs: st.value || [], loading: st.loading, error: st.error, retry: st.retry };
 }
 
 /** Live templates (soft-deleted ones included, so callers can tell "never had any" from "deleted them all"). */
 export function useLiveTemplates(accountId, { enabled = true } = {}) {
-  const pg = onPg(accountId);
-  const pgState = usePgRead(accountId, `/v1/accounts/${accountId}/document-templates`, (d) => (d.templates || []).map(decodeRecord), pg && enabled);
-  const fs = useLiveTemplatesFirestore(accountId, { enabled: enabled && !pg });
-  if (!pg) return fs;
-  return { templates: pgState.value || [], loading: enabled ? pgState.loading : false, error: pgState.error, retry: pgState.retry };
-}
-
-function useLiveTemplatesFirestore(accountId, { enabled = true } = {}) {
-  const [state, setState] = useState({ templates: [], loading: true, error: null });
-  const [nonce, setNonce] = useState(0);
-  useEffect(() => {
-    if (!accountId || !enabled) { setState({ templates: [], loading: false, error: null }); return undefined; }
-    setState((s) => ({ ...s, loading: true, error: null }));
-    return onSnapshot(
-      query(collection(db, "DocumentTemplate"), where("sub_account_id", "==", accountId)),
-      (snap) => setState({ templates: docsOf(snap).map(decodeRecord), loading: false, error: null }),
-      (err) => {
-        console.error("Templates listener failed:", err);
-        setState({ templates: [], loading: false, error: err?.code === "permission-denied" ? "denied" : "error" });
-      }
-    );
-  }, [accountId, enabled, nonce]);
-  const retry = useCallback(() => setNonce((n) => n + 1), []);
-  return { ...state, retry };
+  const st = usePgRead(accountId, `/v1/accounts/${accountId}/document-templates`, (d) => (d.templates || []).map(decodeRecord), enabled);
+  if (!accountId || !enabled) return { templates: [], loading: false, error: null, retry: st.retry };
+  return { templates: st.value || [], loading: st.loading, error: st.error, retry: st.retry };
 }
 
 /** Live audit trail of one document, newest first. -> { events, loading, error } */
 export function useDocumentEvents(accountId, documentId) {
-  const pg = onPg(accountId);
-  const pgState = usePgRead(accountId, documentId ? `/v1/accounts/${accountId}/documents/${documentId}/events` : null, (d) => sortEvents(d.events || []), pg);
-  const fs = useDocumentEventsFirestore(pg ? null : accountId, documentId);
-  if (!pg) return fs;
-  return { events: pgState.value || [], loading: pgState.loading, error: pgState.error ? "error" : null };
-}
-
-function useDocumentEventsFirestore(accountId, documentId) {
-  const [state, setState] = useState({ events: [], loading: true, error: null });
-  useEffect(() => {
-    if (!accountId || !documentId) { setState({ events: [], loading: false, error: null }); return undefined; }
-    setState({ events: [], loading: true, error: null });
-    return onSnapshot(
-      query(collection(db, "DocumentEvent"), where("sub_account_id", "==", accountId), where("document_id", "==", documentId)),
-      (snap) => setState({ events: sortEvents(docsOf(snap)), loading: false, error: null }),
-      (err) => {
-        console.warn("Document activity listener failed:", err?.code || err);
-        setState({ events: [], loading: false, error: "error" });
-      }
-    );
-  }, [accountId, documentId]);
-  return state;
+  const st = usePgRead(accountId, documentId ? `/v1/accounts/${accountId}/documents/${documentId}/events` : null, (d) => sortEvents(d.events || []), true);
+  if (!accountId || !documentId) return { events: [], loading: false, error: null };
+  return { events: st.value || [], loading: st.loading, error: st.error ? "error" : null };
 }
 
 /** Live single Document / DocumentTemplate. -> { data, state: "loading" | "ready" | "missing" | "denied" | "error" } */
 export function useLiveRecord(coll, id, accountId) {
-  const pg = onPg(accountId);
-  const path = !pg || !id ? null : coll === "Document" ? `/v1/accounts/${accountId}/documents/${id}` : `/v1/accounts/${accountId}/document-templates`;
-  const pgState = usePgRead(accountId, path, (d) => (coll === "Document" ? decodeRecord(d.document) : (() => { const t = (d.templates || []).find((x) => x.id === id); return t ? decodeRecord(t) : null; })()), pg && Boolean(id));
-  const fs = useLiveRecordFirestore(pg ? null : coll, id, accountId);
-  if (!pg) return fs;
-  if (pgState.loading) return { data: null, state: "loading" };
-  if (pgState.error) return { data: null, state: pgState.error === "denied" ? "denied" : pgState.error === "missing" ? "missing" : "error" };
-  return pgState.value ? { data: pgState.value, state: "ready" } : { data: null, state: "missing" };
-}
-
-function useLiveRecordFirestore(coll, id, accountId) {
-  const [st, setSt] = useState({ data: null, state: "loading" });
-  useEffect(() => {
-    if (!coll || !id || !accountId) { setSt({ data: null, state: "missing" }); return undefined; }
-    setSt({ data: null, state: "loading" });
-    return onSnapshot(
-      doc(db, coll, id),
-      (snap) => {
-        if (!snap.exists() || snap.data().sub_account_id !== accountId) setSt({ data: null, state: "missing" });
-        else setSt({ data: decodeRecord({ id: snap.id, ...snap.data() }), state: "ready" });
-      },
-      (err) => {
-        console.error(`${coll} listener failed:`, err);
-        setSt({ data: null, state: err?.code === "permission-denied" ? "denied" : "error" });
-      }
-    );
-  }, [coll, id, accountId]);
-  return st;
+  const path = !id || !accountId ? null : coll === "Document" ? `/v1/accounts/${accountId}/documents/${id}` : `/v1/accounts/${accountId}/document-templates`;
+  const st = usePgRead(accountId, path, (d) => (coll === "Document" ? decodeRecord(d.document) : (() => { const t = (d.templates || []).find((x) => x.id === id); return t ? decodeRecord(t) : null; })()), Boolean(path));
+  if (!path) return { data: null, state: "missing" };
+  if (st.loading) return { data: null, state: "loading" };
+  if (st.error) return { data: null, state: st.error === "denied" ? "denied" : st.error === "missing" ? "missing" : "error" };
+  return st.value ? { data: st.value, state: "ready" } : { data: null, state: "missing" };
 }
 
 /* ------------------------------------------------------------------ sub-account + contacts ------------------------------------------------------------------ */
@@ -179,9 +88,9 @@ export function useSubAccountInfo(accountId) {
     const hit = subAccountCache.get(accountId);
     if (hit) { setInfo(hit); return undefined; }
     let cancelled = false;
-    getDoc(doc(db, "SubAccount", accountId))
-      .then((snap) => {
-        const d = snap.exists() ? snap.data() : {};
+    getSubAccountDoc(accountId)
+      .then((sub) => {
+        const d = sub || {};
         const next = { agencyId: d.agency_id || null, currency: currencyFor(d), name: d.name || "", ready: true };
         subAccountCache.set(accountId, next);
         if (!cancelled) setInfo(next);
@@ -217,19 +126,11 @@ export function useContactsById(accountId, ids) {
     setMap(known());
     const missing = list.filter((id) => !contactCache.has(`${accountId}/${id}`));
     if (!missing.length) return undefined;
-    // a sub-account on the VPS: the contacts API (one lookup), never Firestore
-    if (onPg(accountId)) {
-      pgContactsByIds(accountId, missing)
-        .then((found) => { for (const id of missing) contactCache.set(`${accountId}/${id}`, found.get(id) || null); })
-        .catch(() => { for (const id of missing) contactCache.set(`${accountId}/${id}`, null); })
-        .then(() => { if (mine === seq.current) setMap(known()); });
-      return undefined;
-    }
-    Promise.all(missing.map((id) =>
-      getDoc(doc(db, "Contact", id))
-        .then((snap) => contactCache.set(`${accountId}/${id}`, snap.exists() && snap.data().sub_account_id === accountId ? { id, ...snap.data() } : null))
-        .catch(() => contactCache.set(`${accountId}/${id}`, null))
-    )).then(() => { if (mine === seq.current) setMap(known()); });
+    // the contacts API (one lookup)
+    pgContactsByIds(accountId, missing)
+      .then((found) => { for (const id of missing) contactCache.set(`${accountId}/${id}`, found.get(id) || null); })
+      .catch(() => { for (const id of missing) contactCache.set(`${accountId}/${id}`, null); })
+      .then(() => { if (mine === seq.current) setMap(known()); });
     return undefined;
   }, [accountId, key]);
   return map;
@@ -242,41 +143,37 @@ export function rememberContactName(accountId, contact) {
 
 /* ------------------------------------------------------------------ writes ------------------------------------------------------------------ */
 
-/** Blocks are stored with table rows as { cells } (Firestore rejects nested arrays). */
+/** Blocks are stored with table rows as { cells } (the stored shape of every template / document). */
 const stored = (data) => (data && Array.isArray(data.blocks) ? { ...data, blocks: toStoredBlocks(data.blocks) } : data);
 
-// On the VPS the sub-account comes from the record (data.sub_account_id) or the caller (accountId argument).
-const accOf = (data, accountId) => accountId || data?.sub_account_id || null;
+// The sub-account comes from the caller (accountId argument) or the record (data.sub_account_id).
+const accOf = (data, accountId) => {
+  const acc = accountId || data?.sub_account_id || null;
+  if (!acc) throw Object.assign(new Error("No sub-account is selected."), { code: "invalid-argument" });
+  return acc;
+};
 
 export async function createDocument(data) {
   const acc = accOf(data);
-  if (onPg(acc)) return (await appsRequest("POST", `/v1/accounts/${acc}/documents`, documentPatch(stored(data)))).id;
-  const ref = await addDoc(collection(db, "Document"), stored(data));
-  return ref.id;
+  return (await appsRequest("POST", `/v1/accounts/${acc}/documents`, documentPatch(stored(data)))).id;
 }
 
-export const updateDocument = (id, patch, accountId = null) => (onPg(accOf(patch, accountId))
-  ? appsRequest("PATCH", `/v1/accounts/${accOf(patch, accountId)}/documents/${id}`, documentPatch(stored(patch)))
-  : updateDoc(doc(db, "Document", id), stored(patch)));
-export const deleteDocumentRecord = (id, accountId = null) => (onPg(accountId)
-  ? appsRequest("DELETE", `/v1/accounts/${accountId}/documents/${id}`)
-  : deleteDoc(doc(db, "Document", id)));
+export const updateDocument = async (id, patch, accountId = null) =>
+  appsRequest("PATCH", `/v1/accounts/${accOf(patch, accountId)}/documents/${id}`, documentPatch(stored(patch)));
+export const deleteDocumentRecord = async (id, accountId = null) => appsRequest("DELETE", `/v1/accounts/${accOf(null, accountId)}/documents/${id}`);
 
 export async function createTemplate(data) {
   const acc = accOf(data);
-  if (onPg(acc)) return (await appsRequest("POST", `/v1/accounts/${acc}/document-templates`, documentPatch(stored(data)))).id;
-  const ref = await addDoc(collection(db, "DocumentTemplate"), stored(data));
-  return ref.id;
+  return (await appsRequest("POST", `/v1/accounts/${acc}/document-templates`, documentPatch(stored(data)))).id;
 }
 
-export const updateTemplate = (id, patch, accountId = null) => (onPg(accOf(patch, accountId))
-  ? appsRequest("PATCH", `/v1/accounts/${accOf(patch, accountId)}/document-templates/${id}`, documentPatch(stored(patch)))
-  : updateDoc(doc(db, "DocumentTemplate", id), stored(patch)));
+export const updateTemplate = async (id, patch, accountId = null) =>
+  appsRequest("PATCH", `/v1/accounts/${accOf(patch, accountId)}/document-templates/${id}`, documentPatch(stored(patch)));
 
 /** Templates are soft-deleted (deleted_at), so the starter templates are not seeded again afterwards. */
-export const softDeleteTemplate = (id, accountId = null) => {
+export const softDeleteTemplate = async (id, accountId = null) => {
   const patch = { deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() };
-  return onPg(accountId) ? appsRequest("PATCH", `/v1/accounts/${accountId}/document-templates/${id}`, patch) : updateDoc(doc(db, "DocumentTemplate", id), patch);
+  return appsRequest("PATCH", `/v1/accounts/${accOf(null, accountId)}/document-templates/${id}`, patch);
 };
 
 const seeding = new Set();
@@ -287,8 +184,7 @@ export async function seedStarterTemplates({ accountId, agencyId, uid, currency 
   seeding.add(accountId);
   try {
     const docs = starterTemplateDocs({ accountId, agencyId, uid, currency });
-    if (onPg(accountId)) await Promise.all(docs.map(({ id, data }) => appsRequest("POST", `/v1/accounts/${accountId}/document-templates`, { ...documentPatch(stored(data)), id })));
-    else await Promise.all(docs.map(({ id, data }) => setDoc(doc(db, "DocumentTemplate", id), stored(data))));
+    await Promise.all(docs.map(({ id, data }) => appsRequest("POST", `/v1/accounts/${accountId}/document-templates`, { ...documentPatch(stored(data)), id })));
     return docs.length;
   } finally {
     seeding.delete(accountId);
@@ -351,13 +247,7 @@ export async function copySigningLink({ accountId, documentId, recipientId }) {
 
 /** One-time read of a document's events (for the PDF's audit page). */
 export async function fetchDocumentEvents(accountId, documentId) {
-  if (onPg(accountId)) return appsRequest("GET", `/v1/accounts/${accountId}/documents/${documentId}/events`).then((d) => sortEvents(d.events || []).reverse()).catch(() => []);
-  try {
-    const snap = await getDocs(query(collection(db, "DocumentEvent"), where("sub_account_id", "==", accountId), where("document_id", "==", documentId)));
-    return sortEvents(docsOf(snap)).reverse();
-  } catch {
-    return [];
-  }
+  return appsRequest("GET", `/v1/accounts/${accountId}/documents/${documentId}/events`).then((d) => sortEvents(d.events || []).reverse()).catch(() => []);
 }
 
 /** Builds and downloads the PDF (signed values + audit trail when there are any). */

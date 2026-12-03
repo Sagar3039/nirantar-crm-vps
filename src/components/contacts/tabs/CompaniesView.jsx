@@ -22,8 +22,6 @@ import {
   Eye,
   Download, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import PhoneInput from "@/components/ui/phone-input";
 import { requestDialer } from "@/lib/dialerStore";
 import { useNavigate } from "react-router-dom";
@@ -31,8 +29,8 @@ import { Button } from "@/components/ui/button";
 import { Section, EmptyState, Toolbar, Segmented, StatCard, StatGrid, Pagination } from "@/components/app/kit";
 import ImportCompaniesModal from "@/components/contacts/ImportCompaniesModal";
 import { fetchCompactContacts } from "@/lib/contactsServer";
-import { usesPostgres, pgListCompanies, pgGetContact } from "@/lib/contactsApi";
-import { createCompany, deleteCompany, updateCompany, updateContact, writesToPostgres } from "@/lib/contactsWrite";
+import { pgListCompanies, pgGetContact } from "@/lib/contactsApi";
+import { createCompany, deleteCompany, updateCompany, updateContact } from "@/lib/contactsWrite";
 import ImportCompanyConfirmModal from "@/components/contacts/ImportCompanyConfirmModal";
 import {
   parseCompaniesCsv,
@@ -112,10 +110,7 @@ export default function CompaniesView({
     if (!accountId) return;
     try {
       setLoadingDbCompanies(true);
-      // PostgreSQL sub-accounts (contactsApiModel.js flag) list companies from the VPS API.
-      const items = usesPostgres(accountId)
-        ? await pgListCompanies(accountId)
-        : (await getDocs(query(collection(db, "Company"), where("sub_account_id", "==", accountId)))).docs.map(d => ({ id: d.id, ...d.data() }));
+      const items = await pgListCompanies(accountId);
       setDbCompanies(items);
       return items;
     } catch (err) {
@@ -263,10 +258,8 @@ export default function CompaniesView({
    * is never overwritten by the company's.
    */
   const linkContactToCompany = async (contactId, companyName, details = {}, companyId = null) => {
-    const onPg = writesToPostgres(accountId);
-    const snap = onPg ? null : await getDoc(doc(db, "Contact", contactId)).catch(() => null);
-    const fromApi = onPg ? await pgGetContact(accountId, contactId).catch(() => null) : null;
-    const current = fromApi || (snap?.exists() ? snap.data() : (contacts.find((c) => c.id === contactId) || {}));
+    const fromApi = await pgGetContact(accountId, contactId).catch(() => null);
+    const current = fromApi || contacts.find((c) => c.id === contactId) || {};
     const isEmpty = (v) => !String(v ?? "").trim();
     const patch = { company: companyName, business_name: companyName, updated_at: new Date().toISOString() };
     if (companyId) patch.company_id = companyId;
@@ -603,7 +596,7 @@ export default function CompaniesView({
         business_name: "",
         updated_at: new Date().toISOString(),
         // PostgreSQL keeps the link itself (company_id): it goes too.
-        ...(writesToPostgres(accountId) ? { company_id: null } : {}),
+        company_id: null,
       });
       toast.success("Contact unlinked from company");
       onRefresh?.();

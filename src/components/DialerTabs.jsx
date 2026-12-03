@@ -20,9 +20,7 @@ import { toast } from "react-hot-toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { EmptyState, SearchInput, fieldClass } from "@/components/app/kit";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, orderBy, limit, startAfter } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { readMessages as pgReadMessages, usesPostgresConversations } from "@/lib/conversationsApi";
+import { readMessages as pgReadMessages } from "@/lib/conversationsApi";
 import { formatCallDuration } from "@/lib/callUtils";
 import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/RecordingPlayer";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
@@ -37,23 +35,6 @@ import { totalLabel } from "@/lib/accountStatsModel";
 
 
 import { confirmAction } from "@/components/app/confirm";
-
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
-const _getDoc = async (coll, id) => {
-  const snap = await getDoc(doc(db, coll, id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-};
 
 function EmptyTab({ icon, label, body, action }) {
   return <EmptyState compact icon={icon} title={label} body={body} action={action} className="h-full" />;
@@ -92,37 +73,11 @@ function TabHeader({ title, count, children }) {
 }
 
 const RECENTS_PAGE = 50;
-const RECENTS_FALLBACK_MAX = 1000;
-const isMissingIndex = (err) => err?.code === "failed-precondition" || /requires an index/i.test(String(err?.message || ""));
-const newestFirst = (a, b) => String(b.created_date || "").localeCompare(String(a.created_date || ""));
 
-/**
- * One page of the sub-account's calls, newest first: { items, cursor, hasMore, local }.
- * Needs the Activity (sub_account_id, type, created_date desc) index; until it is deployed it reads a bounded,
- * unordered set and sorts it here (local: true - "Load more" then pages through that set).
- */
+/** One page of the sub-account's calls, newest first (GET /messages?types=call, cursor pages): { items, cursor, hasMore, local }. */
 async function fetchRecentCalls(accountId, cursor) {
-  if (usesPostgresConversations(accountId)) {
-    // VPS: GET /messages?types=call, cursor pages newest first
-    const r = await pgReadMessages(accountId, { types: ["call"] }, RECENTS_PAGE, cursor?._cursor || null);
-    return { items: r.docs.map((d) => ({ id: d.id, ...d.data() })), cursor: r.docs[r.docs.length - 1] || null, hasMore: Boolean(r.docs[r.docs.length - 1]?._cursor), local: false };
-  }
-  const base = [where("sub_account_id", "==", accountId), where("type", "==", "call")];
-  try {
-    const after = cursor ? [startAfter(cursor)] : [];
-    const snap = await getDocs(query(collection(db, "Activity"), ...base, orderBy("created_date", "desc"), ...after, limit(RECENTS_PAGE)));
-    return {
-      items: snap.docs.map((d) => ({ id: d.id, ...d.data() })),
-      cursor: snap.docs.length ? snap.docs[snap.docs.length - 1] : null,
-      hasMore: snap.docs.length === RECENTS_PAGE,
-      local: false,
-    };
-  } catch (err) {
-    if (cursor || !isMissingIndex(err)) throw err;
-    console.warn("Activity (sub_account_id, type, created_date) index not deployed yet - sorting recent calls in the browser.");
-    const snap = await getDocs(query(collection(db, "Activity"), ...base, limit(RECENTS_FALLBACK_MAX)));
-    return { items: snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(newestFirst), cursor: null, hasMore: false, local: true };
-  }
+  const r = await pgReadMessages(accountId, { types: ["call"] }, RECENTS_PAGE, cursor?._cursor || null);
+  return { items: r.docs.map((d) => ({ id: d.id, ...d.data() })), cursor: r.docs[r.docs.length - 1] || null, hasMore: Boolean(r.docs[r.docs.length - 1]?._cursor), local: false };
 }
 
 /** "Load more" row under a paged list. */
@@ -652,16 +607,9 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
     if (!accountId || importing) return;
     setImporting(true);
     try {
-      const snap = usesPostgresConversations(accountId)
-        ? await pgReadMessages(accountId, { types: ["call"] }, MISSED_CALLS_MAX).then((r) => ({ docs: r.docs.filter((d) => d.data().status === "missed") })).catch(() => ({ docs: [] }))
-        : await getDocs(
-          query(
-            collection(db, "Activity"),
-            where("sub_account_id", "==", accountId),
-            where("status", "==", "missed"),
-            limit(MISSED_CALLS_MAX)
-          )
-        ).catch(() => ({ docs: [] }));
+      const snap = await pgReadMessages(accountId, { types: ["call"] }, MISSED_CALLS_MAX)
+        .then((r) => ({ docs: r.docs.filter((d) => d.data().status === "missed") }))
+        .catch(() => ({ docs: [] }));
 
       const existingPhones = new Set(queue.map((q) => (q.phone || "").replace(/\D/g, "")));
       const newItems = [];

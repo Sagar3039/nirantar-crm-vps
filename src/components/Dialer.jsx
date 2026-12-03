@@ -1,5 +1,4 @@
-import { db, auth } from "@/lib/firebase";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, setDoc, limit } from "firebase/firestore";
+import { auth } from "@/lib/firebase";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { describeTwilioError } from '@/lib/twilioError';
@@ -10,40 +9,19 @@ import { listScoped } from "@/lib/tenantScope";
 import { afterCallPatch, newCallActivity, phoneLookupCandidates } from "@/lib/callLog";
 import { digitsOf, matchNumber, sameNumber, storedConversationNumber } from "@/lib/conversationNumber";
 import { loadAccountContacts } from "@/lib/contactsData";
+// A person's own notes: /v1/me/quick-notes (src/lib/firestoreCrud.js, server/src/records/quickNotes.js).
+import { _addDoc } from "@/lib/firestoreCrud";
 
 // --- Web Audio tone helpers ---
 
-
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
-const _getDoc = async (coll, id) => {
-  const snap = await getDoc(doc(db, coll, id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-};
 /** One contact in the sub-account whose phone matches the dialed number (bounded query, not a full scan). */
 const findContactByPhone = async (accountId, phone) => {
   const candidates = phoneLookupCandidates(phone);
   if (!accountId || candidates.length === 0) return null;
   try {
-    if (accountOnVps(accountId)) {
-      // VPS: the contacts search (phone digits), then the same exact-number match as the query below
-      const r = await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/search`, { query: { q: String(phone || "").replace(/\D/g, "").slice(-10) } });
-      return (r.contacts || []).find((c) => candidates.includes(c.phone)) || null;
-    }
-    const snap = await getDocs(
-      query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where("phone", "in", candidates), limit(1))
-    );
-    return snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
+    // the contacts search (phone digits), then an exact match on one of the stored number forms
+    const r = await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/search`, { query: { q: String(phone || "").replace(/\D/g, "").slice(-10) } });
+    return (r.contacts || []).find((c) => candidates.includes(c.phone)) || null;
   } catch (err) {
     console.warn("Contact lookup for the call log failed:", err?.code || err);
     return null;
@@ -198,8 +176,8 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Segmented, StatusPill, Field, NativeSelect, fieldClass } from "@/components/app/kit";
-import { callConversations, logCall as pgLogCall, usesPostgresConversations } from "@/lib/conversationsApi";
-import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { callConversations, logCall as pgLogCall } from "@/lib/conversationsApi";
+import { vpsRequest } from "@/lib/vpsRecords";
 import { phoneExampleE164 } from "@/lib/localeDefaults";
 
 const KEYS = [
@@ -1451,53 +1429,14 @@ export default function Dialer({ accountId: propAccountId }) {
     };
 
     try {
-      if (usesPostgresConversations(accountId)) {
-        // Sub-account on PostgreSQL: the VPS keeps the call record; it adds the notes (or creates the record).
-        const contact = callSid ? null : await findContactByPhone(accountId, dialed);
-        await pgLogCall(accountId, {
-          callSid,
-          patch: afterCallPatch({ disposition, notes: finalNotes, hadRecording }),
-          activity: newCallActivity({ dialed, fromNumber: callFrom || selectedNumber, callSid, contact, ownerEmail: auth.currentUser?.email, accountId, durationSeconds: duration, formattedDuration: formatCallDuration(duration), disposition, notes: finalNotes, hadRecording }),
-        });
-        return;
-      }
-      if (callSid) {
-        // The voice webhooks already keep Activity/call_<sid> (status, duration, created_date, contact). Only add
-        // what the agent entered here, so nothing the server wrote is overwritten.
-        try {
-          await updateDoc(doc(db, "Activity", `call_${callSid}`), afterCallPatch({ disposition, notes: finalNotes, hadRecording }));
-          return;
-        } catch (e) {
-          // Only a missing Activity is created below (the rules can report a missing doc as permission-denied; if
-          // it does exist, that create is an update and is refused the same way). Anything else: leave it alone.
-          if (e?.code !== "not-found" && e?.code !== "permission-denied") {
-            reportNotSaved(e);
-            return;
-          }
-        }
-      }
-
-      // No server record of this call: write a complete one.
-      const contact = await findContactByPhone(accountId, dialed);
-      const activityData = newCallActivity({
-        dialed,
-        fromNumber: callFrom || selectedNumber,
+      // The VPS keeps the call record (the voice webhooks write it): it adds the notes, or creates the record when
+      // there is none (no CallSid: the call failed before Twilio gave it one).
+      const contact = callSid ? null : await findContactByPhone(accountId, dialed);
+      await pgLogCall(accountId, {
         callSid,
-        contact,
-        ownerEmail: auth.currentUser?.email,
-        accountId,
-        durationSeconds: duration,
-        formattedDuration: formatCallDuration(duration),
-        disposition,
-        notes: finalNotes,
-        hadRecording,
+        patch: afterCallPatch({ disposition, notes: finalNotes, hadRecording }),
+        activity: newCallActivity({ dialed, fromNumber: callFrom || selectedNumber, callSid, contact, ownerEmail: auth.currentUser?.email, accountId, durationSeconds: duration, formattedDuration: formatCallDuration(duration), disposition, notes: finalNotes, hadRecording }),
       });
-
-      if (callSid) {
-        await setDoc(doc(db, "Activity", `call_${callSid}`), activityData);
-        return;
-      }
-      await _addDoc("Activity", activityData);
     } catch (err) {
       reportNotSaved(err);
     }

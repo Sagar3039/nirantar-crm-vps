@@ -2,12 +2,9 @@
  * What this browser keeps about read / unread (see conversationReadModel.js "How state is stored"), shared by the
  * Conversations inbox and the contact page's conversation panel so both read and write the SAME keys: marking a
  * conversation read on the contact page shows as read in the inbox (also in another open tab: `storage` events), and
- * the other way round. Plus the shared write of the read flags on the messages (Firestore Activity docs, or the VPS
- * API for sub-accounts on PostgreSQL).
+ * the other way round. Plus the shared write of the read flags on the messages (the VPS conversations API).
  */
-import { doc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { patchMessages as pgPatchMessages, usesPostgresConversations } from "@/lib/conversationsApi";
+import { patchMessages as pgPatchMessages } from "@/lib/conversationsApi";
 
 export const readReceiptsKey = (accountId) => `nirantar_read_receipts_${accountId}`;
 export const manualUnreadKey = (accountId) => `nirantar_manual_unread_${accountId}`;
@@ -40,7 +37,5 @@ export const saveManualSeen = (accountId, map) => save(manualSeenKey(accountId),
 /** Writes Activity patches ({ id, patch }[]); resolves to the writes that FAILED (permission / offline). */
 export async function writeActivityPatches(accountId, writes) {
   if (!writes.length) return [];
-  if (usesPostgresConversations(accountId)) return pgPatchMessages(accountId, writes); // VPS API (same contract)
-  const results = await Promise.allSettled(writes.map((w) => updateDoc(doc(db, "Activity", w.id), w.patch)));
-  return writes.filter((_, i) => results[i].status === "rejected");
+  return pgPatchMessages(accountId, writes);
 }

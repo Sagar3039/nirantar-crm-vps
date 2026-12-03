@@ -396,7 +396,10 @@ describe("Milestone 2 Challenger 1 - Comprehensive Empirical Test Suite", () => 
           progressUpdates++;
           assert.equal(total, 42);
         },
-        mockClient
+        [],
+        null,
+        // contact imports run on the server; the helper writes only through the writer it is given
+        { write: { add: (data) => mockClient.entities.Contact.create(data), update: async () => {} } }
       );
 
       assert.equal(imported, 42);

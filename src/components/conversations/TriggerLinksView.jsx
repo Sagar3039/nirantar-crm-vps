@@ -2,9 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Search, Trash2, Copy, ExternalLink, Pencil, Loader2, MousePointerClick, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, limit } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { newTriggerLinkKey, normalizeTargetUrl, triggerLinkUrl } from "@/lib/functionsBaseUrl";
+import { normalizeTargetUrl, triggerLinkUrl } from "@/lib/functionsBaseUrl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -12,13 +10,10 @@ import {
 } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { localDayKey } from "@/lib/localeDefaults";
-import { usesPostgresConversations } from "@/lib/conversationsApi";
 import { pgRequest } from "@/lib/contactsApi";
 
 const PAGE_SIZE = 20;
-const scoped = (coll, accountId, ...extra) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })));
-
-// Sub-accounts whose conversations are on the VPS keep their links there (server/src/conversations/triggerLinks.js).
+// The links live on the VPS (server/src/conversations/triggerLinks.js).
 const pgPath = (accountId, rest = "") => `/v1/accounts/${encodeURIComponent(accountId)}/trigger-links${rest}`;
 // absolute (the build's API base may be "/api" on the app's own host)
 const linkUrlFor = (accountId, key) => triggerLinkUrl(key, null, accountId);
@@ -45,10 +40,7 @@ export default function TriggerLinksView({ accountId }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const pg = usesPostgresConversations(accountId);
-      const [l, c] = pg
-        ? await Promise.all([pgRequest("GET", pgPath(accountId)).then((r) => r.links || []), pgRequest("GET", pgPath(accountId, "/clicks")).then((r) => r.clicks || [])])
-        : await Promise.all([scoped("TriggerLink", accountId), scoped("TriggerLinkClick", accountId, limit(1000))]);
+      const [l, c] = await Promise.all([pgRequest("GET", pgPath(accountId)).then((r) => r.links || []), pgRequest("GET", pgPath(accountId, "/clicks")).then((r) => r.clicks || [])]);
       setLinks(l.sort((a, b) => String(b.created_date).localeCompare(String(a.created_date))));
       setClicks(c.sort((a, b) => String(b.clicked_at).localeCompare(String(a.clicked_at))));
       setLoadError(false);
@@ -79,20 +71,9 @@ export default function TriggerLinksView({ accountId }) {
     if (error) return toast.error(error);
     setSaving(true);
     try {
-      if (usesPostgresConversations(accountId)) {
-        if (modal.mode === "edit") await pgRequest("PATCH", pgPath(accountId, `/${encodeURIComponent(modal.link.id)}`), { body: { name, target_url: url } });
-        else await pgRequest("POST", pgPath(accountId), { body: { name, target_url: url } });
-        toast.success(modal.mode === "edit" ? "Link updated - messages already sent keep working and now go to the new address." : "Link created");
-      } else if (modal.mode === "edit") {
-        await updateDoc(doc(db, "TriggerLink", modal.link.id), { name, target_url: url });
-        toast.success("Link updated - messages already sent keep working and now go to the new address.");
-      } else {
-        await addDoc(collection(db, "TriggerLink"), {
-          name, target_url: url, sub_account_id: accountId, key: newTriggerLinkKey(),
-          click_count: 0, unique_click_count: 0, created_date: new Date().toISOString(),
-        });
-        toast.success("Link created");
-      }
+      if (modal.mode === "edit") await pgRequest("PATCH", pgPath(accountId, `/${encodeURIComponent(modal.link.id)}`), { body: { name, target_url: url } });
+      else await pgRequest("POST", pgPath(accountId), { body: { name, target_url: url } });
+      toast.success(modal.mode === "edit" ? "Link updated - messages already sent keep working and now go to the new address." : "Link created");
       setModal(null);
       await load();
     } catch (err) {
@@ -112,8 +93,7 @@ export default function TriggerLinksView({ accountId }) {
     });
     if (!ok) return;
     try {
-      if (usesPostgresConversations(accountId)) await pgRequest("DELETE", pgPath(accountId, `/${encodeURIComponent(link.id)}`));
-      else await deleteDoc(doc(db, "TriggerLink", link.id));
+      await pgRequest("DELETE", pgPath(accountId, `/${encodeURIComponent(link.id)}`));
       setLinks((p) => p.filter((l) => l.id !== link.id));
       toast.success("Link deleted");
     } catch (err) {

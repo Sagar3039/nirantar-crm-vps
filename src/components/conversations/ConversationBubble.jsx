@@ -9,9 +9,6 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { renderTemplate } from "@/lib/templateRender";
-import { db } from "@/lib/firebase";
-import { collection, query, where, limit, getDocs, doc, getDoc } from "firebase/firestore";
-import { usesPostgresConversations } from "@/lib/conversationsApi";
 import { pgRequest } from "@/lib/contactsApi";
 import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/RecordingPlayer";
 import { formatBytes } from "@/lib/conversationMessaging";
@@ -403,65 +400,12 @@ function CallBubble({ message, time, currentUser, accountId, menu = null }) {
 
     async function checkCallRecording() {
       try {
-        // Query 1: by call_sid in CallRecording. The rules only allow tenant-scoped queries, so it must
-        // filter on sub_account_id too (equality-only filters: no composite index needed).
-        // A sub-account on the VPS: the call's own message (call_<sid>) carries its recording sid (no Firestore read).
-        if (usesPostgresConversations(effectiveAccountId)) {
-          if (!message.id || message.has_recording) return;
-          const m = await attempt("message", () => pgRequest("GET", `/v1/accounts/${encodeURIComponent(effectiveAccountId)}/messages/${encodeURIComponent(message.id)}`).then((r) => r.message));
-          if (cancelled || !m) return;
-          const sid = activityRecordingSid(m);
-          if (sid) setRecording({ id: sid, recording_sid: sid, duration_seconds: m.duration_seconds ?? message.duration_seconds ?? 0, contact_name: m.contact_name || message.contact_name, from_number: m.from_number || message.from_number, to_number: m.to_number || message.to_number, status: "completed" });
-          return;
-        }
-        if (callSid && canReadRecordings) {
-          const q = query(
-            collection(db, "CallRecording"),
-            where("sub_account_id", "==", effectiveAccountId),
-            where("call_sid", "==", callSid),
-            limit(1)
-          );
-          const snap = await attempt("CallRecording by call_sid", () => getDocs(q));
-          if (cancelled) return;
-          if (snap && !snap.empty) {
-            const d = snap.docs[0];
-            const data = d.data();
-            setRecording({
-              id: d.id,
-              recording_sid: data.recording_sid || d.id,
-              duration_seconds: data.duration_seconds ?? message.duration_seconds ?? 0,
-              contact_name: data.contact_name || message.contact_name,
-              from_number: data.from_number || message.from_number,
-              to_number: data.to_number || message.to_number,
-              status: data.status || "completed",
-              created_date: data.created_date,
-              kind: data.kind,
-            });
-            return;
-          }
-        }
-
-        // Query 2: by Activity doc if message.id exists and might have has_recording or last_recording_sid
-        if (message.id && !message.has_recording) {
-          const actSnap = await attempt("Activity", () => getDoc(doc(db, "Activity", message.id)));
-          if (cancelled) return;
-          if (actSnap?.exists()) {
-            const actData = actSnap.data();
-            const actSid = activityRecordingSid(actData);
-            if (actSid) {
-              setRecording({
-                id: actSid,
-                recording_sid: actSid,
-                duration_seconds: actData.duration_seconds ?? message.duration_seconds ?? 0,
-                contact_name: actData.contact_name || message.contact_name,
-                from_number: actData.from_number || message.from_number,
-                to_number: actData.to_number || message.to_number,
-                status: "completed",
-              });
-              return;
-            }
-          }
-        }
+        // The call's own message (call_<sid>) carries its recording sid.
+        if (!message.id || message.has_recording) return;
+        const m = await attempt("message", () => pgRequest("GET", `/v1/accounts/${encodeURIComponent(effectiveAccountId)}/messages/${encodeURIComponent(message.id)}`).then((r) => r.message));
+        if (cancelled || !m) return;
+        const sid = activityRecordingSid(m);
+        if (sid) setRecording({ id: sid, recording_sid: sid, duration_seconds: m.duration_seconds ?? message.duration_seconds ?? 0, contact_name: m.contact_name || message.contact_name, from_number: m.from_number || message.from_number, to_number: m.to_number || message.to_number, status: "completed" });
 
         // No other fallback: matching recordings by phone number picked up other callers' recordings
         // (the business number is on every call), so a call only shows a recording tied to its own SIDs.

@@ -39,10 +39,10 @@ import {
   Loader2,
   Compass
 } from "lucide-react";
-import { collection, query, where, getDocs, limit } from "firebase/firestore";
 import { listScopedAsSnap } from "@/lib/tenantScope";
-import { db, functions } from "@/lib/firebase";
-import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { functions } from "@/lib/firebase";
+import { vpsRequest } from "@/lib/vpsRecords";
+import { docsSnap, listSubAccountDocs, listUserDocs } from "@/lib/tenancyApi";
 import { scopedList } from "@/lib/accountDocs";
 import { httpsCallable } from "@/lib/callable";
 import { cn } from "@/lib/utils";
@@ -700,15 +700,11 @@ export default function NavSearchBar({
     const stillCurrent = () => currentKeyRef.current === key;
     try {
       if (scope === "subaccount" && accountId) {
-        const [oppsSnap, dealsSnap, apptsSnap, staffList, pipelinesSnap] = await Promise.all([
-          // Staff limited to "only assigned data" may only read deals they own or follow (firestore.rules).
-          isRestrictedUser(user, accountId)
-            ? Promise.resolve({ docs: [] })
-            : accountOnVps(accountId) ? Promise.resolve({ docs: [] }) // legacy Opportunity docs are deals on the VPS
-            : soft(getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX)))),
+        const [dealsSnap, apptsSnap, staffList, pipelinesSnap] = await Promise.all([
+          // Staff limited to "only assigned data" may only read deals they own or follow.
           soft(fetchDeals({ accountId, uid: user?.uid, restricted: isRestrictedUser(user, accountId), max: SOURCE_MAX })
             .then((rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) }))),
-          soft(accountAppointments(accountId, () => getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId), limit(SOURCE_MAX))), { limit: SOURCE_MAX }).then(asSnap)),
+          soft(accountAppointments(accountId, null, { limit: SOURCE_MAX }).then(asSnap)),
           // The team list is admin-only on the server, so staff / viewers skip the call and get no Team results.
           ["staff", "viewer"].includes(user?.subaccount_access?.[accountId]?.role || user?.role) && !user?.isPlatformAdmin
             ? Promise.resolve([])
@@ -721,30 +717,7 @@ export default function NavSearchBar({
         const pipelineNames = Object.fromEntries((pipelinesSnap?.docs || []).map((p) => [p.id, p.data().name || ""]));
 
         const deals = [];
-        const seenDealIds = new Set();
-        (oppsSnap.docs || []).forEach((d) => {
-          const data = d.data();
-          seenDealIds.add(d.id);
-          const name = data.name || data.title || "Unnamed Opportunity";
-          const parts = dealSearchParts(data, pipelineNames);
-          const val = parts.value ? formatMoney(parts.value, data.currency || defaultCurrency()) : "";
-          const stage = parts.stage;
-          deals.push({
-            id: `opp_${d.id}`,
-            docId: d.id,
-            title: name,
-            subtitle: [val, stage, parts.pipeline, data.contact_name].filter(Boolean).join(" • ") || "Opportunity",
-            path: `/account/${accountId}/opportunities`,
-            category: "Opportunities",
-            categoryKey: "opportunities",
-            type: "opportunity",
-            icon: GitBranch,
-            keywords: [name, val, stage, parts.pipeline, data.contact_name, data.contact_email].filter(Boolean)
-          });
-        });
-
         (dealsSnap.docs || []).forEach((d) => {
-          if (seenDealIds.has(d.id)) return;
           const data = d.data();
           const name = data.name || data.title || "Unnamed Deal";
           const parts = dealSearchParts(data, pipelineNames);
@@ -789,20 +762,13 @@ export default function NavSearchBar({
         setSubAccountTeam(team);
       } else if (scope === "agency") {
         const targetAgencyId = agencyId || user?.agency_id;
-        let subAccQ = collection(db, "SubAccount");
-        if (targetAgencyId && !user?.isPlatformAdmin) {
-          subAccQ = query(subAccQ, where("agency_id", "==", targetAgencyId));
-        }
-
-        // Team members live in "Users" (the legacy "User" collection is no longer written).
-        let teamQ = collection(db, "Users");
-        if (targetAgencyId && !user?.isPlatformAdmin) {
-          teamQ = query(teamQ, where("agency_id", "==", targetAgencyId));
-        }
+        // Sub-accounts and team members from the tenancy API (same read rules as before): the agency's, or every one
+        // for a platform admin.
+        const agencyFilter = targetAgencyId && !user?.isPlatformAdmin ? { agencyId: targetAgencyId } : {};
 
         const [subAccSnap, teamSnap, pipelinesSnap] = await Promise.all([
-          soft(getDocs(query(subAccQ, limit(SOURCE_MAX)))),
-          soft(getDocs(query(teamQ, limit(SOURCE_MAX)))),
+          soft(listSubAccountDocs(agencyFilter).then((l) => docsSnap(l.slice(0, SOURCE_MAX)))),
+          soft(listUserDocs(agencyFilter).then((l) => docsSnap(l.slice(0, SOURCE_MAX)))),
           soft(listScopedAsSnap("Pipeline"))
         ]);
         if (!stillCurrent()) return;
@@ -881,11 +847,9 @@ export default function NavSearchBar({
       : [...new Set([q, `+${digitsOf(q)}`, digitsOf(q)])].map((v) => ["phone", v]);
     setLiveSearching(true);
     Promise.all(values.map(([field, value]) =>
-      (accountOnVps(accountId)
-        // VPS: the contacts search, then the same exact match on the field
-        ? vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/search`, { query: { q: value } })
-          .then((r) => asDocsSnap((r.contacts || []).filter((c) => c[field] === value).slice(0, 10)))
-        : getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where(field, "==", value), limit(10))))
+      // the contacts search, then an exact match on the field
+      vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/search`, { query: { q: value } })
+        .then((r) => asDocsSnap((r.contacts || []).filter((c) => c[field] === value).slice(0, 10)))
         .then((s) => s.docs)
         .catch(() => [])
     )).then((parts) => {

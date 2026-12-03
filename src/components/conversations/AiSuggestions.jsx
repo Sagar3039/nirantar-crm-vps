@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import AiSuggestionCard from "@/components/marketing/ai/AiSuggestionCard";
-import { listsOnVps, loadPendingSuggestions } from "@/lib/appsLists";
+import { loadPendingSuggestions } from "@/lib/appsLists";
 import { watchLive } from "@/lib/liveUpdates";
 
 /**
@@ -16,29 +14,12 @@ export default function AiSuggestions({ accountId, contactId }) {
   useEffect(() => {
     setItems([]);
     if (!accountId || !contactId) return undefined;
-    if (listsOnVps("ai", accountId)) {
-      // VPS: no Firestore listener; the live-update stream says when a suggestion changed, then the drafts are re-read.
-      let alive = true;
-      const tick = () => loadPendingSuggestions(accountId, contactId).then((rows) => alive && setItems(rows)).catch(() => alive && setItems([]));
-      tick();
-      const off = watchLive(accountId, "ai", tick, { match: (ev) => ev.type === "resync" || ev.entity_type === "ai_suggestion" });
-      return () => { alive = false; off(); };
-    }
-    const q = query(
-      collection(db, "AISuggestion"),
-      where("sub_account_id", "==", accountId),
-      where("contact_id", "==", contactId),
-      where("status", "==", "pending"),
-    );
-    return onSnapshot(
-      q,
-      (snap) => {
-        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        rows.sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
-        setItems(rows);
-      },
-      () => setItems([]), // no access / not deployed yet: show nothing
-    );
+    // the live-update stream says when a suggestion changed, then the drafts are re-read
+    let alive = true;
+    const tick = () => loadPendingSuggestions(accountId, contactId).then((rows) => alive && setItems(rows)).catch(() => alive && setItems([]));
+    tick();
+    const off = watchLive(accountId, "ai", tick, { match: (ev) => ev.type === "resync" || ev.entity_type === "ai_suggestion" });
+    return () => { alive = false; off(); };
   }, [accountId, contactId]);
 
   if (!items.length) return null;

@@ -38,10 +38,13 @@ test("every Media Storage / bulk email / campaign data path goes through the rou
     const start = media.indexOf(`export async function ${fn}(`);
     assert.ok(start >= 0, fn);
     const body = media.slice(start, media.indexOf("\nexport ", start + 10));
-    assert.match(body, /usesPgMarketing|onPg\(/, `${fn} routes to the VPS`);
+    assert.match(body, /\bpg[A-Z]\w*\(/, `${fn} goes to the VPS`);
   }
-  assert.match(media, /export const mediaCall = \(accountId, action, data = \{\}\) => \{\s+if \(accountId && usesPgMarketing\(accountId\)\)/);
-  assert.match(read("src/components/marketing/media/useMediaLibrary.js"), /if \(usesPgMarketing\(accountId\)\) \{\s+\/\/[^\n]*\n\s+return pgWatchMedia\(/);
+  // Firebase-zero: VPS only, no Firestore fallback
+  assert.doesNotMatch(media, /firebase\/firestore/);
+  assert.match(media, /export const mediaCall = \(accountId, action, data = \{\}\) => \{\s+if \(action === "status"\) return pgMediaStatus\(accountId\)/);
+  assert.match(read("src/components/marketing/media/useMediaLibrary.js"), /return pgWatchMedia\(/);
+  assert.doesNotMatch(read("src/components/marketing/media/useMediaLibrary.js"), /firebase\/firestore|onSnapshot/);
   const bulk = read("src/lib/bulkMessagingApi.js");
   // bulk messaging is VPS only (Firebase is sign-in only): email goes to the VPS API, no callable fallback
   assert.match(bulk, /payload\?\.channel === "email"\s*\? pgStartBulkEmail\(payload\)/);
@@ -49,7 +52,8 @@ test("every Media Storage / bulk email / campaign data path goes through the rou
   assert.doesNotMatch(bulk, /httpsCallable|firebase\//);
   const view = read("src/components/marketing/CampaignsManagementView.jsx");
   for (const call of ["pgListCampaigns", "pgListEmailTemplates", "pgCreateCampaign", "pgDispatchCampaign", "pgUpdateCampaign", "pgSendCampaignTest", "pgDeleteCampaign"]) assert.ok(view.includes(`${call}(accountId`), call);
-  assert.match(read("src/components/marketing/CampaignEditorDialog.jsx"), /if \(usesPgMarketing\(accountId\)\) \{/);
+  assert.match(read("src/components/marketing/CampaignEditorDialog.jsx"), /editing \? await pgUpdateCampaign\(accountId, campaign\.id/);
+  assert.doesNotMatch(read("src/components/marketing/CampaignEditorDialog.jsx"), /firebase\/firestore|usesPgMarketing/);
   assert.match(read("src/components/marketing/CampaignStatsDialog.jsx"), /const load = pgCampaignStats\(accountId, campaign\.id\)/);
   const tpl = read("src/components/marketing/EmailTemplatesView.jsx");
   for (const call of ["pgListEmailTemplates", "pgSendTemplateTest", "pgCreateEmailTemplate", "pgDeleteEmailTemplate", "pgUpdateEmailTemplate"]) assert.ok(tpl.includes(`${call}(accountId`), call);

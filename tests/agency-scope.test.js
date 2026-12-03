@@ -63,13 +63,12 @@ describe('agencyScopeModel', () => {
 });
 
 describe('agency pages are wired to both backends', () => {
-  test('tenantScope: Firestore queries leave VPS sub-accounts out; listScoped adds their VPS documents', () => {
+  test('tenantScope: the sub-accounts in reach come from the tenancy API; listScoped reads their VPS documents', () => {
     const src = read('src/lib/tenantScope.js');
     assert.match(src, /export async function scopeAccounts/);
-    assert.match(src, /const \{ firestore \} = await scopeAccounts\(accountId\)/, 'scopeConditions uses the Firestore half only');
-    assert.match(src, /splitAccounts\(await subAccountIdsInScope\(user\), accountOnVps\)/);
+    assert.match(src, /listSubAccountDocs\(/);
     assert.match(src, /vpsAgencyList\(coll, vps/);
-    assert.match(src, /withoutAccounts\(all, accountOnVps\)/);
+    assert.doesNotMatch(src, /firebase\/firestore|getDocs\(|getCountFromServer/);
   });
 
   test('agencyVps: deals, contacts (bounded), activities (bounded), companies and record / list collections', () => {
@@ -85,7 +84,8 @@ describe('agency pages are wired to both backends', () => {
   test('pages: Dashboard, Contacts, Tasks and the running bulk-actions indicator', () => {
     const dash = read('src/pages/Dashboard.jsx');
     assert.match(dash, /loadVpsAgencyDashboard\(viewedAgency, vpsIds\)/);
-    assert.match(dash, /dashboardTotals\(fs, vpsDash\?\.totals/);
+    assert.match(dash, /dashboardTotals\(withDeals \? null : \{ contactCount: 0, deals: null \}, vpsDash\.totals/);
+    assert.doesNotMatch(dash, /firebase\/firestore|getAggregateFromServer/);
     assert.match(dash, /newestScopedActivities\(100\)/);
     assert.doesNotMatch(dash, /newestScoped\("Activity"/);
     const contacts = read('src/components/contacts/ContactsTab.jsx');

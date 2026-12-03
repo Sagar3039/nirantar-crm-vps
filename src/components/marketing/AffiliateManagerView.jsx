@@ -12,25 +12,14 @@ import {
   Mail,
   Trash2,
 } from "lucide-react";
-import {
-  collection,
-  query,
-  where,
-  limit,
-  getDocs,
-  doc,
-  getDoc,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { scopedList } from "@/lib/accountDocs";
-import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { vpsRequest } from "@/lib/vpsRecords";
+import { getSubAccountDoc } from "@/lib/tenancyApi";
 import { storeAdd, storeDelete, storeUpdate } from "@/lib/accountStore";
 import { useAuth } from "@/lib/AuthContext";
 import { currencyFor, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { loadAccountDeals } from "@/components/pipeline/forecast/dealReads";
 import { getContactsByIds } from "@/lib/contactsData";
-import { countContactsWhere } from "@/lib/accountStats";
-import { chunk, inBatches } from "@/lib/accountStatsModel";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
@@ -52,23 +41,15 @@ const rateOf = (aff) => (Number(String(aff.commissionRate ?? "20").replace(/[^0-
 async function withLiveStats(list, accountId, user = null) {
   try {
     const codes = Array.from(new Set(list.map((a) => a.code).filter(Boolean)));
-    const onVps = accountOnVps(accountId);
-    // VPS: one read of the referral counts + the referred contacts (server/src/records/marketingExtras.js)
-    const vps = onVps && codes.length
+    // One read of the referral counts + the referred contacts (server/src/records/marketingExtras.js)
+    const vps = codes.length
       ? await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/referrals`, { query: { codes: codes.join(",") } })
       : null;
-    // Referrals are counted by Firestore; the referred contacts themselves are only read when there are few.
-    const counts = onVps ? codes.map((c) => Number(vps?.counts?.[c]) || 0) : await inBatches(codes, 8, (code) => countContactsWhere(accountId, { referred_by: code }));
+    const counts = codes.map((c) => Number(vps?.counts?.[c]) || 0);
     const referrals = Object.fromEntries(codes.map((code, i) => [code, counts[i]]));
     const fewReferrals = counts.reduce((a, b) => a + b, 0) <= REFERRED_MAX;
     const codeOf = new Map(); // contact id -> the code it came with
-    if (onVps) (vps?.contacts || []).forEach((c) => codeOf.set(c.id, c.referred_by));
-    if (fewReferrals && !onVps) {
-      for (const part of chunk(codes, 30)) {
-        const snap = await getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where("referred_by", "in", part), limit(REFERRED_MAX)));
-        snap.docs.forEach((d) => codeOf.set(d.id, d.data().referred_by));
-      }
-    }
+    (vps?.contacts || []).forEach((c) => codeOf.set(c.id, c.referred_by));
     const won = await loadAccountDeals(user, accountId, [["status", "won"]]);
     const partialSales = Boolean(user?.uid) && isRestrictedUser(user, accountId);
     if (!fewReferrals) {
@@ -100,8 +81,8 @@ export default function AffiliateManagerView({ accountId }) {
   useEffect(() => {
     if (!accountId) return undefined;
     let alive = true;
-    getDoc(doc(db, "SubAccount", accountId))
-      .then((snap) => { if (alive) setCurrency(currencyFor(snap.exists() ? snap.data() : null)); })
+    getSubAccountDoc(accountId)
+      .then((sa) => { if (alive) setCurrency(currencyFor(sa || null)); })
       .catch(() => {});
     return () => { alive = false; };
   }, [accountId]);
@@ -124,7 +105,7 @@ export default function AffiliateManagerView({ accountId }) {
   const loadAffiliates = async () => {
     setLoading(true);
     try {
-      // Firestore, or the VPS (account records) for a sub-account on the VPS
+      // account records on the VPS
       const listed = await scopedList("Affiliate", accountId);
       const list = listed;
       setAffiliates(await withLiveStats(list, accountId, user));

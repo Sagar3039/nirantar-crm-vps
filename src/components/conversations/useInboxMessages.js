@@ -11,90 +11,35 @@
  *   inbox.forget(ids) / inbox.patch(writes)                 after deleting / updating messages
  *   const thread = useThreadMessages(inbox, accountId, target);   the open conversation (`target`: see threadTarget);
  *   thread.loading / hasOlder / loadOlder() / floorMs             its messages arrive in inbox.messages
- * Every query has a limit. Without its index a query runs unordered, so the screen still works while one is building.
+ * Every query has a limit. Messages come from the VPS conversations API (src/lib/conversationsApi.js), live through
+ * its SSE stream.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { collection, getDocs, limit, onSnapshot, orderBy, query, startAfter, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { INBOX_MESSAGE_TYPES } from "@/lib/conversationChannels";
 import { conversationFloor, createInboxStore, INBOX_INBOUND, INBOX_WINDOW, TAIL_SIZE, THREAD_PAGE } from "@/lib/inboxWindow";
-import { allMessageIds as pgAllMessageIds, readMessages as pgReadMessages, usesPostgresConversations, watchMessages as pgWatchMessages } from "@/lib/conversationsApi";
+import { allMessageIds as pgAllMessageIds, readMessages as pgReadMessages, watchMessages as pgWatchMessages } from "@/lib/conversationsApi";
 
-const isMissingIndex = (err) => String(err?.code || "").includes("failed-precondition");
 /**
- * What a query asks for, the same for both backends (conversationsApiModel.messageQuery): { inbox, contactId,
- * direction, noContact, field, numbers }. Sub-accounts on PostgreSQL read it from the VPS API (the flag in
- * src/lib/conversationsApiModel.js); every other one from Firestore with these where() clauses.
+ * What a query asks for (conversationsApiModel.messageQuery): { inbox, contactId, direction, noContact, field, numbers },
+ * answered by the VPS API.
  */
-const fsConds = (spec) => [
-  ...(spec.noContact ? [where("contact_id", "==", null)] : []),
-  ...(spec.contactId ? [where("contact_id", "==", spec.contactId)] : []),
-  ...(spec.direction ? [where("direction", "==", spec.direction)] : []),
-  ...(spec.field && spec.numbers?.length ? [where(spec.field, "in", spec.numbers)] : []),
-  ...(spec.inbox ? [where("type", "in", INBOX_MESSAGE_TYPES)] : []),
-];
-const activities = (accountId, spec, ordered, ...rest) => query(
-  collection(db, "Activity"),
-  where("sub_account_id", "==", accountId),
-  ...fsConds(spec),
-  ...(ordered ? [orderBy("created_date", "desc")] : []),
-  ...rest
-);
 const lastOf = (snap) => snap.docs[snap.docs.length - 1] || null;
 const dateText = (d) => String(d?.data()?.created_date || "");
 const timeOf = (d) => Date.parse(dateText(d)) || 0;
 
 /** Live "newest `max`" query. onSnap(snapshot, ordered, first). */
-function watchNewest(accountId, conds, max, { ordered: startOrdered = true, fallback = true, metadata = false, onSnap, onError }) {
-  if (usesPostgresConversations(accountId)) {
-    let first = true;
-    return pgWatchMessages(accountId, conds, max, (snap) => { onSnap(snap, true, first); first = false; }, (err) => onError?.(err));
-  }
-  let stop = () => {};
-  let stopped = false;
-  const start = (ordered) => {
-    let first = true;
-    stop = onSnapshot(activities(accountId, conds, ordered, limit(max)), { includeMetadataChanges: metadata }, (snap) => {
-      if (stopped) return;
-      onSnap(snap, ordered, first);
-      if (!snap.metadata?.fromCache) first = false;
-    }, (err) => {
-      if (stopped) return;
-      if (ordered && fallback && isMissingIndex(err)) start(false);
-      else onError?.(err);
-    });
-  };
-  start(startOrdered);
-  return () => { stopped = true; stop(); };
+function watchNewest(accountId, conds, max, { onSnap, onError }) {
+  let first = true;
+  return pgWatchMessages(accountId, conds, max, (snap) => { onSnap(snap, true, first); first = false; }, (err) => onError?.(err));
 }
 
 async function readNewest(accountId, conds, max) {
-  if (usesPostgresConversations(accountId)) return { docs: (await pgReadMessages(accountId, conds, max)).docs, ordered: true };
-  try {
-    return { docs: (await getDocs(activities(accountId, conds, true, limit(max)))).docs, ordered: true };
-  } catch (err) {
-    if (!isMissingIndex(err)) throw err;
-    return { docs: (await getDocs(activities(accountId, conds, false, limit(max)))).docs, ordered: false };
-  }
+  return { docs: (await pgReadMessages(accountId, conds, max)).docs, ordered: true };
 }
 
 /** The ids of every message of a conversation, loaded or not (deleting a conversation deletes all of it). */
 export async function allThreadMessageIds(accountId, target) {
-  if (usesPostgresConversations(accountId)) return pgAllMessageIds(accountId, target);
-  const ids = new Set();
-  const collect = async (conds) => {
-    for (let after = null; ;) {
-      const snap = await getDocs(activities(accountId, conds, false, ...(after ? [startAfter(after)] : []), limit(300)));
-      snap.docs.forEach((d) => { if (INBOX_MESSAGE_TYPES.includes(d.data().type)) ids.add(d.id); });
-      if (snap.docs.length < 300) return;
-      after = lastOf(snap);
-    }
-  };
-  for (const cid of target?.contactIds || []) await collect({ contactId: cid, inbox: true });
-  if (target?.numbers?.length) {
-    for (const field of ["from_number", "to_number"]) await collect({ noContact: true, field, numbers: target.numbers });
-  }
-  return ids;
+  return pgAllMessageIds(accountId, target);
 }
 
 const MAX_TAILS = 800;
@@ -144,7 +89,6 @@ export default function useInboxMessages(accountId, toMessage) {
     if (!accountId || !watchInbound) return undefined;
     const me = box.current;
     return watchNewest(accountId, { direction: "inbound", inbox: true }, INBOX_INBOUND, {
-      fallback: false,
       onSnap: (snap, ordered, first) => {
         me.store.live("inbound", snap, { max: INBOX_INBOUND, ordered, fresh: first });
         bump();
@@ -162,9 +106,7 @@ export default function useInboxMessages(accountId, toMessage) {
     bump();
     let ok = true;
     try {
-      const snap = usesPostgresConversations(me.accountId)
-        ? await pgReadMessages(me.accountId, { inbox: true }, INBOX_WINDOW, cursor._cursor || null)
-        : await getDocs(activities(me.accountId, { inbox: true }, me.ordered, startAfter(cursor), limit(INBOX_WINDOW)));
+      const snap = await pgReadMessages(me.accountId, { inbox: true }, INBOX_WINDOW, cursor._cursor || null);
       me.store.add("older", snap.docs);
       me.older = { pages: me.older.pages + 1, cursor: lastOf(snap) || cursor, done: snap.docs.length < INBOX_WINDOW, loading: false };
     } catch (err) {
@@ -236,11 +178,9 @@ export function useThreadMessages({ box, bump }, accountId, target) {
     if (!accountId || !t) return undefined;
     const waiting = new Set();
     const stops = [];
-    const watch = (name, conds, { contactId = null, ordered: wantOrdered = true, accept = null } = {}) => {
+    const watch = (name, conds, { contactId = null, accept = null } = {}) => {
       waiting.add(name);
       stops.push(watchNewest(accountId, conds, threadSize, {
-        metadata: true,
-        ordered: wantOrdered,
         onSnap: (snap, ordered, first) => {
           me.store.live(name, snap, { max: threadSize, ordered, accept, fresh: first });
           const isFull = snap.docs.length >= threadSize;
@@ -266,7 +206,7 @@ export function useThreadMessages({ box, bump }, accountId, target) {
     for (const cid of t.contactIds) watch(`thread:${cid}`, { contactId: cid, inbox: true }, { contactId: cid });
     if (t.numbers.length) {
       const accept = (a) => INBOX_MESSAGE_TYPES.includes(a.type) && !(t.unassignedOnly && a.contact_id);
-      for (const field of ["from_number", "to_number"]) watch(`thread:${field}:${t.id}`, { noContact: Boolean(t.unassignedOnly), field, numbers: t.numbers }, { ordered: false, accept });
+      for (const field of ["from_number", "to_number"]) watch(`thread:${field}:${t.id}`, { noContact: Boolean(t.unassignedOnly), field, numbers: t.numbers }, { accept });
     }
     thread.waiting = waiting.size;
     return () => stops.forEach((s) => s());

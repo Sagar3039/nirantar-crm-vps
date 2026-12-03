@@ -1,10 +1,8 @@
 /** Submissions table for one form: search, pagination, details, CSV export. */
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { collection, getDocs, limit, orderBy, query, where } from "firebase/firestore";
 import { ChevronDown, ChevronRight, Download, Inbox } from "lucide-react";
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
 import * as sitesPg from "@/lib/sitesApi";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Pagination, SearchInput, Section, Toolbar } from "@/components/app/kit";
@@ -13,26 +11,14 @@ import { allFields, formatAnswer, submissionsToRows, toCsv } from "./formModel";
 const MAX = 2000;
 
 async function loadSubmissions(accountId, formId) {
-  if (sitesPg.usesPgSites(accountId)) {
-    const out = [];
-    let cursor = null;
-    do {
-      const r = await sitesPg.formSubmissions(accountId, formId, { cursor, limit: 200 });
-      out.push(...(r.submissions || []));
-      cursor = r.nextCursor;
-    } while (cursor && out.length < MAX);
-    return out.slice(0, MAX);
-  }
-  const base = [collection(db, "FormSubmission"), where("sub_account_id", "==", accountId), where("form_id", "==", formId)];
-  try {
-    const snap = await getDocs(query(...base, orderBy("created_at", "desc"), limit(MAX)));
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  } catch (err) {
-    // Composite index not deployed yet: fall back to an unordered read and sort here.
-    if (err?.code !== "failed-precondition") throw err;
-    const snap = await getDocs(query(...base, limit(MAX)));
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-  }
+  const out = [];
+  let cursor = null;
+  do {
+    const r = await sitesPg.formSubmissions(accountId, formId, { cursor, limit: 200 });
+    out.push(...(r.submissions || []));
+    cursor = r.nextCursor;
+  } while (cursor && out.length < MAX);
+  return out.slice(0, MAX);
 }
 
 export default function FormSubmissions({ accountId, form }) {

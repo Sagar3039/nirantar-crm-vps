@@ -100,19 +100,21 @@ test("live updates and the after-call log", () => {
 });
 
 test("every Conversations / Dialer data path goes through the router", () => {
+  // Firebase-zero: every sub-account's messages and conversation state come from the VPS API, no Firestore path left
   const inbox = read("src/components/conversations/useInboxMessages.js");
-  for (const fn of ["function watchNewest", "async function readNewest", "export async function allThreadMessageIds", "const loadOlder"]) {
+  for (const [fn, call] of [["function watchNewest", "pgWatchMessages("], ["async function readNewest", "pgReadMessages("], ["export async function allThreadMessageIds", "pgAllMessageIds("], ["const loadOlder", "pgReadMessages("]]) {
     const at = inbox.indexOf(fn);
     assert.ok(at >= 0, fn);
-    assert.ok(inbox.slice(at, at + 700).includes("usesPostgresConversations("), `${fn} checks the backend`);
+    assert.ok(inbox.slice(at, at + 700).includes(call), `${fn} reads the VPS API`);
   }
-  assert.ok(!/where\("type", "in", INBOX_MESSAGE_TYPES\)\s*\)/.test(inbox.replace(/fsConds[\s\S]*?\];/, "")), "conditions are built in one place (fsConds)");
   const state = read("src/lib/useConversationState.js");
-  for (const fn of ["export function writeConversationRead", "export function writeConversationUnread", "export function writeConversationStar"]) {
+  for (const [fn, call] of [["export function writeConversationRead", "pg.markRead("], ["export function writeConversationUnread", "pg.markUnread("], ["export function writeConversationStar", "pg.setStar("]]) {
     const at = state.indexOf(fn);
-    assert.ok(state.slice(at, at + 300).includes("pg.usesPostgresConversations(accountId)"), fn);
+    assert.ok(state.slice(at, at + 300).includes(call), fn);
   }
-  assert.equal((state.match(/pg\.usesPostgresConversations\(accountId\)/g) || []).length >= 7, true, "reads too");
+  for (const f of ["src/components/conversations/useInboxMessages.js", "src/lib/useConversationState.js", "src/pages/account/Conversations.jsx", "src/lib/conversationReadStore.js"]) {
+    assert.doesNotMatch(read(f), /firebase\/firestore|usesPostgresConversations/, f);
+  }
   const callables = {
     "src/lib/conversationMessaging.js": ['routed("sendSms"', 'routed("scheduleMessage"'],
     "src/lib/smsService.js": ['callConversations("sendSms"'],
@@ -129,9 +131,9 @@ test("every Conversations / Dialer data path goes through the router", () => {
   const page = read("src/pages/account/Conversations.jsx");
   // The read flags' shared write lives in lib/conversationReadStore.js (the inbox and the contact page both use it).
   assert.match(page, /from "@\/lib\/conversationReadStore"/);
-  assert.match(read("src/lib/conversationReadStore.js"), /async function writeActivityPatches\(accountId, writes\) \{\s*(if \(!writes\.length\) return \[\];\s*)?if \(usesPostgresConversations\(accountId\)\) return pgPatchMessages\(accountId, writes\);/);
-  assert.match(page, /if \(usesPostgresConversations\(accountId\)\) \{\s*await pgAddNote\(accountId, targetContact\.id, text(, \{ mentions: [^}]*\})?\);/);
-  assert.match(read("src/components/conversations/ScheduledMessages.jsx"), /if \(usesPostgresConversations\(accountId\)\) return watchScheduled\(accountId, contactId, setItems\);/);
+  assert.match(read("src/lib/conversationReadStore.js"), /async function writeActivityPatches\(accountId, writes\) \{\s*(if \(!writes\.length\) return \[\];\s*)?return pgPatchMessages\(accountId, writes\);/);
+  assert.match(page, /await pgAddNote\(accountId, targetContact\.id, text(, \{ mentions: [^}]*\})?\);/);
+  assert.match(read("src/components/conversations/ScheduledMessages.jsx"), /return watchScheduled\(accountId, contactId, setItems\);/);
   const panel = read("src/components/conversations/ConversationContextPanel.jsx");
   for (const n of ["pgListNotes(accountId, contact.id)", "pgAddNote(accountId, contact.id", "pgDeleteNote(accountId, noteId)"]) assert.ok(panel.includes(n), n);
 });

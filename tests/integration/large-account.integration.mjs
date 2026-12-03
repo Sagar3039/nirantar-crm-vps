@@ -183,11 +183,12 @@ check('opportunity import: only those are read', reads.docs <= 5, readNote());
 // ---- Agency pages --------------------------------------------------------------------------------------------------------
 w.history.pushState({}, '', '/contacts'); // not a sub-account page: the scope is the agency's sub-accounts (acc1 + acc2)
 await mount('/', '/', h(Dashboard));
-check('agency dashboard: reads a bounded number of documents', reads.docs < BOUND && (reads.byColl.Contact || 0) <= 20 && (reads.byColl.Activity || 0) <= 100, readNote());
+// Every sub-account is read on its own (VPS, src/lib/scopedContacts.js): the bounds are per sub-account (acc1 + acc2).
+check('agency dashboard: reads a bounded number of documents', reads.docs < BOUND && (reads.byColl.Contact || 0) <= 2 * 30 && (reads.byColl.Activity || 0) <= 2 * 100, readNote());
 await unmount();
 await mount('/contacts', '/contacts', h(AgencyContacts));
 check('agency contacts: the exact total, the newest listed', text().includes('5,030 Contacts') && text().includes('Newest 500 of 5,030'), text().slice(0, 400));
-check('agency contacts: reads a bounded number of documents', reads.docs < 2000 && (reads.byColl.Contact || 0) <= 500, readNote());
+check('agency contacts: reads a bounded number of documents', reads.docs < 2000 && (reads.byColl.Contact || 0) <= 2 * 500, readNote());
 await typeInto(document.querySelector('input[aria-label="Search contacts"]'), 'person0011');
 check('agency contacts: search looks through all of them', text().includes('Person0011 Import'), text().slice(-600));
 await typeInto(document.querySelector('input[aria-label="Search contacts"]'), 'small7');

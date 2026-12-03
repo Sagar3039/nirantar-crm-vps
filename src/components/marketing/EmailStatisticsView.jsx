@@ -19,9 +19,7 @@ import {
   Tooltip as RechartsTooltip,
   ResponsiveContainer,
 } from "recharts";
-import { collection, query, where, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { pgListCampaigns, usesPgMarketing } from "@/lib/marketingApi";
+import { pgListCampaigns } from "@/lib/marketingApi";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Section, StatGrid, EmptyState, Toolbar } from "@/components/app/kit";
@@ -58,7 +56,7 @@ export default function EmailStatisticsView({
   const [tableSortMetric, setTableSortMetric] = useState("open_rate");
   const [tableSearchQuery, setTableSearchQuery] = useState("");
 
-  // Real Firestore Data
+  // Campaign data
   const [realCampaigns, setRealCampaigns] = useState([]);
   const [loadingReal, setLoadingReal] = useState(true);
 
@@ -67,10 +65,8 @@ export default function EmailStatisticsView({
     const fetchRealData = async () => {
       setLoadingReal(true);
       try {
-        // Sub-accounts on the VPS: the campaigns (with their counters) from the VPS API (src/lib/marketingApi.js)
-        const all = usesPgMarketing(accountId)
-          ? await pgListCampaigns(accountId)
-          : (await getDocs(query(collection(db, "Campaign"), where("sub_account_id", "==", accountId)))).docs.map((d) => ({ id: d.id, ...d.data() }));
+        // the campaigns (with their counters) from the VPS API (src/lib/marketingApi.js)
+        const all = await pgListCampaigns(accountId);
         const docs = all
           .filter((c) => c.type !== "social" && c.type !== "sms"); // email statistics only
         setRealCampaigns(docs);

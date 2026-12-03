@@ -1,6 +1,7 @@
 /**
  * Integration test: Marketing > Social Planner (src/components/marketing/SocialPlannerView.jsx) mounted for real in
- * jsdom against the in-memory Firebase fake (live onSnapshot) with the socialPlanner callable answered here:
+ * jsdom; the planner lists come from the in-memory store through tests/integration/store-api.mjs (live through its
+ * stream) and the socialPlanner callable is answered here:
  *   landing as in the GHL reference: headline, Major networks / Also available (no Community card), set-up vs
  *     "Not set up by the platform admin" cards, the client-invite banner, the four feature cards
  *   connecting Bluesky with an app password switches to the planner (live accounts)
@@ -45,6 +46,9 @@ const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
+// Firebase-zero: the planner lists come from GET /v1/accounts/:a/social/<kind>, answered from the store (live through its stream)
+const { installStoreApi } = await import("./store-api.mjs");
+installStoreApi({ mock, auth: (await server.ssrLoadModule("/src/lib/firebase.js")).auth });
 const { toasts } = await server.ssrLoadModule(SONNER);
 const { default: SocialPlannerView } = await server.ssrLoadModule('/src/components/marketing/SocialPlannerView.jsx');
 const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.jsx');
@@ -129,7 +133,7 @@ if (secondBox) await click(secondBox);
 await click(btn('Connect Selected'));
 const sel = calls.find((c) => c.op === 'select_targets');
 check('oauth return: only the ticked Pages are connected', sel && JSON.stringify(sel.ids) === '["111"]' && sel.nonce === 'nonce123456', JSON.stringify(sel));
-await settle(6);
+await settle(30); // the live stream reloads the lists after a short pause
 check('after connecting: the planner is the main view', Boolean(btn('Create Post')) && !text().includes('Grow your audience'), text().slice(0, 300));
 
 // ---- connect Bluesky from the Accounts view ----------------------------------------------------
@@ -144,7 +148,7 @@ const bskyBtn = dialog && [...dialog.querySelectorAll('button')].find((b) => b.t
 if (bskyBtn) await click(bskyBtn);
 const bc = calls.find((c) => c.op === 'connect_bluesky');
 check('bluesky: handle and app password go to the server', bc && bc.handle === 'chai.bsky.social' && bc.appPassword === 'abcd-efgh-ijkl-mnop', JSON.stringify(bc));
-await settle(6);
+await settle(30);
 check('bluesky: the account appears on its card', text(card('bluesky')).includes('Chai Shop'));
 await click(btn('Back to Planner'));
 

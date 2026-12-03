@@ -39,9 +39,10 @@ test("Social Planner lists, live-update entity types and the public invite route
   assert.equal(socialInviteUrl({}), null);
 });
 
-test("the Social Planner and Meta screens reach their data only through the router (no direct Firestore reads besides the flagged lists)", () => {
+test("the Social Planner and Meta screens reach their data only through the router (no Firestore reads)", () => {
   const api = readFileSync(new URL("../src/components/marketing/social/socialApi.js", import.meta.url), "utf8");
-  assert.match(api, /appsBackendFor\("social"/);
+  assert.match(api, /watchVps\(coll, accountId, onData, onError\)/);
+  assert.doesNotMatch(api, /firebase\/firestore|onSnapshot/, "Firebase-zero: the lists come from the VPS only");
   assert.match(api, /\/v1\/public\/social\/invite/, "the client invite page calls the VPS (Firebase-zero)");
   for (const f of ["../src/lib/whatsappApi.js", "../src/components/settings/integrations/MetaConnect.jsx", "../src/lib/conversationMessaging.js"]) {
     assert.match(readFileSync(new URL(f, import.meta.url), "utf8"), /from "@\/lib\/callable"/, f);

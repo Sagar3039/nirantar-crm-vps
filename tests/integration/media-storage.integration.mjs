@@ -1,12 +1,13 @@
 /**
  * Integration test: the Media Storage page (src/pages/account/AccountMediaStorage.jsx -> media/MediaLibrary.jsx)
- * mounted for real in jsdom against the in-memory Firebase fake (live onSnapshot) and a fake mediaLibrary callable.
+ * mounted for real in jsdom; the VPS media routes are answered from the in-memory store (tests/integration/store-api.mjs,
+ * live through its stream) and GET /media/status from `mock.control.mediaStatus`.
  *   GoHighLevel header + toolbar, empty state "No media files found"
  *   folders with breadcrumbs: open a folder, go back through "Folders"
  *   search across every folder; type filter; list view columns (dimensions, uploaded by)
  *   multi-select + "Move to…" dialog; drag a file onto a folder; delete a non-empty folder asks first
  *   outside services not set up: Connect Canva / Connect Drive / AI open the "not set up" explanation
- *   stock images (configured): search through the server, "Add to My Media"
+ *   stock images: not on the new server yet (the mediaLibrary callable is never used)
  *   ⋮ menu: Storage Usage with the plan limit
  * Run: node tests/integration/media-storage.integration.mjs   (also part of `npm run test:pages`)
  */
@@ -46,6 +47,8 @@ const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
+const { installStoreApi } = await import('./store-api.mjs');
+installStoreApi({ mock, auth: (await server.ssrLoadModule('/src/lib/firebase.js')).auth });
 const { toasts } = await server.ssrLoadModule(SONNER);
 const { default: AccountMediaStorage } = await server.ssrLoadModule('/src/pages/account/AccountMediaStorage.jsx');
 const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.jsx');
@@ -81,6 +84,7 @@ const dialog = () => document.querySelector('[role="dialog"], [role="alertdialog
 const { store, callables } = mock;
 const calls = [];
 let status = { limitBytes: null, stock: { configured: false, missing: ['PEXELS_API_KEY'] }, ai: { configured: false, missing: ['OPENAI_API_KEY'] }, drive: { configured: false, missing: ['GOOGLE_PICKER_API_KEY'] }, canva: { configured: false, missing: ['CANVA_CLIENT_ID', 'CANVA_CLIENT_SECRET'] } };
+mock.control.mediaStatus = status;
 callables.mediaLibrary = (payload) => {
   calls.push(payload);
   if (payload.action === 'status') return status;
@@ -202,7 +206,7 @@ const heroTile = [...grid().querySelectorAll(':scope > li')].find((li) => text(l
 await click([...document.querySelectorAll('nav[aria-label="Folder path"] button')][0]);
 // written elsewhere (a teammate): the live library shows it without reloading
 await act(async () => { await mock.setDoc(mock.doc({}, 'MediaFile', 'loose'), { sub_account_id: 'acc1', name: 'loose.png', folder: 'root', content_type: 'image/png', size: 5, created_at: day(9), url: 'https://x/l.png' }); });
-await settle(4);
+await settle(30); // the live stream reloads the library after a short pause (pgWatchMedia)
 check('live: a file added elsewhere appears without reloading', tileNames().includes('loose.png'), JSON.stringify(tileNames()));
 const loose = [...grid().querySelectorAll(':scope > li')].find((li) => text(li).includes('loose.png'));
 const brandTile = [...grid().querySelectorAll(':scope > li')].find((li) => text(li).includes('Brand'));
@@ -231,6 +235,7 @@ check('delete folder: other files stay', store.has('MediaFile/hero') && store.ha
 
 // ⋮ Storage Usage, with a plan limit
 status = { ...status, limitBytes: 1024 * 1024 * 1024 };
+mock.control.mediaStatus = status;
 await openMenu(btn('More actions'));
 const refresh = menuItem('Refresh');
 if (refresh) await click(refresh);
@@ -242,20 +247,8 @@ check('Storage usage: shows the plan limit and a bar', /Your plan includes 1\.00
 await click(btn('Close', dialog()));
 await unmount();
 
-// ---------- stock images (configured): through the server, "Add to My Media" ----------
-status = { ...status, stock: { configured: true, missing: [] } };
-seed(true);
-await mount();
-await setValue(document.querySelector('select[aria-label="Media source"]'), 'stock');
-await setValue(document.querySelector('input[type="search"]'), 'bicycle');
-await settle(40);
-check('stock: searched through the mediaLibrary callable', calls.some((c) => c.action === 'stock_search' && c.query === 'bicycle'), JSON.stringify(calls.map((c) => c.action)));
-check('stock: photographer credited', text().includes('Photo by Ana Lens on Pexels'));
-const add = btn('Add to My Media');
-if (add) await click(add);
-await settle(6);
-check('stock: "Add to My Media" imports into the open folder', calls.some((c) => c.action === 'stock_import' && c.ids?.[0] === '77' && c.folder === 'root') && store.has('MediaFile/stock1'));
-await unmount();
+// ---------- the old mediaLibrary callable is never used: every read and write above went to the VPS routes ----------
+check('no mediaLibrary callable calls (stock / Drive / Canva / AI are not on the new server yet)', calls.length === 0, JSON.stringify(calls.map((c) => c.action)));
 
 check('no React errors or unhandled rejections', errors.length === 0, errors.join(' | '));
 const fails = results.filter((r) => r[0] === 'FAIL');

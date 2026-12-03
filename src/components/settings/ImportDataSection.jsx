@@ -7,9 +7,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { collection, query, where, limit, getDocs, onSnapshot } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { accountOnVps } from "@/lib/vpsRecords";
 import { scopedList } from "@/lib/accountDocs";
 import { pgListJobs } from "@/lib/contactsApi";
 import { parseContactsCsvFile } from "@/utils/csvHelper";
@@ -56,7 +53,6 @@ function fmtDate(ts) {
 }
 
 /** Import history entries read at most. */
-const HISTORY_MAX = 500;
 
 export default function ImportDataSection({ accountId }) {
   const fileInputRef = useRef(null);
@@ -75,81 +71,30 @@ export default function ImportDataSection({ accountId }) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedLog, setSelectedLog] = useState(null);
 
-  // Load persistent import history from Firestore Activity collection
+  // Import history: the sub-account's import jobs on the VPS (polled)
   useEffect(() => {
     if (!accountId) return;
     setLoadingHistory(true);
 
-    if (accountOnVps(accountId)) {
-      // VPS: imports are server jobs (server/src/jobs); their records are BulkAction-shaped
-      let alive = true;
-      const load = () => pgListJobs(accountId, { limit: 100 })
-        .then((items) => {
-          if (!alive) return;
-          const logs = (items || []).map(normalizeAction).filter((b) => b.type === "contacts_import").map((b) => ({
-            id: b.id, source: "CSV File", fileName: b.fileName || b.title || "contacts-import.csv", importedBy: b.createdBy.name || "User",
-            status: b.running ? "importing" : b.status === "completed" || b.status === "completed_with_errors" ? "completed" : "failed",
-            records: b.stats.created ?? b.stats.succeeded ?? 0, updated: b.stats.updated || 0, skipped: b.stats.skipped || 0, errors: b.stats.failed || 0,
-            created_date: b.raw.created_at || b.raw.executed_at, completedAt: b.raw.completed_at || b.raw.executed_at,
-          }));
-          logs.sort((a, b) => new Date(b.created_date || 0) - new Date(a.created_date || 0));
-          setHistory(logs);
-        })
-        .catch((err) => console.warn("Could not load import history:", err?.message))
-        .finally(() => { if (alive) setLoadingHistory(false); });
-      load();
-      const t = setInterval(load, 15000);
-      return () => { alive = false; clearInterval(t); };
-    }
-
-    const q = query(
-      collection(db, "Activity"),
-      where("sub_account_id", "==", accountId),
-      where("type", "==", "import"),
-      limit(HISTORY_MAX)
-    );
-
-    const unsubscribe = onSnapshot(
-      q,
-      async (snap) => {
-        let logs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        if (logs.length === 0) {
-          try {
-            const bSnap = await getDocs(
-              query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId))
-            );
-            const bLogs = bSnap.docs
-              .map((d) => normalizeAction({ id: d.id, ...d.data() }))
-              .filter((b) => b.type === "contacts_import")
-              .map((b) => ({
-                id: b.id,
-                source: "CSV File",
-                fileName: b.fileName || b.title || "contacts-import.csv",
-                importedBy: b.createdBy.name || "User",
-                status: b.running ? "importing" : b.status === "completed" || b.status === "completed_with_errors" ? "completed" : "failed",
-                records: b.stats.created ?? b.stats.succeeded ?? 0,
-                updated: b.stats.updated || 0,
-                skipped: b.stats.skipped || 0,
-                errors: b.stats.failed || 0,
-                created_date: b.raw.created_at || b.raw.executed_at,
-                completedAt: b.raw.completed_at || b.raw.executed_at,
-              }));
-            logs = bLogs;
-          } catch (err) {
-            console.warn("ImportDataSection: failed to load fallback BulkAction logs:", err);
-          }
-        }
-        logs.sort((a, b) => new Date(b.created_date || b.startedAt || 0) - new Date(a.created_date || a.startedAt || 0));
+    // Imports are server jobs (server/src/jobs); their records are BulkAction-shaped
+    let alive = true;
+    const load = () => pgListJobs(accountId, { limit: 100 })
+      .then((items) => {
+        if (!alive) return;
+        const logs = (items || []).map(normalizeAction).filter((b) => b.type === "contacts_import").map((b) => ({
+          id: b.id, source: "CSV File", fileName: b.fileName || b.title || "contacts-import.csv", importedBy: b.createdBy.name || "User",
+          status: b.running ? "importing" : b.status === "completed" || b.status === "completed_with_errors" ? "completed" : "failed",
+          records: b.stats.created ?? b.stats.succeeded ?? 0, updated: b.stats.updated || 0, skipped: b.stats.skipped || 0, errors: b.stats.failed || 0,
+          created_date: b.raw.created_at || b.raw.executed_at, completedAt: b.raw.completed_at || b.raw.executed_at,
+        }));
+        logs.sort((a, b) => new Date(b.created_date || 0) - new Date(a.created_date || 0));
         setHistory(logs);
-        setLoadingHistory(false);
-      },
-      (err) => {
-        console.warn("Could not listen to import history:", err);
-        setLoadingHistory(false);
-      }
-    );
-
-    return () => unsubscribe();
+      })
+      .catch((err) => console.warn("Could not load import history:", err?.message))
+      .finally(() => { if (alive) setLoadingHistory(false); });
+    load();
+    const t = setInterval(load, 15000);
+    return () => { alive = false; clearInterval(t); };
   }, [accountId]);
 
   // Process chosen CSV file (read in pieces: a large file never freezes the page). A newer file, or leaving the page,

@@ -1,15 +1,11 @@
 /**
- * The VPS side of the account-scoped Firestore reads and writes that have no module client of their own (rules in
- * src/lib/vpsRecordsModel.js, server in server/src/records/). Used by src/lib/firestoreCrud.js, src/lib/tenantScope.js
- * and the pages that query Firestore directly, always as
- *
- *     if (accountOnVps(accountId)) ...VPS API... else ...the Firestore code as before...
- *
- * so a sub-account on Firestore behaves exactly as it did, and a sub-account on the VPS (backend_config pg_accounts)
- * never reads or writes Firestore for these collections.
+ * Account-scoped records on the VPS API for the collections that have no module client of their own (rules in
+ * src/lib/vpsRecordsModel.js, server in server/src/records/). Used by src/lib/firestoreCrud.js, src/lib/accountDocs.js,
+ * src/lib/accountStore.js, src/lib/tenantScope.js and pages. Firebase-zero: every sub-account is on the VPS and nothing
+ * here touches Firestore (field sentinels: src/lib/fieldValues.js).
  */
 import { auth } from "@/lib/firebase";
-import { deleteField, serverTimestamp } from "firebase/firestore";
+import { resolveFieldValue, sentinelKind as kindOf } from "./fieldValues.js";
 import { apiError, apiUrl } from "@/lib/contactsApiModel";
 import { subscribeAccount } from "@/lib/contactsApi";
 import { accountBackend } from "./backendFlagsModel.js";
@@ -53,17 +49,12 @@ export async function vpsRequest(method, path, { query, body } = {}) {
   return data;
 }
 
-const DELETE = deleteField();
-const STAMP = serverTimestamp();
-/** Which SDK sentinel `v` is ("deleteField", "serverTimestamp", "arrayUnion", ...), or null for a plain value. */
-export function sentinelKind(v) {
-  if (!v || typeof v !== "object" || typeof v.isEqual !== "function") return null;
-  try {
-    if (v.isEqual(DELETE)) return "deleteField";
-    if (v.isEqual(STAMP)) return "serverTimestamp";
-  } catch { /* not a FieldValue */ }
-  return v._methodName || "fieldValue";
-}
+/** Which sentinel `v` is ("deleteField", "serverTimestamp", "arrayUnion", ...), or null for a plain value. */
+export const sentinelKind = kindOf;
+const ARRAY_OR_NUMBER = ["arrayUnion", "arrayRemove", "increment"];
+/** arrayUnion / arrayRemove / increment applied to the stored values (`current`); other values unchanged. */
+const resolveAll = (data, current) => Object.fromEntries(Object.entries(data).map(([k, v]) => [k, ARRAY_OR_NUMBER.includes(sentinelKind(v)) ? resolveFieldValue(v, current?.[k]) : v]));
+const needsCurrent = (data) => Object.entries(data || {}).some(([k, v]) => k.includes(".") || ARRAY_OR_NUMBER.includes(sentinelKind(v)));
 
 /** Every document of `coll` in the sub-account matching the equality `filters` (Firestore `where ==` semantics). */
 export async function vpsList(accountId, coll, filters = {}) {
@@ -93,16 +84,15 @@ const clean = (data) => Object.fromEntries(Object.entries(data || {}).filter(([,
 
 /** addDoc: -> the stored document ({ id, ...doc }). */
 export async function vpsAdd(accountId, coll, data, { id = null } = {}) {
-  const { patch } = toVpsPatch(clean(data), { kind: sentinelKind });
+  const { patch } = toVpsPatch(resolveAll(clean(data), null), { kind: sentinelKind });
   const body = coll === "Activity" ? { activity: patch, ...(id ? { id } : {}) } : { record: patch, ...(id ? { id } : {}) };
   return one(coll, await vpsRequest("POST", base(accountId, coll), { body }));
 }
 
 /** updateDoc (deleteField() / serverTimestamp() understood; dotted paths merged into the stored value). */
 export async function vpsUpdate(accountId, coll, id, update) {
-  const dotted = Object.keys(update || {}).some((k) => k.includes("."));
-  const current = dotted ? await vpsGet(accountId, coll, id) : null;
-  const { patch, remove } = toVpsPatch(clean(update), { kind: sentinelKind, current });
+  const current = needsCurrent(update) ? await vpsGet(accountId, coll, id) : null;
+  const { patch, remove } = toVpsPatch(resolveAll(clean(update), current), { kind: sentinelKind, current });
   return one(coll, await vpsRequest("PATCH", `${base(accountId, coll)}/${enc(id)}`, { body: { patch, remove } }));
 }
 
@@ -113,7 +103,7 @@ export async function vpsSet(accountId, coll, id, data, { merge = false } = {}) 
     if (existing) return vpsUpdate(accountId, coll, id, data);
   }
   if (coll === "Activity") return vpsAdd(accountId, coll, data, { id });
-  const { patch } = toVpsPatch(clean(data), { kind: sentinelKind });
+  const { patch } = toVpsPatch(resolveAll(clean(data), null), { kind: sentinelKind });
   const r = await vpsRequest("POST", `${base(accountId, coll)}/batch`, { body: { ops: [{ op: "set", id, data: patch }] } });
   return r.records?.[0] || { id, ...patch };
 }
@@ -132,7 +122,7 @@ export async function vpsBatch(accountId, coll, ops) {
   const body = {
     ops: ops.map((o) => {
       if (o.op === "delete") return { op: "delete", id: o.id };
-      const { patch, remove } = toVpsPatch(clean(o.data), { kind: sentinelKind });
+      const { patch, remove } = toVpsPatch(resolveAll(clean(o.data), null), { kind: sentinelKind });
       return { op: o.op, id: o.id, data: patch, ...(remove.length ? { remove } : {}) };
     }),
   };

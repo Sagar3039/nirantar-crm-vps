@@ -1,20 +1,18 @@
 /**
  * Media Storage data layer (shared by the Media Storage page and <MediaPicker>). Pure rules live in mediaModel.js.
  *
- *   Storage object : accounts/{accountId}/media/{folderId|root}/{timestamp}_{safeName}
- *                    video still frames in media/_posters/, a replacement waiting for the server in media/_replace/
- *   Firestore doc  : MediaFile   (see mediaModel.js)          Folders: MediaFolder { name, parent }
- *   Server         : mediaLibrary / mediaZip callables (functions/src/media): stock images, link import, Google Drive,
- *                    Canva, AI images, replace (same link), download links and zips, "used in".
+ *   Files, folders : the VPS API (src/lib/marketingApi.js, server/src/files): GET /v1/accounts/:a/media, uploads,
+ *                    replace (same link), download links, storage usage. Firebase-zero: nothing here reads Firestore.
+ *   Not on the VPS : stock images, link import, Google Drive, Canva, AI images, "used in" answer "not available on the
+ *                    new server yet"; zips are the mediaZip leftover (src/lib/firebaseLeftovers.js).
  *
- * Rename and move only change the MediaFile doc (display name / folder). The Storage object stays where it was
+ * Rename and move only change the file's record (display name / folder). The stored object stays where it was
  * uploaded, so its download URL never changes and every email, page or funnel that already uses it keeps working.
  */
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { auth, db, functions } from "@/lib/firebase";
+import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import {
-  usesPgMarketing, pgOwnerOf, pgMediaLibrary, pgMediaStatus, pgCreateFolder, pgUpdateFolder, pgDeleteFolder, pgUpdateFile, pgDeleteFile, pgDownloadLink,
+  usesPgMarketing, pgMediaLibrary, pgMediaStatus, pgCreateFolder, pgUpdateFolder, pgDeleteFolder, pgUpdateFile, pgDeleteFile, pgDownloadLink,
   pgUploadMediaFile, pgReplaceMediaFile, pgStorageUsage,
 } from "@/lib/marketingApi";
 import {
@@ -25,15 +23,6 @@ import {
 export { ROOT_FOLDER, formatBytes, sizeOf };
 export const MAX_FILE_BYTES = SIZE_LIMITS.video;
 
-const agencyCache = new Map();
-async function agencyIdFor(accountId) {
-  if (agencyCache.has(accountId)) return agencyCache.get(accountId);
-  const snap = await getDoc(doc(db, "SubAccount", accountId));
-  const agencyId = snap.exists() ? snap.data().agency_id || null : null;
-  agencyCache.set(accountId, agencyId);
-  return agencyId;
-}
-
 /** Older code paths: "image" | "video" | "audio" | "document". */
 export function kindOf(contentType = "") {
   const t = fileType({ content_type: contentType });
@@ -42,31 +31,16 @@ export function kindOf(contentType = "") {
 
 export const matchesAccept = (file, accept = "any") => modelMatchesAccept(file, accept);
 
-function safeName(name) {
-  const cleaned = String(name || "file").normalize("NFKD").replace(/[^\w.-]+/g, "_").replace(/_+/g, "_").slice(-120);
-  return cleaned || "file";
-}
-
-const nowIso = () => new Date().toISOString();
-const me = () => ({ uid: auth.currentUser?.uid || null, name: auth.currentUser?.displayName || auth.currentUser?.email || null });
+const notOnVps = () => { throw new Error("This Media Storage option isn't available on the new server yet."); };
 
 // --------------------------------------------------------------------------------------------- reads --
 
-// Sub-accounts on the VPS (VITE_MARKETING_BACKEND=postgres, src/lib/marketingApi.js): rows and files live there; ids
-// read from it are remembered (pgOwnerOf), so the by-id helpers below know where to send a change.
-const onPg = (id, doc = null) => doc?.backend === "postgres" || Boolean(pgOwnerOf(id));
-const notOnVps = () => { throw new Error("This Media Storage option isn't available on the new server yet."); };
-
 export async function listMediaFiles(accountId) {
-  if (usesPgMarketing(accountId)) return (await pgMediaLibrary(accountId)).files;
-  const snap = await getDocs(query(collection(db, "MediaFile"), where("sub_account_id", "==", accountId)));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  return (await pgMediaLibrary(accountId)).files;
 }
 
 export async function listMediaFolders(accountId) {
-  if (usesPgMarketing(accountId)) return (await pgMediaLibrary(accountId)).folders;
-  const snap = await getDocs(query(collection(db, "MediaFolder"), where("sub_account_id", "==", accountId)));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  return (await pgMediaLibrary(accountId)).folders;
 }
 
 // ------------------------------------------------------------------------------------------- folders --
@@ -76,11 +50,7 @@ export async function createMediaFolder(accountId, name, parent = ROOT_FOLDER, a
   const clean = cleanName(name, 80, "");
   if (!clean) throw new Error("Enter a folder name.");
   if (childFolders(allFolders, parent).some((f) => sameName(f.name, clean))) throw new Error(`There is already a folder called "${clean}" here.`);
-  if (usesPgMarketing(accountId)) return pgCreateFolder(accountId, clean, parent || ROOT_FOLDER);
-  const stamp = nowIso();
-  const data = { sub_account_id: accountId, agency_id: await agencyIdFor(accountId), name: clean, parent: parent || ROOT_FOLDER, created_by: me().uid, created_at: stamp, updated_at: stamp };
-  const ref = await addDoc(collection(db, "MediaFolder"), data);
-  return { id: ref.id, ...data };
+  return pgCreateFolder(accountId, clean, parent || ROOT_FOLDER);
 }
 
 export async function renameMediaFolder(folderId, name, allFolders = []) {
@@ -90,14 +60,11 @@ export async function renameMediaFolder(folderId, name, allFolders = []) {
   if (self && childFolders(allFolders, self.parent || ROOT_FOLDER).some((f) => f.id !== folderId && sameName(f.name, clean))) {
     throw new Error(`There is already a folder called "${clean}" here.`);
   }
-  if (onPg(folderId)) return (await pgUpdateFolder(folderId, { name: clean })).name;
-  await updateDoc(doc(db, "MediaFolder", folderId), { name: clean, updated_at: nowIso() });
-  return clean;
+  return (await pgUpdateFolder(folderId, { name: clean })).name;
 }
 
 export async function moveMediaFolder(folderId, parent, name = null) {
-  if (onPg(folderId)) { await pgUpdateFolder(folderId, { parent: parent || ROOT_FOLDER, ...(name ? { name } : {}) }); return; }
-  await updateDoc(doc(db, "MediaFolder", folderId), { parent: parent || ROOT_FOLDER, ...(name ? { name } : {}), updated_at: nowIso() });
+  await pgUpdateFolder(folderId, { parent: parent || ROOT_FOLDER, ...(name ? { name } : {}) });
 }
 
 // --------------------------------------------------------------------------------------------- files --
@@ -112,39 +79,25 @@ export async function renameMediaFile(fileId, name, allFiles = [], knownFolderId
       throw new Error(`There is already a file called "${clean}" in this folder.`);
     }
   }
-  if (onPg(fileId, self)) return (await pgUpdateFile(fileId, { name: clean })).name;
-  await updateDoc(doc(db, "MediaFile", fileId), { name: clean, updated_at: nowIso() });
-  return clean;
+  return (await pgUpdateFile(fileId, { name: clean })).name;
 }
 
 export async function moveMediaFile(fileId, folder, name = null) {
-  if (onPg(fileId)) { await pgUpdateFile(fileId, { folder: folder || ROOT_FOLDER, ...(name ? { name } : {}) }); return; }
-  await updateDoc(doc(db, "MediaFile", fileId), { folder: folder || ROOT_FOLDER, ...(name ? { name } : {}), updated_at: nowIso() });
+  await pgUpdateFile(fileId, { folder: folder || ROOT_FOLDER, ...(name ? { name } : {}) });
 }
 
 export async function setMediaTags(fileId, tags) {
   const clean = [...new Set((tags || []).map((t) => cleanName(t, 40, "").toLowerCase()).filter(Boolean))].slice(0, 20);
-  if (onPg(fileId)) return (await pgUpdateFile(fileId, { tags: clean })).tags;
-  await updateDoc(doc(db, "MediaFile", fileId), { tags: clean, updated_at: nowIso() });
-  return clean;
+  return (await pgUpdateFile(fileId, { tags: clean })).tags;
 }
 
-// Firebase-zero: files live in the VPS file store only. A Media Storage record that still lives in Firestore points at
-// an object the storage migration copied (migration/storage/firebase-zero-files.sh); it is not deleted from the old
-// bucket from the browser any more.
-async function deleteObjectIfAny() {}
-
-/** Deletes the Storage object (and its video still), then the MediaFile doc. A missing object is not an error. */
+/** Deletes the stored object (and its video still) with its record. A missing object is not an error. */
 export async function deleteMediaFile(file) {
-  if (onPg(file.id, file)) { await pgDeleteFile(file); return; }
-  await deleteObjectIfAny(file.storage_path);
-  await deleteObjectIfAny(file.poster_path).catch(() => null);
-  await deleteDoc(doc(db, "MediaFile", file.id));
+  await pgDeleteFile(file);
 }
 
 export async function deleteMediaFolderDoc(folderId) {
-  if (onPg(folderId)) { await pgDeleteFolder(folderId); return; }
-  await deleteDoc(doc(db, "MediaFolder", folderId));
+  await pgDeleteFolder(folderId);
 }
 
 // -------------------------------------------------------------------------------------------- upload --
@@ -202,26 +155,10 @@ export function readMediaInfo(file, { poster = true } = {}) {
   });
 }
 
-// Uploads go to the VPS file store (pgUploadMediaFile / pgReplaceMediaFile); Firebase Storage is no longer used.
-function putObject() {
-  return Promise.reject(new Error("Media Storage now runs on the new server only. Reload the page and try again."));
-}
-
-async function uploadPoster(accountId, blob, baseName) {
-  if (!blob) return {};
-  try {
-    const path = `accounts/${accountId}/media/_posters/${Date.now()}_${safeName(baseName)}.jpg`;
-    const url = await putObject(path, blob, "image/jpeg");
-    return { poster_path: path, poster_url: url };
-  } catch {
-    return {}; // a missing still frame never fails the upload
-  }
-}
-
 /**
- * Upload one browser File to Storage and record it as a MediaFile.
+ * Upload one browser File to the VPS file store and record it in Media Storage.
  *   name: the display name (already made unique by the caller); onProgress(0..100).
- * Resolves with the created MediaFile ({ id, url, name, content_type, size, ... }).
+ * Resolves with the created file ({ id, url, name, content_type, size, ... }).
  */
 export async function uploadMediaFile({ accountId, file, folder = ROOT_FOLDER, name = null, onProgress, source = "upload" }) {
   if (!accountId) throw new Error("No sub-account selected.");
@@ -229,65 +166,24 @@ export async function uploadMediaFile({ accountId, file, folder = ROOT_FOLDER, n
   const check = validateUpload(file);
   if (!check.ok) throw new Error(check.error);
   const display = cleanName(name || file.name);
-  const folderKey = folder || ROOT_FOLDER;
-  if (usesPgMarketing(accountId)) {
-    const { posterBlob, ...dims } = await readMediaInfo(file);
-    const created = await pgUploadMediaFile({ accountId, file, folder: folderKey, name: display, contentType: check.contentType, dims, posterBlob: check.type === "video" ? posterBlob : null, onProgress, source });
-    onProgress?.(100);
-    return created;
-  }
-  const storagePath = `accounts/${accountId}/media/${folderKey}/${Date.now()}_${safeName(display)}`;
-  const [info, agencyId] = await Promise.all([readMediaInfo(file), agencyIdFor(accountId)]);
-  const url = await putObject(storagePath, file, check.contentType, onProgress);
-  const { posterBlob, ...dims } = info;
-  const poster = check.type === "video" ? await uploadPoster(accountId, posterBlob, display) : {};
-  const who = me();
-  const stamp = nowIso();
-  const data = {
-    sub_account_id: accountId,
-    agency_id: agencyId,
-    name: display,
-    folder: folderKey,
-    storage_path: storagePath,
-    url,
-    content_type: check.contentType,
-    size: file.size,
-    ...dims,
-    ...poster,
-    tags: [],
-    source,
-    uploaded_by: who.uid,
-    uploaded_by_name: who.name,
-    created_at: stamp,
-    updated_at: stamp,
-  };
-  try {
-    const docRef = await addDoc(collection(db, "MediaFile"), data);
-    onProgress?.(100);
-    return { id: docRef.id, ...data };
-  } catch (err) {
-    // Don't leave orphaned objects behind if the record could not be saved.
-    await deleteObjectIfAny(storagePath).catch(() => null);
-    await deleteObjectIfAny(poster.poster_path).catch(() => null);
-    throw err;
-  }
+  const { posterBlob, ...dims } = await readMediaInfo(file);
+  const created = await pgUploadMediaFile({ accountId, file, folder: folder || ROOT_FOLDER, name: display, contentType: check.contentType, dims, posterBlob: check.type === "video" ? posterBlob : null, onProgress, source });
+  onProgress?.(100);
+  return created;
 }
 
 // ------------------------------------------------------------------------------------------- server --
 
 const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
 export const mediaCall = (accountId, action, data = {}) => {
-  if (accountId && usesPgMarketing(accountId)) {
-    if (action === "status") return pgMediaStatus(accountId);
-    if (action === "download_link") return pgDownloadLink(accountId, data.fileId);
-    // Settings > Media Storage Usage: every stored file of the sub-account (server/src/files/usage.js) + the plan limit.
-    if (action === "usage") {
-      return Promise.all([pgStorageUsage(accountId), pgMediaStatus(accountId).catch(() => null)])
-        .then(([usage, status]) => ({ ...usage, limitBytes: usage?.limitBytes ?? status?.limitBytes ?? null }));
-    }
-    return Promise.reject(new Error("This Media Storage option isn't available on the new server yet."));
+  if (action === "status") return pgMediaStatus(accountId);
+  if (action === "download_link") return pgDownloadLink(accountId, data.fileId);
+  // Settings > Media Storage Usage: every stored file of the sub-account (server/src/files/usage.js) + the plan limit.
+  if (action === "usage") {
+    return Promise.all([pgStorageUsage(accountId), pgMediaStatus(accountId).catch(() => null)])
+      .then(([usage, status]) => ({ ...usage, limitBytes: usage?.limitBytes ?? status?.limitBytes ?? null }));
   }
-  return call("mediaLibrary", { accountId, action, ...data });
+  return Promise.resolve().then(notOnVps);
 };
 
 /** Integrations + the plan's storage limit: { limitBytes, stock, ai, drive, canva } each { configured, missing, connected? }. */
@@ -307,30 +203,12 @@ export const disconnectSource = (accountId, provider) => mediaCall(accountId, `$
 export const mediaPlatformApps = (action, data = {}) => call("mediaLibrary", { action, ...data });
 export const zipMedia = (accountId, { fileIds = [], folderIds = [] }) => (usesPgMarketing(accountId) ? Promise.resolve().then(notOnVps) : call("mediaZip", { accountId, fileIds, folderIds }));
 
-/**
- * Replace: the new file is uploaded to media/_replace/, then the server copies it over the original object, keeping
- * the original's download token, so every email, page and funnel that uses the file shows the new one.
- */
+/** Replace: the new file is copied over the original on the server, keeping its link (emails, pages, funnels). */
 export async function replaceMediaFile({ accountId, target, file, onProgress }) {
   const check = validateUpload(file);
   if (!check.ok) throw new Error(check.error);
-  if (usesPgMarketing(accountId)) {
-    const { posterBlob: _p, ...dims } = await readMediaInfo(file, { poster: false });
-    return pgReplaceMediaFile({ accountId, target, file, contentType: check.contentType, dims, onProgress });
-  }
-  const tempPath = `accounts/${accountId}/media/_replace/${Date.now()}_${safeName(file.name)}`;
-  const info = await readMediaInfo(file);
-  await putObject(tempPath, file, check.contentType, onProgress);
-  const { posterBlob, ...dims } = info;
-  const poster = check.type === "video" ? await uploadPoster(accountId, posterBlob, target.name) : {};
-  try {
-    const res = await mediaCall(accountId, "replace", { fileId: target.id, tempPath, name: file.name, ...dims, posterPath: poster.poster_path, posterUrl: poster.poster_url });
-    return res.file;
-  } catch (err) {
-    await deleteObjectIfAny(tempPath).catch(() => null);
-    await deleteObjectIfAny(poster.poster_path).catch(() => null);
-    throw err;
-  }
+  const { posterBlob: _p, ...dims } = await readMediaInfo(file, { poster: false });
+  return pgReplaceMediaFile({ accountId, target, file, contentType: check.contentType, dims, onProgress });
 }
 
 /** Opens a download in the background (an attachment link), without leaving the page. */

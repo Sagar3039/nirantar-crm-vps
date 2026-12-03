@@ -25,7 +25,21 @@
  *                                           answered by callables.bulkJobs (recycle_bin / recycle_bin_job)
  *   POST /v1/accounts/:a/jobs/imports | /jobs/members-imports, /jobs/:id/rows|commit|cancel   file imports, answered by
  *                                           callables.bulkJobs (<prefix>_start / _rows / _commit) and controlBulkAction
+ *   conversations: GET /messages, /messages/:id, POST /messages/patch (writes logged in mock.log, mock.control.denyUpdates
+ *                                           refuses), GET /conversation-states, POST /conversations/:key/read|unread|star,
+ *                                           GET /conversations/:c/messages, POST /conversations/:c/notes, DELETE /notes/:id,
+ *                                           GET /scheduled-messages, /message-extras
+ *   GET /social/accounts|posts|categories|feeds   Social* docs -> { items }
+ *   Media Storage: GET /media, /media/status (mock.control.mediaStatus), /storage-usage, POST /media/folders,
+ *                                           PATCH / DELETE /media/folders|files/:id, GET /media/files/:id/download
+ *   GET /v1/me, PATCH /v1/me/profile         the Users/<uid> doc of the signed-in person
+ *   POST /v1/stream-tickets + EventSource   the live stream: every mock store change is a "resync" event (unless
+ *                                           vps-fake-api.mjs installed its own stream)
  */
+import { INBOX_MESSAGE_TYPES } from "../../src/lib/conversationChannels.js";
+
+const INBOX_TYPES = [...INBOX_MESSAGE_TYPES, "voicemail", "message"];
+
 export function installStoreApi({ mock, auth, window: w = globalThis.window }) {
   // `auth`: the app's own (src/lib/firebase.js) - its currentUser needs an ID token for the API calls
   const user = auth?.currentUser;
@@ -59,11 +73,43 @@ export function installStoreApi({ mock, auth, window: w = globalThis.window }) {
     && (!q.get("status") || lower(c.status || "lead") === lower(q.get("status")))
     && (!q.get("created_after") || String(c.created_date || "") > q.get("created_after"))
     && (!q.get("created_before") || String(c.created_date || "") < q.get("created_before")));
+  // The live stream (contactsApi.subscribeAccount): unless another fake (vps-fake-api.mjs) provides one, every change to the mock store
+  // reaches the open pages as a "resync" event, like the server's outbox events.
+  let streamSources = null;
+  if (!/^(Fake|Store)EventSource$/.test(globalThis.EventSource?.name || "")) {
+    streamSources = new Set();
+    class StoreEventSource {
+      constructor(url) { this.url = String(url); this.listeners = {}; streamSources.add(this); }
+      addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+      close() { streamSources.delete(this); }
+    }
+    globalThis.EventSource = StoreEventSource;
+    if (w) w.EventSource = StoreEventSource;
+    let pending = null;
+    mock.onSnapshot?.(mock.collection({}, "__store_api_stream__"), () => {
+      clearTimeout(pending);
+      pending = setTimeout(() => { for (const s of streamSources) for (const fn of s.listeners.resync || []) fn({}); }, 30);
+    });
+  }
   const fail = (err) => json({ error: { code: String(err?.code || "internal").replace(/^functions\//, ""), message: err?.message || "failed" } }, err?.status || 400);
   const fake = async (input, init = {}) => {
     const u = new URL(typeof input === "string" ? input : input.url, "http://localhost");
     const method = (init.method || "GET").toUpperCase();
     const body = init.body ? JSON.parse(init.body) : {};
+    // the signed-in person's own profile (tenancyApi getMe / patchOwnProfile): the mock's Users/<uid> document
+    if (u.pathname.endsWith("/v1/me") && method === "GET") {
+      const uid = auth?.currentUser?.uid || "u1";
+      return json({ profile: { id: uid, ...(mock.store.get(`Users/${uid}`) || {}) } });
+    }
+    if (u.pathname.endsWith("/v1/me/profile") && method === "PATCH") {
+      const uid = auth?.currentUser?.uid || "u1";
+      const next = { ...(mock.store.get(`Users/${uid}`) || {}), ...body };
+      mock.store.set(`Users/${uid}`, next);
+      mock.notifyListeners?.();
+      return json({ profile: { id: uid, ...next } });
+    }
+    if (u.pathname.endsWith("/v1/files/session") && method === "POST") return json({ ok: true });
+    if (u.pathname.endsWith("/v1/stream-tickets") && method === "POST" && streamSources) return json({ ticket: `t-${body?.accountId || ""}` });
     const m = /^(?:\/[^/]+)*?\/v1\/accounts\/([^/]+)(\/.*)?$/.exec(u.pathname); // any API base (/api, /__fake-vps, ...)
     if (!m) return null;
     const a = decodeURIComponent(m[1]);
@@ -213,6 +259,131 @@ export function installStoreApi({ mock, auth, window: w = globalThis.window }) {
         if (!mock.callables.sendTestEmail) return json({ error: { message: "not faked" } }, 404);
         return json(await mock.callables.sendTestEmail({ subAccountId: a, ...body }));
       } catch (err) { return fail(err); }
+    }
+    // ---- conversations (src/lib/conversationsApi.js), answered from the mock's Activity / ConversationState docs ----
+    const tail10 = (p) => String(p || "").replace(/\D/g, "").slice(-10);
+    const newest = (x, y) => String(y.created_date || "").localeCompare(String(x.created_date || "")) || String(y.id).localeCompare(String(x.id));
+    const denied = () => json({ error: { code: "permission-denied", message: "Missing or insufficient permissions." } }, 403);
+    if (method === "GET" && rest === "/messages") {
+      const q = u.searchParams;
+      const types = (q.get("types") || "").split(",").filter(Boolean);
+      const nums = (q.get("numbers") || "").split(",").map(tail10).filter(Boolean);
+      const list = docs("Activity", a).filter((x) => (types.length ? types.includes(x.type) : INBOX_TYPES.includes(x.type))
+        && (!q.get("contact_id") || x.contact_id === q.get("contact_id"))
+        && (!q.get("direction") || x.direction === q.get("direction"))
+        && (q.get("unassigned") !== "1" || !x.contact_id)
+        && (!nums.length || nums.includes(tail10(x.from_number)) || nums.includes(tail10(x.to_number)))).sort(newest);
+      const n = Number(q.get("limit")) || 200;
+      const from = Number(q.get("cursor")) || 0;
+      return json({ messages: counted("Activity", list.slice(from, from + n)), nextCursor: from + n < list.length ? String(from + n) : null });
+    }
+    const msgOne = /^\/messages\/([^/]+)$/.exec(rest);
+    if (method === "GET" && msgOne && msgOne[1] !== "patch") {
+      const id = decodeURIComponent(msgOne[1]);
+      const d = mock.store.get(`Activity/${id}`);
+      return d && d.sub_account_id === a ? json({ message: { id, ...d } }) : json({ error: { message: "not found" } }, 404);
+    }
+    if (method === "POST" && rest === "/messages/patch") {
+      const failed = [];
+      for (const w of body.writes || []) {
+        const key = `Activity/${w.id}`;
+        mock.log?.push({ key, data: JSON.parse(JSON.stringify(w.patch || {})) });
+        if (mock.control?.denyUpdates || !mock.store.has(key)) { failed.push(w.id); continue; }
+        mock.store.set(key, { ...mock.store.get(key), ...w.patch });
+      }
+      mock.notifyListeners?.();
+      return json({ failed });
+    }
+    if (method === "GET" && rest === "/conversation-states") {
+      const keys = (u.searchParams.get("keys") || "").split(",").filter(Boolean);
+      return json({ states: docs("ConversationState", a).filter((s) => !keys.length || keys.includes(s.contact_id)) });
+    }
+    const stateVerb = /^\/conversations\/([^/]+)\/(read|unread|star)$/.exec(rest);
+    if (method === "POST" && stateVerb) {
+      if (mock.control?.denyUpdates) return denied();
+      const key = decodeURIComponent(stateVerb[1]);
+      const sk = `ConversationState/${a}_${key}`;
+      const uid = auth?.currentUser?.uid || "u1";
+      const cur = { sub_account_id: a, contact_id: key, read_by: {}, last_read_at: 0, starred_by: [], ...(mock.store.get(sk) || {}) };
+      if (stateVerb[2] === "read") {
+        const upTo = Number(body.seenUpTo ?? Date.now()) || 0;
+        cur.read_by = { ...cur.read_by, [uid]: Math.max(Number(cur.read_by[uid]) || 0, upTo) };
+        if (upTo > cur.last_read_at) { cur.last_read_at = upTo; cur.last_read_by = uid; }
+        delete cur.manual_unread_at;
+      } else if (stateVerb[2] === "unread") {
+        const now = Date.now();
+        cur.read_by = Object.fromEntries(Object.keys(cur.read_by).map((k) => [k, 0]));
+        cur.last_read_at = 0;
+        cur.manual_unread_at = now;
+        const last = docs("Activity", a).filter((x) => x.contact_id === key && INBOX_TYPES.includes(x.type) && x.type !== "note").sort(newest)[0];
+        if (last) mock.store.set(`Activity/${last.id}`, { ...mock.store.get(`Activity/${last.id}`), manual_unread_at: now });
+      } else {
+        const set = new Set(cur.starred_by);
+        if (body.starred) set.add(uid); else set.delete(uid);
+        cur.starred_by = [...set];
+      }
+      cur.updated_at = new Date().toISOString();
+      mock.store.set(sk, cur);
+      mock.notifyListeners?.();
+      return json({ state: { id: `${a}_${key}`, ...cur } });
+    }
+    const convMsgs = /^\/conversations\/([^/]+)\/messages$/.exec(rest);
+    if (method === "GET" && convMsgs) {
+      const cid = decodeURIComponent(convMsgs[1]);
+      return json({ messages: docs("Activity", a).filter((x) => x.contact_id === cid).sort(newest).slice(0, Number(u.searchParams.get("limit")) || 200) });
+    }
+    const convNote = /^\/conversations\/([^/]+)\/notes$/.exec(rest);
+    if (method === "POST" && convNote) {
+      const id = `auto${++auto}`;
+      const doc = { sub_account_id: a, contact_id: decodeURIComponent(convNote[1]), type: "note", title: "Note", description: body.body || "", body: body.body || "", created_date: new Date().toISOString(), ...(body.mentions ? { mentions: body.mentions } : {}) };
+      mock.store.set(`Activity/${id}`, doc);
+      mock.notifyListeners?.();
+      return json({ message: { id, ...doc } });
+    }
+    const noteOne = /^\/notes\/([^/]+)$/.exec(rest);
+    if (method === "DELETE" && noteOne) { mock.store.delete(`Activity/${decodeURIComponent(noteOne[1])}`); mock.notifyListeners?.(); return json({ ok: true }); }
+    if (method === "GET" && rest === "/scheduled-messages") {
+      const cid = u.searchParams.get("contact_id");
+      return json({ scheduled: docs("ScheduledMessage", a).filter((x) => !cid || x.contact_id === cid) });
+    }
+    if (method === "GET" && rest === "/message-extras") return json({ recipient: null, origin: null });
+    // Social Planner lists (src/components/marketing/social/socialApi.js): the mock's Social* documents
+    const social = /^\/social\/(accounts|posts|categories|feeds)$/.exec(rest);
+    if (method === "GET" && social) {
+      const coll = { accounts: "SocialAccount", posts: "SocialPost", categories: "SocialCategory", feeds: "SocialRssFeed" }[social[1]];
+      return json({ items: docs(coll, a) });
+    }
+    // Media Storage (src/lib/marketingApi.js pgMediaLibrary / folders / files): the mock's MediaFile / MediaFolder docs.
+    // GET /media/status answers mock.control?.mediaStatus (a test sets it) or "nothing set up".
+    if (method === "GET" && rest === "/media") {
+      const files = docs("MediaFile", a);
+      return json({ files, folders: docs("MediaFolder", a), usedBytes: files.reduce((n, f) => n + (Number(f.size) || 0), 0) });
+    }
+    if (method === "GET" && rest === "/media/status") return json(mock.control?.mediaStatus || { limitBytes: null });
+    if (method === "GET" && rest === "/storage-usage") {
+      const files = docs("MediaFile", a);
+      return json({ usedBytes: files.reduce((n, f) => n + (Number(f.size) || 0), 0), files: files.length, limitBytes: mock.control?.mediaStatus?.limitBytes ?? null });
+    }
+    if (method === "POST" && rest === "/media/folders") {
+      const id = `auto${++auto}`;
+      const doc = { sub_account_id: a, name: body.name, parent: body.parent || "root", created_at: new Date().toISOString() };
+      mock.store.set(`MediaFolder/${id}`, doc);
+      mock.notifyListeners?.();
+      return json({ folder: { id, ...doc } });
+    }
+    const media = /^\/media\/(folders|files)\/([^/]+)(\/download)?$/.exec(rest);
+    if (media) {
+      const key = `${media[1] === "folders" ? "MediaFolder" : "MediaFile"}/${decodeURIComponent(media[2])}`;
+      const cur = mock.store.get(key);
+      if (!cur || cur.sub_account_id !== a) return json({ error: { message: "not found" } }, 404);
+      if (method === "GET" && media[3]) return json({ url: cur.url || "", name: cur.name });
+      if (method === "DELETE") { mock.store.delete(key); mock.notifyListeners?.(); return json({ ok: true }); }
+      if (method === "PATCH") {
+        const next = { ...cur, ...body, updated_at: new Date().toISOString() };
+        mock.store.set(key, next);
+        mock.notifyListeners?.();
+        return json({ [media[1] === "folders" ? "folder" : "file"]: { id: decodeURIComponent(media[2]), ...next } });
+      }
     }
     return null;
   };

@@ -23,18 +23,8 @@ import {
 } from "lucide-react";
 import CampaignStatsDialog from "./CampaignStatsDialog";
 import { campaignRowMetrics } from "./marketingConstants";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  doc,
-} from "firebase/firestore";
-import { auth, db } from "@/lib/firebase";
-import { pgCreateCampaign, pgDeleteCampaign, pgDispatchCampaign, pgListCampaigns, pgListEmailTemplates, pgSendCampaignTest, pgUpdateCampaign, usesPgMarketing } from "@/lib/marketingApi";
+import { auth } from "@/lib/firebase";
+import { pgCreateCampaign, pgDeleteCampaign, pgDispatchCampaign, pgListCampaigns, pgListEmailTemplates, pgSendCampaignTest, pgUpdateCampaign } from "@/lib/marketingApi";
 import { Button } from "@/components/ui/button";
 import { Section, StatGrid, StatCard, EmptyState, StatusPill, Toolbar, Segmented } from "@/components/app/kit";
 import { toast } from "sonner";
@@ -85,17 +75,7 @@ export default function CampaignsManagementView({
   const loadCampaigns = async () => {
     setLoading(true);
     try {
-      if (usesPgMarketing(accountId)) {
-        setCampaigns(await pgListCampaigns(accountId));
-        return;
-      }
-      const q = query(
-        collection(db, "Campaign"),
-        where("sub_account_id", "==", accountId)
-      );
-      const snap = await getDocs(q);
-      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setCampaigns(items);
+      setCampaigns(await pgListCampaigns(accountId));
     } catch (err) {
       console.error("Error loading campaigns:", err);
     } finally {
@@ -105,16 +85,7 @@ export default function CampaignsManagementView({
 
   const loadTemplates = async () => {
     try {
-      if (usesPgMarketing(accountId)) {
-        setTemplates(await pgListEmailTemplates(accountId));
-        return;
-      }
-      const q = query(
-        collection(db, "EmailTemplate"),
-        where("sub_account_id", "==", accountId)
-      );
-      const snap = await getDocs(q);
-      setTemplates(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setTemplates(await pgListEmailTemplates(accountId));
     } catch (err) {
       console.warn("CampaignsManagementView: failed to load email templates:", err);
     }
@@ -152,14 +123,8 @@ export default function CampaignsManagementView({
       created_date: new Date().toISOString(),
     };
     try {
-      if (usesPgMarketing(accountId)) {
-        const saved = await pgCreateCampaign(accountId, copy);
-        setCampaigns((prev) => [saved, ...prev]);
-        toast.success(`Duplicated as "${copy.name}"`);
-        return;
-      }
-      const ref = await addDoc(collection(db, "Campaign"), copy);
-      setCampaigns((prev) => [{ id: ref.id, ...copy }, ...prev]);
+      const saved = await pgCreateCampaign(accountId, copy);
+      setCampaigns((prev) => [saved, ...prev]);
       toast.success(`Duplicated as "${copy.name}"`);
     } catch (err) {
       console.error(err);
@@ -213,8 +178,7 @@ export default function CampaignsManagementView({
   const handleToggleStatus = async (camp) => {
     const nextStatus = camp.status === "scheduled" ? "paused" : camp.scheduled_at ? "scheduled" : "draft";
     try {
-      if (usesPgMarketing(accountId)) await pgUpdateCampaign(accountId, camp.id, { status: nextStatus });
-      else await updateDoc(doc(db, "Campaign", camp.id), { status: nextStatus });
+      await pgUpdateCampaign(accountId, camp.id, { status: nextStatus });
       toast.success(nextStatus === "paused" ? "Schedule paused" : nextStatus === "scheduled" ? "Schedule resumed" : "Campaign is a draft again");
       setCampaigns((prev) => prev.map((c) => (c.id === camp.id ? { ...c, status: nextStatus } : c)));
     } catch (err) {
@@ -234,8 +198,7 @@ export default function CampaignsManagementView({
 
   const handleDeleteCampaign = async (id) => {
     try {
-      if (usesPgMarketing(accountId)) await pgDeleteCampaign(accountId, id);
-      else await deleteDoc(doc(db, "Campaign", id));
+      await pgDeleteCampaign(accountId, id);
       toast.success("Campaign deleted");
       setCampaigns((prev) => prev.filter((c) => c.id !== id));
     } catch (err) {

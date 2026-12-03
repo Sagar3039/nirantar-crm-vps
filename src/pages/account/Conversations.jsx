@@ -69,30 +69,12 @@ import { followBulkAction, startConversationDeleteJob } from "@/lib/bulkActions"
 import useInboxContacts from "@/components/conversations/useInboxContacts";
 import useContactSearch from "@/components/conversations/useContactSearch";
 import BulkTagModal from "@/components/contacts/BulkTagModal";
-import {
-  collection,
-  doc,
-  updateDoc,
-  addDoc
-} from "firebase/firestore";
-import { db, auth } from "@/lib/firebase";
-import { addNote as pgAddNote, usesPostgresConversations } from "@/lib/conversationsApi";
+import { auth } from "@/lib/firebase";
+import { addNote as pgAddNote } from "@/lib/conversationsApi";
 import { confirmAction } from "@/components/app/confirm";
 import { storeWatch } from "@/lib/accountStore";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeLabel, isAssignedTo } from "@/lib/assignees";
-
-/* ── Firestore helpers ─────────────────────────── */
-
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
 
 /* ── Activity → Message mapper ─────────────────── */
 
@@ -920,31 +902,7 @@ export default function Conversations() {
     // INTERNAL COMMENT (team-only note, never sent to the customer)
     if (channel === "Note") {
       try {
-        if (usesPostgresConversations(accountId)) {
-          await pgAddNote(accountId, targetContact.id, text, { mentions: extraOpts.mentions || [] });
-          setMessage("");
-          toast.success("Internal note added");
-          return;
-        }
-        await _addDoc("Activity", {
-          type: "note",
-          title: "Internal Note",
-          description: text,
-          contact_id: targetContact.id,
-          contact_name: `${targetContact.first_name || ""} ${targetContact.last_name || ""}`.trim() || targetContact.phone || "",
-          sub_account_id: accountId,
-          owner_email: u?.email || "",
-          owner_name: senderLabel(u),
-          sender_id: u?.uid || "",
-          sender_name: senderLabel(u),
-          sender_email: u?.email || "",
-          sender_photo: u?.photoURL || "",
-          visibility: "internal",
-          direction: "internal",
-          status: "completed",
-          ...(extraOpts.mentions?.length ? { mentions: extraOpts.mentions } : {}),
-          created_date: new Date().toISOString()
-        });
+        await pgAddNote(accountId, targetContact.id, text, { mentions: extraOpts.mentions || [] });
         setMessage("");
         toast.success("Internal note added");
       } catch (err) {
@@ -1474,7 +1432,7 @@ export default function Conversations() {
   // Filters: the VPS finds every matching conversation (paged); what it finds joins the inbox (contacts + their last
   // messages), and rows already here are checked by the same rules so live messages are filtered at once.
   const filtersOn = hasContactFilters(contactFilters);
-  const filterMatches = useFilteredConversations(accountId, contactFilters, { enabled: usesPostgresConversations(accountId), myUid });
+  const filterMatches = useFilteredConversations(accountId, contactFilters, { myUid });
   useEffect(() => {
     if (!filterMatches.contacts.length) return;
     addContacts(filterMatches.contacts.map((c) => ({ sub_account_id: accountId, ...c })));

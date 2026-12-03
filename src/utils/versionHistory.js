@@ -1,51 +1,24 @@
-import { db, auth } from "../lib/firebase.js";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
+import { auth } from "../lib/firebase.js";
 import { stripServerContactFields } from "../lib/lastActivity.js";
-import { accountBackend } from "../lib/backendFlagsModel.js";
-import { backendEnv } from "../lib/backendEnv.js";
 import { RECORDING_SETTING_KEYS, keepRecordingSettings } from "../lib/tenancyWritesModel.js";
 
-// A sub-account on the VPS keeps its version snapshots there (account records, server/src/records/routes.js). The VPS
-// client is loaded only for such a sub-account (this file is also loaded by Node tests without the "@/" aliases).
-const snapshotsOnVps = (accountId) => Boolean(accountId) && accountBackend(accountId, backendEnv) === "postgres";
+// Version snapshots are account records on the VPS (server/src/records/routes.js); SubAccount/{id} is read and written
+// through the tenancy API (src/lib/tenancyWrites.js), contacts through src/lib/contactsWrite.js. The VPS clients are
+// loaded on first use (Node tests load this file without the "@/" aliases and swap these modules:
+// tests/version-history.test.js).
 const vps = () => import("../lib/vpsRecords.js");
-// SubAccount/{id} of a VPS sub-account: read from the VPS, written there first and mirrored (src/lib/tenancyWrites.js).
 const tenancyWrites = () => import("../lib/tenancyWrites.js");
-
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, '==', v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
-const _getDoc = async (coll, id) => {
-  const snap = await getDoc(doc(db, coll, id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-};
+const tenancyApi = () => import("../lib/tenancyApi.js");
+const contactsWrite = () => import("../lib/contactsWrite.js");
+const contactsApi = () => import("../lib/contactsApi.js");
 
 /**
  * `reason` of a capture the signed-in user isn't allowed to make. Only account admins (and the agency owner / platform
- * admins) may create VersionSnapshot docs (firestore.rules: canFullyWriteTenantDoc), so for staff this is expected.
+ * admins) may create VersionSnapshot records (the server refuses the others), so for staff this is expected.
  */
 export const SNAPSHOT_DENIED = "permission-denied";
 
-/** True for a Firestore "Missing or insufficient permissions" refusal. */
+/** True for a "permission-denied" refusal (the API's 403, or the old Firestore code). */
 export function isPermissionDenied(e) {
   const code = String(e?.code || "");
   return code === "permission-denied" || code.endsWith("/permission-denied");
@@ -64,7 +37,7 @@ export function snapshotTime(value) {
   return Number.isFinite(ms) ? ms : null;
 }
 
-// uid -> name from the Users doc, so the profile is read at most once per person per session.
+// uid -> name from the person's profile (GET /v1/me), so it is read at most once per person per session.
 const profileNames = new Map();
 
 /** Who is taking the snapshot: Auth display name, then the Users profile name, then e-mail, else "System". */
@@ -74,8 +47,7 @@ async function currentAuthorName() {
   if (u.displayName) return u.displayName;
   if (!profileNames.has(u.uid)) {
     try {
-      const snap = await getDoc(doc(db, "Users", u.uid));
-      const data = snap.exists() ? snap.data() : null;
+      const data = await (await tenancyApi()).readOwnProfile();
       const name = [data?.display_name, data?.full_name].find(v => typeof v === "string" && v.trim());
       profileNames.set(u.uid, name ? name.trim() : null);
     } catch (e) {
@@ -105,8 +77,7 @@ export async function captureSnapshotResult({ subAccountId, scope, payload, summ
     created_date: new Date().toISOString()
   };
   try {
-    if (snapshotsOnVps(subAccountId)) return { snapshot: await (await vps()).vpsAdd(subAccountId, "VersionSnapshot", data), reason: null };
-    return { snapshot: await _addDoc("VersionSnapshot", data), reason: null };
+    return { snapshot: await (await vps()).vpsAdd(subAccountId, "VersionSnapshot", data), reason: null };
   } catch (e) {
     if (isPermissionDenied(e)) {
       // Expected for staff and viewers: they can't record snapshots, and the change they are making still goes ahead.
@@ -136,11 +107,7 @@ export async function captureSnapshot(opts) {
 export async function listSnapshots(subAccountId, scope = null) {
   if (!subAccountId) return [];
   try {
-    const filter = { sub_account_id: subAccountId };
-    if (scope) filter.scope = scope;
-    const res = snapshotsOnVps(subAccountId)
-      ? await (await vps()).vpsList(subAccountId, "VersionSnapshot", scope ? { scope } : {})
-      : await _getDocs("VersionSnapshot", filter);
+    const res = await (await vps()).vpsList(subAccountId, "VersionSnapshot", scope ? { scope } : {});
     return (res || []).sort(
       (a, b) => (snapshotTime(b.created_date) ?? 0) - (snapshotTime(a.created_date) ?? 0)
     );
@@ -171,8 +138,8 @@ const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
  */
 export async function withCurrentRecordingSettings(accountId, data) {
   if (!accountId || !isPlainObject(data) || !hasOwn(data, "settings")) return data;
-  const snap = await getDoc(doc(db, "SubAccount", accountId));
-  const currentSettings = snap.exists() ? snap.data()?.settings : undefined;
+  const current = await (await tenancyWrites()).readSubAccount(accountId);
+  const currentSettings = current?.settings;
   return { ...data, settings: keepRecordingSettings(data.settings, currentSettings) };
 }
 
@@ -186,9 +153,8 @@ export async function restoreSettingsSnapshot(accountId, snapshot) {
   const data = { ...snapshot.payload };
   for (const key of NON_RESTORABLE_ACCOUNT_FIELDS) delete data[key];
   if (Object.keys(data).length === 0) return false;
-  // VPS sub-account: writeSubAccount keeps each side's own recording keys itself.
-  if (snapshotsOnVps(accountId)) await (await tenancyWrites()).writeSubAccount(accountId, data, { label: "Restored settings" });
-  else await _updateDoc("SubAccount", accountId, await withCurrentRecordingSettings(accountId, data));
+  // writeSubAccount keeps the stored recording keys itself.
+  await (await tenancyWrites()).writeSubAccount(accountId, data, { label: "Restored settings" });
   return true;
 }
 
@@ -197,18 +163,21 @@ export async function restoreSettingsSnapshot(accountId, snapshot) {
  * recreates (with a new id) if it was deleted. A refusal for one contact doesn't stop the others (the Contact rule can
  * allow one write and refuse the next, e.g. an update but not a re-create), so every contact is tried. Only when EVERY
  * contact was refused is the permission error thrown: then the user may not write contacts here at all.
- * `writer` ({ get(id), update(id, data), create(data) }) replaces the Firestore writes: a sub-account on PostgreSQL
- * passes src/lib/contactsWrite.js's (VersionHistory.jsx).
+ * `writer` ({ get(id), update(id, data), create(data) }): default src/lib/contactsWrite.js (the VPS contacts API).
  * @returns {Promise<{ restored: number, refused: number, failed: number, total: number }>}
  */
 export async function restoreContactsSnapshotResult(snapshot, writer = null) {
-  const w = writer || {
-    get: (id) => _getDoc("Contact", id),
-    update: (id, data) => _updateDoc("Contact", id, data),
-    create: (data) => _addDoc("Contact", data),
-  };
   const contacts = snapshot?.payload?.contacts || [];
   const subAccountId = snapshot?.sub_account_id;
+  let w = writer;
+  if (!w && contacts.length) {
+    const [cw, ca] = await Promise.all([contactsWrite(), contactsApi()]);
+    w = {
+      get: (id) => ca.pgGetContact(subAccountId, id),
+      update: (id, data) => cw.updateContact(subAccountId, id, data),
+      create: (data) => cw.createContact(subAccountId, data),
+    };
+  }
   let restored = 0;
   let refused = 0;
   let failed = 0;
@@ -263,18 +232,10 @@ export async function captureSettingsSnapshotResult(subAccountId, summary = "Set
   if (!subAccountId) return { snapshot: null, reason: "invalid" };
   let account;
   try {
-    // Read the doc by id: the SubAccount rule grants reads per document (assigned / owner / agency), and the docs have
-    // no `id` field, so a where("id", "==", ...) query was refused or came back empty.
-    if (snapshotsOnVps(subAccountId)) {
-      const found = await (await tenancyWrites()).readSubAccount(subAccountId); // the VPS is the master of its settings
-      if (!found) return { snapshot: null, reason: "not-found" };
-      const { id: _id, ...rest } = found;
-      account = rest;
-    } else {
-      const snap = await getDoc(doc(db, "SubAccount", subAccountId));
-      if (!snap.exists()) return { snapshot: null, reason: "not-found" };
-      account = snap.data();
-    }
+    const found = await (await tenancyWrites()).readSubAccount(subAccountId);
+    if (!found) return { snapshot: null, reason: "not-found" };
+    const { id: _id, ...rest } = found;
+    account = rest;
   } catch (e) {
     if (isPermissionDenied(e)) {
       console.debug("captureSettingsSnapshot: this user can't read sub-account", subAccountId);

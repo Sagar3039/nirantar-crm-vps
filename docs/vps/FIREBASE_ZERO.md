@@ -1,7 +1,6 @@
 # Firebase-zero: callables, Storage, URLs and webhooks
 
-Goal: Firebase is used for **Authentication only**. No Cloud Functions, no Firebase Storage, no Firestore (Firestore is
-the other Firebase-zero port). This page covers the callables, file storage, hard-coded Firebase URLs and the
+Goal: Firebase is used for **Authentication only**. No Cloud Functions, no Firebase Storage, no Firestore (section 6). This page covers the callables, file storage, hard-coded Firebase URLs and the
 webhooks / OAuth callbacks that third parties call (branch `firebase-zero-callables`).
 
 Assumption: every sub-account is served by the VPS (`/v1/public/backend-config` → `pgAccounts: ["*"]`). The web app no
@@ -157,3 +156,24 @@ brand hosts) now also answers the old Firebase Hosting paths `/oauth/mailbox/cal
   `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARNS`.
 * Agency default Twilio: browser-calling setup needs `TWILIO_WRITES=on` and an https `PUBLIC_BASE_URL`, as for
   sub-accounts.
+
+## 6. Firestore → the VPS (branch `firebase-zero-firestore`)
+
+`src/lib/firebase.js` sets up **Authentication only**: no `getFirestore`, no `db`. No file under `src/` imports
+`firebase/firestore` (`tests/firebase-zero-guard.test.js`: the OTHERS list is empty and must stay empty;
+`tests/firestore-account-switch.test.js`: no Firestore write helper anywhere). Every sub-account is on the VPS, so the
+"is this account on the VPS?" branches were removed and only the VPS path kept; `accountOnVps` still exists for the
+callers that read it.
+
+| Area | Now |
+| --- | --- |
+| shared libraries | `vpsRecords.js` (field sentinels from the new `src/lib/fieldValues.js`: deleteField, serverTimestamp, arrayUnion, arrayRemove, increment), `accountDocs.js`, `accountStore.js` VPS only; `tenantScope.js` reads the sub-accounts in reach from `GET /v1/tenancy/sub-accounts` and their documents per sub-account (`agencyVps.js`, Contact / Activity bounded); `scopedContacts.js` merges per sub-account; agency Dashboard totals from `GET /v1/agencies/:id/dashboard` only |
+| conversations | inbox messages, read / unread / star, states, notes, scheduled messages, analytics, trigger links, AI suggestions, chat sessions, message extras: the conversations API (`conversationsApi.js`); inbox preferences on the person's profile (`PATCH /v1/me/profile`); live through the SSE stream |
+| automation, sites, documents | `workflowsStore.js` / builder through the workflow API (edit conflicts: the server's 409); runs and stats `listRunsPage` / `runStats`; version history through the VPS clients; forms, submissions, site editor, sites list through `sitesApi`; documents through the documents API |
+| marketing, reputation, AI agents | campaigns, templates, statistics, prospecting, affiliates, brand boards, media library (list / folders / files / status / download), memberships, social planner, reviews, AI agents: their VPS modules. Media actions the server does not offer (stock images, import by URL, Drive / Canva, AI images, "used in") answer "not available on the new server yet"; `mediaZip` stays with the leftovers port |
+| dialer, search, settings | calls and after-call notes `conversationsApi` (`/calls/log`, `/messages?types=call`), quick notes `/v1/me/quick-notes`, companies `pgListCompanies`, search through contacts / deals / appointments / tenancy lists, import history `pgListJobs`, chat widgets, URL redirects, recordings (`/recordings*`), Launchpad and Account Settings through the tenancy / dashboard routes; `csvHelper.batchImportContacts` needs the caller's writer (imports run on the server) |
+
+No new server routes were needed: every read / write above already had a VPS route. Page tests seed the in-memory
+Firebase mock and reach these routes through `tests/integration/store-api.mjs` (now also: conversations messages /
+states / notes / scheduled messages, `/v1/me` profile, and a live stream that turns every mock change into a
+`resync` event).

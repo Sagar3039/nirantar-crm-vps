@@ -6,10 +6,8 @@
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { bookingCalendars } from "@/lib/appointmentsStore";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { collection, doc, getDoc, getDocs, query, updateDoc, where } from "firebase/firestore";
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, ExternalLink, GripVertical, Loader2, Monitor, Plus, Rocket, Save, Settings2, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Field, FormDialog, NativeSelect, Page, PageHeader, Segmented, StatusPill } from "@/components/app/kit";
 import { confirmAction, promptText } from "@/components/app/confirm";
@@ -35,7 +33,6 @@ function DomainPanel({ value, onChange, accountId, siteSlug, siteId }) {
   const valid = !domain || /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
   const [status, setStatus] = useState(null);
   // Firebase-zero: custom domains point at the VPS (Caddy on-demand TLS); Firebase Hosting is retired.
-  const vps = true;
   // VPS: the records point at this server (targets from the API); the last check's problem, and a "Check now".
   const [vpsInfo, setVpsInfo] = useState({ targets: [], error: null, checking: false });
   const applyClaim = (d) => {
@@ -46,14 +43,8 @@ function DomainPanel({ value, onChange, accountId, siteSlug, siteId }) {
     let off = false;
     setStatus(null);
     if (!domain || !valid) return undefined;
-    if (vps) {
-      sitesPg.siteDomainInfo(accountId, domain)
-        .then(({ domain: d, targets }) => { if (off) return; setVpsInfo((v) => ({ ...v, targets })); applyClaim(d); })
-        .catch(() => !off && setStatus("unknown"));
-      return () => { off = true; };
-    }
-    getDoc(doc(db, "SiteDomain", domain)).then((s) => (s.exists() ? (s.data().verified ? "connected" : "pending") : "unsaved"))
-      .then((st) => !off && setStatus(st))
+    sitesPg.siteDomainInfo(accountId, domain)
+      .then(({ domain: d, targets }) => { if (off) return; setVpsInfo((v) => ({ ...v, targets })); applyClaim(d); })
       .catch(() => !off && setStatus("unknown"));
     return () => { off = true; };
   }, [domain, valid]);
@@ -62,13 +53,13 @@ function DomainPanel({ value, onChange, accountId, siteSlug, siteId }) {
     try { applyClaim((await sitesPg.verifySiteDomain(accountId, siteId)).domain); } catch (err) { setVpsInfo((v) => ({ ...v, error: err?.message || "The check did not run. Try again." })); }
     setVpsInfo((v) => ({ ...v, checking: false }));
   };
-  const vpsRecords = vps ? vpsDnsRecords(domain, vpsInfo.targets) : [];
+  const vpsRecords = vpsDnsRecords(domain, vpsInfo.targets);
   return (
     <div className="space-y-3">
       <Field label="Custom domain" hint="Optional. Your published site stays available at its default address either way." error={valid ? null : "Enter a domain like www.example.com (no https:// or path)."}>
         <input type="text" className={inputCls} spellCheck={false} autoComplete="off" value={value || ""} onChange={(e) => onChange(e.target.value.trim().toLowerCase())} placeholder="www.example.com" />
       </Field>
-      {domain && valid && vps ? (
+      {domain && valid ? (
         <div className="rounded-lg border border-line bg-surface-2 p-3 text-[12.5px] text-ink-2">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="font-medium text-ink">DNS records</span>
@@ -111,25 +102,14 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
   const [drag, setDrag] = useState(null);
 
   const loadStats = useCallback(() => {
-    if (sitesPg.usesPgSites(accountId)) {
-      sitesPg.sitePages(accountId, siteId).then((pages) => setStats(Object.fromEntries(pages.map((p) => [p.page_id, p])))).catch(() => {});
-      return;
-    }
-    getDocs(query(collection(db, "SitePage"), where("sub_account_id", "==", accountId), where("site_id", "==", siteId)))
-      .then((s) => setStats(Object.fromEntries(s.docs.map((d) => [d.data().page_id, d.data()]))))
-      .catch(() => {});
+    sitesPg.sitePages(accountId, siteId).then((pages) => setStats(Object.fromEntries(pages.map((p) => [p.page_id, p])))).catch(() => {});
   }, [accountId, siteId]);
 
   useEffect(() => {
     let off = false;
     (async () => {
       try {
-        let data;
-        if (sitesPg.usesPgSites(accountId)) data = (await sitesPg.getSite(accountId, siteId).catch((e) => (e.status === 404 ? { site: null } : Promise.reject(e)))).site;
-        else {
-          const snap = await getDoc(doc(db, "Site", siteId));
-          data = snap.exists() ? { id: snap.id, ...snap.data() } : null;
-        }
+        const data = (await sitesPg.getSite(accountId, siteId).catch((e) => (e.status === 404 ? { site: null } : Promise.reject(e)))).site;
         if (off) return;
         if (!data || data.sub_account_id !== accountId || !["funnel", "website"].includes(data.type)) { setMissing(true); return; }
         data.pages = Array.isArray(data.pages) && data.pages.length ? data.pages : [newPage("Home")];
@@ -143,9 +123,9 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
         if (!off) setMissing(true);
       }
     })();
-    (sitesPg.usesPgSites(accountId) ? sitesPg.listForms(accountId) : getDocs(query(collection(db, "Form"), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))))
+    sitesPg.listForms(accountId)
       .then((list) => !off && setForms(list)).catch(() => {});
-    bookingCalendars(accountId, () => getDocs(query(collection(db, "BookingCalendar"), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))).then((list) => !off && setCalendars(list)).catch(() => {});
+    bookingCalendars(accountId).then((list) => !off && setCalendars(list)).catch(() => {});
     loadStats();
     return () => { off = true; };
   }, [accountId, siteId, loadStats]);
@@ -274,15 +254,9 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
     if (JSON.stringify(payload).length > MAX_DOC_BYTES) { toast.error("This site is too large to save. Split long pages or remove some sections."); return false; }
     setSaving(true);
     try {
-      let next;
-      if (sitesPg.usesPgSites(accountId)) {
-        const { updated_at: _u, ...body } = payload;
-        const site = await sitesPg.saveSite(accountId, siteId, body);
-        next = { ...draft, ...payload, version: site.version, updated_at: site.updated_at };
-      } else {
-        await updateDoc(doc(db, "Site", siteId), payload);
-        next = { ...draft, ...payload };
-      }
+      const { updated_at: _u, ...body } = payload;
+      const site = await sitesPg.saveSite(accountId, siteId, body);
+      const next = { ...draft, ...payload, version: site.version, updated_at: site.updated_at };
       setSaved(clone(next));
       setDraft(next);
       if (!quiet) toast.success("Site saved");

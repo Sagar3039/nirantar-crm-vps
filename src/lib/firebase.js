@@ -1,6 +1,5 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { startAppCheck } from './appCheck.js';
 
 const useEmulator = typeof import.meta !== 'undefined' && import.meta.env?.VITE_USE_FIREBASE_EMULATOR === 'true';
@@ -20,8 +19,7 @@ const app = initializeApp(firebaseConfig);
 startAppCheck(app); // does nothing unless the build has VITE_APPCHECK_SITE_KEY
 
 export const auth = getAuth(app);
-export const db = getFirestore(app);
-// Firebase-zero (docs/vps/FIREBASE_ZERO.md): Firebase is used for Authentication only. Callables go to the VPS
+// Firebase-zero (docs/vps/FIREBASE_ZERO.md): Firebase is used for Authentication only (no Firestore, no `db`). Callables go to the VPS
 // (src/lib/callable.js ignores this argument), files to the VPS file store (src/lib/storageUpload.js). `functions` stays
 // exported as a placeholder so the many `httpsCallable(functions, name)` call sites keep their shape.
 export const functions = null;
@@ -30,7 +28,6 @@ export const functions = null;
 if (useEmulator) {
   try {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-    connectFirestoreEmulator(db, '127.0.0.1', 8080);
   } catch (err) {
     console.warn("Could not connect to Firebase emulators:", err);
   }
