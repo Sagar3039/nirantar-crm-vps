@@ -1,7 +1,7 @@
 /**
  * Sorting and quick filters for contact tables (the agency-wide Contacts page). Same field meanings as the
  * sub-account Contacts page and smart lists: "created" is created_date / created_at, "last activity" is the
- * server-kept last_activity_at, with the legacy fields for older contacts (see lastActivity.js).
+ * server-kept last_activity_at only (messages and calls; blank when none, see lastActivity.js).
  *
  * Pure: importable from Node tests.
  */
@@ -161,4 +161,64 @@ export function contactTagOptions(list) {
     }
   }
   return [...seen.values()].sort((a, b) => a.localeCompare(b));
+}
+
+/* ---- HighLevel parity: the column chooser is remembered, a saved smart list shows "Unsaved changes" ------------ */
+
+/** localStorage key of one person's Contacts columns in one sub-account. */
+export const columnsStorageKey = (uid, accountId) => `contacts.columns.v1.${uid || "anon"}.${accountId || "-"}`;
+
+/** Saved columns -> the ones that still exist (in the saved order), or null when nothing usable was saved. */
+export function restoreColumns(raw, knownKeys) {
+  let list = raw;
+  if (typeof raw === "string") {
+    try { list = JSON.parse(raw); } catch { return null; }
+  }
+  if (!Array.isArray(list)) return null;
+  const known = new Set(knownKeys || []);
+  const out = [...new Set(list.filter((k) => typeof k === "string" && known.has(k)))];
+  return out.length ? out : null;
+}
+
+const sameList = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+const filterOn = (v) => v !== undefined && v !== null && v !== "" && v !== "all" && v !== false;
+
+/**
+ * What differs between a saved smart list and the list on screen. `current`: { sortField, sortDirection,
+ * visibleColumns, filters: { status, source, tag, hasPhone, hasEmail }, conditions }. The quick filters and conditions
+ * on screen are added ON TOP of the saved list, so any of them set is a change.
+ * -> ["sort", "columns", "filters", "conditions"] (empty = nothing to save)
+ */
+export function smartListChanges(saved, current = {}) {
+  if (!saved) return [];
+  const out = [];
+  if ((current.sortField || "created_date") !== (saved.sortField || "created_date") || (current.sortDirection || "desc") !== (saved.sortDirection || "desc")) out.push("sort");
+  const savedCols = Array.isArray(saved.visibleColumns) && saved.visibleColumns.length ? saved.visibleColumns : null;
+  if (savedCols && !sameList(savedCols, current.visibleColumns)) out.push("columns");
+  const f = current.filters || {};
+  if (["status", "source", "tag", "hasPhone", "hasEmail"].some((k) => filterOn(f[k]))) out.push("filters");
+  const groups = current.conditions?.groups;
+  if (Array.isArray(groups) && groups.some((g) => (g?.conditions || []).some((c) => c?.field))) out.push("conditions");
+  return out;
+}
+
+/** The smart list update "Save" writes: the list with what is on screen folded in. */
+export function smartListUpdate(saved, current = {}) {
+  const f = current.filters || {};
+  const patch = {
+    sortField: current.sortField || "created_date",
+    sortDirection: current.sortDirection || "desc",
+    visibleColumns: Array.isArray(current.visibleColumns) && current.visibleColumns.length ? current.visibleColumns : null,
+  };
+  if (filterOn(f.status)) patch.status = f.status;
+  if (filterOn(f.source)) patch.source = f.source;
+  if (filterOn(f.tag)) patch.tag = f.tag;
+  if (f.hasPhone) patch.hasPhone = true;
+  if (f.hasEmail) patch.hasEmail = true;
+  const groups = current.conditions?.groups;
+  if (Array.isArray(groups) && groups.some((g) => (g?.conditions || []).some((c) => c?.field))) {
+    const mine = saved?.filters?.groups || [];
+    patch.filters = { ...(saved?.filters || {}), groups: [...mine, ...groups] };
+  }
+  return patch;
 }

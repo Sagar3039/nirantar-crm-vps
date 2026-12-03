@@ -50,6 +50,23 @@ const h = React.createElement;
 const { store, log, control } = mock;
 const TAB_KEY = 'inasuitcase_inbox_tab';
 
+// The contact page is VPS-only (Firebase for sign-in only, docs/vps/PARITY_CONTACTS.md): its contact and timeline come
+// from the VPS API. This fake API answers from the same in-memory store the inbox reads, so both pages see one truth.
+const docsOf = (coll, pred = () => true) => [...store.entries()].filter(([k]) => k.startsWith(`${coll}/`)).map(([k, v]) => ({ id: k.slice(coll.length + 1), ...v })).filter(pred);
+const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+(await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
+globalThis.fetch = async (url) => {
+  const u = new URL(String(url), 'http://localhost');
+  const m = u.pathname.match(/^\/v1\/accounts\/([^/]+)(\/.*)?$/);
+  if (!m) return json({}, 404);
+  const [, acc, rest = ''] = m;
+  let c;
+  if ((c = rest.match(/^\/contacts\/([^/]+)$/))) { const d = store.get(`Contact/${c[1]}`); return d ? json({ contact: { id: c[1], ...d } }) : json({ error: { code: 'not-found' } }, 404); }
+  if ((c = rest.match(/^\/contacts\/([^/]+)\/activities$/))) return json({ activities: docsOf('Activity', (a) => a.sub_account_id === acc && a.contact_id === c[1]) });
+  if (rest === '/activities') { const types = (u.searchParams.get('type') || '').split(',').filter(Boolean); const cid = u.searchParams.get('contact_id'); return json({ activities: docsOf('Activity', (a) => a.sub_account_id === acc && (!cid || a.contact_id === cid) && (!types.length || types.includes(a.type))) }); }
+  return json({});
+};
+
 const t0 = Date.now() - 3600_000;
 const iso = (ms) => new Date(ms).toISOString();
 const seed = () => {

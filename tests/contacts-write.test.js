@@ -113,14 +113,17 @@ describe('pgWriter: the PostgreSQL side', () => {
     assert.equal(await w.deleteContact('PG1', 'c1'), true);
     assert.deepEqual(calls.at(-1), ['pgDeleteContact', ['PG1', 'c1']]);
   });
-  it('bulk jobs: same answer shape, schedules converted, workflows refused', async () => {
+  it('bulk jobs: same answer shape, schedules converted, workflow / export / verify jobs go to the server', async () => {
     const { api, calls } = fakeApi({ pgStartContactsJob: { actionId: 'job_1', total: 2, title: 'Delete 2 contacts', status: 'queued' } });
     const w = pgWriter(api);
     assert.deepEqual(await w.startContactsJob({ accountId: 'PG1', op: 'delete', contactIds: ['a', 'b'] }), { actionId: 'job_1', total: 2, title: 'Delete 2 contacts', status: 'queued', batches: 1 });
     assert.deepEqual(calls[0][1], ['PG1', { op: 'delete', ids: ['a', 'b'], params: null, origin: 'contacts' }]);
     await w.startContactsJob({ accountId: 'PG1', op: 'add_tags', contactIds: ['a'], params: { tags: ['x'] }, schedule: { mode: 'scheduled', tz: 'Asia/Kolkata', start_local: '2026-12-01T09:30' } });
     assert.deepEqual(calls[1][1][1].schedule, { mode: 'scheduled', start_at: '2026-12-01T04:00:00.000Z' });
-    await assert.rejects(w.startContactsJob({ accountId: 'PG1', op: 'add_to_workflow', contactIds: ['a'] }), /Workflows/);
+    await w.startContactsJob({ accountId: 'PG1', op: 'add_to_workflow', contactIds: ['a'], params: { automationId: 'wf1', source: 'contacts' } });
+    assert.deepEqual(calls[2][1], ['PG1', { op: 'add_to_workflow', ids: ['a'], params: { automationId: 'wf1', source: 'contacts' }, origin: 'contacts' }]);
+    await w.startContactsJob({ accountId: 'PG1', op: 'export', contactIds: ['a', 'b'] });
+    assert.equal(calls[3][1][1].op, 'export');
     await assert.rejects(w.startContactsJob({ accountId: 'PG1', op: 'add_tags', contactIds: ['a'], schedule: { mode: 'drip' } }), /drip/);
     assert.equal(apiSchedule({ mode: 'now' }), null);
   });

@@ -5,6 +5,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { canUndoBulkDelete, recycleBinPath } from "@/lib/recycleBinModel";
+import { pgDownloadExport } from "@/lib/contactsApi";
+import { saveBlob } from "@/utils/csvHelper";
 import { vpsDelete } from "@/lib/vpsRecords";
 import { isPgJobId } from "@/lib/pgJobs";
 import { controlBulkAction, listBulkRecipients } from "@/lib/bulkMessagingApi";
@@ -601,6 +603,20 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
           </div>
           <BulkProgressBar view={view} />
           {scheduleLine(view) && <p className={cn("text-[12px] tabular-nums", view.pausedReason === "wallet" ? "text-amber-300" : "text-blue-300")}>{scheduleLine(view)}</p>}
+          {/* A finished server export (VPS): its CSV can be downloaded again for 7 days. */}
+          {accountId && view.raw?.type === "contacts_export" && ["completed", "completed_with_errors"].includes(view.status) && (
+            <div className="pt-1">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => pgDownloadExport(accountId, view.id)
+                  .then((blob) => saveBlob(blob, view.raw?.params?.file_name || "contacts.csv"))
+                  .catch((err) => toast.error(err?.status === 410 ? "This export has expired. Export the contacts again." : err?.message || "The file could not be downloaded."))}
+              >
+                <Download aria-hidden="true" /> Download CSV
+              </Button>
+            </div>
+          )}
           {(view.running || view.cancelRequested) && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {canPause(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "pause")}><Pause aria-hidden="true" /> Pause</Button>}

@@ -5,7 +5,7 @@
  *   { match: "all" | "any", groups: [ { match: "all" | "any", conditions: [ { field, operator, value } ] } ] }
  * Groups are combined with the top-level `match`; conditions inside a group with the group's `match`.
  * Fields: any standard contact field, `custom.<customFieldId>`, `tags`, `created`, `last_activity` (the server-kept
- * Contact.last_activity_at, legacy fields for older contacts: lastActivity.js).
+ * Contact.last_activity_at only: messages and calls, empty for a contact never contacted; lastActivity.js).
  * Older lists (status / tag / source / hasPhone / hasEmail / contact_ids) still work: see legacyToFilters.
  * `assigned_to` holds a team member's uid (older contacts: an email or name). Pass the team list
  * (listAssignees) to buildFieldCatalog so a condition typed as a name / email / uid matches all three forms.

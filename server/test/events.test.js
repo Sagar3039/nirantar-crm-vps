@@ -159,9 +159,8 @@ describe("outbox worker", () => {
     while ((await w.runOnce()) > 0);
 
     const audit = (await db.pool.query("SELECT action, changed, actor FROM audit_log WHERE entity_id = $1 ORDER BY id", [c.id])).rows;
-    assert.deepEqual(audit.map((a) => a.action), ["create", "update", "update"], "create, the email change, then last activity from the note");
+    assert.deepEqual(audit.map((a) => a.action), ["create", "update"], "create, the email change; a note is not last activity");
     assert.equal(audit[1].actor.id, "subAdmin");
-    assert.deepEqual(audit[2].changed, ["last_activity_at", "last_activity_type"]);
     const { rows: [ev] } = await db.pool.query("SELECT attempts, last_error, processed_at FROM outbox WHERE entity_id = $1 AND topic = 'contact.created'", [c.id]);
     assert.equal(ev.attempts, 1);
     assert.match(ev.last_error, /flaky: boom/);
@@ -174,7 +173,8 @@ describe("outbox worker", () => {
     assert.equal(after.last_error, null);
     assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM audit_log WHERE entity_id = $1 AND action = 'create'", [c.id])).rows[0].n, 1, "audit ran once although the event was retried");
     const contact = (await api("GET", `/v1/accounts/S1/contacts/${c.id}`, "staff")).json.contact;
-    assert.equal(contact.last_activity_type, "note");
+    assert.equal(contact.last_activity_type, null, "a note is logged on the timeline but is not last activity");
+    assert.equal(contact.last_activity_at, null);
 
     const dead = { name: "dead", topics: ["company.created"], async handle() { throw new Error("always"); } };
     const wd = createWorker({ pool: db.pool, handlers: [dead], maxAttempts: 2 });

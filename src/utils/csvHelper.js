@@ -543,8 +543,8 @@ const isBlank = (v) => v === undefined || v === null || (typeof v === "string" &
 /**
  * An import row without the server-kept last activity (last_activity_at / last_activity_type: only the server writes
  * them, firestore.rules refuses them from a browser). A file that carries one ("Last Activity At" column) keeps its
- * date as the legacy `last_activity`, which the lists read for contacts with no recorded activity yet and the
- * backfill folds in.
+ * date as the legacy `last_activity` (kept as data only: "Last activity" shows messages and calls, so a freshly
+ * imported contact shows it blank).
  */
 export function importRowFields(row) {
   if (!row || typeof row !== "object") return row;
@@ -1154,4 +1154,16 @@ export function generateCompanySampleCsv() {
 export function downloadCompanySampleCsv(filename = "companies-template.csv") {
   const content = generateCompanySampleCsv();
   downloadCsvFile(content, filename);
+}
+/** Saves a file the server built (an export job's CSV) under `filename`. */
+export function saveBlob(blob, filename = "contacts.csv") {
+  if (typeof window === "undefined" || typeof document === "undefined" || !blob) return;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.setAttribute("href", url);
+  link.setAttribute("download", filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }

@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ChevronDown, ChevronUp, Building2, Check, Search, CornerUpLeft, Home, X, Plus, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getMe } from "@/lib/tenancyApi";
 import { useAuth } from "@/lib/AuthContext";
 import { industryOf } from "@/utils/businessTypes";
+import { switchSubAccountPath } from "@/lib/subAccountSwitchPath";
+import { sectionAccessIn } from "@/lib/subAccountSwitchAccess";
 
 export default function SubAccountSwitcher({ collapsed }) {
   const { user } = useAuth();
@@ -14,6 +16,7 @@ export default function SubAccountSwitcher({ collapsed }) {
   const [current, setCurrent] = useState(null);
   const ref = useRef(null);
   const navigate = useNavigate();
+  const location = useLocation();
   const { accountId } = useParams();
 
   const isPlatformAdmin = Boolean(user?.isPlatformAdmin);
@@ -85,7 +88,9 @@ export default function SubAccountSwitcher({ collapsed }) {
   const selectAccount = (acc) => {
     setOpen(false);
     setSearch("");
-    navigate(`/account/${acc.id}/dashboard`);
+    // Stay in the same section (Contacts in A -> Contacts in B); a record of A, or a section B can't open, lands on
+    // the section's list / B's dashboard (src/lib/subAccountSwitchPath.js). From agency views: B's dashboard.
+    navigate(switchSubAccountPath(location, acc.id, sectionAccessIn(user, acc)));
   };
 
   const goAgency = () => {

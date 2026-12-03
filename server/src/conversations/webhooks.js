@@ -202,6 +202,12 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
         log(`[voice-outbound] call refused for ${accountId}: ${gate.message}`);
         return xml(reply, response([el("Say", {}, gate.message || "Calling is paused for this account."), el("Hangup")]));
       }
+      // Do Not Disturb for calls (contact page DND tab: "Calls & Voicemails", or all channels): the call is not placed.
+      const called = await repo.findContactByPhone(cx.pool, accountId, to).catch(() => null);
+      if (called && (called.dnd === true || M.isChannelDnd(called, "calls"))) {
+        log(`[voice-outbound] call to a DND contact refused for ${accountId}`);
+        return xml(reply, response([el("Say", {}, "This contact has Do Not Disturb turned on for calls. The call was not placed."), el("Hangup")]));
+      }
       const sub = await tenancy.getSubAccountDoc(cx.pool, accountId);
       const rec = M.recordingSettings(sub?.settings);
       const autoRecord = M.shouldAutoRecord(rec, "outbound");

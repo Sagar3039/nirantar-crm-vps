@@ -30,6 +30,9 @@ export const TYPES = {
   contacts_remove_tags: { label: "Remove tags", module: "contacts", category: "tags", noun: "contacts" },
   contacts_update_field: { label: "Update contacts", module: "contacts", category: "update", noun: "contacts" },
   contacts_add_to_workflow: { label: "Add to workflow", module: "contacts", category: "workflow", noun: "contacts" },
+  contacts_remove_from_workflow: { label: "Remove from workflow", module: "contacts", category: "workflow", noun: "contacts" },
+  contacts_export: { label: "Export contacts", module: "contacts", category: "export", noun: "contacts" },
+  contacts_verify_email: { label: "Verify email addresses", module: "contacts", category: "update", noun: "contacts" },
   contacts_restore: { label: "Restore contacts", module: "contacts", category: "recycle_bin", noun: "contacts" },
   contacts_purge: { label: "Delete contacts forever", module: "contacts", category: "recycle_bin", noun: "contacts" },
   contacts_bin_empty: { label: "Empty Recycle Bin", module: "contacts", category: "recycle_bin", noun: "contacts" },
@@ -56,6 +59,7 @@ export const CATEGORY_FILTERS = [
   { value: "tags", label: "Tags" },
   { value: "update", label: "Field updates" },
   { value: "workflow", label: "Add to workflow" },
+  { value: "export", label: "Exports" },
   { value: "recycle_bin", label: "Recycle Bin" },
   { value: "opportunities", label: "Create opportunities" },
 ];
@@ -308,6 +312,7 @@ export function statTiles(view) {
   }
   const doneLabel = {
     contacts_delete: "Deleted", opportunities_delete: "Deleted", contacts_add_to_workflow: "Added to workflow", opportunities_create: "Created",
+    contacts_remove_from_workflow: "Removed from workflow", contacts_export: "Exported", contacts_verify_email: "Checked",
     contacts_restore: "Restored", contacts_purge: "Deleted forever", contacts_bin_empty: "Deleted forever", tags_rename: "Renamed", tags_delete: "Removed",
     conversations_delete: "Messages deleted", opportunities_stage_move: "Changed", members_import: "Got access",
   }[t] || "Done";
@@ -322,6 +327,8 @@ export function statTiles(view) {
 
 const SKIPPED_LABEL = {
   contacts_add_to_workflow: "Skipped (already in it / not found)",
+  contacts_remove_from_workflow: "Skipped (not in it / not found)",
+  contacts_verify_email: "Skipped (no email, excluded, not found)",
   contacts_restore: "Skipped (already back / no longer in the bin)",
   contacts_purge: "Skipped (no longer in the bin)",
   members_import: "Skipped (already members, invalid emails)",
@@ -347,6 +354,7 @@ export function summaryLine(view) {
   } else {
     const verb = {
       contacts_delete: "deleted", opportunities_delete: "deleted", contacts_add_to_workflow: "added", opportunities_create: "created",
+      contacts_remove_from_workflow: "removed", contacts_export: "exported", contacts_verify_email: "checked",
       contacts_restore: "restored", contacts_purge: "deleted forever", contacts_bin_empty: "deleted forever", tags_rename: "renamed", tags_delete: "removed",
       conversations_delete: "messages deleted", opportunities_stage_move: "changed", members_import: "got access",
     }[t] || "done";

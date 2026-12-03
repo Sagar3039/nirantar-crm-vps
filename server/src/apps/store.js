@@ -15,6 +15,7 @@ import { createSecretBox } from "../lib/secretBox.js";
 import { upsertLeadAdsPageDoc, openPageToken } from "../repo/intake.js";
 
 const require = createRequire(import.meta.url);
+const { isLastActivityType } = require("../lib/lastActivityRule.cjs");
 const { createStore, FieldValue, Timestamp } = require("./docStore.cjs");
 const fbAdmin = require("./fb/admin.cjs");
 
@@ -41,7 +42,7 @@ export function storeSealer() {
   return sealBox;
 }
 
-/** Contact writes of vendored code -> repo/contacts.js (outbox contact.*); last_activity_* moved forward by SQL. */
+/** Contact writes of vendored code -> repo/contacts.js (outbox contact.*); last_activity_* moved forward by SQL, for communication only. */
 async function writeContact(op, db) {
   const { last_activity_at: la, last_activity_type: lt, sub_account_id: sub, agency_id: agency, ...rest } = op.data || {};
   let row;
@@ -59,7 +60,7 @@ async function writeContact(op, db) {
   } else {
     throw new Error("Contacts are deleted through the contacts module.");
   }
-  if (row && la) {
+  if (row && la && isLastActivityType(lt)) { // only communication (lib/lastActivityRule.cjs)
     await db.query("UPDATE contacts SET last_activity_at = $2::timestamptz, last_activity_type = $3 WHERE id = $1 AND (last_activity_at IS NULL OR last_activity_at < $2::timestamptz)", [op.id, la, lt || null]);
   }
   return row ? rowDoc(row) : null;

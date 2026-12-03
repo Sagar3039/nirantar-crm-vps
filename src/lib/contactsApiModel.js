@@ -83,6 +83,19 @@ export function specToQuery(spec = {}, { importListKey = null, tz = null } = {})
   return { query, ids, unsupported };
 }
 
+/**
+ * The list's filters (a page spec) as the `filters` body of a server job (export, bulk actions over "all matching"):
+ * the GET .../contacts query without its sort. { none: true } when the list is empty by definition; null when the
+ * server cannot say the list exactly (smart-list conditions, a hand-picked list): the caller sends ids instead.
+ */
+export function jobFilters(spec = {}, { importListKey = null } = {}) {
+  const plan = specToQuery(spec || {}, { importListKey });
+  if (plan.none) return { none: true };
+  if (plan.ids || plan.unsupported.some((u) => !u.startsWith("sorting"))) return null;
+  const { sort: _s, direction: _d, ...filters } = plan.query;
+  return filters;
+}
+
 /** Joins a base URL and a path with query parameters (empty values left out). */
 export function apiUrl(base, path, query = {}) {
   // `base` may be relative ("/api": the app and the API share the host, e.g. crm.<brand> and srv...) or absolute.

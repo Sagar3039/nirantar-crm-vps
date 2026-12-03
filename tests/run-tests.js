@@ -34,6 +34,7 @@ const waveFiles = [
   'crm-model.test.js',
   'merge-field-picker.test.js',
   'contact-list-parity.test.js',
+  'contacts-parity-model.test.js',
   'contacts-backend.test.js',
   // Contact filters (GoHighLevel drawer) and custom field types: browser model in step with the server's SQL builder.
   'contact-filters.test.js',
@@ -130,6 +131,8 @@ const waveFiles = [
   'pipelines-sweep.test.js',
   'calendars-sweep.test.js',
   'last-activity.test.js',
+  // Sub-account switcher: the same section in the other sub-account (record ids dropped, fallback to its dashboard).
+  'sub-account-switch-path.test.js',
   // Settings > Audit Logs: filter model, time formatting, before / after rows, record links, the browser write stamp.
   'audit-logs.test.js',
   // Media Storage rebuild (GoHighLevel layout): sorting, filters, folders / breadcrumbs, duplicate names, uploads.

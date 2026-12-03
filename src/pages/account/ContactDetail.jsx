@@ -1,9 +1,7 @@
-import { db, auth, getStorageInstance, functions } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import AiInsightCard from "@/components/ai/AiInsightCard";
-import { workflowCallable } from "@/lib/workflowsApi";
-import { addAppointment, appointmentsOnVps, contactAppointments, deleteAppointment, updateAppointment } from "@/lib/appointmentsStore";
-import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
+import { calAdd, calDelete, calList, calUpdate } from "@/lib/calendarsApi";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useAuth } from "@/lib/AuthContext";
@@ -36,10 +34,9 @@ import { getScopedUser } from "@/lib/permissions";
 import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
 import { pickMessageMeta } from "@/lib/messageInfoModel";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
-import { collection, query, where, doc, getDoc, onSnapshot } from "firebase/firestore";
-import { changeContactTags, deleteContact, updateContact } from "@/lib/contactsWrite";
+import * as contactsApi from "@/lib/contactsApi";
+import { pgWriter } from "@/lib/contactsWriteModel";
 import { confirmAction, promptText } from "@/components/app/confirm";
-import { listAssignees, listContactPayments } from "@/lib/crmApi";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 import ContactOpportunities from "@/components/pipeline/modal/ContactOpportunities";
 import ContactContracts from "@/components/documents/manage/ContactContracts";
@@ -48,16 +45,20 @@ import { contactFormDefaults, currencyForAccount } from "@/lib/localeDefaults";
 import { formatMoney as formatMinor, toMinor } from "@/lib/money";
 import { paymentRecordView } from "@/lib/paymentDisplay";
 import { forgetContactCount } from "@/lib/contactsData";
-import { usesPostgres, pgGetContact, watchContact, pgListCompanies } from "@/lib/contactsApi";
-import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
-import { accountOnVps, vpsAdd, vpsDelete, vpsList, vpsWatch } from "@/lib/vpsRecords";
+import { pgGetContact, watchContact, pgListCompanies, pgContactNeighbours, pgVerifyContactEmail, pgListAssignees, pgContactsByKeys } from "@/lib/contactsApi";
+import ContactAuditLogDialog from "@/components/contacts/ContactAuditLogDialog";
+import { vpsAdd, vpsDelete, vpsList, vpsRequest, vpsUpdate, vpsWatch } from "@/lib/vpsRecords";
 import { pgUploadFile } from "@/lib/marketingApi";
-import { CONTACT_ACTIVITY_MAX, contactActivities, contactNeighbours, possibleDuplicates, watchContactActivities } from "@/lib/accountStats";
+import { CONTACT_ACTIVITY_MAX, vpsContactActivities as contactActivities, watchVpsContactActivities as watchContactActivities } from "@/lib/accountStats";
 import { neighboursInList } from "@/lib/accountStatsModel";
 
 
-// _getDocs / _addDoc / ... come from src/lib/firestoreCrud.js: same Firestore behaviour (with the audit stamp), and for a
-// sub-account on the VPS the collections it serves go to the VPS API (src/lib/vpsRecords.js).
+// Every read and write of this page goes to the VPS API (Firebase is used for sign-in only): the contact through
+// contactsApi, account records / activities through vpsRecords (explicit sub-account, no Firestore fallback),
+// appointments through calendarsApi, workflows through the workflow routes.
+const vpsContacts = pgWriter(contactsApi);
+const { changeContactTags, deleteContact, updateContact } = vpsContacts;
+const enc = encodeURIComponent;
 /** Value equality for change detection (strings compared trimmed, missing == ""). */
 const normForDiff = (v) => (typeof v === "string" ? v.trim() : v ?? "");
 const sameValue = (a, b) => JSON.stringify(normForDiff(a)) === JSON.stringify(normForDiff(b));
@@ -220,7 +221,9 @@ export default function ContactDetail() {
   // Team Members & Contact List Navigation
   const [teamMembers, setTeamMembers] = useState([]);
   // The contacts before / after this one (ids): in the list the person came from, else by date (newest first).
-  const [neighbours, setNeighbours] = useState({ contactId: null, prevId: null, nextId: null });
+  const [neighbours, setNeighbours] = useState({ contactId: null, prevId: null, nextId: null, position: null, total: null });
+  const [showAuditLogs, setShowAuditLogs] = useState(false);
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
   const [subAccountData, setSubAccountData] = useState(null);
 
   // Appointments
@@ -291,28 +294,22 @@ export default function ContactDetail() {
     const stale = () => loadSeqRef.current !== seq;
     try {
       // 1. This contact, shown as soon as it is there (the sub-account's other contacts are never loaded here)
-      // A sub-account on PostgreSQL (contactsApiModel.js flag) reads the contact from the VPS API.
-      // (Previous / next by date then needs the list the person came from: there is no Firestore cursor.)
-      const onPg = usesPostgres(accountId);
-      const snap = onPg ? null : await getDoc(doc(db, "Contact", contactId)).catch(() => null);
-      const fromApi = onPg ? await pgGetContact(accountId, contactId).catch(() => null) : null;
+      // The contact from the VPS API.
+      const stored = await pgGetContact(accountId, contactId).catch(() => null);
       if (stale()) return;
-      const stored = onPg ? fromApi : snap?.exists() && snap.data().sub_account_id === accountId ? { id: snap.id, ...snap.data() } : null;
       const passed = location.state?.contact;
       const currentContact = stored || (passed?.id === contactId ? passed : null);
 
       // Previous / next: the list the person came from, else this contact's neighbours by date (one document each).
+      // A VPS sub-account asks the server, with the list's filters and sort: "12 / 4,475" and across its pages.
       const listed = neighboursInList(location.state?.contactIds, contactId);
-      if (listed) setNeighbours({ contactId, ...listed });
-      else {
-        setNeighbours({ contactId: null, prevId: null, nextId: null });
-        contactNeighbours(accountId, stored ? snap : null)
-          .then((n) => { if (!stale()) setNeighbours({ contactId, ...n }); })
-          .catch((nErr) => console.warn("Previous / next contact could not be found:", nErr?.code || nErr?.message));
-      }
+      if (listed) setNeighbours({ contactId, ...listed, position: null, total: null });
+      pgContactNeighbours(accountId, contactId, location.state?.listSpec || {})
+        .then((n) => { if (n && !stale()) setNeighbours({ contactId, prevId: n.prevId, nextId: n.nextId, position: n.position, total: n.total }); })
+        .catch((nErr) => console.warn("Previous / next contact could not be found:", nErr?.code || nErr?.message));
 
-      _getDoc("SubAccount", accountId)
-        .then((subAcc) => { if (subAcc && !stale()) setSubAccountData(subAcc); })
+      vpsRequest("GET", `/v1/accounts/${enc(accountId)}`)
+        .then((r) => { if (r?.subAccount && !stale()) setSubAccountData({ ...r.subAccount, id: accountId }); })
         .catch((sErr) => console.warn("Sub-account could not be loaded:", sErr?.code || sErr?.message));
 
       if (currentContact) {
@@ -354,7 +351,7 @@ export default function ContactDetail() {
       }
 
       // 2. Load custom fields
-      const cfs = await _listDocs("CustomField");
+      const cfs = await vpsList(accountId, "CustomField").catch(() => []);
       if (stale()) return;
       setCustomFields((cfs || []).filter(f => (!f.sub_account_id || f.sub_account_id === accountId) && (!f.object_type || f.object_type === "Contact")));
 
@@ -364,7 +361,7 @@ export default function ContactDetail() {
 
       // 4. Team members of this sub-account (assignment pickers)
       try {
-        const staff = await listAssignees(accountId);
+        const staff = await pgListAssignees(accountId);
         if (stale()) return;
         const members = staff.map((m) => ({ ...m, uid: m.id, full_name: m.name, display_name: m.name }));
         if (currentUser && !members.some((m) => m.id === currentUser.uid || (m.email && m.email === currentUser.email))) {
@@ -379,13 +376,13 @@ export default function ContactDetail() {
       // 5. Activities: the live listener below fills the timeline (bounded, newest first)
 
       // 6. Tasks from the Task collection (the contact's opportunities load in <ContactOpportunities />)
-      const contactTasks = await _getDocs("Task", { contact_id: contactId, sub_account_id: accountId }).catch(() => []);
+      const contactTasks = await vpsList(accountId, "Task", { contact_id: contactId }).catch(() => []);
       if (stale()) return;
       setDirectTasks(contactTasks || []);
 
       // 7. Load appointments
       try {
-        const appts = await contactAppointments(accountId, contactId, () => _getDocs("Appointment", { contact_id: contactId, sub_account_id: accountId }));
+        const appts = (await calList(accountId, "Appointment", { contact_id: contactId })).filter((a) => a.type !== "blocked" && a.status !== "blocked");
         if (stale()) return;
         setAppointments((appts || []).sort((a, b) => new Date(b.start_time || b.date || b.created_date) - new Date(a.start_time || a.date || a.created_date)));
       } catch (aErr) {
@@ -394,9 +391,7 @@ export default function ContactDetail() {
 
       // 8. Load documents
       try {
-        const docList = accountOnVps(accountId)
-          ? await vpsList(accountId, "ContactFile", { contact_id: contactId })
-          : await _getDocs("Document", { contact_id: contactId, sub_account_id: accountId });
+        const docList = await vpsList(accountId, "ContactFile", { contact_id: contactId });
         if (stale()) return;
         // E-signature documents share the collection; they are listed under "Contracts" (ContactContracts).
         setDocuments((docList || []).filter((d) => !isSignDocument(d)));
@@ -406,8 +401,8 @@ export default function ContactDetail() {
 
       // 9. Load payments
       try {
-        // the legacy Payment collection is Firebase-only; on the VPS payments are in the Payments tab (pay_* tables)
-        const pmtList = accountOnVps(accountId) ? [] : await _getDocs("Payment", { contact_id: contactId, sub_account_id: accountId });
+        // older payment records (imported into the Payment account records); invoices / transactions: the Payments tab
+        const pmtList = await vpsList(accountId, "Payment", { contact_id: contactId });
         if (stale()) return;
         setPayments(pmtList || []);
       } catch (pErr) {
@@ -416,7 +411,7 @@ export default function ContactDetail() {
 
       // 10. Load snippets
       try {
-        const snips = await _getDocs("Snippet", { sub_account_id: accountId });
+        const snips = await vpsList(accountId, "Snippet");
         setSnippets(snips || []);
       } catch (sErr) {
         setSnippets([]);
@@ -425,8 +420,8 @@ export default function ContactDetail() {
       // 11. Load workflows and enrollment runs
       try {
         const [runsSnap, autSnap] = await Promise.all([
-          _getDocs("AutomationRun", { contact_id: contactId }),
-          _getDocs("Automation", { sub_account_id: accountId })
+          vpsList(accountId, "AutomationRun", { contact_id: contactId }),
+          vpsList(accountId, "Automation")
         ]);
         if (stale()) return;
         const autMap = {};
@@ -446,7 +441,7 @@ export default function ContactDetail() {
 
       // 12. Load companies for association linking
       try {
-        const comps = usesPostgres(accountId) ? await pgListCompanies(accountId) : await _getDocs("Company", { sub_account_id: accountId });
+        const comps = await pgListCompanies(accountId);
         setSubAccountCompanies(comps || []);
       } catch (cErr) {
         setSubAccountCompanies([]);
@@ -597,10 +592,8 @@ export default function ContactDetail() {
       }));
     };
     const onError = (err) => console.warn("Contact live update error:", err);
-    // PostgreSQL sub-accounts: the API's live stream (contactsApi.watchContact) instead of onSnapshot.
-    const unsub = usesPostgres(accountId)
-      ? watchContact(accountId, contactId, apply, onError)
-      : onSnapshot(doc(db, "Contact", contactId), (docSnap) => { if (docSnap.exists()) apply({ id: docSnap.id, ...docSnap.data() }); }, onError);
+    // The API's live stream (contactsApi.watchContact).
+    const unsub = watchContact(accountId, contactId, apply, onError);
     return () => unsub();
   }, [contactId, accountId]);
 
@@ -608,30 +601,8 @@ export default function ContactDetail() {
   useEffect(() => {
     if (!accountId) return;
     const sortSnips = (list) => [...list].sort((a, b) => new Date(b.updated_date || b.created_date || 0) - new Date(a.updated_date || a.created_date || 0));
-    if (accountOnVps(accountId)) {
-      const off = vpsWatch(accountId, "Snippet", {}, (list) => setSnippets(sortSnips(list)), (err) => console.warn("Snippets could not be loaded:", err?.message));
-      return () => off();
-    }
-    const qSnip = query(
-      collection(db, "Snippet"),
-      where("sub_account_id", "==", accountId)
-    );
-    const unsub = onSnapshot(
-      qSnip,
-      (snapshot) => {
-        const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-        list.sort((a, b) => {
-          const dateA = new Date(a.updated_date || a.created_date || 0);
-          const dateB = new Date(b.updated_date || b.created_date || 0);
-          return dateB - dateA;
-        });
-        setSnippets(list);
-      },
-      (err) => {
-        console.warn("Snippet onSnapshot error in ContactDetail:", err);
-      }
-    );
-    return () => unsub();
+    const off = vpsWatch(accountId, "Snippet", {}, (list) => setSnippets(sortSnips(list)), (err) => console.warn("Snippets could not be loaded:", err?.message));
+    return () => off();
   }, [accountId]);
 
   // Left Column Handlers
@@ -716,7 +687,7 @@ export default function ContactDetail() {
     if (deduplicationSettings?.allow_duplicates === true) return { hasDuplicate: false };
     let contacts = [];
     try {
-      contacts = await possibleDuplicates(accountId, { phone, email });
+      contacts = await pgContactsByKeys(accountId, { emails: [email], phones: [phone] });
     } catch (err) {
       // A failed lookup must not block saving.
       console.warn("Duplicate contacts could not be checked:", err?.code || err?.message);
@@ -862,7 +833,7 @@ export default function ContactDetail() {
       if (payload.assigned_to !== undefined) setForm(p => ({ ...p, assigned_to: payload.assigned_to }));
 
       // Audit log activity
-      await _addDoc("Activity", {
+      await vpsAdd(accountId, "Activity", {
         type: "note",
         title: "Contact Updated",
         description: `Updated profile details for ${updated.first_name} ${updated.last_name}`,
@@ -1099,7 +1070,7 @@ export default function ContactDetail() {
     } else if (msgTab === "Internal Comment" || msgTab === "Note") {
       try {
         const senderDisplayName = user?.displayName || user?.name || user?.email?.split("@")[0] || "Team Member";
-        await _addDoc("Activity", {
+        await vpsAdd(accountId, "Activity", {
           type: "note",
           title: "Internal Comment",
           description: text,
@@ -1162,7 +1133,7 @@ export default function ContactDetail() {
   const handleAddTask = async () => {
     if (!taskTitle.trim()) return;
     try {
-      await _addDoc("Activity", {
+      await vpsAdd(accountId, "Activity", {
         type: "task",
         title: taskTitle.trim(),
         description: taskTitle.trim(),
@@ -1188,11 +1159,11 @@ export default function ContactDetail() {
     const newStatus = taskAct.status === "completed" ? "pending" : "completed";
     try {
       if (taskAct._coll === "Task") {
-        await _updateDoc("Task", taskAct.id, { status: newStatus, completed: newStatus === "completed", updated_at: new Date().toISOString() });
+        await vpsUpdate(accountId, "Task", taskAct.id, { status: newStatus, completed: newStatus === "completed", updated_at: new Date().toISOString() });
         setDirectTasks(prev => prev.map(t => t.id === taskAct.id ? { ...t, status: newStatus, completed: newStatus === "completed" } : t));
         return;
       }
-      await _updateDoc("Activity", taskAct.id, { status: newStatus });
+      await vpsUpdate(accountId, "Activity", taskAct.id, { status: newStatus });
       const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
     } catch (err) {
@@ -1203,7 +1174,7 @@ export default function ContactDetail() {
   const handleDeleteTask = async (taskId, coll = "Activity") => {
     if (!(await confirmAction({ title: "Delete this task?", description: "The task is permanently deleted.", confirmText: "Delete Task" }))) return;
     try {
-      await _deleteDoc(coll, taskId);
+      await vpsDelete(accountId, coll, taskId);
       if (coll === "Task") setDirectTasks(prev => prev.filter(t => t.id !== taskId));
       else setActivities(prev => prev.filter(a => a.id !== taskId));
       toast.success("Task deleted");
@@ -1224,7 +1195,7 @@ export default function ContactDetail() {
 
     setSavingNote(true);
     try {
-      await _addDoc("Activity", {
+      await vpsAdd(accountId, "Activity", {
         type: "note",
         title: "Note",
         description: text,
@@ -1258,7 +1229,7 @@ export default function ContactDetail() {
   const handleTogglePinNote = async (noteAct) => {
     try {
       const isPinned = !noteAct.is_pinned;
-      await _updateDoc("Activity", noteAct.id, { is_pinned: isPinned });
+      await vpsUpdate(accountId, "Activity", noteAct.id, { is_pinned: isPinned });
       const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
       toast.success(isPinned ? "Note pinned to top" : "Note unpinned");
@@ -1270,7 +1241,7 @@ export default function ContactDetail() {
   const handleDeleteNote = async (noteId) => {
     if (await confirmAction({ title: "Delete this note?", description: "The note is removed from this contact.", confirmText: "Delete Note" })) {
       try {
-        await _deleteDoc("Activity", noteId);
+        await vpsDelete(accountId, "Activity", noteId);
         setActivities(prev => prev.filter(a => a.id !== noteId));
         toast.success("Note deleted");
       } catch (err) {
@@ -1282,7 +1253,7 @@ export default function ContactDetail() {
   const handleSaveEditNote = async (noteId) => {
     if (!editingNoteText.trim()) return;
     try {
-      await _updateDoc("Activity", noteId, { description: editingNoteText.trim() });
+      await vpsUpdate(accountId, "Activity", noteId, { description: editingNoteText.trim() });
       setEditingNoteId(null);
       setEditingNoteText("");
       const acts = await contactActivities(accountId, contactId);
@@ -1296,9 +1267,10 @@ export default function ContactDetail() {
   // Contact Navigation Handlers
   const neighboursReady = neighbours.contactId === contactId;
   const openNeighbour = (id) => {
-    // The list order travels along, so the next press stays in the same list.
+    // The list order (and its filters / sort) travels along, so the next press stays in the same list.
     const contactIds = location.state?.contactIds;
-    navigate(`/account/${accountId}/contacts/${id}`, contactIds ? { state: { contactIds } } : undefined);
+    const listSpec = location.state?.listSpec;
+    navigate(`/account/${accountId}/contacts/${id}`, contactIds || listSpec ? { state: { ...(contactIds ? { contactIds } : {}), ...(listSpec ? { listSpec } : {}) } } : undefined);
   };
 
   const handlePrevContact = () => {
@@ -1311,6 +1283,22 @@ export default function ContactDetail() {
     if (!neighboursReady) return;
     if (neighbours.nextId) openNeighbour(neighbours.nextId);
     else toast.info("This is the last contact in your list");
+  };
+
+  // "Verify email": checked on the server now, the result kept on the contact (VPS sub-accounts).
+  const handleVerifyEmail = async () => {
+    setVerifyingEmail(true);
+    try {
+      const r = await pgVerifyContactEmail(accountId, contactId);
+      setContact(prev => ({ ...prev, email_verification: r.verification }));
+      const v = r.verification || {};
+      if (v.status === "valid") toast.success("Email verified");
+      else toast.warning(v.reason || "This email address may not receive mail.");
+    } catch (err) {
+      toast.error(err?.message || "The email could not be verified.");
+    } finally {
+      setVerifyingEmail(false);
+    }
   };
 
   // Appointment Handlers
@@ -1341,21 +1329,11 @@ export default function ContactDetail() {
         sub_account_id: accountId,
         created_date: new Date().toISOString()
       };
-      const onVps = appointmentsOnVps(accountId);
-      const created = await addAppointment(accountId, payload, () => _addDoc("Appointment", payload));
+      const row = await calAdd(accountId, "Appointment", payload);
+      const created = { ...payload, ...(row || {}), id: row?.id };
       setAppointments(prev => [created, ...prev]);
 
-      // Log in Activity (the VPS writes its own "Scheduled" activity with the appointment)
-      if (!onVps) await _addDoc("Activity", {
-        type: "appointment",
-        title: `Appointment Booked: ${payload.title}`,
-        description: `Scheduled for ${payload.date} at ${payload.time} (${payload.duration} mins). Notes: ${payload.notes || "None"}`,
-        contact_id: contactId,
-        contact_name: payload.contact_name,
-        sub_account_id: accountId,
-        owner_email: user?.email || "system",
-        created_date: new Date().toISOString()
-      });
+      // The VPS writes the "Scheduled" activity with the appointment itself.
       const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
 
@@ -1372,7 +1350,7 @@ export default function ContactDetail() {
 
   const handleUpdateApptStatus = async (apptId, status) => {
     try {
-      await updateAppointment(accountId, apptId, { status }, () => _updateDoc("Appointment", apptId, { status }));
+      await calUpdate(accountId, "Appointment", apptId, { status });
       setAppointments(prev => prev.map(a => a.id === apptId ? { ...a, status } : a));
       toast.success(`Appointment status updated to ${status}`);
     } catch (err) {
@@ -1383,7 +1361,7 @@ export default function ContactDetail() {
   const handleDeleteAppt = async (apptId) => {
     if (!(await confirmAction({ title: "Cancel this appointment?", description: "The appointment is canceled and removed from this contact.", confirmText: "Cancel Appointment", cancelText: "Keep Appointment" }))) return;
     try {
-      await deleteAppointment(accountId, apptId, () => _deleteDoc("Appointment", apptId));
+      await calDelete(accountId, "Appointment", apptId);
       setAppointments(prev => prev.filter(a => a.id !== apptId));
       toast.success("Appointment removed");
     } catch (err) {
@@ -1396,13 +1374,8 @@ export default function ContactDetail() {
     if (!selectedWorkflowId) return toast.error("Pick a workflow");
     setEnrollingWorkflow(true);
     try {
-      const res = await enrollContactsInWorkflow({
-        accountId,
-        automationId: selectedWorkflowId,
-        contactIds: [contactId],
-        source: "contacts"
-      });
-      if (res.enrolled > 0) {
+      const res = await vpsRequest("POST", `/v1/accounts/${enc(accountId)}/workflows/${enc(selectedWorkflowId)}/enroll`, { body: { contactIds: [contactId], source: "contacts" } });
+      if (Number(res?.enrolled ?? res?.queued ?? 0) > 0) {
         toast.success("Contact enrolled in workflow");
         setShowAddWorkflowModal(false);
         setSelectedWorkflowId("");
@@ -1421,8 +1394,7 @@ export default function ContactDetail() {
     if (!(await confirmAction({ title: "Remove from workflow?", description: "This will cancel any pending actions for this contact in this workflow.", confirmText: "Remove" }))) return;
     setWorkflowBusyId(runId);
     try {
-      if (accountOnVps(accountId)) await workflowCallable(functions, "stopWorkflowEnrollment")({ accountId, runId });
-      else await _updateDoc("AutomationRun", runId, { status: "cancelled", cancelled_at: new Date().toISOString() });
+      await vpsRequest("POST", `/v1/accounts/${enc(accountId)}/workflow-runs/${enc(runId)}/stop`, { body: {} });
       toast.success("Removed from workflow");
       loadAll();
     } catch (e) {
@@ -1435,7 +1407,7 @@ export default function ContactDetail() {
   const handleRetryWorkflowRun = async (runId) => {
     setWorkflowBusyId(runId);
     try {
-      await workflowCallable(functions, "retryWorkflowRun")({ accountId, runId });
+      await vpsRequest("POST", `/v1/accounts/${enc(accountId)}/workflow-runs/${enc(runId)}/retry`, { body: {} });
       toast.success("Workflow step retried");
       loadAll();
     } catch (e) {
@@ -1519,25 +1491,11 @@ export default function ContactDetail() {
     setDocProgress(0);
     try {
       let fileMeta = {};
-      if (docMode === "file" && accountOnVps(accountId)) {
+      if (docMode === "file") {
         // the VPS file store (server/src/files): accounts/<id>/contacts/<contact>/...
         const up = await pgUploadFile(accountId, `contacts/${contactId}`, docFile, setDocProgress);
         link = up.signed_url || up.url;
         fileMeta = { storage_path: up.path, vps_file: true, file_name: docFile.name, size_bytes: up.size ?? docFile.size, content_type: up.content_type || docFile.type || null };
-      } else if (docMode === "file") {
-        const storage = await getStorageInstance();
-        const { ref, uploadBytesResumable, getDownloadURL } = await import("firebase/storage");
-        const safeName = docFile.name.replace(/[^\w.-]+/g, "_").slice(-120);
-        const path = `accounts/${accountId}/contacts/${contactId}/${Date.now()}_${safeName}`;
-        const task = uploadBytesResumable(ref(storage, path), docFile, {
-          contentType: docFile.type || "application/octet-stream",
-          customMetadata: { sub_account_id: accountId, contact_id: contactId }
-        });
-        await new Promise((resolve, reject) => {
-          task.on("state_changed", (snap) => setDocProgress(Math.round((snap.bytesTransferred / Math.max(1, snap.totalBytes)) * 100)), reject, resolve);
-        });
-        link = await getDownloadURL(task.snapshot.ref);
-        fileMeta = { storage_path: path, file_name: docFile.name, size_bytes: docFile.size, content_type: docFile.type || null };
       }
       const payload = {
         title,
@@ -1553,10 +1511,10 @@ export default function ContactDetail() {
         uploaded_by: authUser?.email || user?.email || null,
         created_date: new Date().toISOString()
       };
-      const created = accountOnVps(accountId) ? await vpsAdd(accountId, "ContactFile", payload) : await _addDoc("Document", payload);
+      const created = await vpsAdd(accountId, "ContactFile", payload);
       setDocuments(prev => [created, ...prev]);
 
-      await _addDoc("Activity", {
+      await vpsAdd(accountId, "Activity", {
         type: "document",
         title: `Document Added: ${payload.title}`,
         description: `Category: ${payload.category}.${payload.notes ? ` Notes: ${payload.notes}` : ""}`,
@@ -1588,18 +1546,7 @@ export default function ContactDetail() {
   const handleDeleteDoc = async (docId) => {
     if (!(await confirmAction({ title: "Delete this document?", description: "The document is removed from this contact.", confirmText: "Delete Document" }))) return;
     try {
-      const target = documents.find(d => d.id === docId);
-      if (accountOnVps(accountId)) await vpsDelete(accountId, "ContactFile", docId);
-      else await _deleteDoc("Document", docId);
-      if (target?.storage_path && !accountOnVps(accountId)) { // VPS files stay (no delete route yet); Firebase Storage is never touched for a VPS sub-account
-        try {
-          const storage = await getStorageInstance();
-          const { ref, deleteObject } = await import("firebase/storage");
-          await deleteObject(ref(storage, target.storage_path));
-        } catch (sErr) {
-          console.warn("Stored file could not be removed:", sErr?.code || sErr);
-        }
-      }
+      await vpsDelete(accountId, "ContactFile", docId); // the stored file stays in the VPS file store (no delete route yet)
       setDocuments(prev => prev.filter(d => d.id !== docId));
       toast.success("Document deleted");
     } catch (err) {
@@ -1612,7 +1559,7 @@ export default function ContactDetail() {
     if (rightPanel !== "Payments" || mainView === "Conversation" || !accountId || !contactId) return undefined;
     let cancelled = false;
     setPayData(p => ({ ...p, loading: true, error: "" }));
-    listContactPayments(accountId, contactId)
+    vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts/${enc(contactId)}/payments`)
       .then(res => { if (!cancelled) setPayData({ loading: false, loaded: true, error: "", invoices: res?.invoices || [], transactions: res?.transactions || [] }); })
       .catch(err => {
         if (cancelled) return;
@@ -1739,6 +1686,11 @@ export default function ContactDetail() {
             <span className="truncate text-ink-2" aria-current="page">{fullName}</span>
           </nav>
           <div className="flex items-center gap-1">
+            {neighboursReady && neighbours.position && neighbours.total ? (
+              <span className="mr-1 text-[12px] tabular-nums text-ink-3" data-testid="contact-position">
+                {neighbours.position.toLocaleString()} / {neighbours.total.toLocaleString()}
+              </span>
+            ) : null}
             <button type="button" aria-label="Previous contact" title="Previous contact" onClick={handlePrevContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
               <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
@@ -2702,6 +2654,7 @@ export default function ContactDetail() {
                       <div>
                         <label htmlFor="doc-file" className="mb-1 block text-[12.5px] font-medium text-ink-2">File</label>
                         <input
+                          key="doc-file"
                           id="doc-file"
                           type="file"
                           onChange={e => {
@@ -2717,6 +2670,7 @@ export default function ContactDetail() {
                       <div>
                         <label htmlFor="doc-url" className="mb-1 block text-[12.5px] font-medium text-ink-2">Link / URL</label>
                         <input
+                          key="doc-url"
                           id="doc-url"
                           type="url"
                           inputMode="url"
@@ -2978,7 +2932,9 @@ export default function ContactDetail() {
                 countries={COUNTRIES}
                 timezones={TIMEZONES}
                 teamMembers={teamMembers}
-                onAuditLogs={() => openPanel("Activity")}
+                onAuditLogs={() => setShowAuditLogs(true)}
+                onVerifyEmail={handleVerifyEmail}
+                verifyingEmail={verifyingEmail}
                 onSave={handleSaveContact}
                 saving={saving}
               />
@@ -2988,6 +2944,9 @@ export default function ContactDetail() {
 
       </ResizablePanelGroup>
 
+      {showAuditLogs && (
+        <ContactAuditLogDialog accountId={accountId} contactId={contactId} contactName={fullName} onClose={() => setShowAuditLogs(false)} />
+      )}
     </div>
   );
 }
