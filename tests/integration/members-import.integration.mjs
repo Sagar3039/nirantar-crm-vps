@@ -47,6 +47,12 @@ const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
+// Bulk jobs and Bulk Actions are VPS only (Firebase is sign-in only): the in-memory server answers through a fake VPS API
+const { backendEnv: vpsBackendEnv } = await server.ssrLoadModule('/src/lib/backendEnv.js');
+const { effectiveEnv: vpsEffectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
+const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
+installVpsFakeApi({ mock, backendEnv: vpsBackendEnv, effectiveEnv: vpsEffectiveEnv, accounts: [] });
+(await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 const { toasts } = await server.ssrLoadModule(SONNER);
 const { connectServerJobs } = await import('./server-jobs-bridge.mjs');
 const serverJobs = connectServerJobs(mock, { uid: 'u1' });
@@ -135,6 +141,9 @@ check('the dialog says the import runs on the server and may be closed', /Import
 serverJobs.resume();
 await act(async () => { await serverJobs.idle(); });
 await settle(10);
+// the job record reaches the dialog through the VPS live stream (a debounced reload, ~300 ms)
+await act(async () => { await new Promise((r) => setTimeout(r, 900)); });
+await settle(6);
 const finished = store.get(`BulkAction/${job?.id}`);
 check('the server granted every new row once', finished?.status === 'completed' && finished?.stats?.granted === 450 && granted.length === 451, JSON.stringify(finished?.stats));
 check('the result lists the rows not imported, with the reason', /450 members got “Gold”/.test(text()) && /old@x\.com/.test(text()) && /Already has this offer/.test(text()) && /nope/.test(text()) && /Not a valid email address/.test(text()), text().slice(0, 500));

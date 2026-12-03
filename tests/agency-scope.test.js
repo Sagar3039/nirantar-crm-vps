@@ -90,15 +90,17 @@ describe('agency pages are wired to both backends', () => {
     assert.doesNotMatch(dash, /newestScoped\("Activity"/);
     const contacts = read('src/components/contacts/ContactsTab.jsx');
     assert.match(contacts, /newestScopedContacts\(LIST_MAX/);
-    assert.match(contacts, /newestScopedActivities\(1000\)/);
+    // Last Activity is the server field only (messages and calls): the agency list no longer reads activity rows.
+    assert.doesNotMatch(contacts, /newestScopedActivities\(/);
     assert.doesNotMatch(contacts, /newestScoped\("Contact"/);
     const tasks = read('src/components/contacts/tasks/GHLTasksView.jsx');
-    assert.match(tasks, /_updateDoc\(coll, task\.id, payload, \{ accountId: task\.sub_account_id \|\| accountId \}\)/);
-    assert.match(tasks, /_deleteDoc\(coll, id, \{ accountId: t\?\.sub_account_id \|\| accountId \}\)/);
+    assert.match(tasks, /taskUpdate\(coll, task\.id, payload, \{ accountId: task\.sub_account_id \|\| accountId \}\)/);
+    assert.match(tasks, /taskDelete\(coll, id, \{ accountId: t\?\.sub_account_id \|\| accountId \}\)/);
     assert.doesNotMatch(tasks, /sub_account_id: accountId \|\| null,/, 'an agency-page edit keeps the task in its sub-account');
     const bulk = read('src/lib/bulkActions.js');
     assert.match(bulk, /\/v1\/me\/running-bulk-actions/);
-    assert.match(bulk, /live\.items\.filter\(\(r\) => !accountOnVps\(r\.sub_account_id\)\)/);
+    // bulk actions are VPS only (Firebase is sign-in only): no Firestore BulkAction reads at all
+    assert.doesNotMatch(bulk, /firebase\/firestore|onSnapshot|httpsCallable/);
     const crud = read('src/lib/firestoreCrud.js');
     assert.match(crud, /export const _updateDoc = async \(coll, id, data, \{ accountId = null \} = \{\}\)/);
     assert.match(crud, /export const _deleteDoc = async \(coll, id, \{ accountId = null \} = \{\}\)/);

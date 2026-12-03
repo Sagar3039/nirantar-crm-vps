@@ -26,20 +26,26 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
-import { _getDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { vpsList, vpsAdd, vpsUpdate, vpsDelete } from "@/lib/vpsRecords";
+import { vpsListAssignees } from "@/lib/crmVpsApi";
 import { listScoped } from "@/lib/tenantScope";
 import { loadAccountDeals, loadDealsForAccounts, seesEveryDeal } from "@/components/pipeline/forecast/dealReads";
-import { listAssignees } from "@/lib/crmApi";
 import { viewTask } from "@/lib/taskFields";
 import { loadTasks as loadAccountTasks } from "@/lib/accountStats";
 import { loadScopedTasks } from "@/lib/scopedContacts";
+import { pgTasksPage, pgTasksBatch } from "@/lib/tasksApi";
+import { taskQueryParams, isTaskDone } from "@/lib/tasksApiModel";
 import { EmptyState, StatusPill } from "@/components/app/kit";
 import TaskDrawer from "./TaskDrawer";
 import ManageFieldsModal from "./ManageFieldsModal";
 import AddListModal from "./AddListModal";
 import { confirmAction } from "@/components/app/confirm";
 
-// _getDocs / _addDoc / ... from src/lib/firestoreCrud.js: Firestore as before, the VPS API for a sub-account on the VPS.
+// Every task read / write goes to the VPS API (Firebase is sign-in only). The agency-wide view (no accountId) still
+// reads through the shared agency-scope helpers (src/lib/tenantScope.js, scopedContacts.js): see docs/vps/PARITY_CRM.md.
+const taskAdd = (data) => vpsAdd(data.sub_account_id, "Activity", data);
+const taskUpdate = (coll, id, data, { accountId } = {}) => vpsUpdate(accountId || data.sub_account_id, coll, id, data);
+const taskDelete = (coll, id, { accountId } = {}) => vpsDelete(accountId, coll, id);
 // Date utilities for "Due today", "Overdue", "Upcoming"
 function getDayBounds(dateObj = new Date()) {
   const yr = dateObj.getFullYear();
@@ -57,6 +63,9 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
   // Primary data states
   const [tasks, setTasks] = useState([]);
   const [olderTasks, setOlderTasks] = useState(null); // set when there are more task activities than are loaded
+  // A sub-account on the VPS: PostgreSQL filters, sorts and pages (server/src/records/tasks.js); nothing else is loaded.
+  const serverMode = Boolean(accountId);
+  const [serverTotal, setServerTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [teamMembers, setTeamMembers] = useState([]);
   const [opportunitiesList, setOpportunitiesList] = useState([]);
@@ -131,7 +140,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       // Team members of this sub-account (crmListAssignees -> [{ id: uid, name, email }])
       const myUid = user?.uid || user?.id || null;
       try {
-        const list = accountId ? [...(await listAssignees(accountId))] : [];
+        const list = accountId ? [...(await vpsListAssignees(accountId))] : [];
         if (user && myUid && !list.some(u => u.id === myUid || u.uid === myUid)) {
           list.unshift({
             id: myUid,
@@ -165,7 +174,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       // Companies
       try {
         const res = accountId
-          ? await _getDocs("Company", { sub_account_id: accountId })
+          ? await vpsList(accountId, "Company", { sub_account_id: accountId })
           : await listScoped("Company");
         if (isMounted) setCompaniesList(res || []);
       } catch (e) {
@@ -178,7 +187,28 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
   }, [accountId, user]);
 
   // 2. Fetch Tasks (from Activity with type: 'task' and Task collections)
+  const serverQuery = (page = currentPage, size = pageSize) => taskQueryParams({
+    listTab: activeListTab, customLists, assignee: assigneeFilter, status: statusFilter, dueDate: dueDateFilter,
+    objectType: objectTypeFilter, search: serverSearch, sort: sortOption, page, pageSize: size,
+  }, { uid: user?.uid || user?.id || null, email: user?.email || null, members: teamMembers });
+
+  const loadServerPage = async () => {
+    setLoading(true);
+    try {
+      const { tasks: rows, total } = await pgTasksPage(accountId, serverQuery());
+      setTasks(rows.map((item) => ({ ...item, collectionSource: "Activity", completed: isTaskDone(item), status: item.status || "pending" })));
+      setServerTotal(total);
+      setOlderTasks(null);
+    } catch (err) {
+      console.error("Error loading tasks:", err);
+      toast.error("Failed to load tasks");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const loadTasks = async () => {
+    if (serverMode) return loadServerPage();
     setLoading(true);
     try {
       // Task activities only (imports write one activity per contact): all of them, or the newest when there are thousands.
@@ -189,7 +219,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       });
       const activities = loaded.tasks;
       const directTasks = accountId
-        ? await _getDocs("Task", { sub_account_id: accountId }).catch(() => [])
+        ? await vpsList(accountId, "Task", { sub_account_id: accountId }).catch(() => [])
         : await listScoped("Task").catch(() => []);
       setOlderTasks(loaded.complete ? null : { shown: loaded.tasks.length, total: loaded.total });
 
@@ -224,9 +254,23 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
     }
   };
 
+  // the search box asks the server once typing pauses
+  const [serverSearch, setServerSearch] = useState("");
   useEffect(() => {
-    loadTasks();
+    if (!serverMode) return undefined;
+    const t = setTimeout(() => setServerSearch(searchQuery), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery, serverMode]);
+
+  useEffect(() => {
+    if (!serverMode) loadTasks();
   }, [accountId]);
+
+  // VPS: every filter / sort / page change is a new server query
+  const teamKey = teamMembers.map((m) => m.id || m.uid).join(",");
+  useEffect(() => {
+    if (serverMode) loadServerPage();
+  }, [serverMode, accountId, activeListTab, customLists, assigneeFilter, statusFilter, dueDateFilter, objectTypeFilter, serverSearch, sortOption, currentPage, pageSize, teamKey]);
 
   // 3. Filtering & Sorting Logic
   const todayStr = useMemo(() => getDayBounds(new Date()), []);
@@ -240,8 +284,9 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
   const viewTasks = useMemo(() => tasks.map((t) => viewTask(t, teamMembers)), [tasks, teamMembers]);
 
   const filteredTasks = useMemo(() => {
+    if (serverMode) return viewTasks; // the server already filtered and sorted this page
     return viewTasks.filter(task => {
-      const isCompleted = task.status === "completed" || task.completed === true;
+      const isCompleted = isTaskDone(task);
       const dueDate = task.due_date || "";
 
       // List Tab filters
@@ -346,20 +391,21 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       }
       return 0;
     });
-  }, [viewTasks, activeListTab, customLists, assigneeFilter, statusFilter, dueDateFilter, objectTypeFilter, searchQuery, sortOption, todayStr, tomorrowStr, user]);
+  }, [serverMode, viewTasks, activeListTab, customLists, assigneeFilter, statusFilter, dueDateFilter, objectTypeFilter, searchQuery, sortOption, todayStr, tomorrowStr, user]);
 
   // Paginated tasks
-  const totalTasks = filteredTasks.length;
+  const totalTasks = serverMode ? serverTotal : filteredTasks.length;
   const totalPages = Math.max(1, Math.ceil(totalTasks / pageSize));
   const paginatedTasks = useMemo(() => {
+    if (serverMode) return filteredTasks;
     const start = (currentPage - 1) * pageSize;
     return filteredTasks.slice(start, start + pageSize);
-  }, [filteredTasks, currentPage, pageSize]);
+  }, [serverMode, filteredTasks, currentPage, pageSize]);
 
   // Handle single task toggle
   const handleToggleTask = async (task, e) => {
     if (e) e.stopPropagation();
-    const newCompleted = !(task.status === "completed" || task.completed === true);
+    const newCompleted = !isTaskDone(task);
     const newStatus = newCompleted ? "completed" : "pending";
 
     // Optimistic UI update
@@ -373,8 +419,10 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         updated_at: new Date().toISOString()
       };
       const coll = task.collectionSource || "Activity";
-      await _updateDoc(coll, task.id, payload, { accountId: task.sub_account_id || accountId });
+      await taskUpdate(coll, task.id, payload, { accountId: task.sub_account_id || accountId });
       toast.success(newCompleted ? "Task marked completed" : "Task marked pending");
+      // the list may no longer match the filters, and a repeating task's next occurrence was created
+      if (serverMode) loadServerPage();
     } catch (err) {
       console.error(err);
       toast.error("Failed to update task status");
@@ -392,8 +440,9 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
     try {
       const coll = collSource || "Activity";
-      await _deleteDoc(coll, taskId, { accountId: tasks.find((t) => t.id === taskId)?.sub_account_id || accountId });
+      await taskDelete(coll, taskId, { accountId: tasks.find((t) => t.id === taskId)?.sub_account_id || accountId });
       toast.success("Task deleted");
+      if (serverMode) loadServerPage();
     } catch (err) {
       console.error(err);
       toast.error("Failed to delete task");
@@ -417,9 +466,10 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       delete copyData.id;
       delete copyData.collectionSource;
 
-      const created = await _addDoc("Activity", copyData);
+      const created = await taskAdd(copyData);
       setTasks(prev => [{ ...copyData, id: created.id, collectionSource: "Activity" }, ...prev]);
       toast.success("Task duplicated");
+      if (serverMode) loadServerPage();
     } catch (err) {
       console.error(err);
       toast.error("Failed to duplicate task");
@@ -451,9 +501,10 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
     if (editingId) {
       // Update existing (written to the backend of the task's own sub-account: Firestore or the VPS)
       const coll = existing?.collectionSource || "Activity";
-      await _updateDoc(coll, editingId, finalData);
+      await taskUpdate(coll, editingId, finalData);
       setTasks(prev => prev.map(t => t.id === editingId ? { ...t, ...finalData } : t));
       toast.success("Task updated");
+      if (serverMode) loadServerPage();
     } else {
       // Create new
       finalData.created_date = nowIso;
@@ -461,9 +512,10 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       finalData.status = "pending";
       finalData.completed = false;
 
-      const created = await _addDoc("Activity", finalData);
+      const created = await taskAdd(finalData);
       setTasks(prev => [{ ...finalData, id: created.id, collectionSource: "Activity" }, ...prev]);
       toast.success("Task created");
+      if (serverMode) loadServerPage();
     }
   };
 
@@ -485,13 +537,25 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
   const handleBulkStatus = async (targetStatus) => {
     const isCompleted = targetStatus === "completed";
     setTasks(prev => prev.map(t => selectedTaskIds.includes(t.id) ? { ...t, status: targetStatus, completed: isCompleted } : t));
+    if (serverMode) {
+      // one request for the whole selection (repeating tasks get their next occurrence on the server)
+      try {
+        await pgTasksBatch(accountId, isCompleted ? "complete" : "reopen", selectedTaskIds);
+        toast.success(`Marked ${selectedTaskIds.length} tasks as ${targetStatus}`);
+        setSelectedTaskIds([]);
+      } catch {
+        toast.error("Bulk update failed");
+      }
+      loadServerPage();
+      return;
+    }
     
     try {
       await Promise.all(
         selectedTaskIds.map(id => {
           const t = tasks.find(item => item.id === id);
           const coll = t?.collectionSource || "Activity";
-          return _updateDoc(coll, id, {
+          return taskUpdate(coll, id, {
             status: targetStatus,
             completed: isCompleted,
             updated_at: new Date().toISOString()
@@ -511,13 +575,23 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
     const toDelete = [...selectedTaskIds];
     setTasks(prev => prev.filter(t => !toDelete.includes(t.id)));
     setSelectedTaskIds([]);
+    if (serverMode) {
+      try {
+        await pgTasksBatch(accountId, "delete", toDelete);
+        toast.success("Tasks deleted");
+      } catch {
+        toast.error("Bulk delete failed");
+      }
+      loadServerPage();
+      return;
+    }
 
     try {
       await Promise.all(
         toDelete.map(id => {
           const t = tasks.find(item => item.id === id);
           const coll = t?.collectionSource || "Activity";
-          return _deleteDoc(coll, id, { accountId: t?.sub_account_id || accountId });
+          return taskDelete(coll, id, { accountId: t?.sub_account_id || accountId });
         })
       );
       toast.success("Tasks deleted");
@@ -528,10 +602,25 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
   };
 
   // Export to CSV
-  const handleExportCsv = () => {
-    if (tasks.length === 0) return toast.info("No tasks to export");
+  const handleExportCsv = async () => {
+    let source = viewTasks;
+    if (serverMode) {
+      // every task matching the filters, 500 at a time (at most 20,000)
+      const all = [];
+      try {
+        for (let page = 1; all.length < 20000; page++) {
+          const { tasks: rows, total } = await pgTasksPage(accountId, serverQuery(page, 500));
+          all.push(...rows);
+          if (!rows.length || all.length >= total) break;
+        }
+      } catch {
+        return toast.error("Could not export the tasks");
+      }
+      source = all.map((t) => viewTask(t, teamMembers));
+    }
+    if (source.length === 0) return toast.info("No tasks to export");
     const headers = ["Title", "Status", "Due Date", "Due Time", "Assignee", "Associated Objects", "Description"];
-    const rows = viewTasks.map(t => [
+    const rows = source.map(t => [
       `"${(t.title || "").replace(/"/g, '""')}"`,
       `"${t.status || "pending"}"`,
       `"${t.due_date || ""}"`,
@@ -1038,7 +1127,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
               <tbody className="[&>tr>td]:h-11 [&>tr>td]:border-b [&>tr>td]:border-line [&>tr>td]:py-0">
                 {paginatedTasks.map(task => {
-                  const isCompleted = task.status === "completed" || task.completed === true;
+                  const isCompleted = isTaskDone(task);
                   const isSelected = selectedTaskIds.includes(task.id);
                   const isOverdue = task.due_date && task.due_date < todayStr && !isCompleted;
                   const isDueToday = task.due_date && task.due_date === todayStr && !isCompleted;
@@ -1249,7 +1338,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       {/* Pagination */}
       <div className="flex shrink-0 select-none items-center justify-between border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
         <span className="tabular-nums">
-          {filteredTasks.length} {filteredTasks.length === 1 ? "task" : "tasks"}
+          {totalTasks.toLocaleString()} {totalTasks === 1 ? "task" : "tasks"}
           {olderTasks && ` · newest ${olderTasks.shown.toLocaleString()}${olderTasks.total ? ` of ${olderTasks.total.toLocaleString()}` : ""} loaded`}
         </span>
         <div className="flex items-center gap-3">

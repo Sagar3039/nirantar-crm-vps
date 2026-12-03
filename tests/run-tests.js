@@ -37,6 +37,8 @@ const waveFiles = [
   'merge-field-picker.test.js',
   'contact-list-parity.test.js',
   'contacts-backend.test.js',
+  // Contact filters (GoHighLevel drawer) and custom field types: browser model in step with the server's SQL builder.
+  'contact-filters.test.js',
   'tenancy-backend.test.js',
   'sub-account-create.test.js',
   'timezone-region.test.js',
@@ -55,6 +57,7 @@ const waveFiles = [
   'conversations-backend.test.js',
   'phone-system.test.js',
   'opportunities-backend.test.js',
+  'crm-basics-models.test.js',
   'calendars-backend.test.js',
   'sites-backend.test.js',
   'marketing-backend.test.js',
@@ -76,6 +79,10 @@ const waveFiles = [
   'conversation-number.test.js',
   'conversation-inbox-window.test.js',
   'conversations-channels.test.js',
+  // Inbox UX: opens on Unread, Filters drawer rules, contact header lines (owner requests 5-8)
+  'conversation-inbox-ux.test.js',
+  // GHL Conversations parity: internal comment @mentions, Mention filter (docs/vps/PARITY_CONVERSATIONS.md)
+  'conversation-parity.test.js',
   'message-info.test.js',
   'sites-model.test.js',
   'growth-reporting.test.js',
@@ -124,6 +131,8 @@ const waveFiles = [
   'pipelines-sweep.test.js',
   'calendars-sweep.test.js',
   'last-activity.test.js',
+  // Sub-account switcher: the same section in the other sub-account (record ids dropped, fallback to its dashboard).
+  'sub-account-switch-path.test.js',
   // Settings > Audit Logs: filter model, time formatting, before / after rows, record links, the browser write stamp.
   'audit-logs.test.js',
   // Media Storage rebuild (GoHighLevel layout): sorting, filters, folders / breadcrumbs, duplicate names, uploads.

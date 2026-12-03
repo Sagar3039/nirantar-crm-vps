@@ -5,11 +5,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { canUndoBulkDelete, recycleBinPath } from "@/lib/recycleBinModel";
-import { collection, deleteDoc, doc, getDocs, limit as fsLimit, query, where } from "firebase/firestore";
-import { accountOnVps, vpsDelete, vpsRequest } from "@/lib/vpsRecords";
+import { vpsDelete } from "@/lib/vpsRecords";
 import { isPgJobId } from "@/lib/pgJobs";
-import { db } from "@/lib/firebase";
-import { controlBulkAction } from "@/lib/bulkMessagingApi";
+import { controlBulkAction, listBulkRecipients } from "@/lib/bulkMessagingApi";
 import { canEditSchedule, canPause, canResume, canRunNow, describeDelivery } from "@/lib/bulkMessagingModel";
 import { buildSchedulePayload, describeSchedule, scheduleToForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
 import { useBulkActions, useBulkActionBatches, isLocalBulkAction, requestLocalCancel, useMyRunningBulkActions } from "@/lib/bulkActions";
@@ -142,8 +140,18 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
           return;
         }
       }
+      if (op === "retry_failed") {
+        const n = Number(view.stats?.failed) || 0;
+        const ok = await confirmAction({
+          title: `Retry the failed ${isMessaging(view) ? "messages" : "items"} of "${view.title}"?`,
+          description: `${n ? `${n.toLocaleString("en-US")} failed. ` : ""}They are sent again now. Messages whose send was cut off (they may have arrived) and skipped contacts (Do Not Disturb, opt-out, no number) are not sent again.`,
+          confirmText: "Retry Failed",
+          cancelText: "Not Now",
+        });
+        if (!ok) return;
+      }
       const res = await controlBulkAction(accountId, view.id, op);
-      toast.success({ cancel: res?.stopping ? "Stopping after the current batch…" : "Cancelled.", pause: "Paused.", resume: "Resumed.", run_now: "The next batch starts within a minute." }[op]);
+      toast.success({ cancel: res?.stopping ? "Stopping after the current batch…" : "Cancelled.", pause: "Paused.", resume: "Resumed.", run_now: "The next batch starts within a minute.", retry_failed: "The failed ones are being sent again." }[op]);
     } catch (err) {
       toast.error(err?.message || "That did not work. Try again.");
     } finally {
@@ -154,11 +162,9 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
   const remove = async (view) => {
     if (!(await confirmAction({ title: `Remove "${view.title}" from the log?`, description: "Only this history entry is removed. Nothing it did is undone, and its audit-log entries stay.", confirmText: "Remove" }))) return;
     try {
-      if (accountOnVps(accountId)) {
-        // VPS: browser-run records are account records; server jobs stay in the job history
-        if (isPgJobId(view.id)) { toast.info("Server jobs stay in the history on the new servers."); return; }
-        await vpsDelete(accountId, "BulkAction", view.id);
-      } else await deleteDoc(doc(db, "BulkAction", view.id));
+      // browser-run records are account records; server jobs stay in the job history
+      if (isPgJobId(view.id)) { toast.info("Server jobs stay in the history on the new servers."); return; }
+      await vpsDelete(accountId, "BulkAction", view.id);
       if (selectedId === view.id) setSelectedId(null);
       toast.success("Removed from the log.");
     } catch (err) {
@@ -481,23 +487,32 @@ function ParamRows({ view }) {
 function Recipients({ view, accountId }) {
   const [rows, setRows] = useState(null);
   const [filter, setFilter] = useState("all");
+  // the server filters (every recipient, not only the first 500), pages of 500 and counts per status
+  const [page, setPage] = useState({ next: null, counts: null, loadingMore: false });
+  const done = view.stats?.processed;
+  const job = useMemo(() => ({ id: view.id, type: view.type }), [view.id, view.type]);
   useEffect(() => {
     let alive = true;
-    setRows(null);
-    if (accountOnVps(accountId)) {
-      // VPS: the job's recipient rows (bulk email: server/src/email/routes.js; SMS / WhatsApp: server/src/conversations/bulk.js)
-      const kind = view.type === "send_email" ? "email" : "messaging";
-      vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/${kind}/bulk/${encodeURIComponent(view.id)}/recipients`)
-        .then((r) => { if (alive) setRows(r.recipients || []); })
-        .catch(() => { if (alive) setRows([]); });
-      return () => { alive = false; };
-    }
-    getDocs(query(collection(db, "CampaignRecipient"), where("sub_account_id", "==", accountId), where("campaign_id", "==", view.id), fsLimit(500)))
-      .then((snap) => { if (alive) setRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); })
+    // the job's recipient rows (bulk email: server/src/email/routes.js; SMS / WhatsApp: server/src/conversations/bulk.js)
+    listBulkRecipients(accountId, job, { status: filter === "all" ? "" : filter })
+      .then((r) => { if (alive) { setRows(r.recipients || []); setPage({ next: r.next || null, counts: r.counts || null, loadingMore: false }); } })
       .catch(() => { if (alive) setRows([]); });
     return () => { alive = false; };
-  }, [view.id, accountId]);
-  const list = (rows || []).filter((r) => filter === "all" || (filter === "sent" ? r.status === "sent" : filter === "failed" ? r.status === "failed" || r.delivery_status === "undelivered" || r.bounced === true : r.status === filter));
+  }, [accountId, job, filter, done]);
+  const loadMore = async () => {
+    if (!page.next) return;
+    setPage((p) => ({ ...p, loadingMore: true }));
+    try {
+      const r = await listBulkRecipients(accountId, job, { status: filter === "all" ? "" : filter, after: page.next });
+      setRows((cur) => [...(cur || []), ...(r.recipients || [])]);
+      setPage((p) => ({ ...p, next: r.next || null, loadingMore: false }));
+    } catch {
+      setPage((p) => ({ ...p, loadingMore: false }));
+    }
+  };
+  const list = rows || [];
+  const filters = ["all", "sent", "failed", "skipped", "pending"];
+  const countOf = (f) => (page.counts ? (f === "all" ? page.counts.total : page.counts[f]) : null);
   const download = () => {
     const lines = [["Contact", "Phone", "Email", "Status", "Delivery", "Opened", "Clicked", "Replied", "Reason"]];
     for (const r of rows || []) lines.push([r.contact_name || "", r.phone || "", r.email || "", r.status || "", r.delivery_status || (r.delivered ? "delivered" : ""), r.opened ? "yes" : "", r.clicked ? "yes" : "", r.replied ? "yes" : "", r.error || ""]);
@@ -508,8 +523,10 @@ function Recipients({ view, accountId }) {
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-[13px] font-semibold text-ink">Recipients</h3>
         <div className="flex items-center gap-1">
-          {["all", "sent", "failed", "skipped"].map((f) => (
-            <button key={f} type="button" onClick={() => setFilter(f)} className={cn("rounded-md px-2 py-0.5 text-[11.5px] capitalize", filter === f ? "bg-surface-4 text-ink" : "text-ink-3 hover:bg-surface-3")}>{f}</button>
+          {filters.map((f) => (
+            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={cn("rounded-md px-2 py-0.5 text-[11.5px] capitalize", filter === f ? "bg-surface-4 text-ink" : "text-ink-3 hover:bg-surface-3")}>
+              {f}{countOf(f) !== null && countOf(f) !== undefined ? <span className="ml-1 tabular-nums text-ink-4">{Number(countOf(f)).toLocaleString("en-US")}</span> : null}
+            </button>
           ))}
           <Button variant="ghost" size="sm" onClick={download} disabled={!rows?.length}><Download aria-hidden="true" className="!h-3.5 !w-3.5" /> CSV</Button>
         </div>
@@ -526,16 +543,23 @@ function Recipients({ view, accountId }) {
                 <tr key={r.id}>
                   <td className="px-3 py-1.5 text-ink">{r.contact_name || "—"}<span className="block text-[11px] text-ink-3">{r.phone || r.email || ""}</span></td>
                   <td className="px-3 py-1.5 capitalize text-ink-2">{r.delivery_status || r.status}{r.replied ? " · replied" : r.clicked ? " · clicked" : r.opened ? " · opened" : ""}</td>
-                  <td className="px-3 py-1.5 text-[11.5px] text-ink-3">{r.error || ""}</td>
+                  <td className="px-3 py-1.5 text-[11.5px] text-ink-3">{r.reason || r.error || ""}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>
+      {page.next && (
+        <Button variant="ghost" size="sm" onClick={loadMore} disabled={page.loadingMore}>{page.loadingMore ? "Loading…" : "Show more recipients"}</Button>
+      )}
     </section>
   );
 }
+
+/** A finished (or paused) bulk message on the VPS with failed recipients can send those again (GoHighLevel "Retry failed"). */
+const canRetryFailed = (view, accountId) => Boolean(accountId) && isPgJobId(view.id) && isMessaging(view)
+  && ["completed_with_errors", "failed", "paused"].includes(view.status) && Number(view.stats?.failed) > 0;
 
 /** Everything about one run: counters, progress, timing, who, inputs, problems, recipients, audit-log entries. */
 export function BulkActionDrawer({ view, accountId, busy, onClose, onControl, onDownload, onAudit }) {
@@ -612,6 +636,13 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
         </section>
 
         <ParamRows view={view} />
+
+        {canRetryFailed(view, accountId) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "retry_failed")}><RotateCcw aria-hidden="true" /> Retry Failed</Button>
+            <span className="text-[12px] text-ink-3">{Number(view.stats?.failed || 0).toLocaleString("en-US")} failed{view.raw?.params?.retries ? ` · retried ${view.raw.params.retries}×` : ""}</span>
+          </div>
+        )}
 
         {view.lastError && (
           <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-[12.5px] text-red-300">{view.lastError}</p>

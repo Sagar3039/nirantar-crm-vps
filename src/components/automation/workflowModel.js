@@ -21,9 +21,11 @@ import { EXTRA_TRIGGER_GROUPS, MAX_SCHEDULE_CONTACTS, REPLY_INTENTS } from "./ca
 
 export const CONTACT_STATUSES = ["lead", "prospect", "customer", "churned", "unqualified"];
 export const OPPORTUNITY_STATUSES = ["open", "won", "lost", "abandoned"];
-export const APPOINTMENT_STATUSES = ["scheduled", "confirmed", "rescheduled", "completed", "cancelled", "no_show"];
+// "showed" / "invalid": set on the Calendars page (GHL statuses); conditions and the status trigger can test them.
+export const APPOINTMENT_STATUSES = ["scheduled", "confirmed", "rescheduled", "completed", "showed", "cancelled", "no_show", "invalid"];
 /** Statuses a workflow step can set ("rescheduled" needs a new time, so only the trigger offers it). */
-export const SETTABLE_APPOINTMENT_STATUSES = APPOINTMENT_STATUSES.filter((st) => st !== "rescheduled");
+// What the "Update appointment status" step may write (the Firebase runner knows only these; the VPS accepts the same).
+export const SETTABLE_APPOINTMENT_STATUSES = APPOINTMENT_STATUSES.filter((st) => !["rescheduled", "showed", "invalid"].includes(st));
 /** Channels a contact can reply on (engine.REPLY_CHANNELS): "Customer replied", Wait for reply, Goal "replied". */
 export const MESSAGE_CHANNELS = ["sms", "whatsapp", "email", "live_chat", "facebook", "instagram"];
 export const REPLY_CHANNEL_OPTIONS = [

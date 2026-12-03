@@ -13,6 +13,7 @@ import { InputError, parseContactInput, parseCompanyInput, contactDoc, companyDo
 import { isId, newId } from "./lib/ids.js";
 import * as contacts from "./repo/contacts.js";
 import * as companies from "./repo/companies.js";
+import { parseConditions, resolveFilters, specFilters } from "./repo/contactQuery.js";
 import { tenancyRoutes } from "./routes/tenancy.js";
 import { workflowRoutes, workflowHookRoutes } from "./workflows/routes.js";
 import * as jobs from "./repo/jobs.js";
@@ -52,6 +53,8 @@ import { recordRoutes, recordDoc } from "./records/routes.js";
 import { supportRoutes } from "./support/index.js";
 import { opportunityHistoryRoutes } from "./records/opportunityHistory.js";
 import { activityRoutes } from "./records/activities.js";
+import { taskRoutes } from "./records/tasks.js";
+import { assigneeRoutes } from "./records/assignees.js";
 import { conversationStatsRoutes } from "./records/conversationStats.js";
 import { conversationEmailRoutes } from "./records/conversationEmail.js";
 import { countdownTimerPublicRoutes } from "./records/countdownTimer.js";
@@ -107,6 +110,8 @@ export function filtersFromQuery(q = {}) {
     createdAfter: q.created_after || null,
     createdBefore: q.created_before || null,
     deleteActionId: q.bulk_action_id || null,
+    conditions: parseConditions(q.conditions),
+    listConditions: parseConditions(q.list_conditions),
   };
 }
 
@@ -321,6 +326,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     storageUsageRoutes(api, { pool, guard, HttpError }); // storage usage numbers (src/files/usage.js)
     marketingExtrasRoutes(api, { pool, guard, HttpError }); // affiliates: referral counts (src/records/marketingExtras.js)
     activityRoutes(api, { pool, guard, HttpError }); // tasks / notes / timeline entries the browser writes (src/records/activities.js)
+    assigneeRoutes(api, { pool, guard }); // who can own / follow records (crmListAssignees on the VPS)
+    taskRoutes(api, { pool, guard, HttpError }); // the Tasks tab: server filters / paging, bulk complete / delete (src/records/tasks.js)
     contactExtraRoutes(api, { pool, guard, HttpError }); // contact Payments tab, activity feed, contact lookup by keys (src/records/contactExtras.js)
     opportunityHistoryRoutes(api, { pool, guard, HttpError }); // Forecast tab stage history (src/records/opportunityHistory.js)
     scoringRoutes(api, { pool, guard, HttpError }); // "Recompute scores" job (src/scoring/index.js)
@@ -328,11 +335,13 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     recordRoutes(api, { pool, guard, HttpError }); // smart lists, SMS templates, snippets, workflow folders, tasks, ... (src/records)
 
     /* contacts */
+    /** Filters of a request body (bulk actions): the GET names + conditions, list_id (a saved smart list), tz. */
+    const resolvedBodyFilters = (ctx, f) => resolveFilters(pool, ctx.accountId, bodyFilters(f), { listId: f?.list_id || null, tz: f?.tz });
     api.get("/accounts/:accountId/contacts", async (req) => {
       const ctx = await guard(req, req.params.accountId, VIEW);
       const q = req.query || {};
       const r = await contacts.listContacts(pool, ctx.accountId, {
-        filters: filtersFromQuery(q),
+        filters: await resolveFilters(pool, ctx.accountId, filtersFromQuery(q), { listId: q.list_id || null, tz: q.tz }),
         sort: q.sort || "created_date",
         direction: q.direction || "desc",
         limit: q.limit,
@@ -345,7 +354,141 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
 
     api.get("/accounts/:accountId/contacts/count", async (req) => {
       const ctx = await guard(req, req.params.accountId, VIEW);
-      return { total: await contacts.countContacts(pool, ctx.accountId, filtersFromQuery(req.query), { onlyAssignedUid: ctx.onlyAssignedUid }) };
+      const q = req.query || {};
+      const f = await resolveFilters(pool, ctx.accountId, filtersFromQuery(q), { listId: q.list_id || null, tz: q.tz });
+      return { total: await contacts.countContacts(pool, ctx.accountId, f, { onlyAssignedUid: ctx.onlyAssignedUid }) };
+    });
+
+    /**
+     * The list with filters too large for a query string: body { filters (the GET names + conditions, list_id, tz),
+     * sort, direction, limit, cursor, total }. Same answer as GET /contacts.
+     */
+    api.post("/accounts/:accountId/contacts/list", async (req) => {
+      const ctx = await guard(req, req.params.accountId, VIEW);
+      const b = req.body || {};
+      const raw = b.filters && typeof b.filters === "object" ? b.filters : {};
+      const filters = await resolveFilters(pool, ctx.accountId, filtersFromQuery(raw), { listId: raw.list_id || null, tz: raw.tz });
+      const r = await contacts.listContacts(pool, ctx.accountId, {
+        filters, sort: b.sort || "created_date", direction: b.direction || "desc", limit: b.limit, cursor: b.cursor || null, withTotal: b.total === true, onlyAssignedUid: ctx.onlyAssignedUid,
+      });
+      return { contacts: r.rows.map(contactDoc), nextCursor: r.nextCursor, ...(r.total !== undefined ? { total: r.total } : {}) };
+    });
+
+    /**
+     * contactsQuery on the VPS (functions/src/contacts/query.js actions, src/lib/contactsServer.js), answered with SQL:
+     *   ids    { spec }                       -> { total, ids }            (select all; at most 300,000)
+     *   rows   { spec, offset, limit } | ids  -> { total, rows, next }     (compact contacts, 10,000 a call)
+     *   full   { spec, offset, limit } | ids  -> { total, contacts, next } (export, 1,000 a call)
+     *   page   { spec, page, pageSize }       -> { total, page, contacts }
+     *   counts { lists: [id], specs: [spec] } -> { total, lists, specs }
+     *   facets                                -> { total, tags, sources }
+ *   duplicates { limit }                  -> { total, groups: [{ key, reason, size, contacts }] }
+     *   warm                                  -> { ready, total }
+     */
+    const COMPACT = ["first_name", "last_name", "name", "full_name", "email", "phone", "company", "business_name", "job_title", "status", "source", "tags", "dnd", "dnd_settings", "assigned_to", "website", "city", "state", "country", "created_date", "sub_account_id"];
+    const compact = (doc) => {
+      const out = { id: doc.id };
+      for (const f of COMPACT) if (doc[f] !== undefined && doc[f] !== null && doc[f] !== "" && !(Array.isArray(doc[f]) && !doc[f].length)) out[f] = doc[f];
+      return out;
+    };
+    const intIn = (v, min, max, def) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def; };
+    api.post("/accounts/:accountId/contacts/query", async (req) => {
+      const ctx = await guard(req, req.params.accountId, VIEW);
+      const d = req.body || {};
+      const only = ctx.onlyAssignedUid;
+      const resolved = async (spec) => {
+        const s = specFilters(spec);
+        if (s.none) return null;
+        return { ...s, filters: await resolveFilters(pool, ctx.accountId, s.filters, { listId: s.listId, tz: s.tz ?? d.tz }) };
+      };
+      const count = async (r) => (r ? contacts.countContacts(pool, ctx.accountId, r.filters, { onlyAssignedUid: only }) : 0);
+      const read = (r, opts) => (r ? contacts.queryContacts(pool, ctx.accountId, { filters: r.filters, sort: r.sort, direction: r.direction, onlyAssignedUid: only, ...opts }) : []);
+      if (d.action === "warm") return { ready: true, total: await contacts.countContacts(pool, ctx.accountId, {}, { onlyAssignedUid: only }) };
+      if ((d.action === "rows" || d.action === "full") && Array.isArray(d.ids)) {
+        const ids = idList(d.ids, "ids", d.action === "full" ? 1000 : 10000);
+        const rows = await contacts.queryContacts(pool, ctx.accountId, { filters: { ids }, limit: ids.length, onlyAssignedUid: only });
+        const byId = new Map(rows.map((r) => [r.id, contactDoc(r)]));
+        const docs = ids.map((id) => byId.get(id)).filter(Boolean);
+        return d.action === "full" ? { total: docs.length, contacts: docs, next: null } : { total: docs.length, rows: docs.map(compact), next: null };
+      }
+      switch (d.action) {
+        case "ids": {
+          const r = await resolved(d.spec);
+          const rows = await read(r, { idsOnly: true, limit: 300000 });
+          return { total: r ? (rows.length < 300000 ? rows.length : await count(r)) : 0, ids: rows.map((x) => x.id) };
+        }
+        case "rows": case "full": {
+          const r = await resolved(d.spec);
+          const max = d.action === "full" ? 1000 : 10000;
+          const offset = intIn(d.offset, 0, 10_000_000, 0);
+          const limit = intIn(d.limit, 1, max, max);
+          const [total, rows] = await Promise.all([count(r), read(r, { offset, limit })]);
+          const next = offset + rows.length < total && rows.length ? offset + rows.length : null;
+          const docs = rows.map(contactDoc);
+          return d.action === "full" ? { total, contacts: docs, next } : { total, rows: docs.map(compact), next };
+        }
+        case "page": {
+          const r = await resolved(d.spec);
+          const size = intIn(d.pageSize, 1, 100, 20);
+          const total = await count(r);
+          const page = intIn(d.page, 1, Math.max(1, Math.ceil(total / size)), 1);
+          return { total, page, contacts: (await read(r, { offset: (page - 1) * size, limit: size })).map(contactDoc) };
+        }
+        case "counts": {
+          const lists = {};
+          for (const id of (Array.isArray(d.lists) ? d.lists : []).slice(0, 100).map(String)) {
+            try {
+              lists[id] = await count(await resolved({ listId: id }));
+            } catch (err) {
+              if (err?.code !== "not-found") throw err;
+            }
+          }
+          const specs = [];
+          for (const s of (Array.isArray(d.specs) ? d.specs : []).slice(0, 20)) specs.push(await count(await resolved(s)));
+          return { total: await contacts.countContacts(pool, ctx.accountId, {}, { onlyAssignedUid: only }), lists, specs };
+        }
+        case "duplicates": {
+          // Contacts sharing an email or a phone (last 10 digits), joined into groups; the largest first.
+          const onlySql = only ? " AND assigned_to = $2" : "";
+          const args = only ? [ctx.accountId, only] : [ctx.accountId];
+          const [byEmail, byPhone] = await Promise.all([
+            pool.query(`SELECT array_agg(id ORDER BY created_at, id) AS ids FROM contacts WHERE sub_account_id = $1 AND deleted_at IS NULL AND coalesce(email_key, '') <> ''${onlySql} GROUP BY email_key HAVING count(*) > 1 LIMIT 20000`, args),
+            pool.query(`SELECT array_agg(id ORDER BY created_at, id) AS ids FROM contacts WHERE sub_account_id = $1 AND deleted_at IS NULL AND length(coalesce(phone_tail, '')) >= 7${onlySql} GROUP BY phone_tail HAVING count(*) > 1 LIMIT 20000`, args),
+          ]);
+          const parent = new Map();
+          const reasons = new Map();
+          const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+          const join = (rows, kind) => {
+            for (const { ids } of rows) {
+              for (const id of ids) { if (!parent.has(id)) parent.set(id, id); if (!reasons.has(id)) reasons.set(id, new Set()); reasons.get(id).add(kind); }
+              for (const id of ids.slice(1)) { const a = find(ids[0]); const b = find(id); if (a !== b) parent.set(b, a); }
+            }
+          };
+          join(byEmail.rows, "email");
+          join(byPhone.rows, "phone");
+          const groups = new Map();
+          for (const id of parent.keys()) { const r = find(id); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(id); }
+          const all = [...groups.entries()].filter(([, ids]) => ids.length > 1).sort((x, y) => y[1].length - x[1].length);
+          const shown = all.slice(0, intIn(d.limit, 1, 200, 100));
+          const wanted = shown.flatMap(([, ids]) => ids.slice(0, 20));
+          const docs = new Map((wanted.length ? await contacts.queryContacts(pool, ctx.accountId, { filters: { ids: wanted }, sort: "created_date", direction: "asc", limit: wanted.length, onlyAssignedUid: only }) : []).map((r) => [r.id, contactDoc(r)]));
+          return {
+            total: all.length,
+            groups: shown.map(([key, ids]) => {
+              const kinds = new Set(ids.flatMap((id) => [...(reasons.get(id) || [])]));
+              const reason = kinds.has("email") && kinds.has("phone") ? "Same email and phone" : kinds.has("email") ? "Same email" : "Same phone";
+              const list = ids.map((id) => docs.get(id)).filter(Boolean).sort((x, y) => String(x.created_date || "").localeCompare(String(y.created_date || "")));
+              return { key, reason, size: ids.length, contacts: list };
+            }).filter((g) => g.contacts.length > 1),
+          };
+        }
+        case "facets": {
+          const [total, f] = await Promise.all([contacts.countContacts(pool, ctx.accountId, {}, { onlyAssignedUid: only }), contacts.contactFacets(pool, ctx.accountId, { onlyAssignedUid: only })]);
+          return { total, ...f };
+        }
+        default:
+          throw new InputError("Unknown action.");
+      }
     });
 
     api.get("/accounts/:accountId/contacts/search", async (req) => {
@@ -410,7 +553,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     api.post("/accounts/:accountId/contacts/bulk/tags", async (req) => {
       const b = req.body || {};
       const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "edit", boxes: [["contacts", "bulk_actions", "run bulk actions"]] });
-      const selection = b.ids ? { ids: idList(b.ids) } : { filters: bodyFilters(b.filters) };
+      const selection = b.ids ? { ids: idList(b.ids) } : { filters: await resolvedBodyFilters(ctx, b.filters) };
       const actor = { ...ctx.actor, source: "bulk" };
       const r = await contacts.bulkTags((fn) => withTx(pool, actor, fn), pool, ctx.accountId, { op: b.op, tags: b.tags, selection, onlyAssignedUid: ctx.onlyAssignedUid, actorUid: ctx.uid });
       return r;
@@ -631,9 +774,9 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       if (schedule.mode === "scheduled" && !Number.isNaN(Date.parse(schedule.start_at))) return new Date(schedule.start_at).toISOString();
       throw new InputError("Sending in batches (drip) is not available for this sub-account yet. Run it now or at one time.");
     };
-    const selectionItems = (ctx, b) => {
+    const selectionItems = async (ctx, b) => {
       if (b.ids) return { ids: idList(b.ids, "ids", MAX_JOB_IDS) };
-      const { sql, p } = contacts.whereFor(ctx.accountId, bodyFilters(b.filters), undefined, { onlyAssignedUid: ctx.onlyAssignedUid });
+      const { sql, p } = contacts.whereFor(ctx.accountId, await resolvedBodyFilters(ctx, b.filters), undefined, { onlyAssignedUid: ctx.onlyAssignedUid });
       return { sql: `SELECT c.id FROM contacts c WHERE ${sql}`, values: p.values };
     };
     const created = (reply, job) => reply.code(201).send({ actionId: job.id, total: job.total, title: job.title, status: job.status, job: jobs.jobDoc(job) });
@@ -669,8 +812,9 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       if (ctx.onlyAssignedUid) params.only_assigned_uid = ctx.onlyAssignedUid;
       params.op = b.op;
       if (b.origin) params.origin = String(b.origin).slice(0, 40);
+      const items = await selectionItems(ctx, b);
       const job = await jobTx(ctx, async (db) => {
-        const j = await jobs.createJob(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, type: def[0], title, params, createdBy: creator(ctx), items: selectionItems(ctx, b), runAfter });
+        const j = await jobs.createJob(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, type: def[0], title, params, createdBy: creator(ctx), items, runAfter });
         return runAfter && j.status === "queued" ? (await db.query("UPDATE jobs SET status = 'scheduled' WHERE id = $1 RETURNING *", [j.id])).rows[0] : j;
       });
       return created(reply, job);

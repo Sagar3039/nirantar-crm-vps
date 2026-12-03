@@ -9,7 +9,7 @@ const daysAgo = (n) => new Date(NOW - n * 86400000).toISOString();
 
 describe('smart list conditions', () => {
   const catalog = S.buildFieldCatalog([{ id: 'cf1', field_name: 'Plan', field_type: 'text' }, { id: 'cf2', field_name: 'Score', field_type: 'number' }]);
-  const ann = { id: 'a', first_name: 'Ann', email: 'ann@x.com', phone: '', status: 'lead', tags: ['VIP', 'Dental'], created_date: daysAgo(3), last_contacted: daysAgo(40), custom_fields: { cf1: 'Gold', cf2: 7 } };
+  const ann = { id: 'a', first_name: 'Ann', email: 'ann@x.com', phone: '', status: 'lead', tags: ['VIP', 'Dental'], created_date: daysAgo(3), last_activity_at: daysAgo(40), custom_fields: { cf1: 'Gold', cf2: 7 } };
   const bob = { id: 'b', first_name: 'Bob', email: '', phone: '555', status: 'customer', tags: [], created_date: daysAgo(90), custom_fields: { Plan: 'Silver' } };
 
   it('evaluates text, select and empty operators', () => {

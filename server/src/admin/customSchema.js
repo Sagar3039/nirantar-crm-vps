@@ -3,7 +3,8 @@
  * vendor/customSchemaService.cjs and run on the Firestore-shaped store of ./snapshotStore.js):
  *
  *   customSchema({ accountId, action, id?, data?, source? })
- *     save_field    { field_name, object_type, folder, field_type, options }  -> { record }   (custom_field_defs)
+ *     save_field    { field_name, object_type, folder, field_type, options, placeholder, description, default_value,
+ *                   required, currency, accept, max_files }                  -> { record }   (custom_field_defs)
  *     save_folder   { name, object_type }                                     -> { record }   (custom_field_folders)
  *     seed_defaults the default fields and folders, when the sub-account has none  -> { fields, folders }
  *     save_value    custom values (accounts.saveCustomValue, explicit audit entries)
@@ -27,6 +28,7 @@ import { isId } from "../lib/ids.js";
 import { snapshotStore } from "./snapshotStore.js";
 import { fail, requireAccountAccess, isAdminOf, isPlatformAdmin, isAgencyOwnerOf, actorOf } from "./people.js";
 import { checkPermission } from "../auth/permissions.js";
+import { cleanFieldConfig } from "./vendor/customFieldTypes.js";
 
 const require = createRequire(import.meta.url);
 const { createCustomSchemaService, SchemaError } = require("./vendor/customSchemaService.cjs");
@@ -95,7 +97,9 @@ export function createCustomSchema({ pool, accounts = null, now = () => Date.now
     const stamp = model.stampFields(actor, new Date(now()));
     try {
       switch (action) {
-        case "save_field": return { record: await svc.saveField({ accountId: c.accountId, id, input: data.data, stamp }) };
+        // The field's other settings (placeholder, description, default value, required, currency, files) are saved in
+        // the same transaction: the vendored service writes `stamp` with the record.
+        case "save_field": return { record: await svc.saveField({ accountId: c.accountId, id, input: data.data, stamp: { ...stamp, ...cleanFieldConfig(isObj(data.data) ? data.data : {}) } }) };
         case "save_folder": return { record: await svc.saveFolder({ accountId: c.accountId, id, input: data.data }) };
         default: return await svc.seedDefaults({ accountId: c.accountId, folders: c.admin, stamp });
       }

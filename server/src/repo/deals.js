@@ -271,7 +271,8 @@ export function whereForDeals(accountId, filters = {}, p = params(), { restrictU
   }
   if (stages?.length && (filters.stageId || filters.staleOnly)) {
     const { col, ids } = stageColumn(stages, p);
-    if (filters.stageId) conds.push(`${col} = ${p.add(String(filters.stageId))}`);
+    // one stage, or several (stage_id=a,b: the board's Stage filter)
+    if (filters.stageId) conds.push(`${col} = ANY(${p.add(String(filters.stageId).split(",").map((s) => s.trim()).filter(Boolean))}::text[])`);
     if (filters.staleOnly) {
       const rots = stageRots(stages, p);
       conds.push(`d.status = 'open' AND (${rots}::int[])[array_position(${ids}::text[], ${col})] IS NOT NULL

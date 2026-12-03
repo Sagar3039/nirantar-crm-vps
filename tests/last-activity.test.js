@@ -26,11 +26,11 @@ describe('the Last Activity value', () => {
   it('reads last_activity_at first', () => {
     assert.equal(LA.lastActivityOf({ last_activity_at: ago(HOUR), last_activity: ago(MIN), last_contacted: ago(MIN) }, NOW), ago(HOUR));
   });
-  it('falls back to the newest legacy field for older contacts', () => {
-    assert.equal(LA.lastActivityOf({ last_activity: ago(2 * DAY), last_contacted: ago(DAY), created_date: ago(30 * DAY) }, NOW), ago(DAY));
-    assert.equal(LA.lastActivityOf({ last_activity: ago(DAY) }, NOW), ago(DAY));
+  it('never falls back to the legacy fields: only messages and calls (the server field) count', () => {
+    assert.equal(LA.lastActivityOf({ last_activity: ago(2 * DAY), last_contacted: ago(DAY), created_date: ago(30 * DAY) }, NOW), null);
+    assert.equal(LA.lastActivityOf({ last_activity: ago(DAY) }, NOW), null, 'an imported file column "Last Activity"');
   });
-  it('ignores last_contacted when it is only the creation stamp, and never uses updated_at', () => {
+  it('a new or imported contact is blank: never the created or updated time', () => {
     const created = ago(5 * DAY);
     assert.equal(LA.lastActivityOf({ last_contacted: created, created_date: created, updated_at: ago(MIN) }, NOW), null);
     assert.equal(LA.lastActivityOf({ updated_at: ago(MIN), updated_date: ago(MIN) }, NOW), null);
@@ -52,19 +52,19 @@ describe('the Last Activity value', () => {
 
 describe('sorting by Last Activity', () => {
   const a = { id: 'a', last_activity_at: ago(3 * HOUR) };
-  const b = { id: 'b', last_activity: ago(DAY) }; // legacy
+  const b = { id: 'b', last_activity: ago(DAY) }; // legacy: not activity any more
   const c = { id: 'c', last_activity_at: ago(MIN) };
   const never = { id: 'n', created_date: ago(DAY), last_contacted: ago(DAY) }; // creation stamp only
   const edited = { id: 'e', updated_at: ago(MIN) };
   const list = [never, a, edited, b, c];
   const ids = (l) => l.map((x) => x.id).join('');
   it('newest first / oldest first, never-active contacts last either way (sub-account table comparator)', () => {
-    assert.equal(ids([...list].sort((x, y) => C.compareByLastActivity(x, y, 'desc'))), 'cabne');
-    assert.equal(ids([...list].sort((x, y) => C.compareByLastActivity(x, y, 'asc'))), 'bacne');
+    assert.equal(ids([...list].sort((x, y) => C.compareByLastActivity(x, y, 'desc'))), 'caneb');
+    assert.equal(ids([...list].sort((x, y) => C.compareByLastActivity(x, y, 'asc'))), 'acneb');
   });
   it('the agency table sort agrees', () => {
-    assert.equal(ids(C.sortContacts(list, 'last_activity', 'desc')), 'cabne');
-    assert.equal(ids(C.sortContacts(list, 'last_activity_at', 'asc')), 'bacne');
+    assert.equal(ids(C.sortContacts(list, 'last_activity', 'desc')), 'caneb');
+    assert.equal(ids(C.sortContacts(list, 'last_activity_at', 'asc')), 'acneb');
   });
 });
 
@@ -87,16 +87,20 @@ describe('display: relative time, full date on hover in the viewer\'s zone', () 
     assert.equal(LA.lastActivityTypeLabel('email_outbound'), 'Email sent');
     assert.equal(LA.lastActivityTypeLabel('chat_inbound'), 'Website chat received');
     assert.equal(LA.lastActivityTypeLabel('call_outbound'), 'Outgoing call');
+    assert.equal(LA.lastActivityTypeLabel('call_missed'), 'Missed call');
+    assert.equal(LA.lastActivityTypeLabel('voicemail'), 'Voicemail');
+    assert.equal(LA.lastActivityTypeLabel('whatsapp_inbound'), 'WhatsApp received');
+    assert.equal(LA.lastActivityTypeLabel('gmb_inbound'), 'Google Business message received');
     assert.equal(LA.lastActivityTypeLabel('note'), 'Note added');
     assert.equal(LA.lastActivityTypeLabel('form'), 'Form submitted');
     assert.equal(LA.lastActivityTypeLabel(''), '');
     assert.equal(LA.lastActivityTypeLabel('whatever'), '');
   });
-  it('builds the cell: relative text, title = full date + kind; legacy values have no kind', () => {
+  it('builds the cell: relative text, title = full date + kind; legacy values show blank', () => {
     const d = LA.lastActivityDisplay({ last_activity_at: ago(2 * HOUR), last_activity_type: 'sms_inbound' }, { now: NOW, formatFull: (v) => `FULL(${v})` });
     assert.deepEqual([d.relative, d.title, d.typeLabel, d.ms], ['2 hours ago', `FULL(${ago(2 * HOUR)}) · SMS received`, 'SMS received', NOW - 2 * HOUR]);
     const legacy = LA.lastActivityDisplay({ last_activity: ago(DAY + HOUR), last_activity_type: 'note' }, { now: NOW, formatFull: () => 'X' });
-    assert.deepEqual([legacy.relative, legacy.title, legacy.type], ['yesterday', 'X', '']);
+    assert.deepEqual([legacy.value, legacy.relative, legacy.title, legacy.type], [null, '', '', '']);
     const none = LA.lastActivityDisplay({}, { now: NOW });
     assert.deepEqual([none.value, none.relative, none.title], [null, '', '']);
   });
@@ -105,10 +109,11 @@ describe('display: relative time, full date on hover in the viewer\'s zone', () 
 describe('smart lists: Last Activity conditions', () => {
   const cat = S.buildFieldCatalog([]);
   const cond = (operator, value) => ({ field: 'last_activity', operator, value });
-  it('use last_activity_at, the legacy fields for old contacts, never an edit', () => {
+  it('use last_activity_at only: never the legacy fields or an edit', () => {
     assert.equal(S.evaluateCondition({ last_activity_at: ago(2 * DAY) }, cond('within_last', 7), cat, NOW), true);
     assert.equal(S.evaluateCondition({ last_activity_at: ago(40 * DAY) }, cond('more_than_days_ago', 30), cat, NOW), true);
-    assert.equal(S.evaluateCondition({ last_activity: ago(2 * DAY) }, cond('within_last', 7), cat, NOW), true);
+    assert.equal(S.evaluateCondition({ last_activity: ago(2 * DAY) }, cond('within_last', 7), cat, NOW), false);
+    assert.equal(S.evaluateCondition({ last_activity: ago(2 * DAY), created_date: ago(DAY) }, cond('is_empty'), cat, NOW), true, 'an imported contact');
     assert.equal(S.evaluateCondition({ updated_at: ago(MIN) }, cond('within_last', 7), cat, NOW), false, 'an edit is not activity');
     assert.equal(S.evaluateCondition({ updated_at: ago(MIN) }, cond('is_empty'), cat, NOW), true);
     assert.equal(S.evaluateCondition({ last_activity_at: ago(MIN) }, cond('is_not_empty'), cat, NOW), true);

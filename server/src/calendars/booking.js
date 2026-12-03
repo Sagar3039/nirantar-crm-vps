@@ -623,6 +623,25 @@ export async function reschedule(cc, { token, start: startRaw, ip, origin }, { n
   return { success: true, ...publicAppointmentView(updated, loaded, now), confirmation_email_sent: Boolean(sent?.email) };
 }
 
+/**
+ * A move or a cancel made by the team (Calendars page drag, edit dialog, status menu): the contact, guests and hosts get
+ * the same "rescheduled" / "cancelled" notices as when the contact uses the link (a fresh manage link included).
+ * Only for appointments of a booking calendar; blocked time and plain calendar entries send nothing. -> sent | null
+ */
+export async function notifyStaffChange(cc, kind, appt, { origin = null, reason = "" } = {}) {
+  if (!appt?.booking_calendar_id || appt.type === "blocked" || appt.status === "blocked") return null;
+  const loaded = await calendarForAppointment(cc, appt);
+  if (!loaded) return null;
+  const contact = appt.contact_id ? (await cc.pool.query("SELECT * FROM contacts WHERE sub_account_id = $1 AND id = $2", [appt.sub_account_id, appt.contact_id])).rows[0] : null;
+  const owner = loaded.members.find((m) => m.uid === appt.owner_uid) || loaded.members[0];
+  let manageUrl = "";
+  if (kind === "rescheduled" && appt.manage_nonce) {
+    const token = await manageTokenFor(cc, appt.id, appt.manage_nonce).catch(() => null);
+    manageUrl = manageUrlFor(appt.manage_base_url || appBaseUrl(cc, origin), token);
+  }
+  return notifyAppointment(cc, kind, { appt, cfg: loaded.cfg, owner, members: loaded.members, subAccount: loaded.subAccount, contact, manageUrl, reason });
+}
+
 /** cancelAppointment (by the contact) */
 export async function cancel(cc, { token, reason: rawReason, ip }, { now = Date.now() } = {}) {
   await hitLimit(cc.pool, "pub_appt_change", ip, 10, 10 * 60000);

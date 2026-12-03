@@ -33,6 +33,7 @@ import { startHeartbeat } from "./ops/status.js";
 import { messagingJobHandlers, startMessagingWorker } from "./conversations/messagingRegister.js";
 import { startPhoneHealth } from "./phone/health.js";
 import { startSupportMailWorker } from "./support/index.js";
+import { startLastActivityBackfill } from "./ops/lastActivityBackfill.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -73,6 +74,10 @@ const supportMail = startSupportMailWorker(pool, { config: loadConfig(), log: (m
 
 // Sites: custom domains re-verified every 15 minutes (pending until their DNS points here; verified ones once a day).
 const domainSweep = startDomainSweep(pool, { resolver: dnsPromises, targets: sitesConfig().domainTargets, log: (m) => console.warn(`[sites] ${m}`) });
+
+// "Last activity" is communication only: recompute existing contacts once after the deploy that changed the rule
+// (resumable, 5,000 contacts per chunk; LAST_ACTIVITY_BACKFILL=off skips it; src/ops/lastActivityBackfill.js).
+startLastActivityBackfill(pool, { log: (m) => console.warn(m) });
 
 // Heartbeat (worker_heartbeats): deploy/vps/health.sh alerts when it is older than 2 minutes; GET /v1/admin/status shows it.
 const stopHeartbeat = startHeartbeat(pool, process.env.WORKER_NAME || "worker", { log: (m) => console.warn(`[worker] ${m}`) });

@@ -268,16 +268,11 @@ function createContext(overrides = {}) {
   }
 
   // ---- workflow events -------------------------------------------------------------------------------------------------
-  /** Sent / viewed / signed / completed / declined is the linked contact's last activity (lib/lastActivity.js). */
-  async function touchContact(type, contactId, doc) {
-    const LA = require("../../apps/fb/lastActivity.cjs") /* VPS: was ../lib/lastActivity */;
-    if (!contactId || !doc?.sub_account_id || !LA.DOCUMENT_EVENT_TYPES.has(type)) return;
-    try {
-      await LA.touchLastActivity(db(), { contactId, subAccountId: doc.sub_account_id, type: "document", at: nowMs(), now: nowMs() });
-    } catch (err) {
-      console.warn(`[documents] ${type}: contact last activity not updated:`, err?.message);
-    }
-  }
+  /**
+   * VPS: a document event is not the contact's last activity any more (only messages and calls are,
+   * lib/lastActivityRule.cjs); the document's own history and the workflow event still record it.
+   */
+  async function touchContact() {}
 
   /**
    * document_sent / _viewed / _signed / _completed / _declined. The contact is the recipient's contact (per-recipient

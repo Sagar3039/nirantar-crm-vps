@@ -1,13 +1,14 @@
 /**
  * Outbox handlers: what the Firestore-triggered Cloud Functions did for contacts / companies, done on the VPS.
  *   audit         every contact / company change -> audit_log            (functions/src/wave/audit.js auditContactWrite)
- *   lastActivity  activity.created -> contacts.last_activity_at / _type  (functions/src/lib/lastActivity.js: only moves forward)
+ *   lastActivity  message / call activity -> contacts.last_activity_at / _type (lib/lastActivityRule.cjs: only moves forward)
  *   forward       optional: POST the event to a URL (signed), e.g. the workflow engine while it still runs elsewhere
  * Workflow triggers, counters, the tag list and recycle-bin bookkeeping are listed in docs/vps/DESIGN.md (tag list is
  * already kept in the write transaction, see repo/contacts.js rememberTags).
  */
 import { createHmac } from "node:crypto";
 import { opportunityEventHandlers } from "./opportunityHandlers.js";
+import rule from "../lib/lastActivityRule.cjs";
 
 const ACTIONS = { created: "create", updated: "update", deleted: "delete", restored: "restore", purged: "purge" };
 
@@ -24,20 +25,13 @@ export const auditHandler = {
   },
 };
 
-const FAILED = new Set(["failed", "undelivered", "bounced", "error", "rejected", "canceled", "cancelled"]);
-
 /**
- * Does a new Activity row count as the contact's "last activity" (functions/src/lib/lastActivity.js, simplified)?
- * Messages either way (workflow sends included) but not an outbound one that failed outright; calls; notes and tasks
- * a person adds; form / lead-ad entries. Not: opt-in / opt-out logs, notes and tasks a workflow made, system notes.
+ * Does a new Activity row move the contact's "Last activity"? Only real communication either way: texts, e-mail,
+ * WhatsApp, calls and the other conversation channels (src/lib/lastActivityRule.cjs). Notes, tasks, payments, forms,
+ * opportunities, workflow bookkeeping and contact creation / import still log their rows but never touch it.
  */
 export function countsAsLastActivity(a) {
-  if (!a || !a.contact_id) return false;
-  const data = a.data && typeof a.data === "object" ? a.data : {};
-  if (data.system === true || data.dnd_event || data.visibility === "system") return false;
-  if ((a.type === "note" || a.type === "task") && (data.automated === true || data.automation_id)) return false;
-  if (a.direction === "outbound" && FAILED.has(String(a.status || "").toLowerCase())) return false;
-  return true;
+  return rule.countsAsLastActivity(a);
 }
 
 export const lastActivityHandler = {
@@ -45,11 +39,12 @@ export const lastActivityHandler = {
   topics: ["activity.created", "message.created"],
   async handle(ev, tx) {
     const a = ev.after || {};
-    if (!countsAsLastActivity(a)) return;
+    const kind = a.contact_id ? rule.lastActivityKind(a) : null;
+    if (!kind) return;
     await tx.query(
       `UPDATE contacts SET last_activity_at = $3::timestamptz, last_activity_type = $4
         WHERE sub_account_id = $1 AND id = $2 AND (last_activity_at IS NULL OR last_activity_at < $3::timestamptz)`,
-      [ev.sub_account_id, a.contact_id, a.created_at, a.type],
+      [ev.sub_account_id, a.contact_id, a.created_at, kind],
     );
   },
 };

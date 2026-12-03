@@ -17,6 +17,8 @@ document.documentElement.dataset.theme = params.get("theme") === "light" ? "ligh
 document.body.style.margin = "0";
 document.body.style.background = "hsl(var(--canvas))";
 localStorage.setItem("nirantar_context_panel", params.get("details") === "0" ? "false" : "true");
+// Every conversation here is read: start on Recent (the page opens on Unread by default, see conversations-ux).
+sessionStorage.setItem("inasuitcase_inbox_tab", params.get("tab") || "Recent");
 if (auth.currentUser) auth.currentUser.getIdToken = async () => "test-id-token";
 
 const t0 = Date.now() - 3600_000;

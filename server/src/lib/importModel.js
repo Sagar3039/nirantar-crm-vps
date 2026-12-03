@@ -43,7 +43,10 @@ export function uniqueTags(list) {
   return out;
 }
 
-/** The row as contact data: no server-kept fields, no bookkeeping; a file's "Last Activity At" kept as last_activity. */
+/**
+ * The row as contact data: no server-kept fields, no bookkeeping; a file's "Last Activity At" kept as the legacy
+ * last_activity (data only: an imported contact's "Last activity" stays blank until a message or call).
+ */
 export function importRowFields(row) {
   if (!row || typeof row !== "object") return row;
   const out = { ...row };

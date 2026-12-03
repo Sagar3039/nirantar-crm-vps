@@ -328,13 +328,89 @@ export function createReports({ pool, log = () => {} }) {
     };
   }
 
+  /**
+   * The dashboard widgets that follow the date range (GHL dashboard): opportunities created / won / lost in the range
+   * (value, conversion), the open pipeline funnel per stage, lead sources of the contacts / opportunities created in
+   * the range, tasks (overdue / due today / upcoming, open), appointments in the range by status and the next five.
+   * All counted by SQL; nothing is downloaded to the browser.
+   */
+  async function rangeNumbers(accountId, restricted, { from, to, tz, now, pipelineId = null }) {
+    // "only assigned data": the person's own / followed deals ($R is the uid, appended as the last parameter)
+    const own = () => (restricted ? "AND (owner_id = $R OR $R = ANY(follower_ids))" : "");
+    const q = (sql, params) => (restricted ? pool.query(sql.replaceAll("$R", `$${params.length + 1}`), [...params, restricted]) : pool.query(sql, params));
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now));
+    const pipes = (await pool.query("SELECT id, name, is_default, stages FROM pipelines WHERE sub_account_id = $1 ORDER BY is_default DESC, created_at, id", [accountId])).rows;
+    const pipe = pipes.find((p) => p.id === pipelineId) || pipes[0] || null;
+    const closedAt = "coalesce(CASE status WHEN 'won' THEN won_at WHEN 'lost' THEN lost_at END, last_status_change, updated_at)";
+    const [made, closed, funnel, sources, dealSources, tasks, appts, upcoming] = await Promise.all([
+      q(`SELECT count(*)::int AS n, coalesce(sum(value), 0)::float AS v FROM deals WHERE sub_account_id = $1 AND created_at >= $2 AND created_at < $3 ${own()}`, [accountId, from, to]),
+      q(`SELECT status, count(*)::int AS n, coalesce(sum(value), 0)::float AS v FROM deals
+          WHERE sub_account_id = $1 AND status IN ('won', 'lost', 'abandoned') AND ${closedAt} >= $2 AND ${closedAt} < $3 ${own()} GROUP BY 1`, [accountId, from, to]),
+      pipe ? q(`SELECT stage_id, count(*)::int AS n, coalesce(sum(value), 0)::float AS v FROM deals WHERE sub_account_id = $1 AND status = 'open'
+                 AND (pipeline_id = $2 OR ($3 AND pipeline_id IS NULL)) ${own()} GROUP BY 1`, [accountId, pipe.id, pipe.is_default === true]) : { rows: [] },
+      pool.query(`SELECT coalesce(nullif(btrim(source), ''), 'Unknown') AS source, count(*)::int AS n FROM contacts
+                   WHERE sub_account_id = $1 AND deleted_at IS NULL AND created_at >= $2 AND created_at < $3 GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 10`, [accountId, from, to]),
+      q(`SELECT coalesce(nullif(btrim(source), ''), 'Unknown') AS source, count(*)::int AS n, coalesce(sum(value), 0)::float AS v,
+                count(*) FILTER (WHERE status = 'won')::int AS won FROM deals
+          WHERE sub_account_id = $1 AND created_at >= $2 AND created_at < $3 ${own()} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 10`, [accountId, from, to]),
+      pool.query(`SELECT count(*) FILTER (WHERE d < $2)::int AS overdue, count(*) FILTER (WHERE d = $2)::int AS today,
+                         count(*) FILTER (WHERE d > $2)::int AS upcoming, count(*) FILTER (WHERE d IS NULL)::int AS undated, count(*)::int AS open
+                    FROM (SELECT CASE WHEN coalesce(data ->> 'due_date', '') ~ $4 THEN data ->> 'due_date'
+                                      WHEN due_at IS NOT NULL THEN to_char(due_at AT TIME ZONE $3::text, 'YYYY-MM-DD') END AS d
+                            FROM activities WHERE sub_account_id = $1 AND type = 'task' AND NOT crm_task_done(status, data)) t`, [accountId, today, tz, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"]),
+      pool.query(`SELECT lower(coalesce(status, 'scheduled')) AS s, count(*)::int AS n FROM appointments
+                   WHERE sub_account_id = $1 AND coalesce(type, '') <> 'blocked' AND coalesce(status, '') <> 'blocked' AND start_time >= $2 AND start_time < $3 GROUP BY 1`, [accountId, from, to]),
+      pool.query(`SELECT id, title, start_time, status, contact_id, contact_name FROM appointments
+                   WHERE sub_account_id = $1 AND coalesce(type, '') <> 'blocked' AND lower(coalesce(status, 'scheduled')) IN ('scheduled', 'confirmed', 'rescheduled')
+                     AND start_time >= $2 ORDER BY start_time, id LIMIT 5`, [accountId, new Date(now)]),
+    ]);
+    const closedBy = Object.fromEntries(closed.rows.map((x) => [x.status, { count: x.n, value: x.v }]));
+    const won = closedBy.won?.count || 0;
+    const lost = closedBy.lost?.count || 0;
+    const counts = Object.fromEntries(funnel.rows.map((x) => [x.stage_id || "", x]));
+    const stages = (Array.isArray(pipe?.stages) ? pipe.stages : []).slice().sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+    const apptBy = Object.fromEntries(appts.rows.map((x) => [x.s, x.n]));
+    return {
+      from: from.toISOString(), to: to.toISOString(), timezone: tz,
+      opportunities: {
+        created: { count: made.rows[0].n, value: made.rows[0].v },
+        won: closedBy.won || { count: 0, value: 0 }, lost: closedBy.lost || { count: 0, value: 0 }, abandoned: closedBy.abandoned || { count: 0, value: 0 },
+        conversion: won + lost ? Math.round((won / (won + lost)) * 1000) / 10 : null,
+      },
+      funnel: pipe ? {
+        pipeline: { id: pipe.id, name: pipe.name },
+        pipelines: pipes.map((p) => ({ id: p.id, name: p.name })),
+        stages: stages.map((st) => ({ id: st.id, name: st.name, show_in_funnel: st.show_in_funnel !== false, show_in_pie: st.show_in_pie !== false, count: counts[st.id]?.n || 0, value: counts[st.id]?.v || 0 })),
+      } : null,
+      leadSources: sources.rows.map((x) => ({ source: x.source, contacts: x.n })),
+      dealSources: dealSources.rows.map((x) => ({ source: x.source, count: x.n, value: x.v, won: x.won })),
+      tasks: { ...tasks.rows[0], date: today },
+      appointments: {
+        total: Object.values(apptBy).reduce((a, b) => a + b, 0), byStatus: apptBy,
+        upcoming: upcoming.rows.map((x) => ({ id: x.id, title: x.title, start_time: x.start_time ? new Date(x.start_time).toISOString() : null, status: x.status, contact_id: x.contact_id, contact_name: x.contact_name })),
+      },
+    };
+  }
+
   /** GET /v1/accounts/:a/dashboard: the AccountDashboard widgets' numbers (same rules as lib/accountStats.js). */
   async function dashboard(req, accountId, { now = Date.now() } = {}) {
     const c = await requireAccountAccess(pool, req, accountId);
     const r = checkAccountAccess({ uid: c.uid, profile: c.profile, accountId, subAccount: c.subAccount });
     if (!r.ok) throw fail(r.code, r.message);
     const restricted = c.profile?.restrict_assigned_data === true && !isAdminOf(c.profile, c.uid, accountId, c.subAccount) ? c.uid : null;
-    return { ...(await accountNumbers(accountId, restricted, now)), generatedAt: new Date(now).toISOString() };
+    const out = { ...(await accountNumbers(accountId, restricted, now)), generatedAt: new Date(now).toISOString() };
+    // ?from=&to= (the range picker, ISO) adds the range widgets; ?tz= the viewer's zone for "due today"; ?pipeline_id= the funnel's pipeline
+    const query = req.query || {};
+    if (query.from || query.to) {
+      const from = Date.parse(String(query.from || ""));
+      const to = query.to ? Date.parse(String(query.to)) : now;
+      if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) throw fail("invalid-argument", "from / to must be ISO dates, from before to.");
+      if (to - from > 3 * 366 * 86400000) throw fail("invalid-argument", "The range can be at most three years.");
+      let tz = String(query.tz || c.subAccount?.timezone || "UTC");
+      try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); } catch { tz = "UTC"; }
+      out.range = await rangeNumbers(accountId, restricted, { from: new Date(from), to: new Date(to), tz, now, pipelineId: query.pipeline_id ? String(query.pipeline_id) : null });
+    }
+    return out;
   }
 
   /** The sub-accounts backend_config puts on PostgreSQL, or null = every one ('*'). */

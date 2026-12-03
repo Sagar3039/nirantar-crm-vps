@@ -110,6 +110,16 @@ export default function PhoneInput({
   const initial = useMemo(() => parseValue(value), []);
   const [selectedCountry, setSelectedCountry] = useState(initial.countryCode);
   const [nationalNumber, setNationalNumber] = useState(initial.nationalNumber);
+  // The country follows `defaultCountry` (e.g. the country picked a step earlier) until the person picks one here or
+  // types / pastes a "+" number; a value that came with its own "+code" counts as picked.
+  const picked = useRef(Boolean(value && String(value).trim().startsWith("+")));
+  useEffect(() => {
+    if (picked.current || !defaultCountryProp || defaultCountryProp === selectedCountry) return;
+    if (!SORTED_COUNTRIES.all.some((c) => c.code === defaultCountryProp)) return;
+    setSelectedCountry(defaultCountryProp);
+    if (nationalNumber) emitChange(defaultCountryProp, nationalNumber);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultCountryProp]);
 
   // Sync if value prop changes externally
   useEffect(() => {
@@ -157,6 +167,7 @@ export default function PhoneInput({
 
   const handleCountryChange = (e) => {
     const newCode = e.target.value;
+    picked.current = true;
     setSelectedCountry(newCode);
     emitChange(newCode, nationalNumber);
   };
@@ -166,6 +177,7 @@ export default function PhoneInput({
     // If user types or pastes a +country code directly into the input
     if (raw.trim().startsWith("+")) {
       const parsed = parseValue(raw);
+      picked.current = true;
       setSelectedCountry(parsed.countryCode);
       setNationalNumber(parsed.nationalNumber);
       emitChange(parsed.countryCode, parsed.nationalNumber);

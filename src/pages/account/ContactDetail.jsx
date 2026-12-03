@@ -9,6 +9,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import useTwilioNumbers from "@/hooks/useTwilioNumbers";
 import useConversationSender from "@/hooks/useConversationSender";
+import useContactConversationRead from "@/hooks/useContactConversationRead";
 import { requestDialer } from "@/lib/dialerStore";
 import { sendEmail } from "@/lib/emailService";
 import { sendSmsMessage } from "@/lib/smsService";
@@ -28,6 +29,7 @@ import { formatCallDuration } from "@/lib/callUtils";
 import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates } from "@/utils/validation";
 import ContactDetailsPanel from "@/components/contacts/ContactDetailsPanel";
 import ConversationPanel from "@/components/contacts/ConversationPanel";
+import { contactHeaderSubline } from "@/lib/contactHeaderModel";
 import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/RecordingPlayer";
 import { canAccessRecordings } from "@/lib/recordingService";
 import { getScopedUser } from "@/lib/permissions";
@@ -167,6 +169,8 @@ export default function ContactDetail() {
   const queryTab = new URLSearchParams(location.search).get("tab");
   const [rightPanel, setRightPanel] = useState(queryTab && queryTab !== "Conversation" ? queryTab : "Activity");
   const [mainView, setMainView] = useState(queryTab ? (queryTab === "Conversation" ? "Conversation" : "panel") : "Conversation");
+  // Read / unread of this contact's conversation: the same button, rules and storage as the Conversations inbox.
+  const conversationRead = useContactConversationRead(accountId, contactId, messages, { open: mainView === "Conversation" });
   const [activities, setActivities] = useState([]);
   const [activityFilter, setActivityFilter] = useState("all");
   const [snippets, setSnippets] = useState([]);
@@ -537,6 +541,10 @@ export default function ContactDetail() {
             last_recording_sid: recordingSid,
             sub_account_id: a.sub_account_id || null,
             status: a.status || "delivered",
+            // Read state, as the inbox reads it (lib/conversationReadModel.js): shared flags on the message.
+            read: Boolean(a.read === true || a.status === "read"),
+            manual_unread_at: Number(a.manual_unread_at) || 0,
+            automated: a.automated === true,
             error: typeof a.error === "string" ? a.error : "",
             error_code: a.error_code || a.delivery_error_code || "",
             from: a.type === "note" ? "team" : isIncoming ? (a.from_number || c?.phone) : (a.owner_email || num),
@@ -1691,6 +1699,8 @@ export default function ContactDetail() {
     }
   };
 
+  const headerSub = contactHeaderSubline({ ...contact, company: form.company || contact?.company, job_title: form.job_title || contact?.job_title });
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
 
@@ -1715,20 +1725,19 @@ export default function ContactDetail() {
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <div className="flex min-w-0 items-center gap-3.5">
+          <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
             <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-3 text-[14px] font-medium text-ink-2">
               {detailInitials}
             </span>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">{fullName}</h1>
-                <StatusPill tone={STATUS_TONE[statusKey] || "neutral"} className="capitalize">{statusKey}</StatusPill>
+            {/* Line 1 the full name, line 2 the company (and job title); phone / email are in the details panel. */}
+            <div className="min-w-0 flex-1" data-contact-header="">
+              <div className="flex min-w-0 items-center gap-2">
+                <h1 className="min-w-0 truncate text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink" title={fullName}>{fullName}</h1>
+                <StatusPill tone={STATUS_TONE[statusKey] || "neutral"} className="shrink-0 capitalize">{statusKey}</StatusPill>
               </div>
-              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-3">
-                {contact.email && <span className="inline-flex items-center gap-1.5"><Mail aria-hidden="true" className="h-3 w-3 text-ink-4" />{contact.email}</span>}
-                {contact.phone && <span className="inline-flex items-center gap-1.5 tabular-nums"><Phone aria-hidden="true" className="h-3 w-3 text-ink-4" />{contact.phone}</span>}
-                {form.company && <span className="inline-flex items-center gap-1.5"><Building2 aria-hidden="true" className="h-3 w-3 text-ink-4" />{form.company}</span>}
-                {createdLabel && <span className="tabular-nums">Added {createdLabel}</span>}
+              <p className="mt-1 flex min-w-0 items-center gap-x-3 text-[12.5px] text-ink-3">
+                {headerSub && <span data-contact-company="" className="inline-flex min-w-0 items-center gap-1.5" title={headerSub}><Building2 aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-4" /><span className="truncate">{headerSub}</span></span>}
+                {createdLabel && <span className="shrink-0 tabular-nums">Added {createdLabel}</span>}
               </p>
             </div>
           </div>
@@ -1807,6 +1816,8 @@ export default function ContactDetail() {
           snippets={snippets}
           accountId={accountId}
           onOpenContact={() => navigate(`/account/${accountId}/conversations?contactId=${contact?.id}`)}
+          isUnread={conversationRead.isUnread}
+          onToggleRead={conversationRead.toggle}
         />
         ) : (
           <div className="h-full overflow-y-auto">

@@ -81,25 +81,12 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   TooltipProvider
 } from "@/components/ui/tooltip";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  doc,
-  getDoc,
-  setDoc,
-  deleteDoc,
-  updateDoc,
-  addDoc,
-  onSnapshot
-} from "firebase/firestore";
-import { db, auth } from "@/lib/firebase";
+import { auth } from "@/lib/firebase"; // sign-in only (the signed-in person's uid / e-mail)
 import { APPOINTMENT_SOURCE_LABELS, appointmentStart, appointmentTimeLabel, appointmentOwner } from "@/components/calendar/appointmentDisplay";
 import { getContactsByIds } from "@/lib/contactsData";
 import { totalLabel } from "@/lib/accountStatsModel";
 import { useContactPicker } from "@/hooks/useContactPicker";
-import { usesPgCalendars, calList, calAdd, calUpdate, calDelete, calGetPreferences, calSetPreferences, calWatchAppointments } from "@/lib/calendarsApi";
+import { calList, calAdd, calUpdate, calDelete, calGetPreferences, calSetPreferences, calWatchAppointments } from "@/lib/calendarsApi";
 
 const contactHasText = (c, text) => {
   const q = text.toLowerCase();
@@ -111,37 +98,12 @@ const contactHasText = (c, text) => {
   );
 };
 
-// A sub-account on PostgreSQL (VITE_CALENDARS_BACKEND, src/lib/calendarsApiModel.js) reads and writes through the VPS
-// API; the server writes the contact's "Scheduled" timeline entry itself, so the Activity write is skipped there.
-const _getDocs = async (accountId, coll, filters) => {
-  if (usesPgCalendars(accountId)) return calList(accountId, coll, filters || {});
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, "==", v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-};
-
-const _addDoc = async (accountId, coll, data) => {
-  if (usesPgCalendars(accountId)) return coll === "Activity" ? null : calAdd(accountId, coll, data);
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-
-const _updateDoc = async (accountId, coll, id, data) => {
-  if (usesPgCalendars(accountId)) return calUpdate(accountId, coll, id, data);
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-
-const _deleteDoc = async (accountId, coll, id) => {
-  if (usesPgCalendars(accountId)) return calDelete(accountId, coll, id);
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
+// Every read and write goes through the VPS API; the server writes the contact's "Scheduled" timeline entry itself,
+// so the Activity write is skipped.
+const apiList = async (accountId, coll, filters) => calList(accountId, coll, filters || {});
+const apiAdd = async (accountId, coll, data) => (coll === "Activity" ? null : calAdd(accountId, coll, data));
+const apiUpdate = async (accountId, coll, id, data) => calUpdate(accountId, coll, id, data);
+const apiDelete = async (accountId, coll, id) => calDelete(accountId, coll, id);
 
 const EVENT_TYPES = [
   { id: "meeting", label: "Video Meeting", icon: Video, color: "bg-surface-3 text-ink-2 border-line-2" },
@@ -165,9 +127,14 @@ const STATUS_CONFIG = {
   completed: { label: "Completed", tone: "green", color: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300" },
   rescheduled: { label: "Rescheduled", tone: "amber", color: "border-amber-500/25 bg-amber-500/10 text-amber-300" },
   cancelled: { label: "Cancelled", tone: "red", color: "border-red-500/25 bg-red-500/10 text-red-300" },
+  // GHL appointment statuses: Showed / No-show / Invalid (Completed stays for older appointments and workflows)
+  showed: { label: "Showed", tone: "green", color: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300" },
   no_show: { label: "No Show", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-2" },
-  blocked: { label: "Blocked", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-3" },
+  invalid: { label: "Invalid", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-3" },
+  // Blocked time is its own kind of entry: shown, never offered as an appointment's status
+  blocked: { label: "Blocked", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-3", pick: false },
 };
+const PICKABLE_STATUSES = Object.entries(STATUS_CONFIG).filter(([, v]) => v.pick !== false);
 
 // Appointment list columns (Customize List). Title is always shown.
 const LIST_COLUMNS = [
@@ -257,21 +224,10 @@ export default function AccountCalendars() {
   // Outlook change and a teammate's edit show up without reloading (the page used to read them once).
   useEffect(() => {
     if (!accountId) return undefined;
-    if (usesPgCalendars(accountId)) {
-      return calWatchAppointments(accountId, setAppointments, (err) => {
-        console.error("Appointments listener failed:", err);
-        toast.error("Failed to load appointments");
-      });
-    }
-    const unsubscribe = onSnapshot(
-      query(collection(db, "Appointment"), where("sub_account_id", "==", accountId)),
-      (snap) => setAppointments(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      (err) => {
-        console.error("Appointments listener failed:", err);
-        toast.error("Failed to load appointments");
-      }
-    );
-    return unsubscribe;
+    return calWatchAppointments(accountId, setAppointments, (err) => {
+      console.error("Appointments listener failed:", err);
+      toast.error("Failed to load appointments");
+    });
   }, [accountId]);
 
   // The open appointment's details follow live changes too.
@@ -295,10 +251,8 @@ export default function AccountCalendars() {
     setLoading(true);
     try {
       const [customCalsRes, prefSnap] = await Promise.all([
-        _getDocs(accountId, "BookingCalendar", { sub_account_id: accountId }).catch(() => []),
-        usesPgCalendars(accountId)
-          ? calGetPreferences(accountId).then((p) => ({ exists: () => true, data: () => p || {} })).catch(() => null)
-          : getDoc(doc(db, "CalendarPreferences", accountId)).catch(() => null)
+        apiList(accountId, "BookingCalendar", { sub_account_id: accountId }).catch(() => []),
+        calGetPreferences(accountId).then((p) => ({ exists: () => true, data: () => p || {} })).catch(() => null)
       ]);
       setCustomCalendars(customCalsRes || []);
       setCalPrefs(prefSnap?.exists?.() ? prefSnap.data() : {});
@@ -338,8 +292,7 @@ export default function AccountCalendars() {
     const prev = calPrefs;
     setCalPrefs({ ...calPrefs, ...patch });
     try {
-      if (usesPgCalendars(accountId)) await calSetPreferences(accountId, patch);
-      else await setDoc(doc(db, "CalendarPreferences", accountId), { ...patch, sub_account_id: accountId, updated_at: new Date().toISOString() }, { merge: true });
+      await calSetPreferences(accountId, patch);
       if (okMsg) toast.success(okMsg);
     } catch (err) {
       console.error("Failed to save calendar preferences:", err);
@@ -572,10 +525,10 @@ export default function AccountCalendars() {
         };
 
         if (isEditMode && form.id) {
-          await _updateDoc(accountId, "Appointment", form.id, payload);
+          await apiUpdate(accountId, "Appointment", form.id, payload);
           toast.success("Blocked time updated");
         } else {
-          await _addDoc(accountId, "Appointment", {
+          await apiAdd(accountId, "Appointment", {
             ...payload,
             created_at: new Date().toISOString()
           });
@@ -629,17 +582,17 @@ export default function AccountCalendars() {
       if (isEditMode && form.id) {
         // Moved to another time: reminders start over for the new time (movedFields).
         const before = appointments.find((a) => a.id === form.id);
-        await _updateDoc(accountId, "Appointment", form.id, { ...eventPayload, ...movedFields(before, eventPayload.start_time) });
+        await apiUpdate(accountId, "Appointment", form.id, { ...eventPayload, ...movedFields(before, eventPayload.start_time) });
         toast.success("Appointment updated successfully");
       } else {
-        await _addDoc(accountId, "Appointment", {
+        await apiAdd(accountId, "Appointment", {
           ...eventPayload,
           created_at: new Date().toISOString()
         });
 
         // Add corresponding activity record
         if (form.contact_id) {
-          await _addDoc(accountId, "Activity", {
+          await apiAdd(accountId, "Activity", {
             type: form.type === "call" ? "call" : "meeting",
             title: `Scheduled: ${form.title.trim()}`,
             description: `${form.description || "Appointment"} on ${new Date(form.start_time).toLocaleString()}`,
@@ -667,7 +620,7 @@ export default function AccountCalendars() {
   const handleDeleteAppointment = async (id) => {
     if (!(await confirmAction({ title: "Delete this appointment?", description: "The appointment is permanently removed from the calendar.", confirmText: "Delete Appointment" }))) return;
     try {
-      await _deleteDoc(accountId, "Appointment", id);
+      await apiDelete(accountId, "Appointment", id);
       toast.success("Appointment deleted");
       setIsDetailOpen(false);
       fetchData();
@@ -688,7 +641,7 @@ export default function AccountCalendars() {
     const patch = { ...next, ...movedFields(appt, next.start_time), updated_at: new Date().toISOString() };
     setAppointments((prev) => prev.map((a) => (a.id === apptId ? { ...a, ...patch } : a)));
     try {
-      await _updateDoc(accountId, "Appointment", apptId, patch);
+      await apiUpdate(accountId, "Appointment", apptId, patch);
       toast.success(`Moved to ${new Date(next.start_time).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`);
     } catch (err) {
       console.error("Failed to move appointment:", err);
@@ -727,7 +680,7 @@ export default function AccountCalendars() {
   // Update Status
   const handleUpdateStatus = async (id, newStatus) => {
     try {
-      await _updateDoc(accountId, "Appointment", id, { status: newStatus, updated_at: new Date().toISOString() });
+      await apiUpdate(accountId, "Appointment", id, { status: newStatus, updated_at: new Date().toISOString() });
       setAppointments((prev) =>
         prev.map((a) => (a.id === id ? { ...a, status: newStatus } : a))
       );
@@ -1887,7 +1840,7 @@ export default function AccountCalendars() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {Object.entries(STATUS_CONFIG).map(([k, v]) => (
+                      {PICKABLE_STATUSES.map(([k, v]) => (
                         <SelectItem key={k} value={k}>{v.label}</SelectItem>
                       ))}
                     </SelectContent>
@@ -2072,7 +2025,7 @@ export default function AccountCalendars() {
                 <div>
                   <p className="mb-1.5 text-[12px] font-medium text-ink-3">Status</p>
                   <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Appointment status">
-                    {Object.entries(STATUS_CONFIG).map(([k, v]) => {
+                    {PICKABLE_STATUSES.map(([k, v]) => {
                       const isCurrent = selectedEvent.status === k;
                       return (
                         <button

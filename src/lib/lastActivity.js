@@ -2,12 +2,14 @@
  * Contact "Last Activity" in the browser: reading, labelling and formatting it. Pure (no DOM / Firebase), importable
  * from Node tests.
  *
- * The server keeps it (functions/src/lib/lastActivity.js): Contact.last_activity_at (ISO) and last_activity_type,
- * moved forward on every real interaction - messages either way, calls, notes, tasks, bookings, forms, lead ads, deals,
- * payments, documents. Browsers never write those two fields (firestore.rules refuses it; stripServerContactFields).
- * Contacts from before it existed fall back to their legacy fields until scripts/backfillLastActivity.js has run:
- * `last_activity` (forms, website chat, lead ads, CSV imports) and `last_contacted` (unless it is only the creation
- * stamp the old "Add contact" form copied into it). Never `updated_at`: editing a contact is not activity.
+ * The server keeps it (server/src/lib/lastActivityRule.cjs): Contact.last_activity_at (ISO) and last_activity_type,
+ * moved forward only by real communication with the contact, either direction - texts, e-mail, WhatsApp, calls
+ * (missed and voicemail included) and the other conversation channels (Facebook, Instagram, Google Business, live
+ * chat). Creating or importing a contact, edits, tags, notes, tasks, payments, documents, opportunities and workflow
+ * bookkeeping are logged on the timeline but are not "last activity". Browsers never write those two fields
+ * (stripServerContactFields).
+ * Every view reads that one field and shows blank when it is empty: no legacy `last_activity` / `last_contacted`,
+ * no created / updated time (the server backfill, server/src/ops/lastActivityBackfill.js, recomputed old contacts).
  */
 
 export const LAST_ACTIVITY_FIELD = "last_activity_at";
@@ -15,7 +17,6 @@ export const LAST_ACTIVITY_TYPE_FIELD = "last_activity_type";
 /** Contact fields only the server writes. */
 export const SERVER_CONTACT_FIELDS = Object.freeze([LAST_ACTIVITY_FIELD, LAST_ACTIVITY_TYPE_FIELD]);
 
-const FUTURE_SKEW_MS = 5 * 60 * 1000;
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -35,33 +36,15 @@ export function toMillis(v) {
   return Number.isNaN(t) ? null : t;
 }
 
-/** Newest legacy value (see the header), as stored, or null. */
-function legacyValue(c, now) {
-  const created = [c.created_date, c.created_at, c.createdAt].filter((v) => v !== undefined && v !== null).map(String);
-  let best = null;
-  let bestT = null;
-  for (const f of ["last_activity", "last_contacted"]) {
-    const v = c[f];
-    if (v === undefined || v === null || v === "") continue;
-    if (f === "last_contacted" && created.includes(String(v))) continue;
-    const t = toMillis(v);
-    if (t === null || t > now + FUTURE_SKEW_MS) continue;
-    if (bestT === null || t > bestT) { best = v; bestT = t; }
-  }
-  return best;
-}
-
-/** When the contact was last active (the stored value: usually an ISO string), or null. */
-export function lastActivityOf(contact, now = Date.now()) {
-  const c = contact || {};
-  const v = c[LAST_ACTIVITY_FIELD];
-  if (toMillis(v) !== null) return v;
-  return legacyValue(c, now);
+/** When the contact was last in touch (the stored value: usually an ISO string), or null when never. */
+export function lastActivityOf(contact) {
+  const v = (contact || {})[LAST_ACTIVITY_FIELD];
+  return toMillis(v) !== null ? v : null;
 }
 
 /** Epoch ms of lastActivityOf, or null (for sorting and date conditions). */
-export function lastActivityMillis(contact, now = Date.now()) {
-  return toMillis(lastActivityOf(contact, now));
+export function lastActivityMillis(contact) {
+  return toMillis(lastActivityOf(contact));
 }
 
 /** What the last activity was, when the server recorded it (canonical field only). */
@@ -70,10 +53,12 @@ export function lastActivityType(contact) {
   return toMillis(c[LAST_ACTIVITY_FIELD]) !== null && typeof c[LAST_ACTIVITY_TYPE_FIELD] === "string" ? c[LAST_ACTIVITY_TYPE_FIELD] : "";
 }
 
-const CHANNEL_LABEL = { sms: "SMS", whatsapp: "WhatsApp", email: "Email", chat: "Website chat", facebook: "Facebook message", instagram: "Instagram message" };
+const CHANNEL_LABEL = { sms: "SMS", whatsapp: "WhatsApp", email: "Email", chat: "Website chat", facebook: "Facebook message", instagram: "Instagram message", gmb: "Google Business message" };
 const TYPE_LABEL = {
   call_inbound: "Incoming call",
   call_outbound: "Outgoing call",
+  call_missed: "Missed call",
+  call: "Call",
   voicemail: "Voicemail",
   note: "Note added",
   task: "Task",
@@ -89,7 +74,7 @@ const TYPE_LABEL = {
 export function lastActivityTypeLabel(type) {
   const t = String(type || "");
   if (TYPE_LABEL[t]) return TYPE_LABEL[t];
-  const m = /^(sms|whatsapp|email|chat|facebook|instagram)_(inbound|outbound)$/.exec(t);
+  const m = /^(sms|whatsapp|email|chat|facebook|instagram|gmb)_(inbound|outbound)$/.exec(t);
   if (!m) return "";
   return `${CHANNEL_LABEL[m[1]]} ${m[2] === "inbound" ? "received" : "sent"}`;
 }
@@ -125,7 +110,7 @@ export function formatRelativeTime(value, { now = Date.now(), timeZone, locale =
  * formatDateTimeInZone bound to the viewer's zone).
  */
 export function lastActivityDisplay(contact, { now = Date.now(), timeZone, formatFull } = {}) {
-  const value = lastActivityOf(contact, now);
+  const value = lastActivityOf(contact);
   const ms = toMillis(value);
   const type = lastActivityType(contact);
   const typeLabel = lastActivityTypeLabel(type);

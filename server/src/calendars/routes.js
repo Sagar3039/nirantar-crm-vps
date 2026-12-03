@@ -31,7 +31,7 @@ import { withTx } from "../db/tx.js";
 import { InputError } from "../lib/contactModel.js";
 import { isId } from "../lib/ids.js";
 import { clientIp } from "../lib/rateLimit.js";
-import { CALENDAR_COLUMNS, GROUP_COLUMNS, calendarDoc, groupDoc, scheduleDoc, preferencesDoc, staffAppointmentDoc, parseAppointmentInput, parseDocInput, iso } from "./model.js";
+import { CALENDAR_COLUMNS, GROUP_COLUMNS, calendarDoc, groupDoc, scheduleDoc, preferencesDoc, staffAppointmentDoc, appointmentDoc, parseAppointmentInput, parseDocInput, iso } from "./model.js";
 import * as repo from "./repo.js";
 import * as booking from "./booking.js";
 
@@ -235,17 +235,40 @@ export function calendarRoutes(api, { calendars, guard, HttpError }) {
     const ctx = await guard(req, req.params.accountId, EDIT);
     if (!isId(req.params.id)) throw missing("Appointment");
     const { columns, extra, resetReminders } = parseAppointmentInput(req.body);
+    let change = null;
     const row = await tx(ctx, async (db) => {
       const cur = await repo.getAppointment(db, ctx.accountId, req.params.id);
       if (!cur) throw missing("Appointment");
       await booking.lockHosts(db, ctx.accountId, [cur.owner_uid, ...(cur.member_uids || []), columns.owner_uid, ...(columns.member_uids || [])]);
+      // a new start without an end keeps the length
+      if (columns.start_time && !columns.end_time && cur.start_time && cur.end_time) {
+        columns.end_time = new Date(Date.parse(columns.start_time) + (new Date(cur.end_time).getTime() - new Date(cur.start_time).getTime())).toISOString();
+      }
       const start = columns.start_time ?? iso(cur.start_time);
       const end = columns.end_time ?? iso(cur.end_time);
       if (start && end && end < start) throw new InputError("end_time must be after start_time.");
-      const out = await repo.updateAppointment(db, ctx.accountId, cur.id, { columns, extra, uid: ctx.uid, expectedVersion: expected(req), resetReminders });
+      // A move is a reschedule: a new reschedule count (the reminder / notice keys carry it, so the reminders of the new
+      // time are sent again instead of being taken for duplicates) and fresh reminders.
+      const moved = Boolean(columns.start_time) && Date.parse(columns.start_time) !== new Date(cur.start_time).getTime();
+      if (moved) {
+        columns.reschedule_count = (cur.reschedule_count || 0) + 1;
+        extra.previous_start_time = iso(cur.start_time);
+        extra.rescheduled_at = new Date().toISOString();
+      }
+      const wasActive = !["cancelled", "canceled"].includes(String(cur.status || "").toLowerCase());
+      const cancelled = wasActive && ["cancelled", "canceled"].includes(String(columns.status || "").toLowerCase());
+      if (cancelled) Object.assign(extra, { cancelled_at: new Date().toISOString(), cancelled_by: ctx.uid });
+      const out = await repo.updateAppointment(db, ctx.accountId, cur.id, { columns, extra, uid: ctx.uid, expectedVersion: expected(req), resetReminders: resetReminders || moved });
       if (!out) throw conflict();
+      if (cancelled) change = "cancelled";
+      else if (moved && wasActive) change = "rescheduled";
       return out;
     });
+    // The contact hears about it like a change made with their own link (unless the dialog said not to: notify false).
+    if (change && req.body?.notify !== false) {
+      await booking.notifyStaffChange(cc, change, appointmentDoc(row), { origin: req.headers.origin, reason: String(req.body?.cancel_reason || "").slice(0, 1000) })
+        .catch((err) => req.log?.warn?.(`appointment ${row.id} ${change} notice not sent: ${err.message}`));
+    }
     return { appointment: staffAppointmentDoc(row) };
   });
 

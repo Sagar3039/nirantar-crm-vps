@@ -192,7 +192,7 @@ describe("inbound texts and calls as workflow triggers", () => {
     assert.equal(rr.trigger_payload.body, "yes interested");
     const row = (await q("SELECT tags, last_activity_type FROM contacts WHERE id = $1", [c.id]))[0];
     assert.ok(row.tags.includes("replied"));
-    assert.equal(row.last_activity_type, "sms");
+    assert.equal(row.last_activity_type, "sms_inbound");
     await unpublish(stopper);
     await unpublish(replied);
   });
@@ -305,14 +305,17 @@ describe("one Activity table", () => {
     assert.equal((await q("SELECT relkind FROM pg_class WHERE relname = 'contact_activities'"))[0].relkind, "v");
   });
 
-  test("a workflow note or opt-out log is not the contact's last activity; a person's note is", async () => {
+  test("notes (a workflow's or a person's) are not the contact's last activity; a text is", async () => {
     const c = await contact({ first_name: "Last" });
     await repo.insertActivity(db.pool, { sub_account_id: "S1", contact_id: c.id, type: "note", direction: "internal", body: "wf", data: { automated: true, automation_id: "W" } });
     await pump();
     assert.equal((await q("SELECT last_activity_type FROM contacts WHERE id = $1", [c.id]))[0].last_activity_type, null);
     await ok("POST", `/v1/accounts/S1/contacts/${c.id}/notes`, { body: "person" }, 201);
     await pump();
-    assert.equal((await q("SELECT last_activity_type FROM contacts WHERE id = $1", [c.id]))[0].last_activity_type, "note");
+    assert.equal((await q("SELECT last_activity_type FROM contacts WHERE id = $1", [c.id]))[0].last_activity_type, null);
+    await repo.insertActivity(db.pool, { sub_account_id: "S1", contact_id: c.id, type: "sms", direction: "outbound", status: "sent", body: "hi" });
+    await pump();
+    assert.equal((await q("SELECT last_activity_type FROM contacts WHERE id = $1", [c.id]))[0].last_activity_type, "sms_outbound");
   });
 });
 

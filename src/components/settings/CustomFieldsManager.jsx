@@ -29,28 +29,15 @@ import { confirmAction, promptText } from "@/components/app/confirm";
 import { toCsv } from "@/lib/csv";
 import { downloadCsvFile } from "@/utils/csvHelper";
 import { browserTimeZone, timeZoneAbbr } from "@/lib/localeDefaults";
+import { CUSTOM_FIELD_TYPE_LABELS, cleanFieldConfig, optionsKindOf, settingsOf } from "@/lib/customFieldTypes";
+import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 
 // Dates below are formatted in the viewer's own time zone; name it in the column headers.
 const CREATED_LABEL = `Created (${timeZoneAbbr(browserTimeZone())})`;
 
 const OBJECT_TYPES = ["All", "Contact", "Opportunity", "Business"];
-const FIELD_TYPE_LABELS = {
-  text: "Single line",
-  number: "Number",
-  date: "Date",
-  checkbox: "Checkbox",
-  dropdown: "Dropdown (single)",
-  textarea: "Paragraph",
-  phone: "Phone",
-  monetary: "Monetary",
-  multiselect: "Dropdown (multiple)",
-  radio: "Radio select",
-  file: "File upload",
-  signature: "Signature",
-  richtext: "Rich text",
-  url: "URL",
-  email: "Email"
-};
+// GoHighLevel's field types, in its order (src/lib/customFieldTypes.js).
+const FIELD_TYPE_LABELS = CUSTOM_FIELD_TYPE_LABELS;
 const FIELD_TYPES = Object.keys(FIELD_TYPE_LABELS);
 
 const SYSTEM_FIELDS = new Set([
@@ -60,7 +47,19 @@ const SYSTEM_FIELDS = new Set([
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
-const EMPTY_FIELD_FORM = { field_name: "", object_type: "Contact", folder: "", field_type: "text", options: [] };
+const EMPTY_FIELD_FORM = {
+  field_name: "", object_type: "Contact", folder: "", field_type: "text", options: [],
+  description: "", placeholder: "", default_value: null, required: false, currency: "", accept: "", max_files: 1,
+};
+/** A field record -> the form (settings it never had start empty). */
+const formOf = (f) => ({
+  ...EMPTY_FIELD_FORM,
+  field_name: fieldName(f), object_type: objectOf(f), folder: f.folder || "", field_type: f.field_type || "text",
+  options: (f.options || []).map(o => (o && typeof o === "object" ? String(o.value ?? o.label ?? "") : String(o))).filter(Boolean),
+  description: f.description || "", placeholder: f.placeholder || "", default_value: f.default_value ?? null, required: f.required === true,
+  currency: f.currency || "", accept: f.accept || "", max_files: f.max_files || 1,
+});
+const MAX_HELP = 200;
 
 function formatDate(str) {
   if (!str) return "";
@@ -101,6 +100,8 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   const [editingField, setEditingField] = useState(null);
   const [form, setForm] = useState(EMPTY_FIELD_FORM);
   const [newOption, setNewOption] = useState("");
+  const [previewValue, setPreviewValue] = useState(null);
+  useEffect(() => { setPreviewValue(null); }, [form.field_type, showFieldModal]);
   const [savingField, setSavingField] = useState(false);
   const fieldNameRef = useRef(null);
   const refusedField = useRefusedName();
@@ -286,7 +287,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   };
   const openEditField = (f) => {
     setEditingField(f);
-    setForm({ field_name: fieldName(f), object_type: objectOf(f), folder: f.folder || "", field_type: f.field_type || "text", options: f.options || [] });
+    setForm(formOf(f));
     refusedField.clear();
     setShowFieldModal(true);
     refresh();
@@ -307,7 +308,14 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     if (fieldError) { fieldNameRef.current?.focus(); return; }
     setSavingField(true);
     try {
-      const record = await saveCustomField({ accountId, id: editingField?.id || null, data: form });
+      let record = await saveCustomField({ accountId, id: editingField?.id || null, data: form });
+      // The VPS saves the other settings with the field; the Firebase function keeps only name / type / options, so
+      // they follow as a plain update there (not identity keys, so firestore.rules allow it).
+      const extras = cleanFieldConfig(form);
+      if (record?.id && Object.entries(extras).some(([k, v]) => JSON.stringify(record[k] ?? null) !== JSON.stringify(v ?? null))) {
+        await updateFieldRecord(accountId, record.id, extras);
+        record = { ...record, ...extras };
+      }
       if (editingField) {
         setFields(p => p.map(f => f.id === record.id ? { ...f, ...record } : f));
         toast.success("Field updated");
@@ -400,7 +408,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
 
   const addOption = () => {
     if (newOption.trim()) {
-      setForm(p => ({ ...p, options: [...(p.options || []), newOption.trim()] }));
+      setForm(p => ((p.options || []).includes(newOption.trim()) ? p : { ...p, options: [...(p.options || []), newOption.trim()] }));
       setNewOption("");
     }
   };
@@ -845,14 +853,15 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
       {/* Field Modal */}
       {showFieldModal && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-          <div className="bg-surface-1 rounded-xl w-full max-w-md shadow-lg border border-line max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-150">
+          <div className="bg-surface-1 rounded-xl w-full max-w-md md:max-w-3xl shadow-lg border border-line max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
               <h2 className="text-[13.5px] font-semibold text-ink">{editingField ? "Edit field" : "Create field"}</h2>
               <button aria-label="Close" type="button" onClick={closeFieldModal} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
                 <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
+            <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)]">
+            <div className="px-5 py-4 space-y-3.5">
               <UniqueNameField
                 ref={fieldNameRef}
                 label="Field name"
@@ -884,12 +893,13 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                 </div>
               </div>
 
-              {form.field_type === "dropdown" && (
+              {optionsKindOf(form.field_type) && (
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold block text-ink">Dropdown options</label>
+                  <label htmlFor="cf-new-option" className="text-xs font-semibold block text-ink">{optionsKindOf(form.field_type) === "labels" ? "Text boxes (one label each)" : "Options"}</label>
                   <div className="flex gap-2">
                     <input
-                      placeholder="Add option"
+                      id="cf-new-option"
+                      placeholder={optionsKindOf(form.field_type) === "labels" ? "Add a box label" : "Add option"}
                       value={newOption}
                       onChange={e => setNewOption(e.target.value)}
                       onKeyDown={e => e.key === "Enter" && (e.preventDefault(), addOption())}
@@ -901,7 +911,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                     {(form.options || []).map((opt, idx) => (
                       <div key={idx} className="flex items-center justify-between bg-surface-2 px-3 py-1.5 rounded-lg border border-line text-sm">
                         <span>{opt}</span>
-                        <button aria-label="Remove option" type="button" onClick={() => removeOption(idx)} className="text-ink-3 hover:text-red-500"><X aria-hidden="true" className="w-3.5 h-3.5" /></button>
+                        <button aria-label={`Remove option ${opt}`} type="button" onClick={() => removeOption(idx)} className="text-ink-3 hover:text-red-500"><X aria-hidden="true" className="w-3.5 h-3.5" /></button>
                       </div>
                     ))}
                   </div>
@@ -926,6 +936,100 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                 <span className="font-semibold">Key:</span>{" "}
                 <code className="text-ink">{formKey}</code>
               </div>
+
+              <div>
+                <label htmlFor="cf-description" className="text-xs font-semibold mb-1 block text-ink">Description</label>
+                <textarea
+                  id="cf-description"
+                  rows={2}
+                  maxLength={MAX_HELP}
+                  value={form.description}
+                  onChange={e => setForm(p => ({ ...p, description: e.target.value.slice(0, MAX_HELP) }))}
+                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1 resize-none"
+                />
+                <p className="mt-0.5 text-right text-[11px] tabular-nums text-ink-4">{form.description.length}/{MAX_HELP}</p>
+              </div>
+
+              {settingsOf(form.field_type).placeholder && (
+                <div>
+                  <label htmlFor="cf-placeholder" className="text-xs font-semibold mb-1 block text-ink">Placeholder text</label>
+                  <input
+                    id="cf-placeholder"
+                    maxLength={MAX_HELP}
+                    value={form.placeholder}
+                    onChange={e => setForm(p => ({ ...p, placeholder: e.target.value }))}
+                    className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
+                  />
+                </div>
+              )}
+
+              {settingsOf(form.field_type).currency && (
+                <div>
+                  <label htmlFor="cf-currency" className="text-xs font-semibold mb-1 block text-ink">Currency</label>
+                  <input
+                    id="cf-currency"
+                    maxLength={3}
+                    placeholder="INR"
+                    value={form.currency}
+                    onChange={e => setForm(p => ({ ...p, currency: e.target.value.toUpperCase() }))}
+                    className="w-28 border border-input rounded-lg px-3 py-2 text-sm uppercase outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
+                  />
+                </div>
+              )}
+
+              {settingsOf(form.field_type).files && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="cf-accept" className="text-xs font-semibold mb-1 block text-ink">Allowed file types</label>
+                    <input id="cf-accept" placeholder=".pdf,.jpg" value={form.accept} onChange={e => setForm(p => ({ ...p, accept: e.target.value }))} className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1" />
+                  </div>
+                  <div>
+                    <label htmlFor="cf-max-files" className="text-xs font-semibold mb-1 block text-ink">Files allowed</label>
+                    <input id="cf-max-files" type="number" min={1} max={10} value={form.max_files} onChange={e => setForm(p => ({ ...p, max_files: e.target.value }))} className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1" />
+                  </div>
+                </div>
+              )}
+
+              {settingsOf(form.field_type).defaultValue && (
+                <div>
+                  <span id="cf-default-label" className="text-xs font-semibold mb-1 block text-ink">Set default value</span>
+                  <div aria-labelledby="cf-default-label">
+                    <CustomFieldControl
+                      id="cf-default"
+                      cf={{ ...form, field_name: "Default value", placeholder: "" }}
+                      value={form.default_value ?? ""}
+                      inputClassName="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
+                      onDraft={v => setForm(p => ({ ...p, default_value: v }))}
+                      onCommit={v => setForm(p => ({ ...p, default_value: v }))}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-2">
+                <input type="checkbox" checked={form.required} onChange={e => setForm(p => ({ ...p, required: e.target.checked }))} className="h-4 w-4 accent-[#2563eb]" />
+                Required on forms
+              </label>
+            </div>
+
+            <aside aria-label="Live preview" className="border-t md:border-t-0 md:border-l border-line bg-surface-2/50 px-5 py-4">
+              <p className="eyebrow mb-3">Live preview</p>
+              <div className="rounded-lg border border-line bg-surface-1 p-3 space-y-1.5">
+                <span className="block text-[13px] font-medium text-ink">
+                  {form.field_name || "Field name"}{form.required && <span className="text-red-500"> *</span>}
+                </span>
+                <CustomFieldControl
+                  id="cf-preview"
+                  cf={form}
+                  value={previewValue ?? form.default_value ?? ""}
+                  inputClassName="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none bg-surface-1"
+                  onDraft={setPreviewValue}
+                  onCommit={setPreviewValue}
+                />
+                {form.description && <p className="text-[12px] text-ink-4">{form.description}</p>}
+              </div>
+              <p className="mt-3 text-[12px] text-ink-4">Merge tag: <code className="text-ink">{formKey}</code></p>
+            </aside>
             </div>
             <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
               <button type="button" onClick={closeFieldModal} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>

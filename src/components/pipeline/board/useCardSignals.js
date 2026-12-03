@@ -10,10 +10,8 @@
  * opportunity window that was open for them closes (notes / tasks / appointments may have been added there).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { collection, getDocs, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
-import { usesPgOpportunities, pgCardSignals } from "@/lib/opportunitiesApi";
+import { pgCardSignals } from "@/lib/opportunitiesApi";
 import { buildContactSignals, chunk, contactIdsOf, PG_SIGNAL_CHUNK } from "../card/cardSignalsModel";
 
 const TTL = 5 * 60 * 1000;
@@ -38,12 +36,6 @@ function readLocalMap(key) {
   }
 }
 
-/** Every doc of `coll` in this sub-account whose contact_id is one of `ids` (equality filters only: no index needed). */
-async function docsFor(coll, accountId, ids) {
-  const snap = await getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), where("contact_id", "in", ids)));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-}
-
 async function loadSignals(accountId, ids, uid) {
   // The Conversations page keeps these per browser (read receipts, manual unread); same keys, same meaning.
   const local = {
@@ -53,7 +45,7 @@ async function loadSignals(accountId, ids, uid) {
   };
   // PostgreSQL (the whole sub-account moves together: contacts, conversations, calendars, opportunities): one call
   // per PG_SIGNAL_CHUNK contacts (POST .../deals/card-signals); a source the person may not read comes back null.
-  if (usesPgOpportunities(accountId)) {
+  {
     const pgParts = await Promise.all(chunk(ids, PG_SIGNAL_CHUNK).map(async (part) => {
       const r = await pgCardSignals(accountId, part);
       return buildContactSignals(part, { activities: r.activities ?? null, tasks: r.tasks || [], appointments: r.appointments ?? null, states: r.states || [], uid, local });
@@ -62,30 +54,6 @@ async function loadSignals(accountId, ids, uid) {
     for (const m of pgParts) for (const [id, s] of m) pgOut.set(id, s);
     return pgOut;
   }
-  const parts = await Promise.all(
-    chunk(ids).map(async (part) => {
-      const [acts, tasks, appts, states] = await Promise.allSettled([
-        docsFor("Activity", accountId, part),
-        docsFor("Task", accountId, part),
-        docsFor("Appointment", accountId, part),
-        docsFor("ConversationState", accountId, part),
-      ]);
-      for (const r of [acts, appts]) {
-        if (r.status === "rejected") console.warn("Card details could not be loaded:", r.reason?.code || r.reason);
-      }
-      return buildContactSignals(part, {
-        activities: acts.status === "fulfilled" ? acts.value : null,
-        tasks: tasks.status === "fulfilled" ? tasks.value : [], // older collection: missing access = none (same as the Tasks tab)
-        appointments: appts.status === "fulfilled" ? appts.value : null,
-        states: states.status === "fulfilled" ? states.value : [],
-        uid,
-        local,
-      });
-    })
-  );
-  const out = new Map();
-  for (const m of parts) for (const [id, s] of m) out.set(id, s);
-  return out;
 }
 
 /**

@@ -46,6 +46,12 @@ const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const mock = await server.ssrLoadModule(FIREBASE);
 const { toasts } = await server.ssrLoadModule(SONNER);
+// every sub-account is on the VPS: the dialog and the tab talk to the (fake) VPS API, never to Firestore / callables
+const { backendEnv } = await server.ssrLoadModule('/src/lib/backendEnv.js');
+const { effectiveEnv } = await server.ssrLoadModule('/src/lib/backendFlagsModel.js');
+const { installVpsFakeApi } = await import('./vps-fake-api.mjs');
+const vpsApi = installVpsFakeApi({ mock, backendEnv, effectiveEnv });
+(await server.ssrLoadModule('/src/lib/firebase.js')).auth.currentUser.getIdToken = async () => 'test-id-token';
 const { default: BulkSmsModal } = await server.ssrLoadModule('/src/components/contacts/BulkSmsModal.jsx');
 const { default: BulkActionsView } = await server.ssrLoadModule('/src/components/contacts/tabs/BulkActionsView.jsx');
 const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.jsx');
@@ -207,15 +213,15 @@ const iso = (ms) => new Date(ms).toISOString();
 const sched = { mode: 'drip', tz: 'Asia/Kolkata', start_at: iso(Date.now() - 3600000), batch_size: 6, interval: { value: 2, unit: 'hours' }, days: [0, 1, 2, 3, 4, 5, 6], window: null };
 const msgRec = (id, extra) => store.set(`BulkAction/${id}`, {
   schema_version: 2, sub_account_id: 'acc1', module: 'contacts', type: 'send_sms', runner: 'messaging', channel: 'sms', status: 'in_progress', total: 20,
-  title: id === 'drip1' ? 'Diwali offer - VIP list' : 'Paused drip', stats: { processed: 8, succeeded: 6, sent: 6, failed: 0, skipped: 2, delivered: 5, replied: 1 },
+  title: id === 'job_drip1' ? 'Diwali offer - VIP list' : 'Paused drip', stats: { processed: 8, succeeded: 6, sent: 6, failed: 0, skipped: 2, delivered: 5, replied: 1 },
   errors: [], error_count: 2, created_by: { uid: 'u1', name: 'Agent', email: 'agent@example.com' }, created_by_uid: 'u1', cancellable: true,
   created_at: iso(Date.now() - 3600000), started_at: iso(Date.now() - 3600000), updated_at: iso(Date.now()), audit_ids: [], schedule: sched,
   consent: { confirmed: true, by: { uid: 'u1', name: 'Agent', email: 'agent@example.com' }, at: iso(Date.now() - 3600000) },
   content: { message: 'Hi {{first_name}}', from_number: '+15550000000' }, ...extra,
 });
-msgRec('drip1', { next_run_at: iso(Date.now() + 2 * 3600000), batch_progress: { current: 1, total: 3, open: false } });
-msgRec('paused1', { status: 'paused', paused_reason: 'user', next_run_at: iso(Date.now() + 3600000), batch_progress: { current: 1, total: 3, open: false } });
-store.set('BulkActionBatch/drip1_b1', { bulk_action_id: 'drip1', sub_account_id: 'acc1', n: 1, slot_at: sched.start_at, started_at: sched.start_at, finished_at: sched.start_at, size: 6, sent: 6, delivered: 5, replied: 1, failed: 0, skipped: 0 });
+msgRec('job_drip1', { next_run_at: iso(Date.now() + 2 * 3600000), batch_progress: { current: 1, total: 3, open: false } });
+msgRec('job_paused1', { status: 'paused', paused_reason: 'user', next_run_at: iso(Date.now() + 3600000), batch_progress: { current: 1, total: 3, open: false } });
+store.set('BulkActionBatch/job_drip1_b1', { bulk_action_id: 'job_drip1', sub_account_id: 'acc1', n: 1, slot_at: sched.start_at, started_at: sched.start_at, finished_at: sched.start_at, size: 6, sent: 6, delivered: 5, replied: 1, failed: 0, skipped: 0 });
 let controlled = null;
 mock.callables.controlBulkAction = async (p) => { controlled = p; return { success: true }; };
 await mount(h(BulkActionsView, { accountId: 'acc1', module: 'contacts' }));
@@ -226,7 +232,7 @@ await click([...rowOf('Diwali offer - VIP list').querySelectorAll('button')].fin
 const drawer = () => document.querySelector('[role="dialog"]');
 check('drawer: mode, consent, next batch, per-batch table', /Drip: 6 every 2 hours/.test(text(drawer())) && text(drawer()).includes('Confirmed by Agent') && text(drawer()).includes('Next batch at') && text(drawer()).includes('Batches (1 of 3)') && /Replied/.test(text(drawer())), text(drawer() || document.body).slice(0, 900));
 await click(btn('Pause', drawer()));
-check('drawer: Pause calls the server', controlled?.op === 'pause' && controlled.actionId === 'drip1', JSON.stringify(controlled));
+check('drawer: Pause calls the server', controlled?.op === 'pause' && controlled.actionId === 'job_drip1', JSON.stringify(controlled));
 await unmount();
 
 await mount(h(BulkActionsView, { accountId: 'acc1', module: 'contacts' }));
@@ -246,6 +252,7 @@ check('edit: the person is told it stays paused until resumed', toasts.list.some
 await unmount();
 
 check('no React errors or unhandled rejections', errors.length === 0, errors.join(' | '));
+check('nothing outside the VPS API was asked for', vpsApi.unknown.length === 0, vpsApi.unknown.join(', '));
 const fails = results.filter((r) => r[0] === 'FAIL');
 for (const [r, n, d] of results) console.log(r, '-', n, d ? `\n      ${String(d).slice(0, 600)}` : '');
 console.log(`\n${results.length - fails.length}/${results.length} passed`);

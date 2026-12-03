@@ -145,3 +145,12 @@ describe('create wizard rules', () => {
     assert.equal(continueLabel({ name: 'Dental' }), 'Continue with Dental');
   });
 });
+
+describe('fixes from the live test', () => {
+  test('the chosen agency is checked and shown on Review', () => {
+    assert.deepEqual(Object.keys(stepErrors('agency', { agency_id: '' })), ['agency_id']);
+    assert.deepEqual(stepErrors('agency', { agency_id: 'sagar' }), {});
+    assert.deepEqual(reviewRows({ name: 'X', timezone: 'UTC' }, { agencyName: "Sagar's Agency" })[0], ['Agency', "Sagar's Agency"]);
+    assert.equal(reviewRows({ name: 'X' })[0][0], 'Name', 'no agency row for agency owners');
+  });
+});
