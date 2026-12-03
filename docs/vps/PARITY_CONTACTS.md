@@ -12,10 +12,11 @@ WhatsApp sending (`bulk-messaging`) and the companies redesign; those rows say s
 
 | Short name | File | What it runs |
 | --- | --- | --- |
-| **S-parity** | `server/test/contacts-parity.test.js` | the real API on a real PostgreSQL (13 tests) |
+| **S-parity** | `server/test/contacts-parity.test.js` | the real API on a real PostgreSQL (15 tests) |
 | **S-conv** | `server/test/conversations.test.js` | sends, DND, voice webhooks (incl. the new calls DND test) |
 | **S-*name*** | `server/test/<name>.test.js` | other existing server suites |
-| **P-parity** | `tests/integration/contacts-parity.integration.mjs` | the real pages in jsdom **against the real API + PostgreSQL** (43 checks, every one reads the database back); part of `npm run test:pages` |
+| **P-parity** | `tests/integration/contacts-parity.integration.mjs` | the real pages in jsdom **against the real API + PostgreSQL** (44 checks, every one reads the database back, and no Firestore read / callable is allowed); part of `npm run test:pages` |
+| **P-large** | `tests/integration/contacts-large.integration.mjs` | the Contacts list and contact page of an 8,000-contact sub-account against the real API + PostgreSQL (19 checks: paging, views, search, sort, Select All, export and bulk delete jobs, "5,500 / 8,000" prev / next, no Firebase use) |
 | **P-*name*** | `tests/integration/<name>.integration.mjs` | other page tests (mocked backends) |
 | **U-parity** | `tests/contacts-parity-model.test.js` | pure helpers (columns, "Unsaved changes", export filters); part of `npm test` |
 
@@ -141,3 +142,34 @@ App
 - `src/lib/contactsApi.js`, `src/lib/contactsApiModel.js` (`jobFilters`), `src/lib/contactsWriteModel.js` (workflow
   jobs no longer refused on the VPS), `src/lib/contactListModel.js` (columns, smart-list changes),
   `src/utils/csvHelper.js` (`saveBlob`).
+
+## Firebase for sign-in only (owner's rule, 2026-12-03)
+
+Every account is treated as a VPS account. The pages and files of this area now read and write only the VPS API; the
+Firestore / Firebase Storage / callable fallbacks were removed from:
+
+- `src/pages/account/AccountContacts.jsx`: list always paged from the API (no Firestore list, no `contactsQuery`
+  callable), smart lists / workflows / pipelines / custom fields / sub-account via `vpsRecords` with the page's
+  sub-account, Select All via `GET /contacts/ids`, team via `GET /assignees`, tags via `GET /tags`, export always the
+  server job, create-opportunities via `/jobs/opportunities`, review requests via `/v1/callables/sendReviewRequest`
+  on the VPS, duplicate check via `/contacts/by-keys`.
+- `src/pages/account/ContactDetail.jsx`: contact, live updates, neighbours, notes, tasks, documents (VPS file store,
+  no Firebase Storage), payments, snippets, appointments (`calendarsApi`), workflows (enroll / stop / retry routes),
+  companies, team, duplicate check, timeline (`vpsContactActivities` / `watchVpsContactActivities`).
+- `src/components/contacts/useLargeContacts.js`, `ContactAuditLogDialog.jsx`, `MergeContactsDialog.jsx`,
+  `tabs/BulkActionsView.jsx` (log removal, recipients).
+- New server routes for what the pages used callables / Firestore for: `GET /accounts/:a/assignees`,
+  `GET /accounts/:a/contacts/ids`.
+
+Fallbacks NOT removed (outside the files changed here, or owned by another agent):
+- shared libs with a Firestore branch chosen by the backend flag: `src/lib/contactsWrite.js`, `contactsData.js`,
+  `contactsServer.js` (contactsQuery callable), `accountStats.js` (non-VPS branches), `crmApi.js`,
+  `bulkActions.js`, `backgroundImport.js`, `firestoreCrud.js`, `hooks/useAccountTags.js`, `appointmentsStore.js`;
+- child components: `BulkTagModal.jsx` (reads SubAccount from Firestore for tag colours), `tabs/SmartListsView.jsx`
+  (firestoreCrud + `contactsQuery` counts + `crmListAssignees`), `tabs/DuplicatesView.jsx` (`contactsQuery`
+  duplicates), `tabs/RecycleBinView.jsx` (via contactsWrite), `tasks/GHLTasksView.jsx`, `ImportWizard.jsx`,
+  `CompaniesView.jsx` (companies redesign);
+- the conversation panel / composer (`sendSmsMessage`, `sendEmail`, `useTwilioNumbers`, `useConversationSender`:
+  agent conversations-ux), `ContactOpportunities.jsx`, `ContactContracts.jsx`, `AiInsightCard.jsx`.
+These still pick the VPS for every account listed in pg_accounts; removing their Firestore branches means changing
+their own page tests (recycle-bin, tag-jobs, bulk-actions run the Firebase code), which is follow-up work.

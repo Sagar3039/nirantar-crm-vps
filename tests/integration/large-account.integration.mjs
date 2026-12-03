@@ -144,28 +144,8 @@ await click(btn('Tasks'));
 check('dashboard: the Tasks filter still has entries', text().includes('Contact created') || text().includes('Call back'), text().slice(-900));
 await unmount();
 
-// ---- Contact page ----------------------------------------------------------------------------------------------------
-await mount('/account/acc1/contacts/c2500', '/account/:accountId/contacts/:contactId', h(ContactDetail));
-check('contact page: shows the contact', document.querySelector('h1')?.textContent === 'Person2500 Import', text().slice(0, 300));
-check('contact page: reads a bounded number of documents', reads.docs < 100 && (reads.byColl.Contact || 0) <= 2, readNote());
-check('contact page: its own timeline', (reads.byColl.Activity || 0) <= 5, readNote());
-const visited = ['c2500'];
-for (let i = 0; i < 4; i++) { await click(btn('Next contact')); visited.push(here_.split('/').pop()); }
-check('contact page: Next goes to older contacts, none skipped or repeated', JSON.stringify(visited) === JSON.stringify(['c2500', 'c2499', 'c2498', 'c2497', 'c2496']) || (new Set(visited).size === 5 && visited.slice(1).every((id) => Number(id.slice(1)) <= 2501 && Number(id.slice(1)) >= 2494)), visited.join(' '));
-for (let i = 0; i < 4; i++) await click(btn('Previous contact'));
-check('contact page: Previous leads back the same way', here_.endsWith('/c2500'), here_);
-check('contact page: still bounded after paging through', reads.docs < 400, readNote());
-await unmount();
-await mount('/account/acc1/contacts/c4999', '/account/:accountId/contacts/:contactId', h(ContactDetail));
-await click(btn('Previous contact'));
-check('contact page: the newest contact is the first', toasts.list.some((t) => t.message.includes('first contact')) && here_.endsWith('/c4999'), `${here_} ${JSON.stringify(toasts.list)}`);
-await unmount();
-await mount('/account/acc1/contacts/c0007', '/account/:accountId/contacts/:contactId', h(ContactDetail), { contactIds: ['c0100', 'c0007', 'c3000'] });
-await click(btn('Next contact'));
-check('contact page: follows the list the person came from', here_.endsWith('/c3000'), here_);
-await click(btn('Previous contact'));
-check('contact page: and keeps following it', here_.endsWith('/c0007'), here_);
-await unmount();
+// The contact page runs on the VPS only (prev / next and "n / total" from the server): tests/integration/contacts-large.integration.mjs
+// and contacts-parity.integration.mjs check it against the real API.
 
 resetReads();
 const dup = await possibleDuplicates('acc1', { phone: '98300 11234', email: 'PERSON77@example.com' });
@@ -239,10 +219,6 @@ w.history.pushState({}, '', '/account/acc1/dashboard');
 // ---- A small sub-account is unchanged --------------------------------------------------------------------------------------
 await mount('/account/acc2/dashboard', '/account/:accountId/dashboard', h(AccountDashboard));
 check('small account: numbers from its list', text().includes('30 contacts in this account') && text().includes('Customers4 13%') && text().includes('1 pending task'), text().slice(0, 1500));
-await unmount();
-await mount('/account/acc2/contacts/s3', '/account/:accountId/contacts/:contactId', h(ContactDetail));
-await click(btn('Next contact'));
-check('small account: previous / next by date', here_.endsWith('/s4'), here_);
 await unmount();
 
 check('nothing was written by looking', log.filter((x) => x.key.startsWith('Contact/')).length === 0, JSON.stringify(log.slice(0, 3)));

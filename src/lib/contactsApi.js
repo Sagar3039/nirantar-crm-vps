@@ -220,3 +220,22 @@ export async function pgDownloadExport(accountId, jobId) {
   if (!res.ok) throw apiError(res.status, await res.json().catch(() => ({})));
   return res.blob();
 }
+
+/** "Select all N": the ids of the list on screen (its filters). -> { ids, total, truncated } */
+export async function pgContactIds(accountId, spec = {}) {
+  const plan = specToQuery(spec || {}, { importListKey });
+  if (plan.none) return { ids: [], total: 0, truncated: false };
+  if (plan.ids) return { ids: plan.ids, total: plan.ids.length, truncated: false };
+  const { sort: _s, direction: _d, ...filters } = plan.query;
+  return request("GET", `${acc(accountId)}/contacts/ids`, { query: filters });
+}
+
+/** Team members who can own / follow contacts of the sub-account: [{ id, name, email }]. */
+export const pgListAssignees = async (accountId) => (await request("GET", `${acc(accountId)}/assignees`)).users || [];
+
+/** Existing contacts with one of these emails / phones (exact email, last 10 phone digits). */
+export const pgContactsByKeys = async (accountId, { emails = [], phones = [] } = {}) =>
+  (await request("POST", `${acc(accountId)}/contacts/by-keys`, { body: { emails: emails.filter(Boolean), phones: phones.filter(Boolean) } })).contacts || [];
+
+/** The sub-account's tag list (Settings > Tags). -> [{ name, color }] */
+export const pgAccountTags = async (accountId) => (await request("GET", `${acc(accountId)}/tags`)).tags || [];

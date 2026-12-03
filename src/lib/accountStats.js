@@ -25,7 +25,7 @@ import { BROWSER_ACTIVITY_TYPES } from "@/lib/vpsRecordsModel";
 /* A sub-account on the VPS (src/lib/vpsRecords.js) reads its activities from the VPS API, never Firestore. */
 const enc = encodeURIComponent;
 /** The contact's timeline on the VPS: the newest `max` entries plus every task and note (up to 500 each). */
-async function vpsContactActivities(accountId, contactId, max) {
+export async function vpsContactActivities(accountId, contactId, max = CONTACT_ACTIVITY_MAX) {
   const [timeline, kept] = await Promise.all([
     vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts/${enc(contactId)}/activities`, { query: { limit: Math.min(max, 1000) } }).then((r) => r.activities || []),
     vpsRequest("GET", `/v1/accounts/${enc(accountId)}/activities`, { query: { type: "task,note", contact_id: contactId, limit: 1000 } }).then((r) => r.activities || []).catch(() => []),
@@ -193,6 +193,20 @@ export async function contactActivities(accountId, contactId, max = CONTACT_ACTI
 /**
  * Live version of contactActivities: onChange(activities) now and on every change. Returns the function that stops it.
  */
+/** The contact's timeline on the VPS, read now and again after activity changes (SSE stream), once per burst. */
+export function watchVpsContactActivities(accountId, contactId, onChange, onError = () => {}, max = CONTACT_ACTIVITY_MAX) {
+  let live = true;
+  let t = null;
+  const load = () => vpsContactActivities(accountId, contactId, max).then((a) => { if (live) onChange(a); }).catch((err) => { if (live) onError(err); });
+  load();
+  const off = subscribeAccount(accountId, (ev) => {
+    if (ev.type !== "resync" && !["activity", "message"].includes(ev.entity_type)) return;
+    clearTimeout(t);
+    t = setTimeout(load, 300);
+  });
+  return () => { live = false; clearTimeout(t); off(); };
+}
+
 export function watchContactActivities(accountId, contactId, onChange, onError = () => {}, max = CONTACT_ACTIVITY_MAX) {
   if (accountOnVps(accountId)) {
     // VPS: read now and again after activity changes in the sub-account (SSE stream), once per burst

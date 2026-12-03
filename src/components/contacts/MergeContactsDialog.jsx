@@ -3,8 +3,13 @@ import { toast } from "sonner";
 import { Check } from "lucide-react";
 import { FormDialog, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
-import { mergeContacts } from "@/lib/contactsWrite";
+import * as contactsApi from "@/lib/contactsApi";
+import { pgWriter } from "@/lib/contactsWriteModel";
+
 import { MERGE_FIELD_LABELS, defaultFieldChoices } from "@/lib/crmModel";
+
+// Merge runs on the VPS (POST /contacts/merge, server/src/repo/merge.js); Firebase is used for sign-in only.
+const { mergeContacts } = pgWriter(contactsApi);
 
 const nameOf = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || c.phone || "Unnamed contact";
 const has = (v) => !(v === undefined || v === null || (typeof v === "string" && !v.trim()));

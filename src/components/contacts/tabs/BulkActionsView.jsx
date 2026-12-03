@@ -7,10 +7,8 @@ import { toast } from "sonner";
 import { canUndoBulkDelete, recycleBinPath } from "@/lib/recycleBinModel";
 import { pgDownloadExport } from "@/lib/contactsApi";
 import { saveBlob } from "@/utils/csvHelper";
-import { collection, deleteDoc, doc, getDocs, limit as fsLimit, query, where } from "firebase/firestore";
-import { accountOnVps, vpsDelete, vpsRequest } from "@/lib/vpsRecords";
+import { vpsDelete, vpsRequest } from "@/lib/vpsRecords";
 import { isPgJobId } from "@/lib/pgJobs";
-import { db } from "@/lib/firebase";
 import { controlBulkAction } from "@/lib/bulkMessagingApi";
 import { canEditSchedule, canPause, canResume, canRunNow, describeDelivery } from "@/lib/bulkMessagingModel";
 import { buildSchedulePayload, describeSchedule, scheduleToForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
@@ -156,11 +154,9 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
   const remove = async (view) => {
     if (!(await confirmAction({ title: `Remove "${view.title}" from the log?`, description: "Only this history entry is removed. Nothing it did is undone, and its audit-log entries stay.", confirmText: "Remove" }))) return;
     try {
-      if (accountOnVps(accountId)) {
-        // VPS: browser-run records are account records; server jobs stay in the job history
-        if (isPgJobId(view.id)) { toast.info("Server jobs stay in the history on the new servers."); return; }
-        await vpsDelete(accountId, "BulkAction", view.id);
-      } else await deleteDoc(doc(db, "BulkAction", view.id));
+      // Browser-run records are account records on the VPS; server jobs stay in the job history.
+      if (isPgJobId(view.id)) { toast.info("Server jobs stay in the history on the new servers."); return; }
+      await vpsDelete(accountId, "BulkAction", view.id);
       if (selectedId === view.id) setSelectedId(null);
       toast.success("Removed from the log.");
     } catch (err) {
@@ -486,16 +482,10 @@ function Recipients({ view, accountId }) {
   useEffect(() => {
     let alive = true;
     setRows(null);
-    if (accountOnVps(accountId)) {
-      // VPS: the job's recipient rows (bulk email: server/src/email/routes.js; SMS / WhatsApp: server/src/conversations/bulk.js)
-      const kind = view.type === "send_email" ? "email" : "messaging";
-      vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/${kind}/bulk/${encodeURIComponent(view.id)}/recipients`)
-        .then((r) => { if (alive) setRows(r.recipients || []); })
-        .catch(() => { if (alive) setRows([]); });
-      return () => { alive = false; };
-    }
-    getDocs(query(collection(db, "CampaignRecipient"), where("sub_account_id", "==", accountId), where("campaign_id", "==", view.id), fsLimit(500)))
-      .then((snap) => { if (alive) setRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); })
+    // The job's recipient rows on the VPS (bulk email: server/src/email/routes.js; SMS / WhatsApp: server/src/conversations/bulk.js)
+    const kind = view.type === "send_email" ? "email" : "messaging";
+    vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/${kind}/bulk/${encodeURIComponent(view.id)}/recipients`)
+      .then((r) => { if (alive) setRows(r.recipients || []); })
       .catch(() => { if (alive) setRows([]); });
     return () => { alive = false; };
   }, [view.id, accountId]);

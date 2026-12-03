@@ -108,8 +108,11 @@ const AccountContacts = await load('/src/pages/account/AccountContacts.jsx');
 const h = React.createElement;
 // react-resizable-panels (contact page) hands an AbortSignal to jsdom, which only takes its own.
 globalThis.AbortController = w.AbortController; globalThis.AbortSignal = w.AbortSignal;
-mock.callables.crmListAssignees = () => ({ users: [{ id: 'staff', name: 'Sam Staff', full_name: 'Sam Staff', email: 'staff@example.test' }, { id: 'subAdmin', name: 'Ada Admin', full_name: 'Ada Admin', email: 'ada@example.test' }] });
-mock.store.set('SubAccount/S1', { name: 'Sub One', agency_id: 'A1', country: 'India' });
+await q("UPDATE users SET full_name = 'Sam Staff', email = 'staff@example.test' WHERE id = 'staff'");
+await q("UPDATE users SET full_name = 'Ada Admin', email = 'ada@example.test' WHERE id = 'subAdmin'");
+// Firebase is for sign-in only: every Firestore read and callable the pages make is counted (must stay 0).
+const callableNames = [];
+for (const name of ['crmListAssignees', 'listSubAccountStaff', 'bulkJobs', 'contactsQuery', 'mergeContacts', 'crmListContactPayments', 'enrollContactsInWorkflow', 'stopWorkflowEnrollment', 'auditLogs']) mock.callables[name] = async () => { callableNames.push(name); return {}; };
 
 const results = [];
 const check = (name, okv, detail = '') => results.push([okv ? 'PASS' : 'FAIL', name, okv ? '' : detail]);
@@ -388,6 +391,7 @@ await until(() => !text().includes('Unsaved changes'));
 check('smart list: and the pill goes away', !text().includes('Unsaved changes'));
 await unmount();
 
+check('Firebase is used for sign-in only: no Firestore reads, no callables', (mock.reads.docs || 0) === 0 && callableNames.length === 0, `${JSON.stringify(mock.reads.byColl)} ${callableNames.join(',')}`);
 // jsdom has no navigation (the CSV download's link click) and this sub-account has no Twilio numbers on the test server.
 /* ==== Tasks tab: every contact's tasks, filters, complete ============================================================ */
 const GHLTasksView = await load('/src/components/contacts/tasks/GHLTasksView.jsx');

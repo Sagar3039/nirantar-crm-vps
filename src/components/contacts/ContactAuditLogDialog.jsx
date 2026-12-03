@@ -1,14 +1,13 @@
 /**
  * "Audit logs" from the contact page footer (HighLevel: Created by / Created on / Audit logs): who created, changed,
- * deleted or restored this contact, newest first, with the fields each change touched. VPS sub-accounts read
- * GET /accounts/:a/contacts/:id/audit-logs; Firestore ones the auditLogs callable with documentId. Sub-account admins
+ * deleted or restored this contact, newest first, with the fields each change touched, from
+ * GET /accounts/:a/contacts/:id/audit-logs on the VPS. Sub-account admins
  * only (as Settings > Audit Logs); others see a plain note.
  */
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { usesPostgres, pgContactAuditLogs } from "@/lib/contactsApi";
-import { listAuditEntries, isPermissionDenied } from "@/lib/auditLogApi";
+import { pgContactAuditLogs } from "@/lib/contactsApi";
 
 const show = (v) => {
   if (v === null || v === undefined || v === "") return "—";
@@ -31,14 +30,12 @@ export default function ContactAuditLogDialog({ accountId, contactId, contactNam
   const load = async (after = null) => {
     setLoading(true);
     try {
-      const r = usesPostgres(accountId)
-        ? await pgContactAuditLogs(accountId, contactId, { cursor: after })
-        : await listAuditEntries({ scope: "sub_account", accountId }, { filters: { documentId: contactId }, cursor: after });
+      const r = await pgContactAuditLogs(accountId, contactId, { cursor: after });
       setItems((prev) => (after ? [...prev, ...(r.items || [])] : r.items || []));
       setCursor(r.nextCursor || null);
       setError(null);
     } catch (err) {
-      setError(isPermissionDenied(err) || err?.status === 403 ? "Only sub-account admins can see audit logs." : err?.message || "The audit log could not be loaded.");
+      setError(err?.status === 403 || String(err?.code || "").includes("permission-denied") ? "Only sub-account admins can see audit logs." : err?.message || "The audit log could not be loaded.");
     } finally {
       setLoading(false);
     }
