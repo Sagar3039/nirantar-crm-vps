@@ -33,7 +33,10 @@ jobs:
     env:
       HOST: deploy@189.72.185.30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      - name: Make the deploy scripts executable
+        run: chmod +x deploy/vps/*.sh   # committed from Windows without the +x bit
 
       - name: SSH key
         env:
