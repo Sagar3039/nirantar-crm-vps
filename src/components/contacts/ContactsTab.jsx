@@ -36,6 +36,7 @@ import {
   filterContacts, sortContacts,
 } from "@/lib/contactListModel";
 import { stripServerContactFields } from "@/lib/lastActivity";
+import { CONTACT_MATCHED } from "@/lib/contactsApi";
 import LastActivityCell from "@/components/contacts/LastActivityCell";
 import { formatDateTimeInZone, resolveTimeZone, timeZoneAbbr } from "@/lib/localeDefaults";
 import useAgencyBranding from "@/components/settings/agency/useAgencyBranding";
@@ -418,7 +419,7 @@ export default function ContactsTab() {
           return;
         }
         const currentUser = auth.currentUser;
-        await createContact(targetAccountId, {
+        const saved = await createContact(targetAccountId, {
           ...payload,
           sub_account_id: targetAccountId,
           agency_id: targetSubAccount?.agency_id || null,
@@ -427,7 +428,11 @@ export default function ContactsTab() {
           created_by_id: currentUser?.uid || "crm_user",
           created_by_name: currentUser?.displayName || currentUser?.email || "CRM UI"
         });
-        toast.success("Contact created successfully");
+        // The server applies the duplicate rule (email first, then phone): the contact may be an existing one.
+        const matched = saved?.[CONTACT_MATCHED];
+        if (matched === "email") toast.info("A contact with this email already exists: it was updated (a new phone replaces the old one, which is kept as an additional phone).", { duration: 8000 });
+        else if (matched === "phone") toast.info("A contact with this phone number already exists: it was left unchanged.", { duration: 8000 });
+        else toast.success("Contact created successfully");
       }
       setTagInput("");
       setShowForm(false);

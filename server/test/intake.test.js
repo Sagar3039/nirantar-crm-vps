@@ -138,12 +138,15 @@ describe("form submissions", () => {
     const list = await contactsByEmail("asha@x.test");
     assert.equal(list.length, 1, "matched by email");
     const u = list[0];
-    assert.deepEqual([u.last_name, u.address.city, u.phone, u.status, u.extra.attribution.utm_source], ["R", "Mumbai", "+919876543210", "customer", "google"], "overwrite mapped fields, keep phone / status / first-touch attribution");
+    assert.deepEqual([u.last_name, u.address.city, u.phone, u.additional_phones, u.status, u.extra.attribution.utm_source], ["R", "Mumbai", "+911111122222", ["+919876543210"], "customer", "google"],
+      "email match: overwrite mapped fields, the new phone replaces the old one (kept in additional_phones), keep status / first-touch attribution");
     assert.deepEqual(u.tags, ["LEAD", "Old", "Website"]);
-    const byPhone = await submit({ answers: { f_name: "Phone Only", f_phone: "+91 98765-43210" } });
+    const byPhone = await submit({ answers: { f_name: "Phone Only", f_email: "phone.only@x.test", f_phone: "+91 11111-22222", f_city: "Goa" } });
     assert.equal(byPhone.statusCode, 200);
-    const phoneRows = (await db.pool.query("SELECT id, first_name, email FROM contacts WHERE sub_account_id = 'S1' AND phone_tail = '9876543210'")).rows;
-    assert.deepEqual(phoneRows.map((x) => [x.id, x.first_name, x.email]), [[u.id, "Phone", "asha@x.test"]], "matched by phone; mapped fields overwrite (as on Firebase)");
+    const phoneRows = (await db.pool.query("SELECT id, first_name, email, address, version FROM contacts WHERE sub_account_id = 'S1' AND phone_tail = '1111122222'")).rows;
+    assert.deepEqual(phoneRows.map((x) => [x.id, x.first_name, x.email, x.address.city, x.version]), [[u.id, "Asha", "asha@x.test", "Mumbai", u.version]],
+      "matched by phone only (new email): the contact stays as it is (duplicate rule), no new contact");
+    assert.equal((await contactsByEmail("phone.only@x.test")).length, 0);
   });
 
   test("survey kind; no email / phone = no contact; public form view; validation errors", async () => {
@@ -201,8 +204,9 @@ describe("API keys and the public REST API", () => {
     assert.deepEqual([c.email, c.phone, c.tags, c.source, c.full_name, c.created_via, c.custom_fields.score], ["api@x.test", "+919811112222", ["a", "b"], "API", "Api Person", "api", 5]);
     const ev = (await db.pool.query("SELECT topic, actor FROM outbox WHERE entity_id = $1", [c.id])).rows[0];
     assert.deepEqual([ev.topic, ev.actor.type, ev.actor.name], ["contact.created", "api_key", "Zapier"]);
-    const dup = (await api("POST", "/v1/contacts", key, { email: "api@x.test" })).json();
-    assert.deepEqual([dup.error.code, dup.error.existing_id], ["duplicate_contact", c.id]);
+    const dup = await api("POST", "/v1/contacts", key, { email: "api@x.test" });
+    assert.equal(dup.statusCode, 200, "same email: the existing contact (duplicate rule), not a new one");
+    assert.deepEqual([dup.json().matched, dup.json().data.id], ["email", c.id]);
     assert.equal((await api("POST", "/v1/contacts", key, { nickname: "x" })).json().error.code, "unknown_fields");
     assert.equal((await api("POST", "/v1/contacts", key, { company: "x" })).json().error.code, "missing_identity");
     assert.equal((await api("POST", "/v1/contacts", key, { email: "nope" })).json().error.code, "invalid_email");

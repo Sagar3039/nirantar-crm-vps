@@ -378,7 +378,7 @@ function planChunk(job, rows, existing) {
     else if (step.action === "update" && target.action === "create") {
       const base = target.row;
       folded.set(base, [...(folded.get(base) || []), step.row]);
-      const extra = M.buildImportUpdate(step.row, base) || {};
+      const extra = M.withPhoneRule(M.buildImportUpdate(step.row, base), base, step.row) || {};
       const { tags: extraTags, import_lists: extraLists, ...rest } = extra;
       for (const [k, v] of Object.entries(rest)) {
         if (k.startsWith("custom_fields.")) base.custom_fields = { ...(base.custom_fields || {}), [k.slice(14)]: v };
@@ -386,7 +386,7 @@ function planChunk(job, rows, existing) {
       }
       if (extraTags?.length) base.tags = M.uniqueTags([...(base.tags || []), ...extraTags]);
       if (extraLists?.length) base.import_lists = Array.from(new Set([...(base.import_lists || []), ...extraLists]));
-    } else ops.push({ kind: "update", row: step.row, target });
+    } else ops.push({ kind: "update", row: step.row, target, by: step.by || null });
   }
   for (const op of ops) {
     op.folded = folded.get(op.row) || [];
@@ -401,7 +401,7 @@ function planChunk(job, rows, existing) {
       };
     } else {
       op.id = op.target.id;
-      const patch = M.buildImportUpdate(op.row, op.target);
+      const patch = M.withPhoneRule(M.buildImportUpdate(op.row, op.target), op.target, op.row);
       if (!patch) {
         op.noop = true;
         continue;
@@ -454,10 +454,13 @@ async function runImportChunk(job, chunkSnap, ctx, { enrollChunk, loadContacts }
       ...skips.map((s) => ({ row: s.row._row, label: label(s.row), reason: M.SKIP_REASON[s.reason] || "Skipped", outcome: "skipped" })),
     ].map((e) => ({ ...(Number.isFinite(e.row) ? { row: e.row } : {}), ...(e.label ? { label: e.label } : {}), reason: String(e.reason).slice(0, 300), outcome: e.outcome }));
     const dup = skips.filter((s) => s.reason === "duplicate").length;
-    const noMatch = skips.length - dup;
+    const byPhone = skips.filter((s) => s.reason === "phone_match").length;
+    const noMatch = skips.length - dup - byPhone;
     const counts = {
       processed: rows.length, succeeded: created.length + updated.length, failed: failures.size, skipped: skips.length,
       created: created.length, updated: updated.length, duplicates: dup, no_match: noMatch, warnings: new Set(warned).size,
+      // The duplicate rule: updated by an email match / left unchanged by a phone-only match (the import summary).
+      updated_by_email: updated.filter((o) => o.by === "email").length, unchanged_by_phone: byPhone,
     };
     // Folded rows count as part of the contact they were folded into (the browser import counted them the same way).
     counts.processed = counts.succeeded + counts.failed + counts.skipped;

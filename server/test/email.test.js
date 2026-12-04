@@ -23,6 +23,8 @@ import { toEmailHtml, htmlToText } from "../src/email/render.js";
 import { eventsFromOutbox } from "../src/workflows/sources.js";
 import { workflowServices } from "../src/workflows/services.js";
 import { filesConfig } from "../src/files/store.js";
+import { insertContact } from "../src/repo/contacts.js";
+import { parseContactInput } from "../src/lib/contactModel.js";
 
 const API = "https://crm.example.test/api";
 const TOPIC = "arn:aws:sns:ap-southeast-2:123456789012:ses-events";
@@ -61,6 +63,10 @@ before(async () => {
     noemail: { first_name: "Nomail", phone: "+919800000001", tags: ["news"] },
     other: { first_name: "Other", email: "other@example.test", tags: ["vip"] },
   })) {
+    if (k === "dup") { // an existing duplicate of Asha (Add Contact would return Asha: the duplicate rule)
+      contacts[k] = (await insertContact(db.pool, { accountId: "S1", agencyId: "A1", actorUid: "owner1", input: parseContactInput(c) })).id;
+      continue;
+    }
     const r = await app.inject({ method: "POST", url: "/v1/accounts/S1/contacts", headers: auth("owner1"), payload: c });
     assert.equal(r.statusCode, 201, r.body);
     contacts[k] = r.json().contact.id;

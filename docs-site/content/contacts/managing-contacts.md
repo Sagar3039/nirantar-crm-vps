@@ -14,6 +14,8 @@ Open **Contacts** in the sidebar. The page has these tabs: **Contacts**, **Smart
 3. Optionally fill in Business Name, Job Title, Contact Type, Source, [Tags](/contacts/tags/) and your [custom fields](/settings/sub-account-settings/#custom-fields).
 4. Save.
 
+If a contact with the same email already exists, that contact is updated instead (a new phone number replaces the old one, which is kept as an additional phone). If only the phone number matches an existing contact, that contact is opened and left unchanged. The same rule applies to imports, forms, lead ads and the API.
+
 To add many contacts at once, [import a CSV file](/contacts/importing-contacts/).
 
 ## Find contacts
@@ -37,7 +39,7 @@ A smart list is a saved set of filters, such as "Customers tagged VIP who were a
 
 ## Duplicates
 
-The **Duplicates** tab groups contacts that share an email address or phone number. Open a group to merge it into one contact. You can also select 2 to 11 contacts and use **More > Merge Contacts**.
+The **Duplicates** tab groups contacts that share an email address or phone number, email first: a contact joins the group of an older contact with its email, and only when no older contact has its email, the group of one with its phone number. Open a group to merge it into one contact. You can also select 2 to 11 contacts and use **More > Merge Contacts**.
 
 ## The contact page
 

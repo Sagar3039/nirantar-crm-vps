@@ -3,17 +3,29 @@
  *
  *   upsertFormDoc / upsertCustomFieldDoc / upsertLeadAdsPageDoc / upsertLeadAdsFormDoc / upsertLeadAdsLeadDoc
  *        Firestore document -> row, for the export loader (Form, CustomField, MetaConnection, LeadAdsForm, LeadAdsLead).
- *   findIntakeContact(db, accountId, { email, phone })
- *        same sub-account, live contacts: email (case-insensitive) first, then the phone's last 10 digits.
+ *   findIntakeContact(db, accountId, { email, phone, contactId })
+ *        same sub-account, live contacts, by the duplicate rule (lib/contactMatch.js): the lead's own contact id
+ *        (a retried lead), else email (case-insensitive), else the phone's last 10 digits. matchedBy(row) tells which.
  *   saveIntakeContact(db, {...})
  *        create or update through repo/contacts.js, so the outbox trigger fires contact.created / contact.updated.
- *        Existing contact: non-empty mapped fields overwrite, email / phone only fill when empty, custom fields set,
- *        tags merged (existing spelling kept), attribution only when it has none (first touch). status / source /
- *        assigned_to are never changed. New contact: status "lead", the given source / created_source.
+ *        Matched by EMAIL (or the lead's own id): non-empty mapped fields overwrite, a different phone replaces the
+ *        contact's phone (the old one is kept in additional_phones), custom fields set, tags merged (existing spelling
+ *        kept), attribution only when it has none (first touch). status / source / assigned_to are never changed.
+ *        Matched by PHONE only: the contact stays exactly as it is (nothing written; { matchedBy: "phone" }).
+ *        New contact: status "lead", the given source / created_source.
  */
 import { contactDoc, parseContactInput } from "../lib/contactModel.js";
 import { mergeTags, normalizePhoneNumber } from "../lib/formModel.js";
 import { insertContact, updateContact } from "./contacts.js";
+import { applyEmailMatchPhone, findMatchingContact } from "./contactMatch.js";
+
+/** How findIntakeContact found a row: "id" | "email" | "phone" (a symbol: never part of the row's data). */
+const MATCHED_BY = Symbol("matchedBy");
+export const matchedBy = (row) => (row && row[MATCHED_BY]) || null;
+const tagged = (row, by) => {
+  if (row) row[MATCHED_BY] = by;
+  return row;
+};
 
 const iso = (v) => (v ? new Date(v).toISOString() : null);
 const tsOr = (v) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : new Date().toISOString());
@@ -126,19 +138,10 @@ export async function ownCustomFieldIds(db, accountId, ids) {
 export async function findIntakeContact(db, accountId, { email, phone, contactId = null } = {}) {
   if (contactId) {
     const { rows } = await db.query("SELECT * FROM contacts WHERE sub_account_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE", [accountId, contactId]);
-    if (rows[0]) return rows[0];
+    if (rows[0]) return tagged(rows[0], "id");
   }
-  const e = String(email || "").trim().toLowerCase();
-  if (e) {
-    const { rows } = await db.query("SELECT * FROM contacts WHERE sub_account_id = $1 AND email_key = $2 AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1 FOR UPDATE", [accountId, e]);
-    if (rows[0]) return rows[0];
-  }
-  const digits = String(phone || "").replace(/\D/g, "");
-  if (digits.length >= 7) {
-    const { rows } = await db.query("SELECT * FROM contacts WHERE sub_account_id = $1 AND phone_tail = $2 AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1 FOR UPDATE", [accountId, digits.slice(-10)]);
-    if (rows[0]) return rows[0];
-  }
-  return null;
+  const { contact, by } = await findMatchingContact(db, accountId, { email, phone }, { lock: true });
+  return tagged(contact, by);
 }
 
 /**
@@ -151,6 +154,10 @@ export async function findIntakeContact(db, accountId, { email, phone, contactId
 export async function saveIntakeContact(db, { accountId, agencyId = null, actorUid = null, source = "form", existing = undefined, email = "", phone = "", fields = {}, custom = {}, tags = [], attribution = null, createDefaults = {}, firstNameFallback = "" }) {
   const cur = existing === undefined ? await findIntakeContact(db, accountId, { email, phone }) : existing;
   const normPhone = phone ? normalizePhoneNumber(String(phone)) || String(phone) : "";
+  if (cur && matchedBy(cur) === "phone") {
+    // No email match, same phone: the existing contact stays as it is (duplicate rule, lib/contactMatch.js).
+    return { row: cur, created: false, matchedBy: "phone" };
+  }
   if (cur) {
     const body = {};
     for (const [k, v] of Object.entries(fields)) {
@@ -158,16 +165,18 @@ export async function saveIntakeContact(db, { accountId, agencyId = null, actorU
       body[k] = v;
     }
     if (email && !cur.email) body.email = email;
-    if (normPhone && !cur.phone) body.phone = normPhone;
+    if (matchedBy(cur) === "email") applyEmailMatchPhone(cur, body, normPhone);
+    else if (normPhone && !cur.phone) body.phone = normPhone;
     for (const [id, v] of Object.entries(custom)) body[`custom_fields.${id}`] = v;
     if (tags.length) {
       const merged = mergeTags(cur.tags || [], tags);
       if (merged.length !== (cur.tags || []).length) body.tags = merged;
     }
     if (attribution && !cur.extra?.attribution) body.attribution = attribution;
-    if (!Object.keys(body).length) return { row: cur, created: false };
+    const by = matchedBy(cur) || "id";
+    if (!Object.keys(body).length) return { row: cur, created: false, matchedBy: by };
     const row = await updateContact(db, { accountId, id: cur.id, actorUid, source, input: parseContactInput(body) });
-    return { row: row || cur, created: false };
+    return { row: row || cur, created: false, matchedBy: by };
   }
   const body = {
     first_name: fields.first_name || (email ? email.split("@")[0] : "") || firstNameFallback || null,
@@ -182,7 +191,7 @@ export async function saveIntakeContact(db, { accountId, agencyId = null, actorU
   };
   if (Object.keys(custom).length) body.custom_fields = custom;
   const row = await insertContact(db, { accountId, agencyId, actorUid, source, input: parseContactInput(body) });
-  return { row, created: true };
+  return { row, created: true, matchedBy: null };
 }
 
 export const contactName = (row) => [row?.first_name, row?.last_name].filter(Boolean).join(" ").trim() || row?.email || row?.phone || "";

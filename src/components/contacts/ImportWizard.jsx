@@ -73,6 +73,14 @@ const IMPORT_OBJECTS = [
   }
 ];
 
+/** The duplicate rule (email first, then phone) as it applies to each mode, in one line under the mode picker. */
+const UPDATE_BY_EMAIL = "same email updates that contact (a new phone replaces the old one, which is kept as an additional phone)";
+const DUPLICATE_RULE = {
+  create_update: `Duplicates: ${UPDATE_BY_EMAIL}; same phone only leaves it unchanged; neither creates a new contact.`,
+  update: `Duplicates: ${UPDATE_BY_EMAIL}; same phone only leaves it unchanged; rows with neither are skipped.`,
+  create: "Duplicates: same email is skipped; same phone only leaves that contact unchanged; neither creates a new contact.",
+};
+
 const IMPORT_MODES = [
   { value: "create", label: "Create contacts" },
   { value: "create_update", label: "Create and update contacts" },
@@ -372,6 +380,10 @@ function StepUpload({
               </div>
             )}
           </div>
+          {/* The duplicate rule (server/src/lib/contactMatch.js), in one line. */}
+          <p data-duplicate-rule="" className="mt-2 text-[11.5px] text-ink-3">
+            {DUPLICATE_RULE[importMode] || DUPLICATE_RULE.create_update}
+          </p>
         </div>
       </div>
     </div>

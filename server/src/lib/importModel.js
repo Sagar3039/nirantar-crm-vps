@@ -113,7 +113,9 @@ export function buildImportUpdate(row, existing = {}) {
 
 /**
  * What happens to each row (csvHelper.planContactImport): matched on Contact ID, then email, then phone, then the
- * row's own id (_import_id); rows earlier in the list count too. -> [{ action, row, target?, reason? }]
+ * row's own id (_import_id); rows earlier in the list count too. A row matched only by PHONE is skipped with reason
+ * "phone_match" in every mode: the existing contact stays as it is (lib/contactMatch.js). -> [{ action, row, target?,
+ * reason?, by? }] (by: "id" | "email" on an update)
  */
 export function importPlanner({ mode, deduplicationSettings } = {}) {
   const allowDuplicates = mode === "create_all" || deduplicationSettings?.allow_duplicates === true;
@@ -132,14 +134,16 @@ export function importPlanner({ mode, deduplicationSettings } = {}) {
       byId.set(String(c.id), { existing: c });
     }
   };
+  // The duplicate rule (server/src/lib/contactMatch.js): the row's Contact ID, else EMAIL, else PHONE, else the row's
+  // own id (an earlier run of the same file). `by` says which.
   const findMatch = (row) => {
     const id = String(row?._contact_id ?? "").trim();
-    if (id && byId.has(id)) return byId.get(id);
+    if (id && byId.has(id)) return { ...byId.get(id), by: "id" };
     const e = importEmailKey(row?.email);
-    if (e && byEmail.has(e)) return byEmail.get(e);
+    if (e && byEmail.has(e)) return { ...byEmail.get(e), by: "email" };
     const p = importPhoneKey(row?.phone);
-    if (p && byPhone.has(p)) return byPhone.get(p);
-    return (row?._import_id && byId.get(row._import_id)) || null;
+    if (p && byPhone.has(p)) return { ...byPhone.get(p), by: "phone" };
+    return (row?._import_id && byId.has(row._import_id) && { ...byId.get(row._import_id), by: "id" }) || null;
   };
   const plan = [];
   const add = (row) => {
@@ -154,7 +158,10 @@ export function importPlanner({ mode, deduplicationSettings } = {}) {
       index({ pending: entry }, row);
       return;
     }
-    if (mode === "create_update" || mode === "update") plan.push({ action: "update", row, target: match.existing || match.pending });
+    const target = match.existing || match.pending;
+    // No email match but the same phone: the existing contact stays as it is, in every mode (nothing written).
+    if (match.by === "phone") plan.push({ action: "skip", row, reason: "phone_match", target });
+    else if (mode === "create_update" || mode === "update") plan.push({ action: "update", row, target, by: match.by });
     else plan.push({ action: "skip", row, reason: "duplicate" });
   };
   return { addExisting, add, plan };
@@ -212,8 +219,9 @@ export function importWriteError(err) {
 }
 
 export const SKIP_REASON = {
-  duplicate: "Duplicate of an existing contact (same email or phone) - skipped",
+  duplicate: "Duplicate of an existing contact (same email) - skipped",
   no_match: "No existing contact with this email or phone to update - skipped",
+  phone_match: "Matched existing contact by phone - left unchanged",
 };
 
 

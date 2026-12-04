@@ -33,6 +33,7 @@ import { hit } from "../lib/rateLimit.js";
 import { envCredentials, signingKey } from "../workflows/ses.js";
 import { parseTopicArn, verifySnsSignature, snsDeps as defaultSnsDeps } from "./events.js";
 import * as S from "../files/store.js";
+import { findMatchingContact } from "../repo/contactMatch.js";
 
 const require = createRequire(import.meta.url);
 const H = require("../liveChat/vendor/helpers.cjs");
@@ -77,10 +78,10 @@ async function contactById(db, accountId, id) {
   const { rows } = await db.query("SELECT * FROM contacts WHERE sub_account_id = $1 AND id = $2 AND deleted_at IS NULL", [accountId, String(id || "_")]);
   return rows[0] || null;
 }
+/** The sender's contact by the duplicate rule (repo/contactMatch.js: email first, then phone; an email has no phone). */
 async function contactByEmail(db, accountId, email) {
   if (!email) return null;
-  const { rows } = await db.query("SELECT * FROM contacts WHERE sub_account_id = $1 AND email_key = $2 AND deleted_at IS NULL ORDER BY created_at LIMIT 1", [accountId, String(email).trim().toLowerCase()]);
-  return rows[0] || null;
+  return (await findMatchingContact(db, accountId, { email })).contact;
 }
 
 /**

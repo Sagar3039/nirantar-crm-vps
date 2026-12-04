@@ -39,7 +39,7 @@ import {
   parseContactsCsvFile,
   saveBlob
 } from "@/utils/csvHelper";
-import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates, withPendingTag } from "@/utils/validation";
+import { validateContactForm, addTagsCaseInsensitive, withPendingTag } from "@/utils/validation";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
 import { followBulkAction, useSubAccountTimeZone } from "@/lib/bulkActions";
@@ -72,7 +72,7 @@ import { queryContactIds } from "@/lib/contactsServer";
 import { browserTimeZoneName } from "@/lib/contactsApiModel";
 import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
-import { jobFiltersFor, pgAccountTags, pgContactsByKeys, pgCountContacts, pgDownloadExport, pgListAssignees, pgStartContactsJob } from "@/lib/contactsApi";
+import { CONTACT_MATCHED, jobFiltersFor, pgAccountTags, pgCountContacts, pgDownloadExport, pgListAssignees, pgStartContactsJob } from "@/lib/contactsApi";
 
 // Every read and write of this page goes to the VPS API (Firebase is used for sign-in only): contacts through
 // contactsApi (keyset pages, jobs), smart lists / workflows / pipelines / custom fields through vpsRecords with the
@@ -955,19 +955,7 @@ export default function AccountContacts() {
       return;
     }
 
-    // A large sub-account's contacts are not all here: look up the ones with this email or phone.
-    const candidates = await pgContactsByKeys(accountId, { emails: [addForm.email], phones: [addForm.phone] }).catch(() => []);
-    const dupCheck = checkContactDuplicates({
-      phone: addForm.phone,
-      email: addForm.email,
-      contacts: candidates,
-      deduplicationSettings: subAccountData?.deduplication_settings
-    });
-    if (dupCheck.hasDuplicate) {
-      toast.error(dupCheck.message);
-      return;
-    }
-
+    // Duplicates are decided by the server (email first, then phone: server/src/lib/contactMatch.js); see below.
     setSavingAdd(true);
     try {
       const nowIso = new Date().toISOString();
@@ -1000,11 +988,17 @@ export default function AccountContacts() {
       });
 
       const created = await createContact(accountId, payload);
-      setContacts(prev => [created, ...prev]);
+      const matched = created?.[CONTACT_MATCHED] || null;
+      setContacts(prev => [created, ...prev.filter(c => c.id !== created.id)]);
       forgetContactCount(accountId);
-      setAccountTotal(t => t + 1);
+      if (!matched) setAccountTotal(t => t + 1);
       if (large) setListVersion(v => v + 1);
       setAddTagInput("");
+      const savedMessage = matched === "email"
+        ? "A contact with this email already exists: it was updated (a new phone replaces the old one, which is kept as an additional phone)."
+        : matched === "phone"
+          ? "A contact with this phone number already exists: it was left unchanged."
+          : null;
 
       if (andAddAnother) {
         setAddForm({
@@ -1022,7 +1016,8 @@ export default function AccountContacts() {
         });
         setAddCustomValues({});
         setAddFormErrors({});
-        toast.success("Contact added! Ready for next contact.");
+        if (savedMessage) toast.info(savedMessage, { duration: 8000 });
+        else toast.success("Contact added! Ready for next contact.");
       } else {
         setShowAddDrawer(false);
         setAddForm({
@@ -1040,7 +1035,8 @@ export default function AccountContacts() {
         });
         setAddCustomValues({});
         setAddFormErrors({});
-        toast.success("Contact created successfully");
+        if (savedMessage) toast.info(savedMessage, { duration: 8000 });
+        else toast.success("Contact created successfully");
         navigate(`/account/${accountId}/contacts/${created.id}`, { state: { contact: created } });
       }
     } catch (err) {

@@ -113,49 +113,57 @@ export function normalizePhone(v) {
   return digits.length > 10 ? digits.slice(-10) : digits;
 }
 
+/** The phone key of the duplicate rule: the last 10 digits (contacts.phone_tail on the server), "" under 7 digits. */
+const matchPhoneKey = (v) => {
+  const digits = String(v ?? "").replace(/\D/g, "");
+  return digits.length >= 7 ? digits.slice(-10) : "";
+};
+
 /**
- * Groups contacts sharing an email or a normalised phone (connected components, so A~B by email and
- * B~C by phone end up in one group). Returns [{ key, reason, contacts }] with 2+ contacts each,
- * largest first.
+ * Duplicate groups by the duplicate rule, email first then phone (the browser copy of groupDuplicates in
+ * server/src/lib/contactMatch.js; tests/contact-list-parity.test.js runs both): contacts are taken oldest first, and
+ * each one joins the group of the first older contact with its email; only when no older contact has its email does
+ * it join the first older one with its phone. A contact matched by email is never pulled into another group by its
+ * phone. Returns [{ key, reason, contacts }] with 2+ contacts each (oldest first), largest first.
  */
 export function findDuplicateGroups(contacts = []) {
+  const created = (c) => String(c.created_date || c.created_at || "");
+  const list = contacts.filter((c) => c && c.id).slice().sort((a, b) => {
+    const x = created(a);
+    const y = created(b);
+    return x < y ? -1 : x > y ? 1 : String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0;
+  });
   const parent = new Map();
   const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
-  const union = (a, b) => { const ra = find(a); const rb = find(b); if (ra !== rb) parent.set(rb, ra); };
-  contacts.forEach((c) => parent.set(c.id, c.id));
-  const firstBy = new Map();
-  const reasons = new Map();
-  for (const c of contacts) {
-    const keys = [];
+  const firstByEmail = new Map();
+  const firstByPhone = new Map();
+  const kindsOf = new Map();
+  for (const c of list) {
+    parent.set(c.id, c.id);
     const e = normalizeEmail(c.email);
-    if (e) keys.push(["email", `e:${e}`]);
-    const p = normalizePhone(c.phone);
-    if (p) keys.push(["phone", `p:${p}`]);
-    for (const [kind, k] of keys) {
-      if (firstBy.has(k)) {
-        union(firstBy.get(k), c.id);
-        reasons.set(c.id, new Set([...(reasons.get(c.id) || []), kind]));
-        reasons.set(firstBy.get(k), new Set([...(reasons.get(firstBy.get(k)) || []), kind]));
-      } else {
-        firstBy.set(k, c.id);
-      }
+    const p = matchPhoneKey(c.phone);
+    const hit = e && firstByEmail.has(e) ? [firstByEmail.get(e), "email"] : p && firstByPhone.has(p) ? [firstByPhone.get(p), "phone"] : null;
+    if (hit) {
+      const root = find(hit[0]);
+      parent.set(c.id, root);
+      if (!kindsOf.has(root)) kindsOf.set(root, new Set());
+      kindsOf.get(root).add(hit[1]);
     }
+    if (e && !firstByEmail.has(e)) firstByEmail.set(e, c.id);
+    if (p && !firstByPhone.has(p)) firstByPhone.set(p, c.id);
   }
   const groups = new Map();
-  for (const c of contacts) {
+  for (const c of list) {
     const root = find(c.id);
     if (!groups.has(root)) groups.set(root, []);
     groups.get(root).push(c);
   }
   return Array.from(groups.entries())
-    .filter(([, list]) => list.length > 1)
-    .map(([root, list]) => {
-      const kinds = new Set();
-      list.forEach((c) => (reasons.get(c.id) || []).forEach((k) => kinds.add(k)));
+    .filter(([, members]) => members.length > 1)
+    .map(([root, members]) => {
+      const kinds = kindsOf.get(root) || new Set();
       const reason = kinds.has("email") && kinds.has("phone") ? "Same email and phone" : kinds.has("email") ? "Same email" : "Same phone";
-      // Oldest contact first: it is the natural primary.
-      const sorted = [...list].sort((a, b) => String(a.created_date || a.created_at || "").localeCompare(String(b.created_date || b.created_at || "")));
-      return { key: root, reason, contacts: sorted };
+      return { key: root, reason, contacts: members };
     })
     .sort((a, b) => b.contacts.length - a.contacts.length);
 }

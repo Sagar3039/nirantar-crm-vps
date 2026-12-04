@@ -98,13 +98,17 @@ cf('srccopy', 'Contact Source', 'dropdown', 'Contact', { folder: 'Contact' });
 cf('dealv', 'Deal Value', 'number', 'Opportunity', { folder: 'Opportunity Details' });
 cf('bizweb', 'Business Website', 'text', 'Business', { folder: 'Company Info' });
 cf('other', 'Industry', 'text', 'Contact', { sub_account_id: 'acc2' }); // another sub-account's field
-store.set('Contact/old1', { sub_account_id: 'acc1', first_name: 'Old', email: 'old@x.com', tags: [], custom_fields: { keep: 'stay', f1ind: 'Retail' } });
+store.set('Contact/old1', { sub_account_id: 'acc1', first_name: 'Old', email: 'old@x.com', phone: '+919800000001', tags: [], custom_fields: { keep: 'stay', f1ind: 'Retail' } });
+// The duplicate rule: a row with a new email but this contact's phone leaves it as it is (no email filled in either).
+store.set('Contact/phone1', { sub_account_id: 'acc1', first_name: 'Phil', phone: '+91 98111 00002', tags: [], custom_fields: {} });
 
 const CSV = [
   'First Name,Email,Phone,Designation,Industry,Contact Source,Tier,Anniversary,VIP,Deal Value',
   'Asha,asha@x.com,+919876543210,Owner,Dental,Website,gold,15/08/2015,Yes,5000',
-  'Old,old@x.com,,Manager,Health,,silver,31/02/2020,maybe,',
+  'Old,old@x.com,+919800000009,Manager,Health,,silver,31/02/2020,maybe,',
 ].join('\n');
+// The import below also has a row matching Phil only by phone (the cancel tests further down use the two-row CSV).
+const IMPORT_CSV = [CSV, 'Someone Else,someone.else@x.com,098111 00002,,,,,,,'].join('\n');
 
 const container = document.getElementById('root');
 const root = createRoot(container);
@@ -117,11 +121,13 @@ await settle();
 // Step 1 -> 2
 await click(btn('Continue'));
 const input = container.querySelector('input[type="file"]');
-const file = new w.File([CSV], 'leads.csv', { type: 'text/csv' });
+const file = new w.File([IMPORT_CSV], 'leads.csv', { type: 'text/csv' });
 Object.defineProperty(input, 'files', { value: [file], configurable: true });
 await act(async () => { input.dispatchEvent(new w.Event('change', { bubbles: true })); });
 await settle(15);
 check('the file is read', text().includes('leads.csv'), text().slice(0, 300));
+const ruleLine = () => document.querySelector('[data-duplicate-rule]')?.textContent || '';
+check('step 2: one line explains the duplicate rule (email updates, phone only leaves it unchanged)', /same email updates that contact/.test(ruleLine()) && /additional phone/.test(ruleLine()) && /same phone only leaves it unchanged/.test(ruleLine()) && /neither creates a new contact/.test(ruleLine()), ruleLine());
 await click(btn('Continue'));
 check('step 3: mapping table', text().includes('Mapped columns'), text().slice(0, 300));
 
@@ -190,10 +196,22 @@ const upd = log.filter((l) => l.key === 'Contact/old1').map((l) => l.data);
 const patch = upd[0] || {};
 check('existing contact: only the mapped custom fields, one field path each', patch['custom_fields.f1ind'] === 'Health' && patch['custom_fields.2desig'] === 'Manager' && patch['custom_fields.tier'] === 'Silver' && !('custom_fields' in patch) && !('custom_fields.keep' in patch), JSON.stringify(patch));
 check('existing contact: values that don\'t fit are left out', !('custom_fields.9anniv' in patch) && !('custom_fields.vip' in patch), JSON.stringify(patch));
+check('email match: the new phone replaces the old one, which is kept in additional_phones', patch.phone === '+919800000009' && JSON.stringify(patch.additional_phones) === JSON.stringify(['+919800000001']), JSON.stringify(patch));
+const phil = store.get('Contact/phone1');
+check('phone-only match: the existing contact is left exactly as it is, and no duplicate is made', log.every((l) => l.key !== 'Contact/phone1') && phil.first_name === 'Phil' && !phil.email && !contacts.some(([, v]) => v.email === 'someone.else@x.com'), JSON.stringify([phil, log.filter((l) => l.key === 'Contact/phone1')]));
 
 const action = [...store.entries()].find(([k, v]) => k.startsWith('BulkAction/') && v.type === 'contacts_import')?.[1];
 const warnings = (action?.errors || []).filter((e) => e.outcome === 'warning');
 check('bulk action: completed, 1 created, 1 updated, 1 row with values left out', action?.status === 'completed' && action?.stats?.created === 1 && action?.stats?.updated === 1 && action?.stats?.warnings === 1 && action?.stats?.failed === 0, JSON.stringify(action?.stats) + action?.status);
+check('summary counts: 1 created / 1 updated by email / 1 left unchanged by phone', action?.stats?.created === 1 && action?.stats?.updated_by_email === 1 && action?.stats?.unchanged_by_phone === 1 && !action?.stats?.duplicates, JSON.stringify(action?.stats));
+check('the phone-matched row is reported: "matched existing contact by phone - left unchanged"', (action?.errors || []).some((e) => e.row === 4 && e.outcome === 'skipped' && e.reason === 'Matched existing contact by phone - left unchanged'), JSON.stringify(action?.errors));
+const { statTiles, normalizeAction } = await server.ssrLoadModule('/src/lib/bulkActionModel.js');
+const tiles = statTiles(normalizeAction({ id: 'x', ...action }));
+const tile = (key) => tiles.find((t) => t.key === key);
+check('Bulk Actions tiles: Created, Updated by email, Left unchanged (phone match)', tile('created')?.value === 1 && tile('updated_by_email')?.label === 'Updated by email' && tile('updated_by_email')?.value === 1 && tile('unchanged_by_phone')?.label === 'Left unchanged (phone match)' && tile('unchanged_by_phone')?.value === 1, JSON.stringify(tiles));
+const { getActiveImport } = await server.ssrLoadModule('/src/lib/backgroundImport.js');
+const importResult = getActiveImport()?.result || {};
+check('import result: created / updated by email / left unchanged by phone', importResult.imported === 1 && importResult.updatedByEmail === 1 && importResult.unchangedByPhone === 1, JSON.stringify(importResult));
 check('bulk action: each value left out is listed with its row and reason', warnings.length === 2 && warnings.every((e) => e.row === 3) && warnings.some((e) => /Anniversary/.test(e.reason)) && warnings.some((e) => /VIP/.test(e.reason)), JSON.stringify(action?.errors));
 
 await act(async () => root.unmount());
@@ -409,7 +427,7 @@ const small = await act(async () => bg.runBackgroundImport({
   accountId: 'big', fileName: 'small.csv', importMode: 'create_update',
   contactsToImport: rowsOf([{ first_name: 'ById', email: 'x@x.com', _contact_id: 'old00007' }, { first_name: 'ByMail', email: 'OLD9@x.com' }, { first_name: 'ByPhone', phone: '9800000012' }, { first_name: 'New', email: 'new@x.com' }, { first_name: 'Only a name' }]),
 }));
-check('large: matched by Contact ID, email and phone (last 10 digits), the rest created', small?.updated === 3 && small?.imported === 2 && store.get('Contact/old00007').first_name === 'ById' && store.get('Contact/old00009').first_name === 'ByMail' && store.get('Contact/old00012').first_name === 'ByPhone', JSON.stringify({ ...small, at: [store.get('Contact/old00007'), store.get('Contact/old00012')] }));
+check('large: matched by Contact ID, email and phone (last 10 digits; a phone-only match is left unchanged), the rest created', small?.updated === 2 && small?.updatedByEmail === 1 && small?.unchangedByPhone === 1 && small?.imported === 2 && store.get('Contact/old00007').first_name === 'ById' && store.get('Contact/old00009').first_name === 'ByMail' && store.get('Contact/old00012').first_name === 'Old 12', JSON.stringify({ ...small, at: [store.get('Contact/old00007'), store.get('Contact/old00012')] }));
 check('large: only a sample and the matches were read', mock.reads.byColl.Contact <= 310 && mock.reads.largest <= 300, JSON.stringify(mock.reads));
 check('large: the cached count was dropped', (await countContacts('big')) === 2602, String(await countContacts('big')));
 const again = await act(async () => bg.runBackgroundImport({ accountId: 'big', fileName: 'small.csv', importMode: 'create', contactsToImport: rowsOf([{ first_name: 'New', email: 'new@x.com' }, { first_name: 'Two', email: 'two@x.com' }, { first_name: 'x' }, { first_name: 'y' }, { first_name: 'Only a name' }]) }));

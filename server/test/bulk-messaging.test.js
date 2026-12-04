@@ -24,6 +24,8 @@ import { createEmailService } from "../src/email/service.js";
 import { createEmailDispatcher } from "../src/email/dispatcher.js";
 import { buildCanonicalString } from "../src/email/events.js";
 import { insertAccount, newAccountDoc, agencyKey } from "../src/billing/accounts.js";
+import { insertContact } from "../src/repo/contacts.js";
+import { contactDoc, parseContactInput } from "../src/lib/contactModel.js";
 
 const KEY = "44".repeat(32);
 const BASE = "https://crm.test";
@@ -152,6 +154,8 @@ const ok = async (method, url, body, uid = "agencyOwner", code = 200) => {
   return r.json();
 };
 const contact = (account, body) => ok("POST", `/v1/accounts/${account}/contacts`, body, "agencyOwner", 201).then((r) => r.contact);
+// A duplicate that already exists (Add Contact would return the existing contact: the duplicate rule, lib/contactMatch.js).
+const dupContact = async (account, body) => contactDoc(await insertContact(db.pool, { accountId: account, agencyId: "A1", actorUid: "agencyOwner", input: parseContactInput(body) }));
 const jobOf = (id) => db.pool.query("SELECT * FROM jobs WHERE id = $1", [id]).then((r) => r.rows[0]);
 const rowsOf = (id) => db.pool.query("SELECT * FROM campaign_recipients WHERE campaign_id = $1 ORDER BY id", [id]).then((r) => r.rows);
 const form = (p) => new URLSearchParams(p).toString();
@@ -204,7 +208,7 @@ describe("bulk SMS: select all N with a filter, skips, merge fields, MMS", () =>
     const add = async (k, body) => { people[k] = await contact("SB", { tags: ["vip"], ...body }); };
     // "Select all" keeps the list's order (newest first): of two contacts with one number, the newer one gets it
     await add("dup", { first_name: "Dup", phone: "+1 (555) 123-0001" }); // Asha's number written differently, older
-    await add("asha", { first_name: "Asha", last_name: "Rao", phone: "+15551230001" });
+    people.asha = await dupContact("SB", { tags: ["vip"], first_name: "Asha", last_name: "Rao", phone: "+15551230001" }); // an existing duplicate
     await add("ben", { first_name: "Ben", phone: "+15551230002" });
     await add("dndSms", { first_name: "Dnd", phone: "+15551230003", dnd_settings: { sms: true } });
     await add("dndAll", { first_name: "Old", phone: "+15551230004", dnd: true });
@@ -549,13 +553,13 @@ describe("a large sub-account (170,000 contacts)", () => {
 
 describe("bulk WhatsApp", () => {
   test("Twilio WhatsApp: text with merge fields to whatsapp:+..., WhatsApp DND skipped", async () => {
-    const a = await contact("SB", { first_name: "Wa", phone: "+15554000001" });
-    const d = await contact("SB", { first_name: "WaDnd", phone: "+15554000002", dnd_settings: { whatsapp: true } });
+    const a = await contact("SB", { first_name: "Wa", phone: "+15554100001" });
+    const d = await contact("SB", { first_name: "WaDnd", phone: "+15554100002", dnd_settings: { whatsapp: true } });
     const r = await bulk("SB", { channel: "whatsapp", contactIds: [a.id, d.id], message: "Hi {{contact.first_name}}" });
     assert.deepEqual(r.skippedBy, { dnd_whatsapp: 1 });
     await work();
     const s = sends().at(-1);
-    assert.equal(s.body.To, "whatsapp:+15554000001");
+    assert.equal(s.body.To, "whatsapp:+15554100001");
     assert.equal(s.body.From, `whatsapp:${MAIN}`);
     assert.equal(s.body.Body, "Hi Wa");
     assert.equal((await jobOf(r.actionId)).status, "completed");
@@ -591,7 +595,7 @@ describe("bulk email", () => {
   const people = {};
   before(async () => {
     people.dup = await contact("SB", { first_name: "Dup", email: "Ana@Example.test", tags: ["news"] }); // older than Ana
-    people.ana = await contact("SB", { first_name: "Ana", email: "ana@example.test", tags: ["news"] });
+    people.ana = await dupContact("SB", { first_name: "Ana", email: "ana@example.test", tags: ["news"] });
     people.bo = await contact("SB", { first_name: "Bo", email: "BO@example.test", tags: ["news"] });
     people.dnd = await contact("SB", { first_name: "Quiet", email: "quiet@example.test", tags: ["news"], dnd_settings: { email: true } });
     people.bad = await contact("SB", { first_name: "Bad", email: "not-an-email", tags: ["news"] });

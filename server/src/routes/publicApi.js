@@ -20,7 +20,9 @@ import { currencyFor, dealDoc, DEAL_STATUSES, findStage, parseDealInput, pipelin
 import { isId } from "../lib/ids.js";
 import { hit } from "../lib/rateLimit.js";
 import { cleanTags } from "../lib/tags.js";
-import { getContact, insertContact, updateContact } from "../repo/contacts.js";
+import { getContact, updateContact } from "../repo/contacts.js";
+import { createOrMatchContact } from "../repo/contactMatch.js";
+import { MATCH_MESSAGES } from "../lib/contactMatch.js";
 import * as deals from "../repo/deals.js";
 import { hashKey } from "./apiKeys.js";
 import { contactCopies } from "./opportunities.js";
@@ -176,15 +178,19 @@ export function publicApiRoutes(app, { pool, limit = RATE_LIMIT_PER_MINUTE }) {
 
   r("POST", "/v1/contacts", "contacts.write", async (req, reply) => {
     const f = validateContactBody(req.body);
-    const row = await tx(req, async (db) => {
-      if (f.email) {
-        const { rows } = await db.query("SELECT id FROM contacts WHERE sub_account_id = $1 AND email_key = $2 AND deleted_at IS NULL LIMIT 1", [req.api.accountId, f.email]);
-        if (rows[0]) throw new ApiError(409, "duplicate_contact", "A contact with this email already exists.", { existing_id: rows[0].id });
+    // The duplicate rule (lib/contactMatch.js): same email -> that contact is updated (200, matched "email"; a new phone
+    // replaces the old one, which is kept in additional_phones); else same phone -> that contact, unchanged (200,
+    // matched "phone"); else a new contact (201).
+    const out = await tx(req, async (db) => {
+      const doc = { ...f, tags: f.tags || [], source: f.source || "API", full_name: fullName(f.first_name, f.last_name), created_via: "api" };
+      const r = await createOrMatchContact(db, { accountId: req.api.accountId, agencyId: req.api.agencyId, actorUid: null, source: "api", doc: { ...f }, input: parseContactInput(doc) });
+      if (r.matchedBy === "email" && ("first_name" in f || "last_name" in f)) {
+        const full = fullName(r.row.first_name, r.row.last_name);
+        if (full !== r.row.extra?.full_name) r.row = await updateContact(db, { accountId: req.api.accountId, id: r.row.id, actorUid: null, source: "api", input: parseContactInput({ full_name: full }) }) || r.row;
       }
-      const input = parseContactInput({ ...f, tags: f.tags || [], source: f.source || "API", full_name: fullName(f.first_name, f.last_name), created_via: "api" });
-      return insertContact(db, { accountId: req.api.accountId, agencyId: req.api.agencyId, actorUid: null, source: "api", input });
+      return r;
     });
-    return reply.code(201).send({ data: apiContact(row) });
+    return reply.code(out.created ? 201 : 200).send({ data: apiContact(out.row), matched: out.matchedBy, ...(out.matchedBy ? { message: MATCH_MESSAGES[out.matchedBy] } : {}) });
   });
 
   r("PATCH", "/v1/contacts/:id", "contacts.write", async (req) => {

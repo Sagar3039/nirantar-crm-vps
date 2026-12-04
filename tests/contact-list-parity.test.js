@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { filterContacts, sortContacts } from '../src/lib/contactListLocal.js';
 import { buildFieldCatalog } from '../src/lib/smartListFilter.js';
 import { findDuplicateGroups } from '../src/lib/crmModel.js';
+import { groupDuplicates } from '../server/src/lib/contactMatch.js';
 import { planContactList, searchSpecs, serverSpec, tagForms, isFiltered } from '../src/lib/contactListQuery.js';
 
 const require = createRequire(import.meta.url);
@@ -127,9 +128,9 @@ describe('and sorts them the same way', () => {
 });
 
 describe('duplicates, tags and compact rows', () => {
-  it('the same duplicate groups as the browser', () => {
-    const shape = (groups) => groups.map((g) => [g.reason, g.contacts.map((c) => c.id).sort()]).sort((a, b) => a[1][0].localeCompare(b[1][0]));
-    const mine = shape(server.duplicateGroups(contacts));
+  it('the same duplicate groups as the browser (the VPS API: email first, then phone)', () => {
+    const shape = (groups) => groups.map((g) => [g.reason, (g.ids || g.contacts.map((c) => c.id)).slice().sort()]).sort((a, b) => a[1][0].localeCompare(b[1][0]));
+    const mine = shape(groupDuplicates(contacts.map((c) => ({ id: c.id, email: c.email, phone: c.phone, created: c.created_date || c.created_at || '' }))));
     assert.deepEqual(mine, shape(findDuplicateGroups(contacts)));
     assert.ok(mine.length > 5);
   });

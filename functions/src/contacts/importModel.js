@@ -128,14 +128,16 @@ function importPlanner({ mode, deduplicationSettings } = {}) {
       byId.set(String(c.id), { existing: c });
     }
   };
+  // The duplicate rule (server/src/lib/contactMatch.js): the row's Contact ID, else EMAIL, else PHONE, else the row's
+  // own id (an earlier run of the same file). `by` says which.
   const findMatch = (row) => {
     const id = String(row?._contact_id ?? "").trim();
-    if (id && byId.has(id)) return byId.get(id);
+    if (id && byId.has(id)) return { ...byId.get(id), by: "id" };
     const e = importEmailKey(row?.email);
-    if (e && byEmail.has(e)) return byEmail.get(e);
+    if (e && byEmail.has(e)) return { ...byEmail.get(e), by: "email" };
     const p = importPhoneKey(row?.phone);
-    if (p && byPhone.has(p)) return byPhone.get(p);
-    return (row?._import_id && byId.get(row._import_id)) || null;
+    if (p && byPhone.has(p)) return { ...byPhone.get(p), by: "phone" };
+    return (row?._import_id && byId.has(row._import_id) && { ...byId.get(row._import_id), by: "id" }) || null;
   };
   const plan = [];
   const add = (row) => {
@@ -150,7 +152,10 @@ function importPlanner({ mode, deduplicationSettings } = {}) {
       index({ pending: entry }, row);
       return;
     }
-    if (mode === "create_update" || mode === "update") plan.push({ action: "update", row, target: match.existing || match.pending });
+    const target = match.existing || match.pending;
+    // No email match but the same phone: the existing contact stays as it is, in every mode (nothing written).
+    if (match.by === "phone") plan.push({ action: "skip", row, reason: "phone_match", target });
+    else if (mode === "create_update" || mode === "update") plan.push({ action: "update", row, target, by: match.by });
     else plan.push({ action: "skip", row, reason: "duplicate" });
   };
   return { addExisting, add, plan };
@@ -276,13 +281,39 @@ function importWriteError(err) {
   return String(err?.message || "Could not be saved").slice(0, 200);
 }
 
+/**
+ * The phone part of an email-match update (server/src/lib/contactMatch.js phoneChangePatch): a different phone replaces
+ * the contact's phone and the old number is kept in additional_phones. -> { phone, additional_phones } | null
+ */
+function phoneChangePatch(existing, incomingPhone) {
+  const next = String(incomingPhone ?? "").trim();
+  if (!next) return null;
+  const keyOf = (v) => importPhoneKey(v) || String(v ?? "").replace(/\D/g, "");
+  const old = String(existing?.phone ?? "").trim();
+  if (old && keyOf(old) === keyOf(next)) return null;
+  const extra = (Array.isArray(existing?.additional_phones) ? existing.additional_phones : []).filter((x) => x && keyOf(x) !== keyOf(next));
+  const additional = old && !extra.some((x) => keyOf(x) === keyOf(old)) ? [old, ...extra] : extra;
+  return { phone: next, additional_phones: additional.slice(0, 50) };
+}
+
+/** An import update with the phone rule applied (null when nothing is left to write). */
+function withPhoneRule(patch, target, row) {
+  if (!patch || !("phone" in patch)) return patch;
+  const out = { ...patch };
+  const change = phoneChangePatch(target, row?.phone);
+  delete out.phone;
+  if (change) Object.assign(out, change);
+  return Object.keys(out).length ? out : null;
+}
+
 const SKIP_REASON = {
-  duplicate: "Duplicate of an existing contact (same email or phone) - skipped",
+  duplicate: "Duplicate of an existing contact (same email) - skipped",
+  phone_match: "Matched existing contact by phone - left unchanged",
   no_match: "No existing contact with this email or phone to update - skipped",
 };
 
 module.exports = {
   importEmailKey, importPhoneKey, IMPORT_PROTECTED_FIELDS, importRowFields, buildImportUpdate, fieldPathSafe,
   importPlanner, planContactImport, storedFormats, storedEmailForms, storedPhoneForms, rowLabel, cleanRow,
-  importWriteError, SKIP_REASON, EMAIL_CASINGS, uniqueTags,
+  importWriteError, SKIP_REASON, EMAIL_CASINGS, uniqueTags, phoneChangePatch, withPhoneRule,
 };

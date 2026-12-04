@@ -12,6 +12,8 @@ import { withTx } from "./db/tx.js";
 import { InputError, parseContactInput, parseCompanyInput, contactDoc, companyDoc } from "./lib/contactModel.js";
 import { isId, newId } from "./lib/ids.js";
 import * as contacts from "./repo/contacts.js";
+import { createOrMatchContact } from "./repo/contactMatch.js";
+import { MATCH_MESSAGES, groupDuplicates } from "./lib/contactMatch.js";
 import * as companies from "./repo/companies.js";
 import { parseConditions, resolveFilters, specFilters } from "./repo/contactQuery.js";
 import { tenancyRoutes } from "./routes/tenancy.js";
@@ -463,37 +465,29 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
           return { total: await contacts.countContacts(pool, ctx.accountId, {}, { onlyAssignedUid: only }), lists, specs };
         }
         case "duplicates": {
-          // Contacts sharing an email or a phone (last 10 digits), joined into groups; the largest first.
+          // The duplicate rule (lib/contactMatch.js groupDuplicates): oldest first, each contact joins the group of the
+          // first older contact with its email, else (no email match) the first older one with its phone. Only
+          // contacts sharing an email or a phone (last 10 digits) with another can be in a group: only those are read.
           const onlySql = only ? " AND assigned_to = $2" : "";
           const args = only ? [ctx.accountId, only] : [ctx.accountId];
-          const [byEmail, byPhone] = await Promise.all([
-            pool.query(`SELECT array_agg(id ORDER BY created_at, id) AS ids FROM contacts WHERE sub_account_id = $1 AND deleted_at IS NULL AND coalesce(email_key, '') <> ''${onlySql} GROUP BY email_key HAVING count(*) > 1 LIMIT 20000`, args),
-            pool.query(`SELECT array_agg(id ORDER BY created_at, id) AS ids FROM contacts WHERE sub_account_id = $1 AND deleted_at IS NULL AND length(coalesce(phone_tail, '')) >= 7${onlySql} GROUP BY phone_tail HAVING count(*) > 1 LIMIT 20000`, args),
-          ]);
-          const parent = new Map();
-          const reasons = new Map();
-          const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
-          const join = (rows, kind) => {
-            for (const { ids } of rows) {
-              for (const id of ids) { if (!parent.has(id)) parent.set(id, id); if (!reasons.has(id)) reasons.set(id, new Set()); reasons.get(id).add(kind); }
-              for (const id of ids.slice(1)) { const a = find(ids[0]); const b = find(id); if (a !== b) parent.set(b, a); }
-            }
-          };
-          join(byEmail.rows, "email");
-          join(byPhone.rows, "phone");
-          const groups = new Map();
-          for (const id of parent.keys()) { const r = find(id); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(id); }
-          const all = [...groups.entries()].filter(([, ids]) => ids.length > 1).sort((x, y) => y[1].length - x[1].length);
+          const live = `sub_account_id = $1 AND deleted_at IS NULL${onlySql}`;
+          const { rows: keyed } = await pool.query(
+            `WITH e AS (SELECT email_key FROM contacts WHERE ${live} AND coalesce(email_key, '') <> '' GROUP BY email_key HAVING count(*) > 1),
+                  p AS (SELECT phone_tail FROM contacts WHERE ${live} AND length(coalesce(phone_tail, '')) >= 7 GROUP BY phone_tail HAVING count(*) > 1)
+             SELECT id, email_key, phone_tail, created_at FROM contacts
+              WHERE ${live} AND (email_key IN (SELECT email_key FROM e) OR phone_tail IN (SELECT phone_tail FROM p))
+              ORDER BY created_at, id LIMIT 200000`,
+            args,
+          );
+          const all = groupDuplicates(keyed.map((r) => ({ id: r.id, email: r.email_key, phone: r.phone_tail, created: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || "") })));
           const shown = all.slice(0, intIn(d.limit, 1, 200, 100));
-          const wanted = shown.flatMap(([, ids]) => ids.slice(0, 20));
+          const wanted = shown.flatMap((g) => g.ids.slice(0, 20));
           const docs = new Map((wanted.length ? await contacts.queryContacts(pool, ctx.accountId, { filters: { ids: wanted }, sort: "created_date", direction: "asc", limit: wanted.length, onlyAssignedUid: only }) : []).map((r) => [r.id, contactDoc(r)]));
           return {
             total: all.length,
-            groups: shown.map(([key, ids]) => {
-              const kinds = new Set(ids.flatMap((id) => [...(reasons.get(id) || [])]));
-              const reason = kinds.has("email") && kinds.has("phone") ? "Same email and phone" : kinds.has("email") ? "Same email" : "Same phone";
-              const list = ids.map((id) => docs.get(id)).filter(Boolean).sort((x, y) => String(x.created_date || "").localeCompare(String(y.created_date || "")));
-              return { key, reason, size: ids.length, contacts: list };
+            groups: shown.map((g) => {
+              const list = g.ids.map((id) => docs.get(id)).filter(Boolean).sort((x, y) => String(x.created_date || "").localeCompare(String(y.created_date || "")));
+              return { key: g.key, reason: g.reason, size: g.ids.length, contacts: list };
             }).filter((g) => g.contacts.length > 1),
           };
         }
@@ -538,8 +532,15 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       const importing = input.columns.created_source === "import";
       const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "create", extra: importing ? ["import"] : [] });
       if (ctx.onlyAssignedUid && !input.columns.assigned_to) input.columns.assigned_to = ctx.uid;
-      const row = await tx(ctx, (db) => contacts.insertContact(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, actorUid: ctx.uid, input }));
-      return reply.code(201).send({ contact: contactDoc(row) });
+      // The duplicate rule (lib/contactMatch.js): same email -> that contact is updated (a new phone replaces the old,
+      // which is kept in additional_phones); else same phone -> that contact, left unchanged; else a new contact.
+      // A sub-account that allows duplicates (Settings > deduplication) always gets a new contact.
+      const allowDuplicates = ctx.subAccount?.deduplication_settings?.allow_duplicates === true;
+      const checkMatch = (row) => {
+        if (ctx.onlyAssignedUid && row.assigned_to !== ctx.onlyAssignedUid) throw new HttpError(409, "already-exists", "A contact with this email or phone already exists and is assigned to someone else.");
+      };
+      const out = await tx(ctx, (db) => createOrMatchContact(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, actorUid: ctx.uid, doc: req.body, input, allowDuplicates, checkMatch }));
+      return reply.code(out.created ? 201 : 200).send({ contact: contactDoc(out.row), matched: out.matchedBy, message: out.matchedBy ? MATCH_MESSAGES[out.matchedBy] : null });
     });
 
     api.patch("/accounts/:accountId/contacts/:id", async (req) => {

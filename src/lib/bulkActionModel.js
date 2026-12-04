@@ -283,6 +283,9 @@ export function statTiles(view) {
       { key: "duplicates", label: "Duplicates skipped", value: num(s.duplicates ?? (t === "opportunities_import" ? 0 : s.skipped)), tone: "amber" },
     );
     if (num(s.no_match)) tiles.push({ key: "no_match", label: "No matching contact", value: num(s.no_match), tone: "amber" });
+    // The duplicate rule (server/src/lib/contactMatch.js): updated by email / left unchanged by a phone match.
+    if (t === "contacts_import" && num(s.updated_by_email)) tiles.push({ key: "updated_by_email", label: "Updated by email", value: num(s.updated_by_email), tone: "blue" });
+    if (t === "contacts_import" && num(s.unchanged_by_phone)) tiles.push({ key: "unchanged_by_phone", label: "Left unchanged (phone match)", value: num(s.unchanged_by_phone), tone: "neutral" });
     if (t === "opportunities_import" && num(s.skipped)) tiles.push({ key: "skipped", label: "Skipped", value: num(s.skipped), tone: "amber" });
     // Imported rows where a value didn't fit its field (not a date, not an option, ...): that value was left out.
     if (num(s.warnings)) tiles.push({ key: "warnings", label: "Values left out", value: num(s.warnings), tone: "amber" });
