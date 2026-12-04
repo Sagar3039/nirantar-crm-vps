@@ -1,0 +1,71 @@
+name: Deploy to VPS
+
+# Runs deploy/vps/release.sh from GitHub instead of from the PC, so a release can go out
+# while the PC is off. Nothing deploys on an ordinary push to main.
+#
+#   Actions tab -> "Deploy to VPS" -> Run workflow (pick a mode)
+#   or push a tag:  git tag release-<anything> && git push origin release-<anything>
+#                   (releases the tagged commit to production)
+#
+# Secrets (Settings -> Secrets and variables -> Actions):
+#   VPS_SSH_KEY      private key of a deploy key in /home/deploy/.ssh/authorized_keys on the VPS
+#   VPS_KNOWN_HOSTS  optional: the VPS host key line(s); if unset the key is learned on first connect
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "status = read-only check, release = deploy this branch to production, rollback = previous release back"
+        type: choice
+        options: [status, release, rollback]
+        default: status
+  push:
+    tags: ["release-*"]
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false   # never cut a release off half-way; a newer one waits its turn
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      HOST: deploy@189.72.185.30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SSH key
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          test -n "$VPS_SSH_KEY" || { echo "::error::Secret VPS_SSH_KEY is not set"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            printf 'Host 189.72.185.30\n  StrictHostKeyChecking accept-new\n' > ~/.ssh/config
+          fi
+          chmod 600 ~/.ssh/*
+
+      - name: Connection check
+        run: ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=20 "$HOST" 'echo "connected to $(hostname) as $(whoami)"'
+
+      - name: Status
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'status'
+        run: SSH_KEY=~/.ssh/deploy_key deploy/vps/release.sh --status
+
+      - name: Release to production
+        if: github.event_name == 'push' || inputs.mode == 'release'
+        run: SSH_KEY=~/.ssh/deploy_key deploy/vps/release.sh
+
+      - name: Roll back to the previous release
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'rollback'
+        run: SSH_KEY=~/.ssh/deploy_key deploy/vps/release.sh --rollback
+
+      - name: Remove key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
