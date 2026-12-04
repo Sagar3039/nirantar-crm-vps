@@ -184,7 +184,7 @@ describe('Bulk Actions tab filters and the problems CSV', () => {
 });
 
 describe('contact import counters, end to end', () => {
-  it('10 rows, 2 duplicates of existing contacts, 1 invalid -> created 7, duplicates 2, failed 1, every row accounted for', async () => {
+  it('10 rows, 1 duplicate (email) + 1 phone match of existing contacts, 1 invalid -> created 7, duplicates 1, left unchanged 1, failed 1', async () => {
     const csv = [
       'First Name,Last Name,Email,Phone',
       'Ann,One,ann@x.com,+15550000001',
@@ -192,7 +192,7 @@ describe('contact import counters, end to end', () => {
       'Cat,Three,existing1@x.com,',           // duplicate of an existing contact (email)
       'Dan,Four,dan@x.com,+15550000004',
       'Eve,Five,eve@x.com,+15550000005',
-      'Fay,Six,,(555) 999-0000',               // duplicate of an existing contact (phone)
+      'Fay,Six,,(555) 999-0000',               // matches an existing contact by phone only: left unchanged
       'Gus,Seven,not-an-email,',               // invalid
       'Hal,Eight,hal@x.com,',
       'Ivy,Nine,ivy@x.com,',
@@ -216,14 +216,15 @@ describe('contact import counters, end to end', () => {
     const rows = valid.map((v) => v.row);
     const res = await batchImportContacts(rows, (done, total, counts) => progress.push({ done, total, ...counts }), existing, null, { fileName: 'leads.csv', write });
     assert.equal(res.imported, 7);
-    assert.equal(res.skippedDuplicates, 2);
+    assert.equal(res.skippedDuplicates, 1);
+    assert.equal(res.unchangedByPhone, 1, 'the duplicate rule: a phone-only match leaves the contact as it is');
     assert.equal(res.errors, 0);
-    assert.deepEqual(res.skips.map((s) => valid[s.index].line).sort((a, b) => a - b), [4, 7], 'the duplicate rows are named by line');
+    assert.deepEqual(res.skips.map((s) => [valid[s.index].line, s.reason]).sort((a, b) => a[0] - b[0]), [[4, 'duplicate'], [7, 'phone_match']], 'the skipped rows are named by line');
     assert.equal(written.length, 7);
     assert.ok(written.every((c) => !('_row' in c)));
     assert.equal(progress.at(-1).imported, 7, 'live counts reach the end');
 
-    const stats = M.importStats({ invalid: invalid.length, imported: res.imported, updated: res.updated, errors: res.errors, skippedDuplicates: res.skippedDuplicates, skippedNoMatch: res.skippedNoMatch });
+    const stats = M.importStats({ invalid: invalid.length, imported: res.imported, updated: res.updated, errors: res.errors, skippedDuplicates: res.skippedDuplicates + res.unchangedByPhone, skippedNoMatch: res.skippedNoMatch });
     assert.deepEqual(stats, { processed: 10, succeeded: 7, failed: 1, skipped: 2, created: 7, updated: 0, duplicates: 2, no_match: 0 });
     const v = M.normalizeAction(v2({ type: 'contacts_import', status: 'completed_with_errors', total: 10, stats }));
     assert.equal(M.summaryLine(v), '7 created · 2 duplicates · 1 failed');

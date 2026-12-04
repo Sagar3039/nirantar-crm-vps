@@ -648,7 +648,11 @@ export function buildImportUpdate(row, existing = {}) {
  *   "create_all"    create every row (duplicates allowed)
  *   undefined       legacy behaviour: skip duplicates unless allow_duplicates is true
  *
- * Returns [{ action: "create" | "update" | "skip", row, target?, reason? }] in row order. For
+ * The duplicate rule (server/src/lib/contactMatch.js): a row matched by EMAIL (or Contact ID / its own id) is the same
+ * contact - updated in "create_update" / "update", skipped as "duplicate" in "create". A row matched only by PHONE
+ * (no email match) leaves the existing contact as it is in every mode: skipped with reason "phone_match".
+ *
+ * Returns [{ action: "create" | "update" | "skip", row, target?, reason?, by? }] in row order. For
  * "update", `target` is the matched contact ({ id, ... }) or the pending "create" plan entry of an
  * earlier row of the same file (its id is only known once it is written).
  */
@@ -677,14 +681,16 @@ function importPlanner({ mode, deduplicationSettings } = {}) {
       byId.set(String(c.id), { existing: c });
     }
   };
+  // The duplicate rule (server/src/lib/contactMatch.js): the row's Contact ID, else EMAIL, else PHONE, else the row's
+  // own id (an earlier run of the same file). `by` says which.
   const findMatch = (row) => {
     const id = String(row?._contact_id ?? "").trim();
-    if (id && byId.has(id)) return byId.get(id);
+    if (id && byId.has(id)) return { ...byId.get(id), by: "id" };
     const e = importEmailKey(row?.email);
-    if (e && byEmail.has(e)) return byEmail.get(e);
+    if (e && byEmail.has(e)) return { ...byEmail.get(e), by: "email" };
     const p = importPhoneKey(row?.phone);
-    if (p && byPhone.has(p)) return byPhone.get(p);
-    return (row?._import_id && byId.get(row._import_id)) || null;
+    if (p && byPhone.has(p)) return { ...byPhone.get(p), by: "phone" };
+    return (row?._import_id && byId.has(row._import_id) && { ...byId.get(row._import_id), by: "id" }) || null;
   };
 
   const plan = [];
@@ -700,11 +706,11 @@ function importPlanner({ mode, deduplicationSettings } = {}) {
       index({ pending: entry }, row);
       return;
     }
-    if (mode === "create_update" || mode === "update") {
-      plan.push({ action: "update", row, target: match.existing || match.pending });
-    } else {
-      plan.push({ action: "skip", row, reason: "duplicate" });
-    }
+    const target = match.existing || match.pending;
+    // No email match but the same phone: the existing contact stays as it is, in every mode (nothing written).
+    if (match.by === "phone") plan.push({ action: "skip", row, reason: "phone_match", target });
+    else if (mode === "create_update" || mode === "update") plan.push({ action: "update", row, target, by: match.by });
+    else plan.push({ action: "skip", row, reason: "duplicate" });
   };
   return { addExisting, add, plan };
 }
@@ -754,7 +760,7 @@ const singleWriter = (write) => ({
  *   imports in the app run on the server (src/lib/serverImport.js).
  * @returns {Promise<{ imported: number, updated: number, errors: number, skippedDuplicates: number,
  *   skippedNoMatch: number, createdIds: string[], updatedIds: string[], failures: { index, reason }[],
- *   skips: { index, reason: "duplicate" | "no_match" }[], written: index[], stopped: boolean, interrupted: Error|null }>}
+ *   skips: { index, reason: "duplicate" | "no_match" | "phone_match" }[], unchangedByPhone: number, written: index[], stopped: boolean, interrupted: Error|null }>}
  *   (index: position in `contacts`, all lists in row order; written: the rows saved, rows folded into an earlier row of
  *   the same file included)
  */
@@ -770,6 +776,8 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
   const skips = plan.filter((p) => p.action === "skip").map((p) => ({ index: indexOf.get(p.row), reason: p.reason }));
   const skippedDuplicates = skips.filter((s) => s.reason === "duplicate").length;
   const skippedNoMatch = skips.filter((s) => s.reason === "no_match").length;
+  // The duplicate rule: a row matched only by phone leaves that contact unchanged (nothing written).
+  const unchangedByPhone = skips.filter((s) => s.reason === "phone_match").length;
 
   // Rows that update a contact created earlier in this same file are folded into that create.
   const work = [];
@@ -824,8 +832,8 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
   let processed = 0;
   const outcome = new Array(work.length);
   const report = () => onProgress?.(
-    Math.min(contacts.length, processed + skippedDuplicates + skippedNoMatch), contacts.length,
-    { imported, updated, errors, skippedDuplicates, skippedNoMatch },
+    Math.min(contacts.length, processed + skippedDuplicates + skippedNoMatch + unchangedByPhone), contacts.length,
+    { imported, updated, errors, skippedDuplicates, skippedNoMatch, unchangedByPhone },
   );
 
   const { stopped, fatal } = await saveInBatches(work.length, (i) => {
@@ -879,7 +887,7 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
     if (res.op.id) (res.kind === "create" ? createdIds : updatedIds).push(res.op.id);
   });
 
-  return { imported, updated, errors, skippedDuplicates, skippedNoMatch, createdIds, updatedIds, failures, skips, written, stopped, interrupted: fatal };
+  return { imported, updated, errors, skippedDuplicates, skippedNoMatch, unchangedByPhone, createdIds, updatedIds, failures, skips, written, stopped, interrupted: fatal };
 }
 
 // ─────────────────────────────────────────────────────────────

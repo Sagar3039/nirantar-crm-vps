@@ -140,6 +140,9 @@ function resultOf(a, { actionId, total, fileName, invalid, smartListName }) {
     errors: Math.max(0, num(s.failed) - invalid),
     skippedDuplicates: num(s.duplicates) + num(s.no_match),
     skippedNoMatch: num(s.no_match),
+    // The duplicate rule: rows matched by email update that contact; rows matched only by phone leave it unchanged.
+    updatedByEmail: num(s.updated_by_email),
+    unchangedByPhone: num(s.unchanged_by_phone),
     workflowEnrolledCount: num(s.enrolled),
     invalid,
     warnings: num(s.warnings),
@@ -338,7 +341,7 @@ export async function runBackgroundImport({
       toast.error(`Import stopped: ${final.last_error || "it failed"}`, { duration: 12000 });
     } else {
       (failedRows || result.warnings ? toast.warning : toast.success)(
-        `${result.cancelled ? "Import cancelled" : "Import complete"}: ${result.imported} contacts imported${result.updated ? `, ${result.updated} updated` : ""}${result.skippedDuplicates ? `, ${result.skippedDuplicates} skipped` : ""}${leftOut}${failedRows ? `, ${failedRows} failed` : ""}${failedRows || leftOut ? " (see Bulk Actions for the rows and reasons)" : ""}`,
+        `${result.cancelled ? "Import cancelled" : "Import complete"}: ${result.imported} created${result.updatedByEmail ? `, ${result.updatedByEmail} updated by email` : ""}${result.updated - result.updatedByEmail > 0 ? `, ${result.updated - result.updatedByEmail} updated` : ""}${result.unchangedByPhone ? `, ${result.unchangedByPhone} left unchanged (phone match)` : ""}${result.skippedDuplicates ? `, ${result.skippedDuplicates} skipped` : ""}${leftOut}${failedRows ? `, ${failedRows} failed` : ""}${failedRows || leftOut ? " (see Bulk Actions for the rows and reasons)" : ""}`,
         { duration: 6000 },
       );
     }

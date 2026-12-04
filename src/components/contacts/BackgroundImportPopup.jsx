@@ -153,9 +153,15 @@ export default function BackgroundImportPopup() {
       {isCompleted && (
         <div className="mt-2 text-[11px] text-ink-2">
           <p>
-            Successfully imported <span className="font-semibold text-ink">{importJob.result?.imported ?? importJob.done}</span> contact{importJob.result?.imported !== 1 ? "s" : ""}.
-            {Boolean(importJob.result?.updated) && (
-              <span> <span className="font-semibold text-ink">{importJob.result.updated}</span> existing contact{importJob.result.updated !== 1 ? "s" : ""} updated.</span>
+            <span data-import-summary="created"><span className="font-semibold text-ink">{importJob.result?.imported ?? importJob.done}</span> created.</span>
+            {Boolean(importJob.result?.updatedByEmail) && (
+              <span data-import-summary="updated_by_email"> <span className="font-semibold text-ink">{importJob.result.updatedByEmail}</span> updated by email.</span>
+            )}
+            {Boolean(importJob.result?.updated) && importJob.result.updated > (importJob.result.updatedByEmail || 0) && (
+              <span> <span className="font-semibold text-ink">{importJob.result.updated - (importJob.result.updatedByEmail || 0)}</span> updated by Contact ID.</span>
+            )}
+            {Boolean(importJob.result?.unchangedByPhone) && (
+              <span data-import-summary="unchanged_by_phone"> <span className="font-semibold text-ink">{importJob.result.unchangedByPhone}</span> left unchanged (matched by phone).</span>
             )}
             {Boolean(importJob.result?.skippedDuplicates) && (
               <span className="text-ink-3">

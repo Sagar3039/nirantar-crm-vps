@@ -11,6 +11,7 @@ import { tagKey } from "../lib/tags.js";
 import { newId } from "../lib/ids.js";
 import { regionForTimezone } from "../lib/timezoneRegion.js";
 import { activityDoc, activityRowFromDoc, digitsOf, INBOX_MESSAGE_TYPES, nextRecordingStatus, tailOf } from "./model.js";
+import { findMatchingContact } from "../repo/contactMatch.js";
 
 export const MAX_MESSAGES_PAGE = 1500;
 export const MAX_CONVERSATIONS_PAGE = 200;
@@ -217,15 +218,13 @@ export async function phoneSystem(db, box, accountId) {
 
 /* ---- contacts the conversations module reads / creates --------------------------------------------------------- */
 
-/** The contact with this phone (last 10 digits), oldest first like a Firestore `limit(1)` on the id order. */
+/**
+ * The contact with this phone (last 10 digits), oldest first: the duplicate rule (repo/contactMatch.js, email first
+ * then phone) with only a phone to go on. Inbound SMS / WhatsApp / calls use it; a match is never changed by it.
+ */
 export async function findContactByPhone(db, accountId, phone) {
-  const tail = tailOf(phone);
-  if (tail.length < 7) return null;
-  const { rows } = await db.query(
-    "SELECT * FROM contacts WHERE sub_account_id = $1 AND phone_tail = $2 AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1",
-    [accountId, tail],
-  );
-  return rows[0] || null;
+  if (tailOf(phone).length < 7) return null;
+  return (await findMatchingContact(db, accountId, { phone })).contact;
 }
 
 /** smsInbound's fallback: a contact this sub-account texted at this number. */

@@ -35,13 +35,17 @@ Optional extras on the last step:
 
 ## How matching works
 
-Updates match an existing contact by **Contact ID**, then **Email**, then **Phone**.
+Rows match an existing contact by **Contact ID**, then **Email**, then **Phone**:
+
+- **Same email** (not case-sensitive): it is the same contact. **Create and update** / **Update** update it; a different phone number becomes its phone and the old number is kept under **additional phones**, so it is never lost. **Create contacts** skips the row as a duplicate.
+- **No email match, same phone** (the last 10 digits, so +91 98765 43210 and 098765 43210 are one number): the existing contact **stays as it is**. Nothing is changed, not even a missing email, and no second contact is made. The row is reported as "Matched existing contact by phone - left unchanged".
+- **Neither**: a new contact (except in **Update contacts**, which skips it).
 
 Running the same file twice is safe: rows already imported are recognised and never added twice. If an import was interrupted, simply run it again.
 
 ## After the import
 
-A message tells you how many contacts were imported, updated and skipped. Open the **Bulk Actions** tab to see every row that was skipped or failed, with the reason, and **Download Problems (CSV)** to fix and re-import them.
+A message tells you how many contacts were created, updated by email and left unchanged by a phone match, and how many rows were skipped. Open the **Bulk Actions** tab to see every row that was skipped or failed, with the reason, and **Download Problems (CSV)** to fix and re-import them.
 
 > [!TIP]
 > Opportunities are imported from **Opportunities > Import**, not from Contacts. See [importing opportunities](/opportunities/pipelines-and-opportunities/#import-opportunities).

@@ -43,7 +43,7 @@ Returns the contact, including `first_name`, `last_name`, `full_name`, `email`, 
 POST /v1/contacts
 ```
 
-Scope `contacts.write`. Returns `201` with the new contact.
+Scope `contacts.write`. Returns `201` with the new contact, or `200` with the existing contact it matched (see duplicates below).
 
 | Field | Rules |
 |---|---|
@@ -57,7 +57,11 @@ Scope `contacts.write`. Returns `201` with the new contact.
 
 At least one of `first_name`, `last_name`, `email` or `phone` is required (`missing_identity`). Any other field is refused with `unknown_fields`.
 
-If a contact with the same email already exists in the sub-account, you get `409 duplicate_contact` with `existing_id`, so you can update that contact instead.
+Duplicates are decided by email first, then phone:
+
+- **Same email** (not case-sensitive) as an existing contact: that contact is updated with the fields you sent and returned with `200` and `"matched": "email"`. A different `phone` becomes its phone; the old number is kept in `additional_phones`. Its status, source and owner are not changed, and tags are added to the ones it has.
+- **No email match, same phone** (compared on the last 10 digits): the existing contact is returned unchanged with `200` and `"matched": "phone"`. Nothing is written, even if it has no email yet.
+- **Neither**: a new contact, `201` and `"matched": null`.
 
 ```bash
 curl -X POST https://crm.inasuitcase.com/api/v1/contacts \

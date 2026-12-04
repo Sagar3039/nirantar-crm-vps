@@ -159,7 +159,16 @@ export function watchContact(accountId, id, onData, onError = () => {}) {
 const enc = encodeURIComponent;
 export const pgRequest = request;
 
-export const pgCreateContact = async (accountId, body) => (await request("POST", `${acc(accountId)}/contacts`, { body })).contact;
+/**
+ * The duplicate rule (server/src/lib/contactMatch.js) decides on the server: the contact returned may be an existing one,
+ * updated (same email) or left unchanged (same phone only). Then contact[CONTACT_MATCHED] is "email" | "phone" (a
+ * symbol: never saved back with the contact).
+ */
+export const CONTACT_MATCHED = Symbol("contactMatched");
+export const pgCreateContact = async (accountId, body) => {
+  const r = await request("POST", `${acc(accountId)}/contacts`, { body });
+  return r.matched && r.contact ? Object.assign({ ...r.contact }, { [CONTACT_MATCHED]: r.matched }) : r.contact;
+};
 export const pgUpdateContact = async (accountId, id, body) => (await request("PATCH", `${acc(accountId)}/contacts/${enc(id)}`, { body })).contact;
 export const pgDeleteContact = (accountId, id) => request("DELETE", `${acc(accountId)}/contacts/${enc(id)}`);
 export const pgChangeContactTags = async (accountId, id, { add = [], remove = [] }) => (await request("POST", `${acc(accountId)}/contacts/${enc(id)}/tags`, { body: { add, remove } })).contact;

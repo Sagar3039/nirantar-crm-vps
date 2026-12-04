@@ -455,30 +455,36 @@ export default function InboxList({
                     {initials}
                   </div>
 
-                  {/* Content */}
+                  {/* Content: name + preview. min-w-0 so the preview truncates before the right column. */}
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className={cn("min-w-0 truncate text-[13px]", isUnread ? "font-semibold text-ink" : "font-medium text-ink-2")}>
-                        {name}
-                      </p>
-                      <span className={cn("shrink-0 text-[11.5px] tabular-nums", isUnread ? "text-ink-2" : "text-ink-4")}>
-                        {formatMsgTime(last?.timestamp)}
-                      </span>
-                    </div>
-
-                    <div className="mt-0.5 flex items-center gap-1.5">
+                    <p className={cn("min-w-0 truncate text-[13px]", isUnread ? "font-semibold text-ink" : "font-medium text-ink-2")}>
+                      {name}
+                    </p>
+                    <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
                       <ChannelBadge type={channelType} />
-                      <p className={cn("min-w-0 flex-1 truncate text-[12.5px]", isUnread ? "text-ink-2" : "text-ink-3")}>
+                      <p data-row-preview="" className={cn("min-w-0 flex-1 truncate text-[12.5px]", isUnread ? "text-ink-2" : "text-ink-3")}>
                         {last?.text || (last?.attachments?.length ? `Attachment: ${last.attachments[0].name || "file"}` : "") || c.phone || "No messages yet"}
                       </p>
+                    </div>
+                  </div>
 
-                      {badge?.kind === "count" && (
+                  {/* Fixed right column: the time, and under it the unread count (or the hover actions / star). */}
+                  <div data-row-meta="" className="flex w-[4.5rem] shrink-0 flex-col items-end gap-0.5">
+                    <span className={cn("whitespace-nowrap text-[11.5px] leading-[18px] tabular-nums", isUnread ? "text-ink-2" : "text-ink-4")}>
+                      {formatMsgTime(last?.timestamp)}
+                    </span>
+                    <div className="flex h-5 items-center justify-end gap-1">
+                      {badge && (
                         <span
-                          className="shrink-0 rounded-full bg-primary px-1.5 text-[10.5px] font-semibold leading-4 text-white tabular-nums group-hover:hidden"
-                          aria-label={`${badge.count} unread messages`}
+                          data-unread-count={badge.count}
+                          className="min-w-[1.25rem] rounded-full bg-primary px-1.5 text-center text-[10.5px] font-semibold leading-4 text-white tabular-nums group-hover:hidden group-focus-within:hidden"
+                          aria-label={`${badge.count} unread message${badge.count === "1" ? "" : "s"}`}
                         >
                           {badge.count}
                         </span>
+                      )}
+                      {isStarred && (
+                        <Star aria-label="Starred" className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400 group-hover:hidden group-focus-within:hidden" />
                       )}
 
                       {/* Row actions (hover) */}
@@ -510,9 +516,6 @@ export default function InboxList({
                           <Star aria-hidden="true" className={cn("h-3.5 w-3.5", isStarred && "fill-amber-400 text-amber-400")} />
                         </button>
                       </div>
-                      {isStarred && (
-                        <Star aria-label="Starred" className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400 group-hover:hidden group-focus-within:hidden" />
-                      )}
                     </div>
                   </div>
                 </div>

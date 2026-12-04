@@ -207,11 +207,14 @@ export function countUnreadConversations(rows) {
   return seen.size;
 }
 
-/** What to show next to a conversation: a number when customer messages are waiting, otherwise a plain dot, or nothing. */
+/**
+ * The count badge of an unread conversation: the number of customer messages waiting ("1" for a single one, "99+"
+ * past 99). A conversation marked unread by hand with no counted messages also shows "1". Read: nothing.
+ */
 export function unreadBadge(row) {
   if (!row?.isUnread) return null;
-  const n = Number(row.unreadMessages) || 0;
-  return n > 1 ? { kind: "count", count: n > 99 ? "99+" : String(n) } : { kind: "dot" };
+  const n = Math.max(1, Number(row.unreadMessages) || 0);
+  return { kind: "count", count: n > 99 ? "99+" : String(n) };
 }
 
 /**

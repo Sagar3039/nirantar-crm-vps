@@ -25,6 +25,8 @@ import { meterPremiumAction } from "../src/billing/metering.js";
 import { insertAccount, newAccountDoc, agencyKey } from "../src/billing/accounts.js";
 import { BillingError } from "../src/billing/core.js";
 import { loadAccountMergeData, render } from "../src/lib/mergeData.js";
+import { insertContact } from "../src/repo/contacts.js";
+import { contactDoc, parseContactInput } from "../src/lib/contactModel.js";
 
 process.env.PUBLIC_API_URL = "https://crm.test/api";
 const KEY = "33".repeat(32);
@@ -289,7 +291,7 @@ describe("bulk SMS / WhatsApp through the job runner", () => {
     contacts = [
       await makeContact({ first_name: "B1", phone: "+15551110001" }),
       await makeContact({ first_name: "B2", phone: "+15551110002" }),
-      await makeContact({ first_name: "B3", phone: "+15551110001" }), // same number as B1
+      contactDoc(await insertContact(db.pool, { accountId: "S1", agencyId: "A1", actorUid: "agencyOwner", input: parseContactInput({ first_name: "B3", phone: "+15551110001" }) })), // same number as B1 (an existing duplicate)
       await makeContact({ first_name: "B4" }),
     ];
   });

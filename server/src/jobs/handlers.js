@@ -9,6 +9,7 @@ import { InputError, parseContactInput, parseCompanyInput, contactDoc } from "..
 import { cleanTags, tagKey } from "../lib/tags.js";
 import { isId } from "../lib/ids.js";
 import * as M from "../lib/importModel.js";
+import { phoneChangePatch } from "../lib/contactMatch.js";
 import { insertContact, updateContact, softDeleteContacts, restoreContacts, purgeContacts, rememberTags } from "../repo/contacts.js";
 import { createHash } from "node:crypto";
 import { OPPORTUNITY_JOB_HANDLERS } from "./opportunityHandlers.js";
@@ -139,6 +140,19 @@ async function savepoint(tx, fn) {
   }
 }
 
+/**
+ * The phone part of an import update (lib/contactMatch.js): a row's different phone replaces the contact's phone and
+ * the old number is kept in additional_phones; the same number written differently changes nothing.
+ */
+function withPhoneRule(patch, target, row) {
+  if (!patch || !("phone" in patch)) return patch;
+  const out = { ...patch };
+  const change = phoneChangePatch(target, row?.phone);
+  delete out.phone;
+  if (change) Object.assign(out, change);
+  return Object.keys(out).length ? out : null;
+}
+
 const rowError = (err) => (err?.code === "23505" ? "A contact with this row's id already exists (it may be in the Recycle Bin)" : M.importWriteError(err));
 
 /** One chunk of a contact import (functions/src/contacts/importJob.js planChunk + runImportChunk). */
@@ -173,7 +187,7 @@ async function importContacts(tx, job, rows) {
     else if (step.target?.action === "create") {
       // A later row of the same file for a contact this chunk creates: folded into that new contact.
       const c = creates.get(step.target);
-      const extra = M.buildImportUpdate(step.row, c.data) || {};
+      const extra = withPhoneRule(M.buildImportUpdate(step.row, c.data), c.data, step.row) || {};
       const { tags, import_lists: lists, ...rest } = extra;
       for (const [k, v] of Object.entries(rest)) {
         if (k.startsWith("custom_fields.")) c.data.custom_fields = { ...(c.data.custom_fields || {}), [k.slice(14)]: v };
@@ -186,7 +200,8 @@ async function importContacts(tx, job, rows) {
   }
 
   const problems = [];
-  const counts = { succeeded: 0, failed: 0, skipped: skips.length, created: 0, updated: 0, duplicates: 0, no_match: 0, warnings: 0 };
+  // updated_by_email / unchanged_by_phone: the import summary's "updated by email" and "left unchanged (phone match)".
+  const counts = { succeeded: 0, failed: 0, skipped: skips.length, created: 0, updated: 0, updated_by_email: 0, unchanged_by_phone: 0, duplicates: 0, no_match: 0, warnings: 0 };
   const okRows = [];
   let i = 0;
   for (const [step, c] of creates) {
@@ -210,9 +225,11 @@ async function importContacts(tx, job, rows) {
   for (const step of updates) {
     const row = step.row;
     const target = step.target;
-    const patch = M.buildImportUpdate(row, target);
+    const patch = withPhoneRule(M.buildImportUpdate(row, target), target, row);
+    const byEmail = step.by === "email";
     if (!patch) {
       counts.updated++;
+      if (byEmail) counts.updated_by_email++;
       okRows.push(row);
       continue;
     }
@@ -229,6 +246,7 @@ async function importContacts(tx, job, rows) {
     });
     if (r.ok) {
       counts.updated++;
+      if (byEmail) counts.updated_by_email++;
       okRows.push(row);
     } else {
       counts.failed++;
@@ -237,6 +255,7 @@ async function importContacts(tx, job, rows) {
   }
   for (const s of skips) {
     if (s.reason === "duplicate") counts.duplicates++;
+    else if (s.reason === "phone_match") counts.unchanged_by_phone++;
     else counts.no_match++;
     problems.push({ row: s.row._row, label: M.rowLabel(s.row), reason: M.SKIP_REASON[s.reason] || "Skipped", outcome: "skipped" });
   }

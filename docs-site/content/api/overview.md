@@ -75,7 +75,6 @@ Errors have a code you can check in your code and a message for people:
 | 401 | `missing_api_key`, `invalid_api_key`, `revoked_api_key` |
 | 403 | `insufficient_scope`, `sub_account_forbidden`, `sub_account_inactive` (paused or deleted), `agency_suspended` |
 | 404 | `not_found`, `sub_account_not_found`, `contact_not_found` |
-| 409 | `duplicate_contact` |
 | 429 | `rate_limited` |
 | 500 | `internal` |
 

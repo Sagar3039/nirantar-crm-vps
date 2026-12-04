@@ -273,7 +273,7 @@ await unmount();
 
 // ---------- S11..S18: GoHighLevel-style behaviour ----------
 const addActivity = (doc) => act(async () => { await mock.addDoc(mock.collection({}, 'Activity'), { sub_account_id: 'acc1', created_date: iso(Date.now()), ...doc }); });
-const countLabel = (name) => rowOf(name)?.querySelector('span[aria-label$="unread messages"]')?.textContent.trim() || null;
+const countLabel = (name) => rowOf(name)?.querySelector('[data-unread-count]')?.textContent.trim() || null;
 
 // S11: calls - only a missed inbound call leaves the conversation unread
 seed(); await mount();
@@ -287,7 +287,28 @@ await unmount();
 seed(); await mount();
 await newInbound('c3', 'Hello?'); await newInbound('c3', 'Anyone??'); await settle(6);
 check('S12 Carol shows how many messages are waiting (3)', countLabel('Carol') === '3', String(countLabel('Carol')));
-check('S12 a single waiting message shows a plain dot, not a number', countLabel('Alice') === null && rowState('Alice').unread === true);
+check('S12 a single waiting message shows the badge "1" (like "3" for three)', countLabel('Alice') === '1' && rowState('Alice').unread === true, String(countLabel('Alice')));
+check('S12 a read conversation shows no badge', countLabel('Bob') === null && rowState('Bob').unread === false, String(countLabel('Bob')));
+await unmount();
+
+// S12b: unread count badge - 1 unread -> "1"; marked unread by hand -> "1"; 3 unread -> "3"; read -> none.
+// The badge sits in the fixed right column under the time, and the preview truncates before it.
+seed(); await mount();
+check('S12b 1 unread message: badge "1" (Alice)', countLabel('Alice') === '1', String(countLabel('Alice')));
+check('S12b read conversation: no badge (Bob)', countLabel('Bob') === null, String(countLabel('Bob')));
+await click(rowBtn('Bob', 'Mark as unread'));
+check('S12b manually marked unread with no counted unread messages: badge "1" (Bob)', rowState('Bob').unread === true && countLabel('Bob') === '1', JSON.stringify([rowState('Bob'), countLabel('Bob')]));
+await click(rowBtn('Bob', 'Mark as read'));
+check('S12b ...and marked read again: no badge', rowState('Bob').unread === false && countLabel('Bob') === null, String(countLabel('Bob')));
+await newInbound('c3', 'Second'); await newInbound('c3', 'Third'); await settle(6);
+check('S12b 3 unread messages: badge "3" (Carol)', countLabel('Carol') === '3', String(countLabel('Carol')));
+const meta = rowOf('Carol')?.querySelector('[data-row-meta]');
+const preview = rowOf('Carol')?.querySelector('[data-row-preview]');
+check('S12b the badge is in the fixed right column under the time, outside the truncating preview',
+  Boolean(meta && preview) && meta.contains(rowOf('Carol').querySelector('[data-unread-count]')) && !preview.parentElement.contains(meta)
+    && meta.className.includes('shrink-0') && /w-\[/.test(meta.className) && preview.className.includes('truncate') && preview.className.includes('min-w-0')
+    && meta.firstElementChild?.textContent.trim().length > 0,
+  meta?.outerHTML?.slice(0, 300));
 await unmount();
 
 // S13 + S14: the Unread tab keeps an opened conversation until it is marked read; "Mark all as read"

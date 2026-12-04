@@ -303,10 +303,11 @@ describe('the number of waiting customer messages (the count next to a conversat
     const s = state([outbound('o', 1, { manual_unread_at: 5 })]);
     assert.deepEqual([s.unread, s.unreadMessages], [true, 0]);
   });
-  it('unreadBadge: nothing / dot / number / 99+', () => {
+  it('unreadBadge: nothing / 1 (single or marked unread) / number / 99+', () => {
     assert.equal(R.unreadBadge({ isUnread: false, unreadMessages: 4 }), null);
-    assert.deepEqual(R.unreadBadge({ isUnread: true, unreadMessages: 0 }), { kind: 'dot' });
-    assert.deepEqual(R.unreadBadge({ isUnread: true, unreadMessages: 1 }), { kind: 'dot' });
+    assert.deepEqual(R.unreadBadge({ isUnread: true, unreadMessages: 0 }), { kind: 'count', count: '1' });
+    assert.deepEqual(R.unreadBadge({ isUnread: true }), { kind: 'count', count: '1' });
+    assert.deepEqual(R.unreadBadge({ isUnread: true, unreadMessages: 1 }), { kind: 'count', count: '1' });
     assert.deepEqual(R.unreadBadge({ isUnread: true, unreadMessages: 7 }), { kind: 'count', count: '7' });
     assert.deepEqual(R.unreadBadge({ isUnread: true, unreadMessages: 250 }), { kind: 'count', count: '99+' });
   });

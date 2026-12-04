@@ -53,8 +53,9 @@ describe("pure models", () => {
   test("import model: plan matches on contact id, email, phone; update fills, never demotes, unions tags", () => {
     const existing = [{ id: "c1", email: "a@x.test", phone: "111", status: "customer", tags: ["VIP"] }];
     const plan = planContactImport([{ email: "A@x.test" }, { phone: "+1 222 333 4444" }, { phone: "2223334444" }], existing, { mode: "create_update" });
-    assert.deepEqual(plan.map((s) => s.action), ["update", "create", "update"]);
+    assert.deepEqual(plan.map((s) => s.action), ["update", "create", "skip"]);
     assert.equal(plan[2].target, plan[1], "a later row of the file matches the pending create");
+    assert.equal(plan[2].reason, "phone_match", "matched by phone only: left as it is (duplicate rule)");
     const patch = buildImportUpdate({ email: "a@x.test", status: "lead", city: "Pune", tags: ["vip", "New"], "custom_fields.f": "x" }, existing[0]);
     assert.deepEqual(patch, { city: "Pune", "custom_fields.f": "x", tags: ["New"] });
     assert.equal(createIdFor("job_1", { _row: 5 }), createIdFor("job_1", { _row: 5 }));
