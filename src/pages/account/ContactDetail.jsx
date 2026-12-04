@@ -1897,6 +1897,7 @@ export default function ContactDetail() {
                                     created_date: act.created_date,
                                     kind: act.status === "voicemail" || act.type === "voicemail" ? "voicemail" : "call",
                                   }}
+                                  accountId={accountId}
                                   compact
                                 />
                               )}

@@ -210,6 +210,26 @@ export function configureMeta(pool, config = {}, env = process.env) {
   return configured;
 }
 
+/**
+ * Downloads again a Meta WhatsApp file that could not be saved when it arrived (an attachment with wa_media_id and no
+ * url): Graph API media info with the sub-account's own connection token, the file from Meta's CDN only
+ * (waCloud.downloadMedia checks the host and the 16 MB limit), stored like the webhook does. -> { path, url, ... }
+ * Needs configureMeta first (the API does it at start-up; the backfill CLI calls it).
+ */
+export async function refetchWhatsAppMedia(accountId, contactId, att) {
+  if (!configured) throw new Error("WhatsApp (Meta) is not set up on this server.");
+  if (!att?.wa_media_id) throw new Error("No WhatsApp media id.");
+  const conn = await waStore.loadConnection(accountId);
+  if (!conn || conn.sub_account_id !== accountId || !conn.phone_number_id) throw new Error("WhatsApp (Meta) is not connected for this sub-account.");
+  const cfg = await metaConfig.loadAppConfig().catch(() => null);
+  const token = waStore.accessToken(conn);
+  const info = await waCloud.mediaInfo(cfg, { mediaId: String(att.wa_media_id), token, appSecret: waStore.appSecretFor(conn, cfg), phoneNumberId: conn.phone_number_id });
+  if (Number(info?.file_size) > waCloud.MAX_MEDIA_BYTES) throw new Error("Media file is too large.");
+  const data = await waCloud.downloadMedia(info?.url, token);
+  const saved = await rt.impl.saveFile(accountId, `whatsapp/${contactId || "unknown"}`, att.name || "file", info?.mime_type || att.content_type, data);
+  return { path: saved.path, url: saved.url, name: saved.name, content_type: saved.content_type, size: saved.size };
+}
+
 /* ---- workflow steps ------------------------------------------------------------------------------------------------ */
 
 const PERMANENT_CHANNEL_CODES = new Set(["failed-precondition", "not-found", "invalid-argument", "permission-denied", "out-of-range", "unauthenticated", "already-exists", "unimplemented"]);

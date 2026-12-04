@@ -27,6 +27,7 @@ import * as tenancy from "../repo/tenancy.js";
 import { checkActiveUser, checkAccountAccess, isSuspendedInSubAccount } from "../auth/permissions.js";
 import * as repo from "./repo.js";
 import * as M from "./model.js";
+import { storeActivityMedia, twilioMediaRef } from "./inboundMedia.js";
 import { recordSmsOptEvent, recordSmsUnsubscribed, smsOptOutOf } from "./optOut.js";
 import { el, response, twimlMessage, validTwilioSignature } from "./twilio.js";
 import { twilioAccountOf } from "../billing/hooks.js";
@@ -456,7 +457,21 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
  * conversation number. One transaction; a second delivery of the same MessageSid is a no-op.
  * -> { duplicate: true } | { activityId, contactId, replyText }
  */
-export async function saveInboundSms(cx, cred, { from, to, body = "", messageSid = null, attachments = [], receivedAt = null, recovered = null, optOutType = null }) {
+export async function saveInboundSms(cx, cred, args) {
+  const saved = await saveInboundRow(cx, cred, args);
+  // Pictures / videos / voice notes: copied from Twilio (Basic auth, may be deleted there) to the VPS file store now,
+  // so the conversation shows them; a failure keeps the Twilio link for the backfill / lazy fetch (inboundMedia.js).
+  if (!saved.duplicate && saved.activityId && (args.attachments || []).some((a) => twilioMediaRef(a?.url))) {
+    try {
+      await storeActivityMedia(cx, cred.sub_account_id, saved.activityId, { log: cx.log || (() => {}) });
+    } catch (err) {
+      (cx.log || console.warn)(`[sms-inbound] media of ${saved.activityId} not stored: ${err.message}`);
+    }
+  }
+  return saved;
+}
+
+async function saveInboundRow(cx, cred, { from, to, body = "", messageSid = null, attachments = [], receivedAt = null, recovered = null, optOutType = null }) {
   const accountId = cred.sub_account_id;
   const isWhatsApp = String(from || "").startsWith("whatsapp:");
   const displayFrom = String(from || "").replace("whatsapp:", "").trim();

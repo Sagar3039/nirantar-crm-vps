@@ -225,6 +225,7 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
                       created_date: call.created_date,
                       kind: "call",
                     }}
+                    accountId={accountId}
                     compact
                     autoLoad
                     className="mt-1"
@@ -489,7 +490,7 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
                 </div>
                 {open && (
                   <div className="px-2 pb-2">
-                    <RecordingPlayer recording={vm} compact autoLoad />
+                    <RecordingPlayer recording={vm} accountId={accountId} compact autoLoad />
                   </div>
                 )}
               </li>

@@ -4,7 +4,7 @@ import {
   Check, CheckCheck, Clock, AlertCircle,
   Mail, Lock, FileText, PhoneIncoming, PhoneOutgoing,
   PhoneMissed, Timer,
-  Mic, Loader2,
+  Mic, Loader2, Download,
   MessageSquare, MessagesSquare, Facebook, Instagram
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -19,54 +19,167 @@ import { canAccessRecordings } from "@/lib/recordingService";
 import { activityRecordingSid } from "@/lib/recordingPlayback";
 import { deliveryFailureText } from "@/lib/messageInfoModel";
 import { inboundEmailNote } from "@/lib/workspaceEmail";
+import { backendEnv } from "@/lib/backendEnv";
+import { attachmentKind, attachmentLabel, canPlayInBrowser, fileHref, isVpsFile, needsServerCopy } from "@/lib/conversationMediaModel";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 export { deliveryFailureText };
 
-const IMAGE_TYPE = /^image\/(png|jpe?g|gif|webp|bmp|heic|heif)/i;
-const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp)(\?|$)/i;
-const VPS_FILE = /\/v1\/files\/accounts\//;
+const VIDEO_STYLE = "block max-h-72 w-[280px] max-w-full rounded-lg border bg-black";
 
-/** Message attachments: images as thumbnails (open full size), everything else as a file chip. */
-export function AttachmentList({ attachments = [], mediaUrl = "", tone = "in" }) {
-  const list = [...(attachments || [])];
-  if (mediaUrl && !list.some((a) => a.url === mediaUrl)) list.push({ url: mediaUrl, name: "Attachment" });
-  // Files on the VPS file store need the file-session cookie in <img> tags: reload the thumbnails once it is set.
-  const vpsFiles = list.some((a) => VPS_FILE.test(a.url || ""));
+/** Copies provider media (Twilio / Meta) to the CRM file store once per message per page load. */
+const copyRequests = new Map(); // `${accountId}/${messageId}` -> Promise<attachments | null>
+function requestServerCopy(accountId, messageId) {
+  const key = `${accountId}/${messageId}`;
+  if (!copyRequests.has(key)) {
+    copyRequests.set(key, pgRequest("POST", `/v1/accounts/${encodeURIComponent(accountId)}/messages/${encodeURIComponent(messageId)}/media/fetch`, { body: {} })
+      .then((r) => (Array.isArray(r?.attachments) ? r.attachments : null))
+      .catch(() => null));
+  }
+  return copyRequests.get(key);
+}
+
+function MediaUnavailable({ label, kind, border, pending = false }) {
+  return (
+    <span
+      data-attachment-kind={kind}
+      className={cn("inline-flex max-w-full items-center gap-1.5 rounded-lg border bg-surface-1 px-2 py-1 text-[12px] text-ink-3", border)}
+      title={pending ? "Getting this file from the carrier" : "This file is no longer available from the carrier"}
+    >
+      {pending ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
+      <span className="truncate">{label}</span>
+      <span className="text-ink-4">{pending ? "Loading…" : "Not available"}</span>
+    </span>
+  );
+}
+
+function DownloadLink({ href, label, size, compact = false }) {
+  return (
+    <a
+      href={href}
+      download={label}
+      target="_blank"
+      rel="noreferrer"
+      className={cn(
+        "inline-flex max-w-full items-center gap-1.5 text-[12px] text-ink-2 transition-colors hover:text-ink",
+        compact ? "" : "rounded-lg border border-line bg-surface-1 px-2 py-1 hover:border-line-2",
+      )}
+    >
+      {compact ? <Download aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-3" /> : <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />}
+      <span className="truncate">{compact ? `Download ${label}` : label}</span>
+      {size ? <span className="tabular-nums text-ink-4">{formatBytes(size)}</span> : null}
+    </a>
+  );
+}
+
+/**
+ * Message attachments: pictures as thumbnails (click: full size in a lightbox), videos and voice notes / voicemail
+ * audio with a player, anything else as a download. Media still on Twilio / Meta (never loadable by the browser) is
+ * copied to the CRM first (POST .../messages/:id/media/fetch) and shown once it is there.
+ */
+export function AttachmentList({ attachments = [], mediaUrl = "", tone = "in", accountId = "", messageId = "" }) {
+  const [copied, setCopied] = React.useState(null);
+  const list = React.useMemo(() => {
+    const base = [...(copied || attachments || [])];
+    if (mediaUrl && !base.some((a) => a?.url === mediaUrl || a?.provider_url === mediaUrl)) base.push({ url: mediaUrl, name: "Attachment" });
+    return base;
+  }, [attachments, mediaUrl, copied]);
+  const askServer = Boolean(accountId && messageId) && needsServerCopy(list) && !copied;
+  const [asking, setAsking] = React.useState(false);
+  React.useEffect(() => {
+    if (!askServer) return undefined;
+    let alive = true;
+    setAsking(true);
+    requestServerCopy(accountId, messageId).then((next) => {
+      if (!alive) return;
+      setAsking(false);
+      if (next) setCopied(next);
+    });
+    return () => { alive = false; };
+  }, [askServer, accountId, messageId]);
+  // new attachments from the live update (the copy landed on the row): show those
+  const attKey = (attachments || []).map((a) => `${a?.url || ""}|${a?.wa_media_id || ""}`).join(",");
+  React.useEffect(() => { setCopied(null); }, [attKey]);
+
+  // CRM files need the file-session cookie in <img> / <video> / <audio> tags: they get their src once it is set.
+  const vpsFiles = list.some((a) => isVpsFile(a?.url));
   const [session, setSession] = React.useState(0);
   React.useEffect(() => {
     if (!vpsFiles) return undefined;
     let alive = true;
-    import("@/lib/marketingApi").then((m) => m.ensureFilesSession()).then(() => alive && setSession((n) => n + 1)).catch(() => {});
+    import("@/lib/marketingApi").then((m) => m.ensureFilesSession()).catch(() => {}).then(() => alive && setSession((n) => n + 1));
     return () => { alive = false; };
   }, [vpsFiles]);
+  const [lightbox, setLightbox] = React.useState(null); // { src, label }
+
   if (!list.length) return null;
+  const apiBase = backendEnv.VITE_CRM_API_URL || "";
   const border = tone === "out" ? "border-primary/20" : "border-line";
   return (
     <div className={cn("mt-2 flex flex-wrap gap-2 border-t pt-2", border)} data-attachments>
       {list.map((a, i) => {
-        const isImage = a.url && (IMAGE_TYPE.test(a.content_type || "") || IMAGE_EXT.test(a.url));
-        const label = a.name || `Attachment ${i + 1}`;
-        if (!a.url) {
+        const label = attachmentLabel(a, i);
+        let kind = attachmentKind(a);
+        if (kind === "pending" && !asking && !askServer) kind = "unavailable";
+        if (kind === "pending" || kind === "unavailable") return <MediaUnavailable key={i} label={label} kind={kind} border={border} pending={kind === "pending"} />;
+        const href = fileHref(a.url, apiBase);
+        const waiting = isVpsFile(a.url) && !session; // no cookie yet: keep the tag empty for a moment
+        if (kind === "image") {
           return (
-            <span key={i} className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-line bg-surface-1 px-2 py-1 text-[12px] text-ink-3" title="This file was not stored">
-              <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{label}</span>
-              {a.size ? <span className="tabular-nums text-ink-4">{formatBytes(a.size)}</span> : null}
-            </span>
+            <button
+              key={i}
+              type="button"
+              data-attachment-kind="image"
+              onClick={() => setLightbox({ src: href, label })}
+              aria-label={`View ${label}`}
+              className={cn("block overflow-hidden rounded-lg border transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", border)}
+            >
+              {waiting
+                ? <span className="flex h-24 w-32 items-center justify-center bg-surface-1"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-ink-4" /></span>
+                : <img key={session} src={href} alt={label} loading="lazy" className="max-h-56 max-w-[240px] object-cover" />}
+            </button>
           );
         }
-        return isImage ? (
-          <a key={i} href={a.url} target="_blank" rel="noreferrer" aria-label={`Open ${label}`} className={cn("block overflow-hidden rounded-lg border transition-opacity hover:opacity-90", border)}>
-            <img key={session} src={a.url} alt={label} loading="lazy" className="max-h-56 max-w-[240px] object-cover" />
-          </a>
-        ) : (
-          <a key={i} href={a.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-line bg-surface-1 px-2 py-1 text-[12px] text-ink-2 transition-colors hover:border-line-2 hover:text-ink">
-            <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
-            <span className="truncate">{label}</span>
-            {a.size ? <span className="tabular-nums text-ink-4">{formatBytes(a.size)}</span> : null}
-          </a>
+        if (kind === "video") {
+          return (
+            <div key={i} data-attachment-kind="video" className="flex max-w-full flex-col gap-1">
+              <video key={session} src={waiting ? undefined : href} controls preload="metadata" playsInline aria-label={label} className={cn(VIDEO_STYLE, border)} />
+              <DownloadLink href={href} label={label} size={a.size} compact />
+            </div>
+          );
+        }
+        if (kind === "audio") {
+          const playable = canPlayInBrowser(a.content_type);
+          return (
+            <div key={i} data-attachment-kind="audio" className="flex w-[280px] max-w-full flex-col gap-1">
+              <span className="flex items-center gap-1.5 text-[12px] text-ink-3"><Mic aria-hidden="true" className="h-3.5 w-3.5" />Voice message</span>
+              {playable
+                ? <audio key={session} src={waiting ? undefined : href} controls preload="none" aria-label={label} className="h-9 w-full" />
+                : <span className="text-[11.5px] text-ink-4">This audio format can&apos;t be played in the browser. Download it to listen.</span>}
+              <DownloadLink href={href} label={label} size={a.size} compact />
+            </div>
+          );
+        }
+        return (
+          <span key={i} data-attachment-kind="file" className="max-w-full">
+            <DownloadLink href={href} label={label} size={a.size} />
+          </span>
         );
       })}
+      <Dialog open={Boolean(lightbox)} onOpenChange={(open) => { if (!open) setLightbox(null); }}>
+        <DialogContent className="max-w-[min(92vw,1000px)] p-3" data-attachment-lightbox>
+          <DialogTitle className="truncate pr-8 text-[13px] font-medium">{lightbox?.label || "Picture"}</DialogTitle>
+          {lightbox && (
+            <div className="flex flex-col items-center gap-2">
+              <img src={lightbox.src} alt={lightbox.label} className="max-h-[75vh] max-w-full rounded-md object-contain" />
+              <a href={lightbox.src} download={lightbox.label} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[12px] text-ink-2 hover:text-ink">
+                <Download aria-hidden="true" className="h-3.5 w-3.5" />
+                Download
+              </a>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -498,7 +611,7 @@ function CallBubble({ message, time, currentUser, accountId, menu = null }) {
               </div>
               <div className="rounded-lg border border-line bg-surface-2 p-2.5">
                 {canReadRecordings ? (
-                  <RecordingPlayer recording={recording} compact={false} />
+                  <RecordingPlayer recording={recording} accountId={effectiveAccountId} compact={false} />
                 ) : (
                   <RecordingLockedNotice accountId={effectiveAccountId} />
                 )}
@@ -632,7 +745,7 @@ export default function ConversationBubble({
 
             <p className="whitespace-pre-wrap break-words">{text}</p>
 
-            <AttachmentList attachments={message.attachments} mediaUrl={message.mediaUrl} tone="in" />
+            <AttachmentList attachments={message.attachments} mediaUrl={message.mediaUrl} tone="in" accountId={accountId || message.sub_account_id || ""} messageId={message.id || ""} />
           </div>
           {isEmail && inboundEmailNote(message) && <p className="mt-1 text-[11.5px] leading-5 text-ink-4">{inboundEmailNote(message)}</p>}
         </div>
@@ -697,7 +810,7 @@ export default function ConversationBubble({
 
           <p className="whitespace-pre-wrap break-words">{text}</p>
 
-          <AttachmentList attachments={message.attachments} mediaUrl={message.mediaUrl} tone="out" />
+          <AttachmentList attachments={message.attachments} mediaUrl={message.mediaUrl} tone="out" accountId={accountId || message.sub_account_id || ""} messageId={message.id || ""} />
         </div>
         {(status === "failed" || status === "undelivered") && (
           <p role="status" className="mt-1 text-right text-[11.5px] leading-5 text-red-300">

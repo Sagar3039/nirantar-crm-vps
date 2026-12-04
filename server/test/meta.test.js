@@ -9,6 +9,9 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { startPg } from "./helpers/pg.js";
 import { fakeIdentity, auth } from "./helpers/fixtures.js";
 import { seedTenancy } from "./helpers/tenancy.js";
@@ -49,13 +52,25 @@ on("GET", /debug_token$/, () => ({ data: { app_id: "1234567", is_valid: true, ex
 on("GET", /9990001\/phone_numbers$/, () => ({ data: [{ id: "5550001", display_phone_number: "+1 555 000 1111", verified_name: "Shop", quality_rating: "GREEN" }] }));
 on("POST", /9990001\/subscribed_apps$/, () => ({ success: true }));
 on("GET", /9990001\/message_templates$/, () => ({ data: [{ id: "T1", name: "order_update", language: "en", status: "APPROVED", category: "UTILITY", components: [{ type: "BODY", text: "Hi {{1}}, your order is ready." }] }] }));
+// inbound WhatsApp media: Graph media info, then the file from Meta's CDN (metaMediaFetch)
+const MEDIA_BYTES = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 3)]);
+let cdnUp = true;
+on("GET", /\/MEDIA_IMG$/, () => ({ id: "MEDIA_IMG", url: "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=MEDIA_IMG", mime_type: "image/jpeg", file_size: MEDIA_BYTES.length }));
+const mediaCalls = [];
+const mediaFetch = async (url, init = {}) => {
+  mediaCalls.push({ url, auth: init.headers?.Authorization || null });
+  if (!cdnUp) return { ok: false, status: 503, headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0) };
+  return { ok: true, status: 200, headers: { get: (h) => (h === "content-length" ? String(MEDIA_BYTES.length) : "image/jpeg") }, arrayBuffer: async () => MEDIA_BYTES };
+};
 let waSent = 0;
 on("POST", /5550001\/messages$/, () => ({ messages: [{ id: `wamid.OUT${++waSent}` }], contacts: [{ wa_id: "919876543210" }] }));
 
 /* ---- app -------------------------------------------------------------------------------------------------------- */
 
 let now = Date.now();
+const filesDir = mkdtempSync(path.join(tmpdir(), "nf-meta-files-"));
 const config = {
+  files: { dir: filesDir, secureCookie: false, publicApiUrl: API, secret: "files-secret" }, metaMediaFetch: mediaFetch,
   logger: false, streamSecret: "stream-secret", corsOrigins: [APP], publicBaseUrl: APP, publicApiUrl: API, emailTransport: null, credentialsKey: KEY,
   metaFetch: graphFetch, metaSleep: async () => {},
   metaEnv: { APP_ORIGIN: APP },
@@ -76,7 +91,7 @@ before(async () => {
   app = buildApp({ pool: db.pool, identity: fakeIdentity({ locks: {}, maintenance: false }), hub: null, config });
   await app.ready();
 });
-after(async () => { await app?.close(); await db?.stop(); });
+after(async () => { await app?.close(); await db?.stop(); rmSync(filesDir, { recursive: true, force: true }); });
 
 const call = (name, uid, payload, headers = {}) => app.inject({ method: "POST", url: `/v1/callables/${name}`, headers: { ...auth(uid), origin: APP, ...headers }, payload });
 const sign = (raw, secret = APP_SECRET) => `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
@@ -284,6 +299,35 @@ test("WhatsApp inbound: matched by phone, activity + window, dedupe; also accept
   assert.equal(usage.category, "whatsapp"); // metered at 0: the customer's own WhatsApp Business account pays Meta
   assert.equal(usage.direction, "inbound");
   assert.equal(usage.billed, false);
+});
+
+test("WhatsApp media: stored on the VPS for the sub-account; a failed download keeps the media id and is fetched again later", async () => {
+  const pic = { type: "image", image: { id: "MEDIA_IMG", mime_type: "image/jpeg", caption: "the dent" } };
+  assert.equal((await hook("/hooks/whatsapp", waInbound("wamid.IMG1", "", pic))).statusCode, 200);
+  const row = await one("SELECT id, data FROM activities WHERE provider_sid = 'wamid.IMG1'");
+  const [a] = row.data.attachments;
+  assert.match(a.path, /^accounts\/S1\/conversations\/inbound\/whatsapp\/known\//);
+  assert.equal(a.url, `/api/v1/files/${a.path}`);
+  assert.equal(a.content_type, "image/jpeg");
+  assert.deepEqual(readFileSync(path.join(filesDir, ...a.path.split("/"))), MEDIA_BYTES);
+  assert.equal(mediaCalls.at(-1).auth, `Bearer ${WA_TOKEN}`);
+  const file = await app.inject({ method: "GET", url: a.url.replace(/^\/api/, ""), headers: auth("staff") });
+  assert.equal(file.statusCode, 200);
+  assert.equal((await app.inject({ method: "GET", url: a.url.replace(/^\/api/, ""), headers: auth("outsider") })).statusCode, 403);
+
+  cdnUp = false;
+  await hook("/hooks/whatsapp", waInbound("wamid.IMG2", "", pic));
+  cdnUp = true;
+  const failed = await one("SELECT id, data FROM activities WHERE provider_sid = 'wamid.IMG2'");
+  assert.equal(failed.data.attachments[0].wa_media_id, "MEDIA_IMG");
+  assert.equal(failed.data.attachments[0].url, undefined);
+  // opening the conversation fetches it again through the Graph API with the sub-account's own token
+  const r = await app.inject({ method: "POST", url: `/v1/accounts/S1/messages/${failed.id}/media/fetch`, headers: auth("staff"), payload: {} });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal(r.json().stored, 1);
+  const again = (await one("SELECT data FROM activities WHERE id = $1", [failed.id])).data.attachments[0];
+  assert.match(again.url, /^\/api\/v1\/files\/accounts\/S1\/conversations\/inbound\/whatsapp\//);
+  assert.equal(again.wa_media_id, "MEDIA_IMG");
 });
 
 test("WhatsApp free-form send from the inbox goes through Meta (24-hour window), statuses move forward only", async () => {

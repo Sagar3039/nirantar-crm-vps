@@ -66,10 +66,12 @@ function StatusLine({ tone = "muted", icon: Icon, spin = false, children, classN
  * from a URL stored on the document. It is fetched once the user asks to play (or download), so a long list
  * doesn't download every call up front. `compact` is the small variant used inside the dialer popup.
  */
-export default function RecordingPlayer({ recording, compact = false, autoLoad = false, className }) {
+export default function RecordingPlayer({ recording, accountId = null, compact = false, autoLoad = false, className }) {
   const recordingSid = recording?.recording_sid || recording?.last_recording_sid || recording?.id || null;
+  // The sub-account of the recording (conversations, contact timeline, dialer): its signed audio link is asked there.
+  const ownerAccountId = accountId || recording?.sub_account_id || null;
   const [wanted, setWanted] = useState(autoLoad);
-  const { url, loading, error: loadError, retry } = useRecordingAudio(wanted ? recordingSid : null);
+  const { url, loading, error: loadError, retry } = useRecordingAudio(wanted ? recordingSid : null, ownerAccountId);
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
@@ -187,7 +189,7 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
     setDownloadError(null);
     try {
       // Server-side audited download (not the cached playback copy).
-      const data = await fetchRecordingBlob(recordingSid, { download: true });
+      const data = await fetchRecordingBlob(recordingSid, { download: true, accountId: ownerAccountId });
       const href = URL.createObjectURL(data);
       const a = document.createElement("a");
       a.href = href;

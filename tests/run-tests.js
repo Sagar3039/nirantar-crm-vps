@@ -81,6 +81,7 @@ const waveFiles = [
   'conversation-number.test.js',
   'conversation-inbox-window.test.js',
   'conversations-channels.test.js',
+  'conversation-media.test.js',
   // Inbox UX: opens on Unread, Filters drawer rules, contact header lines (owner requests 5-8)
   'conversation-inbox-ux.test.js',
   // GHL Conversations parity: internal comment @mentions, Mention filter (docs/vps/PARITY_CONVERSATIONS.md)
