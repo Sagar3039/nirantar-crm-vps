@@ -547,6 +547,8 @@ export default function ContactDetail() {
             type: channelType,
             timestamp: new Date(a.created_date || a.timestamp || Date.now()).getTime(),
             visibility: a.visibility || "public",
+            // Pictures / videos / voice notes / files sent or received with the message (same shape as the inbox).
+            attachments: Array.isArray(a.attachments) ? a.attachments : [],
             meta: pickMessageMeta(a), // the stored fields as they are, for the "⋮" menu's Message Info (read-only)
           };
         });
