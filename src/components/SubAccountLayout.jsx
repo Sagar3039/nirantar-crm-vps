@@ -12,6 +12,7 @@ import { SUB_PATH_MODULE, SUB_SETTINGS_MODULE, MODULE_LABEL } from "@/lib/planAc
 import AccessWall from "@/components/access/AccessWall";
 import { pageRoleLock, settingsRoleLock, isShownLock } from "@/components/access/SubAccountLocks";
 import { useState, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import NoSubAccountAssigned from "./NoSubAccountAssigned";
 import {
   LayoutDashboard, MessageSquare, Calendar, Users, GitBranch,
@@ -40,6 +41,7 @@ import NotificationBell from "./notifications/NotificationBell";
 import RunningBulkIndicator from "./bulk/RunningBulkIndicator";
 import HelpMenu from "@/components/help/HelpMenu";
 import ThemeToggle from "@/components/theme/ThemeToggle";
+import LanguageMenu from "@/components/i18n/LanguageMenu";
 import { useNavTheme } from "@/lib/theme";
 import NavSearchBar from "./search/NavSearchBar";
 import { watchSubAccount } from "@/lib/tenancyWrites";
@@ -152,6 +154,7 @@ const mainNavItems = [
 
 const settingsNavSections = [
   {
+    key: "my_business",
     label: "MY BUSINESS",
     items: [
       { id: "business-profile", label: "Business Profile", icon: GitBranch },
@@ -162,6 +165,7 @@ const settingsNavSections = [
     ]
   },
   {
+    key: "business_services",
     label: "BUSINESS SERVICES",
     items: [
       { id: "calendars", label: "Calendars", icon: Calendar },
@@ -175,6 +179,7 @@ const settingsNavSections = [
     ]
   },
   {
+    key: "other_settings",
     label: "OTHER SETTINGS",
     items: [
       { id: "custom-fields", label: "Custom Fields", icon: Hash },
@@ -198,6 +203,9 @@ const settingsNavSections = [
 export default function SubAccountLayout() {
   const navTheme = useNavTheme(); // the look of the sidebars and top bar
   const theme = navTheme; // the logo sits on them
+  const { t } = useTranslation("nav"); // menu labels in the person's interface language (src/i18n)
+  /** The menu label in the interface language; the English label in the list is the fallback. */
+  const navLabel = (item) => (item?.path ? t(`main.${item.path}`, { defaultValue: item.label }) : item?.label);
   useNoIndex(); // signed-in or private screen: keep it out of search results
   const [collapsed, setCollapsed] = useState(() => {
     return localStorage.getItem("nexus_subaccount_sidebar_collapsed") === "true";
@@ -333,7 +341,7 @@ export default function SubAccountLayout() {
   const planLock = (module) => (module && ent.ready && !ent.hasModule(module) ? { type: "plan", module } : null);
   const roleLockFor = (path) => {
     const item = mainNavItems.find((i) => i.path === path);
-    const label = item?.label || MODULE_LABEL[PATH_PLAN_MODULE[path]] || "This page";
+    const label = item ? navLabel(item) : MODULE_LABEL[PATH_PLAN_MODULE[path]] || t("this_page");
     return pageRoleLock(path, { ...lockCtx, label, icon: item?.icon });
   };
   const settingsLockFor = (tabId) => planLock(SUB_SETTINGS_MODULE[tabId]) || settingsRoleLock(tabId, lockCtx);
@@ -352,21 +360,22 @@ export default function SubAccountLayout() {
 
   const filteredMainNav = mainNavItems.filter((item) => item.divider || isFeatureAllowed(item.path));
   const mainNavWithLocks = filteredMainNav.map((item) =>
-    item.divider ? item : { ...item, lock: planLock(PATH_PLAN_MODULE[item.path]) || roleLockFor(item.path) }
+    item.divider ? item : { ...item, label: navLabel(item), lock: planLock(PATH_PLAN_MODULE[item.path]) || roleLockFor(item.path) }
   );
 
   const settingsNavWithLocks = settingsNavSections.map((section) => ({
     ...section,
-    items: section.items.map((item) => ({ ...item, lock: settingsLockFor(item.id) })),
+    label: t(`settings_sections.${section.key}`, { defaultValue: section.label }),
+    items: section.items.map((item) => ({ ...item, label: t(`settings.${item.id}`, { defaultValue: item.label }), lock: settingsLockFor(item.id) })),
   }));
 
   /** Accessible name for a menu row: "Payments (locked)". */
-  const lockedName = (label, lock) => (isShownLock(lock) ? `${label} (locked)` : label);
+  const lockedName = (label, lock) => (isShownLock(lock) ? t("locked_name", { label }) : label);
   /** Hover hint on a locked row: what it is and what opening it offers. */
   const lockHint = (label, lock) =>
     lock?.type === "plan"
-      ? `${label} isn't in your plan - open it to see how to upgrade`
-      : `${label} isn't part of your role - open it to ask for access`;
+      ? t("lock_hint_plan", { label })
+      : t("lock_hint_role", { label });
   /** Small lock: right of the label when expanded, a badge on the icon when collapsed. */
   const lockMark = <Lock aria-hidden="true" className="ml-auto h-3 w-3 flex-shrink-0 text-ink-4" />;
   const lockBadge = (
@@ -635,7 +644,7 @@ export default function SubAccountLayout() {
           </div>
           <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-3 custom-scrollbar">
             {settingsNavWithLocks.map((section) => (
-              <div key={section.label} className="space-y-0.5">
+              <div key={section.key} className="space-y-0.5">
                 <p className="eyebrow px-2.5 pb-1.5">{section.label}</p>
                 {section.items.map((item) => renderSettingsNavItem(item, true))}
               </div>
@@ -705,6 +714,7 @@ export default function SubAccountLayout() {
             <NotificationBell />
             <HelpMenu supportPath={`/account/${accountId}/support`} suggestionsPath={`/account/${accountId}/suggestions`} />
             <ThemeToggle />
+            <LanguageMenu />
 
             {announcements.length > 0 && (
               <DropdownMenu>

@@ -1,0 +1,7 @@
+{
+  "language": {
+    "menu_title": "Idioma",
+    "button_label": "Idioma: {{name}}. Cambiar idioma",
+    "save_failed": "El idioma cambió en este dispositivo, pero no se pudo guardar en tu perfil."
+  }
+}

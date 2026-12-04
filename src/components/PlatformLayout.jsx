@@ -24,6 +24,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import QuickNotesWidget from "./QuickNotesWidget";
 import HelpMenu from "@/components/help/HelpMenu";
 import ThemeToggle from "@/components/theme/ThemeToggle";
+import LanguageMenu from "@/components/i18n/LanguageMenu";
 import { useNavTheme } from "@/lib/theme";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
 import VerifyContactBanner from "@/components/auth/VerifyContactBanner";
@@ -292,6 +293,7 @@ export default function PlatformLayout() {
             <QuickNotesWidget />
             <HelpMenu supportPath="/platform/support" suggestionsPath="/ideas" />
             <ThemeToggle />
+            <LanguageMenu />
 
             {user && (
               <DropdownMenu>

@@ -155,6 +155,8 @@ function buildUserObject(uid, firebaseUser, data = {}, currentActiveAgency = nul
     full_name: fullName,
     // Light / dark mode picked on any device (src/components/theme/ThemeHost.jsx).
     ui_theme: data.ui_theme || null,
+    // Interface language picked on any device (src/components/i18n/LanguageHost.jsx).
+    preferred_language: typeof data.preferred_language === 'string' ? data.preferred_language : null,
   };
 }
 

@@ -1,0 +1,7 @@
+{
+  "language": {
+    "menu_title": "Language",
+    "button_label": "Language: {{name}}. Change language",
+    "save_failed": "Language changed on this device, but it could not be saved to your profile."
+  }
+}

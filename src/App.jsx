@@ -7,6 +7,8 @@ import { ConfirmHost } from "@/components/app/confirm"
 import BackgroundImportPopup from "@/components/contacts/BackgroundImportPopup"
 import PwaHost from "@/components/pwa/PwaHost"
 import ThemeHost from "@/components/theme/ThemeHost"
+import "@/i18n" // interface language: initialised before the first render
+import LanguageHost from "@/components/i18n/LanguageHost"
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -325,6 +327,7 @@ function App() {
       <QueryClientProvider client={queryClientInstance}>
         <Router>
           <ThemeHost />
+          <LanguageHost />
           <AuthenticatedApp />
           <PwaHost />
         </Router>

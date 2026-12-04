@@ -28,6 +28,7 @@ import NotificationBell from "./notifications/NotificationBell";
 import RunningBulkIndicator from "./bulk/RunningBulkIndicator";
 import HelpMenu from "@/components/help/HelpMenu";
 import ThemeToggle from "@/components/theme/ThemeToggle";
+import LanguageMenu from "@/components/i18n/LanguageMenu";
 import { useNavTheme } from "@/lib/theme";
 import useAgencyBranding, { useApplyBranding } from "@/components/settings/agency/useAgencyBranding";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
@@ -420,6 +421,7 @@ export default function Layout() {
             <NotificationBell />
             <HelpMenu supportPath="/support" suggestionsPath="/ideas" />
             <ThemeToggle />
+            <LanguageMenu />
 
             {user && (
               <DropdownMenu>

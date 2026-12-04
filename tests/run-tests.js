@@ -27,6 +27,8 @@ const landingLinksFile = path.join(__dirname, 'landing-links.test.js');
 const rulesFile = path.join(__dirname, 'firestore-rules-static.test.js');
 // Build-wave suites (crm, conversations, sites, growth)
 const waveFiles = [
+  // Interface languages (src/i18n): registry, resolution, key/placeholder parity, server codes, formatters.
+  'i18n-resources.test.js',
   'ai-assist.test.js',
   'firebase-zero-guard.test.js',
   'callable-routes.test.js',

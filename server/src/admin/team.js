@@ -1109,6 +1109,13 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     "phone_verified", "restrict_assigned_data", "uid", "id", "login_deletion_started_at", "login_deletion_started_by", "status_before_login_deletion",
     "placeholder", "pending_signup", "claimed_from", "created_at", "invite_sent_at", "invite_delivery"]);
 
+  /**
+   * Interface languages a profile may store (src/i18n/languages.js LANGUAGES; tests/i18n-resources.test.js keeps
+   * the two lists equal). Every registry code is accepted, enabled or not, so a choice survives until its language
+   * ships; null clears it.
+   */
+  const INTERFACE_LANGUAGES = new Set(["en", "es", "pt-BR", "fr", "de", "hi", "ar"]);
+
   /** PATCH /v1/me/profile { ...fields }: display name, photo, notifications, ui_theme, availability, signature, ... */
   async function updateOwnProfile(req, patch = {}) {
     if (!req?.uid) throw fail("unauthenticated", "You must be signed in.");
@@ -1125,6 +1132,10 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     }
     const bad = tops.filter((k) => PRIVILEGED.has(k));
     if (bad.length) throw fail("permission-denied", `These fields can only be changed by an admin: ${bad.join(", ")}.`);
+    if (Object.prototype.hasOwnProperty.call(patch, "preferred_language")) {
+      const lang = patch.preferred_language;
+      if (lang !== null && !INTERFACE_LANGUAGES.has(lang)) throw fail("invalid-argument", "That interface language is not supported.");
+    }
     const out = await withTx(pool, { type: "user", id: req.uid, source: "web" }, async (db) => {
       const doc = await mutateUser(db, req.uid, (u) => (u ? { ...applyExpanded(u, expandPatch(u, patch)), updated_at: nowIso(now()) } : null));
       if (!doc) throw fail("not-found", "Your profile has not been created yet.");

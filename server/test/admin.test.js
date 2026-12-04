@@ -194,6 +194,16 @@ describe("roles and My Staff", () => {
     assert.equal((await tenancy.getUserDoc(db.pool, "viewer")).ui_theme, "dark");
     assert.equal((await api("PATCH", "/v1/me/profile", as("viewer"), { role: "platform_admin" })).status, 403);
   });
+
+  test("own profile: interface language is one of the registry codes", async () => {
+    assert.equal((await api("PATCH", "/v1/me/profile", as("viewer"), { preferred_language: "es" })).status, 200);
+    assert.equal((await tenancy.getUserDoc(db.pool, "viewer")).preferred_language, "es");
+    assert.equal((await api("PATCH", "/v1/me/profile", as("viewer"), { preferred_language: "pt-BR" })).status, 200);
+    assert.equal((await api("PATCH", "/v1/me/profile", as("viewer"), { preferred_language: "klingon" })).status, 400);
+    assert.equal((await api("PATCH", "/v1/me/profile", as("viewer"), { preferred_language: { evil: 1 } })).status, 400);
+    assert.equal((await tenancy.getUserDoc(db.pool, "viewer")).preferred_language, "pt-BR");
+    assert.equal((await api("PATCH", "/v1/me/profile", as("viewer"), { preferred_language: null })).status, 200);
+  });
 });
 
 describe("sub-accounts, agencies and platform settings", () => {
