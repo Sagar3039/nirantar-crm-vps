@@ -141,7 +141,7 @@ async function driveFile({ token, id, fetchImpl = fetch, maxBytes }) {
   const metaRes = await fetchImpl(`${DRIVE_API}/${encodeURIComponent(id)}?fields=${encodeURIComponent(fields)}&supportsAllDrives=true`, { headers: { ...auth, Accept: "application/json" } });
   const meta = await jsonOf(metaRes);
   if (metaRes.status === 401) throw new MediaError("unauthenticated", "Google Drive needs to be connected again.");
-  if (metaRes.status === 404 || metaRes.status === 403) throw new MediaError("not-found", "Nirantar can only open the files you choose in the Google Drive picker.");
+  if (metaRes.status === 404 || metaRes.status === 403) throw new MediaError("not-found", "Inasuitcase can only open the files you choose in the Google Drive picker.");
   if (!metaRes.ok) throw new MediaError("unavailable", `Google Drive: ${apiMessage(meta, `HTTP ${metaRes.status}`)}`);
   if (String(meta.mimeType || "") === "application/vnd.google-apps.folder") throw new MediaError("invalid-argument", `"${meta.name}" is a folder. Open it in the picker and choose the files inside.`);
   const exp = DRIVE_EXPORTS[meta.mimeType];

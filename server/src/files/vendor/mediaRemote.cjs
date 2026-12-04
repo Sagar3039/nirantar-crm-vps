@@ -28,7 +28,7 @@ class MediaError extends Error {
 
 const DEFAULT_TIMEOUT_MS = 45000;
 const MAX_REDIRECTS = 3;
-const UA = "NirantarMediaImport/1.0 (+https://nirantar.app)";
+const UA = "InasuitcaseMediaImport/1.0 (+https://inasuitcase.com)";
 
 const tooLarge = (maxBytes) => new MediaError("invalid-argument", `The file is larger than ${Math.round(maxBytes / (1024 * 1024))} MB, the most that can be imported from a link. Download it and upload it instead.`);
 

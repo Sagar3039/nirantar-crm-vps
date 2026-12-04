@@ -155,7 +155,7 @@ export function twilioErrorMessage(err, formattedTo) {
   if (code === 63015 || code === 63016 || code === 63018) {
     return `WhatsApp messaging error for (${formattedTo}). This usually means the recipient hasn't messaged you in the last 24 hours and this isn't an approved template - or they haven't joined your WhatsApp sandbox yet.`;
   }
-  if (code === 21211) return `Invalid phone number format for (${formattedTo}). Include the country code, e.g. +91...`;
+  if (code === 21211) return `Invalid phone number format for (${formattedTo}). Include the country code, e.g. +1 for the US or +91 for India.`;
   if (code === 21408) return "Twilio Geo-Permissions: sending to this destination country is disabled in Messaging → Settings → Geo-Permissions.";
   if (code === "ETIMEDOUT" || /timed out/i.test(err?.message || "")) return "Twilio request timed out. Check your network connection and Twilio account status.";
   return err?.message || "Failed to send message via Twilio.";

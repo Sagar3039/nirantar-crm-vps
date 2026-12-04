@@ -764,14 +764,13 @@ export default function ConversationContextPanel({
             {initials}
           </div>
           <div className="min-w-0 flex-1">
+            {/* Full name, then the company (owner's request: no phone / e-mail under the name; they are in the fields below). */}
             <p className="truncate text-[14px] font-semibold text-ink">{name}</p>
-            <p className="truncate text-[12px] text-ink-3 tabular-nums">
-              {[contact.phone, contact.email].filter(Boolean).join(" · ")}
-            </p>
-            {currentCompanyName && (
-              <span className="mt-0.5 inline-flex items-center gap-1 text-[12px] text-ink-2">
-                <Building2 aria-hidden="true" className="h-3 w-3 text-ink-4" /> {currentCompanyName}
-              </span>
+            {(currentCompanyName || contact.job_title) && (
+              <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[12px] text-ink-2">
+                <Building2 aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-4" />
+                <span className="truncate">{[currentCompanyName, contact.job_title].filter(Boolean).join(" · ")}</span>
+              </p>
             )}
           </div>
         </div>
