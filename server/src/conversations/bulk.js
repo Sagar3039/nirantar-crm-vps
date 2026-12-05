@@ -33,7 +33,7 @@ import { newId } from "../lib/ids.js";
 import { hit } from "../lib/rateLimit.js";
 import { getContact } from "../repo/contacts.js";
 import { stableUrl } from "../files/store.js";
-import { jobDoc } from "../repo/jobs.js";
+import { assertJobQuota, jobDoc } from "../repo/jobs.js";
 import { getSubAccountDoc } from "../repo/tenancy.js";
 import { checkStaffBox } from "../auth/permissions.js";
 import { automatedSendsOff } from "../workflows/services.js";
@@ -461,6 +461,7 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
         selection: selection.kind === "filters" ? { kind: "filters", ...(d.spec ? { spec: d.spec } : { filters: d.filters }) } : { kind: "ids", count: selection.ids.length },
       };
       const stats = { total: counted.total, eligible: counted.eligible, processed: skipped, succeeded: 0, sent: 0, delivered: 0, failed: 0, skipped, undelivered: 0, opened: 0, clicked: 0, replied: 0, unsubscribed: 0 };
+      await assertJobQuota(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id || null, type: channel === "whatsapp" ? "send_whatsapp" : "send_sms" });
       const { rows } = await db.query(
         `INSERT INTO jobs (id, sub_account_id, agency_id, type, title, status, params, total, stats, errors, error_count, created_by, created_by_uid, run_after, started_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]', $10, $11, $12, $13, CASE WHEN $6 = 'in_progress' THEN now() END) RETURNING *`,

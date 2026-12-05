@@ -58,7 +58,7 @@ const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyH
 await worker.start({ connect });
 // Conversations context shared by the scheduled sender, bulk SMS / WhatsApp and the workflow SMS / WhatsApp steps (same sender rules).
 const conversationsCx = createConversationsContext({ pool, config: loadConfig() });
-const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS, ...messagingJobHandlers(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }) }, log: (m) => console.warn(`[jobs] ${m}`) });
+const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS, ...messagingJobHandlers(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }) }, slots: Number(process.env.JOB_RUNNER_SLOTS) || 2, log: (m) => console.warn(`[jobs] ${m}`) }); // fair scheduling: src/jobs/runner.js
 await jobs.start({ connect });
 registerWorkflowService("sms", createWorkflowSmsService(conversationsCx));
 // Email (campaigns, bulk email, staff notification emails); registers the workflow "email" / "templates" services first.

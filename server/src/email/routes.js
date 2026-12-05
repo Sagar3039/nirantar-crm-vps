@@ -31,7 +31,7 @@ import { emailKey, isValidEmail } from "./service.js";
 import { AudienceError, BULK_MAX_RECIPIENTS, SKIP_LABELS, buildCampaignAudience, resolveAttachments, schedule } from "./sending.js";
 import { SelectionError, audienceCounts, describeSkips, insertEmailAudience, readSelection, skippedSample } from "../conversations/bulkAudience.js";
 import { addSuppression } from "./events.js";
-import { jobDoc } from "../repo/jobs.js";
+import { assertJobQuota, jobDoc } from "../repo/jobs.js";
 import { rescheduleJob } from "../conversations/bulk.js";
 
 const iso = (v) => (v instanceof Date ? v.toISOString() : v ?? null);
@@ -407,6 +407,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
         selection: selection.kind === "filters" ? { kind: "filters", ...(d.spec ? { spec: d.spec } : { filters: d.filters }) } : { kind: "ids", count: selection.ids.length },
       };
       const stats = { total: counted.total, eligible, processed: skipped, succeeded: 0, sent: 0, delivered: 0, failed: 0, skipped, undelivered: 0, opened: 0, clicked: 0, replied: 0, unsubscribed: 0 };
+      await assertJobQuota(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id || null, type: "send_email" });
       const { rows } = await db.query(
         `INSERT INTO jobs (id, sub_account_id, agency_id, type, title, status, params, total, stats, errors, error_count, created_by, created_by_uid, run_after, started_at, lease_owner, lease_until)
          VALUES ($1, $2, $3, 'send_email', $4, $5, $6, $7, $8, '[]', $9, $10, $11, $12, CASE WHEN $5 = 'in_progress' THEN now() END, 'email', 'infinity') RETURNING *`,

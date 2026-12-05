@@ -10,6 +10,17 @@
  * counters, and checks first that this runner still holds the lease and nobody pressed Cancel: a chunk is applied
  * exactly once, even across crashes. A chunk that throws is retried with backoff (2^attempts s, at most 5 min); after
  * maxAttempts failures in a row the job ends as "failed" with the reason.
+ *
+ * Fair scheduling between tenants (master plan 1.6, docs/vps/DB_SAFETY.md "Per-tenant fairness"):
+ *   - time slices: a job hands its lease back after sliceMs of chunks (default 5 s) and goes back in line, so a
+ *     166k-row import no longer holds the runner until it is done;
+ *   - round robin: the next job is taken from the sub-account served least recently (jobs.last_slice_at, stamped on
+ *     every chunk), then the job served least recently, then the oldest;
+ *   - concurrency caps: at most perAccount jobs of one sub-account (default 1) and perAgency of one agency (default 2)
+ *     hold a lease at the same time, across all runners (the claim runs under an advisory lock);
+ *   - slots: a runner works up to `slots` jobs at once (worker: JOB_RUNNER_SLOTS, default 2), each from a different
+ *     sub-account because of the caps.
+ * Bulk email jobs (lease_owner "email") belong to the email dispatcher and are neither claimed nor counted here.
  */
 import { randomBytes } from "node:crypto";
 import { withTx } from "../db/tx.js";
@@ -31,23 +42,50 @@ export function finalStatus(stats = {}, { cancelled = false } = {}) {
   return failed > 0 ? "completed_with_errors" : "completed";
 }
 
-export function createJobRunner({ pool, handlers = JOB_HANDLERS, owner = `w_${process.pid}_${randomBytes(3).toString("hex")}`, leaseMs = 60000, chunkSize = 500, maxAttempts = 5, log = () => {} }) {
+export const FAIRNESS = Object.freeze({ sliceMs: 5000, perAccount: 1, perAgency: 2 });
+const CLAIM_LOCK = 727_002;
+
+export function createJobRunner({ pool, handlers = JOB_HANDLERS, owner = `w_${process.pid}_${randomBytes(3).toString("hex")}`, leaseMs = 60000, chunkSize = 500, maxAttempts = 5,
+  sliceMs = FAIRNESS.sliceMs, perAccount = FAIRNESS.perAccount, perAgency = FAIRNESS.perAgency, slots = 1, log = () => {} }) {
   let stopped = false;
   let timer = null;
   let running = null;
   let listener = null;
 
+  /** The next job, fairly (see the header). One claim at a time across runners: the caps count leases. */
   async function claim() {
-    const { rows } = await pool.query(
-      `UPDATE jobs j SET status = 'in_progress', lease_owner = $1, lease_until = now() + make_interval(secs => $2),
-              started_at = coalesce(started_at, now()), updated_at = now()
-        WHERE j.id = (SELECT id FROM jobs WHERE status IN ('queued', 'scheduled', 'in_progress') AND run_after <= now()
-                         AND (lease_until IS NULL OR lease_until < now())
-                       ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-        RETURNING *`,
-      [owner, leaseMs / 1000],
-    );
-    return rows[0] || null;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock($1)", [CLAIM_LOCK]);
+      const { rows } = await client.query(
+        `WITH busy AS (
+           SELECT sub_account_id, agency_id FROM jobs
+            WHERE status = 'in_progress' AND lease_owner IS NOT NULL AND lease_owner <> 'email' AND lease_until > now()
+         ), pick AS (
+           SELECT c.id FROM jobs c
+            WHERE c.status IN ('queued', 'scheduled', 'in_progress') AND c.run_after <= now()
+              AND (c.lease_until IS NULL OR c.lease_until < now())
+              AND (SELECT count(*) FROM busy b WHERE b.sub_account_id = c.sub_account_id) < $3
+              AND (c.agency_id IS NULL OR (SELECT count(*) FROM busy b WHERE b.agency_id = c.agency_id) < $4)
+            ORDER BY (SELECT max(x.last_slice_at) FROM jobs x WHERE x.sub_account_id = c.sub_account_id) ASC NULLS FIRST,
+                     c.last_slice_at ASC NULLS FIRST, c.created_at, c.id
+            LIMIT 1 FOR UPDATE OF c SKIP LOCKED
+         )
+         UPDATE jobs j SET status = 'in_progress', lease_owner = $1, lease_until = now() + make_interval(secs => $2),
+                started_at = coalesce(started_at, now()), updated_at = now()
+           FROM pick WHERE j.id = pick.id
+         RETURNING j.*`,
+        [owner, leaseMs / 1000, perAccount, perAgency],
+      );
+      await client.query("COMMIT");
+      return rows[0] || null;
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   const actorOf = (job) => (job.created_by_uid
@@ -59,7 +97,7 @@ export function createJobRunner({ pool, handlers = JOB_HANDLERS, owner = `w_${pr
     if (!cancelled && h?.finish) await h.finish(tx, job);
     const status = finalStatus(job.stats, { cancelled });
     await tx.query(
-      `UPDATE jobs SET status = $2, completed_at = now(), updated_at = now(), lease_owner = NULL, lease_until = NULL WHERE id = $1`,
+      `UPDATE jobs SET status = $2, completed_at = now(), updated_at = now(), last_slice_at = now(), lease_owner = NULL, lease_until = NULL WHERE id = $1`,
       [job.id, status],
     );
     await tx.query("DELETE FROM job_items WHERE job_id = $1", [job.id]);
@@ -97,7 +135,7 @@ export function createJobRunner({ pool, handlers = JOB_HANDLERS, owner = `w_${pr
       const errors = problems.length ? capErrors([...(job.errors || []), ...problems.map(cleanProblem)]) : job.errors;
       await tx.query(
         `UPDATE jobs SET cursor = $2, stats = $3, errors = $4, error_count = error_count + $5, attempts = 0, last_error = NULL,
-                lease_until = now() + make_interval(secs => $6), updated_at = now()
+                lease_until = now() + make_interval(secs => $6), updated_at = now(), last_slice_at = now()
           WHERE id = $1`,
         [job.id, n > 0 ? items[n - 1].seq : job.cursor, stats, JSON.stringify(errors || []), problems.length, leaseMs / 1000],
       );
@@ -125,8 +163,9 @@ export function createJobRunner({ pool, handlers = JOB_HANDLERS, owner = `w_${pr
     );
   }
 
-  /** Runs one claimed job until it is done, its lease is lost or a chunk fails. */
+  /** Runs one claimed job until it is done, its lease is lost, a chunk fails or its time slice is used up. */
   async function runJob(job) {
+    const started = Date.now();
     for (;;) {
       if (stopped) {
         // Hand it back: the next worker (or this one after a restart) carries on from the cursor.
@@ -141,6 +180,11 @@ export function createJobRunner({ pool, handlers = JOB_HANDLERS, owner = `w_${pr
         return;
       }
       if (r !== "more") return;
+      if (Date.now() - started >= sliceMs) {
+        // Slice used up: back in line (the cursor holds the progress); the next claim prefers other sub-accounts.
+        await pool.query("UPDATE jobs SET lease_owner = NULL, lease_until = NULL, last_slice_at = now() WHERE id = $1 AND lease_owner = $2", [job.id, owner]);
+        return;
+      }
     }
   }
 
@@ -153,15 +197,14 @@ export function createJobRunner({ pool, handlers = JOB_HANDLERS, owner = `w_${pr
 
   async function drain() {
     if (running) return running;
-    running = (async () => {
+    const lane = async () => {
       try {
         while (!stopped && (await runOnce()) > 0);
       } catch (err) {
         log(`job runner failed: ${err.message}`);
-      } finally {
-        running = null;
       }
-    })();
+    };
+    running = Promise.all(Array.from({ length: Math.max(1, Math.floor(slots) || 1) }, lane)).finally(() => { running = null; });
     return running;
   }
 
