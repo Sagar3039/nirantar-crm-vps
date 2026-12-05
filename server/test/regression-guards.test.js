@@ -43,10 +43,9 @@ describe("SMS default country follows the sub-account (never a blanket +91)", ()
     assert.equal(await cc("S_NONE"), "1", "unknown -> US, not India");
   });
 
-  // FOUND BY THIS GUARD (2026-12-05): getCredFor reads the setting from `sub_accounts.doc`, but the column is `data`,
-  // so an explicit phone country setting is ignored and only the time zone counts. Not fixed here: repo.js belongs to
-  // the phone-default-subaccount work. Remove `todo` once that lands; it then guards the fix.
-  test("an explicit phone country setting (data.phone_country_code) wins over the time zone", { todo: "getCredFor reads sub.doc, the column is data" }, async () => {
+  // Found by this guard (2026-12-05): the setting was read from `sub_accounts.doc` (the column is `data`). Fixed by the
+  // phone-default work (subAccountLocation reads data.phone_country_code).
+  test("an explicit phone country setting (data.phone_country_code) wins over the time zone", async () => {
     assert.equal(await cc("S_GB"), "44");
   });
 
@@ -61,8 +60,8 @@ describe("SMS default country follows the sub-account (never a blanket +91)", ()
     assert.equal(M.formatE164("98765 43210", india.default_country_code), "+919876543210");
   });
 
-  test("a country code saved in the Twilio settings is kept", async () => {
+  test("the sub-account's location beats a code saved in the Twilio settings (GHL; owner decision D4, 2026-12-05)", async () => {
     await repo.upsertTwilioCredDoc(db.pool, box, "rg_S_IN", { sub_account_id: "S_IN", agency_id: "A1", account_sid: AC, auth_token: "t", default_number: "+15550001111", default_country_code: "61" });
-    assert.equal(await cc("S_IN"), "61");
+    assert.equal(await cc("S_IN"), "91");
   });
 });
