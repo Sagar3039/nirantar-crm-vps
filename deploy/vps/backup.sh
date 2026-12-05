@@ -80,8 +80,9 @@ prune "$ROOT/daily" "$KEEP_DAILY"
 prune "$ROOT/weekly" "$KEEP_WEEKLY"
 
 if [ -n "${RCLONE_REMOTE:-}" ]; then
-  log "copying to $RCLONE_REMOTE"
-  rclone copy "$ROOT" "$RCLONE_REMOTE" --exclude '.tmp-*/**' --transfers 2 --retries 5 --low-level-retries 10 \
+  # Only tonight's set goes off-server (~330 MB), not every set kept locally; the remote keeps REMOTE_KEEP_DAYS.
+  log "copying $SET to $RCLONE_REMOTE"
+  rclone copy "$SET" "${RCLONE_REMOTE%/}/daily/$(basename "$SET")" --transfers 2 --retries 5 --low-level-retries 10 \
     || fail "rclone copy failed"
   rclone delete "$RCLONE_REMOTE" --min-age "${REMOTE_KEEP_DAYS}d" --rmdirs || log "warning: remote prune failed"
   OFFSITE="offsite=$RCLONE_REMOTE"
