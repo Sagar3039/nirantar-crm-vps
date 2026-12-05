@@ -336,7 +336,7 @@ describe("contact country / time zone defaults", () => {
     const { effectiveContactLocation } = await import("../src/lib/contactLocation.js");
     const us = { id: "S1", timezone: "America/New_York", country: "United States" };
     assert.deepEqual([effectiveContactLocation({}, us).country, effectiveContactLocation({}, us).timezone], ["United States", "America/New_York"]);
-    assert.equal(effectiveContactLocation({ state: "Texas" }, us).timezone, "America/Chicago");
+    assert.equal(effectiveContactLocation({ state: "Texas" }, us).timezone, "America/New_York", "time zone = sub-account zone (owner 2026-12-05)");
     assert.equal(effectiveContactLocation({}, { id: "S2", timezone: "Asia/Kolkata" }).country, "India");
     assert.equal(typeof L.contactFormDefaults, "undefined", "the viewer-based default is gone");
     const fs = await import("node:fs");

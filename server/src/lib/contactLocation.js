@@ -13,6 +13,10 @@
  *      country of its time zone).
  * NEVER the viewer's browser or locale.
  *
+ * TIME ZONE is different (owner, 2026-12-05): a contact's time zone is the SUB-ACCOUNT's time zone, whatever its
+ * country or state. Only the contact's own stored value wins (an uploaded file's mapped time zone column, or a zone
+ * picked by hand). State / country inference is used only when the sub-account has no time zone at all.
+ *
  *   effectiveContactLocation(contact, subAccount) -> { country, countryCode, timezone, countrySource, timezoneSource }
  *        sources: "contact" | "state" | "country" | "phone" | "sub_account" | null
  *   locationFill(contact, subAccount) -> { country?, timezone? }   the values to SAVE for a contact's blanks (never an
@@ -272,18 +276,17 @@ export function effectiveContactLocation(contact, sub) {
   if (storedTz) {
     timezone = normalizeTimeZone(storedTz) || storedTz;
     timezoneSource = "contact";
+  } else if (home.timezone) {
+    // Owner, 2026-12-05: contact time zone = sub-account time zone, whatever the contact's country or state. Only a
+    // value the contact already has (an imported time zone column, or one picked by hand) differs.
+    timezone = home.timezone;
+    timezoneSource = "sub_account";
   } else if (st && (!code || st.country === code)) {
     timezone = st.zone;
     timezoneSource = "state";
-  } else if (code && home.timezone && code === home.countryCode) {
-    timezone = home.timezone;
-    timezoneSource = "sub_account";
   } else if (code && mainZoneForCountry(code)) {
     timezone = mainZoneForCountry(code);
     timezoneSource = "country";
-  } else if (home.timezone) {
-    timezone = home.timezone;
-    timezoneSource = "sub_account";
   }
   return { country, countryCode: code || null, timezone, countrySource, timezoneSource };
 }
