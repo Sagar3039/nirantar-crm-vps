@@ -511,6 +511,46 @@ await unmount();
 store.delete('CustomField/addEmailsCf');
 store.delete('CustomField/addPhonesCf');
 
+// Tags from data (docs/vps/TAGS_FROM_COLUMNS.md): a GoHighLevel export's "Tags" column (several tags per cell,
+// different per row) maps to Tags; any column can also "add its value as a tag", with a preview of the tags it makes.
+let tagsClosed = false;
+await mount(h(MemoryRouter, null, h(ImportWizard, { variant: 'page', accountId: 'acc1', onClose: () => { tagsClosed = true; }, onComplete: () => {} })));
+await click(btn('Continue'));
+await chooseFile([
+  'First Name,Email,Tags,State',
+  'Gia,gia@ghl.test,"vip, Lead,  Website Form ",Florida',
+  'Hal,hal@ghl.test,"Cold Call; New York",florida ',
+  'Ivy,ivy@ghl.test,,Texas',
+].join('\n'), 'ghl-export.csv');
+await click(btn('Continue'));
+await settle(10);
+check('tags: the "Tags" column auto-maps to the Tags field', dLabel('Tags') === 'Tags', dLabel('Tags'));
+const fieldPreview = () => document.querySelector('[data-testid="tags-field-preview-2"]')?.textContent || '';
+check('tags: the Tags column shows the tags it gives (split on commas)', /own tags from this column/.test(fieldPreview()) && /Will create 5 tags, e\.g\./.test(fieldPreview()), fieldPreview());
+const stateBox = () => document.querySelector('input[aria-label="Also add State value as a tag"]');
+check('tags: every column has "Also add value as a tag", off by default', Boolean(stateBox()) && stateBox().checked === false && Boolean(document.querySelector('input[aria-label="Also add Email value as a tag"]')), String(Boolean(stateBox())));
+await act(async () => { stateBox().click(); });
+await settle(3);
+const colPreview = () => document.querySelector('[data-testid="tag-column-preview-3"]')?.textContent || '';
+check('tags: ticking it shows the preview ("florida " and "Florida" are one tag)', colPreview() === 'Will create 2 tags, e.g. Florida (2), Texas (1)', colPreview());
+await typeInto(document.querySelector('input[aria-label="Tag prefix for State"]'), 'State:');
+check('tags: a prefix shows in the preview', colPreview() === 'Will create 2 tags, e.g. State: Florida (2), State: Texas (1)', colPreview());
+check('tags: "Split on commas" is there and off by default', document.querySelector('input[aria-label="Split State on commas"]')?.checked === false);
+await click(btn('Continue'));
+const tagsConsent = [...document.querySelectorAll('input[type="checkbox"]')].at(-1);
+await act(async () => { tagsConsent.click(); });
+await settle(3);
+await click(btn('Start Import'));
+await settle(40);
+await serverJobs.idle();
+await settle(5);
+const tagsOfEmail = (email) => [...store.entries()].find(([k, v]) => k.startsWith('Contact/') && v.email === email)?.[1]?.tags || null;
+check('tags: the import ran', tagsClosed, '');
+check('tags: each contact gets its own row\'s tags plus its State tag', JSON.stringify(tagsOfEmail('gia@ghl.test')?.map((t) => t.toLowerCase())) === JSON.stringify(['vip', 'lead', 'website form', 'state: florida'])
+  && JSON.stringify(tagsOfEmail('hal@ghl.test')?.map((t) => t.toLowerCase())) === JSON.stringify(['cold call', 'new york', 'state: florida'])
+  && JSON.stringify(tagsOfEmail('ivy@ghl.test')) === JSON.stringify(['State: Texas']), JSON.stringify([tagsOfEmail('gia@ghl.test'), tagsOfEmail('hal@ghl.test'), tagsOfEmail('ivy@ghl.test')]));
+await unmount();
+
 check('no React errors', errors.length === 0, errors.join(' | '));
 
 await server.close();
