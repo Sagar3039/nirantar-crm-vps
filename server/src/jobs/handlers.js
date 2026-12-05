@@ -6,7 +6,7 @@
  * live in Firestore and are not done here (see docs/vps/DESIGN.md "Writes").
  */
 import { InputError, parseContactInput, parseCompanyInput, contactDoc } from "../lib/contactModel.js";
-import { cleanTags, tagKey } from "../lib/tags.js";
+import { cleanTags, tagKey, splitTagCell, canonicalTags } from "../lib/tags.js";
 import { isId } from "../lib/ids.js";
 import * as M from "../lib/importModel.js";
 import { phoneChangePatch } from "../lib/contactMatch.js";
@@ -172,6 +172,27 @@ function withLocationFill(patch, target, location) {
 
 const rowError = (err) => (err?.code === "23505" ? "A contact with this row's id already exists (it may be in the Recycle Bin)" : M.importWriteError(err));
 
+/** The sub-account's spelling of these tags: Map(tag key -> name) from its tag list (Settings > Tags). */
+export async function accountTagNames(db, accountId, names) {
+  const keys = [...new Set(cleanTags(names).map(tagKey))];
+  const known = new Map();
+  if (!keys.length) return known;
+  const { rows } = await db.query("SELECT tag_key, name FROM account_tags WHERE sub_account_id = $1 AND tag_key = ANY ($2::text[])", [accountId, keys]);
+  for (const r of rows) known.set(r.tag_key, r.name);
+  return known;
+}
+
+/**
+ * A chunk's rows with their tags (a "Tags" column, "Also add value as a tag", the tags chosen for every row) as clean
+ * lists - split on , ; | and line breaks, quotes and blanks dropped, once each - spelled the way the sub-account
+ * already spells them ("lead" in the file joins the existing "Lead"); a new tag keeps its first spelling in the chunk.
+ */
+async function withAccountTagSpelling(tx, accountId, rows) {
+  const lists = rows.map((r) => (r && r.tags !== undefined && r.tags !== null ? splitTagCell(r.tags) : null));
+  const known = await accountTagNames(tx, accountId, lists.flatMap((l) => l || []));
+  return rows.map((r, i) => (lists[i] ? { ...r, tags: canonicalTags(lists[i], known) } : r));
+}
+
 /** One chunk of a contact import (functions/src/contacts/importJob.js planChunk + runImportChunk). */
 async function importContacts(tx, job, rows) {
   const p = job.params || {};
@@ -181,6 +202,7 @@ async function importContacts(tx, job, rows) {
   // Blank country / time zone cells get the contact's effective values (its state, else the sub-account's) and are saved.
   const location = await loadSubAccountLocation(tx, accountId);
   rows = rows.map((r) => M.prepareAdditional(r, location));
+  rows = await withAccountTagSpelling(tx, accountId, rows);
   let existing = [];
   if (!everyRowNew) {
     const ids = [...new Set(rows.flatMap((r) => [String(r._contact_id || "").trim(), r._import_id]).filter(isId))];

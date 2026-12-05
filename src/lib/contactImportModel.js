@@ -19,7 +19,7 @@ import {
   coerceCustomFieldValue, parseImportDate, detectDateOrder,
 } from "./customFieldValues.js";
 import { eachInSlices } from "./importRun.js";
-import { mergeTags } from "./tagNames.js";
+import { mergeTags, splitTagCell, tagsFromCell } from "./tagNames.js";
 import { cleanAdditional, ADDITIONAL_IMPORT_LIMIT } from "./contactAdditional.js";
 
 const N = normalizeFieldName;
@@ -43,7 +43,8 @@ export const STANDARD_CONTACT_IMPORT_FIELDS = [
   { key: "job_title", label: "Job Title", names: [], aliases: ["title", "designation", "role", "position", "occupation"] },
   { key: "status", label: "Contact Type", kind: "status", names: ["status"], aliases: ["type", "lead status", "lifecycle stage", "contact status"] },
   { key: "source", label: "Contact Source", names: ["source"], aliases: ["lead source", "origin"] },
-  { key: "tags", label: "Tags", kind: "tags", names: [], aliases: ["tag", "labels", "label", "contact tags"] },
+  // GoHighLevel exports and imports one "Tags" column: "VIP, Lead" (several tags in one cell, different per row).
+  { key: "tags", label: "Tags", kind: "tags", names: ["tag", "contact tags", "contact tag", "tag list", "tags list"], aliases: ["labels", "label", "categories", "category"] },
   { key: "address", label: "Street Address", names: ["address"], aliases: ["street", "address line 1", "address 1", "address1"] },
   { key: "city", label: "City", names: [], aliases: ["town", "locality"] },
   { key: "state", label: "State", names: [], aliases: ["province", "region", "territory", "state region"] },
@@ -161,17 +162,8 @@ export function parseContactStatus(raw) {
   return { error: `“${original}” isn't a contact type (Lead, Prospect, Customer, Churned or Unqualified)` };
 }
 
-const splitList = (v) => {
-  const seen = new Set();
-  const out = [];
-  for (const t of String(v ?? "").split(/[,;|]/)) {
-    const tag = t.trim();
-    if (!tag || seen.has(tag.toLowerCase())) continue;
-    seen.add(tag.toLowerCase());
-    out.push(tag);
-  }
-  return out;
-};
+/** A Tags cell: split on , ; | and line breaks, trimmed, quotes dropped, once each (tagNames.splitTagCell). */
+const splitList = (v) => splitTagCell(v);
 
 /** created_date: a full timestamp stays one (ISO), a plain date becomes "YYYY-MM-DD". */
 function parseCreated(raw, order) {
@@ -209,8 +201,9 @@ export async function buildContactImportRecordsAsync(opts = {}, { onProgress = n
   return finished ? builder.result : null;
 }
 
-function recordBuilder({ rows = [], mapping = [], fields = contactImportFields(), skipEmpty = {}, dateOrder = "auto", accountId = null, fileName = "", now = new Date().toISOString() } = {}) {
+function recordBuilder({ rows = [], mapping = [], fields = contactImportFields(), skipEmpty = {}, dateOrder = "auto", accountId = null, fileName = "", now = new Date().toISOString(), tagColumns = {} } = {}) {
   const byKey = new Map(fields.map((f) => [f.key, f]));
+  const tagCols = tagColumnList(tagColumns);
   const cols = (Array.isArray(mapping) ? mapping.map((k, i) => [i, k]) : Object.entries(mapping).map(([i, k]) => [Number(i), k]))
     .filter(([, k]) => k && byKey.has(k));
   const orderOf = new Map();
@@ -282,6 +275,14 @@ function recordBuilder({ rows = [], mapping = [], fields = contactImportFields()
       }
     }
 
+    // "Also add value as a tag": the cell's own value (optionally prefixed, optionally split) joins the row's tags.
+    for (const [i, opts] of tagCols) {
+      const tags = tagsFromCell(cells?.[i], opts);
+      if (!tags.length) continue;
+      hasValue = true;
+      contact.tags = mergeTags(contact.tags, tags);
+    }
+
     if (fullName && !contact.first_name && !contact.last_name) {
       const parts = fullName.split(/\s+/);
       contact.first_name = parts[0] || "";
@@ -309,6 +310,16 @@ function recordBuilder({ rows = [], mapping = [], fields = contactImportFields()
     records.push(contact);
   };
   return { add, result: { records, invalid } };
+}
+
+/**
+ * "Also add value as a tag" settings of the mapping step: { [columnIndex]: { on, prefix, split } } -> [[index, { prefix,
+ * split }]] for the columns that are on. Works whether or not the column is also mapped to a field.
+ */
+export function tagColumnList(tagColumns = {}) {
+  return Object.entries(tagColumns || {})
+    .filter(([i, o]) => o && o.on !== false && Number.isInteger(Number(i)) && Number(i) >= 0)
+    .map(([i, o]) => [Number(i), { prefix: String(o.prefix || "").slice(0, 60), split: o.split === true }]);
 }
 
 /** "cf:<id>" mapping keys -> the CustomField docs they point to, for the review step. */
