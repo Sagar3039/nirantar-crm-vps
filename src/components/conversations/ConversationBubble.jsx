@@ -24,7 +24,7 @@ import { attachmentKind, attachmentLabel, canPlayInBrowser, fileHref, isVpsFile,
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useTranslation } from "@/i18n/react";
 import { t as tr } from "@/i18n";
-import { formatDate, formatDateTime } from "@/i18n/format";
+import { formatDate, formatDateTime, formatTime, isEnglish } from "@/i18n/format";
 
 export { deliveryFailureText };
 
@@ -230,6 +230,8 @@ export function formatBubbleTime(dateVal) {
   }
 
   if (isNaN(d.getTime())) return "";
+  // English keeps its "11:53 pm"; every other language gets its own clock from Intl ("23:53"), same (device) time zone.
+  if (!isEnglish()) return formatTime(d);
 
   let hours = d.getHours();
   const minutes = String(d.getMinutes()).padStart(2, "0");
